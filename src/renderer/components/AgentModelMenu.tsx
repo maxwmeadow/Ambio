@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { ModelOption } from '../../shared/agentDelivery'
+import { InboxIcon } from './InboxIcon'
 
 /**
  * Which model an agent runs with, chosen where the message is written.
@@ -102,15 +103,6 @@ export function modelLabel(model: AgentModelChoice): string {
   return model.options.find(option => option.id === model.value)?.label ?? 'Default'
 }
 
-/** The chosen model's thinking level as a plain select, for setup; nothing for a model without levels. */
-export function AgentThinkingSelect({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
-  const levels = thinkingChoices(model)
-  if (model.loading || !levels.length) return null
-  return <select className="ambio-choose__model ambio-choose__thinking" aria-label="Thinking level" title="How much the agent thinks" value={model.thinking ?? ''} disabled={disabled} onChange={event => model.setThinking?.(event.target.value)}>
-    {levels.map(level => <option key={level.id || 'default'} value={level.id}>{level.label} thinking</option>)}
-  </select>
-}
-
 /**
  * The levels offered for the chosen model, the same in the composer and in
  * setup. A model with no default of its own (Claude Code) starts with Default:
@@ -126,12 +118,87 @@ export function thinkingLabel(model: AgentModelChoice): string | undefined {
   return thinkingChoices(model).find(level => level.id === (model.thinking ?? ''))?.label
 }
 
-/** The same choice as a plain select, for setup. */
-export function AgentModelSelect({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
-  if (model.loading) return <select className="ambio-choose__model" aria-label="Model" disabled><option>Loading models…</option></select>
-  if (!model.options.length) return null
-  return <select className="ambio-choose__model" aria-label="Model" value={model.value} disabled={disabled} onChange={event => model.set(event.target.value)}>
-    {model.hasDefault && <option value="">Default</option>}
-    {model.options.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
-  </select>
+/**
+ * The pieces of the model control, shared by the composer's client and model
+ * control (AgentSetupMenu) and setup's (AgentModelPicker), so both read and
+ * behave the same: a Model row that opens the model list, the model list, and
+ * the Thinking row. Choosing keeps the control open with the new one checked.
+ */
+export function ModelRow({ model, disabled, onOpen }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void }) {
+  const offers = model.loading || model.options.length > 0
+  return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : offers ? modelLabel(model) : 'set by the agent'}`}
+    disabled={disabled || !offers || model.loading} onClick={onOpen}>
+    <span className="ambio-agent-setup__label">Model</span>
+    <span className="ambio-agent-setup__value"><strong>{model.loading ? 'Loading models…' : offers ? modelLabel(model) : 'Set by the agent'}</strong>
+      {!model.loading && !offers && <small>This agent chooses its model in its own app</small>}</span>
+    {offers && !model.loading && <InboxIcon name="chevron" size={12} />}
+  </button>
+}
+
+export function ThinkingRow({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
+  const levels = thinkingChoices(model)
+  if (!levels.length) return null
+  return <div className="ambio-agent-setup__thinking" role="group" aria-label="Thinking">
+    <span className="ambio-agent-setup__label">Thinking</span>
+    <div className="ambio-agent-setup__levels">
+      {levels.map(level => <button key={level.id || 'default'} type="button" role="menuitemradio" aria-checked={(model.thinking ?? '') === level.id} aria-label={`Thinking: ${level.label}`}
+        disabled={disabled} onClick={() => model.setThinking?.(level.id)}>{level.label}</button>)}
+    </div>
+  </div>
+}
+
+export function ModelList({ model }: { model: AgentModelChoice }) {
+  return <div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
+    {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
+      autoFocus={model.value === option.id} onClick={() => model.set(option.id)}>
+      <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
+      {model.value === option.id && <InboxIcon name="check" size={13} />}
+    </button>)}
+  </div>
+}
+
+/** The way back from a list to the control's rows. */
+export function SetupBack({ label, onBack }: { label: string; onBack: () => void }) {
+  return <button type="button" className="ambio-agent-setup__back" onClick={onBack}><InboxIcon name="chevron" size={12} />{label}</button>
+}
+
+/**
+ * Setup's model control: the composer's control without its Client row (setup
+ * chooses the client with its own buttons). Closed, it names the model and
+ * thinking level; open, it shows the Model and Thinking rows, and the Model row
+ * opens the model list in place. Nothing for an agent that offers no models.
+ */
+export function AgentModelPicker({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [view, setView] = useState<'main' | 'models'>('main')
+  const anchor = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!open) return
+    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setOpen(false) }
+    document.addEventListener('pointerdown', outside)
+    return () => document.removeEventListener('pointerdown', outside)
+  }, [open])
+  if (!model.loading && !model.options.length) return null
+  const chosen = model.loading ? 'Loading models…' : model.value ? modelLabel(model) : 'Default model'
+  const thinking = model.loading ? undefined : thinkingLabel(model)
+  const close = () => { setOpen(false); setView('main') }
+  return <div ref={anchor} className="ambio-agent-setup ambio-agent-setup--field" onKeyDown={event => {
+    if (event.key !== 'Escape' || !open) return
+    event.preventDefault(); event.stopPropagation(); event.nativeEvent.stopImmediatePropagation()
+    if (view === 'main') close(); else setView('main')
+  }}>
+    <button type="button" className="ambio-agent-setup__trigger" disabled={disabled || model.loading} aria-haspopup="dialog" aria-expanded={open}
+      aria-label={`Model and thinking: ${chosen}${thinking ? `, ${thinking} thinking` : ''}`} onClick={() => { if (open) close(); else { setView('main'); setOpen(true) } }}>
+      <span className="ambio-agent-setup__primary">{chosen}</span>
+      {thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
+      <InboxIcon name="chevron" size={11} />
+    </button>
+    {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label="Model and thinking">
+      {view === 'main' && <div className="ambio-agent-setup__rows">
+        <ModelRow model={model} onOpen={() => setView('models')} />
+        <ThinkingRow model={model} />
+      </div>}
+      {view === 'models' && <><SetupBack label="Model" onBack={() => setView('main')} /><ModelList model={model} /></>}
+    </div>}
+  </div>
 }

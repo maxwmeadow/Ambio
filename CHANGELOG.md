@@ -198,7 +198,8 @@ in the app as "What's New" after updating, so write it for users.
   box. It shows the model and thinking level; open it to change the agent, the
   model or the level, each in full. Claude Code and Codex now offer thinking
   levels (Claude Code: Low to Max; Codex: the levels each model offers,
-  starting at its own default), also beside the model when mapping a project.
+  starting at its own default). Mapping a project uses the same control for
+  the model and thinking level, in place of two plain drop-downs.
 - Integrated terminals in an Ambio-styled, resizable right sidebar. Ctrl+` opens
   or hides it on every platform. Run interactive shells in the project folder,
   keep multiple sessions, pick detected shells or locate another executable;

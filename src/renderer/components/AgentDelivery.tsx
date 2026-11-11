@@ -5,7 +5,7 @@ import { archdApi } from '../archdEndpoint.ts'
 import { InboxIcon } from './InboxIcon'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
-import { idSaysMore, modelChoices, modelLabel, thinkingChoices, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
+import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
 
 export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?: string) {
   const [hosts, setHosts] = useState<DeliveryHost[]>([])
@@ -325,7 +325,6 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   const agent = fixed?.label ?? groups.flatMap(group => group.items).find(item => item.value === value)?.label ?? 'Choose an agent'
   const offersModels = !!model && (model.loading || model.options.length > 0)
   const chosenModel = model && model.value ? modelLabel(model) : undefined
-  const levels = model ? thinkingChoices(model) : []
   const thinking = model ? thinkingLabel(model) : undefined
   const summary = [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
   const close = () => { setOpen(false); setView('main') }
@@ -354,33 +353,13 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
             <span className="ambio-agent-setup__value"><strong>{agent}</strong></span>
             <InboxIcon name="chevron" size={12} />
           </button>}
-        {model && <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : offersModels ? modelLabel(model) : 'set by the agent'}`}
-          disabled={modelDisabled || !offersModels || model.loading} onClick={() => setView('models')}>
-          <span className="ambio-agent-setup__label">Model</span>
-          <span className="ambio-agent-setup__value"><strong>{model.loading ? 'Loading models…' : offersModels ? modelLabel(model) : 'Set by the agent'}</strong>
-            {!model.loading && !offersModels && <small>This agent chooses its model in its own app</small>}</span>
-          {offersModels && !model.loading && <InboxIcon name="chevron" size={12} />}
-        </button>}
-        {levels.length > 0 && <div className="ambio-agent-setup__thinking" role="group" aria-label="Thinking">
-          <span className="ambio-agent-setup__label">Thinking</span>
-          <div className="ambio-agent-setup__levels">
-            {levels.map(level => <button key={level.id || 'default'} type="button" role="menuitemradio" aria-checked={(model!.thinking ?? '') === level.id} aria-label={`Thinking: ${level.label}`}
-              disabled={modelDisabled} onClick={() => model!.setThinking?.(level.id)}>{level.label}</button>)}
-          </div>
-        </div>}
+        {model && <ModelRow model={model} disabled={modelDisabled} onOpen={() => setView('models')} />}
+        {model && <ThinkingRow model={model} disabled={modelDisabled} />}
       </div>}
-      {view !== 'main' && <button type="button" className="ambio-agent-setup__back" onClick={() => setView('main')}>
-        <InboxIcon name="chevron" size={12} />{view === 'agents' ? 'Client' : 'Model'}
-      </button>}
+      {view !== 'main' && <SetupBack label={view === 'agents' ? 'Client' : 'Model'} onBack={() => setView('main')} />}
       {view === 'agents' && <AgentChoiceList className="ambio-agent-menu__list ambio-agent-setup__list" label="Work-order destination" value={value} groups={groups}
         onPick={onChange} onInfo={item => { close(); onInfo(item) }} />}
-      {view === 'models' && model && <div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
-        {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
-          autoFocus={model.value === option.id} onClick={() => model.set(option.id)}>
-          <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
-          {model.value === option.id && <InboxIcon name="check" size={13} />}
-        </button>)}
-      </div>}
+      {view === 'models' && model && <ModelList model={model} />}
     </div>}
   </div>
 }

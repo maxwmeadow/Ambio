@@ -4337,13 +4337,23 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(mascot).toHaveCount(0)
   await expect(sidebar).toContainText('Sign in to this CLI before mapping.')
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
-  // The model is chosen right beside the button that starts the run.
-  await sidebar.getByRole('combobox', { name: 'Model' }).selectOption('opus')
-  // So is the model's thinking level; Claude Code keeps its own until one is chosen.
-  const thinking = sidebar.getByRole('combobox', { name: 'Thinking level' })
-  await expect(thinking).toHaveValue('')
-  await thinking.selectOption('high')
-  await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-thinking.png' })
+  // The model and its thinking level are chosen right beside the button that
+  // starts the run, in the same control as the message box's (without its Client row).
+  const picker = sidebar.getByRole('button', { name: /^Model and thinking:/ })
+  await expect(picker).toHaveAccessibleName('Model and thinking: Default model')
+  await picker.click()
+  const pickerPanel = sidebar.getByRole('dialog', { name: 'Model and thinking' })
+  await pickerPanel.getByRole('button', { name: /^Model: / }).click()
+  await sidebar.getByRole('menu', { name: 'Model' }).getByRole('menuitemradio', { name: 'Opus (latest)', exact: true }).click()
+  await pickerPanel.locator('.ambio-agent-setup__back').click()
+  // Claude Code keeps its own thinking level until one is chosen.
+  await expect(pickerPanel.getByRole('menuitemradio', { name: 'Thinking: Default' })).toHaveAttribute('aria-checked', 'true')
+  await pickerPanel.getByRole('menuitemradio', { name: 'Thinking: High' }).click()
+  await expect(pickerPanel.getByRole('menuitemradio', { name: 'Thinking: High' })).toHaveAttribute('aria-checked', 'true')
+  await page.screenshot({ path: 'test-results/setup-model-thinking.png' })
+  await picker.click()
+  await expect(picker).toHaveAccessibleName('Model and thinking: Opus (latest), High thinking')
+  await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
   await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
   await expect(activity).toContainText('Claude Code CLI is mapping the project')

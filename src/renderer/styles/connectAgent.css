@@ -1220,9 +1220,6 @@
 .ambio-map-with__heading small { color: #5d6e66; font-size: 11px; }
 .ambio-connect__waiting-line .ambio-choose__quiet { margin-left: auto; }
 .ambio-choose__actions { display: grid; gap: 10px; }
-.ambio-choose__model { max-width: 200px; min-height: 40px; padding: 8px 10px; border: 1px solid #b0beb5; background: #fbfaf5; color: #23362f; font: 14px var(--font-ui); }
-.ambio-choose__model option { font: inherit; }
-.ambio-choose__footer .ambio-choose__model { width: 100%; max-width: none; }
 
 @keyframes ambio-connector-sidebar-in {
   from { transform: translateX(100%); }

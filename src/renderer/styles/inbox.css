@@ -466,10 +466,10 @@
    model rows open their full list in place. Scoped to the panel so its button
    reset (font: inherit; padding: 0) cannot win. */
 .ambio-agent-setup { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
-.ambio-inbox .ambio-agent-setup__trigger { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 9px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #2b3833; font: 600 12px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
-.ambio-inbox .ambio-agent-setup__trigger:is(:hover, [aria-expanded='true']):not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
-.ambio-inbox .ambio-agent-setup__trigger:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
-.ambio-inbox .ambio-agent-setup__trigger:disabled { cursor: default; opacity: .6; }
+.ambio-agent-setup .ambio-agent-setup__trigger { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 9px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #2b3833; font: 600 12px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
+.ambio-agent-setup .ambio-agent-setup__trigger:is(:hover, [aria-expanded='true']):not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
+.ambio-agent-setup .ambio-agent-setup__trigger:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
+.ambio-agent-setup .ambio-agent-setup__trigger:disabled { cursor: default; opacity: .6; }
 .ambio-agent-setup__trigger > svg { flex: none; color: #4f6159; }
 .ambio-agent-setup__trigger > svg:last-child { transform: rotate(-90deg); }
 .ambio-agent-setup__primary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -477,9 +477,9 @@
 .ambio-agent-setup__panel { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px); width: 320px; max-width: calc(100vw - 32px); padding: 4px; background: #e9e8e0; border: 1px solid #596b60; box-shadow: 4px 4px 0 #182b1e59; }
 .ambio-agent-setup__rows { display: grid; gap: 2px; }
 .ambio-agent-setup__label { color: #5c6b63; font: 700 9px/1.4 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
-.ambio-inbox .ambio-agent-setup__row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 14px; align-items: center; gap: 8px; width: 100%; padding: 9px 9px; border: 0; background: transparent; color: #27332f; text-align: left; cursor: pointer; }
-.ambio-inbox .ambio-agent-setup__row:hover:not(:disabled), .ambio-inbox .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
-.ambio-inbox .ambio-agent-setup__row:disabled { cursor: default; }
+.ambio-agent-setup .ambio-agent-setup__row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 14px; align-items: center; gap: 8px; width: 100%; padding: 9px 9px; border: 0; background: transparent; color: #27332f; text-align: left; cursor: pointer; }
+.ambio-agent-setup .ambio-agent-setup__row:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
+.ambio-agent-setup .ambio-agent-setup__row:disabled { cursor: default; }
 .ambio-agent-setup__row > svg { color: #4f6159; }
 .ambio-agent-setup__value { display: grid; min-width: 0; }
 .ambio-agent-setup__value strong { overflow: hidden; color: #27332f; font: 600 13px/1.35 var(--font-ui, sans-serif); white-space: nowrap; text-overflow: ellipsis; }
@@ -487,13 +487,18 @@
 .ambio-agent-setup__thinking { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; gap: 8px; margin-top: 2px; padding: 10px 9px 8px; border-top: 1px solid #c9cbbf; }
 .ambio-agent-setup__thinking > .ambio-agent-setup__label { padding-top: 6px; }
 .ambio-agent-setup__levels { display: flex; flex-wrap: wrap; gap: 4px; }
-.ambio-inbox .ambio-agent-setup__levels button { padding: 5px 10px; border: 1px solid #c3cbc3; background: #f4f3ec; color: #2b3833; font: 500 12px/1.3 var(--font-ui, sans-serif); white-space: nowrap; cursor: pointer; }
-.ambio-inbox .ambio-agent-setup__levels button:hover:not(:disabled), .ambio-inbox .ambio-agent-setup__levels button:focus-visible { border-color: #8ea596; background: #dfeae6; outline: none; }
-.ambio-inbox .ambio-agent-setup__levels button[aria-checked='true'] { border-color: #2f6a5d; background: #dfeae6; color: #1f4a40; font-weight: 600; }
-.ambio-inbox .ambio-agent-setup__back { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border: 0; border-bottom: 1px solid #c9cbbf; background: transparent; color: #2f6a5d; font: 700 9px/1.4 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
-.ambio-inbox .ambio-agent-setup__back:hover { background: #d2ded2; }
+.ambio-agent-setup .ambio-agent-setup__levels button { padding: 5px 10px; border: 1px solid #c3cbc3; background: #f4f3ec; color: #2b3833; font: 500 12px/1.3 var(--font-ui, sans-serif); white-space: nowrap; cursor: pointer; }
+.ambio-agent-setup .ambio-agent-setup__levels button:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__levels button:focus-visible { border-color: #8ea596; background: #dfeae6; outline: none; }
+.ambio-agent-setup .ambio-agent-setup__levels button[aria-checked='true'] { border-color: #2f6a5d; background: #dfeae6; color: #1f4a40; font-weight: 600; }
+.ambio-agent-setup .ambio-agent-setup__back { display: flex; align-items: center; gap: 6px; width: 100%; padding: 7px 9px; border: 0; border-bottom: 1px solid #c9cbbf; background: transparent; color: #2f6a5d; font: 700 9px/1.4 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+.ambio-agent-setup .ambio-agent-setup__back:hover { background: #d2ded2; }
 .ambio-agent-setup__back > svg { transform: rotate(180deg); }
 .ambio-agent-setup .ambio-agent-setup__list { position: static; width: auto; max-height: min(380px, 55vh); padding: 2px 0 0; border: 0; box-shadow: none; background: transparent; }
+/* Setup's version: a full-width field the size of setup's other controls. */
+.ambio-agent-setup--field { display: block; width: 100%; }
+.ambio-agent-setup--field .ambio-agent-setup__trigger { width: 100%; max-width: none; height: 40px; padding: 0 12px; border-color: #b0beb5; background: #fbfaf5; font-size: 14px; }
+.ambio-agent-setup--field .ambio-agent-setup__trigger > svg:last-child { margin-left: auto; }
+.ambio-agent-setup--field .ambio-agent-setup__panel { width: 100%; }
 /* The agent menu, in the style of the model and request-type menus. Not scoped
    to the panel: the first-use introduction shows it outside it. */
 .ambio-agent-menu { position: relative; display: flex; min-width: 0; }
