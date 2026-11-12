@@ -1669,9 +1669,10 @@ function setupIPC(): void {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     return project && target ? listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir()) : []
   })
-  // Each agent Ambio can start: how much of its plan limits is used (/usage).
-  ipcMain.handle('agent:usage', () => Promise.all(availableTargets()
-    .filter(host => host.route === 'run' && host.available)
+  // How much of an agent's plan limits is used: the one asked for (/usage), or
+  // every agent Ambio can start (/usage-all). Asking starts each client once.
+  ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
+    .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
     .map(host => clientUsage(host.id, host.label, host.launcher))))
   ipcMain.handle('agent:models', (_event, hostId: string) => {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)

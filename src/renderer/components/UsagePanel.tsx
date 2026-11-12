@@ -12,18 +12,25 @@ function resetLabel(window: UsageWindow): string {
 }
 
 /**
- * /usage: how much of each agent's plan limits is used, for every agent
- * Ambio can start. Read fresh each time it opens (electron/agentUsage.ts);
- * a client that gives no numbers says where its limits are shown.
+ * How much of an agent's plan limits is used: /usage for the agent chosen in
+ * the message box, /usage-all for every agent Ambio can start. Each look
+ * starts the client once (electron/agentUsage.ts), so /usage asks only the
+ * one in use; a client that gives no numbers says where its limits are shown.
  */
-export function UsagePanel({ onClose }: { onClose: () => void }) {
+export function UsagePanel({ hostId, agent, onClose }: {
+  /** The agent to ask; omitted asks every agent Ambio can start. */
+  hostId?: string
+  /** The chosen agent's name, for when it is not one Ambio starts. */
+  agent?: string
+  onClose: () => void
+}) {
   const [usage, setUsage] = useState<ClientUsage[] | null>(null)
   const [failed, setFailed] = useState('')
   useEffect(() => {
     let active = true
-    void window.ambio.listAgentUsage().then(list => { if (active) setUsage(list) }, error => { if (active) setFailed(error instanceof Error ? error.message : String(error)) })
+    void window.ambio.listAgentUsage(hostId).then(list => { if (active) setUsage(list) }, error => { if (active) setFailed(error instanceof Error ? error.message : String(error)) })
     return () => { active = false }
-  }, [])
+  }, [hostId])
   useEffect(() => {
     const close = (event: KeyboardEvent) => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() } }
     window.addEventListener('keydown', close, true)
@@ -35,8 +42,10 @@ export function UsagePanel({ onClose }: { onClose: () => void }) {
       <button type="button" className="ambio-inbox__icon" aria-label="Close usage limits" onClick={onClose}><InboxIcon name="close" size={14} /></button>
     </header>
     {failed && <p className="ambio-usage__note">{failed}</p>}
-    {!usage && !failed && <p className="ambio-usage__note" role="status">Asking each agent…</p>}
-    {usage?.length === 0 && <p className="ambio-usage__note">No agent Ambio can start is installed.</p>}
+    {!usage && !failed && <p className="ambio-usage__note" role="status">{hostId ? `Asking ${agent || 'the agent'}…` : 'Asking each agent…'}</p>}
+    {usage?.length === 0 && <p className="ambio-usage__note">{hostId
+      ? `${agent || 'This agent'} is not one Ambio starts, so Ambio cannot read its limits. /usage-all shows every agent it can.`
+      : 'No agent Ambio can start is installed.'}</p>}
     {usage?.map(client => <article key={client.hostId} className="ambio-usage__client" data-state={client.state} data-warning={usageWarning(client) || undefined}>
       <h4>{client.label}{client.plan && <small>{client.plan}</small>}</h4>
       {client.windows.map(window => {

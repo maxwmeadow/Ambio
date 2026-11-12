@@ -93,8 +93,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
   const [commandsDismissed, setCommandsDismissed] = useState(false)
-  // /usage: each agent's plan limits.
-  const [usageOpen, setUsageOpen] = useState(false)
+  // /usage (the chosen agent) or /usage-all (every agent): plan limits.
+  const [usageOpen, setUsageOpen] = useState<'current' | 'all' | null>(null)
   // The chosen agent's own commands (electron/agentCommands.ts).
   const [agentCommands, setAgentCommands] = useState<AgentCommand[]>([])
   // Files being dragged over the message box.
@@ -412,7 +412,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
     else if (name === 'attach') setPickerOpen(true)
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
-    else if (name === 'usage') setUsageOpen(true)
+    else if (name === 'usage') setUsageOpen('current')
+    else if (name === 'usage-all') setUsageOpen('all')
     textarea.current?.focus()
   }
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
@@ -584,7 +585,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
     </StepTargetsContext.Provider>
-    {usageOpen && <UsagePanel onClose={() => { setUsageOpen(false); textarea.current?.focus() }} />}
+    {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId: delivery.hostId, agent: delivery.hosts.find(host => host.id === delivery.hostId)?.label } : {})}
+      onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
       {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds, watchers: delivery.watchers, watchingHosts: delivery.watchingHosts,

@@ -464,6 +464,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-12 `usage-split` `/usage` now asks only the agent chosen in the message box, because each look starts the client and some count it against usage; `/usage-all` asks every runnable client as before. (`main`)
 - 2026-11-12 `usage-limits` (phase 5) `/usage` shows each runnable client's plan limits, read without a model request: Claude Code `claude -p "/usage"`, Antigravity `agy -p "/usage"`, Codex `account/rateLimits/read` (all checked here), Devin and Cursor via their own ACP `/usage` when they list it; Copilot, Grok and Muse say where their limits are. Also: command discovery for Copilot, Devin and Grok over ACP, Copilot print `--attachment` for images, and a per-client table in INBOX_PROTOCOL. (`main`)
 - 2026-11-12 `composer-attachments` (phase 3) A / menu in the message box: Ambio's own commands (/ask, /propose, /build, /new, /attach) act at once; the chosen agent's commands are listed (Claude Code's commands and skills from disk, Codex skills via skills/list, Antigravity's advertised commands) and a message that starts with one runs it first, then Ambio's request in the same session (Claude Code as two stream messages, Codex as a skill item, ACP as two prompts); each checked on this machine. (`main`)
 - 2026-11-11 `markdown-math` Agent replies and sticky notes share local KaTeX rendering for dollar, backslash and GitHub math syntax, with literal dollars, Markdown code and link coverage. (`codex/latex-rendering`)

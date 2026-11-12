@@ -418,7 +418,9 @@ every requirement. Reopening does not stop an external agent already editing fil
   `.claude/commands` and `.claude/skills` (it lists them only once sent a message),
   Codex's `skills/list`, and the `available_commands_update` an ACP agent sends when
   an empty scratch session opens.
-- `/usage` shows each runnable client's plan limits (`electron/agentUsage.ts`), read
+- `/usage` shows the plan limits of the agent chosen in the message box, and
+  `/usage-all` those of every runnable client (`electron/agentUsage.ts`): each look
+  starts the client once, so `/usage` asks only the one in use. Limits are read
   without a model request where the client allows; `scripts/usage-live-check.mjs`
   runs the readers against the clients installed on a machine.
 
