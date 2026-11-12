@@ -14,7 +14,8 @@ in the app as "What's New" after updating, so write it for users.
 - Copilot, Devin and Grok's own commands appear in the / menu, and Copilot gets
   attached images.
 - Use the Depth fader beside the minimap to show more or fewer nesting levels
-  on the Floor and sheets at the current zoom. Auto follows zoom as before.
+  on the Floor and sheets. The thumb glides between ticks and settles at each
+  level. Press Fit at the base to frame the map.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.

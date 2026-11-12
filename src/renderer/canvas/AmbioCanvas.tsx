@@ -54,7 +54,7 @@ import { useCanvasFitView } from './useCanvasFitView'
 import { canvasScene, canonicalInternalNode } from './scene/canonicalScene'
 import { stampBooleanOverlay, stampRuntimeOverlay } from './nodeOverlays'
 import { CanvasMiniMap } from './CanvasMiniMap'
-import { CanvasNestingSlider } from './CanvasNestingSlider'
+import { CanvasViewControls } from './CanvasViewControls'
 import { OrthogonalEdge } from './edges/OrthogonalEdge'
 import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -69,7 +69,7 @@ import { describeDropEdits, meaningEditsForDrop } from './floorMeaning.ts'
 import { commitMeaningEdits } from './meaningActions.ts'
 import { FloorEditContext, type FloorEdits } from './floorEditContext'
 import { NewSheetDialog } from '../components/NewSheetDialog'
-import { emitCommand, useCommandHandlers } from '../app/commands'
+import { useCommandHandlers } from '../app/commands'
 import { layoutUndoEntry } from './layoutUndo'
 import { pushUndo } from './undoStack'
 import { CanvasContextMenu, type CanvasContextTarget } from './CanvasContextMenu'
@@ -4316,9 +4316,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
 
   // Canvas commands (docs/INFRA.md, "Canvas chrome"): zoom, tidy and
   // the infrastructure sidebar live in the View and Map menus, the palette
-  // and the keyboard (src/shared/appMenu.ts) rather than as buttons on the
-  // canvas; Fit is the one button, beside the minimap. Only the main canvas
-  // answers them.
+  // and the keyboard (src/shared/appMenu.ts). The control beside the minimap
+  // also offers Fit through the same command.
   const tidyFrameRef = useRef(tidyFrame)
   tidyFrameRef.current = tidyFrame
   useCommandHandlers({
@@ -4536,8 +4535,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
         <CanvasMiniMap />
-        {!isolatedScene && maxNestingDepth > 0 && <CanvasNestingSlider
-          depth={nestingDepth} maxDepth={maxNestingDepth} onChange={changeNestingDepth} />}
+        {!isolatedScene && <CanvasViewControls
+          depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}
           nodes={livingDisplayNodes}
@@ -4558,17 +4557,6 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
                 <small>Building stable architecture before drawing the Floor</small>
               </div>
             </div>
-          </Panel>
-        )}
-        {!binMode && !isolatedScene && (
-          <Panel position="top-right" className="ambio-canvas-fit">
-            <button type="button" className="ambio-canvas-fit__button" onClick={() => emitCommand('view.fitView')}
-              title="Fit map to window (Ctrl+0)" aria-label="Fit view">
-              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
-              </svg>
-              Fit
-            </button>
           </Panel>
         )}
         <Panel position="top-left" className="ambio-canvas-toolbar">

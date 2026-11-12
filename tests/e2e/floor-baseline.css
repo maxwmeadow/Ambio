@@ -1,2 +1,2 @@
-/* The nesting control has its own interaction and placement assertions. */
-.ambio-canvas-nesting { visibility: hidden; }
+/* The combined view control has its own interaction and placement assertions. */
+.ambio-canvas-view { visibility: hidden; }

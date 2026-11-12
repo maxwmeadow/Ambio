@@ -1911,77 +1911,141 @@ a { color: var(--accent); text-decoration: none; }
 }
 .react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
 
-.ambio-canvas-nesting {
-  --nesting-ink: #315e58;
+.ambio-canvas-view {
+  --view-ink: #315e58;
   right: 168px !important;
   box-sizing: border-box;
-  display: grid;
-  grid-template-rows: 12px 1fr 14px;
-  justify-items: center;
-  width: 44px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 48px;
   max-height: calc(100% - 30px);
-  padding: 5px 4px 4px;
-  border: 1px solid #6f7974;
-  border-radius: 2px;
-  background: linear-gradient(135deg, #eeeae0, #cbc9bf);
-  box-shadow: 3px 3px 0 #1d23206b, inset 1px 1px #f7f4ea;
-  color: var(--nesting-ink);
+  padding: 3px;
+  border: 1px solid #6c7870;
+  border-radius: 7px;
+  background: linear-gradient(145deg, #f4f1e7, #c9cec2);
+  box-shadow: 2px 3px 0 #1d23205c, inset 0 1px #fbf8ee;
+  color: var(--view-ink);
   font: 700 9px/1 var(--font-mono);
   text-transform: uppercase;
   user-select: none;
 }
-.ambio-canvas-nesting__label { letter-spacing: .05em; }
-.ambio-canvas-nesting__fader { position: relative; width: 100%; min-height: 0; }
-.ambio-canvas-nesting__fader::before {
+.ambio-canvas-view__label { padding: 4px 0 3px; text-align: center; letter-spacing: .07em; }
+.ambio-canvas-view__fader {
+  position: relative;
+  min-height: 0;
+  border-radius: 4px;
+  background: linear-gradient(90deg, #374a3d14, #fff8 26%, #fff2 78%, #374a3d19);
+  box-shadow: inset 0 1px 2px #455e4838, 0 1px #f7f5ec;
+}
+.ambio-canvas-view__rail {
+  position: absolute;
+  inset: 10px 0;
+  pointer-events: none;
+}
+.ambio-canvas-view__rail::before {
   content: '';
   position: absolute;
-  inset: 5px 0;
-  width: 4px;
+  inset: 0;
+  width: 3px;
   margin-inline: auto;
-  background: #5d6e65;
-  box-shadow: 1px 0 #f7f4ea, inset 1px 0 #34443c;
+  border-radius: 2px;
+  background: #7b8a7f;
+  box-shadow: inset 1px 0 #4d6556, 1px 0 #ffffff96;
 }
-.ambio-canvas-nesting__ticks {
+.ambio-canvas-view__ticks {
   position: absolute;
-  inset: 5px 3px;
+  inset: 0 5px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
 }
-.ambio-canvas-nesting__ticks span { height: 1px; background: #90988c; }
-.ambio-canvas-nesting__ticks span[data-active='true'] { background: var(--nesting-ink); }
-.ambio-canvas-nesting input {
-  appearance: none;
+.ambio-canvas-view__ticks span {
+  height: 1px;
+  background: #a0a99b;
+  transition: background-color 150ms ease-out;
+}
+.ambio-canvas-view__ticks span[data-active='true'] { background: #4e7567; }
+.ambio-canvas-view__thumb-travel {
+  position: absolute;
+  inset: 0;
+  transform: translateY(var(--depth-position));
+  transition: transform 320ms cubic-bezier(.22, .82, .26, 1.09);
+}
+.ambio-canvas-view__fader[data-dragging='true'] .ambio-canvas-view__thumb-travel {
+  transition: transform 65ms ease-out;
+}
+.ambio-canvas-view__thumb {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  min-width: 29px;
+  height: 16px;
+  padding-inline: 2px;
+  border: 1px solid #345348;
+  border-radius: 5px;
+  background: linear-gradient(#537d6b, #36584b);
+  box-shadow: inset 0 1px #ffffff3d, 0 1px 2px #263c32a1;
+  color: #f5f5e9;
+  font-size: 8px;
+  transform: translate(-50%, -50%);
+  transition: box-shadow 160ms ease-out, filter 160ms ease-out;
+}
+.ambio-canvas-view__thumb[data-auto='true'] {
+  border-color: #665633;
+  background: linear-gradient(#9b8450, #76613b);
+}
+.ambio-canvas-view__fader[data-dragging='true'] .ambio-canvas-view__thumb {
+  filter: brightness(1.11);
+  box-shadow: inset 0 1px #ffffff52, 0 2px 4px #263c328c;
+}
+.ambio-canvas-view input {
   writing-mode: vertical-lr;
   position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
   margin: 0;
-  background: transparent;
+  opacity: 0;
+  touch-action: none;
   cursor: ns-resize;
 }
-.ambio-canvas-nesting input::-webkit-slider-thumb {
-  appearance: none;
-  width: 22px;
-  height: 11px;
-  border: 1px solid #284c45;
-  border-radius: 2px;
-  background: linear-gradient(90deg, transparent 8px, #efeee1 8px 10px, transparent 10px), #416d62;
-  box-shadow: 1px 1px 0 #283b32a8, inset 0 1px #ffffff45;
+.ambio-canvas-view__fader:has(input:focus-visible),
+.ambio-canvas-view__fit:focus-visible {
+  outline: 2px solid var(--view-ink);
+  outline-offset: -1px;
 }
-.ambio-canvas-nesting[data-auto='true'] input::-webkit-slider-thumb {
-  border-color: #645632;
-  background-color: #8a743d;
+.ambio-canvas-view__fit {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  color: inherit;
+  background: transparent;
+  font: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  transition: background-color 160ms ease-out;
 }
-.ambio-canvas-nesting input:focus-visible { outline: 2px solid var(--nesting-ink); outline-offset: 1px; }
-.ambio-canvas-nesting__value {
-  align-self: end;
-  min-width: 27px;
-  padding: 2px 1px 1px;
-  background: #354741;
-  color: #edf0e6;
-  text-align: center;
+.ambio-canvas-view[data-has-depth='true'] .ambio-canvas-view__fit { margin-top: 3px; }
+.ambio-canvas-view__fit:hover { background: #f5f5e9ba; }
+.ambio-canvas-view__fit:active { background: #47635824; }
+.ambio-canvas-view__fit svg { transition: transform 190ms cubic-bezier(.22, .82, .26, 1.09); }
+.ambio-canvas-view__fit:active svg { transform: scale(.83); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-canvas-view__ticks span,
+  .ambio-canvas-view__thumb,
+  .ambio-canvas-view__fader[data-dragging] .ambio-canvas-view__thumb-travel,
+  .ambio-canvas-view__fit,
+  .ambio-canvas-view__fit svg { transition: none; }
 }
 
 .react-flow__edge-path { stroke: var(--border); }
@@ -3512,32 +3576,6 @@ select.ambio-inspector-input {
   font-family: var(--font-mono);
   font-size: 8px;
 }
-
-/* Fit sits under the minimap, the canvas's other view control. */
-.ambio-canvas-fit {
-  margin-top: 128px !important;
-}
-
-.ambio-canvas-fit__button {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 26px;
-  padding: 0 10px;
-  border: 1px solid #737d78;
-  border-radius: 2px;
-  background: linear-gradient(#f4f2eb, #d8d7cf);
-  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.38), inset 1px 1px #fff, inset -1px -1px #b9bdb8;
-  color: #315e58;
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.035em;
-  text-transform: uppercase;
-  cursor: pointer;
-}
-
-.ambio-canvas-fit__button:hover { border-color: #5c716b; background: #eef2ec; color: #1f3933; }
-.ambio-canvas-fit__button:focus-visible { outline: 2px solid var(--workbench-accent-strong); outline-offset: 2px; }
 
 .ambio-canvas-placing-note .react-flow__pane { cursor: crosshair !important; }
 .ambio-note-placement-preview {

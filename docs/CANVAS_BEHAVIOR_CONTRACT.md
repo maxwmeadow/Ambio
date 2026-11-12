@@ -206,8 +206,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 
 ## Semantic zoom
 
-- The Depth fader beside the minimap controls the Floor and sheets. Auto
-  follows the existing rendered-size thresholds. Level 0 shows top-level
+- The view control beside the minimap combines Depth and Fit on the Floor and
+  sheets. Fit also works in flat scenes and leaves the chosen depth in place.
+  The thumb follows a drag continuously, pulls toward nearby ticks, and
+  settles on release. The canvas updates at whole levels. Reduced motion
+  removes the glide and settle animations. Auto follows the existing
+  rendered-size thresholds. Level 0 shows top-level
   nodes, and each lower tick adds one nesting level from the loaded scene.
   Changing the level keeps the camera in place. The choice carries across a
   project's sheets during the session and starts at Auto when changing projects.
@@ -394,9 +398,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Systems carry no infrastructure chips.
 - A contract gap (a topic published with no consumer, or the reverse) marks
   the sidebar row and heads the inspector.
-- Fit, zoom and Tidy Layout are View-menu and keyboard commands; the canvas
-  shows no zoom buttons or zoom readout. Fit also has its button under the
-  minimap (Project chrome).
+- Fit, zoom and Tidy Layout are View-menu and keyboard commands. The canvas
+  combines Fit and Depth in the view control beside the minimap (Project chrome).
 
 ### Planned UML elements
 
@@ -914,7 +917,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
   Investigations and Code; Search centred in the window while both sides fit; and
   Terminal | Message Agent, the one right-hand panel slot, last. A one-choice
-  row is drawn as one joined control. Fit is a button under the minimap.
+  row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The
   preview follows the pointer at the current zoom, including for notes

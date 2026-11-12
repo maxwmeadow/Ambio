@@ -309,6 +309,46 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
 
+test('the depth thumb glides between stops and snaps back on release', async () => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const controls = page.getByRole('group', { name: 'Canvas view' })
+  const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
+  const thumb = controls.locator('.ambio-canvas-view__thumb')
+  const travel = controls.locator('.ambio-canvas-view__thumb-travel')
+  const rail = (await controls.locator('.ambio-canvas-view__rail').boundingBox())!
+  const thumbY = async () => {
+    const box = (await thumb.boundingBox())!
+    return box.y + box.height / 2
+  }
+  const end = rail.y + rail.height
+  const x = rail.x + rail.width / 2
+  await depth.press('End')
+  await expect.poll(thumbY).toBeCloseTo(end, 0)
+  const visibilityPasses = () => page.evaluate(() => (window as any).__ambioPerfMetrics.zoomVisibilityPasses)
+  const before = await visibilityPasses()
+
+  await page.mouse.move(x, end)
+  await page.mouse.down()
+  await page.mouse.move(x, end - rail.height * 0.13, { steps: 6 })
+  await expect.poll(thumbY).toBeLessThan(end - 3)
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 2')
+  expect(await visibilityPasses()).toBe(before)
+  await page.mouse.up()
+  await expect.poll(thumbY).toBeCloseTo(end, 0)
+
+  await page.mouse.move(x, end)
+  await page.mouse.down()
+  await page.mouse.move(x, end - rail.height * 0.25, { steps: 6 })
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 1')
+  await page.mouse.up()
+  await expect.poll(thumbY).toBeCloseTo(end - rail.height / 3, 0)
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await expect(travel).toHaveCSS('transition-duration', '0s')
+  await depth.press('Home')
+  await expect.poll(thumbY).toBeCloseTo(rail.y, 0)
+})
+
 test('keeps distant subtrees out of Flow when revealing loaded nesting', async () => {
   const snapshot = canvasScaleFixture({ entities: 7000, visibleSystems: 3, depth: 3 })
   await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
@@ -2045,15 +2085,18 @@ test('opens saved investigations and controls replay through the workbench trans
 
 test('keeps canvas utility chrome screen-sized, legible, and interactive', async () => {
   const minimap = page.locator('.ambio-canvas-minimap')
+  const controls = page.getByRole('group', { name: 'Canvas view' })
+  const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
+  const fit = controls.getByRole('button', { name: 'Fit view', exact: true })
   const infraTab = page.getByRole('button', { name: 'Open infrastructure' })
   const viewport = page.locator('.react-flow__viewport')
   const zoomOf = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
 
-  // Fit, zoom and tidy moved to the View menu and the keyboard; the canvas
-  // keeps only what you act on (docs/INFRA.md, "Canvas chrome").
+  // The canvas combines Depth and Fit beside the minimap.
   await expect(page.locator('.react-flow__controls')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Tidy Layout' })).toHaveCount(0)
   await expect(minimap).toBeVisible()
+  await expect(fit).toBeVisible()
   await expect(infraTab).toBeVisible()
 
   const minimapBox = await minimap.boundingBox()
@@ -2069,6 +2112,12 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
   await page.keyboard.press('ControlOrMeta+-')
   await page.keyboard.press('ControlOrMeta+-')
   await expect.poll(zoomOf).toBeLessThan(initialZoom)
+  await depth.press('ArrowDown')
+  const zoomedOut = await zoomOf()
+  await fit.click()
+  await expect.poll(zoomOf).toBeGreaterThan(zoomedOut)
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
 
   await page.keyboard.press('ControlOrMeta+Shift+L')
   await expect(page.locator('.layout-transition')).toHaveCount(0, { timeout: 5_000 })

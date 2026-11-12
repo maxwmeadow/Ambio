@@ -1278,7 +1278,10 @@ and stays active whenever the Depth fader is set to a fixed level.
 `canvas/semanticZoom.ts` caches ancestry order and reveal/detail thresholds per
 immutable scene array; between thresholds an easing frame performs a binary
 search and reuses the scene. Geometry/measurement edits invalidate the cache.
-The fader uses the deepest prepared descriptor for the active surface. Fixed
+The fader uses the deepest prepared descriptor for the active surface.
+`CanvasViewControls.tsx` keeps fractional thumb motion in the control and sends
+whole depth levels to the canvas. Its Fit button dispatches the existing
+`view.fitView` command. Fixed
 depth and camera zoom share one scheduled semantic pass, with fixed depth
 using the detail thresholds only for zoom changes. The resulting visibility
 feeds the existing spatial worker and detail budget without a new scene fetch.
