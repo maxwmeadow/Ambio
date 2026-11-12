@@ -100,12 +100,12 @@ export function codexSkills(launcher: DriverLauncher & { bundledNode?: boolean }
 }
 
 /** An ACP agent's advertised commands, from an empty session in a scratch folder (no prompt, no tools). */
-export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }, args: string[]): Promise<AgentCommand[]> {
+export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }, args: string[], authentication?: 'grok'): Promise<AgentCommand[]> {
   return new Promise(resolve => {
     const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-agent-commands-'))
     const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
     let finished = false, commands: AgentCommand[] = []
-    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list } })
+    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], ...(authentication ? { authentication } : {}), send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list } })
     const finish = () => {
       if (finished) return
       finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(commands)
@@ -131,13 +131,27 @@ const cache = new Map<string, { expires: number; lookup: Promise<AgentCommand[]>
 const CACHE_MS = 10 * 60_000
 
 /** The commands a host offers in a project, cached for a while: each look starts the agent. */
+/**
+ * How each client that speaks ACP is started to list its commands, as Ambio
+ * starts it for a turn (electron/agentDrivers.ts). Copilot and Devin document
+ * available_commands_update; Grok does not, so it may list none. Cursor runs
+ * in print mode, where its commands are not run, and Muse's protocol does not
+ * list them, so neither is asked.
+ */
+const ACP_COMMANDS: Record<string, { args: string[]; authentication?: 'grok' }> = {
+  'antigravity-cli': { args: ['acp'] },
+  'copilot-cli': { args: ['--acp'] },
+  'devin-cli': { args: ['acp'] },
+  grok: { args: ['--sandbox', 'read-only', 'agent', '--no-leader', 'stdio'], authentication: 'grok' },
+}
+
 export function listAgentCommands(hostId: string, launcher: (DriverLauncher & { bundledNode?: boolean }) | undefined, root: string, home: string): Promise<AgentCommand[]> {
   if (hostId === 'claude-code') return Promise.resolve(claudeCommands(root, home))
-  if (!launcher || (hostId !== 'codex' && hostId !== 'antigravity-cli')) return Promise.resolve([])
+  if (!launcher || (hostId !== 'codex' && !ACP_COMMANDS[hostId])) return Promise.resolve([])
   const key = JSON.stringify([hostId, root, launcher.command, launcher.args])
   const known = cache.get(key)
   if (known && known.expires > Date.now()) return known.lookup
-  const lookup = hostId === 'codex' ? codexSkills(launcher, root) : acpCommands(launcher, ['acp'])
+  const lookup = hostId === 'codex' ? codexSkills(launcher, root) : acpCommands(launcher, ACP_COMMANDS[hostId].args, ACP_COMMANDS[hostId].authentication)
   cache.set(key, { expires: Date.now() + CACHE_MS, lookup })
   // An agent that would not answer is asked again soon, not kept as having none.
   void lookup.then(list => { if (!list.length) { const entry = cache.get(key); if (entry?.lookup === lookup) entry.expires = Date.now() + 30_000 } })

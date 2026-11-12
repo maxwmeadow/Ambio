@@ -405,6 +405,7 @@ export class AcpClient {
       // What it thought before it spoke is said first.
       this.flushThought()
       if (update.content?.type === 'text' && typeof update.content.text === 'string') {
+        this.heard += update.content.text
         this.text += update.content.text
         this.textId ||= `live:${++this.texts}`
         this.textTimer ??= setTimeout(() => this.writeLive(), 250)
@@ -492,6 +493,20 @@ export class AcpClient {
       if (Array.isArray(result?.configOptions)) byModel[value] = result.configOptions
     }
     return byModel
+  }
+
+  /** All the agent has written, for commandText. */
+  private heard = ''
+
+  /**
+   * Runs one of the agent's informational commands ("/usage") in the open
+   * session and returns what it wrote. Only for a command the agent lists
+   * itself; anything else would be sent to its model as a prompt.
+   */
+  async commandText(name: string): Promise<string> {
+    this.heard = ''
+    await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: `/${name}` }] })
+    return this.heard.trim()
   }
 
   /** A catalog probe creates no turn and explicitly closes its empty session. */

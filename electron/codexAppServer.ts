@@ -135,6 +135,12 @@ export class CodexAppServer {
     })()
   }
 
+  /** The account's plan limits (account/rateLimits/read); no turn is started. */
+  async rateLimits(): Promise<unknown> {
+    await this.initialize()
+    return this.request('account/rateLimits/read', {})
+  }
+
   /** The skills Codex offers in a folder, enabled ones only. */
   async skills(cwd: string): Promise<AgentCommand[]> {
     await this.initialize()

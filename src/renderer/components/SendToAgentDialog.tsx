@@ -29,6 +29,7 @@ import { conversationKey, useConversationPreferences } from '../store/conversati
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
+import { UsagePanel } from './UsagePanel'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName, type CommandCall } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import '../styles/inbox.css'
@@ -92,6 +93,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
   const [commandsDismissed, setCommandsDismissed] = useState(false)
+  // /usage: each agent's plan limits.
+  const [usageOpen, setUsageOpen] = useState(false)
   // The chosen agent's own commands (electron/agentCommands.ts).
   const [agentCommands, setAgentCommands] = useState<AgentCommand[]>([])
   // Files being dragged over the message box.
@@ -409,6 +412,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
     else if (name === 'attach') setPickerOpen(true)
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
+    else if (name === 'usage') setUsageOpen(true)
     textarea.current?.focus()
   }
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
@@ -580,6 +584,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
     </StepTargetsContext.Provider>
+    {usageOpen && <UsagePanel onClose={() => { setUsageOpen(false); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
       {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds, watchers: delivery.watchers, watchingHosts: delivery.watchingHosts,

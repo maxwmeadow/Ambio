@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Type /usage to see how much of each agent's plan limits you have used and when
+  they reset: Claude Code, Codex and Antigravity read directly, Devin and Cursor
+  from their own /usage, and where Copilot, Grok and Muse show theirs. A limit
+  past 80% is called out.
+- Copilot, Devin and Grok's own commands appear in the / menu, and Copilot gets
+  attached images.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.

@@ -7,6 +7,7 @@ import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
+import type { ClientUsage } from '../src/shared/agentUsage'
 import type { ConnectionTestResult } from './agentConnectionTest'
 
 export type { ConnectionCheck, ConnectionTestResult } from './agentConnectionTest'
@@ -235,6 +236,7 @@ contextBridge.exposeInMainWorld('ambio', {
   openAttachment: (path: string): Promise<void> => ipcRenderer.invoke('attachments:open', path),
   previewAttachment: (path: string): Promise<string> => ipcRenderer.invoke('attachments:preview', path),
   listAgentCommands: (workspaceId: string, hostId: string): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId),
+  listAgentUsage: (): Promise<ClientUsage[]> => ipcRenderer.invoke('agent:usage'),
   installCli: (): Promise<{ ok: boolean; path?: string; manual?: string; detail: string }> => ipcRenderer.invoke('cli:install'),
   takeWhatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:take-whats-new'),
   whatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:whats-new'),
@@ -488,6 +490,7 @@ declare global {
       openAttachment: (path: string) => Promise<void>
       previewAttachment: (path: string) => Promise<string>
       listAgentCommands: (workspaceId: string, hostId: string) => Promise<AgentCommand[]>
+      listAgentUsage: () => Promise<ClientUsage[]>
       installCli: () => Promise<{ ok: boolean; path?: string; manual?: string; detail: string }>
       takeWhatsNew: () => Promise<{ version: string; notes: string } | null>
       whatsNew: () => Promise<{ version: string; notes: string } | null>

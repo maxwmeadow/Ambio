@@ -93,6 +93,17 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(textbox).toHaveValue('')
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(settings).toHaveCount(0)
+    // /usage: each agent's plan limits, read without spending a request; a window past 80% is called out.
+    await textbox.fill('/usage')
+    await textbox.press('Enter')
+    const usage = page.getByRole('dialog', { name: 'Usage limits' })
+    const agy = usage.locator('.ambio-usage__client', { hasText: 'Antigravity CLI' })
+    await expect(agy.getByRole('meter', { name: 'Antigravity CLI, Weekly (Gemini Models)' })).toHaveAttribute('aria-valuenow', '88')
+    await expect(agy).toHaveAttribute('data-warning', 'true')
+    await expect(agy).toContainText('40% used')
+    await page.screenshot({ path: 'test-results/usage-panel.png' })
+    await page.keyboard.press('Escape')
+    await expect(usage).toHaveCount(0)
     // The agent's command goes with the message and runs before the request.
     await textbox.fill('/pl')
     await textbox.press('Enter')

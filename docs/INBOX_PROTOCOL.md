@@ -418,6 +418,26 @@ every requirement. Reopening does not stop an external agent already editing fil
   `.claude/commands` and `.claude/skills` (it lists them only once sent a message),
   Codex's `skills/list`, and the `available_commands_update` an ACP agent sends when
   an empty scratch session opens.
+- `/usage` shows each runnable client's plan limits (`electron/agentUsage.ts`), read
+  without a model request where the client allows; `scripts/usage-live-check.mjs`
+  runs the readers against the clients installed on a machine.
+
+### What each client gets (2026-11-12)
+
+"Checked" means run against a real install (Claude Code 2.1.322, Codex 0.162.1,
+agy 1.5.6, Copilot CLI 1.0.98). "Docs" means built from the vendor's documentation
+or protocol and covered by stand-in tests, not yet run against a real install.
+
+| Client | Transport | Attached images | Its own commands | Plan limits (/usage) |
+|---|---|---|---|---|
+| Claude Code | stream-json | image blocks (checked) | `.claude` commands and skills, run before the request (checked) | `claude -p "/usage"`, no turn (checked) |
+| Codex | App Server | `localImage` (checked) | `skills/list`, sent as a skill item (checked) | `account/rateLimits/read` (checked) |
+| Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy -p "/usage" --output-format stream-json` (checked) |
+| Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | none headless: status bar and github.com/settings/billing (checked) |
+| Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
+| Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |
+| Grok | ACP (`grok agent stdio`) | ACP `image` if declared (docs: not documented) | asked over ACP; not documented | none: xAI account usage view (docs) |
+| Muse | Muse Session Protocol | by path | not listed by its protocol | none: Meta account (docs) |
 - `get_inbox({messageHandle, contextOffset: 0})` fetches original context in pages of at most
   12,000 Unicode characters. Continue from `nextOffset`; `-1` means complete. Fetching
   context does not claim another instruction. The handle must still own the message.

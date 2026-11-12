@@ -520,6 +520,11 @@ const copilotAccess = (turn: DriverTurn): string[] => turn.mode === 'build'
   ? ['--yolo']
   : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
 
+/** Image types Copilot's --attachment takes (docs.github.com, Copilot CLI overview). */
+const COPILOT_IMAGE = /\.(png|jpe?g|gif|webp|heic|heif)$/i
+/** Attached images for Copilot's print mode; ACP turns get them from acpPrompt. */
+const copilotImages = (turn: DriverTurn) => (turn.attachments ?? []).filter(item => item.kind === 'image' && COPILOT_IMAGE.test(item.path))
+
 const copilotCli: AgentDriver = {
   // Copilot's print mode does not report the session it ran in. Its ACP
   // server (a public preview) keeps sessions, so that is tried first and
@@ -532,7 +537,8 @@ const copilotCli: AgentDriver = {
   plan(turn) {
     return {
       args: [
-        '--prompt', turn.prompt,
+        '--prompt', copilotImages(turn).length ? turn.prompt + attachedImagesNote(copilotImages(turn).length) : turn.prompt,
+        ...copilotImages(turn).map(item => `--attachment=${item.path}`),
         ...modelFlag(turn),
         '--additional-mcp-config', JSON.stringify({ mcpServers: { ambio: { ...mcpServer(turn), tools: ['*'] } } }),
         ...copilotAccess(turn),

@@ -38,6 +38,7 @@ import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
+import { clientUsage } from './agentUsage'
 import { validCommandCall } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
@@ -1658,6 +1659,10 @@ function setupIPC(): void {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     return project && target ? listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir()) : []
   })
+  // Each agent Ambio can start: how much of its plan limits is used (/usage).
+  ipcMain.handle('agent:usage', () => Promise.all(availableTargets()
+    .filter(host => host.route === 'run' && host.available)
+    .map(host => clientUsage(host.id, host.label, host.launcher))))
   ipcMain.handle('agent:models', (_event, hostId: string) => {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
