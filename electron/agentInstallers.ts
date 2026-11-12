@@ -241,8 +241,12 @@ export function installToolsEntry(host: HostDescriptor, command: string, args: s
         if (next === source) continue
         fs.writeFileSync(location.path, next, 'utf8')
         changed.push(location.path)
+      } else if (location.format === 'xml') {
+        const source = fs.readFileSync(location.path, 'utf8')
+        if (!source.includes('<entry key="ambio">')) continue
+        const result = upsertJetBrainsXml(location.path, command, hostArgs, TOOLS_SERVER_NAME)
+        if (result.ok && fs.readFileSync(location.path, 'utf8') !== source) changed.push(location.path)
       }
-      // JetBrains' XML keeps one entry per server under its own key; Ambio tools is not added there yet.
     } catch { /* a file Ambio cannot read keeps Ambio's entry alone */ }
   }
   return changed
@@ -345,6 +349,8 @@ export function upsertJetBrainsXml(
   path: string,
   command: string,
   args: string[],
+  // Ambio's own server, or Ambio tools beside it.
+  name = 'ambio',
 ): InstallResult {
   try {
     fs.mkdirSync(join(path, '..'), { recursive: true })
@@ -352,9 +358,9 @@ export function upsertJetBrainsXml(
       .map(arg => `<arg value="${escapeXmlAttribute(arg)}" />`)
       .join('\n              ')
     const ambioEntry = [
-      '        <entry key="ambio">',
+      `        <entry key="${name}">`,
       '          <value>',
-      `            <McpServerConfiguration name="ambio" command="${escapeXmlAttribute(command)}">`,
+      `            <McpServerConfiguration name="${name}" command="${escapeXmlAttribute(command)}">`,
       '              <args>',
       `              ${argsXml}`,
       '              </args>',
@@ -381,8 +387,8 @@ export function upsertJetBrainsXml(
 
     const existing = fs.readFileSync(path, 'utf8')
     let updated: string
-    if (existing.includes('<entry key="ambio">')) {
-      updated = existing.replace(/<entry key="ambio">[\s\S]*?<\/entry>/, ambioEntry.trim())
+    if (existing.includes(`<entry key="${name}">`)) {
+      updated = existing.replace(new RegExp(`<entry key="${name}">[\\s\\S]*?<\\/entry>`), ambioEntry.trim())
     } else if (existing.includes('<map>')) {
       updated = existing.replace('<map>', `<map>\n${ambioEntry}`)
     } else {

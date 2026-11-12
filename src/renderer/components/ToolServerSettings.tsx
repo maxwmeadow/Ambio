@@ -203,11 +203,10 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
       <header className="ambio-tool-servers__intro">
         <p>Add an MCP server once and every agent you’ve connected to Ambio gets its tools.</p>
         <small>
+          Agents get them as <strong>Ambio tools</strong> while Ambio is open: Ambio chat, every agent Ambio runs for you, and
           {list.agents.length > 0
-            ? <>Available in {list.agents.join(', ')} as <strong>Ambio tools</strong>. Agents see new servers in their next session.</>
-            : list.servers.length > 0
-              ? <>Connect an agent under Agents so it gets these tools.</>
-              : <>Agents get them as <strong>Ambio tools</strong>, beside Ambio, while Ambio is open.</>}
+            ? <> {list.agents.join(', ')} in {list.agents.length === 1 ? 'its own app' : 'their own apps'}.</>
+            : <> any agent you connect under Agents, in its own app.</>}
         </small>
       </header>
 

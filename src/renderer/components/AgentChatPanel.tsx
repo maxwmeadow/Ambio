@@ -7,6 +7,7 @@ import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { useSheetStore, type CanvasMessage } from '../store/sheetStore'
 import { inboxStatus, requestText, WORK_ORDER_MODES, workOrderNote } from './inboxModel'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
+import { isAmbioToolsPermission } from '../../shared/toolServers'
 import '../styles/agentChat.css'
 
 /**
@@ -208,7 +209,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
       <strong>The agent is asking: {item.permission}</strong>
       {item.patterns.length > 0 && <code>{item.patterns.join('\n')}</code>}
       <div>
-        {snapshot.conversation.mode === 'build' && <button type="button" className="ambio-inbox__permission-allow" disabled={chat.busy} onClick={() => { void chat.approve(item.id, true) }}>Allow</button>}
+        {(snapshot.conversation.mode === 'build' || isAmbioToolsPermission(item.permission)) && <button type="button" className="ambio-inbox__permission-allow" disabled={chat.busy} onClick={() => { void chat.approve(item.id, true) }}>Allow</button>}
         <button type="button" disabled={chat.busy} onClick={() => { void chat.approve(item.id, false) }}>Don&rsquo;t allow</button>
         <small>It waits for your answer.</small>
       </div>

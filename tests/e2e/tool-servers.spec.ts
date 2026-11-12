@@ -81,7 +81,7 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
     await expect(server).toContainText('2 tools')
     await expect(server).toContainText('All projects')
     await expect(server).toContainText('Says things back.')
-    await expect(dialog.getByText(/Available in Claude/)).toBeVisible()
+    await expect(dialog.getByText(/Ambio chat, every agent Ambio runs for you, and\s+Claude in its own app/)).toBeVisible()
     await expect(input).toHaveValue('')
 
     const claude = JSON.parse(fs.readFileSync(claudeConfig, 'utf8'))

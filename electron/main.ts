@@ -47,7 +47,7 @@ import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
 import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage, chatDeepLink } from './agentDelivery'
-import { agentDriver, mcpEnvironment, turnMode } from './agentDrivers'
+import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
 import { workOrderHandoff } from '../src/shared/workOrderHandoff'
 import type { DeliveryRequest, MappingBinding } from '../src/shared/agentDelivery'
 import {
@@ -436,6 +436,16 @@ function toolsLaunchSpec(): { command: string; args: string[] } {
     return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, toolsServerPath()] }
   }
   return { command: resolveNodeCommand(), args: [toolsServerPath()] }
+}
+
+/**
+ * How an agent Ambio runs (or Ambio chat) launches Ambio tools. Always given
+ * when this install has the bridge: a session can outlive the turn it started
+ * in, and a server added later reaches it as a changed tool list. With no
+ * servers the bridge offers no tools.
+ */
+function ambioToolsLaunch(): { command: string; args: string[] } | undefined {
+  return fs.existsSync(toolsServerPath()) ? toolsLaunchSpec() : undefined
 }
 
 /**
@@ -1005,7 +1015,7 @@ function setupIPC(): void {
   agentChat = new AgentChat({
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
-    providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec,
+    providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
     mappingCredentials: async (workspaceId, id) => {
       const response = await archdJson(`/api/mapping-attempts/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ workspaceId }) })
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
@@ -1845,7 +1855,7 @@ function setupIPC(): void {
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, cwd: workPath, mapping, ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { mode, messageId: request.messageId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
@@ -1877,9 +1887,7 @@ function setupIPC(): void {
           // ACP agents offer the model only the servers named here (Antigravity
           // CLI 1.5.6 connects to the ones in its own config but does not list
           // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
-          ...(!mapping && toolsGateway.statuses().length > 0 && fs.existsSync(toolsServerPath())
-            ? [(spec => ({ name: TOOLS_SERVER_NAME, command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: [{ name: 'AMBIO_TOOLS_CWD', value: workPath }] }))(toolsLaunchSpec())]
-            : []),
+          ...((tools => tools ? [{ name: TOOLS_SERVER_NAME, command: tools.command, args: tools.args, env: Object.entries(tools.env).map(([name, value]) => ({ name, value })) }] : [])(toolsServer({ ...turn, hostId: request.hostId }))),
         ],
       } : undefined
       // A host with both ways in is tried as a session first; print mode is the

@@ -67,6 +67,13 @@ export interface ToolServerList {
 export const TOOLS_SERVER_NAME = 'ambio-tools'
 
 /**
+ * Whether an Ambio chat permission request is a call to one of these servers
+ * (the harness names MCP tools `<server>_<tool>`). Those ask in every mode,
+ * as other agents do, so the person can allow them outside Build too.
+ */
+export const isAmbioToolsPermission = (permission: string) => permission.startsWith(`${TOOLS_SERVER_NAME}_`)
+
+/**
  * Above this many tools, Ambio tools offers two tools (list, then call) in
  * place of the whole list. Codex's model API takes at most 128 tools for the
  * whole request, the agent's own tools included, and long lists cost every
@@ -74,8 +81,30 @@ export const TOOLS_SERVER_NAME = 'ambio-tools'
  */
 export const TOOL_LIST_LIMIT = 100
 
-/** Tool names travel through model APIs that allow at most 64 characters. */
-const TOOL_NAME_MAX = 64
+/**
+ * Clients that send fewer MCP tools to the model than that, by the host id
+ * the bridge is launched with (installer id, or the id of the agent Ambio
+ * runs). Each leaves room for Ambio's own 15 tools.
+ */
+const HOST_TOOL_LIMITS: Record<string, number> = {
+  // Cursor passes the model at most 40 MCP tools.
+  cursor: 25, 'cursor-cli': 25,
+  // Windsurf's Cascade takes at most 100 tools in all.
+  windsurf: 80, 'devin-cli': 80,
+}
+
+/** How many tools Ambio tools lists for this client before offering list_tools and call_tool instead. */
+export function toolListLimit(host?: string): number {
+  return (host && HOST_TOOL_LIMITS[host]) || TOOL_LIST_LIMIT
+}
+
+/**
+ * Model APIs take tool names of at most 64 characters, and clients prefix the
+ * server's: the longest common prefix is Claude Code's `mcp__ambio-tools__`
+ * (18; VS Code and Antigravity write `mcp_ambio-tools_`). So Ambio tools'
+ * own names stay within 46.
+ */
+const TOOL_NAME_MAX = 46
 
 export const isRemote = (config: ToolServerConfig): config is RemoteToolServer & ToolServerConfig =>
   typeof (config as RemoteToolServer).url === 'string'

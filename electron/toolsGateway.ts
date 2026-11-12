@@ -9,7 +9,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { ToolListChangedNotificationSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js'
 import {
-  TOOL_LIST_LIMIT, allServers, expandEnv, exposedToolName, gatewayInstructions, isRemote, normalizeToolsFile,
+  allServers, toolListLimit, expandEnv, exposedToolName, gatewayInstructions, isRemote, normalizeToolsFile,
   placeholders, scopeKey, serversFor, withServer, withoutServer,
   type ConnectionState, type ScopedToolServer, type ToolServerConfig, type ToolServerScope, type ToolServerStatus, type ToolsFile,
 } from '../src/shared/toolServers.ts'
@@ -358,7 +358,7 @@ export class ToolsGateway {
   }
 
   /** The tools and instructions for an agent working in `cwd`, waiting up to `waitMs` for servers still starting. */
-  async toolsFor(cwd: string | undefined, waitMs = 0): Promise<{ version: number; instructions: string; tools: ExposedTool[] }> {
+  async toolsFor(cwd: string | undefined, waitMs = 0, host?: string): Promise<{ version: number; instructions: string; tools: ExposedTool[] }> {
     const connections = this.active(cwd)
     const starting = connections.map(connection => connection.state === 'failed' ? Promise.resolve() : connection.start())
     if (waitMs > 0) await Promise.race([Promise.allSettled(starting), delay(waitMs)])
@@ -369,7 +369,7 @@ export class ToolsGateway {
       ready: connection.state === 'ready',
     })), true)
     const tools = this.exposed(connections).map(entry => entry.tool)
-    if (tools.length <= TOOL_LIST_LIMIT) return { version: this.version, instructions, tools }
+    if (tools.length <= toolListLimit(host)) return { version: this.version, instructions, tools }
     return { version: this.version, instructions, tools: indexTools(connections.map(connection => connection.server.name)) }
   }
 
@@ -440,7 +440,7 @@ export class ToolsGateway {
       const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, any> : {}
       const cwd = typeof body.cwd === 'string' ? body.cwd : undefined
       switch (request.url) {
-        case '/tools': return send(200, await this.toolsFor(cwd, Math.min(Number(body.waitMs) || 0, 30_000)))
+        case '/tools': return send(200, await this.toolsFor(cwd, Math.min(Number(body.waitMs) || 0, 30_000), typeof body.host === 'string' ? body.host : undefined))
         case '/call': return send(200, await this.call(cwd, String(body.name ?? ''), body.arguments ?? {}))
         case '/wait': {
           // Long poll: answers as soon as anything changes, or after 25 s.

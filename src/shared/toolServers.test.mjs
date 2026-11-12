@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  describeServer, exposedToolName, expandEnv, serversToJson, gatewayInstructions, normalizeToolsFile, parseServerInput, placeholders,
+  describeServer, exposedToolName, expandEnv, serversToJson, toolListLimit, gatewayInstructions, normalizeToolsFile, parseServerInput, placeholders,
   projectRootFor, serversFor, suggestName, withServer, withoutServer,
 } from './toolServers.ts'
 
@@ -114,7 +114,7 @@ test('tool names stay within what model APIs accept', () => {
   assert.equal(exposedToolName('github', 'create_issue'), 'github__create_issue')
   assert.equal(exposedToolName('a.b', 'do it'), 'a_b__do_it')
   const long = exposedToolName('server', 'x'.repeat(80))
-  assert.equal(long.length, 64)
+  assert.equal(long.length, 46)
   assert.notEqual(long, exposedToolName('server', 'x'.repeat(81)))
 })
 
@@ -123,4 +123,12 @@ test('instructions say the tools are not Ambio’s and what each server is for',
   assert.match(text, /not Ambio’s own tools/)
   assert.match(text, /- unity: Controls the Unity Editor\.\n {2}Open a scene first\./)
   assert.match(gatewayInstructions([], false), /Ambio is not running/)
+})
+
+test('clients that send fewer tools to the model get the short list sooner', () => {
+  assert.equal(toolListLimit(), 100)
+  assert.equal(toolListLimit('claude-code'), 100)
+  assert.equal(toolListLimit('cursor'), 25)
+  assert.equal(toolListLimit('cursor-cli'), 25)
+  assert.equal(toolListLimit('windsurf'), 80)
 })

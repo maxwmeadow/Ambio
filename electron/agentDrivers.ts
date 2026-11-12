@@ -7,6 +7,7 @@ import { followCodexTranscript } from './codexTranscript.ts'
 import { attachedImagesNote, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type CommandCall } from '../src/shared/agentCommands.ts'
+import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 
 /**
  * How Ambio drives each agent CLI for one turn of a conversation.
@@ -35,6 +36,12 @@ export interface DriverTurn {
   cwd?: string
   mode: TurnMode
   mcp: DriverLauncher
+  /**
+   * Ambio tools (the MCP servers the person added in Ambio), when they have
+   * any. Every driver that names Ambio's server for a run names this beside
+   * it, except on a mapping turn.
+   */
+  tools?: DriverLauncher
   workspaceId: string
   prompt: string
   /** The host session an earlier turn of this conversation ran in. */
@@ -178,6 +185,22 @@ function mcpServer(turn: DriverTurn) {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
     env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.messageId, turn.mapping),
   }
+}
+
+/** The Ambio tools server for this run, or undefined (none set up, or a mapping turn). */
+export function toolsServer(turn: Pick<DriverTurn, 'tools' | 'hostId' | 'cwd' | 'mapping'>) {
+  if (!turn.tools || turn.mapping) return undefined
+  return {
+    command: turn.tools.command, args: [...turn.tools.args, `--ambio-host=${turn.hostId}`],
+    // Project servers apply by folder; the bridge may start somewhere else.
+    env: turn.cwd ? { AMBIO_TOOLS_CWD: turn.cwd } as Record<string, string> : {},
+  }
+}
+
+/** Ambio's server, and Ambio tools when this run has them, keyed as MCP configs name servers. */
+function mcpServers(turn: DriverTurn, extra: Record<string, unknown> = {}) {
+  const tools = toolsServer(turn)
+  return { ambio: { ...mcpServer(turn), ...extra }, ...(tools ? { [TOOLS_SERVER_NAME]: { ...tools, ...extra } } : {}) }
 }
 
 /** What a tool call was for, in a few words: the file, command or pattern. */
@@ -358,7 +381,7 @@ const claudeCode: AgentDriver = {
         // and so wins over an "ambio" entry in their settings (Claude Code
         // 2.1.198). A mapping turn holds a scoped credential and uses only Ambio.
         ...(turn.mapping ? ['--strict-mcp-config'] : []),
-        '--mcp-config', JSON.stringify({ mcpServers: { ambio: mcpServer(turn) } }),
+        '--mcp-config', JSON.stringify({ mcpServers: mcpServers(turn) }),
         // A question or a proposal loses the tools that write files, at every
         // level (deny rules hold even when bypassing).
         ...(building ? [] : ['--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit']),
@@ -466,6 +489,13 @@ const codex: AgentDriver = {
       ...(turn.messageId ? ['-c', `mcp_servers.ambio.env.AMBIO_RUN_MESSAGE_ID=${JSON.stringify(turn.messageId)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
+      // Ambio tools keeps Codex's own approvals: they are other people's tools.
+      ...((tools => tools ? [
+        '-c', `mcp_servers.${TOOLS_SERVER_NAME}.command=${JSON.stringify(tools.command)}`,
+        '-c', `mcp_servers.${TOOLS_SERVER_NAME}.args=${JSON.stringify(tools.args)}`,
+        ...Object.entries(tools.env).flatMap(([key, value]) => ['-c', `mcp_servers.${TOOLS_SERVER_NAME}.env.${key}=${JSON.stringify(value)}`]),
+        '-c', `mcp_servers.${TOOLS_SERVER_NAME}.enabled=true`,
+      ] : [])(toolsServer(turn))),
     ]
     return {
       stdin: turn.prompt,
@@ -533,14 +563,14 @@ const copilotCli: AgentDriver = {
   // Copilot's ACP server does not load MCP servers a client names in
   // session/new (copilot 1.0.98: the session had none of Ambio's tools), so
   // Ambio's is given on its command line, as print mode does.
-  acpArgs: turn => ['--acp', ...modelFlag(turn), ...copilotAccess(turn), '--additional-mcp-config', JSON.stringify({ mcpServers: { ambio: { ...mcpServer(turn), tools: ['*'] } } })],
+  acpArgs: turn => ['--acp', ...modelFlag(turn), ...copilotAccess(turn), '--additional-mcp-config', JSON.stringify({ mcpServers: mcpServers(turn, { tools: ['*'] }) })],
   plan(turn) {
     return {
       args: [
         '--prompt', copilotImages(turn).length ? turn.prompt + attachedImagesNote(copilotImages(turn).length) : turn.prompt,
         ...copilotImages(turn).map(item => `--attachment=${item.path}`),
         ...modelFlag(turn),
-        '--additional-mcp-config', JSON.stringify({ mcpServers: { ambio: { ...mcpServer(turn), tools: ['*'] } } }),
+        '--additional-mcp-config', JSON.stringify({ mcpServers: mcpServers(turn, { tools: ['*'] }) }),
         ...copilotAccess(turn),
         '--no-ask-user',
       ],
@@ -611,7 +641,7 @@ function antigravityRefusal(line: string): DriverOutput {
   const needed = /required the "([a-z_]+)" permission/i.exec(line)?.[1]
   if (!needed) return NOTHING
   return { events: [{ kind: 'error', text: needed === 'mcp'
-    ? 'Antigravity CLI did not let the agent use Ambio’s tools: its print mode cannot ask you for permission. Add Ambio to Antigravity again in Settings → Agents (that allows them), or add "mcp(ambio/*)" to permissions.allow in ~/.gemini/antigravity-cli/settings.json, then send again.'
+    ? 'Antigravity CLI did not let the agent use an MCP tool: its print mode cannot ask you for permission. For Ambio’s own tools, add Ambio to Antigravity again in Settings → Agents (that allows them) or add "mcp(ambio/*)" to permissions.allow in ~/.gemini/antigravity-cli/settings.json. For the MCP servers you added in Ambio, add "mcp(ambio-tools/*)" there if you trust them all, or use the Antigravity conversation that asks you each time. Then send again.'
     : `Antigravity CLI stopped the turn: the agent needed the "${needed}" permission, which its print mode cannot ask you for, and it ends the run on a refusal. Send this turn to Antigravity's own chat instead, or allow that action in ~/.gemini/antigravity-cli/settings.json.` }] }
 }
 // Antigravity streams a response as text deltas; each step's text is gathered

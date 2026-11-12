@@ -31,7 +31,9 @@ in the app as "What's New" after updating, so write it for users.
   `claude mcp add` command), for all projects or the projects you tick. Claude Code,
   Codex, Antigravity and the other agents you've connected to Ambio get its
   tools as Ambio tools while Ambio is open. Each server starts once and is
-  shared by all of them.
+  shared by all of them. Ambio chat and every agent Ambio runs get them too, and
+  each call asks you first. Type /mcp in the message box, or choose Agent > MCP
+  Servers…, to open them.
 - Attached images show as thumbnails; click one to see it full size. Everything
   attached to a message sits in one row you can scroll sideways, and each item
   has its own remove button.

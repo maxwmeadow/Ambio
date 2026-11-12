@@ -194,3 +194,44 @@ test('Ambio tools is not added where Ambio is not installed', async () => {
     cleanup()
   }
 })
+
+test('every host Ambio installs into gets Ambio tools beside Ambio, in its own format, and loses it on uninstall', async () => {
+  const { installToolsEntry, readJson } = await import('./agentInstallers.ts')
+  const { home, appData, project, cleanup } = fixture()
+  // Where a host keeps servers, whether it names this server there.
+  const has = (location, name) => {
+    if (!fs.existsSync(location.path)) return false
+    if (location.format === 'json') {
+      let node = readJson(location.path)
+      for (const key of location.keyPath) node = node?.[key]
+      return !!node && Object.hasOwn(node, name)
+    }
+    const text = fs.readFileSync(location.path, 'utf8')
+    return location.format === 'toml'
+      ? text.split(/\r?\n/).some(line => [`[mcp_servers.${name}]`, `[mcp_servers."${name}"]`].includes(line.trim()))
+      : text.includes(`<entry key="${name}">`)
+  }
+  try {
+    const hosts = buildHosts(home, appData, 'linux')
+    const covered = []
+    for (const host of hosts) {
+      assert.equal(host.install('/opt/ambio/archd', ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/mcp.mjs'], '# Ambio - map', project).ok, true, host.id)
+      installToolsEntry(host, '/opt/ambio/archd', ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/ambio-tools.mjs'], project)
+      const withAmbio = host.serverLocations(project).filter(location => has(location, 'ambio'))
+      assert.ok(withAmbio.length > 0, `${host.id} has Ambio somewhere`)
+      for (const location of withAmbio) assert.ok(has(location, 'ambio-tools'), `${host.id}: ${location.path} has Ambio tools`)
+      covered.push(host.id)
+    }
+    assert.deepEqual(covered, hosts.map(host => host.id), 'no host is skipped')
+    const xml = hosts.find(host => host.id === 'jetbrains').serverLocations(project).find(location => has(location, 'ambio-tools'))
+    assert.match(fs.readFileSync(xml.path, 'utf8'), /<McpServerConfiguration name="ambio-tools" command="\/opt\/ambio\/archd">[\s\S]*?--ambio-host=jetbrains/)
+
+    uninstallAll(hosts, project)
+    for (const host of hosts) for (const location of host.serverLocations(project)) {
+      if (has(location, 'ambio-tools')) assert.fail(`${host.id}: ${location.path} still has Ambio tools:
+${fs.readFileSync(location.path, 'utf8')}`)
+    }
+  } finally {
+    cleanup()
+  }
+})

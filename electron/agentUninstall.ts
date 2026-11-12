@@ -99,7 +99,7 @@ export function uninstallHost(host: HostDescriptor, projectRoot: string | undefi
         if (outcome === 'unreadable') unreadable.push(location.path)
       } else {
         const source = fs.readFileSync(location.path, 'utf8')
-        const next = location.format === 'toml' ? removeTomlAmbioTable(removeTomlAmbioTable(source), TOOLS_SERVER_NAME) : removeXmlAmbioEntry(source)
+        const next = location.format === 'toml' ? removeTomlAmbioTable(removeTomlAmbioTable(source), TOOLS_SERVER_NAME) : removeXmlAmbioEntry(removeXmlAmbioEntry(source), TOOLS_SERVER_NAME)
         if (next !== source) {
           fs.writeFileSync(location.path, next, 'utf8')
           removed.push(location.path)

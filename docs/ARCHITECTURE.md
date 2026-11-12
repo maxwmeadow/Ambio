@@ -1202,10 +1202,29 @@ instructions. It long-polls the gateway and sends `tools/list_changed`. Above
 `TOOL_LIST_LIMIT` (100) tools it offers `list_tools` and `call_tool` instead.
 Without Ambio running it has no tools and its instructions say so. Mapping
 turns don't get it (Claude Code `--strict-mcp-config`, Codex's replaced
-`mcp_servers` table). ACP agents Ambio runs get it in `session/new`
-`mcpServers` beside `ambio`, with `AMBIO_TOOLS_CWD` set to the turn's folder:
-Antigravity CLI connects to the servers in its own config but offers the model
-only the tools of servers the session names.
+`mcp_servers` table).
+
+Every client gets it, by how that client takes MCP servers:
+
+- Installed agents: `installToolsEntry` writes it beside `ambio` in each host's
+  JSON, TOML or JetBrains XML (all twelve installer hosts), and uninstall
+  removes it.
+- Agents Ambio runs: drivers name it beside `ambio` through `toolsServer`
+  (`DriverTurn.tools`): Claude Code's `--mcp-config`, Codex's `-c
+  mcp_servers.ambio-tools.*` (exec and App Server, without Ambio's own
+  auto-approval), Copilot CLI's `--additional-mcp-config`, and `session/new`
+  `mcpServers` for ACP and Muse agents (Antigravity, Grok, Windsurf's Devin,
+  Muse), which offer the model only servers the session names. Cursor CLI reads
+  its installed config. `AMBIO_TOOLS_CWD` carries the turn's folder.
+- Ambio chat: its harness config names it, and `<ambio-tools>_*` asks in every
+  mode; Ask and Propose can allow those calls (`isAmbioToolsPermission`).
+
+Runs and Ambio chat always get the bridge (with no servers it lists nothing),
+so a long session picks up servers added later. Tool names stay within 46
+characters so a client's prefix (`mcp__ambio-tools__`) keeps them under 64,
+and `toolListLimit` lowers the list/call threshold for clients that send the
+model fewer tools (Cursor, Windsurf). Antigravity's print mode refuses MCP calls
+it cannot ask about; Ambio does not allow `mcp(ambio-tools/*)` for the person.
 
 Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
 installed mapping/inbox/build skills and MCP connection/prompt instructions.

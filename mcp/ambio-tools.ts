@@ -15,6 +15,8 @@ import { gatewayInstructions } from '../src/shared/toolServers.ts'
 const ENDPOINT_PATH = process.env.AMBIO_TOOLS_ENDPOINT ?? join(homedir(), '.ambio', 'tools-gateway.json')
 // An agent Ambio runs passes its project folder; an installed entry starts in the agent's own folder.
 const CWD = process.env.AMBIO_TOOLS_CWD || process.cwd()
+// Which client started this bridge (installers and runs pass --ambio-host); some list fewer tools.
+const HOST = process.argv.find(arg => arg.startsWith('--ambio-host='))?.slice('--ambio-host='.length)
 
 class NotRunning extends Error {}
 
@@ -33,7 +35,7 @@ async function gateway<T>(path: string, body: Record<string, unknown>, signal?: 
     response = await fetch(`${url}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ cwd: CWD, ...body }),
+      body: JSON.stringify({ cwd: CWD, host: HOST, ...body }),
       signal,
     })
   } catch (error) {

@@ -606,3 +606,29 @@ test("a command the person called runs first; when its turn ends, Ambio's reques
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed')
 })
+
+test('every agent Ambio runs gets Ambio tools beside Ambio, and a mapping turn does not', async () => {
+  const { toolsServer } = await import('./agentDrivers.ts')
+  const tools = { command: 'node', args: ['ambio-tools.mjs'] }
+  const mapping = { attempt: { id: 'a1' }, token: 't' }
+  const flag = (args, name) => JSON.parse(args[args.indexOf(name) + 1]).mcpServers
+  // Claude Code
+  assert.deepEqual(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).args, '--mcp-config')['ambio-tools'],
+    { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=claude-code'], env: { AMBIO_TOOLS_CWD: '/proj' } })
+  assert.equal(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).args, '--mcp-config')['ambio-tools'], undefined)
+  assert.equal(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).args, '--mcp-config')['ambio-tools'], undefined)
+  // Codex exec and App Server, without Ambio's own auto-approval.
+  const codex = deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).args
+  assert.ok(codex.includes('mcp_servers.ambio-tools.command="node"'))
+  assert.ok(codex.includes('mcp_servers.ambio-tools.env.AMBIO_TOOLS_CWD="/proj"'))
+  assert.ok(!codex.some(arg => arg.includes('ambio-tools.default_tools_approval_mode')))
+  assert.ok(agentDriver('codex').appServerArgs({ hostId: 'codex', mcp, workspaceId: 'ws', prompt: 'p', mode: 'ask', cwd: '/proj', tools }).includes('mcp_servers.ambio-tools.enabled=true'))
+  assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).args.join(' ').includes('ambio-tools'))
+  // Copilot CLI, over ACP and in print mode.
+  const copilot = agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', mode: 'build', tools })
+  assert.deepEqual(flag(copilot, '--additional-mcp-config')['ambio-tools'].tools, ['*'])
+  assert.ok(flag(deliveryPlan('copilot-cli', mcp, 'ws', 'p', { tools }).args, '--additional-mcp-config')['ambio-tools'])
+  // ACP and Muse agents (Antigravity, Grok, Windsurf's Devin, Muse) get it in their session from main.ts through toolsServer.
+  assert.deepEqual(toolsServer({ tools, hostId: 'devin-cli', cwd: '/proj' }), { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=devin-cli'], env: { AMBIO_TOOLS_CWD: '/proj' } })
+  assert.equal(toolsServer({ tools, hostId: 'grok', cwd: '/proj', mapping }), undefined)
+})
