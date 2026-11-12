@@ -294,12 +294,73 @@
   gap: 6px;
 }
 
-.ambio-tool-servers__buttons input {
-  width: 34px;
-  height: 18px;
-  margin-left: 4px;
-  accent-color: #2f5f56;
+/* Edit, Remove, Try again: text-weight actions, so the server name leads. */
+.ambio-tool-servers__quiet {
+  padding: 3px 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #34403c;
+  font-size: 12px;
   cursor: pointer;
+}
+
+.ambio-tool-servers__quiet:hover {
+  border-color: #cfccc0;
+  background: #f7f6f1;
+}
+
+.ambio-tool-servers__quiet--danger:hover {
+  border-color: #d9b8b1;
+  background: #f4e4df;
+  color: #824139;
+}
+
+.ambio-tool-servers__quiet:focus-visible,
+.ambio-tool-servers__switch:focus-visible {
+  outline: 2px solid #2f5f56;
+  outline-offset: 1px;
+}
+
+/* On/off: a sliding switch rather than a checkbox. */
+.ambio-tool-servers__switch {
+  position: relative;
+  width: 30px;
+  height: 16px;
+  flex: 0 0 auto;
+  margin: 0 0 0 6px;
+  border: 1px solid #8a948f;
+  border-radius: 8px;
+  background: #dcd9ce;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ambio-tool-servers__switch::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #f7f6f1;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
+  content: '';
+  transition: transform 120ms ease;
+}
+
+.ambio-tool-servers__switch:checked {
+  border-color: #2f5f56;
+  background: #2f5f56;
+}
+
+.ambio-tool-servers__switch:checked::before {
+  transform: translateX(14px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-tool-servers__switch,
+  .ambio-tool-servers__switch::before { transition: none; }
 }
 
 .ambio-tool-servers__about {
@@ -326,16 +387,58 @@
   font-size: 12px;
 }
 
-.ambio-tool-servers__tools ul {
-  margin: 6px 0 0;
-  padding-left: 18px;
+.ambio-tool-servers__tools summary {
+  width: fit-content;
   color: #34403c;
-  line-height: 1.6;
+  cursor: pointer;
 }
 
-.ambio-tool-servers__tools span {
-  margin-left: 8px;
+/* Name and what it does, in two aligned columns; long lists scroll in place. */
+.ambio-tool-servers__tool-list {
+  display: grid;
+  max-height: 280px;
+  grid-template-columns: fit-content(42%) minmax(0, 1fr);
+  margin: 8px 0 0;
+  overflow-y: auto;
+  border: 1px solid #dcd9ce;
+  background: #f7f6f1;
+}
+
+.ambio-tool-servers__tool {
+  display: contents;
+}
+
+.ambio-tool-servers__tool dt,
+.ambio-tool-servers__tool dd {
+  margin: 0;
+  padding: 6px 10px;
+  border-top: 1px solid #e6e3da;
+  line-height: 1.45;
+}
+
+.ambio-tool-servers__tool:first-child dt,
+.ambio-tool-servers__tool:first-child dd {
+  border-top: 0;
+}
+
+.ambio-tool-servers__tool dt {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-tool-servers__tool dt code {
+  color: #1f2a26;
+  font-size: 11.5px;
+}
+
+.ambio-tool-servers__tool dd {
+  display: -webkit-box;
+  overflow: hidden;
   color: #5f6b66;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 @media (max-width: 640px) {

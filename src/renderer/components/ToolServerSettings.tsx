@@ -318,13 +318,15 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
                   </div>
                   <div className="ambio-tool-servers__buttons">
                     {state.state === 'failed' && (
-                      <button type="button" className="ambio-settings__button" onClick={() => void window.ambio.restartToolServer(scopesOf(row), row.name)}>Try again</button>
+                      <button type="button" className="ambio-tool-servers__quiet" onClick={() => void window.ambio.restartToolServer(scopesOf(row), row.name)}>Try again</button>
                     )}
-                    <button type="button" className="ambio-settings__button" onClick={() => edit(row)}>Edit</button>
-                    <button type="button" className="ambio-settings__button" onClick={() => void remove(row)}>Remove</button>
+                    <button type="button" className="ambio-tool-servers__quiet" onClick={() => edit(row)}>Edit</button>
+                    <button type="button" className="ambio-tool-servers__quiet ambio-tool-servers__quiet--danger" onClick={() => void remove(row)}>Remove</button>
                     <input
+                      className="ambio-tool-servers__switch"
                       type="checkbox"
                       role="switch"
+                      title={row.config.disabled ? 'Off: agents don’t get this server' : 'On: agents get this server'}
                       aria-label={`Offer ${row.name} to agents`}
                       checked={!row.config.disabled}
                       onChange={event => void toggle(row, event.target.checked)}
@@ -339,11 +341,14 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
                 {state.tools.length > 0 && (
                   <details className="ambio-tool-servers__tools">
                     <DisclosureSummary>Tools</DisclosureSummary>
-                    <ul>
+                    <dl className="ambio-tool-servers__tool-list">
                       {state.tools.map(tool => (
-                        <li key={tool.name}><code>{tool.name}</code>{tool.description && <span>{tool.description.split('\n')[0]}</span>}</li>
+                        <div key={tool.name} className="ambio-tool-servers__tool">
+                          <dt><code>{tool.name}</code></dt>
+                          <dd title={tool.description}>{tool.description?.split('\n')[0] ?? ''}</dd>
+                        </div>
                       ))}
-                    </ul>
+                    </dl>
                   </details>
                 )}
               </li>
