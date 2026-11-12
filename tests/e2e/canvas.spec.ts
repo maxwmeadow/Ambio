@@ -2099,9 +2099,16 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
   await expect(fit).toBeVisible()
   await expect(infraTab).toBeVisible()
 
-  const minimapBox = await minimap.boundingBox()
-  expect(minimapBox?.width).toBeCloseTo(160, 0)
-  expect(minimapBox?.height).toBeCloseTo(100, 0)
+  const minimapBox = (await minimap.boundingBox())!
+  expect(minimapBox.width).toBeCloseTo(160, 0)
+  expect(minimapBox.height).toBeCloseTo(100, 0)
+  const controlsBox = (await controls.boundingBox())!
+  const fitBox = (await fit.boundingBox())!
+  expect(controlsBox.y).toBeCloseTo(minimapBox.y, 0)
+  expect(controlsBox.height).toBeCloseTo(minimapBox.height, 0)
+  expect(fitBox.y + fitBox.height).toBeCloseTo(minimapBox.y + minimapBox.height, 0)
+  await expect(controls.getByText('Depth', { exact: true })).toHaveCount(0)
+  await expect(fit).toHaveText('')
   await expect.poll(() => minimap.evaluate(element => getComputedStyle(element).backgroundColor))
     .toBe('rgb(203, 201, 191)')
 

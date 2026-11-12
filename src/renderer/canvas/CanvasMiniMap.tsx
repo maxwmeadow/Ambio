@@ -1,7 +1,7 @@
 import React, { useId, useMemo } from 'react'
 import { Panel, useStore, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
-import { minimapScene, minimapView, type MinimapRect } from './minimapGeometry'
+import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH, minimapScene, minimapView, type MinimapRect } from './minimapGeometry'
 
 const Marks = React.memo(function Marks({ rects }: { rects: MinimapRect[] }) {
   return <>{rects.map(rect => <rect key={rect.id}
@@ -31,8 +31,8 @@ export function CanvasMiniMap() {
   const view = minimapView(scene.bounds, viewport)
   const labelledBy = useId()
   return <Panel position="top-right" className="react-flow__minimap ambio-canvas-minimap"
-    style={{ width: 160, height: 100 }}>
-    <svg width={160} height={100} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
+    style={{ width: CANVAS_MINIMAP_WIDTH, height: CANVAS_MINIMAP_HEIGHT }}>
+    <svg width={CANVAS_MINIMAP_WIDTH} height={CANVAS_MINIMAP_HEIGHT} viewBox={`${view.x} ${view.y} ${view.width} ${view.height}`}
       className="react-flow__minimap-svg" role="img" aria-labelledby={label ? labelledBy : undefined}>
       {label && <title id={labelledBy}>{label}</title>}
       <Marks rects={scene.rects} />

@@ -206,8 +206,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 
 ## Semantic zoom
 
-- The view control beside the minimap combines Depth and Fit on the Floor and
-  sheets. Fit also works in flat scenes and leaves the chosen depth in place.
+- The view control beside the minimap matches its height on the Floor and
+  sheets. The depth rail sits above the Fit icon. Fit also works in flat
+  scenes and leaves the chosen depth in place.
   The thumb follows a drag continuously, pulls toward nearby ticks, and
   settles on release. The canvas updates at whole levels. Reduced motion
   removes the glide and settle animations. Auto follows the existing

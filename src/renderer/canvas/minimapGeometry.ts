@@ -1,5 +1,8 @@
 import type { Node } from '@xyflow/react'
 
+export const CANVAS_MINIMAP_WIDTH = 160
+export const CANVAS_MINIMAP_HEIGHT = 100
+
 export interface MinimapRect { id: string; x: number; y: number; width: number; height: number; color: string; selected: boolean }
 export interface MinimapBounds { x: number; y: number; width: number; height: number }
 
@@ -26,10 +29,10 @@ export function minimapView(bounds: MinimapBounds | null, viewport: MinimapBound
   const top = Math.min(bounds?.y ?? viewport.y, viewport.y)
   const right = Math.max(bounds ? bounds.x + bounds.width : viewport.x + viewport.width, viewport.x + viewport.width)
   const bottom = Math.max(bounds ? bounds.y + bounds.height : viewport.y + viewport.height, viewport.y + viewport.height)
-  const scale = Math.max((right - left) / 160, (bottom - top) / 100, .0001)
+  const scale = Math.max((right - left) / CANVAS_MINIMAP_WIDTH, (bottom - top) / CANVAS_MINIMAP_HEIGHT, .0001)
   const offset = 5 * scale
-  const x = left - (scale * 160 - (right - left)) / 2 - offset
-  const y = top - (scale * 100 - (bottom - top)) / 2 - offset
-  const width = scale * 160 + offset * 2, height = scale * 100 + offset * 2
+  const x = left - (scale * CANVAS_MINIMAP_WIDTH - (right - left)) / 2 - offset
+  const y = top - (scale * CANVAS_MINIMAP_HEIGHT - (bottom - top)) / 2 - offset
+  const width = scale * CANVAS_MINIMAP_WIDTH + offset * 2, height = scale * CANVAS_MINIMAP_HEIGHT + offset * 2
   return { x, y, width, height, offset }
 }

@@ -1,6 +1,7 @@
 import React, { memo, useRef, useState } from 'react'
 import { Panel } from '@xyflow/react'
 import { emitCommand } from '../app/commands'
+import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH } from './minimapGeometry'
 
 type SliderPointer = React.PointerEvent<HTMLInputElement>
 
@@ -81,11 +82,9 @@ export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxD
   }
 
   return <Panel position="top-right" className="ambio-canvas-view nopan nodrag nowheel"
-    role="group" aria-label="Canvas view" data-has-depth={hasDepth}>
-    {hasDepth && <>
-      <span className="ambio-canvas-view__label" aria-hidden="true">Depth</span>
-      <div className="ambio-canvas-view__fader" data-dragging={dragPosition !== null}
-        style={{ height: Math.max(68, 20 + stops * 5) }}>
+    role="group" aria-label="Canvas view" style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8 }}>
+    {hasDepth &&
+      <div className="ambio-canvas-view__fader" data-dragging={dragPosition !== null}>
         <div className="ambio-canvas-view__rail" ref={railRef} aria-hidden="true"
           style={{ '--depth-position': `${position * 100}%` } as React.CSSProperties}>
           <div className="ambio-canvas-view__ticks">
@@ -109,15 +108,13 @@ export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxD
             if (next !== level) choose(next)
           }}
           onChange={event => choose(event.currentTarget.valueAsNumber)} />
-      </div>
-    </>}
+      </div>}
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
       onClick={() => emitCommand('view.fitView')}>
-      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
       </svg>
-      <span>Fit</span>
     </button>
   </Panel>
 })
