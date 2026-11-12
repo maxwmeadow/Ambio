@@ -39,6 +39,34 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
     const add = dialog.getByRole('button', { name: 'Add', exact: true })
     await expect(add).toBeDisabled()
     await page.screenshot({ path: 'test-results/mcp-servers-empty.png' })
+    const emptyHeight = (await input.boundingBox())!.height
+
+    // A command pasted into the empty box becomes the standard block, and the box fits it.
+    await input.evaluate((box, pasted) => {
+      const data = new DataTransfer()
+      data.setData('text/plain', pasted)
+      box.focus()
+      box.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }))
+    }, 'claude mcp add everything -- npx -y @modelcontextprotocol/server-everything')
+    await expect(input).toHaveValue('{\n  "mcpServers": {\n    "everything": {\n      "command": "npx",\n      "args": ["-y", "@modelcontextprotocol/server-everything"]\n    }\n  }\n}')
+    const read = dialog.getByRole('list', { name: 'What Ambio read' })
+    await expect(read).toContainText('everything runs npx -y @modelcontextprotocol/server-everything')
+    await expect(read).toContainText('Rewritten in the standard mcpServers format')
+    expect(await input.evaluate(box => box.scrollHeight - box.clientHeight)).toBeLessThanOrEqual(1)
+    await page.screenshot({ path: 'test-results/mcp-servers-pasted.png' })
+
+    // One line of text gets a small box.
+    await input.fill('codex mcp add x -- npx y')
+    expect((await input.boundingBox())!.height).toBeLessThan(emptyHeight / 2)
+
+    // A long paste stops growing and scrolls.
+    await input.fill(JSON.stringify({ mcpServers: Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`s${index}`, { command: 'npx', args: ['-y', `pkg-${index}`] }])) }, null, 2))
+    expect((await input.boundingBox())!.height).toBeLessThanOrEqual(362)
+
+    // Broken JSON says which line.
+    await input.fill('{\n  "mcpServers": {\n    "x": { "command": "npx" "args": [] }\n  }\n}')
+    await expect(dialog.getByRole('alert')).toContainText('Line 3:')
+    await input.fill('')
 
     // A README snippet with its token still to fill in is held back.
     await input.fill(JSON.stringify({ mcpServers: { echo: { command: process.execPath, args: [echo], env: { ECHO_TOKEN: '<YOUR_TOKEN>' } } } }, null, 2))

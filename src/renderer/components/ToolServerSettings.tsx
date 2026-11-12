@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { DisclosureSummary } from './ui/Chevron'
 import {
-  parseServerInput, placeholders,
+  describeServer, parseServerInput, placeholders, serversToJson,
   type ConnectionState, type ToolServerConfig, type ToolServerList, type ToolServerScope, type ToolServerStatus,
 } from '../../shared/toolServers'
 import '../styles/toolServers.css'
@@ -14,7 +14,20 @@ import '../styles/toolServers.css'
  * saved under each one and shown here as one row.
  */
 
-const EXAMPLE = '{ "mcpServers": { … } }   or   claude mcp add …'
+// The standard shape, pretty-printed: what most server READMEs show.
+const EXAMPLE = [
+  '{',
+  '  "mcpServers": {',
+  '    "server-name": {',
+  '      "command": "npx",',
+  '      "args": ["-y", "package-name"]',
+  '    }',
+  '  }',
+  '}',
+].join('\n')
+const EXAMPLE_ROWS = EXAMPLE.split('\n').length
+/** Past this the box scrolls instead of growing. */
+const INPUT_MAX_HEIGHT = 360
 
 const folderName = (root: string) => root.split(/[\\/]/).filter(Boolean).pop() ?? root
 const sameRoot = (a: string, b: string) => a.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase() === b.replaceAll('\\', '/').replace(/\/+$/, '').toLowerCase()
@@ -70,8 +83,7 @@ function stateText(row: ServerRow, state: ReturnType<typeof rowState>): string {
 
 /** The JSON a person would paste for this server, for editing it. */
 function editableText(name: string, config: ToolServerConfig): string {
-  const { description: _description, disabled: _disabled, ...rest } = config
-  return JSON.stringify({ mcpServers: { [name]: rest } }, null, 2)
+  return serversToJson({ [name]: config })
 }
 
 export function ToolServerSettings({ projectRoot }: { projectRoot?: string; projectName?: string }) {
@@ -84,6 +96,19 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
   const [editing, setEditing] = useState<{ name: string; scopes: ToolServerScope[]; disabled?: boolean } | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [reformatted, setReformatted] = useState(false)
+  const input = useRef<HTMLTextAreaElement>(null)
+
+  // The box fits what is in it, up to INPUT_MAX_HEIGHT; empty, it shows the whole example.
+  useLayoutEffect(() => {
+    const box = input.current
+    if (!box) return
+    box.style.height = ''
+    if (!text) return
+    box.style.height = '0px'
+    const borders = box.offsetHeight - box.clientHeight
+    box.style.height = `${Math.min(box.scrollHeight + borders, INPUT_MAX_HEIGHT)}px`
+  }, [text])
 
   useEffect(() => {
     const refresh = () => { void window.ambio.listToolServers().then(setList) }
@@ -112,7 +137,7 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
   const unfilled = parsed ? Object.entries(parsed).flatMap(([name, config]) => placeholders(config).map(place => `${name} ${place}`)) : []
   const scopes: ToolServerScope[] = where === 'all' ? [{ kind: 'global' }] : chosen.map(root => ({ kind: 'project', root }))
 
-  const reset = () => { setText(''); setDescription(''); setEditing(null); setError(null); setWhere('all'); setChosen([]) }
+  const reset = () => { setText(''); setReformatted(false);setDescription(''); setEditing(null); setError(null); setWhere('all'); setChosen([]) }
 
   const chooseProjects = () => {
     setWhere('projects')
@@ -197,11 +222,34 @@ export function ToolServerSettings({ projectRoot }: { projectRoot?: string; proj
           id="ambio-tool-server-config"
           className="ambio-tool-servers__input"
           spellCheck={false}
-          rows={editing || text ? 9 : 3}
+          ref={input}
+          rows={text ? 1 : EXAMPLE_ROWS}
           placeholder={EXAMPLE}
           value={text}
-          onChange={event => { setText(event.target.value); setError(null) }}
+          onChange={event => { setText(event.target.value); setError(null); setReformatted(false) }}
+          onPaste={event => {
+            // Pasted into an empty box, anything Ambio can read (another client's
+            // shape, an "mcp add" command, one line of JSON) becomes the standard block.
+            if (text.trim()) return
+            const pasted = event.clipboardData.getData('text')
+            try {
+              const pretty = serversToJson(parseServerInput(pasted).servers)
+              if (pretty === pasted.trim()) return
+              event.preventDefault()
+              setText(pretty)
+              setReformatted(true)
+              setError(null)
+            } catch { /* left as pasted, with the problem shown below */ }
+          }}
         />
+        {parsed && !parseError && (
+          <ul className="ambio-tool-servers__preview" aria-label="What Ambio read">
+            {Object.entries(parsed).map(([name, config]) => (
+              <li key={name}><strong>{name}</strong> {describeServer(config)}</li>
+            ))}
+            {reformatted && <li className="ambio-tool-servers__preview-note">Rewritten in the standard mcpServers format so you can check and edit it.</li>}
+          </ul>
+        )}
         <input
           className="ambio-tool-servers__description"
           type="text"

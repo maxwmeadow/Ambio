@@ -61,12 +61,38 @@
   color: #1f2a26;
 }
 
+/* Sized by ToolServerSettings to fit its text, up to 360px, then it scrolls. */
 .ambio-tool-servers__input {
-  min-height: 56px;
+  max-height: 360px;
+  overflow-y: auto;
   font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.5;
-  resize: vertical;
+  resize: none;
+  tab-size: 2;
+}
+
+.ambio-tool-servers__preview {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: -2px 0 0;
+  padding: 0;
+  color: #34403c;
+  font-size: 12px;
+  line-height: 1.5;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.ambio-tool-servers__preview strong {
+  margin-right: 4px;
+  color: #2f5f56;
+  font-weight: 600;
+}
+
+.ambio-tool-servers__preview-note {
+  color: #5f6b66;
 }
 
 .ambio-tool-servers__input::placeholder,

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  exposedToolName, expandEnv, gatewayInstructions, normalizeToolsFile, parseServerInput, placeholders,
+  describeServer, exposedToolName, expandEnv, serversToJson, gatewayInstructions, normalizeToolsFile, parseServerInput, placeholders,
   projectRootFor, serversFor, suggestName, withServer, withoutServer,
 } from './toolServers.ts'
 
@@ -52,7 +52,37 @@ test('reads the add commands clients document', () => {
 test('explains what it could not read', () => {
   assert.throws(() => parseServerInput(''), /Paste/)
   assert.throws(() => parseServerInput('not a config'), /mcpServers/)
-  assert.throws(() => parseServerInput('{"mcpServers":{"x":{"args":[]}}}'), /command or url/)
+  assert.throws(() => parseServerInput('{"mcpServers":{"x":{"args":[]}}}'), /"x" needs a "command" .* or a "url"/)
+  assert.throws(() => parseServerInput('{\n  "mcpServers": {\n    "x": { "command": "npx" "args": [] }\n  }\n}'), /^Error: Line 3: /)
+  assert.throws(() => parseServerInput('{ "mcpServer": { "x": { "command": "npx" } } }'), /Servers go inside "mcpServers"; these are under "mcpServer"/)
+  assert.throws(() => parseServerInput('{ "mcpServers": { "x": { "command": "npx", "env": "TOKEN=1" } } }'), /"env" in "x" should be an object/)
+  assert.throws(() => parseServerInput('{ "mcpServers": { "ok": { "command": "npx" }, "bad": { "args": [] } } }'), /"bad" needs/, 'one bad entry is not dropped silently')
+  assert.deepEqual(parseServerInput('{ "mcpServers": { "x": { "command": "npx", "args": "-y pkg" } } }').servers, { x: { command: 'npx', args: ['-y', 'pkg'] } })
+})
+
+test('anything readable comes back as the standard pretty mcpServers block', () => {
+  const { servers } = parseServerInput('claude mcp add --transport sse linear https://mcp.linear.app/sse')
+  assert.equal(serversToJson({ ...servers, ...parseServerInput('codex mcp add context7 --env K=v -- npx -y @upstash/context7-mcp').servers }), [
+    '{',
+    '  "mcpServers": {',
+    '    "linear": {',
+    '      "type": "sse",',
+    '      "url": "https://mcp.linear.app/sse"',
+    '    },',
+    '    "context7": {',
+    '      "command": "npx",',
+    '      "args": ["-y", "@upstash/context7-mcp"],',
+    '      "env": {',
+    '        "K": "v"',
+    '      }',
+    '    }',
+    '  }',
+    '}',
+  ].join('\n'))
+  assert.deepEqual(parseServerInput(serversToJson(servers)).servers, servers, 'the block reads back the same')
+  assert.equal(describeServer({ command: 'npx', args: ['-y', '@modelcontextprotocol/server-everything'] }), 'runs npx -y @modelcontextprotocol/server-everything')
+  assert.equal(describeServer({ url: 'https://x.dev/mcp', headers: { A: 'b' } }), 'connects to https://x.dev/mcp')
+  assert.equal(describeServer({ command: 'C:\\Program Files\\node.exe', env: { TOKEN: 'x' } }), 'runs "C:\\Program Files\\node.exe" with TOKEN')
 })
 
 test('names servers from their package or host', () => {

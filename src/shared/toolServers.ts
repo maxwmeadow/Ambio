@@ -134,7 +134,8 @@ export function normalizeServer(raw: unknown): ToolServerConfig | undefined {
   const nested = record(raw.command) ? raw.command : undefined
   let command = typeof raw.command === 'string' ? raw.command.trim() : typeof nested?.path === 'string' ? nested.path.trim() : ''
   if (!command) return undefined
-  let args = (Array.isArray(raw.args) ? raw.args : Array.isArray(nested?.args) ? nested!.args as unknown[] : []).map(String)
+  let args = (Array.isArray(raw.args) ? raw.args : Array.isArray(nested?.args) ? nested!.args as unknown[]
+    : typeof raw.args === 'string' ? splitCommandLine(raw.args) : []).map(String)
   // "command": "npx -y some-server" with no args is common in hand-written snippets.
   if (args.length === 0 && /\s/.test(command) && !/^[a-zA-Z]:\\|^\//.test(command)) {
     const words = splitCommandLine(command)
@@ -223,39 +224,91 @@ export function parseServerInput(input: string, nameHint?: string): ParsedServer
     return { servers: parseAddCommand(splitCommandLine(text.replace(/^\$\s*/, ''))) }
   }
   let parsed: unknown
+  let syntax: unknown
   for (const candidate of [text, `{${text}}`, `{${text.replace(/,\s*$/, '')}}`]) {
-    try { parsed = parseLooseJson(candidate); break } catch { /* try the next shape */ }
+    try { parsed = parseLooseJson(candidate); break } catch (error) { syntax ??= error }
   }
   if (parsed === undefined) {
+    if (/^[{"]/.test(text)) throw new Error(jsonProblem(text, syntax))
     throw new Error('That isn’t JSON or an "mcp add" command Ambio can read. Paste the mcpServers block from the server’s instructions.')
   }
   return { servers: serversFromObject(parsed, nameHint) }
+}
+
+/** A JSON syntax error as a line number and what was expected there. */
+function jsonProblem(text: string, error: unknown): string {
+  const message = error instanceof Error ? error.message : String(error)
+  let line = Number(/line (\d+)/.exec(message)?.[1])
+  const position = Number(/position (\d+)/.exec(message)?.[1])
+  if (!line && Number.isFinite(position)) line = text.slice(0, position).split('\n').length
+  const what = message.replace(/\s*(in JSON )?at position \d+.*$/, '').replace(/\s*\(line \d+ column \d+\)/, '').replace(/^Unexpected end of JSON input$/, 'The JSON ends early: check for a missing } or ]')
+  return `${line ? `Line ${line}: ` : ''}${what}.`.replace(/\.\.$/, '.')
+}
+
+const looksLikeServer = (value: unknown) => record(value) && ['command', 'url', 'serverUrl', 'httpUrl'].some(key => key in value)
+
+/** What is wrong with one entry, in words, or undefined when it reads. */
+function serverProblem(name: string, value: unknown): string | undefined {
+  if (!record(value)) return `"${name}" should be an object, like { "command": "npx", "args": [...] }.`
+  if (!looksLikeServer(value)) {
+    if (Object.values(value).some(looksLikeServer)) return `Servers go inside "mcpServers"; these are under "${name}".`
+    return `"${name}" needs a "command" (a server Ambio starts) or a "url" (a remote server).`
+  }
+  if (value.args !== undefined && !Array.isArray(value.args) && typeof value.args !== 'string') return `"args" in "${name}" should be a list, like ["-y", "package-name"].`
+  for (const key of ['env', 'headers']) {
+    if (value[key] !== undefined && !record(value[key])) return `"${key}" in "${name}" should be an object, like { "API_KEY": "…" }.`
+  }
+  return normalizeServer(value) ? undefined : `"${name}" has an empty "command" or "url".`
 }
 
 function serversFromObject(parsed: unknown, nameHint?: string): Record<string, ToolServerConfig> {
   if (!record(parsed)) throw new Error('Expected a JSON object with an "mcpServers" block.')
   const nestedMap = [parsed.mcpServers, parsed.servers, record(parsed.mcp) ? parsed.mcp.servers : undefined, parsed.context_servers, parsed.mcp_servers]
     .find(record)
-  const single = normalizeServer(parsed)
-  if (!nestedMap && single) {
+  if (!nestedMap && looksLikeServer(parsed)) {
+    const problem = serverProblem(nameHint ?? 'the server', parsed)
+    if (problem) throw new Error(problem)
+    const single = normalizeServer(parsed)!
     const name = serverName(nameHint ?? (typeof parsed.name === 'string' ? parsed.name : '') ) || suggestName(single)
     return { [name]: single }
   }
   const map = nestedMap ?? parsed
   const servers: Record<string, ToolServerConfig> = {}
-  const unreadable: string[] = []
   for (const [rawName, value] of Object.entries(map)) {
-    const config = normalizeServer(value)
+    const problem = serverProblem(rawName, value)
+    if (problem) throw new Error(problem)
     const name = serverName(rawName)
-    if (!config || !name) { unreadable.push(rawName); continue }
-    servers[name] = config
+    if (!name) throw new Error(`"${rawName}" can’t be used as a name. Use letters, digits, - or _.`)
+    servers[name] = normalizeServer(value)!
   }
-  if (Object.keys(servers).length === 0) {
-    throw new Error(unreadable.length
-      ? `Couldn’t find a command or url for ${unreadable.map(name => `"${name}"`).join(', ')}.`
-      : 'No servers found. Paste the mcpServers block from the server’s instructions.')
-  }
+  if (Object.keys(servers).length === 0) throw new Error('No servers found. Paste the mcpServers block from the server’s instructions.')
   return servers
+}
+
+/** Servers as the standard mcpServers block, pretty-printed, for the person to read and edit. */
+export function serversToJson(servers: Record<string, ToolServerConfig>): string {
+  const entries = Object.fromEntries(Object.entries(servers).map(([name, config]) => {
+    if (isRemote(config)) {
+      return [name, { type: config.transport === 'sse' ? 'sse' : 'http', url: config.url, ...(config.headers ? { headers: config.headers } : {}) }]
+    }
+    return [name, { command: config.command, ...(config.args ? { args: config.args } : {}), ...(config.env ? { env: config.env } : {}), ...(config.cwd ? { cwd: config.cwd } : {}) }]
+  }))
+  // Short lists of strings stay on one line, the way READMEs write "args".
+  return JSON.stringify({ mcpServers: entries }, null, 2).replace(
+    /\[\n\s+("(?:[^"\\\n]|\\.)*"(?:,\n\s+"(?:[^"\\\n]|\\.)*")*)\n\s*\]/g,
+    (whole, items: string) => {
+      const line = `[${items.split(/,\n\s+/).join(', ')}]`
+      return line.length <= 72 ? line : whole
+    },
+  )
+}
+
+/** What Ambio will do with a server, in one line. */
+export function describeServer(config: ToolServerConfig): string {
+  if (isRemote(config)) return `connects to ${config.url}${config.transport === 'sse' ? ' (SSE)' : ''}`
+  const line = [config.command, ...(config.args ?? [])].map(word => /\s/.test(word) ? `"${word}"` : word).join(' ')
+  const env = Object.keys(config.env ?? {})
+  return `runs ${line}${env.length ? ` with ${env.join(', ')}` : ''}`
 }
 
 /** `<client> mcp add …` and `code --add-mcp '{…}'`, as server READMEs show them. */
