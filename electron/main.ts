@@ -34,7 +34,7 @@ import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
-import type { ToolServerConfig, ToolServerScope } from '../src/shared/toolServers'
+import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
@@ -1867,7 +1867,15 @@ function setupIPC(): void {
         } : {}),
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
-        mcpServers: [(spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, request.messageId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec())],
+        mcpServers: [
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, request.messageId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          // ACP agents offer the model only the servers named here (Antigravity
+          // CLI 1.5.6 connects to the ones in its own config but does not list
+          // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
+          ...(!mapping && toolsGateway.statuses().length > 0 && fs.existsSync(toolsServerPath())
+            ? [(spec => ({ name: TOOLS_SERVER_NAME, command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: [{ name: 'AMBIO_TOOLS_CWD', value: workPath }] }))(toolsLaunchSpec())]
+            : []),
+        ],
       } : undefined
       // A host with both ways in is tried as a session first; print mode is the
       // same turn started the way it always was.

@@ -1202,7 +1202,10 @@ instructions. It long-polls the gateway and sends `tools/list_changed`. Above
 `TOOL_LIST_LIMIT` (100) tools it offers `list_tools` and `call_tool` instead.
 Without Ambio running it has no tools and its instructions say so. Mapping
 turns don't get it (Claude Code `--strict-mcp-config`, Codex's replaced
-`mcp_servers` table).
+`mcp_servers` table). ACP agents Ambio runs get it in `session/new`
+`mcpServers` beside `ambio`, with `AMBIO_TOOLS_CWD` set to the turn's folder:
+Antigravity CLI connects to the servers in its own config but offers the model
+only the tools of servers the session names.
 
 Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
 installed mapping/inbox/build skills and MCP connection/prompt instructions.
