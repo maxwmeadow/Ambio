@@ -1680,6 +1680,10 @@ function setupIPC(): void {
     if (typeof workspaceId !== 'string' || typeof key !== 'string') throw new Error('Invalid agent run.')
     return deliveryRunner.stop(workspaceId, key)
   })
+  ipcMain.handle('agent:mapping-continue', (_event, workspaceId: string, key: string) => {
+    if (typeof workspaceId !== 'string' || typeof key !== 'string') throw new Error('Invalid mapping run.')
+    return deliveryRunner.continueMapping(workspaceId, key)
+  })
   ipcMain.handle('agent:delivery-steer', (_event, workspaceId: string, key: string, text: string) => {
     if (typeof workspaceId !== 'string' || typeof key !== 'string' || !loadRecentProjects().some(project => project.id === workspaceId)) throw new Error('Invalid agent run.')
     return deliveryRunner.steer(workspaceId, key, text)

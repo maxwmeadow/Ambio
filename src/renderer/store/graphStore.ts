@@ -238,7 +238,7 @@ interface GraphState {
   isIndexing: boolean
   connectionStatus: 'disconnected' | 'connecting' | 'connected'
   selectionMode: boolean
-  /** The Note tool: the next click on empty canvas places a note there. */
+  /** The Note tool: click the empty canvas for a default note or drag to size it. */
   placingNote: boolean
   agentActivities: { message: string; level: 'info' | 'warn' | 'success' | 'error'; timestamp: number }[]
   addAgentActivity: (activity: { message: string; level: 'info' | 'warn' | 'success' | 'error' }) => void

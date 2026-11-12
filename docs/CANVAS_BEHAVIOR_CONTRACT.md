@@ -223,6 +223,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The mapping review canvas has the same semantic zoom as the Floor (changed
   2026-10-27; it used to reveal every system and file at once): systems start
   closed with their name, and open as you zoom in.
+- The Documents bin opens the project document reader during mapping review.
+  The proposal review shortcuts yield to the reader and its bin button.
 - Revealing a node never makes it draggable when its scene locked it: review's
   approved and live nodes stay in place at every zoom.
 - The initial fit settles the zoom tier once it lands; a visibility pass queued
@@ -489,6 +491,31 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Ctrl+PageUp switch tabs. Each project's open tabs are kept across restarts.
   Past 12 tabs, the least recently used tab without unsaved changes closes.
   (Max, 2026-11-04.)
+- Editable source uses Dark Modern syntax colors for every indexed source
+  language. Matching parentheses, square brackets and braces use color by
+  nesting depth, ignoring brackets in comments, strings and regex literals.
+  Colors refresh after edits. CodeMirror's own highlighting covers files
+  beyond the live highlighter's size budget.
+- The editor's left sidebar opens on Systems and also has a Files tab.
+  Files nests indexed source and documents under their project folders,
+  listing folders before files. Each sidebar tab keeps its own expansion
+  and scroll position. The same file opens the same editor tab from either.
+- Systems browses the live system hierarchy, with loose
+  source files under Unsorted and indexed documents under Documents. It
+  initially reveals the first open item's ancestors. Branch guides show
+  nesting. Switching tabs preserves sidebar expansion and scroll and marks
+  the active item when its row is visible. Clicking a file, document or note
+  opens or activates its editor tab.
+  Floor notes and notes from open sheets appear under their containing
+  system, or under Notes when loose. A sheet's planned systems can contain
+  its notes. Note editability follows the canvas surface.
+- Right-click a sidebar row, or press Shift+F10 while it is focused, for
+  actions for that item. Show in Files and Show in Systems switch the
+  sidebar view and expand and focus the file's path without opening a tab.
+  Files can open in the editor, copy paths, reveal on disk and go to the
+  map when placed. Systems and folders can expand or collapse a branch,
+  systems can open their Properties, and notes can open, show on the map
+  or copy their Markdown. Escape closes the menu and returns focus to its row.
 - Right-clicking in the code editor opens its own menu, never the canvas's:
   Go to Definition, Ask Agent About This, Cut, Copy, Paste, Select All, Find,
   Copy Reference, Revert This Change (on a changed line) and Show on Map. A
@@ -873,16 +900,23 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   permanent screen space. The canvas and chat extend to the bottom edge.
 - The toolbar reads left to right as the screen is laid out (Max, November
   10): where you are (project, branch, open sheet name), as wide as the sheet
-  rail under it; the canvas tool switch Select | Lasso | Note; Review Changes
-  and Investigations; Search centred in the window while both sides fit; and
+  rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
+  Investigations and Code; Search centred in the window while both sides fit; and
   Terminal | Message Agent, the one right-hand panel slot, last. A one-choice
   row is drawn as one joined control. Fit is a button under the minimap.
-- Note arms placement: the next click on empty canvas places a note there and
-  returns to Select; Escape, Select or Lasso puts it down. Map ▸ Add Note
-  still places one in the middle of the view. Investigations opens the saved
+- Note arms placement on empty canvas. Click for the default size or drag
+  from one corner to the other to draw the note at its initial size. The
+  preview follows the pointer at the current zoom, including for notes
+  smaller than the default. Placement returns to Select. Escape, Select or
+  Lasso cancels it.
+  Map ▸ Add Note places a default-size note in the middle of the view.
+  Investigations opens the saved
   investigations popover under its button (also Tools ▸ Saved
   Investigations…). Recording lives in Tools; an active recording retains a
   visible Stop control.
+- Code opens the editor from the toolbar, View menu or command palette.
+  It restores the project's open tabs or shows the system explorer with an
+  empty editor.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
 - The saved project title appears immediately left of the branch control on
@@ -1105,17 +1139,25 @@ the resize SVG remain protected until the harness covers their contracts.
   coordinates and inherited world/content scales use the same preparation,
   projection, worker and resize logic as other nodes. A sheet transforms its own
   geometry, including Floor context children, without changing the Floor.
-- Double-click text (or Enter on a focused note) opens multiline editing.
-  Typing automatically persists serialized updates; blur flushes pending text.
-  Escape/Ctrl/Cmd+Enter ends editing without discarding changes. Empty text is
-  valid. There are no normal Edit/Save/Cancel/Delete buttons; Delete/Backspace
-  removes a selected note and edits text normally inside its textarea.
-- Overflowing text consumes scrolling; note paper/content scales with its
-  canonical geometry and stays clipped to its bounds. The standard eight resize
-  handles retain normal canvas behavior and screen size.
+- Sticky notes render Markdown, including fenced code blocks, on the canvas.
+  Double-clicking a note (or pressing Enter while it is focused) opens its tab
+  in the same centered code editor dialog as source files. The dialog keeps
+  its size and position when switching between tabs. Opening the same note
+  returns to its existing tab. Note and source tabs retain their state when
+  switching tabs or hiding the editor.
+- Edit Markdown shows the source alongside a live preview. Typing persists
+  serialized updates and blur flushes pending text. Preview or Ctrl/Cmd+Enter
+  returns to the reading view. Escape hides the editor. Empty text is valid.
+  Delete/Backspace removes a selected note on the canvas and edits text normally
+  inside the Markdown field. A deleted note disappears while the next layout
+  is still being prepared, except when a local draft is kept for recovery.
+- Overflowing text consumes scrolling. A note's paper and text fit its frame
+  as it shrinks and follow the canvas zoom. The standard eight resize handles
+  retain normal canvas behavior and screen size.
 - Human/agent text updates and deletion require a note revision. Conflicts keep
   local text until an explicit choice; failed writes remain visible and preserve
   drafts. Remote deletion retains draft recovery. Surface changes retain active
   text sessions and flush pending updates; project changes flush and clear them.
 - Expanded sheets list notes independently of code review. Agent reads expose
-  current canonical geometry in `layout`; agent owner changes use `parentNodeId`.
+  the Markdown source and current canonical geometry in `layout`. Agent owner
+  changes use `parentNodeId`.

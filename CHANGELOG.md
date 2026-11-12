@@ -10,6 +10,8 @@ in the app as "What's New" after updating, so write it for users.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.
+- The code editor has richer Dark Modern syntax colors across all indexed
+  source languages, plus matching bracket colors by nesting depth.
 - Claude Code, Codex and Antigravity see attached images directly instead of
   opening them from a file. Hover an attached image to see how the chosen agent
   will get it.
@@ -19,6 +21,25 @@ in the app as "What's New" after updating, so write it for users.
 - Attached images show as thumbnails; click one to see it full size. Everything
   attached to a message sits in one row you can scroll sideways, and each item
   has its own remove button.
+- Right-click editor sidebar items for contextual actions. Show in Files and
+  Show in Systems jump directly to the same file in the other tree.
+- Open the editor with **Code** on the toolbar. Its left sidebar groups
+  source files and sticky notes by system, with a separate Documents group.
+  Branch guides show nesting, and switching tabs keeps the sidebar in place.
+- The editor sidebar has a **Files** tab for browsing indexed files and
+  documents by their actual project folders.
+- The Documents button opens the project reader while you review a proposed map.
+- Mapping explains blocked project writes and failed commands. If Antigravity
+  stops before submitting while its session is still open, Continue mapping
+  picks up with the same conversation and draft. Start over creates a new run.
+- Project mapping now uses the same transcript as Message agent, with streamed
+  Markdown, collapsible thinking and steps, and expandable tool inputs and results.
+- Halved the border thickness on the agent choices in project setup.
+- Sticky notes can be drawn and resized much smaller, with text and paper scaling together.
+- Drag with the toolbar Note tool to set a sticky note's size as you place it.
+- Fixed a canvas crash when deleting a sticky note.
+- Sticky notes render Markdown on the canvas. Double-click a note to read or
+  edit it with a live preview in the same tab strip as your open code files.
 - Attach files, folders and screenshots to a message: drop them on the message
   box, paste them, or choose Files… or Folder… under Attach context. Pasting a
   long block of text attaches it instead of filling the box.

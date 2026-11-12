@@ -11,7 +11,9 @@ export interface ContextMenuItem {
 export type ContextMenuEntry = ContextMenuItem | 'separator'
 
 /** A right-click menu at a point, kept inside the window; Escape, a click elsewhere or scrolling closes it. */
-export function ContextMenu({ x, y, entries, onClose, label }: { x: number; y: number; entries: ContextMenuEntry[]; onClose: () => void; label?: string }) {
+export function ContextMenu({ x, y, entries, onClose, onEscape, label }: {
+  x: number; y: number; entries: ContextMenuEntry[]; onClose: () => void; onEscape?: () => void; label?: string
+}) {
   const menu = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState({ left: x, top: y })
 
@@ -30,7 +32,11 @@ export function ContextMenu({ x, y, entries, onClose, label }: { x: number; y: n
       if (event instanceof KeyboardEvent && event.key !== 'Escape') return
       if (event instanceof MouseEvent && menu.current?.contains(event.target as Node)) return
       // Escape closes the menu, not what the menu was opened over.
-      if (event instanceof KeyboardEvent) { event.preventDefault(); event.stopPropagation() }
+      if (event instanceof KeyboardEvent) {
+        event.preventDefault()
+        event.stopPropagation()
+        onEscape?.()
+      }
       onClose()
     }
     window.addEventListener('mousedown', close, true)
@@ -43,7 +49,7 @@ export function ContextMenu({ x, y, entries, onClose, label }: { x: number; y: n
       window.removeEventListener('wheel', onClose)
       window.removeEventListener('blur', onClose)
     }
-  }, [onClose])
+  }, [onClose, onEscape])
 
   if (entries.length === 0) return null
   return (

@@ -55,6 +55,7 @@ export default defineConfig({
   },
   renderer: {
     root: resolve(__dirname, 'src/renderer'),
+    worker: { format: 'es' },
     plugins: [react(), contentSecurityPolicy()],
     resolve: {
       alias: {

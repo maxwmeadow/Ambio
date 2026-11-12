@@ -26,6 +26,23 @@ test('closing the editor keeps its files open, and the next file opens beside th
   assert.equal(store().active, id('b'))
 })
 
+test('showing the editor restores saved files or starts with an empty tab strip', () => {
+  store().showEditor('toolbar-project')
+  assert.equal(store().visible, true)
+  assert.equal(store().workspaceId, 'toolbar-project')
+  assert.deepEqual(ids(), [])
+  store().open(at('a', 3, 'toolbar-project'))
+  store().open(at('b', 1, 'toolbar-project'))
+  store().activate(id('a', 'toolbar-project'))
+  store().leaveProject()
+  store().showEditor('toolbar-project')
+  assert.equal(store().visible, true)
+  assert.deepEqual(ids(), ['a', 'b'])
+  assert.equal(store().active, id('a', 'toolbar-project'))
+  assert.equal(store().tabs[0].request.lineStart, 3)
+  store().close()
+})
+
 test('opening a file that is already open points its tab at the new lines instead of adding one', () => {
   store().close()
   store().open(at('a', 3))

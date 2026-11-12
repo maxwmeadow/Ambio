@@ -17,6 +17,9 @@ import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
 import { ErrorBoundary } from './ErrorBoundary'
 import { usePresence } from './ui/usePresence'
+import { InboxIcon } from './InboxIcon'
+import { COMMANDS } from '../../shared/appMenu'
+import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -36,6 +39,7 @@ export function Toolbar({
   const placingNote = useGraphStore(s => s.placingNote)
   const setPlacingNote = useGraphStore(s => s.setPlacingNote)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
+  const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
   const projectName = useGraphStore(s => s.currentProject?.name)
   const [sidebar, setSidebar] = useState<'agent' | 'terminal' | null>(null)
   const sidebarPresence = usePresence(sidebar !== null)
@@ -81,6 +85,7 @@ export function Toolbar({
   }, [workspaceId])
 
   useCommandHandlers({
+    'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       setTerminalMounted(true)
       setSidebar(current => current === 'terminal' ? null : 'terminal')
@@ -157,7 +162,7 @@ export function Toolbar({
             </ChromeButton>
             <ChromeButton
               onClick={() => setPlacingNote(!placingNote)}
-              label="Note: click the canvas to place one"
+              label="Note: click to place or drag to size"
               visualLabel="Note"
               active={placingNote}
               ariaPressed={placingNote}
@@ -183,6 +188,10 @@ export function Toolbar({
               </svg>
             </ChromeButton>
             <InvestigationsMenu workspaceId={workspaceId} trigger />
+            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label}
+              active={codeOpen} ariaExpanded={codeOpen} ariaHasPopup="dialog">
+              <InboxIcon name="code" size={14} />
+            </ChromeButton>
           </div>
         </div>
 

@@ -433,7 +433,7 @@ interface SheetState {
   deletedNoteIds: Record<string, true>
   loadFloorNotes: (workspaceId: string) => Promise<void>
   loadSurfaceNotes: (workspaceId: string, sheetId: string | null) => Promise<void>
-  createFloatingNote: (workspaceId: string, sheetId: string | null, body: string, x: number, y: number) => Promise<SheetAnnotation>
+  createFloatingNote: (workspaceId: string, sheetId: string | null, body: string, x: number, y: number, size?: Pick<SheetAnnotation, 'width' | 'height'>) => Promise<SheetAnnotation>
   saveAnnotation: (workspaceId: string, id: string, revision: number, patch: Partial<Pick<SheetAnnotation, 'body' | 'positionX' | 'positionY' | 'width' | 'height'>>) => Promise<SheetAnnotation>
   deleteAnnotation: (workspaceId: string, id: string, revision: number) => Promise<void>
 }
@@ -788,11 +788,11 @@ export const useSheetStore = create<SheetState>((set, get) => ({
     })
   },
 
-  createFloatingNote: async (workspaceId, sheetId, body, x, y) => {
+  createFloatingNote: async (workspaceId, sheetId, body, x, y, size) => {
     const response = await fetch(`${archdApi()}/api/annotations`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ workspaceId, sheetId, body, author: 'user', positionX: x, positionY: y }),
+      body: JSON.stringify({ workspaceId, sheetId, body, author: 'user', positionX: x, positionY: y, ...size }),
     })
     const note = await noteResponse(response)
     await acceptFloorNoteLayout(note)

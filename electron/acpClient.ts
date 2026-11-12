@@ -55,6 +55,7 @@ export interface AcpTurn {
   command?: CommandCall
   /** The agent's commands, as it advertises them (available_commands_update). */
   onCommands?: (commands: AgentCommand[]) => void
+  mapping?: boolean
   /** Optional human permission desk; without it the host's existing policy applies. */
   onPermission?: (question: { title: string; detail: string; kind?: string }, signal: AbortSignal) => Promise<boolean>
   /** Sends one line to the agent. */
@@ -229,6 +230,7 @@ export class AcpClient {
   private prompting = false
   /** What the agent said, when it connected, it takes in a prompt. */
   private promptCapabilities: { image?: boolean } = {}
+  private prompted = false
   private steeringWork: Array<Promise<void>> = []
   private steeredOutcome: any
   private permissionWaits = new Set<AbortController>()
@@ -317,7 +319,8 @@ export class AcpClient {
       }
       if (params.sessionId !== this.sessionId || this.cancelled) { answer(undefined); return }
       if (this.turn.mode !== 'build' && CHANGES_THE_PROJECT.has(kind ?? 'other')) {
-        this.turn.onEvent({ kind: 'tool', text: `Refused · ${title} (this turn does not change the project)` })
+        this.turn.onEvent({ kind: 'tool', text: `Refused · ${title} (this turn does not change the project)`,
+          ...(this.turn.mapping ? { status: 'declined', output: 'Mapping reads project files. Continue with read-only inspection and save the draft through Ambio’s edit_systems tool.' } : {}) })
       }
       if (this.turn.onPermission && !(this.turn.mode !== 'build' && CHANGES_THE_PROJECT.has(kind ?? 'other'))) {
         const controller = new AbortController()
@@ -369,10 +372,13 @@ export class AcpClient {
     // The label the call started with stays; agy's updates retitle it with a full path.
     const label = prior?.text ?? acpToolLabel(clip(String(update.title ?? this.toolTitles.get(id ?? '') ?? update.name ?? update.kind ?? 'tool'), 1000), kind, location, os.homedir(), this.turn.cwd)
     const input = prior?.input ?? toolInput(update.rawInput)
+    const detail = acpToolDetail(update.content, update.rawOutput)
+    const status = this.turn.mapping && kind === 'execute' && update.status === 'completed' && /^Command failed to run:/m.test(detail.output ?? '')
+      ? 'failed' : update.status
     // A failed call stays a step, marked failed, beside the calls around it.
     const event: Omit<DeliveryEvent, 'at'> = {
       ...prior, ...(id ? { id } : {}), kind: 'tool', text: label, ...(input ? { input } : {}),
-      ...(typeof update.status === 'string' ? { status: update.status } : {}), ...acpToolDetail(update.content, update.rawOutput),
+      ...(typeof status === 'string' ? { status } : {}), ...detail,
     }
     if (id) this.tools.set(id, event)
     this.turn.onEvent(event)
@@ -519,25 +525,39 @@ export class AcpClient {
     if (modeId && modeId !== modes.currentModeId) {
       try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }) } catch (error) { if (turn.strictResume) throw error }
     }
-    if (this.cancelled || this.closed) throw new Error('The turn was stopped before it began.')
+    // What the person attached, and the command they called, go with the opening prompt only.
+    return this.prompt(turn.prompt, !!turn.resume && this.sessionId === turn.resume, turn.attachments ?? [], turn.command)
+  }
+
+  /** Send another turn in the open session after the previous prompt returned. */
+  get canFollowUp(): boolean { return this.prompted && !this.prompting && !this.closed && !this.cancelled }
+
+  followUp(prompt: string): Promise<AcpOutcome> {
+    return this.prompt(prompt, false)
+  }
+
+  private async prompt(prompt: string, resumed: boolean, attachments: readonly Attachment[] = [], command?: CommandCall): Promise<AcpOutcome> {
+    if (!this.sessionId || this.cancelled || this.closed || this.prompting) throw new Error('The agent session is not ready for another prompt.')
+    this.steeringWork = []
+    this.steeredOutcome = undefined
     this.prompting = true
+    this.prompted = true
     let result: any
     try {
       // The person's command runs first ("/plan the cache"), then Ambio's request in the same session.
-      if (turn.command) {
-        const ran = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: commandLine(turn.command) }] })
+      if (command) {
+        const ran = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: commandLine(command) }] })
         this.addUsage(ran.usage)
         if (this.cancelled || this.closed) throw new Error('The turn was stopped before it began.')
       }
-      result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(turn.prompt, turn.attachments ?? [], this.promptCapabilities) })
+      result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
       this.addUsage(result.usage)
       // agy resolves the original request before its steered replacement ends.
       // Keep the process alive until every accepted correction has completed.
       for (let i = 0; i < this.steeringWork.length; i++) await this.steeringWork[i]
       result = this.steeredOutcome ?? result
     }
-    finally { this.prompting = false }
-    this.flushText()
-    return { stopReason: String(result.stopReason ?? 'end_turn'), resumed: !!turn.resume && this.sessionId === turn.resume }
+    finally { this.prompting = false; this.flushText() }
+    return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
   }
 }

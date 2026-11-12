@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { AgentHostInfo } from '../../../electron/preload'
-import { CLI_CLIENTS, type DeliveryEvent, type DeliveryHost, type DeliveryRun, type MappingAttempt } from '../../shared/agentDelivery'
+import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, type DeliveryHost, type MappingAttempt } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
-import type { ChatProvider, ChatSnapshot } from '../../shared/agentChat'
+import type { ChatProvider } from '../../shared/agentChat'
 import { useSheetStore } from '../store/sheetStore'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { MAPPING_CONTRACT, MAPPING_PROGRESS } from '../components/inboxModel'
 import { useProposalDrafts } from '../components/ProposalDraftProgress'
 import { discoveryRequest } from '../components/agentDiscovery'
-import { projectPath, statusLabel, toolRow, toolActivityLabel } from '../components/agentActivity'
+import { AgentTurnCard, chatWorkItems, deliveryWorkItems, type WorkItem } from '../components/AgentTurn'
+import { toolRow } from '../components/agentActivity'
 
 /** Mapping is a finite, scoped session whose last action submits the map. */
 
@@ -139,6 +140,7 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
     if (!outcome.ok) warning = `Ambio could not be added to your own ${choice.label} sessions: ${outcome.detail} The mapping still runs.`
   }
   const brief = await window.ambio.mappingBrief()
+  const request = `${MAPPING_CONTRACT} ${MAPPING_PROGRESS}\n\n${MAPPING_DRAFT_GUIDANCE}\n\n${brief}`
   let run: MappingRun
   if (choice.kind === 'chat') {
     const attempt = await createMappingAttempt(workspaceId)
@@ -148,12 +150,12 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
     rememberMappingRun(run, workspaceId)
     try {
-      await window.ambio.sendChat({ conversationId: conversation.id, text: `${MAPPING_CONTRACT} ${MAPPING_PROGRESS}\n\n${brief}`, mode: 'propose', ...(model ? { model } : {}) })
+      await window.ambio.sendChat({ conversationId: conversation.id, text: request, mode: 'propose', ...(model ? { model } : {}) })
     } catch (error) { await window.ambio.stopChat(conversation.id); throw error }
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
   } else {
     const messageId = crypto.randomUUID()
-    await useSheetStore.getState().sendToAgent(workspaceId, `${MAPPING_CONTRACT} ${MAPPING_PROGRESS}\n\n${brief}`, [], null, messageId, [], { threadId: messageId, mode: 'propose' })
+    await useSheetStore.getState().sendToAgent(workspaceId, request, [], null, messageId, [], { threadId: messageId, mode: 'propose' })
     const attempt = await createMappingAttempt(workspaceId, messageId)
     run = { kind: 'run', workspaceId, messageId, hostId: choice.host.id, label: choice.label, model, thinking, attemptId: attempt.id }
     rememberMappingRun(run, workspaceId)
@@ -164,19 +166,7 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
   return { run, warning }
 }
 
-export type MappingState = 'stopping' | 'finishing' | 'working' | 'done' | 'failed' | 'stopped' | 'waiting'
-
-export interface ActivityEvent {
-  id: string
-  kind: 'tool' | 'text' | 'thinking' | 'error'
-  text: string
-  at: number
-  /** A tool call's progress (running, done, failed), as every agent reports it. */
-  status?: string
-  exitCode?: number
-  /** Text the agent is still writing; the whole message replaces it. */
-  live?: boolean
-}
+type MappingState = 'stopping' | 'finishing' | 'working' | 'paused' | 'done' | 'failed' | 'stopped' | 'waiting'
 
 function cleanErrorMessage(raw: string): string {
   if (!raw) return ''
@@ -187,6 +177,22 @@ function cleanErrorMessage(raw: string): string {
   const match = /\{"error":"(.*?)"\}/.exec(raw)
   if (match) return match[1].replace(/\\"/g, '"').replace(/\\n/g, ' ')
   return raw.replace(/\\"/g, '"').replace(/\\n/g, ' ')
+}
+
+function mappingIssue(items: WorkItem[]): string {
+  const latestTurn = items.slice(items.findLastIndex(item => item.kind === 'sent' && item.text === 'Continue mapping') + 1)
+  const commandTooLong = latestTurn.some(item => /filename or extension is too long/i.test(item.output ?? ''))
+  const refusal = /^Refused \u00b7 (?:File )?(.+) \(this turn does not change the project\)$/
+  const target = latestTurn.findLast(item => refusal.test(item.text))?.text.match(refusal)?.[1]
+  if (commandTooLong || target) return [
+    commandTooLong ? 'Windows rejected a command because it was too long.' : '',
+    target ? `Ambio blocked a change to ${target} because mapping only reads project files.` : '',
+  ].filter(Boolean).join(' ')
+  const error = latestTurn.findLast(item => item.kind === 'error' || item.text.includes('{"error"'))
+  if (error) return cleanErrorMessage(error.text)
+  const failed = latestTurn.findLast(item => item.kind === 'tool' && /^(failed|error|declined)$/.test(item.status ?? '') && item.output?.trim())
+  const output = failed?.output?.trim()
+  return output ? `Last tool error: ${output.length > 260 ? `${output.slice(0, 260)}…` : output}` : ''
 }
 
 /** How much of a run's activity is kept on screen. */
@@ -200,49 +206,54 @@ export function MappingActivity({
 }: {
   run: MappingRun
   onDismiss: () => void
-  onRetry?: () => void
+  onRetry?: () => Promise<void>
 }) {
-  const [items, setItems] = useState<ActivityEvent[]>([])
+  const [items, setItems] = useState<WorkItem[]>([])
   const [state, setState] = useState<MappingState>('working')
   const [detail, setDetail] = useState('')
   const [attempt, setAttempt] = useState<MappingAttempt | null>(null)
-  const [current, setCurrent] = useState<DeliveryRun | null>(null)
-  const [startTime, setStartTime] = useState<number>(() => Date.now())
-  const [elapsed, setElapsed] = useState<number>(0)
-  // Where the shown window of the run's activity starts. Items there are
-  // updated in place (a tool call by its result, text as it is written), so
-  // the window is read again each poll rather than only what is new.
-  const after = useRef(0)
-  const runKey = useRef('')
+  const [rootPath, setRootPath] = useState<string>()
+  const [startTime, setStartTime] = useState(() => Date.now())
+  const [lastAt, setLastAt] = useState<number>()
+  const [pausedRunKey, setPausedRunKey] = useState<string>()
+  const [action, setAction] = useState<'continue' | 'restart' | 'stop'>()
+  const [actionError, setActionError] = useState('')
   const log = useRef<HTMLDivElement>(null)
   const following = useRef(true)
 
   useLayoutEffect(() => {
     const el = log.current
     if (el && following.current) el.scrollTop = el.scrollHeight
-  }, [items])
-
-  // Timer for elapsed seconds
-  useEffect(() => {
-    if (state !== 'working' && state !== 'waiting') return
-    const interval = setInterval(() => {
-      setElapsed(Math.floor((Date.now() - startTime) / 1000))
-    }, 1000)
-    return () => clearInterval(interval)
-  }, [state, startTime])
+  }, [items, state])
 
   const drafts = useProposalDrafts(run.workspaceId, 2000)
 
   useEffect(() => {
     let active = true
     let finished = false
-    after.current = 0
+    let timer: ReturnType<typeof setTimeout>
+    // Items can be replaced in place, so each poll rereads the visible window.
+    let after = 0
+    let runKey = ''
+    following.current = true
     setItems([])
+    setState('working')
     setDetail('')
+    setAttempt(null)
+    setRootPath(undefined)
     setStartTime(Date.now())
-    setElapsed(0)
+    setLastAt(undefined)
+    setPausedRunKey(undefined)
+    setActionError('')
+    const show = (items: WorkItem[]) => {
+      const next = items.filter(item => item.text.trim()).map(item => item.kind === 'error' ? { ...item, text: cleanErrorMessage(item.text) } : item)
+      setItems(previous => previous.length === next.length && next.every((item, index) => {
+        const before = previous[index]
+        return item.key === before.key && item.kind === before.kind && item.text === before.text && item.status === before.status
+          && item.live === before.live && item.exitCode === before.exitCode && item.input === before.input && item.output === before.output && item.diff === before.diff
+      }) ? previous : next)
+    }
     const poll = async () => {
-      if (finished) return
       try {
         let mapping: MappingAttempt | undefined
         if (run.attemptId) {
@@ -252,251 +263,150 @@ export function MappingActivity({
           if (!active) return
           setAttempt(mapping)
           setStartTime(mapping.startedAt)
-          setElapsed(Math.floor(((mapping.submittedAt ?? Date.now()) - mapping.startedAt) / 1000))
         }
-        if (mapping?.state === 'cancelled' && mapping.endedAt) { setState('stopped'); finished = true; return }
+        const mappingState = mapping?.state === 'submitted' ? (mapping.endedAt ? 'done' : 'finishing')
+          : mapping?.state === 'cancelled' ? (mapping.endedAt ? 'stopped' : 'stopping') : undefined
+        if (mappingState) setState(mappingState)
         if (run.kind === 'chat') {
           const conversationId = run.conversationId || (await window.ambio.chatConversations(run.workspaceId, run.attemptId)).find(item => item.mappingAttemptId === run.attemptId)?.id
-          if (!conversationId) { setDetail('Recovering the interrupted mapping launch.'); return }
-          const snapshot: ChatSnapshot = await window.ambio.chatSnapshot(conversationId)
           if (!active) return
+          if (!conversationId) { setDetail('Recovering the interrupted mapping launch.'); return }
+          const snapshot = await window.ambio.chatSnapshot(conversationId)
+          if (!active) return
+          setRootPath(snapshot.conversation.rootPath)
           const parts = snapshot.messages.filter(message => message.role === 'assistant').flatMap(message => message.parts)
-          const converted: ActivityEvent[] = parts.map((part, index) => {
-            if (part.kind === 'tool') {
-              return {
-                id: `chat-tool-${index}`,
-                kind: 'tool' as const,
-                text: `${part.tool ?? 'tool'}${part.state ? ` \u00b7 ${part.state}` : ''}`,
-                at: Date.now(),
-              }
-            }
-            if (part.kind === 'reasoning') {
-              return {
-                id: `chat-think-${index}`,
-                kind: 'thinking' as const,
-                text: part.text.trim(),
-                at: Date.now(),
-              }
-            }
-            return {
-              id: `chat-text-${index}`,
-              kind: 'text' as const,
-              text: part.text.trim(),
-              at: Date.now(),
-            }
-          }).filter(item => Boolean(item.text))
-          setItems(converted.slice(-LOG_ITEMS))
+          show(chatWorkItems(parts.slice(-LOG_ITEMS)))
+          if (!mapping) setStartTime(snapshot.conversation.createdAt)
           const status = snapshot.conversation.state
-          setState(status === 'working' ? 'working' : status === 'waiting' ? 'waiting' : status === 'interrupted' ? 'stopped' : status === 'failed' ? 'failed' : 'done')
-          finished = !['working', 'waiting'].includes(status)
+          if (!mappingState) setState(status === 'interrupted' ? 'stopped' : status === 'idle' ? 'done' : status)
+          finished = mappingState ? !!mapping?.endedAt : !['working', 'waiting'].includes(status)
           setDetail(snapshot.conversation.error ?? (snapshot.questions.length ? 'The agent has a question. Open the canvas and answer it in the agent panel.' : ''))
         } else {
           const runs = await window.ambio.listDeliveryRuns(run.workspaceId)
           const latest = runs.filter(item => item.messageId === run.messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
           if (!active || !latest) return
-          setCurrent(latest)
-          if (runKey.current !== latest.key) { runKey.current = latest.key; after.current = 0 }
-          const from = after.current
-          const events: DeliveryEvent[] = await window.ambio.listDeliveryEvents(run.workspaceId, latest.key, from)
+          if (runKey !== latest.key) { runKey = latest.key; after = 0 }
+          const events = await window.ambio.listDeliveryEvents(run.workspaceId, latest.key, after)
           if (!active) return
-          after.current = Math.max(0, from + events.length - LOG_ITEMS)
-          const next: ActivityEvent[] = events.slice(-LOG_ITEMS).map((event, index) => ({
-            id: event.id ?? `run-${from + Math.max(0, events.length - LOG_ITEMS) + index}`,
-            kind: event.kind === 'sent' ? 'text' : event.kind as ActivityEvent['kind'],
-            text: (event.kind === 'sent' ? `You: ${event.text}` : event.text).trim(),
-            at: event.at,
-            ...(event.status ? { status: event.status } : {}),
-            ...(event.exitCode != null ? { exitCode: event.exitCode } : {}),
-            ...(event.live ? { live: true } : {}),
-          })).filter(item => Boolean(item.text))
-          setItems(previous => JSON.stringify(previous) === JSON.stringify(next) ? previous : next)
-          setState(latest.state === 'running' || latest.state === 'starting' || latest.state === 'stopping' ? 'working'
-            : latest.state === 'completed' ? 'done' : latest.state === 'stopped' ? 'stopped' : 'failed')
-          setDetail(latest.state === 'completed' ? '' : latest.detail)
-          finished = !['running', 'starting', 'stopping'].includes(latest.state)
+          setRootPath(latest.rootPath)
+          if (!mapping) setStartTime(latest.startedAt)
+          after += Math.max(0, events.length - LOG_ITEMS)
+          show(deliveryWorkItems(events.slice(-LOG_ITEMS), after))
+          setLastAt(events.reduce((latest, event) => Math.max(latest, event.at), latest.startedAt))
+          const running = ['running', 'starting', 'stopping'].includes(latest.state)
+          const paused = !mappingState && latest.state === 'running' && latest.mappingPaused
+          setPausedRunKey(paused ? latest.key : undefined)
+          if (!mappingState) setState(paused ? 'paused' : running ? 'working' : latest.state === 'completed' ? 'done' : latest.state === 'stopped' ? 'stopped' : 'failed')
+          setDetail(paused || !running && latest.state !== 'completed' ? latest.detail : '')
+          finished = mapping ? !!mapping.endedAt : !running
         }
-        if (mapping?.state === 'submitted') { setState(mapping.endedAt ? 'done' : 'finishing'); finished = !!mapping.endedAt }
-        else if (mapping?.state === 'cancelled') { setState(mapping.endedAt ? 'stopped' : 'stopping'); finished = !!mapping.endedAt }
       } catch (failure) {
         if (active) setDetail(failure instanceof Error ? failure.message : String(failure))
+      } finally {
+        if (active && !finished) timer = setTimeout(() => { void poll() }, 1500)
       }
     }
     void poll()
-    const timer = setInterval(() => { void poll() }, 1500)
-    return () => { active = false; clearInterval(timer) }
+    return () => { active = false; clearTimeout(timer) }
   }, [run])
 
   const filesCount = useMemo(() => {
     const fileSet = new Set<string>()
     for (const item of items) {
       if (item.kind === 'tool') {
-        const info = toolRow(item.text, current?.rootPath)
+        const info = toolRow(item.text, rootPath)
         if (info.badge === 'Read' && info.target) fileSet.add(info.target)
       }
     }
     return fileSet.size
-  }, [items, current?.rootPath])
+  }, [items, rootPath])
 
-  const extractedError = useMemo(() => {
-    for (let i = items.length - 1; i >= 0; i--) {
-      if (items[i].kind === 'error') return cleanErrorMessage(items[i].text)
-      if (items[i].text.includes('{"error"')) return cleanErrorMessage(items[i].text)
-    }
-    return detail ? cleanErrorMessage(detail) : ''
-  }, [items, detail])
+  const issue = useMemo(() => mappingIssue(items), [items])
 
-  const isCurrentDraft = Boolean(drafts.newest && drafts.newest.updatedAt >= (current?.startedAt ?? startTime))
+  const isCurrentDraft = Boolean(drafts.newest && drafts.newest.updatedAt >= startTime)
   const systemsCount = attempt ? (attempt.systemCount ?? 0) : (isCurrentDraft ? (drafts.newest?.systemCount ?? 0) : 0)
 
-  const stop = async () => { await stopMappingRun(run) }
-
   const label = run.kind === 'chat' ? 'Ambio chat' : run.label
-  const elapsedFormatted = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`
+  const progress = state === 'stopping' ? 'Stopping the mapping session'
+    : state === 'finishing' ? 'Map submitted. Closing the agent session.'
+      : state === 'waiting' ? 'Waiting for you'
+        : state === 'paused' ? 'Mapping paused before submission'
+          : state === 'done' ? 'Mapping session finished'
+          : state === 'stopped' ? 'Mapping stopped'
+            : state === 'failed' ? 'Mapping did not finish' : ''
+  const counts = [
+    systemsCount > 0 ? `${systemsCount} ${systemsCount === 1 ? 'system' : 'systems'} drawn` : 'No systems drawn yet',
+    filesCount > 0 ? `${filesCount} ${filesCount === 1 ? 'file' : 'files'} inspected` : null,
+  ].filter(Boolean).join(', ')
+  const canStop = ['working', 'waiting', 'paused', 'finishing', 'stopping'].includes(state)
+  const stopped = state === 'failed' || state === 'stopped'
+  const explanation = state === 'paused' ? [issue, 'Continue mapping uses the same session and keeps its draft.'].filter(Boolean).join(' ')
+    : stopped ? `${issue || detail || 'The agent exited before submitting the map.'} Starting over creates a new session and draft.` : detail
+  const runAction = async (name: NonNullable<typeof action>, work: () => Promise<void>) => {
+    setAction(name)
+    setActionError('')
+    try { await work() }
+    catch (error) { setActionError(error instanceof Error ? error.message : String(error)) }
+    finally { setAction(undefined) }
+  }
+  const final = items.at(-1)
+  const answer = state === 'done' && final?.kind === 'text' && !final.live ? { text: final.text } : undefined
+  const chooseAgain = () => {
+    rememberMappingRun(null, run.workspaceId)
+    onDismiss()
+  }
 
   return (
     <section className="ambio-map-activity" aria-label="Mapping activity" data-state={state}>
-      <header className="ambio-map-activity__header">
-        <div className="ambio-map-activity__title-group">
-          <span className="ambio-map-activity__pulse" data-state={state} aria-hidden="true" />
-          <div className="ambio-map-activity__heading">
-            <strong>
-              {state === 'stopping' ? 'Stopping the mapping session' : state === 'finishing' ? 'Map submitted — closing the agent session' : state === 'working' ? `${label} is mapping the project`
-                : state === 'waiting' ? `${label} is waiting for you`
-                  : state === 'done' ? `${label} finished its run`
-                    : state === 'stopped' ? 'Mapping stopped'
-                      : 'Mapping did not finish'}
-            </strong>
-            <small>
-              {[
-                systemsCount > 0 ? `${systemsCount} ${systemsCount === 1 ? 'system' : 'systems'} drawn so far` : 'No systems drawn yet',
-                filesCount > 0 ? `${filesCount} ${filesCount === 1 ? 'file' : 'files'} inspected` : null,
-                elapsed > 0 && (state === 'working' || state === 'waiting') ? elapsedFormatted : null,
-              ].filter(Boolean).join(', ')}
-            </small>
-          </div>
+      <div
+        ref={log}
+        className="ambio-agent-transcript ambio-inbox__history ambio-map-activity__feed"
+        tabIndex={0}
+        role="region"
+        aria-label="Mapping transcript"
+        onScroll={event => {
+          const el = event.currentTarget
+          following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
+        }}
+      >
+        <AgentTurnCard agent={label} working={state === 'working'} startedAt={startTime}
+          lastAt={attempt?.submittedAt ?? (state === 'done' ? attempt?.endedAt : undefined) ?? lastAt}
+          items={items} rootPath={rootPath} answer={answer} mapLinks={false} />
+      </div>
+      <footer className="ambio-map-activity__footer">
+        <div className="ambio-map-activity__progress">
+          {progress && <strong role="status">{progress}</strong>}
+          <small>{counts}</small>
         </div>
-
         <div className="ambio-map-activity__controls">
-          {state === 'working' || state === 'waiting' || state === 'finishing' || state === 'stopping' ? (
-            <button type="button" className="ambio-connect__secondary" onClick={() => { void stop().catch(error => setDetail(String(error))) }}>
-              Stop
-            </button>
-          ) : state === 'failed' ? null : (
-            <button
-              type="button"
-              className="ambio-connect__secondary"
-              onClick={() => {
-                rememberMappingRun(null, run.workspaceId)
-                onDismiss()
-              }}
-            >
-              Choose again
-            </button>
-          )}
-        </div>
-      </header>
-
-      {state === 'failed' && (
-        <div className="ambio-map-activity__failure-card" role="alert">
-          <div className="ambio-map-activity__failure-head">
-            <div className="ambio-map-activity__failure-info">
-              <h4>Mapping did not finish</h4>
-              <p className="ambio-map-activity__failure-desc">
-                {extractedError || detail || 'The agent process exited before completing the architecture map.'}
-              </p>
-            </div>
-          </div>
-          <div className="ambio-map-activity__failure-recovery">
-            <p className="ambio-map-activity__failure-hint">
-              You can retry now with {label}, or switch to Ambio chat or another agent.
-            </p>
-            <div className="ambio-map-activity__failure-options">
-              <button
-                type="button"
-                className="ambio-connect__primary"
-                onClick={() => {
-                  if (onRetry) onRetry()
-                  else onDismiss()
-                }}
-              >
-                Retry with {label}
-              </button>
-              <button
-                type="button"
-                className="ambio-connect__secondary"
-                onClick={() => {
-                  rememberMappingRun(null, run.workspaceId)
-                  onDismiss()
-                }}
-              >
-                Choose again
-              </button>
-              {!run.attemptId && systemsCount > 0 && (
-                <button
-                  type="button"
-                  className="ambio-choose__quiet"
-                  disabled={drafts.discarding}
-                  onClick={() => { void drafts.discard() }}
-                >
+          {canStop ? (
+            <>
+              {state === 'paused' && pausedRunKey && <button type="button" className="ambio-connect__primary" disabled={!!action} onClick={() => {
+                void runAction('continue', async () => {
+                  await window.ambio.continueMapping(run.workspaceId, pausedRunKey)
+                  setState(previous => previous === 'paused' ? 'working' : previous)
+                  setDetail('')
+                })
+              }}>{action === 'continue' ? 'Continuing…' : 'Continue mapping'}</button>}
+              <button type="button" className="ambio-connect__secondary" disabled={!!action || state === 'stopping'} onClick={() => { void runAction('stop', () => stopMappingRun(run)) }}>Stop</button>
+            </>
+          ) : (
+            <>
+              {stopped && onRetry && (
+                <button type="button" className="ambio-connect__primary" disabled={!!action} onClick={() => { void runAction('restart', onRetry) }}>{action === 'restart' ? 'Starting…' : `Start over with ${label}`}</button>
+              )}
+              <button type="button" className="ambio-connect__secondary" disabled={!!action} onClick={chooseAgain}>Choose again</button>
+              {state === 'failed' && !run.attemptId && systemsCount > 0 && (
+                <button type="button" className="ambio-choose__quiet" disabled={drafts.discarding} onClick={() => { void drafts.discard() }}>
                   Discard partial map ({systemsCount} {systemsCount === 1 ? 'system' : 'systems'})
                 </button>
               )}
-            </div>
-          </div>
+            </>
+          )}
         </div>
-      )}
-
-      {items.length > 0 && (
-        <div
-          ref={log}
-          className="ambio-map-activity__feed"
-          tabIndex={0}
-          role="region"
-          aria-label="Live agent activity"
-          onScroll={() => {
-            const el = log.current
-            if (el) following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 24
-          }}
-        >
-          <ol className="ambio-map-activity__list">
-            {items.map(item => {
-              const toolInfo = item.kind === 'tool' ? toolRow(item.text, current?.rootPath) : null
-              const status = item.status ? statusLabel(item.status) : ''
-              return (
-                <li key={item.id} className={`ambio-map-activity__row ambio-map-activity__row--${item.kind}`} data-status={status || undefined}>
-                  {item.kind === 'tool' && toolInfo ? (
-                    <div className="ambio-map-activity__tool">
-                      <span className={`ambio-map-activity__badge ambio-map-activity__badge--${toolInfo.badge.toLowerCase()}`}>
-                        {toolInfo.badge}
-                      </span>
-                      {toolInfo.subagent !== undefined && <span className="ambio-map-activity__subagent" title="Done by a subagent">{toolInfo.subagent || 'Subagent'}</span>}
-                      <strong className="ambio-map-activity__tool-name">{toolInfo.tool}</strong>
-                      {toolInfo.target && <span className="ambio-map-activity__tool-target" title={toolActivityLabel(toolInfo.target)}>{toolActivityLabel(toolInfo.target)}</span>}
-                      {status && <span className="ambio-map-activity__status">{status}{status === 'failed' && item.exitCode != null ? `, exit ${item.exitCode}` : ''}</span>}
-                      {/* The row as one line, for screen readers and tests. */}
-                      <span className="ambio-map-activity__raw-target">{toolActivityLabel(projectPath(item.text, current?.rootPath))}</span>
-                    </div>
-                  ) : item.kind === 'thinking' ? (
-                    <div className="ambio-map-activity__thinking">
-                      <span className="ambio-map-activity__badge ambio-map-activity__badge--think">Reasoning</span>
-                      <span className="ambio-map-activity__thought-text">{item.text}</span>
-                    </div>
-                  ) : item.kind === 'error' ? (
-                    <div className="ambio-map-activity__error-row">
-                      <span className="ambio-map-activity__badge ambio-map-activity__badge--error">Error</span>
-                      <span className="ambio-map-activity__error-text">{cleanErrorMessage(item.text)}</span>
-                    </div>
-                  ) : (
-                    <div className={`ambio-map-activity__speech${item.live ? ' ambio-map-activity__speech--live' : ''}`}>
-                      <p>{item.text}</p>
-                    </div>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-        </div>
-      )}
+      </footer>
+      {explanation && state !== 'done' && <p className="ambio-map-activity__detail" role={stopped ? 'alert' : 'status'}>{cleanErrorMessage(explanation)}</p>}
+      {actionError && <p className="ambio-inbox__error" role="alert">{actionError}</p>}
     </section>
   )
 }

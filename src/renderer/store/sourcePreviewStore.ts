@@ -1,9 +1,10 @@
 import { create } from 'zustand'
+import type { NoteAutosave } from '../canvas/noteAutosave'
 
 /**
  * The one source viewer anything in the app can open at a line: a chat
  * reply's code reference, a symbol row, a search result. Shown by
- * SourcePreviewHost, one tab per file.
+ * SourcePreviewHost, alongside sticky notes.
  */
 export interface SourcePreviewRequest {
   fileId: string
@@ -18,8 +19,17 @@ export interface SourcePreviewRequest {
   wholeFile?: boolean
 }
 
-/** An open file. Opening it again points the same tab somewhere new, so its edits stay. */
-export interface SourceTab {
+export interface NotePreviewRequest {
+  workspaceId: string
+  sheetId: string | null
+  noteId: string
+  name: string
+  author: 'agent' | 'user'
+  editor: NoteAutosave
+}
+
+interface FileTab {
+  kind: 'file'
   id: string
   request: SourcePreviewRequest
   /** Bumped on every open, so pointing at the same lines again still shows them. */
@@ -28,10 +38,17 @@ export interface SourceTab {
   path?: string
 }
 
-/** Past this, opening a file closes the least recently used tab without unsaved changes. */
+export type SourceTab = FileTab | {
+  kind: 'note'
+  id: string
+  request: NotePreviewRequest
+}
+
+/** Past this, opening a tab closes the least recently used tab without unsaved changes. */
 export const MAX_SOURCE_TABS = 12
 
 export const sourceTabId = (request: Pick<SourcePreviewRequest, 'fileId' | 'workspaceId'>) => `${request.workspaceId}:${request.fileId}`
+const noteTabId = (request: NotePreviewRequest) => `note:${request.workspaceId}:${request.noteId}`
 
 interface SourcePreviewStore {
   /** The project the open tabs belong to. */
@@ -54,7 +71,9 @@ interface SourcePreviewStore {
   closing: { tabId: string; rest: string[] } | null
   /** Where Ctrl+click came from, newest last, for Back. */
   history: SourcePreviewRequest[]
+  showEditor: (workspaceId: string) => void
   open: (request: SourcePreviewRequest) => void
+  openNote: (request: NotePreviewRequest) => void
   /** Go to a definition, remembering where it was followed from. */
   follow: (request: SourcePreviewRequest, from: SourcePreviewRequest) => void
   back: () => void
@@ -73,6 +92,8 @@ interface SourcePreviewStore {
   hide: () => void
   /** Close every tab without asking, and forget them. */
   close: () => void
+  /** Leave the project, keeping its saved file tabs for when it reopens. */
+  leaveProject: () => void
 }
 
 type State = Pick<SourcePreviewStore, 'workspaceId' | 'tabs' | 'active' | 'visible' | 'recent' | 'dirty' | 'closing' | 'history'>
@@ -91,25 +112,30 @@ function readSaved(workspaceId: string): Partial<State> {
   const tabs = (Array.isArray(saved?.tabs) ? saved.tabs : [])
     .filter(tab => tab?.request?.workspaceId === workspaceId && typeof tab.request.fileId === 'string')
     .slice(0, MAX_SOURCE_TABS)
-    .map(tab => ({ id: sourceTabId(tab.request), request: tab.request, path: tab.path, openedAt: ++opened }))
+    .map((tab): FileTab => ({ kind: 'file', id: sourceTabId(tab.request), request: tab.request, path: tab.path, openedAt: ++opened }))
   const active = tabs.some(tab => tab.id === saved?.active) ? saved!.active : tabs[tabs.length - 1]?.id ?? null
   return { workspaceId, tabs, active, recent: tabs.map(tab => tab.id).filter(id => id !== active).concat(active ? [active] : []), dirty: {}, closing: null, history: [] }
 }
 function writeSaved(state: State) {
   if (!state.workspaceId) return
+  const tabs = state.tabs.filter(tab => tab.kind === 'file')
   try {
-    if (!state.tabs.length) storage()?.removeItem(savedKey(state.workspaceId))
-    else storage()?.setItem(savedKey(state.workspaceId), JSON.stringify({ tabs: state.tabs.map(tab => ({ request: tab.request, path: tab.path })), active: state.active } satisfies SavedTabs))
+    if (!tabs.length) storage()?.removeItem(savedKey(state.workspaceId))
+    else {
+      const active = state.recent.findLast(id => tabs.some(tab => tab.id === id)) ?? null
+      storage()?.setItem(savedKey(state.workspaceId), JSON.stringify({ tabs: tabs.map(tab => ({ request: tab.request, path: tab.path })), active } satisfies SavedTabs))
+    }
   } catch { /* storage full or refused: the tabs last until the app closes */ }
 }
 
-function show(current: State, request: SourcePreviewRequest): Partial<State> {
-  // Another project's file: that project's tabs come back, and this one's are put away.
-  const state = current.workspaceId === request.workspaceId ? current : { ...current, ...readSaved(request.workspaceId) }
-  const id = sourceTabId(request)
-  const tab: SourceTab = { id, request, openedAt: ++opened }
+function show(current: State, tab: SourceTab): Partial<State> {
+  // Bring back the target project's tabs when the project changes.
+  const { workspaceId } = tab.request
+  const state = current.workspaceId === workspaceId ? current : { ...current, ...readSaved(workspaceId) }
+  const { id } = tab
   let tabs = state.tabs.some(existing => existing.id === id)
-    ? state.tabs.map(existing => existing.id === id ? { ...tab, path: existing.path } : existing)
+    ? state.tabs.map(existing => existing.id !== id ? existing
+      : tab.kind === 'file' && existing.kind === 'file' ? { ...tab, path: existing.path } : tab)
     : [...state.tabs, tab]
   let recent = [...state.recent.filter(other => other !== id), id]
   while (tabs.length > MAX_SOURCE_TABS) {
@@ -119,6 +145,10 @@ function show(current: State, request: SourcePreviewRequest): Partial<State> {
     recent = recent.filter(other => other !== spare)
   }
   return { ...state, tabs, recent, active: id, visible: true }
+}
+
+function fileTab(request: SourcePreviewRequest): FileTab {
+  return { kind: 'file', id: sourceTabId(request), request, openedAt: ++opened }
 }
 
 function without(state: State, tabId: string): State {
@@ -143,8 +173,7 @@ function closing(current: State, tabIds: string[]): State {
   return { ...state, active: first, visible: true, recent: [...state.recent.filter(id => id !== first), first], closing: { tabId: first, rest } }
 }
 
-export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
-  workspaceId: null,
+const emptyTabs = {
   tabs: [],
   active: null,
   visible: false,
@@ -152,10 +181,20 @@ export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
   dirty: {},
   closing: null,
   history: [],
-  open: request => set(state => ({ ...show(state, request), history: [], closing: null })),
-  follow: (request, from) => set(state => ({ ...show(state, request), history: [...state.history.slice(-19), from] })),
+} satisfies Partial<State>
+
+export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
+  workspaceId: null,
+  ...emptyTabs,
+  showEditor: workspaceId => set(state => ({
+    ...(state.workspaceId === workspaceId ? {} : readSaved(workspaceId)),
+    visible: true,
+  })),
+  open: request => set(state => ({ ...show(state, fileTab(request)), history: [], closing: null })),
+  openNote: request => set(state => ({ ...show(state, { kind: 'note', id: noteTabId(request), request }), closing: null })),
+  follow: (request, from) => set(state => ({ ...show(state, fileTab(request)), history: [...state.history.slice(-19), from] })),
   back: () => set(state => state.history.length
-    ? { ...show(state, state.history[state.history.length - 1]), history: state.history.slice(0, -1) }
+    ? { ...show(state, fileTab(state.history[state.history.length - 1])), history: state.history.slice(0, -1) }
     : state),
   activate: tabId => set(state => state.tabs.some(tab => tab.id === tabId)
     ? { active: tabId, recent: [...state.recent.filter(id => id !== tabId), tabId] }
@@ -167,8 +206,8 @@ export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
     return { active: next, recent: [...state.recent.filter(id => id !== next), next] }
   }),
   setDirty: (tabId, dirty) => set(state => !!state.dirty[tabId] === dirty ? state : { dirty: { ...state.dirty, [tabId]: dirty } }),
-  setPath: (tabId, path) => set(state => state.tabs.some(tab => tab.id === tabId && tab.path !== path)
-    ? { tabs: state.tabs.map(tab => tab.id === tabId ? { ...tab, path } : tab) }
+  setPath: (tabId, path) => set(state => state.tabs.some(tab => tab.kind === 'file' && tab.id === tabId && tab.path !== path)
+    ? { tabs: state.tabs.map(tab => tab.kind === 'file' && tab.id === tabId ? { ...tab, path } : tab) }
     : state),
   requestClose: tabIds => set(state => closing(state, tabIds)),
   closeTab: tabId => set(state => {
@@ -177,7 +216,8 @@ export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
   }),
   cancelClose: () => set({ closing: null }),
   hide: () => set({ visible: false, closing: null }),
-  close: () => set({ tabs: [], recent: [], dirty: {}, active: null, visible: false, closing: null, history: [] }),
+  close: () => set(emptyTabs),
+  leaveProject: () => set({ workspaceId: null, ...emptyTabs }),
 }))
 
 // Which files are open is kept per project, so they are there after a restart.

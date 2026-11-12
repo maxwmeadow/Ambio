@@ -361,10 +361,10 @@ export function ConnectAgentScreen({
         <div className="ambio-connect__workspace">
           <section id="agent-setup-stage" className="ambio-connect__stage" role="tabpanel">
             {activeStep === 1 && (
-              <div className="ambio-connect__step-panel ambio-connect__step-panel--pinned">
+              <div className={`ambio-connect__step-panel${mappingRun ? '' : ' ambio-connect__step-panel--pinned'}`}>
                 <h2>{blankProject ? 'Choose your agent' : 'Choose who maps this project'}</h2>
                 {mappingRun
-                  ? <div className="ambio-connect__scroll"><MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => setMappingRun(null)} /></div>
+                  ? <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => setMappingRun(null)} />
                   : <ChooseAgent
                     sidebarTarget={connectorSidebarTarget}
                     blankProject={blankProject} workspaceId={project.id} projectRoot={project.rootPath} hosts={hosts}
@@ -437,10 +437,10 @@ export function ConnectAgentScreen({
                 <p className="ambio-connect__step-kicker">Step 2 of 3</p>
                 {mappingRun ? (
                   <>
-                    <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `${mappingLabel} is mapping this project`}</h2>
+                    <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
                     <p className="ambio-connect__step-copy">Review opens after the complete map is submitted and the agent session has stopped.</p>
                     <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
-                    {mappingWarning && <p className="ambio-map-with__error" role="status">{mappingWarning}</p>}
+                    {mappingWarning && <p className="ambio-map-activity__detail" role="status">{mappingWarning}</p>}
                   </>
                 ) : (
                   <>
@@ -455,7 +455,7 @@ export function ConnectAgentScreen({
               <div className="ambio-connect__step-panel">
                 <p className="ambio-connect__step-kicker">Step 3 of 3</p>
                 <h2>{readyForReview ? 'Your architecture is ready'
-                  : mappingRun ? `${mappingLabel} is mapping this project`
+                  : mappingRun ? `Project mapping with ${mappingLabel}`
                     : 'Start mapping in step 1'}</h2>
                 <p className="ambio-connect__step-copy">
                   {readyForReview

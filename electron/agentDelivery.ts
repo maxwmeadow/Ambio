@@ -6,9 +6,9 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
-import { CLI_CLIENTS, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
+import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
-import { AcpClient, type AcpTurn } from './acpClient.ts'
+import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, type CodexAppServerTurn } from './codexAppServer.ts'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
@@ -276,6 +276,7 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
 export class DeliveryRunner {
   private live = new Map<string, { child: ChildProcess; run: DeliveryRun }>()
   private acp = new Map<string, AcpClient | MuseClient>()
+  private mappingContinuations = new Map<string, () => void>()
   /** Streaming hosts whose turn is still open to messages (AgentDriver.stream). */
   private streams = new Map<string, { send(id: string, text: string): Promise<void>; interrupt(): void; close(): void }>()
   /** What a streaming run sends when its first turn ends (RunInput.followUp). */
@@ -344,6 +345,20 @@ export class DeliveryRunner {
     const client = this.acp.get(key)
     if (!(client instanceof AcpClient)) throw new Error('This run is not accepting input. Your draft is kept.')
     await client.steer(text)
+  }
+  /** Continue a paused prompt using the still-open agent and mapping draft. */
+  async continueMapping(workspaceId: string, key: string): Promise<void> {
+    const run = this.live.get(key)?.run
+    const resume = this.mappingContinuations.get(key)
+    if (!run?.mappingAttemptId || run.workspaceId !== workspaceId || !resume) throw new Error('This mapping session is no longer waiting for a continuation.')
+    const attempt = await mappingAttemptState(workspaceId, run.mappingAttemptId)
+    if (attempt.state !== 'mapping' || run.state !== 'running' || this.mappingContinuations.get(key) !== resume) {
+      throw new Error('This mapping session is no longer waiting for a continuation.')
+    }
+    this.save({ ...run, mappingPaused: false })
+    delete run.mappingPaused
+    this.mappingContinuations.delete(key)
+    resume()
   }
   private rememberSession(run: DeliveryRun): void {
     if (!run.threadId || !run.sessionId || run.mappingAttemptId) return
@@ -580,6 +595,7 @@ export class DeliveryRunner {
       }
       const acp = input.muse ? new MuseClient({ ...protocolTurn, ...input.muse }) : !(attempt.acp && input.acp) ? undefined : new AcpClient({
         ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication,
+        mapping: !!input.mapping,
         onUsage: usage => { run.usage = usage; this.save(run) },
       })
       let released = false
@@ -682,18 +698,31 @@ export class DeliveryRunner {
         if (protocol) {
           if (codex) this.codex.set(key, codex)
           else this.acp.set(key, acp!)
-          // The agent stays up between turns; its part in this one is over
-          // when the prompt returns, so it is then asked to leave.
+          // Ordinary turns close the process when the prompt returns.
           const finish = () => { this.acp.delete(key); this.codex.delete(key); try { child.stdin?.end() } catch { /* already gone */ }; setTimeout(() => { if (this.live.has(key)) child.kill() }, 3000).unref() }
-          protocol.run().then(outcome => {
-            acpStopReason = outcome.stopReason
-            if (run.resumed !== outcome.resumed) { run.resumed = outcome.resumed; this.save(run) }
-            finish()
-          }, error => {
+          const pauseMapping = (): boolean => {
+            if (!input.mapping || run.hostId !== 'antigravity-cli' || !(acp instanceof AcpClient) || !acp.canFollowUp || run.state !== 'running' || !this.live.has(key)) return false
+            this.mappingContinuations.set(key, () => {
+              acpError = undefined
+              report({ kind: 'sent', text: 'Continue mapping' })
+              void acp.followUp(`Continue mapping from your existing analysis and any draft chunks. Use edit_systems session_status to check a draft you started, then add the remaining chunks. ${MAPPING_DRAFT_GUIDANCE} Save any notes before submitting the complete map. Submission is your final action.`).then(turned, failed)
+            })
+            run.mappingPaused = true
+            run.detail = 'The agent ended its turn before submitting the map. You can continue in the same session.'
+            this.save(run)
+            return true
+          }
+          const failed = (error: unknown): void => {
             acpError = error instanceof Error ? error.message : String(error)
             report({ kind: 'error', text: acpError })
-            finish()
-          })
+            if (!pauseMapping()) finish()
+          }
+          const turned = (outcome: AcpOutcome): void => {
+            acpStopReason = outcome.stopReason
+            if (run.resumed !== outcome.resumed) { run.resumed = outcome.resumed; this.save(run) }
+            if (!pauseMapping()) finish()
+          }
+          void protocol.run().then(turned, failed)
         } else if (input.driver?.stream) {
           const stream = input.driver.stream
           let open = true
@@ -728,6 +757,8 @@ export class DeliveryRunner {
         codex?.close()
         releaseQuestions()
         this.acp.delete(key)
+        this.mappingContinuations.delete(key)
+        delete run.mappingPaused
         this.streams.get(key)?.close()
         for (const message of waiting.values()) message.reject(new Error('The agent exited before it took this message in.'))
         waiting.clear()
@@ -739,7 +770,8 @@ export class DeliveryRunner {
             await this.terminating.get(key)
             const attempt = await mappingAttemptState(run.workspaceId, input.mapping.attempt.id, 'settle')
             run.state = attempt.state === 'submitted' ? 'completed' : 'stopped'
-            run.detail = attempt.state === 'submitted' ? 'Mapping submitted. The agent session is closed.' : 'Mapping stopped before submission.'
+            run.detail = attempt.state === 'submitted' ? 'Mapping submitted. The agent session is closed.'
+              : acpError ?? (code && !signal ? `The agent exited with code ${code} before submitting the map.` : 'Mapping stopped before submission.')
           } catch { run.state = 'interrupted'; run.detail = 'The agent exited, but its mapping session could not be settled. Reconnect before reviewing.' }
           this.save(run)
           return
@@ -804,13 +836,15 @@ export class DeliveryRunner {
   async stop(workspaceId: string, key: string): Promise<void> {
     const entry = this.live.get(key)
     if (!entry || entry.run.workspaceId !== workspaceId) throw new Error('This run is no longer controlled by Ambio. Check the agent separately.')
+    this.mappingContinuations.delete(key)
+    delete entry.run.mappingPaused
+    entry.run.state = 'stopping'; entry.run.detail = 'Stop requested. Waiting for the agent process to exit.'; this.save(entry.run)
     let revokeError: unknown
     if (entry.run.mappingAttemptId) {
       try { await mappingAttemptState(workspaceId, entry.run.mappingAttemptId, 'cancel') } catch (error) { revokeError = error }
       if (!this.live.has(key)) { await this.finished.get(key); return }
     }
     // An ACP agent is asked to stop the turn before its process is stopped.
-    entry.run.state = 'stopping'; entry.run.detail = 'Stop requested. Waiting for the agent process to exit.'; this.save(entry.run)
     this.acp.get(key)?.cancel()
     const codex = this.codex.get(key)
     codex?.cancel()

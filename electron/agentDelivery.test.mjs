@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { DeliveryRunner, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
 import { buildHosts } from './agentInstallers.ts'
 import { CLI_CLIENTS } from '../src/shared/agentDelivery.ts'
@@ -43,6 +44,48 @@ test('long runs retain every event and compact growing snapshots without losing 
   assert.ok(restored[1100].text.endsWith('199'))
   assert.equal(runner.events('ws', run.key, 1000).length, 101)
   assert.ok(fs.statSync(path.join(directory, `${run.key}.events.jsonl`)).size < 4 * 1024 * 1024)
+})
+
+test('Antigravity mapping continues its live session and draft after a refused edit', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn)
+  const attempt = { id: 'mapping-test', workspaceId: 'ws', state: 'mapping', systemCount: 3 }
+  const previousToken = process.env.AMBIO_API_TOKEN
+  process.env.AMBIO_API_TOKEN = 'test'.repeat(8)
+  t.after(() => { if (previousToken === undefined) delete process.env.AMBIO_API_TOKEN; else process.env.AMBIO_API_TOKEN = previousToken })
+  t.mock.method(globalThis, 'fetch', async url => {
+    assert.match(String(url), /\/api\/mapping-attempts\/mapping-test(?:\?|\/)/)
+    if (url.pathname.endsWith('/cancel') && attempt.state === 'mapping') attempt.state = 'cancelled'
+    if (url.pathname.endsWith('/settle')) attempt.endedAt = Date.now()
+    return Response.json(attempt)
+  })
+  const peer = fileURLToPath(new URL('../tests/e2e/fixtures/antigravity-agent.cjs', import.meta.url))
+  const waitForPause = async (key, check) => {
+    for (let i = 0; i < 250; i++) {
+      const run = runner.list('ws').find(item => item.key === key)
+      if (run?.mappingPaused && check(runner.events('ws', key))) return run
+      await new Promise(resolve => setTimeout(resolve, 20))
+    }
+    assert.fail('Mapping did not pause with the expected transcript')
+  }
+  try {
+    const started = await runner.start(input(root, { hostId: 'antigravity-cli', args: [peer, 'acp'], mode: 'propose', transport: 'acp', acp: { mcpServers: [] }, mapping: { attempt, token: 'fixture' } }))
+    const paused = await waitForPause(started.key, events => events.some(event => event.status === 'declined' && event.output?.includes('edit_systems')))
+    assert.equal(attempt.state, 'mapping')
+    assert.equal(runner.events('ws', paused.key).find(event => event.id === 'command')?.status, 'failed')
+    assert.equal(fs.existsSync(path.join(root, 'fixture.txt')), false)
+    const requests = await Promise.allSettled([runner.continueMapping('ws', paused.key), runner.continueMapping('ws', paused.key)])
+    assert.equal(requests.filter(request => request.status === 'fulfilled').length, 1)
+    const continued = await waitForPause(started.key, events => events.some(event => event.text.startsWith(`Continued in ${paused.sessionId}:`)))
+    assert.equal(continued.pid, paused.pid)
+    assert.equal(continued.sessionId, paused.sessionId)
+    assert.equal(continued.mappingAttemptId, attempt.id)
+    assert.equal(attempt.systemCount, 3)
+    attempt.state = 'submitted'
+    await assert.rejects(runner.continueMapping('ws', paused.key), /no longer waiting/)
+    await state(runner, 'ws', 'completed', paused.key)
+    assert.ok(attempt.endedAt)
+  } finally { await runner.stopAll() }
 })
 
 test('every installer host has a delivery route; editor hosts never masquerade as headless agents', t => {

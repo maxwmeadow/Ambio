@@ -1,5 +1,8 @@
 import NoteNode from './nodes/NoteNode'
+import { SourcePreviewHost } from '../components/SourcePreviewDialog'
 import { useCanvasNotes } from './hooks/useCanvasNotes'
+import { useNotePlacement } from './hooks/useNotePlacement'
+import type { NoteSize } from './noteGeometry'
 import { scopeSheetScene } from './sheetSceneScope'
 import { sheetMembersFor, sheetSelectionLayouts } from './sheetFromSelection'
 /**
@@ -1237,6 +1240,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const sheetEffectiveLayouts = sheetModel?.layouts ?? floorLayouts
   const sheetSystemIds = useMemo(() => new Set(sheetModel?.systems.map(system => system.id)), [sheetModel])
   const sheetFileIds = useMemo(() => new Set(sheetModel?.files.map(file => file.id)), [sheetModel])
+  const canShowFileOnMap = useCallback((id: string) => sheetFileIds.has(id) || files.some(file => file.id === id), [sheetFileIds, files])
   const sheetInfraIds = useMemo(() => new Set(sheetModel?.infraNodes.map(infra => infra.id)), [sheetModel])
   const sheetPreparation = usePreparedFloorGeometry(sceneWorker, 'sheet', sheetModel, sheetPlacementsRef.current, preparationRetry, () => currentZoomRef.current)
   useEffect(() => {
@@ -1473,12 +1477,24 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   }, [sheetReleaseRequest, sheetPreparation.pending])
   const displayNodes = useMemo(() => {
     const cards = new Map(canvasNotes.nodes.map(note => [note.id, note]))
-    const nodes = (sheetInteractionNodes ?? composedNodes).map(node => {
+    const nodes: Node[] = []
+    for (const node of sheetInteractionNodes ?? composedNodes) {
+      if (node.type !== 'note') {
+        nodes.push(node)
+        continue
+      }
+      // Prepared geometry can outlive a deleted annotation while the next scene
+      // is being built. Only a note with current card data can be rendered.
       const card = cards.get(node.id)
-      return card ? { ...node, selected: card.selected, draggable: card.draggable, data: { ...node.data, ...card.data } } : node
-    })
-    const present = new Set(nodes.map(node => node.id))
-    return [...nodes, ...canvasNotes.nodes.filter(node => node.data.deleted && !present.has(node.id))]
+      if (!card) continue
+      nodes.push({ ...node, selected: card.selected, draggable: card.draggable, data: { ...node.data, ...card.data } })
+      cards.delete(node.id)
+    }
+    // Retain a deleted card with a draft even after its geometry is gone.
+    for (const card of cards.values()) {
+      if (card.data.deleted) nodes.push(card)
+    }
+    return nodes
   }, [sheetInteractionNodes, composedNodes, canvasNotes.nodes])
   useEffect(() => {
     const noteIds = new Set(canvasNotes.nodes.map(node => node.id))
@@ -3414,22 +3430,28 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     setContextMenu({ x: event.clientX, y: event.clientY, target: { kind: 'pane' } })
   }, [isolatedScene])
 
-  const onPaneClick = useCallback((event: React.MouseEvent) => {
-    // The Note tool places one note where you click, then hands back Select.
-    if (useGraphStore.getState().placingNote) {
-      useGraphStore.getState().setPlacingNote(false)
-      if (!binMode && !reviewMode && !readOnly && !isolatedScene) {
-        holdCameraForGesture()
-        void canvasNotes.create(screenToFlowPosition({ x: event.clientX, y: event.clientY }))
-          .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
-        return
-      }
-    }
+  const notePlacementArmed = placingNote && !binMode && !reviewMode && !readOnly && !isolatedScene
+  const createNote = canvasNotes.create
+  const placeNote = useCallback((origin: { x: number; y: number }, size?: NoteSize) => {
+    const store = useGraphStore.getState()
+    if (!store.placingNote) return
+    store.setPlacingNote(false)
+    holdCameraForGesture()
+    void createNote(screenToFlowPosition(origin), size)
+      .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
+  }, [createNote, holdCameraForGesture, screenToFlowPosition])
+  const getNotePlacementZoom = useCallback(() => getViewport().zoom, [getViewport])
+  const { previewRef: notePlacementPreviewRef, start: beginNotePlacement } = useNotePlacement(
+    notePlacementArmed, `${sceneProjectId}:${overlaySheetId ?? 'floor'}`, getNotePlacementZoom, placeNote,
+  )
+
+  const onPaneClick = useCallback(() => {
+    if (notePlacementArmed) return
     useSheetView.getState().focusRelationship(null)
     applySelection(emptySelection())
     setSelectedNode(null)
     setInspectedNode(null)
-  }, [applySelection, setSelectedNode, setInspectedNode, binMode, reviewMode, readOnly, isolatedScene, holdCameraForGesture, canvasNotes, screenToFlowPosition])
+  }, [applySelection, setSelectedNode, setInspectedNode, notePlacementArmed])
 
   // Escape puts the Note tool down without placing anything.
   useEffect(() => {
@@ -4255,16 +4277,20 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const onCanvasPointerDownCapture = useCallback((event: React.PointerEvent<HTMLDivElement>) => {
     traceCanvasHit(event)
     const target = event.target as HTMLElement
+    if (!target.classList.contains('react-flow__pane') || target.closest(`[${CANVAS_SCOPE_ATTR}]`) !== event.currentTarget) return
+    if (beginNotePlacement(event)) {
+      holdCameraForGesture()
+      return
+    }
     // Review exposes every child. Capture a genuine pane pan so Chromium need
     // not hit-test that entire painted tree again for each mouse position.
     // Leave node gestures, Shift/lasso selection and touch/pinch to React Flow.
     if (!reviewMode || event.pointerType !== 'mouse' || !event.isPrimary || event.ctrlKey ||
         event.button > 2 || (event.button === 2 && !selectionMode) ||
-        !target.classList.contains('react-flow__pane') || target.closest(`[${CANVAS_SCOPE_ATTR}]`) !== event.currentTarget ||
         (event.button === 0 && (selectionMode || event.shiftKey))) return
     try { target.setPointerCapture(event.pointerId) }
     catch { /* A cancelled/synthetic pointer can use Flow's ordinary pan path. */ }
-  }, [reviewMode, selectionMode, traceCanvasHit, applySelection])
+  }, [beginNotePlacement, holdCameraForGesture, reviewMode, selectionMode, traceCanvasHit])
 
   // Canvas commands (docs/INFRA.md, "Canvas chrome"): zoom, tidy and
   // the infrastructure sidebar live in the View and Map menus, the palette
@@ -4391,7 +4417,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     }
   }, [isolatedScene, readOnly, currentProject, hostingInfraNodes, infraContents, dependencies, systems, files, floorLayouts])
 
-  return (
+  return (<>
     <div
       ref={canvasRootRef}
       {...{ [CANVAS_SCOPE_ATTR]: '' }}
@@ -4403,7 +4429,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         reviewMode && reviewLayoutReady ? 'ambio-canvas-review-ready' : '',
         isTransitioningLayout ? 'layout-transition' : '',
         isDraggingScene ? 'ambio-dragging' : '',
-        placingNote && !reviewMode && !readOnly ? 'ambio-canvas-placing-note' : '',
+        notePlacementArmed ? 'ambio-canvas-placing-note' : '',
         // Sheet mode is signalled by the SURFACE, not by degrading the nodes.
         // The architecture stays at full fidelity because a sheet is where you
         // work on it; the environment is what tells you edits are a proposal.
@@ -4417,6 +4443,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       onPointerMoveCapture={traceSuspiciousCursor}
       style={{ width: '100%', height: '100%', position: 'relative' }}
     >
+      <div ref={notePlacementPreviewRef} className="ambio-note-placement-preview" aria-hidden="true" hidden />
       {(floorPending || sheetPreparation.pending || floorPreparation.error || sheetPreparation.error) &&
         <div className="ambio-canvas-preparation" role="status">
           {floorPreparation.error || sheetPreparation.error || 'Preparing map…'}
@@ -4457,7 +4484,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         defaultViewport={INITIAL_VIEWPORT}
         fitViewOptions={INITIAL_FIT_OPTIONS}
         proOptions={FLOW_PRO_OPTIONS}
-        panOnDrag={selectionMode ? SELECTION_PAN_BUTTONS : true}
+        panOnDrag={selectionMode || notePlacementArmed ? SELECTION_PAN_BUTTONS : true}
         selectionOnDrag={readOnly ? false : selectionMode}
         selectionMode={selectionMode ? SelectionMode.Partial : SelectionMode.Full}
         // Must match what the click handler treats as "add to my selection", or
@@ -4680,5 +4707,6 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       )}
 
     </div>
-  )
+    {!isolatedScene && <SourcePreviewHost layers={visibleLayers} onOpenNote={canvasNotes.openNote} canShowFileOnMap={canShowFileOnMap} />}
+  </>)
 }

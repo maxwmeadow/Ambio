@@ -1058,96 +1058,40 @@
   font-size: 10.5px;
 }
 
-/* Mapping with an agent Ambio runs: the first choice in setup. */
-/* Blueprint Mapping Activity & Stream Feed */
-.ambio-map-activity,
-.ambio-map-with { display: flex; flex-direction: column; flex: 1 1 auto; min-height: 380px; margin: 20px 0 16px; border: 1px solid #9fb3a7; border-radius: 6px; background: #ffffff; color: #23362f; overflow: hidden; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04); }
-.ambio-map-activity[data-state='failed'] { border-color: #d99a88; }
-.ambio-map-activity[data-state='working'] { border-color: #85b09d; }
-.ambio-map-activity__header {
+/* Setup wraps the conversation's transcript in mapping progress and controls. */
+.ambio-map-activity {
   display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  margin: 16px 0 0;
+  border: 1px solid #aeb8ae;
+  background: #e9e7df;
+}
+.ambio-map-activity .ambio-map-activity__feed {
+  flex: 1 1 0;
+  height: auto;
+  min-height: 240px;
+  scrollbar-gutter: stable;
+}
+.ambio-map-activity__feed > .ambio-turn { margin: 0; }
+.ambio-map-activity__footer {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: nowrap;
-  gap: 12px;
-  padding: 14px 18px;
-  background: #f2f6f3;
-  border-bottom: 1px solid #d8e2dc;
+  gap: 8px 16px;
+  padding: 9px 16px;
+  border-top: 1px solid #c4cdc0;
+  background: #f2f0e8;
 }
-.ambio-map-activity__title-group { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.ambio-map-activity__heading { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.ambio-map-activity__heading strong { font-size: 14px; font-weight: 650; color: #1e332a; font-family: var(--font-ui); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ambio-map-activity__heading small { font-size: 11px; color: #5b6f65; font-family: var(--font-ui); font-variant-numeric: tabular-nums; }
-.ambio-map-activity__pulse,
-.ambio-map-with__pulse { width: 9px; height: 9px; flex: none; border-radius: 50%; background: #438264; }
-.ambio-map-activity[data-state='working'] .ambio-map-activity__pulse,
-.ambio-map-with--activity[data-state='working'] .ambio-map-with__pulse { animation: ambio-map-pulse 1.4s ease-in-out infinite; }
-.ambio-map-activity:is([data-state='failed'], [data-state='stopped']) .ambio-map-activity__pulse,
-.ambio-map-with--activity:is([data-state='failed'], [data-state='stopped']) .ambio-map-with__pulse { background: #d06f52; }
-.ambio-map-activity[data-state='waiting'] .ambio-map-activity__pulse,
-.ambio-map-with--activity[data-state='waiting'] .ambio-map-with__pulse { background: #d1b56a; }
-@keyframes ambio-map-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .ambio-map-activity[data-state='working'] .ambio-map-activity__pulse { animation: none; } }
-.ambio-map-activity__controls { display: flex; align-items: center; gap: 8px; flex: none; }
-.ambio-map-activity__failure-card {
-  margin: 14px 18px 0;
-  padding: 14px 16px;
-  border: 1px solid #e2a899;
-  border-radius: 6px;
-  background: #fff6f4;
-  color: #3d231d;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.ambio-map-activity__failure-head { display: flex; align-items: flex-start; gap: 10px; }
-.ambio-map-activity__failure-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
-.ambio-map-activity__failure-info h4 { margin: 0; font-size: 13px; font-weight: 600; color: #872816; font-family: var(--font-ui); }
-.ambio-map-activity__failure-desc { margin: 0; font-size: 12px; line-height: 1.45; color: #5a251b; word-break: break-word; font-family: var(--font-mono); background: rgba(0,0,0,0.03); padding: 6px 10px; border: 1px solid #eed0ca; border-radius: 4px; }
-.ambio-map-activity__failure-recovery { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding-top: 10px; border-top: 1px solid #f1cfc8; }
-.ambio-map-activity__failure-hint { margin: 0; font-size: 12px; color: #6b3e34; }
-.ambio-map-activity__failure-options { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ambio-map-activity__feed {
-  flex: 1 1 0;
-  min-height: 240px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 12px 18px;
-  background: #fafaf7;
-}
-.ambio-map-activity__list { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.ambio-map-activity__row { display: flex; flex-direction: column; min-width: 0; }
-.ambio-map-activity__tool { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 4px 8px; border-radius: 4px; background: #f0f4f1; border: 1px solid #dce4de; font-size: 12px; }
-.ambio-map-activity__row[data-status='failed'] .ambio-map-activity__tool { background: #fdf3f1; border-color: #efcfc8; }
-.ambio-map-activity__badge { flex: none; padding: 2px 6px; border-radius: 3px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
-.ambio-map-activity__badge--ambio { background: #e0f0e6; color: #1e6648; border: 1px solid #b7dcbe; }
-.ambio-map-activity__badge--read { background: #e4edf5; color: #1d527a; border: 1px solid #bad2e6; }
-.ambio-map-activity__badge--list { background: #eef2f5; color: #365063; border: 1px solid #ccd8e0; }
-.ambio-map-activity__badge--search { background: #fdf5e2; color: #7a5e18; border: 1px solid #ecd89c; }
-.ambio-map-activity__badge--run { background: #f1ecf7; color: #5a2e87; border: 1px solid #d4c2ea; }
-.ambio-map-activity__badge--edit { background: #fcf0e4; color: #8a4816; border: 1px solid #ecc9a4; }
-.ambio-map-activity__badge--web { background: #e6f2f2; color: #1f5f61; border: 1px solid #b9dcdc; }
-.ambio-map-activity__badge--agent { background: #f3eef4; color: #5d3a66; border: 1px solid #dccbe0; }
-.ambio-map-activity__badge--tool { background: #eaeaea; color: #494949; border: 1px solid #d0d0d0; }
-.ambio-map-activity__badge--think { background: #eef2f5; color: #50616b; border: 1px solid #d2dbe0; }
-.ambio-map-activity__badge--error { background: #feebe8; color: #a12814; border: 1px solid #f3c2ba; }
-.ambio-map-activity__tool-name { flex: none; font-family: var(--font-mono); font-size: 11px; font-weight: 600; color: #22352c; }
-/* One line per call: a long path or command ends in an ellipsis, in full on hover. */
-.ambio-map-activity__tool-target { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--font-mono); font-size: 11px; color: #435b4f; background: rgba(0,0,0,0.05); padding: 1px 6px; border-radius: 3px; }
-.ambio-map-activity__subagent { flex: none; padding: 1px 6px; border: 1px dashed #b9c6bd; border-radius: 3px; color: #50615a; font-size: 10px; }
-.ambio-map-activity__status { flex: none; margin-left: auto; color: #6b7a72; font-size: 10px; }
-.ambio-map-activity__row[data-status='running'] .ambio-map-activity__status { color: #1e6648; }
-.ambio-map-activity__row[data-status='failed'] .ambio-map-activity__status { color: #a12814; font-weight: 600; }
-.ambio-map-activity__raw-target { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.ambio-map-activity__thinking { display: flex; align-items: baseline; gap: 6px; padding: 3px 6px; font-size: 11px; font-style: italic; color: #64756c; }
-.ambio-map-activity__speech { padding: 6px 10px; background: #ffffff; border: 1px solid #e2e6e3; border-radius: 5px; color: #22362f; font-size: 12px; line-height: 1.5; }
-.ambio-map-activity__speech p { margin: 0; }
-/* Still being written: the finished message replaces it in place. */
-.ambio-map-activity__speech--live { border-style: dashed; color: #4a5c53; }
-.ambio-map-activity__speech--live p::after { content: '\2026'; margin-left: 2px; color: #8a9a91; }
-.ambio-map-activity__error-row { display: flex; align-items: center; gap: 8px; padding: 5px 8px; background: #fff0ed; border: 1px solid #f2bbb0; border-radius: 4px; color: #872c1c; font-size: 12px; }
-.ambio-map-with__lines { display: grid; align-content: start; gap: 3px; max-height: 240px; overflow-y: auto; overscroll-behavior: contain; margin: 0; padding: 8px 10px; list-style: none; background: #f8f7f2; border: 1px solid #d3dccf; font: 11px/1.45 var(--font-mono, monospace); color: #3d4f47; }
-.ambio-map-with__lines li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ambio-map-activity__progress { display: grid; gap: 2px; color: #4f5f58; font: 12px/1.4 var(--font-ui); }
+.ambio-map-activity__progress strong { color: #33463c; }
+.ambio-map-activity__progress small { font-size: 11px; }
+.ambio-map-activity__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ambio-map-activity__detail { margin: 0; padding: 8px 16px; border-top: 1px solid #c4cdc0; color: #4f5f58; font: 12px/1.5 var(--font-ui); overflow-wrap: anywhere; }
+
 .ambio-connect__dispatch {
   margin: 16px 20px 0;
   padding: 12px 14px;
@@ -1172,7 +1116,7 @@
 .ambio-choose__section { min-width: 0; }
 .ambio-choose__heading { margin: 0 0 9px; color: #4f6159; font-family: var(--font-ui); font-size: 12px; font-weight: 600; line-height: 1.4; }
 .ambio-choose__pills { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; }
-.ambio-choose__option { --availability-color: #aab4ae; position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 5px solid var(--availability-color); border-radius: 999px; background: #fbfaf6; color: #23362f; font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
+.ambio-choose__option { --availability-color: #aab4ae; position: relative; display: inline-flex; align-items: center; gap: 8px; width: auto; max-width: 100%; min-height: 44px; padding: 5px 8px; border: 2.5px solid var(--availability-color); border-radius: 999px; background: #fbfaf6; color: #23362f; font-family: var(--font-ui); text-align: left; cursor: pointer; transition: background-color 120ms ease, border-color 120ms ease; }
 .ambio-choose__option:hover:not(:disabled) { background: #fffefb; }
 .ambio-choose__option[aria-checked='true'] { background: #e8f1eb; box-shadow: inset 0 0 0 1px var(--availability-color); }
 .ambio-choose__option:focus-visible { outline: 2px solid #34735f; outline-offset: 3px; }
@@ -1216,8 +1160,6 @@
 .ambio-choose__run-settings .ambio-choose__quiet { font: 13px/1.5 var(--font-ui); }
 .ambio-choose__run-settings .ambio-choose__discovery code { font: 12px/1.5 var(--font-mono); }
 .ambio-choose__note[data-ok='false'] { color: #8c493a; }
-.ambio-map-with__heading { display: grid; gap: 2px; flex: 1; min-width: 0; }
-.ambio-map-with__heading small { color: #5d6e66; font-size: 11px; }
 .ambio-connect__waiting-line .ambio-choose__quiet { margin-left: auto; }
 .ambio-choose__actions { display: grid; gap: 10px; }
 

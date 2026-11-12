@@ -6,7 +6,7 @@ import { startHarness, harnessFetch } from '../../mcp/e2e/mcpHarness.mjs'
 import { skipAgentGuides } from './agentGuides'
 import { canvasViewportSettled } from './canvasComponentCounts'
 
-test('notes autosave, nest, compress and persist through native Floor and sheet layouts', async () => {
+test('notes render Markdown, share editor tabs, autosave and keep their native layouts', async ({}, testInfo) => {
   test.setTimeout(120000)
   const harness = await startHarness({ workspaceId: 'demo' })
   const home = mkdtempSync(join(tmpdir(), 'ambio-notes-home-'))
@@ -45,18 +45,68 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
       await page.evaluate(({ snapshot, ownerId }) => window.__ambioGraphStore.setState({ systems: snapshot.systems.filter(system => system.id === ownerId), files: [], infraNodes: [], dependencies: [], floorLayouts: snapshot.floorLayouts ?? [] }), { snapshot, ownerId })
       await expect(page.locator(`.react-flow__node[data-id="${ownerId}"]`)).toBeVisible()
       await expect.poll(() => page.evaluate(canvasViewportSettled)).toBe(true)
+      return snapshot
     }
     const command = id => page.evaluate(id => window.dispatchEvent(new CustomEvent('ambio:command', { detail: id })), id)
     const publish = note => page.evaluate(note => window.__ambioGraphStore.getState().applyDbPatch({ type: 'annotation:upserted', payload: note }), note)
-    await page.reload(); await nativeScene()
+    await page.reload()
+    const snapshot = await nativeScene()
     const owner = page.locator(`.react-flow__node[data-id="${ownerId}"]`)
     const noteCard = id => page.locator(`.react-flow__node[data-id="note:${id}"]`)
-    const edit = async (id, body) => {
+    const dialog = page.getByRole('dialog', { name: 'Sticky note', exact: true })
+    const canvasError = page.getByText('This view hit an error and stopped drawing.', { exact: true })
+    const pane = page.locator('.react-flow__pane')
+    const paneBox = await pane.boundingBox()
+    const zoom = await page.locator('.react-flow__viewport').evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
+    const origin = { x: paneBox.x + 90, y: paneBox.y + 100 }
+    const width = 84
+    const height = 56
+    await page.getByRole('group', { name: 'Canvas tool' }).getByRole('button', { name: /^Note/ }).click()
+    await page.mouse.move(origin.x, origin.y)
+    await page.mouse.down()
+    await page.mouse.move(origin.x + Math.round(width * zoom), origin.y + Math.round(height * zoom), { steps: 8 })
+    await expect(page.locator('.ambio-note-placement-preview')).toBeVisible()
+    await page.mouse.up()
+    await expect.poll(async () => (await read('floor')).length).toBe(1)
+    const drawnNote = (await read('floor'))[0]
+    expect(Math.abs(drawnNote.layout.width - width)).toBeLessThan(1 / zoom)
+    expect(Math.abs(drawnNote.layout.height - height)).toBeLessThan(1 / zoom)
+    const newNote = noteCard(drawnNote.id)
+    const noteContent = newNote.locator('.canvas-note')
+    const contentScale = () => noteContent.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
+    expect(await contentScale()).toBeCloseTo(Math.min(drawnNote.layout.width / 260, drawnNote.layout.height / 180), 2)
+    await newNote.locator('.canvas-note__body').click()
+    const noteResizeHandle = page.locator(`.ambio-node-resizer[data-node-id="note:${drawnNote.id}"] [data-resize-direction="bottom-right"]`)
+    await expect(noteResizeHandle).toBeVisible()
+    const handleBox = await noteResizeHandle.boundingBox()
+    const noteCorner = { x: handleBox.x + handleBox.width / 2, y: handleBox.y + handleBox.height / 2 }
+    await page.mouse.move(noteCorner.x, noteCorner.y)
+    await page.mouse.down()
+    await page.mouse.move(noteCorner.x - Math.round(24 * zoom), noteCorner.y - Math.round(16 * zoom), { steps: 8 })
+    await page.mouse.up()
+    await expect.poll(async () => (await read('floor'))[0].layout.width).toBeLessThan(64)
+    await expect.poll(async () => (await read('floor'))[0].layout.height).toBeLessThan(44)
+    await expect.poll(contentScale).toBeLessThan(0.25)
+    await page.keyboard.press('Delete')
+    await expect.poll(async () => (await read('floor')).length).toBe(0)
+    await expect(newNote).toHaveCount(0)
+    await expect(canvasError).toHaveCount(0)
+    await expect(owner).toBeVisible()
+
+    const startEdit = async id => {
       const card = noteCard(id)
       await card.locator('.canvas-note__body').dblclick()
-      await card.getByRole('textbox', { name: 'Note text' }).fill(body)
-      await expect.poll(async () => (await read('floor')).find(note => note.id === id)?.body).toBe(body)
-      await card.getByRole('textbox', { name: 'Note text' }).press('Escape')
+      await dialog.getByRole('button', { name: 'Edit Markdown' }).click()
+      return dialog.getByRole('textbox', { name: 'Note Markdown' })
+    }
+    const edit = async (id, body, surface = 'floor') => {
+      const editor = await startEdit(id)
+      await editor.fill(body)
+      await expect.poll(async () => (await read(surface)).find(note => note.id === id)?.body).toBe(body)
+      await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+      await editor.waitFor({ state: 'hidden' })
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
     }
     const dragInside = async (id, surface) => {
       const card = noteCard(id)
@@ -76,7 +126,53 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
     await expect.poll(async () => (await read('floor')).length).toBe(1)
     let first = (await read('floor'))[0]
     await expect(noteCard(first.id).getByRole('button')).toHaveCount(0)
-    await edit(first.id, 'Live notes need no form controls')
+    const file = snapshot.files.find(file => file.relPath === 'api/routes.py')
+    expect(file).toBeTruthy()
+    await page.evaluate(file => window.__ambioSourcePreviewStore.getState().open({
+      workspaceId: 'demo', fileId: file.id, name: file.relPath, lineStart: 1, wholeFile: true,
+    }), file)
+    const fileDialog = page.getByRole('dialog', { name: /in api\/routes\.py$/ })
+    await expect(fileDialog.locator('.cm-content')).toContainText('def register')
+    const editorBounds = await fileDialog.boundingBox()
+    expect(editorBounds.x).toBeGreaterThan(0)
+    expect(editorBounds.y).toBeGreaterThan(0)
+    await fileDialog.getByRole('button', { name: 'Close source preview' }).click()
+
+    const snippet = 'def register(app):\n    app.get("/tasks")(list_tasks)\n    app.post("/tasks")(create_task)\n'
+    const markdown = [
+      '# Request flow',
+      'The router connects each endpoint to a handler. Keep the route definitions in `register()` so the public API is easy to scan.',
+      '## Route registration',
+      '```python\n' + snippet + '```',
+      '- **GET** lists tasks.\n- **POST** validates the request and creates a task.',
+    ].join('\n\n')
+    const markdownEditor = await startEdit(first.id)
+    await markdownEditor.fill(markdown)
+    await expect(dialog.getByRole('heading', { name: 'Request flow' })).toBeVisible()
+    await expect(dialog.locator('pre code')).toBeVisible()
+    expect(await dialog.locator('pre code').textContent()).toBe(snippet)
+    await expect(dialog.getByText('python', { exact: true })).toBeVisible()
+    expect(await dialog.boundingBox()).toEqual(editorBounds)
+    await expect.poll(async () => (await read('floor')).find(note => note.id === first.id)?.body).toBe(markdown)
+    const tabs = dialog.getByRole('tablist', { name: 'Open files and notes' })
+    await expect(tabs.getByRole('tab')).toHaveText(['routes.py', 'Request flow'])
+    await tabs.getByRole('tab', { name: 'routes.py' }).click()
+    await expect(fileDialog.locator('.cm-content')).toContainText('def register')
+    expect(await fileDialog.boundingBox()).toEqual(editorBounds)
+    await page.keyboard.press('Control+Tab')
+    await expect(markdownEditor).toHaveValue(markdown)
+    expect(await dialog.boundingBox()).toEqual(editorBounds)
+    await page.screenshot({ path: testInfo.outputPath('sticky-note-editor.png') })
+    await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+    expect(await dialog.boundingBox()).toEqual(editorBounds)
+    await page.screenshot({ path: testInfo.outputPath('sticky-note-reading.png') })
+    await page.mouse.click(editorBounds.x / 2, editorBounds.y + editorBounds.height / 2)
+    await expect(dialog).toBeHidden()
+    await expect(noteCard(first.id).getByRole('heading', { name: 'Request flow' })).toBeVisible()
+    await expect(noteCard(first.id).locator('pre code')).toContainText('def register(app):')
+    await noteCard(first.id).getByRole('article', { name: 'Sticky note' }).press('Enter')
+    await expect(tabs.getByRole('tab')).toHaveCount(2)
+    await page.keyboard.press('Escape')
     await dragInside(first.id, 'floor')
     let secondId
     for (let index = 0; index < 2; index++) {
@@ -124,8 +220,7 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
     await edit(first.id, 'Text before concurrent editing')
     // Concurrent agent text cannot overwrite an unsaved human edit.
     first = (await read('floor')).find(note => note.id === first.id)
-    await noteCard(first.id).locator('.canvas-note__body').dblclick()
-    const editor = noteCard(first.id).getByRole('textbox', { name: 'Note text' })
+    const editor = await startEdit(first.id)
     let releaseDraft
     const agentApplied = new Promise(resolve => { releaseDraft = resolve })
     await page.route(url => url.pathname === `/api/annotations/${first.id}`, async route => {
@@ -136,10 +231,11 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
     const agent = await harness.client.callTool('edit_sheet', { op: 'edit_note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
     expect(agent.isError, agent.text).toBe(false); await publish(agent.payload); releaseDraft()
     await expect(editor).toHaveValue('My draft')
-    await expect(noteCard(first.id).getByRole('button', { name: 'Keep my text', exact: true })).toBeVisible()
-    await noteCard(first.id).getByRole('button', { name: 'Keep my text', exact: true }).click()
+    await expect(dialog.getByRole('button', { name: 'Keep my text', exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Keep my text', exact: true }).click()
     await expect.poll(async () => (await read('floor')).find(note => note.id === first.id)?.body).toBe('My draft')
-    await editor.press('Escape')
+    await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
+    await page.keyboard.press('Escape')
     await page.getByText('Note sheet', { exact: true }).click()
     await expect(page.locator('.ambio-sheet-palette')).toBeVisible()
     await expect(owner).toBeVisible()
@@ -150,10 +246,27 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
     await expect.poll(async () => (await read(sheet.id)).length).toBe(1)
     const sheetNote = (await read(sheet.id))[0]
     await expect.poll(async () => (await read(sheet.id))[0]?.layout?.parentNodeId).toBe(ownerId)
+    await edit(sheetNote.id, 'Only this sheet', sheet.id)
     await noteCard(sheetNote.id).locator('.canvas-note__body').dblclick()
-    await noteCard(sheetNote.id).getByRole('textbox', { name: 'Note text' }).fill('Only this sheet')
-    await expect.poll(async () => (await read(sheet.id))[0]?.body).toBe('Only this sheet')
-    await noteCard(sheetNote.id).getByRole('textbox', { name: 'Note text' }).press('Escape')
+    const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
+    const noteOwner = explorer.getByRole('button', { name: 'Note owner', exact: true })
+    await expect(noteOwner).toHaveAttribute('aria-expanded', 'false')
+    await noteOwner.click()
+    const sheetNoteRow = explorer.getByRole('button', { name: 'Only this sheet', exact: true })
+    await expect(sheetNoteRow).toHaveAttribute('aria-current', 'true')
+    await sheetNoteRow.click({ button: 'right' })
+    await dialog.getByRole('menuitem', { name: 'Copy Markdown', exact: true }).click()
+    await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('Only this sheet')
+    await explorer.getByRole('button', { name: 'My draft', exact: true }).click({ button: 'right' })
+    await dialog.getByRole('menuitem', { name: 'Open Note', exact: true }).click()
+    await expect(dialog.getByText('Read-only')).toBeVisible()
+    const floorEdit = await harness.client.callTool('edit_sheet', {
+      op: 'edit_note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
+    })
+    expect(floorEdit.isError, floorEdit.text).toBe(false)
+    await publish(floorEdit.payload)
+    await expect(dialog.getByRole('heading', { name: 'Agent follow-up' })).toBeVisible()
+    await page.keyboard.press('Escape')
     await page.screenshot({ path: 'test-results/sticky-notes-native.png' })
     await page.reload(); await nativeScene()
     await page.getByText('Note sheet', { exact: true }).click()
@@ -164,6 +277,9 @@ test('notes autosave, nest, compress and persist through native Floor and sheet 
     await noteCard(sheetNote.id).locator('.canvas-note__header').click()
     await page.keyboard.press('Delete')
     await expect.poll(async () => (await read(sheet.id)).length).toBe(0)
+    await expect(noteCard(sheetNote.id)).toHaveCount(0)
+    await expect(canvasError).toHaveCount(0)
+    await expect(owner).toBeVisible()
     expect((await read('floor')).length).toBe(3)
 
   } finally {

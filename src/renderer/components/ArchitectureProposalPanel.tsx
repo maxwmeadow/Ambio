@@ -113,6 +113,7 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
     if (!reviewOpen) return
     const onKey = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
+      if (target instanceof Element && target.closest('.ambio-docs, .ambio-bin--documents')) return
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
         if (event.key === 'Escape') { setRejecting(null); setReason('') }
         return

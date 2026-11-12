@@ -52,6 +52,7 @@ export type CommandId =
   | 'view.search'
   | 'view.fitView'
   | 'view.terminal'
+  | 'view.code'
   | 'view.documents'
   | 'view.explorer'
   | 'view.zoomSelection'
@@ -144,6 +145,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.sheetRelationships': { id: 'view.sheetRelationships', label: 'Show All Sheet Relationships', needsProject: true },
   'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
+  'view.code': { id: 'view.code', label: 'Code', needsProject: true },
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
   'view.explorer': { id: 'view.explorer', label: 'Model Explorer', accelerator: 'CmdOrCtrl+Shift+O', needsProject: true },
   'view.reviewChanges': { id: 'view.reviewChanges', label: 'Review Changes', needsProject: true },
@@ -237,7 +239,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'view', label: 'View', entries: [
-      command('view.commandPalette'), command('view.search'), separator,
+      command('view.commandPalette'), command('view.search'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
           'view.terminal', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',

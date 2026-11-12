@@ -191,12 +191,21 @@ A managed mapping run goes through the same delivery path, and so the same
 connections, as a conversation turn (Claude stream-json, native Codex App
 Server, Antigravity ACP or print), always at full access: Antigravity ACP's
 permission requests are answered by the turn's mode, since setup shows no
-permission cards. Its log reads the run's activity like the conversation does:
-items keep their ids and are updated in place (text as it is written, a tool
-call by its result), so each poll reads the last 600 items again rather than
-only new ones. Both label a tool row with `components/agentActivity.ts`: one
-badge per kind of tool across every agent's tool names, a subagent marker,
-project paths relative to the run's root, and shared status words.
+permission cards. Setup feeds delivery events and Ambio chat parts into the
+same `AgentTurnCard` as Message agent. Its transcript uses the same Markdown,
+collapsible steps, tool labels and details. Canvas references stay readable in
+setup, where there is no canvas to navigate to. Items keep their ids as prose
+streams and tools return results, so each poll rereads the visible window of
+up to 600 items. Setup owns the draft counts, session status and recovery controls.
+
+If an Antigravity ACP prompt returns before submission and its process is
+still open, `DeliveryRunner` keeps it waiting for **Continue mapping**. The
+launcher checks that the attempt is still open before sending a follow-up in
+the same ACP session. The agent keeps its conversation, draft and credential.
+Stop and submit still seal the attempt and terminate the process. After the
+process exits, **Start over** creates a new attempt and a fresh agent session.
+The initial brief and follow-up direct the agent to save small chunks with
+`edit_systems` and keep scratch work out of the project.
 
 Every Ambio tool call any agent makes is recorded from one wrapper in the MCP
 server (`mcp/agentAction.ts`): its kind, the map nodes it touched (ids at the
@@ -475,15 +484,27 @@ to API-key billing or another account. Setup and live-account validation:
   owner using `edit_sheet(edit_note, parentNodeId)`; an empty owner means root.
   Spatial transactions and text revisions are independent. Combined agent edits
   validate/commit both in one transaction using the existing layout validators.
+  The toolbar Note tool captures an empty-pane pointer gesture and previews
+  the rectangle at the current canvas zoom. It sends the chosen dimensions
+  with the create request, so the first saved layout already has that size.
+  Note dimensions use the canvas's one-unit geometry floor. Note cards fit
+  their text and paper to small frames with the shared presentation scaling.
   `useCanvasNotes` decorates the native nodes with text sessions from
   `noteAutosave.ts`. Each session serializes automatic updates and retains
-  in-flight/newer text across surface navigation. Double-click edits; typing
-  saves after a short quiet period and blur flushes immediately. Normal notes
-  have no edit/save/cancel/delete buttons. Conflicts keep local text until the
-  person chooses latest text or explicitly keeps theirs; remote deletion keeps
-  draft recovery available. Creator attribution is immutable, with the latest
-  editor recorded separately. Existing `edit_sheet` note operations serve both
-  people and agents without expanding the tool count.
+  in-flight/newer text across surface navigation and node culling.
+  The display scene includes a note only when it has current card data.
+  A deleted note can still exist in the prepared geometry until the next
+  projection lands. Retained drafts still provide card data for recovery.
+  Canvas cards and the paper in the note panel use `NoteMarkdown` to render the
+  same body. `SourcePreviewHost` provides the centered dialog and tab strip for
+  files and notes and keeps inactive panels mounted. Note tabs hold live text
+  sessions for the current project session. The persisted annotation body is the Markdown
+  source. Edit Markdown opens a live preview alongside the text field. Typing
+  saves after a short quiet period and blur flushes pending text. Conflicts keep
+  local text until the person chooses latest text or explicitly keeps theirs.
+  Remote deletion keeps draft recovery available. Creator attribution is
+  immutable, with the latest editor recorded separately. `edit_sheet` note operations serve both
+  people and agents and expose the original Markdown.
 
   Hidden compact title editors do not
   intercept detailed content. `wheelRouting.ts` keeps overflowing content in
@@ -1008,11 +1029,33 @@ has measured it. The toolbar reserves the shared sidebar width as
 `--workbench-sidebar-inset` and the canvas area ends at the panel's edge, so every
 fit and selection centres in what is visible.
 
+The editor explorer (`SourceExplorer.tsx`) has two views. Systems groups
+source files by live system membership and uses the shared document
+classifier for its Documents group. It initializes expansion from the first
+active item's ancestors and reads note membership from canonical Floor and
+visible sheet layouts. Files uses the current checkout's indexed relative
+paths to group the same files and documents by folder. Both views use the
+same file IDs to open tabs and keep their own expansion and scroll position.
+Their shared row context menu uses file IDs to reveal the matching row
+in the other view and uses the existing canvas navigation, Properties,
+clipboard and desktop shell actions for each supported item.
+The Code command shows the editor and restores saved file tabs for the current project,
+including an empty editor when there are no tabs.
+The primary canvas supplies the editor host with the same note text sessions
+used by the canvas cards, including revision checks, drafts and surface
+editability.
+
 **Source editor** (`SourcePreviewDialog.tsx`, `sourceEditor.ts`): the source
 viewer is a CodeMirror 6 editor (DECISIONS 2026-11-03), loaded with
 `GET /api/files/<id>/source`, which returns the content, its SHA-256 `hash` and
-whether it is `editable` (UTF-8). The language comes from
-`@codemirror/language-data` on demand; colours are Dark Modern. The editor keeps
+whether it is `editable` (UTF-8). CodeMirror loads language support from
+`@codemirror/language-data` on demand. The live color worker
+(`sourceTokenColors.worker.ts`) uses the same lazy Shiki grammars and Dark
+Modern palette as the code previews. It colors the latest editor text after a
+short pause and returns token and bracket ranges. CodeMirror maps the previous
+ranges through edits and accepts results only for the matching document.
+Native highlighting covers unsupported or oversized input and worker failures.
+The editor keeps
 the file's dominant line separator (`EditorState.lineSeparator`), so
 `state.sliceDoc()` - never `doc.toString()`, which joins with LF - returns the
 file's bytes. The pointed-at lines are a decoration field mapped through edits.
@@ -1220,6 +1263,8 @@ Initial-mapping Review stamps `omitConnectionHandles` in presentation data,
 so full and compact nodes omit inactive React Flow endpoint components and
 their store subscriptions. Disabled Floor/sheet endpoints still mount for
 relationship geometry; the flag is independent of connection permissions.
+The Floor and initial-mapping Review both mount the same `DocumentsPanel` in
+`App.tsx` when the Documents bin or menu opens it.
 WASD ownership follows browser pointer-move/boundary events, including surfaces
 appearing under a stationary pointer, instead of a forced hit test every frame.
 [Dense Review measurements](testing/DENSE_REVIEW_FRAME_COST.md) retain native

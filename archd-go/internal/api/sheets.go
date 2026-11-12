@@ -1071,7 +1071,7 @@ func (s *Server) handleAnnotations(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "invalid author", 400)
 		return
 	}
-	if !validAnnotationGeometry(a.PositionX, a.PositionY, a.Width, a.Height, true) {
+	if !validAnnotationGeometry(a.Kind, a.PositionX, a.PositionY, a.Width, a.Height, true) {
 		jsonError(w, "invalid note position or size", 400)
 		return
 	}
@@ -1099,7 +1099,7 @@ func (s *Server) handleAnnotations(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, a)
 }
 
-func validAnnotationGeometry(x, y *float64, width, height float64, defaults bool) bool {
+func validAnnotationGeometry(kind string, x, y *float64, width, height float64, defaults bool) bool {
 	for _, v := range []*float64{x, y} {
 		if v != nil && (math.IsNaN(*v) || math.IsInf(*v, 0) || math.Abs(*v) > 1e9) {
 			return false
@@ -1107,6 +1107,9 @@ func validAnnotationGeometry(x, y *float64, width, height float64, defaults bool
 	}
 	valid := func(v, min, max float64) bool {
 		return defaults && v == 0 || !math.IsNaN(v) && !math.IsInf(v, 0) && v >= min && v <= max
+	}
+	if kind == "" || kind == "note" {
+		return valid(width, 1, 2000) && valid(height, 1, 2000)
 	}
 	return valid(width, 160, 2000) && valid(height, 100, 2000)
 }
@@ -1172,7 +1175,7 @@ func (s *Server) handleAnnotationByID(w http.ResponseWriter, r *http.Request) {
 		if patch.Height != nil {
 			a.Height = *patch.Height
 		}
-		if (a.Kind != "note" && strings.TrimSpace(a.Body) == "") || len(a.Body) > 100000 || !validAnnotationGeometry(a.PositionX, a.PositionY, a.Width, a.Height, false) {
+		if (a.Kind != "note" && strings.TrimSpace(a.Body) == "") || len(a.Body) > 100000 || !validAnnotationGeometry(a.Kind, a.PositionX, a.PositionY, a.Width, a.Height, false) {
 			jsonError(w, "invalid note text or geometry", 400)
 			return
 		}

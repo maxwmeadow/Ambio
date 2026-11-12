@@ -131,7 +131,11 @@ export interface DeliveryRun {
   resumed?: boolean
   /** Finite setup mapping; never resumed as ordinary work. */
   mappingAttemptId?: string
+  /** The agent finished a prompt early and is waiting in the same mapping session. */
+  mappingPaused?: boolean
 }
+
+export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chunks as you go. Keep scratch work in memory and avoid long inline shell commands. Do not write any files in the project, including temporary scripts or mapping JSON. If a command fails or a write is refused, proceed using read-only inspection and submit the map through Ambio.'
 
 /** One thing a running agent said or did, as the host reported it. */
 export interface DeliveryEvent {

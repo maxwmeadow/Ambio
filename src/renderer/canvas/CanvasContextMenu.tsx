@@ -3,7 +3,7 @@ import { startSplitSheet, systemPath } from './splitSystem.ts'
 import { emitCommand } from '../app/commands'
 import { COMMANDS } from '../../shared/appMenu'
 import { useGraphStore } from '../store/graphStore'
-import { raiseNotice } from '../store/interruptionStore.ts'
+import { copyText, openInExternalEditor, revealLabel } from '../components/fileActions'
 import { commitMeaningEdits } from './meaningActions.ts'
 import { openFileCode } from './openFileCode.ts'
 
@@ -36,16 +36,6 @@ interface Props {
 
 type Item = ContextMenuItem
 type Entry = ContextMenuEntry
-
-function revealLabel(): string {
-  const platform = window.ambio?.platform
-  return platform === 'darwin' ? 'Reveal in Finder' : platform === 'win32' ? 'Show in Explorer' : 'Open Containing Folder'
-}
-
-function copy(text: string) {
-  if (window.ambio?.copyText) void window.ambio.copyText(text)
-  else void navigator.clipboard?.writeText(text)
-}
 
 /** Right-click menu for the live canvas. */
 export function CanvasContextMenu({ x, y, target, onClose, onShowDetails, onZoomTo, floorEdits }: Props) {
@@ -91,18 +81,11 @@ function buildEntries(
     if (!file) return []
     return [
       ...(workspaceId ? [{ label: 'Open Code in Ambio', run: () => openFileCode(workspaceId, file) }] : []),
-      {
-        label: 'Open in Editor',
-        run: () => {
-          void window.ambio?.openFile(file.path).then(result => {
-            if (!result.ok) raiseNotice('open-in-editor', 'Could not open in an editor', result.detail)
-          })
-        },
-      },
+      { label: 'Open in Editor', run: () => openInExternalEditor(file.path) },
       { label: revealLabel(), run: () => window.ambio?.showInFolder(file.path) },
       'separator',
-      { label: 'Copy Path', run: () => copy(file.path) },
-      { label: 'Copy Relative Path', run: () => copy(file.relPath) },
+      { label: 'Copy Path', run: () => copyText(file.path) },
+      { label: 'Copy Relative Path', run: () => copyText(file.relPath) },
       ...(floorEdits ? fileMeaningEntries(file, store.systems, floorEdits, meaning) : []),
       ...(floorEdits ? [{ label: 'New Sheet from Selection…', run: () => floorEdits.newSheetFrom(file.id) }] : []),
       ...(floorEdits ? [{
@@ -123,7 +106,7 @@ function buildEntries(
     return [
       { label: 'Properties', run: () => onShowDetails(system.id) },
       { label: 'Zoom to System', run: () => onZoomTo(system.id) },
-      { label: 'Copy Name', run: () => copy(system.name) },
+      { label: 'Copy Name', run: () => copyText(system.name) },
       ...(floorEdits ? [
         'separator' as const,
         { label: 'New Sheet from Selection…', run: () => floorEdits.newSheetFrom(system.id) },

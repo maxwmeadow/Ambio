@@ -9,7 +9,6 @@ import { DetailPanel } from './components/DetailPanel'
 import { DocumentsPanel } from './components/DocumentsPanel'
 import { BinDragGhostLayer } from './components/BinDragGhostLayer'
 import { SearchBar } from './components/SearchBar'
-import { SourcePreviewHost } from './components/SourcePreviewDialog'
 import { useSourcePreviewStore } from './store/sourcePreviewStore'
 import { ModelExplorer } from './components/ModelExplorer'
 import { InjectConfirmBanner } from './components/InjectConfirmBanner'
@@ -693,6 +692,7 @@ export default function App() {
       return
     }
     useInterruptionStore.getState().clear()
+    useSourcePreviewStore.getState().leaveProject()
     setCurrentProject(null)
     setStoreProject(null)
     setCompletedAgentSetupId(null)
@@ -1003,6 +1003,8 @@ export default function App() {
     )
   }
 
+  const documentsPanel = documentsOpen && <DocumentsPanel onClose={() => setDocumentsOpen(false)} />
+
   if (currentProject && reviewActive) {
     return (
       <ErrorBoundary resetKey={`review:${currentProject.id}`} leave={{ label: 'Back to projects', onLeave: () => { void closeProject() } }}>
@@ -1016,6 +1018,7 @@ export default function App() {
           }}
           onBack={() => setBrowsingWithoutAgent(null)}
         />
+        {documentsPanel}
       </ErrorBoundary>
     )
   }
@@ -1046,7 +1049,7 @@ export default function App() {
               without re-rendering the canvas that owns the drag. */}
           <BinDragGhostLayer />
 
-          {documentsOpen && <DocumentsPanel onClose={() => setDocumentsOpen(false)} />}
+          {documentsPanel}
 
           {/* Paint servers every node references. Defined once; renders nothing. */}
           <PaperTextureDefs />
@@ -1062,7 +1065,6 @@ export default function App() {
 
           {/* Search overlay */}
           {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
-          <SourcePreviewHost />
           {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
 
           {/* The one surface anything is allowed to interrupt you through.

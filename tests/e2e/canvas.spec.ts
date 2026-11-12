@@ -4936,6 +4936,104 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
 })
 
+test('editor explorer menus reveal the same file in either tree and run row actions', async () => {
+  const code = page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true })
+  await code.click()
+  const dialog = page.locator('.source-preview-dialog')
+  const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
+  const system = explorer.getByRole('button', { name: 'Canvas Renderer', exact: true })
+  const row = explorer.getByRole('button', { name: 'AmbioCanvas.tsx', exact: true })
+  const action = (name: string) => dialog.getByRole('menuitem', { name, exact: true })
+  await system.click({ button: 'right' })
+  await action('Expand All').click()
+  await expect(explorer.getByRole('button', { name: 'Node Components', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await row.click({ button: 'right' })
+  await action('Show in Files').click()
+  await expect(explorer.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(row).toBeFocused()
+  await expect(explorer.getByRole('button', { name: 'canvas', exact: true })).toHaveAttribute('aria-expanded', 'true')
+  await expect(dialog.getByRole('tablist', { name: 'Open files' })).toHaveCount(0)
+
+  await row.press('Shift+F10')
+  await action('Copy Relative Path').click()
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('src/renderer/canvas/AmbioCanvas.tsx')
+  const folder = explorer.getByRole('button', { name: 'renderer', exact: true })
+  await folder.click({ button: 'right' })
+  await action('Copy Relative Path').click()
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('src/renderer')
+  await row.click({ button: 'right' })
+  await action('Open').click()
+  await expect(dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+  await row.click({ button: 'right' })
+  await action('Show in Systems').click()
+  await expect(explorer.getByRole('tab', { name: 'Systems', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(row).toBeFocused()
+  await row.press('Shift+F10')
+  await expect(action('Open')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(row).toBeFocused()
+  await expect(dialog).toBeVisible()
+  await row.click({ button: 'right' })
+  await action('Show on Map').click()
+  await expect(dialog).toBeHidden()
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('file_canvas')
+  await code.click()
+  await system.click({ button: 'right' })
+  await action('Properties').click()
+  await expect(dialog).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'System properties' }).getByRole('heading', { name: 'Canvas Renderer' })).toBeVisible()
+})
+
+test('the packaged editor updates grammar and bracket colors as source changes', async ({}, testInfo) => {
+  const csharp = [
+    'using System.Collections.Generic;',
+    '',
+    'namespace ProjectRadial.World.Zones',
+    '{',
+    '    public class StorageFilter',
+    '    {',
+    '        public HashSet<ItemCategory> AllowedCategories = new HashSet<ItemCategory>();',
+    '',
+    '        public bool Allows(ItemDefinition item)',
+    '        {',
+    '            if (AllowedCategories.Contains(item.Category)) return true;',
+    '            return false;',
+    '        }',
+    '    }',
+    '}',
+  ].join('\r\n')
+  await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: {
+    fileId: 'file_canvas', relPath: 'Assets/Scripts/StorageFilter.cs', language: 'csharp',
+    content: csharp, hash: 'csharp', editable: true,
+  } }))
+  await page.route(/\/api\/files\/file_store\/source\?/, route => route.fulfill({ json: {
+    fileId: 'file_store', relPath: 'src/Greeting.kt', language: 'kotlin',
+    content: 'fun greet(name: String): String {\n    return "Hello, $name"\n}', hash: 'kotlin', editable: true,
+  } }))
+  const open = (fileId: string, name: string) => page.evaluate(({ fileId, name }) => {
+    const workspaceId = (window as any).__ambioGraphStore.getState().currentProject.id
+    ;(window as any).__ambioSourcePreviewStore.getState().open({ workspaceId, fileId, name, lineStart: 1, wholeFile: true })
+  }, { fileId, name })
+  const editor = page.locator('.source-preview-panel:visible .cm-content')
+  await open('file_canvas', 'StorageFilter.cs')
+  await expect(editor.getByText('using', { exact: true })).toHaveCSS('color', 'rgb(197, 134, 192)')
+  await expect(editor.getByText('HashSet', { exact: true }).first()).toHaveCSS('color', 'rgb(78, 201, 176)')
+  await expect(editor.getByText('Contains', { exact: true })).toHaveCSS('color', 'rgb(220, 220, 170)')
+  await expect(editor.locator('.cm-line').nth(3).getByText('{', { exact: true })).toHaveCSS('color', 'rgb(255, 215, 0)')
+  await page.screenshot({ path: testInfo.outputPath('editor-csharp-colors.png') })
+
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText('public class StorageFilter { public bool Allows() { return true; } }')
+  await expect(editor.getByText('Allows', { exact: true })).toHaveCSS('color', 'rgb(220, 220, 170)')
+  await expect(editor.getByText('return', { exact: true })).toHaveCSS('color', 'rgb(197, 134, 192)')
+  await open('file_store', 'Greeting.kt')
+  await expect(editor.getByText('greet', { exact: true })).toHaveCSS('color', 'rgb(220, 220, 170)')
+  await expect(editor.getByText('String', { exact: true }).first()).toHaveCSS('color', 'rgb(78, 201, 176)')
+  await page.getByRole('tab', { name: 'StorageFilter.cs', exact: true }).click()
+  await expect(editor).toContainText('public bool Allows()')
+  await expect(editor.getByText('return', { exact: true })).toHaveCSS('color', 'rgb(197, 134, 192)')
+})
+
 test('the editor shows where you are, follows definitions, reloads disk changes and shows the file on the map', async () => {
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().close())
   const workspaceId = await page.evaluate(() => (window as any).__ambioGraphStore.getState().currentProject.id as string)

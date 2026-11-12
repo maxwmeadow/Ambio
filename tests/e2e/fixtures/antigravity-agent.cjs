@@ -20,6 +20,7 @@ const optionsFor = value => [
 const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }))
 const update = update => send({ method: 'session/update', params: { sessionId, update } })
 let promptId
+const mapping = !!process.env.AMBIO_MAPPING_ATTEMPT
 // A later conversation (after the steered one) ends its turn after the edit.
 const steeredBefore = () => fs.existsSync(process.env.AMBIO_AGY_CAPTURE) && fs.readFileSync(process.env.AMBIO_AGY_CAPTURE, 'utf8').includes('"steering"')
 const usage = { inputTokens: 100, outputTokens: 7, cachedReadTokens: 0, thoughtTokens: 2, totalTokens: 107 }
@@ -46,6 +47,10 @@ reader.on('line', line => {
   if (method === 'session/prompt') {
     // A command the person called arrives first, on its own; it just finishes.
     if (params.prompt[0].text.startsWith('/')) { capture({ command: params.prompt[0].text }); send({ id, result: { stopReason: 'end_turn', usage } }); return }
+    if (mapping && promptId) {
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Continued in ${params.sessionId}: ${params.prompt[0].text}` } })
+      return send({ id, result: { stopReason: 'end_turn', usage } })
+    }
     if (promptId) {
       capture({ steering: params.prompt[0].text })
       // Match agy's lifecycle: original returns before the replacement reply.
@@ -70,6 +75,10 @@ reader.on('line', line => {
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'arch', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: '3 systems: Canvas Renderer, MCP Server, archd Daemon' } }] })
     update({ sessionUpdate: 'tool_call', toolCallId: 'missing', kind: 'read', title: 'File notes/missing.md', status: 'in_progress', locations: [{ path: path.join(process.cwd(), 'notes', 'missing.md') }] })
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'missing', status: 'failed', content: [{ type: 'content', content: { type: 'text', text: 'File not found' } }] })
+    if (mapping) {
+      update({ sessionUpdate: 'tool_call', toolCallId: 'command', kind: 'execute', title: 'Run long command', status: 'in_progress' })
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'command', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Command failed to run: The filename or extension is too long.' } }] })
+    }
     update({ sessionUpdate: 'tool_call', toolCallId: 'edit', kind: 'edit', title: 'Edit fixture.txt', status: 'pending' })
     return send({ id: 777, method: 'session/request_permission', params: { sessionId, toolCall: { toolCallId: 'edit', kind: 'edit', title: 'Edit fixture.txt' }, options: [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'no', kind: 'reject_once' }] } })
   }
@@ -78,6 +87,10 @@ reader.on('line', line => {
     if (result.outcome.optionId === 'yes') {
       fs.writeFileSync(path.join(process.cwd(), 'fixture.txt'), 'approved')
       update({ sessionUpdate: 'tool_call_update', toolCallId: 'edit', title: 'Edit fixture.txt', status: 'completed', content: [{ type: 'diff', path: 'fixture.txt', oldText: null, newText: 'approved' }] })
+    }
+    if (mapping) {
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'edit', status: 'failed' })
+      return send({ id: promptId, result: { stopReason: 'cancelled', usage } })
     }
     if (steeredBefore()) send({ id: promptId, result: { stopReason: 'end_turn', usage } })
     return

@@ -1,3 +1,7 @@
+import type { AmbioHighlightLanguage } from './shikiBundle.ts'
+
+export const MAX_HIGHLIGHT_LENGTH = 1_000_000
+
 export interface SyntaxToken {
   content: string
   color?: string
@@ -11,49 +15,32 @@ export interface HighlightedSource {
   background?: string
 }
 
-export type AmbioHighlightLanguage = 'typescript' | 'tsx' | 'javascript' | 'jsx' | 'python' |
-  'go' | 'rust' | 'csharp' | 'c' | 'cpp' | 'ruby' | 'java' | 'css' | 'scss' | 'sass' | 'less'
-
-const LANGUAGE_ALIASES: Record<string, AmbioHighlightLanguage> = {
-  typescript: 'typescript',
-  ts: 'typescript',
-  tsx: 'tsx',
-  javascript: 'javascript',
-  js: 'javascript',
-  jsx: 'jsx',
-  python: 'python',
-  py: 'python',
-  go: 'go',
-  rust: 'rust',
-  rs: 'rust',
-  csharp: 'csharp',
+const LANGUAGE_ALIASES: Readonly<Record<string, AmbioHighlightLanguage | undefined>> = {
+  typescript: 'typescript', javascript: 'javascript', python: 'python', rust: 'rust',
+  csharp: 'csharp', cpp: 'cpp', ruby: 'ruby', kotlin: 'kotlin', swift: 'swift',
+  scala: 'scala', groovy: 'groovy', shellscript: 'shellscript', elixir: 'elixir',
+  markdown: 'markdown', asciidoc: 'asciidoc', sh: 'shellscript', bash: 'shellscript', shell: 'shellscript',
   'c#': 'csharp',
-  cs: 'csharp',
-  cpp: 'cpp',
   'c++': 'cpp',
-  c: 'c',
-  ruby: 'ruby',
-  rb: 'ruby',
-  java: 'java',
-  css: 'css',
-  scss: 'scss',
-  sass: 'sass',
-  less: 'less',
 }
 
-const EXTENSION_LANGUAGES: Record<string, AmbioHighlightLanguage> = {
+const EXTENSION_LANGUAGES: Readonly<Record<string, AmbioHighlightLanguage | undefined>> = {
   ts: 'typescript', tsx: 'tsx', js: 'javascript', mjs: 'javascript', cjs: 'javascript', jsx: 'jsx',
   py: 'python', go: 'go', rs: 'rust', cs: 'csharp', c: 'c', cc: 'cpp', cpp: 'cpp', cxx: 'cpp',
-  h: 'cpp', hpp: 'cpp', hxx: 'cpp', rb: 'ruby', java: 'java',
+  h: 'c', hpp: 'cpp', hxx: 'cpp', hh: 'cpp', 'c++': 'cpp', rb: 'ruby', java: 'java',
   css: 'css', scss: 'scss', sass: 'sass', less: 'less',
+  kt: 'kotlin', kts: 'kotlin', swift: 'swift', php: 'php', scala: 'scala', sc: 'scala',
+  groovy: 'groovy', lua: 'lua', sh: 'shellscript', bash: 'shellscript', ex: 'elixir', exs: 'elixir',
+  md: 'markdown', mdx: 'mdx', rst: 'rst', adoc: 'asciidoc',
 }
 
-function shikiLanguage(language: string, path: string): AmbioHighlightLanguage | null {
-  const normalized = language.trim().toLowerCase()
-  const mapped = LANGUAGE_ALIASES[normalized]
-  if (mapped) return mapped
+export function sourceGrammarFor(path: string, language = ''): AmbioHighlightLanguage | null {
   const extension = path.toLowerCase().match(/\.([^.\\/]+)$/)?.[1] ?? ''
-  return EXTENSION_LANGUAGES[extension] ?? null
+  const name = language.trim().toLowerCase()
+  return (Object.hasOwn(EXTENSION_LANGUAGES, extension) ? EXTENSION_LANGUAGES[extension] : undefined)
+    ?? (Object.hasOwn(LANGUAGE_ALIASES, name) ? LANGUAGE_ALIASES[name] : undefined)
+    ?? (Object.hasOwn(EXTENSION_LANGUAGES, name) ? EXTENSION_LANGUAGES[name] : undefined)
+    ?? null
 }
 
 /**
@@ -62,11 +49,11 @@ function shikiLanguage(language: string, path: string): AmbioHighlightLanguage |
  * highlighter out of Ambio's initial renderer chunk.
  */
 export async function highlightSource(content: string, language: string, path: string): Promise<HighlightedSource> {
-  const lang = shikiLanguage(language, path)
+  const lang = sourceGrammarFor(path, language)
   if (!lang) {
     return { tokens: content.split(/\r?\n/).map(line => [{ content: line }]) }
   }
-  const { codeToTokens } = await import('./shikiBundle')
+  const { codeToTokens } = await import('./shikiBundle.ts')
   const result = await codeToTokens(content, {
     lang,
     theme: 'dark-modern',

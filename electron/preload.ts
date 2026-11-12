@@ -139,6 +139,7 @@ contextBridge.exposeInMainWorld('ambio', {
   listDeliveryRuns: (workspaceId: string): Promise<DeliveryRun[]> => ipcRenderer.invoke('agent:delivery-runs', workspaceId),
   stopDeliveryRun: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:delivery-stop', workspaceId, key),
   steerDeliveryRun: (workspaceId: string, key: string, text: string): Promise<void> => ipcRenderer.invoke('agent:delivery-steer', workspaceId, key, text),
+  continueMapping: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:mapping-continue', workspaceId, key),
   listDeliveryEvents: (workspaceId: string, key: string, after = 0): Promise<DeliveryEvent[]> => ipcRenderer.invoke('agent:delivery-events', workspaceId, key, after),
 
   // Install Ambio into one agent - server entry and slash command
@@ -429,6 +430,7 @@ declare global {
       listDeliveryRuns: (workspaceId: string) => Promise<DeliveryRun[]>
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>
       steerDeliveryRun: (workspaceId: string, key: string, text: string) => Promise<void>
+      continueMapping: (workspaceId: string, key: string) => Promise<void>
       listDeliveryEvents: (workspaceId: string, key: string, after?: number) => Promise<DeliveryEvent[]>
       installAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
       installFamily: (familyId: string, projectRoot?: string) => Promise<AgentInstallResult>

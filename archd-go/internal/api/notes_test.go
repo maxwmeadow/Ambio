@@ -33,14 +33,15 @@ func TestNotesRoundTripAndRevisionSafety(t *testing.T) {
 				t.Fatalf("defaults: %#v", note)
 			}
 			path := "/api/annotations/" + note.ID + "?workspace=ws"
-			edit := inboxHTTP(t, mux, http.MethodPatch, path, map[string]any{"revision": 1, "body": "Agent clarified the boundary", "updatedBy": "agent", "positionX": 240, "width": 320, "height": 220})
+			edit := inboxHTTP(t, mux, http.MethodPatch, path, map[string]any{"revision": 1, "body": "Agent clarified the boundary", "updatedBy": "agent", "positionX": 240, "width": 24, "height": 12})
 			if edit.Code != 200 {
 				t.Fatalf("agent edit: %d %s", edit.Code, edit.Body.String())
 			}
 			if err := json.Unmarshal(edit.Body.Bytes(), &note); err != nil {
 				t.Fatal(err)
 			}
-			if note.Author != "user" || note.UpdatedBy != "agent" || note.Revision != 2 || *note.PositionX != 240 || note.Width != 320 {
+			if note.Author != "user" || note.UpdatedBy != "agent" || note.Revision != 2 || *note.PositionX != 240 || note.Width != 24 ||
+				note.Layout == nil || note.Layout.Width != 24 || note.Layout.Height != 12 {
 				t.Fatalf("edited note: %#v", note)
 			}
 			stale := inboxHTTP(t, mux, http.MethodPatch, path, map[string]any{"revision": 1, "body": "stale user text"})
@@ -90,7 +91,8 @@ func TestNotesValidateSurfaceAndGeometry(t *testing.T) {
 	for _, body := range []map[string]any{
 		{"workspaceId": "ws", "body": "text", "sheetId": "missing"},
 		{"workspaceId": "ws", "body": " ", "kind": "flag"},
-		{"workspaceId": "ws", "body": "text", "width": 20},
+		{"workspaceId": "ws", "body": "text", "width": 0.5},
+		{"workspaceId": "ws", "body": "text", "kind": "flag", "width": 20},
 		{"workspaceId": "ws", "body": "text", "author": "someone"},
 	} {
 		if r := inboxHTTP(t, mux, http.MethodPost, "/api/annotations", body); r.Code < 400 {

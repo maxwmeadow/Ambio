@@ -419,6 +419,8 @@ const SERVER_INSTRUCTIONS = `Ambio maps this codebase's architecture, and the pe
 
 ${DRAW_FIRST_WORKFLOW}
 
+Sticky notes on the Floor and sheets render Markdown. In edit_sheet annotate/edit_note, write the body as Markdown and use fenced code blocks with a language label for snippets. The notes operation returns the original Markdown source.
+
 When you are asked to find the cause of a bug, a wrong value, a crash, a flaky test or any other unexpected behaviour, debug through the \`investigation\` tool instead of guessing from the source:
 1. op "run" with the \`command\` that reproduces it (a test, a script, the CLI), \`watch\` on the functions you suspect (e.g. ["src/pricing.ts:applyDiscount"], or a whole file), and \`hypothesis\`: your suspicion in one sentence. It opens the case and reports what those functions actually did - arguments, returns, arguments they mutated, state shared between calls, exceptions - and what executed at all. If it refutes your suspicion, run again with the next one. For a bug behind a server, pass \`server\` (e.g. "npm start") and \`port\`, with \`command\` the request that triggers it.
 2. Fix it and op "run" the repro again.
@@ -738,7 +740,7 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_sheet',
-    description: 'Plan structural changes on sheets. connect draws dependencies; move/rename/remove set boundaries. notes reads, annotate creates, edit_note/delete_note revise notes (sheet or floor). After building bind, apply_nesting, compare, resolve with latest revision/token. export/import Markdown.',
+    description: 'Plan sheet changes and manage Markdown notes (annotate, notes, edit_note, delete_note). After building bind, apply_nesting, compare, resolve. export/import Markdown.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -754,7 +756,7 @@ const CORE_TOOLS = [
         purpose: { type: 'string' },
         members: { type: 'array', items: { type: 'string' }, description: 'File paths or live node IDs (add, move, remove, restore)' },
         target: { type: 'string' },
-        body: { type: 'string' },
+        body: { type: 'string', description: 'Sticky-note Markdown. Fence code blocks.' },
         noteId: { type: 'string', description: 'Note ID' },
         parentNodeId: { type: 'string', description: 'Note system; empty for root' },
         positionX: { type: 'number' }, positionY: { type: 'number' },

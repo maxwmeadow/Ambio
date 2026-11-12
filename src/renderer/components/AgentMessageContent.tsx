@@ -27,8 +27,7 @@ function FileChip({ relPath, absolute, lines }: { relPath?: string; absolute: st
  * A project file the agent named, however its client wrote it. With a line it
  * opens the source there; without one it shows the file on the map.
  */
-function CodeChip({ reference, fileId, label, workspaceId }: { reference: CodeReference; fileId?: string; label: string; workspaceId: string }) {
-  const showOnMap = useShowOnMap()
+function CodeChip({ reference, fileId, label, workspaceId, showOnMap }: { reference: CodeReference; fileId?: string; label: string; workspaceId: string; showOnMap: (id: string) => void }) {
   const lines = describeLines(reference)
   // The label is what the agent wrote, even a shortened name.
   if (!fileId) return <code>{label}</code>
@@ -71,12 +70,20 @@ const textOf = (node: ReactNode): string => typeof node === 'string' ? node
  * with file paths turned into chips that open the file. Raw HTML is shown as
  * text, never run.
  */
-export function AgentMessageContent({ text }: { text: string }) {
+export function AgentMessageContent({ text, mapLinks = true }: { text: string; mapLinks?: boolean }) {
+  return mapLinks ? <CanvasMessageContent text={text} /> : <MessageMarkdown text={text} />
+}
+
+function CanvasMessageContent({ text }: { text: string }) {
+  const showOnMap = useShowOnMap()
+  return <MessageMarkdown text={text} showOnMap={showOnMap} />
+}
+
+function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: string) => void }) {
   const sheets = useSheetStore(s => s.sheets)
   const systems = useGraphStore(s => s.systems)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const references = useMemo(() => [...sheets.map(sheet => ({ id: sheet.id, name: sheet.name, type: 'sheet' as const })), ...systems.map(system => ({ id: system.id, name: system.name, type: 'system' as const }))], [sheets, systems])
-  const showOnMap = useShowOnMap()
   const { root, files } = useGraphStore(useShallow(state => ({ root: state.currentProject?.rootPath, files: state.files })))
   const byPath = useMemo(() => new Map(files.map(file => [file.relPath.replace(/\\/g, '/'), file.id])), [files])
   const paths = useMemo(() => new Set(byPath.keys()), [byPath])
@@ -90,14 +97,17 @@ export function AgentMessageContent({ text }: { text: string }) {
     h6: ({ children }) => <h4>{children}</h4>,
     a: ({ href, children }) => {
       const code = href ? codeReferenceFromAmbioHref(href) : null
-      if (code) return <CodeChip reference={code} fileId={byPath.get(code.relPath)} label={textOf(children).trim() || code.relPath} workspaceId={workspaceId} />
+      if (code) {
+        const label = textOf(children).trim() || code.relPath
+        return showOnMap ? <CodeChip reference={code} fileId={byPath.get(code.relPath)} label={label} workspaceId={workspaceId} showOnMap={showOnMap} /> : <code>{label}</code>
+      }
       const symbol = href ? symbolFromAmbioHref(href) : null
-      if (symbol) return <SymbolChip text={symbol.text} hints={symbol.hints} relPaths={paths} root={root} workspaceId={workspaceId} />
+      if (symbol) return showOnMap ? <SymbolChip text={symbol.text} hints={symbol.hints} relPaths={paths} root={root} workspaceId={workspaceId} /> : <code>{symbol.text}</code>
       if (href && /^ambio:/i.test(href)) {
         try {
           const target = architectureLinkTarget(href)
           const reference = target && references.find(item => item.id === target.id && item.type === target.type)
-          if (!reference) return <span>{children}</span>
+          if (!showOnMap || !reference) return <span>{children}</span>
           return <button type="button" className="ambio-inbox__file-link" onClick={() => reference.type === 'sheet' ? void useSheetStore.getState().openSheet(workspaceId, reference.id) : showOnMap(reference.id)}>{reference.name}</button>
         } catch { return <span>{children}</span> }
       }

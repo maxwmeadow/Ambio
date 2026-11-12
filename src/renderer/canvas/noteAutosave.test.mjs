@@ -62,3 +62,30 @@ test('Delete discards a locally retained draft after remote deletion without rec
   assert.equal(retained, null)
   assert.equal(calls, 0)
 })
+
+test('only explicit restoration can create a replacement for a deleted note', async () => {
+  const note = { id: 'note', body: 'Original', revision: 1 }
+  const writes = []
+  const editor = createNoteAutosave(note, {
+    save: async (body, revision, restore) => {
+      writes.push({ body, revision, restore })
+      if (!restore) throw Error('The note was deleted')
+      return { id: 'restored', body, revision: 1 }
+    },
+    remove: async () => {},
+    draft: () => {},
+  }, undefined, 100000)
+  editor.begin()
+  editor.change('My draft')
+  const save = editor.flush()
+  editor.receive(note, true, true)
+  await save
+  assert.equal(editor.getSnapshot().body, 'My draft')
+  assert.equal(editor.getSnapshot().dirty, true)
+  await editor.keepMine()
+  assert.deepEqual(writes, [
+    { body: 'My draft', revision: 1, restore: false },
+    { body: 'My draft', revision: 1, restore: true },
+  ])
+  assert.equal(editor.getSnapshot().dirty, false)
+})

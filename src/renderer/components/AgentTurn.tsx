@@ -40,10 +40,10 @@ export const StepTargetsContext = createContext<((nodeIds: string[]) => void) | 
 
 // A tool call that failed used to be reported as an error of its own, its
 // label shown raw outside the steps; it is the failed step it always was.
-export const deliveryWorkItems = (events: DeliveryEvent[]): WorkItem[] =>
+export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0): WorkItem[] =>
   events.map((event, index) => {
     const failedTool = event.kind === 'error' && !!event.id
-    return { key: event.id ?? `${event.at}:${index}`, kind: failedTool ? 'tool' : event.kind, text: event.text, status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode, input: event.input, output: event.output, diff: event.diff, live: event.live }
+    return { key: event.id ?? `${event.at}:${offset + index}`, kind: failedTool ? 'tool' : event.kind, text: event.text, status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode, input: event.input, output: event.output, diff: event.diff, live: event.live }
   })
 
 export const chatWorkItems = (parts: ChatPart[]): WorkItem[] =>
@@ -80,14 +80,14 @@ function workBlocks(items: WorkItem[]): WorkBlock[] {
  * that opens to show every one in full. While it works, the run under way is
  * open so the person can follow it.
  */
-export function AgentWork({ items, rootPath, working }: { items: WorkItem[]; rootPath?: string; working?: boolean }) {
+export function AgentWork({ items, rootPath, working, mapLinks }: { items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
   if (!items.length) return null
   const blocks = workBlocks(items)
   return <ol className="ambio-inbox__activity ambio-turn__work" aria-label="What the agent is doing">
     {blocks.map((block, index) => block.kind === 'steps'
       ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} current={!!working && index === blocks.length - 1} /></li>
       : <li key={block.item.key} data-kind={block.item.kind} data-live={block.item.live ? 'true' : undefined}>
-        {block.item.kind === 'text' ? <AgentMessageContent text={block.item.text} />
+        {block.item.kind === 'text' ? <AgentMessageContent text={block.item.text} mapLinks={mapLinks} />
           : block.item.kind === 'sent' ? <p><small>You</small>{block.item.text}</p>
             : <p>{toolActivityLabel(projectPath(block.item.text, rootPath))}</p>}
       </li>)}
@@ -197,7 +197,7 @@ function ToolLine({ item, rootPath }: { item: WorkItem; rootPath?: string }) {
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className }: {
+export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
   agent: string
   className?: string
   working: boolean
@@ -206,6 +206,8 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
   lastAt?: number
   items: WorkItem[]
   rootPath?: string
+  /** Setup renders turns before there is a canvas to link to. */
+  mapLinks?: boolean
   /** The agent's answer; its work folds away above it. */
   answer?: { text: string; onCopy?: () => void; copied?: boolean }
   status?: ReactNode
@@ -232,15 +234,15 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
       {answer?.onCopy && !working && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
     </div>
     {folded
-      ? (work.length > 0 || footer) && <details className="ambio-turn__fold"><DisclosureSummary>{summary}</DisclosureSummary><AgentWork items={work} rootPath={rootPath} />{footer && <div className="ambio-turn__footer">{footer}</div>}</details>
+      ? (work.length > 0 || footer) && <details className="ambio-turn__fold"><DisclosureSummary>{summary}</DisclosureSummary><AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />{footer && <div className="ambio-turn__footer">{footer}</div>}</details>
       : <>
-        <AgentWork items={work} rootPath={rootPath} working={working} />
+        <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
         {working && !work.length && <p className="ambio-turn__starting">Starting…</p>}
         {working && lastAt && now - lastAt > 60000 && <p className="ambio-turn__quiet">Nothing new for {elapsed(now - lastAt)}. Long commands and background tasks can take a while; Stop if it should be done by now.</p>}
         {status && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
         {(footer || actions) && <div className="ambio-turn__footer">{actions}{footer}</div>}
       </>}
-    {answer && <AgentMessageContent text={answer.text} />}
+    {answer && <AgentMessageContent text={answer.text} mapLinks={mapLinks} />}
   </section>
 }
 

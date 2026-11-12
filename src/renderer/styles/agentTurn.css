@@ -5,28 +5,28 @@
 .ambio-turn__quiet { margin: 6px 0 0; color: #7a5b2e; font-size: 11px; }
 
 /* The work itself: no box of its own, the same type as the conversation. */
-.ambio-inbox .ambio-turn__work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 4px; padding: 0; border: 0; background: none; list-style: none; }
-.ambio-inbox .ambio-turn__work > li { overflow: visible; color: #27332f; font: 13px/1.56 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
+.ambio-turn .ambio-turn__work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 4px; padding: 0; border: 0; background: none; list-style: none; }
+.ambio-turn .ambio-turn__work > li { overflow: visible; color: #27332f; font: 13px/1.56 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
 .ambio-turn__work > li > p { margin: 0; }
 .ambio-turn__work .ambio-inbox__prose p:last-child { margin-bottom: 0; }
-.ambio-inbox .ambio-turn__work > li[data-kind='error'] { color: #8c3b22; font-size: 12px; }
+.ambio-turn .ambio-turn__work > li[data-kind='error'] { color: #8c3b22; font-size: 12px; }
 .ambio-turn__work > li[data-kind='sent'] small { margin-right: 7px; color: #6b8478; font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
-.ambio-inbox .ambio-turn__work > li[data-kind='sent'] { justify-self: end; max-width: 85%; padding: 3px 9px; border: 1px solid #c3cfc6; background: #e9eee8; color: #2f4c40; font-size: 12px; font-weight: 500; }
+.ambio-turn .ambio-turn__work > li[data-kind='sent'] { justify-self: end; max-width: 85%; padding: 3px 9px; border: 1px solid #c3cfc6; background: #e9eee8; color: #2f4c40; font-size: 12px; font-weight: 500; }
 /* The caret follows text still being written, at the end of its last line. */
-.ambio-inbox .ambio-turn__work > li[data-live='true']::after { content: none; }
+.ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: #548b75; animation: ambio-inbox-caret 1s steps(2) infinite; }
 
 /* A run of steps between messages: one quiet line that opens to every step.
    No status lights: a finished step says nothing, a running or failed one says so in words. */
 .ambio-turn__steps { margin: 1px 0; }
-.ambio-inbox .ambio-turn__steps-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
-.ambio-inbox .ambio-turn__steps-toggle:hover:not(:disabled) { color: #2f6a5d; }
+.ambio-turn .ambio-turn__steps-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
+.ambio-turn .ambio-turn__steps-toggle:hover:not(:disabled) { color: #2f6a5d; }
 .ambio-turn__steps-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
 .ambio-turn__steps-toggle > svg { flex: none; }
 .ambio-turn__step-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 4px 0 4px 5px; padding: 2px 0 2px 10px; border-left: 2px solid #d1d8ce; list-style: none; }
 .ambio-turn__step-list[hidden] { display: none; }
 /* Steps wrap: the activity list's one-line, clipped tool rows don't apply here. */
-.ambio-inbox .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 11.5px/1.5 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
+.ambio-turn .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 11.5px/1.5 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
 
 /* Thinking reads as the agent's own words, in full contrast, set apart only by its label. */
 .ambio-turn__thinking { padding: 1px 0 3px; }

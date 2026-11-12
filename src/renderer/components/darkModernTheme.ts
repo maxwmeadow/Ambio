@@ -3,8 +3,7 @@ import type { ThemeRegistration } from 'shiki/core'
 
 /**
  * VS Code's Dark Modern inherits Dark+ token colors and replaces its editor
- * surface colors. Only those editor colors are relevant inside this read-only
- * source viewer; workbench/sidebar colors intentionally remain Ambio-owned.
+ * surface colors. Previews and the live editor share these token colors.
  */
 export const darkModernTheme: ThemeRegistration = {
   ...darkPlus,

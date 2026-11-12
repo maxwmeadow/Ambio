@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { Node } from '@xyflow/react'
 import { useSheetStore, type SheetAnnotation } from '../../store/sheetStore'
 import { useGraphStore } from '../../store/graphStore'
+import { useSourcePreviewStore } from '../../store/sourcePreviewStore'
 import { raiseFailure } from '../../store/interruptionStore'
+import { noteTitle } from '../../components/NoteMarkdown'
 import { createNoteAutosave, type NoteAutosave } from '../noteAutosave'
 import type { NoteNodeData } from '../nodes/NoteNode'
+import { NOTE_DEFAULT_HEIGHT, NOTE_DEFAULT_WIDTH, type NoteSize } from '../noteGeometry'
 
-type Draft = { note: SheetAnnotation; body: string; revision: number }
+type NoteSession = { note: SheetAnnotation; editor: NoteAutosave }
 
 const noteGeometrySignature = (notes: SheetAnnotation[]) => notes
   .map(note => [note.id, note.positionX, note.positionY, note.width, note.height].join(':')).join('|')
@@ -23,9 +26,7 @@ export function useCanvasNotes(workspaceId: string, sheetId: string | null, visi
   const deleted = useSheetStore(state => state.deletedNoteIds)
   const selected = useSheetStore(state => state.selectedCanvasIds)
   const [retained, setRetained] = useState<Record<string, SheetAnnotation>>({})
-  const drafts = useRef(new Map<string, Draft>())
-  const editors = useRef(new Map<string, NoteAutosave>())
-  const editorWorkspace = useRef(workspaceId)
+  const sessions = useRef(new Map<string, NoteSession>())
   const scopeKey = visibleSheetIds.join('|')
   const hasSurfaceNotes = enabled && loadedWorkspace === workspaceId
   const floorAnnotations = useMemo(() => hasSurfaceNotes ? floorNotes.filter(note => note.kind === 'note') : [], [hasSurfaceNotes, floorNotes])
@@ -33,10 +34,14 @@ export function useCanvasNotes(workspaceId: string, sheetId: string | null, visi
     .filter(note => note.kind === 'note') : [], [hasSurfaceNotes, layers, scopeKey])
   const annotations = sheetId === null ? floorAnnotations : sheetAnnotations
   useEffect(() => {
-    if (editorWorkspace.current === workspaceId) return
-    for (const editor of editors.current.values()) editor.end()
-    editors.current.clear(); editorWorkspace.current = workspaceId
-    setRetained({}); drafts.current.clear()
+    for (const [id, session] of sessions.current) {
+      if (session.note.workspaceId === workspaceId) continue
+      session.editor.end()
+      sessions.current.delete(id)
+    }
+    setRetained(previous => Object.values(previous).some(note => note.workspaceId !== workspaceId)
+      ? Object.fromEntries(Object.entries(previous).filter(([, note]) => note.workspaceId === workspaceId))
+      : previous)
   }, [workspaceId])
   useEffect(() => {
     if (!enabled || !workspaceId || loadedWorkspace !== workspaceId) return
@@ -45,59 +50,95 @@ export function useCanvasNotes(workspaceId: string, sheetId: string | null, visi
     })
   }, [workspaceId, enabled, loadedWorkspace, scopeKey])
 
-  const create = useCallback(async (point: { x: number; y: number }) => {
-    const note = await useSheetStore.getState().createFloatingNote(workspaceId, sheetId, 'New note', point.x, point.y)
+  const create = useCallback(async (point: { x: number; y: number }, size?: NoteSize) => {
+    const note = await useSheetStore.getState().createFloatingNote(workspaceId, sheetId, 'New note', point.x, point.y, size)
     if (useSheetStore.getState().workspaceId === workspaceId) useGraphStore.getState().setSelectedNode(`note:${note.id}`)
     return note
   }, [workspaceId, sheetId])
 
+  const sessionFor = useCallback((note: SheetAnnotation) => {
+    const existing = sessions.current.get(note.id)
+    if (existing) return existing
+    const entry: NoteSession = { note, editor: createNoteAutosave(note, {
+      save: (body, revision, restore) => {
+        const current = entry.note
+        const store = useSheetStore.getState()
+        return restore
+          ? store.createFloatingNote(workspaceId, current.sheetId, body, current.positionX ?? 40, current.positionY ?? 40)
+          : store.saveAnnotation(workspaceId, current.id, revision, { body })
+      },
+      remove: revision => useSheetStore.getState().deleteAnnotation(workspaceId, note.id, revision),
+      draft: next => {
+        if (useSheetStore.getState().workspaceId !== workspaceId) return
+        setRetained(previous => {
+          if (next) return previous[note.id] ? previous : { ...previous, [note.id]: entry.note }
+          if (!previous[note.id]) return previous
+          const remaining = { ...previous }
+          delete remaining[note.id]
+          return remaining
+        })
+      },
+    }) }
+    sessions.current.set(note.id, entry)
+    return entry
+  }, [workspaceId])
+
+  const openNote = useCallback((note: SheetAnnotation) => {
+    if (!enabled || note.workspaceId !== workspaceId) return
+    const session = sessionFor(note)
+    const deleted = !!useSheetStore.getState().deletedNoteIds[note.id] || session.editor.getSnapshot().deleted
+    session.editor.receive(note, deleted, !readOnly && note.sheetId === sheetId)
+    useSourcePreviewStore.getState().openNote({
+      workspaceId, sheetId: note.sheetId, noteId: note.id, author: note.author, name: noteTitle(note.body), editor: session.editor,
+    })
+  }, [enabled, workspaceId, sessionFor, readOnly, sheetId])
+
   const nodes = useMemo<Node<NoteNodeData>[]>(() => {
     if (!enabled || loadedWorkspace !== workspaceId) return []
-    const onSurface = (note: SheetAnnotation) => sheetId === null ? note.sheetId === null
-      : note.sheetId !== null && visibleSheetIds.includes(note.sheetId)
+    const onSurface = (note: SheetAnnotation) => note.workspaceId === workspaceId && (sheetId === null ? note.sheetId === null
+      : note.sheetId !== null && visibleSheetIds.includes(note.sheetId))
     const byId = new Map(annotations.map(note => [note.id, note]))
+    const liveIds = new Set(byId.keys())
     for (const note of Object.values(retained)) {
       if (!byId.has(note.id) && onSurface(note)) byId.set(note.id, note)
     }
     return [...byId.values()].map((note, index) => {
       const editable = !readOnly && note.sheetId === sheetId
-      const draft = drafts.current.get(note.id)
       const nodeId = `note:${note.id}`
-      const isDeleted = !!deleted[note.id] || !annotations.some(current => current.id === note.id)
-      const callbacks = {
-        save: async (body: string, revision: number) => isDeleted
-          ? useSheetStore.getState().createFloatingNote(workspaceId, note.sheetId, body, note.positionX ?? 40, note.positionY ?? 40)
-          : useSheetStore.getState().saveAnnotation(workspaceId, note.id, revision, { body }),
-        remove: (revision: number) => useSheetStore.getState().deleteAnnotation(workspaceId, note.id, revision),
-        draft: (next: { body: string; revision: number } | null) => {
-          if (useSheetStore.getState().workspaceId !== workspaceId) return
-          if (next) {
-            const first = !drafts.current.has(note.id)
-            drafts.current.set(note.id, { note, ...next })
-            if (first) setRetained(previous => ({ ...previous, [note.id]: note }))
-          } else if (drafts.current.delete(note.id)) {
-            setRetained(previous => { const next = { ...previous }; delete next[note.id]; return next })
-          }
-        },
-      }
-      let editor = editors.current.get(note.id)
-      if (!editor) { editor = createNoteAutosave(note, callbacks, draft); editors.current.set(note.id, editor) }
-      else editor.configure(callbacks)
+      const isDeleted = !!deleted[note.id] || !liveIds.has(note.id)
+      const { editor } = sessionFor(note)
       return {
         id: nodeId, type: 'note', position: { x: note.positionX ?? 40 + index * 24, y: note.positionY ?? 40 + index * 24 },
-        width: note.width ?? 260, height: note.height ?? 180,
+        width: note.width ?? NOTE_DEFAULT_WIDTH, height: note.height ?? NOTE_DEFAULT_HEIGHT,
         selected: selected.includes(nodeId), draggable: editable && !isDeleted, selectable: true, deletable: false, zIndex: 15,
         data: {
           note, editable, deleted: isDeleted, geometrySaving: false,
           editor,
-          onDelete: async () => { await editor!.remove() },
+          onDelete: () => editor.remove(),
+          onOpen: () => openNote(note),
         },
       }
     })
-  }, [enabled, loadedWorkspace, annotations, retained, readOnly, sheetId, scopeKey, selected, deleted, workspaceId])
+  }, [enabled, loadedWorkspace, annotations, retained, readOnly, sheetId, scopeKey, selected, deleted, workspaceId, sessionFor, openNote])
+
+  // A note tab can outlive its canvas node, including when another sheet is in view.
+  useLayoutEffect(() => {
+    if (!enabled || loadedWorkspace !== workspaceId) return
+    const latest = new Map(floorNotes.map(note => [note.id, note]))
+    for (const layer of Object.values(layers)) {
+      for (const note of layer.annotations) latest.set(note.id, note)
+    }
+    for (const [id, session] of sessions.current) {
+      if (session.note.workspaceId !== workspaceId) continue
+      const note = latest.get(id)
+      if (note) session.note = note
+      const editable = !readOnly && session.note.sheetId === sheetId
+      session.editor.receive(session.note, !!deleted[id] || !note, editable)
+    }
+  }, [nodes, enabled, loadedWorkspace, workspaceId, floorNotes, layers, deleted, readOnly, sheetId])
   const floorSignature = noteGeometrySignature(floorAnnotations)
   const sheetSignature = noteGeometrySignature(sheetAnnotations)
   const floorGeometryNotes = useMemo(() => noteGeometry(floorAnnotations), [floorSignature])
   const sheetGeometryNotes = useMemo(() => noteGeometry(sheetAnnotations), [sheetSignature])
-  return { nodes, create, sheetGeometryNotes, floorGeometryNotes }
+  return { nodes, create, openNote, sheetGeometryNotes, floorGeometryNotes }
 }

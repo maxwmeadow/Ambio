@@ -14,6 +14,8 @@ import { Decoration, type DecorationSet, drawSelection, dropCursor, EditorView, 
 import { tags as t } from '@lezer/highlight'
 import { sourceChanges, targetLinesFacet } from './sourceChanges.ts'
 import { outlineField } from './sourceOutline.ts'
+import { liveSourceHighlighting } from './liveSourceHighlighting.ts'
+import { sourceGrammarFor } from './sourceHighlighting.ts'
 
 /**
  * The line break a file uses, so a save writes the same bytes the person did
@@ -57,14 +59,15 @@ export function languageName(relPath: string): string {
   return LanguageDescription.matchFilename(languages, relPath.split('/').pop() ?? relPath)?.name ?? 'Plain text'
 }
 
-/** The editor language for a file, loaded on demand; null for plain text. */
-export async function languageFor(relPath: string): Promise<Extension | null> {
+/** The editor parser and syntax colors for a file, loaded on demand. */
+export async function languageFor(relPath: string, indexedLanguage?: string): Promise<Extension> {
   const description = LanguageDescription.matchFilename(languages, relPath.split('/').pop() ?? relPath)
-  if (!description) return null
-  try { return await description.load() } catch { return null }
+  const parser = await description?.load().catch(() => null)
+  const grammar = sourceGrammarFor(relPath, indexedLanguage)
+  return [parser ?? [], grammar ? liveSourceHighlighting(grammar) : []]
 }
 
-/** VS Code's Dark Modern token colours (Dark+). */
+/** Native parser colors while the TextMate worker loads or cannot color a file. */
 const darkModern = HighlightStyle.define([
   { tag: [t.keyword, t.modifier, t.operatorKeyword, t.definitionKeyword, t.bool, t.null, t.atom, t.self], color: '#569CD6' },
   { tag: [t.controlKeyword, t.moduleKeyword], color: '#C586C0' },
@@ -204,7 +207,7 @@ export function sourceEditorState({ content, range, dynamic, onSave, onChange, o
       dropCursor(),
       EditorState.allowMultipleSelections.of(true),
       indentOnInput(),
-      syntaxHighlighting(darkModern),
+      syntaxHighlighting(darkModern, { fallback: true }),
       bracketMatching(),
       rectangularSelection(),
       highlightActiveLine(),
