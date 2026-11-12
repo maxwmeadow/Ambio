@@ -18,6 +18,12 @@ in the app as "What's New" after updating, so write it for users.
 - Attachments: the remove button shows on hover. With images attached, the other
   attachments stack three high beside them. The full-size view has arrows (and
   the arrow keys) to step through every attached image.
+- Add an MCP server once and every agent gets it. In Settings, MCP servers,
+  paste what the server's instructions say to add (its `mcpServers` JSON or a
+  `claude mcp add` command), for all projects or the projects you tick. Claude Code,
+  Codex, Antigravity and the other agents you've connected to Ambio get its
+  tools as Ambio tools while Ambio is open. Each server starts once and is
+  shared by all of them.
 - Attached images show as thumbnails; click one to see it full size. Everything
   attached to a message sits in one row you can scroll sideways, and each item
   has its own remove button.

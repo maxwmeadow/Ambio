@@ -92,6 +92,11 @@ actually needs from the runtime - run the repro under observation and get the
 evidence back - without the live-watch and injection machinery. `debug_runtime`
 remains for attaching to long-running processes.
 
+Ambio tools (`mcp/ambio-tools.ts`) is a separate server entry that passes
+through the MCP servers a person added in Settings. Its tools are theirs, not
+Ambio's, so they don't count against this budget. Above 100 tools it collapses
+to `list_tools` and `call_tool` (ARCHITECTURE.md, Ambio tools).
+
 ## Adding a tool
 
 Ask first whether it is a new *question* or a new *selector* on an existing

@@ -32,7 +32,9 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry } from './agentInstallers'
+import { ToolsGateway } from './toolsGateway'
+import type { ToolServerConfig, ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
@@ -410,6 +412,49 @@ function mcpLaunchSpec(): { command: string; args: string[] } {
     return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, mcpServerPath()] }
   }
   return { command: resolveNodeCommand(), args: [mcpServerPath()] }
+}
+
+// ─── Ambio tools ─────────────────────────────────────────────────────────────
+// The MCP servers a person adds in Settings, held once by the gateway here and
+// offered to every agent through the `ambio-tools` entry beside `ambio`.
+
+const toolsGateway = new ToolsGateway({
+  configDir: CONFIG_DIR,
+  onChange: () => mainWindow?.webContents.send('tools:changed'),
+})
+
+function toolsServerPath(): string {
+  return app.isPackaged
+    ? join(process.resourcesPath, 'mcp', 'ambio-tools.mjs')
+    : join(__dirname, '..', '..', 'mcp', 'ambio-tools.ts')
+}
+
+/** How an agent starts the Ambio tools bridge: the same way as Ambio's own server. */
+function toolsLaunchSpec(): { command: string; args: string[] } {
+  if (app.isPackaged) {
+    return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, toolsServerPath()] }
+  }
+  return { command: resolveNodeCommand(), args: [toolsServerPath()] }
+}
+
+/**
+ * Add the Ambio tools entry wherever Ambio is installed, once the person has
+ * at least one server. Returns the agents that have it.
+ */
+function installAmbioTools(hosts = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot?: string): string[] {
+  if (toolsGateway.statuses().length === 0 || !fs.existsSync(toolsServerPath())) return []
+  const launch = toolsLaunchSpec()
+  const reached: string[] = []
+  for (const host of hosts) {
+    try {
+      installToolsEntry(host, launch.command, launch.args, projectRoot)
+      const xmlOnly = host.serverLocations(projectRoot).every(location => location.format === 'xml')
+      if (!xmlOnly && inspectHostConfiguration(host, projectRoot).configured) reached.push(host.familyLabel)
+    } catch (error) {
+      console.warn(`[main] could not add Ambio tools to ${host.label}:`, error)
+    }
+  }
+  return [...new Set(reached)]
 }
 
 function startArchd(): void {
@@ -1878,6 +1923,7 @@ function setupIPC(): void {
       const result = host.install(launch.command, launch.args, NAME_ARCHITECTURE_COMMAND, projectRoot)
       // An agent set up before the rename would otherwise list two servers.
       if (result.ok) removeLegacyServer(host, projectRoot)
+      if (result.ok) installAmbioTools([host], projectRoot)
       return result
     } catch (error) {
       return {
@@ -1901,6 +1947,7 @@ function setupIPC(): void {
         for (const host of buildHosts().filter(candidate => candidate.familyId === familyId)) {
           removeLegacyServer(host, projectRoot)
         }
+        installAmbioTools(buildHosts().filter(candidate => candidate.familyId === familyId), projectRoot)
       }
       return result
     } catch (error) {
@@ -2054,6 +2101,18 @@ function setupIPC(): void {
     shownNotices.set(tag, notification)
     notification.show()
     return true
+  })
+
+  // Ambio tools: the MCP servers a person adds once for every agent.
+  ipcMain.handle('tools:list', () => ({ servers: toolsGateway.statuses(), agents: installAmbioTools() }))
+  // A server applies to all projects or to each project chosen, so these take the list of places.
+  ipcMain.handle('tools:save', async (_event, scopes: ToolServerScope[], name: string, config: ToolServerConfig, previous?: { scopes: ToolServerScope[]; name: string }) => {
+    const statuses = await toolsGateway.saveAcross(scopes, name, config, previous)
+    return { statuses, agents: installAmbioTools() }
+  })
+  ipcMain.handle('tools:remove', (_event, scopes: ToolServerScope[], name: string) => { toolsGateway.removeAcross(scopes, name) })
+  ipcMain.handle('tools:restart', async (_event, scopes: ToolServerScope[], name: string) => {
+    await Promise.all(scopes.map(scope => toolsGateway.restart(scope, name)))
   })
 
   ipcMain.handle('settings:get', () => readAppSettings())
@@ -2332,6 +2391,10 @@ app.whenReady().then(() => {
     tray.on('double-click', revealWindow)
   }
   setupIPC()
+  // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
+  if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
+    void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))
+  }
   refreshApplicationMenu()
   initUpdates(() => mainWindow, app.isPackaged && !IS_E2E, () => readAppSettings().checkForUpdates)
   if (!IS_E2E) void startOrAttachArchd()
@@ -2361,7 +2424,7 @@ app.on('before-quit', event => {
   if (!chatShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { chatShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -2374,7 +2437,7 @@ app.on('before-quit', event => {
 const shutdownOnSignal = () => {
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve()]).then(() => { stopArchd(); process.exit(0) })
+  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

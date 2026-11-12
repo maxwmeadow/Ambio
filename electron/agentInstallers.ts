@@ -2,6 +2,7 @@ import { dirname, join, resolve } from 'path'
 import os from 'os'
 import fs from 'fs'
 import { DRAW_FIRST_WORKFLOW, DRAW_FIRST_SKILL_DESCRIPTION } from '../src/shared/agentWorkflow.ts'
+import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, type AgentRuleFile } from './agentRules.ts'
 import {
   getPlatformPaths,
@@ -198,6 +199,53 @@ function installJsonServer(
   existing[key] = { ...servers, ambio: { ...extraEntryFields, command, args } }
   writeJson(path, existing)
   return { ok: true, detail: `Added Ambio to ${label}.`, paths: [path] }
+}
+
+/**
+ * Fields of the `ambio` entry that say how a host loads a server, which the
+ * `ambio-tools` entry beside it needs too. Anything naming Ambio's own tools
+ * (allow lists, disabled tools) stays with Ambio's entry.
+ */
+const TRANSPORT_FIELDS = ['type', 'transport', 'enabled', 'mode', 'source', 'tools']
+
+/**
+ * Put Ambio tools (the MCP servers the person added in Ambio) beside every
+ * `ambio` entry this host has, launched the same way. Returns the files changed.
+ */
+export function installToolsEntry(host: HostDescriptor, command: string, args: string[], projectRoot?: string): string[] {
+  const changed: string[] = []
+  const hostArgs = identifiedArgs(args, host.id)
+  for (const location of host.serverLocations(projectRoot)) {
+    if (!fs.existsSync(location.path)) continue
+    try {
+      if (location.format === 'json') {
+        const document = readJson(location.path)
+        let servers: unknown = document
+        for (const key of location.keyPath) servers = jsonObject(servers) ? servers[key] : undefined
+        if (!jsonObject(servers) || !jsonObject(servers.ambio)) continue
+        const ambio = servers.ambio
+        const entry = { ...Object.fromEntries(TRANSPORT_FIELDS.filter(field => field in ambio).map(field => [field, ambio[field]])), command, args: hostArgs }
+        if (JSON.stringify(servers[TOOLS_SERVER_NAME]) === JSON.stringify(entry)) continue
+        servers[TOOLS_SERVER_NAME] = entry
+        writeJson(location.path, document)
+        changed.push(location.path)
+      } else if (location.format === 'toml') {
+        const source = fs.readFileSync(location.path, 'utf8')
+        if (!/^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/m.test(source)) continue
+        const block = [
+          `[mcp_servers.${TOOLS_SERVER_NAME}]`,
+          `command = ${JSON.stringify(command)}`,
+          `args = [${hostArgs.map(arg => JSON.stringify(arg)).join(', ')}]`,
+        ].join('\n')
+        const next = upsertTomlTable(source, /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio-tools|"ambio-tools"|'ambio-tools')\s*\]\s*(?:#.*)?$/, block)
+        if (next === source) continue
+        fs.writeFileSync(location.path, next, 'utf8')
+        changed.push(location.path)
+      }
+      // JetBrains' XML keeps one entry per server under its own key; Ambio tools is not added there yet.
+    } catch { /* a file Ambio cannot read keeps Ambio's entry alone */ }
+  }
+  return changed
 }
 
 function installCommandFile(path: string, brief: string): string {

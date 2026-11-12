@@ -10,6 +10,7 @@ import {
   type HostDescriptor,
   type InstallResult,
 } from './agentInstallers.ts'
+import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 
 // Undo what the installers wrote: the `ambio` MCP entry in each place a host
 // reads, and the ambio-map / ambio-inbox / ambio-build workflow files. Nothing else in a
@@ -92,11 +93,13 @@ export function uninstallHost(host: HostDescriptor, projectRoot: string | undefi
     try {
       if (location.format === 'json') {
         const outcome = removeJsonEntry(location.path, location.keyPath)
-        if (outcome === 'removed') removed.push(location.path)
+        // Ambio tools goes with Ambio: it is installed beside it and only works through the app.
+        const tools = outcome === 'unreadable' ? 'absent' : removeJsonEntry(location.path, location.keyPath, TOOLS_SERVER_NAME)
+        if (outcome === 'removed' || tools === 'removed') removed.push(location.path)
         if (outcome === 'unreadable') unreadable.push(location.path)
       } else {
         const source = fs.readFileSync(location.path, 'utf8')
-        const next = location.format === 'toml' ? removeTomlAmbioTable(source) : removeXmlAmbioEntry(source)
+        const next = location.format === 'toml' ? removeTomlAmbioTable(removeTomlAmbioTable(source), TOOLS_SERVER_NAME) : removeXmlAmbioEntry(source)
         if (next !== source) {
           fs.writeFileSync(location.path, next, 'utf8')
           removed.push(location.path)

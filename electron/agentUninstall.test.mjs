@@ -148,3 +148,49 @@ test('TOML and XML removal touch only the ambio entry', () => {
   const xml = '<map>\n        <entry key="github"><value/></entry>\n        <entry key="ambio">\n          <value/>\n        </entry>\n      </map>'
   assert.equal(removeXmlAmbioEntry(xml), '<map>\n        <entry key="github"><value/></entry>\n      </map>')
 })
+
+test('Ambio tools sits beside every Ambio entry and leaves with it', async () => {
+  const { installToolsEntry } = await import('./agentInstallers.ts')
+  const { home, appData, project, cleanup } = fixture()
+  try {
+    const hosts = buildHosts(home, appData, 'linux')
+    const ids = ['claude-code', 'codex', 'cursor', 'muse']
+    for (const host of hosts.filter(candidate => ids.includes(candidate.id))) {
+      assert.equal(host.install('/opt/ambio/archd', ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/mcp.mjs'], '# Ambio - map', project).ok, true)
+      const changed = installToolsEntry(host, '/opt/ambio/archd', ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/ambio-tools.mjs'], project)
+      assert.ok(changed.length > 0, `${host.id} got Ambio tools`)
+      assert.deepEqual(installToolsEntry(host, '/opt/ambio/archd', ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/ambio-tools.mjs'], project), [], `${host.id} is not rewritten`)
+    }
+
+    const claude = JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8'))
+    assert.deepEqual(claude.mcpServers['ambio-tools'], { command: '/opt/ambio/archd', args: ['mcp-run', '/opt/ambio/Ambio', '/opt/ambio/ambio-tools.mjs', '--ambio-host=claude-code'] })
+    const codex = fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8')
+    assert.match(codex, /\[mcp_servers\.ambio-tools\]\ncommand = "\/opt\/ambio\/archd"\nargs = \[.*"--ambio-host=codex"\]/)
+    assert.match(codex, /\[mcp_servers\.github\]/)
+    const cursor = JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'mcp.json'), 'utf8'))
+    assert.deepEqual(Object.keys(cursor.mcpServers).sort(), ['ambio', 'ambio-tools', 'github'])
+    // Muse needs its transport fields on every entry; they come along.
+    const muse = hosts.find(host => host.id === 'muse').serverLocations(project)[0]
+    const museServers = JSON.parse(fs.readFileSync(muse.path, 'utf8')).mcp_servers
+    assert.equal(museServers['ambio-tools'].transport, museServers.ambio.transport)
+
+    for (const host of hosts.filter(candidate => ids.includes(candidate.id))) uninstallHost(host, project, [])
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, '.claude.json'), 'utf8')).mcpServers['ambio-tools'], undefined)
+    assert.doesNotMatch(fs.readFileSync(path.join(home, '.codex', 'config.toml'), 'utf8'), /ambio/)
+    assert.deepEqual(Object.keys(JSON.parse(fs.readFileSync(path.join(home, '.cursor', 'mcp.json'), 'utf8')).mcpServers), ['github'])
+  } finally {
+    cleanup()
+  }
+})
+
+test('Ambio tools is not added where Ambio is not installed', async () => {
+  const { installToolsEntry } = await import('./agentInstallers.ts')
+  const { home, appData, project, cleanup } = fixture()
+  try {
+    for (const host of buildHosts(home, appData, 'linux')) {
+      assert.deepEqual(installToolsEntry(host, '/opt/ambio/archd', ['tools.mjs'], project), [], host.id)
+    }
+  } finally {
+    cleanup()
+  }
+})

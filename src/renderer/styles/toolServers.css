@@ -1,0 +1,317 @@
+/* Settings, MCP servers (ToolServerSettings.tsx). */
+
+.ambio-tool-servers code {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+}
+
+.ambio-tool-servers__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-tool-servers__intro p {
+  margin: 0;
+  color: #1f2a26;
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.ambio-tool-servers__intro small {
+  color: #5f6b66;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ambio-tool-servers__form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-tool-servers__label-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ambio-tool-servers__label {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.ambio-tool-servers__label-row small {
+  color: #5f6b66;
+  font-size: 12px;
+}
+
+.ambio-tool-servers__input,
+.ambio-tool-servers__description {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  border: 1px solid #b9bcb2;
+  background: #f7f6f1;
+  color: #1f2a26;
+}
+
+.ambio-tool-servers__input {
+  min-height: 56px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  resize: vertical;
+}
+
+.ambio-tool-servers__input::placeholder,
+.ambio-tool-servers__description::placeholder {
+  color: #8a928e;
+}
+
+.ambio-tool-servers__description {
+  font-size: 12.5px;
+}
+
+.ambio-tool-servers__input:hover,
+.ambio-tool-servers__description:hover {
+  border-color: #8a948f;
+}
+
+.ambio-tool-servers__input:focus-visible,
+.ambio-tool-servers__description:focus-visible {
+  border-color: #2f5f56;
+  outline: 1px solid #2f5f56;
+  outline-offset: -1px;
+}
+
+/* Where the server applies: two-way switch, then the project list. */
+
+.ambio-tool-servers__where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ambio-tool-servers__where-label {
+  color: #34403c;
+  font-size: 12.5px;
+}
+
+.ambio-tool-servers__segmented {
+  display: inline-flex;
+  border: 1px solid #8a948f;
+  background: #f7f6f1;
+}
+
+.ambio-tool-servers__segmented button {
+  padding: 5px 12px;
+  border: 0;
+  background: transparent;
+  color: #34403c;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ambio-tool-servers__segmented button + button {
+  border-left: 1px solid #8a948f;
+}
+
+.ambio-tool-servers__segmented button:hover:not(:disabled):not([aria-checked='true']) {
+  background: #e9e6dc;
+}
+
+.ambio-tool-servers__segmented button[aria-checked='true'] {
+  background: #2f5f56;
+  color: #f7f6f1;
+}
+
+.ambio-tool-servers__segmented button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ambio-tool-servers__segmented button:focus-visible {
+  outline: 2px solid #2f5f56;
+  outline-offset: 1px;
+}
+
+.ambio-tool-servers__projects {
+  display: grid;
+  max-height: 168px;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 2px 12px;
+  padding: 8px 10px;
+  overflow-y: auto;
+  border: 1px solid #dcd9ce;
+  background: #f7f6f1;
+}
+
+.ambio-tool-servers__project {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 2px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.ambio-tool-servers__project input {
+  flex: 0 0 auto;
+  margin: 0;
+  accent-color: #2f5f56;
+}
+
+.ambio-tool-servers__project span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-tool-servers__project small {
+  flex: 0 0 auto;
+  color: #2f5f56;
+  font-size: 11px;
+}
+
+.ambio-tool-servers__problem {
+  margin: 0;
+  color: #824139;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ambio-tool-servers__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ambio-tool-servers__primary {
+  min-width: 72px;
+}
+
+.ambio-tool-servers__primary:not(:disabled) {
+  border-color: #2f5f56;
+  background: #2f5f56;
+  color: #f7f6f1;
+}
+
+.ambio-tool-servers__empty {
+  margin: 16px 0 0;
+  color: #5f6b66;
+  font-size: 12.5px;
+}
+
+/* The servers. */
+
+.ambio-tool-servers__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ambio-tool-servers__server {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-tool-servers__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ambio-tool-servers__title {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.ambio-tool-servers__title strong {
+  font-size: 13.5px;
+}
+
+.ambio-tool-servers__scope,
+.ambio-tool-servers__state {
+  color: #5f6b66;
+  font-size: 12px;
+}
+
+.ambio-tool-servers__scope {
+  padding: 1px 6px;
+  border: 1px solid #cfccc0;
+}
+
+.ambio-tool-servers__server[data-state='ready'] .ambio-tool-servers__state { color: #2f5f56; }
+.ambio-tool-servers__server[data-state='failed'] .ambio-tool-servers__state { color: #824139; }
+.ambio-tool-servers__server[data-state='off'] strong { color: #5f6b66; }
+
+.ambio-tool-servers__buttons {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.ambio-tool-servers__buttons input {
+  width: 34px;
+  height: 18px;
+  margin-left: 4px;
+  accent-color: #2f5f56;
+  cursor: pointer;
+}
+
+.ambio-tool-servers__about {
+  color: #5f6b66;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ambio-tool-servers__error {
+  max-height: 140px;
+  margin: 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-left: 2px solid #a05b52;
+  background: #f4e4df;
+  color: #5c2f29;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.ambio-tool-servers__tools {
+  font-size: 12px;
+}
+
+.ambio-tool-servers__tools ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  color: #34403c;
+  line-height: 1.6;
+}
+
+.ambio-tool-servers__tools span {
+  margin-left: 8px;
+  color: #5f6b66;
+}
+
+@media (max-width: 640px) {
+  .ambio-tool-servers__head { flex-wrap: wrap; }
+}

@@ -1161,6 +1161,41 @@ legacy tool names still route but are not advertised. Budget and merge rules:
 [MCP_SURFACE.md](MCP_SURFACE.md). Installers for ten agent hosts live in
 `electron/agentInstallers.ts`.
 
+### Ambio tools (other MCP servers, once for every agent)
+
+A person adds an MCP server once in Settings, MCP servers, and every agent
+Ambio is installed in gets its tools. The list is `~/.ambio/tools.json` in
+the `mcpServers` shape servers document (global), plus
+`projects[root].mcpServers` (one project; wins over a global server of the same
+name). A server ticked for several projects is saved under each root and
+Settings groups identical copies into one row. `src/shared/toolServers.ts` reads what READMEs say to paste: an
+`mcpServers`/VS Code `servers` block, a bare entry, one server object, or a
+`claude`/`codex`/`gemini mcp add`, `claude mcp add-json` or `code --add-mcp`
+command, and flags unfilled placeholders.
+
+`electron/toolsGateway.ts` runs in the main process while Ambio is open. It
+holds one MCP client per server (stdio, Streamable HTTP, falling back to SSE),
+starts global servers at launch and a project's servers when an agent first
+works there, expands `${VAR}` from Ambio's environment, follows each server's
+tool list changes, and watches `tools.json` for hand edits. It serves the
+combined list on a loopback port with a bearer token, refusing requests that
+carry an `Origin`; the port and token are in `~/.ambio/tools-gateway.json`.
+
+Agents reach it through `mcp/ambio-tools.ts` (bundled as
+`out/mcp/ambio-tools.mjs`), a separate `ambio-tools` entry so agents can tell
+these tools are not Ambio's. `installToolsEntry` writes it beside every
+`ambio` JSON or TOML entry, launched the same way and carrying only the
+`ambio` entry's transport fields. That happens on install, on startup and
+when a server is saved, but only once a server exists; uninstall removes it
+with `ambio`. JetBrains' XML is not covered. The bridge sends the
+agent's working folder, names tools `server__tool` (64 characters at most)
+and builds its instructions from each server's description and own
+instructions. It long-polls the gateway and sends `tools/list_changed`. Above
+`TOOL_LIST_LIMIT` (100) tools it offers `list_tools` and `call_tool` instead.
+Without Ambio running it has no tools and its instructions say so. Mapping
+turns don't get it (Claude Code `--strict-mcp-config`, Codex's replaced
+`mcp_servers` table).
+
 Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
 installed mapping/inbox/build skills and MCP connection/prompt instructions.
 `electron/agentRules.ts` adds host-specific project rules with hashed managed

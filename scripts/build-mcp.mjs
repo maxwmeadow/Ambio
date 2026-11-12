@@ -15,9 +15,12 @@ import { join } from 'node:path'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 
+// Ambio's own server, and Ambio tools: the bridge to the MCP servers a person
+// added in Ambio (mcp/ambio-tools.ts).
 const result = await build({
-  entryPoints: [join(ROOT, 'mcp', 'ambio-mcp.ts')],
-  outfile: join(ROOT, 'out', 'mcp', 'ambio-mcp.mjs'),
+  entryPoints: { 'ambio-mcp': join(ROOT, 'mcp', 'ambio-mcp.ts'), 'ambio-tools': join(ROOT, 'mcp', 'ambio-tools.ts') },
+  outdir: join(ROOT, 'out', 'mcp'),
+  outExtension: { '.js': '.mjs' },
   bundle: true,
   platform: 'node',
   format: 'esm',
@@ -34,4 +37,4 @@ const result = await build({
 })
 
 if (result.errors.length > 0) process.exit(1)
-console.log('Done - ' + join(ROOT, 'out', 'mcp', 'ambio-mcp.mjs'))
+console.log('Done - ' + join(ROOT, 'out', 'mcp'))

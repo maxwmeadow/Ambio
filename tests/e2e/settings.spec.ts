@@ -110,7 +110,7 @@ test('settings keeps its frame across sections, loading and expanded content', a
       expect(frame!.y).toBeGreaterThanOrEqual(24)
       expect(frame!.y + frame!.height).toBeLessThanOrEqual(viewport.height - 24)
 
-      for (const section of ['Appearance', 'Agents', 'Privacy & Data', 'Advanced', 'General']) {
+      for (const section of ['Appearance', 'Agents', 'MCP servers', 'Privacy & Data', 'Advanced', 'General']) {
         await nav.getByRole('button', { name: section, exact: true }).click()
         await expect(nav.getByRole('button', { name: section, exact: true })).toHaveAttribute('aria-current', 'page')
         expect(await dialog.boundingBox()).toEqual(frame)

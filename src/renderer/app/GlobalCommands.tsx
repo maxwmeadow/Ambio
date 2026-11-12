@@ -8,6 +8,7 @@ import { MarkdownView } from '../components/MarkdownView'
 import { AgentConnections } from '../components/AgentConnections'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
+import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { OPEN_MODEL_SERVICES, type ModelServiceSetupRequest } from '../modelServiceNavigation'
 import type { ChatProvider } from '../../shared/agentChat'
@@ -339,12 +340,13 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'privacy' | 'advanced'
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
   { id: 'advanced', label: 'Advanced' },
 ]
@@ -506,6 +508,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
             </>
           )}
 
+          {section === 'mcp' && <ToolServerSettings projectRoot={project?.rootPath} projectName={project?.name} />}
 
           {section === 'privacy' && (
             <>

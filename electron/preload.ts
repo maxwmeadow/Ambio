@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { MapBackup, ProjectConfig, TrashedProject, WsMessage } from '../src/shared/types'
 import type { AppSettings } from '../src/shared/appSettings'
+import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
 import type { CommandId, SystemRole } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
@@ -184,6 +185,18 @@ contextBridge.exposeInMainWorld('ambio', {
   getUpdateStatus: (): Promise<UpdateStatus> => ipcRenderer.invoke('update:get-status'),
   installUpdate: (): Promise<void> => ipcRenderer.invoke('update:install'),
   checkForUpdates: (): Promise<UpdateCheckResult> => ipcRenderer.invoke('update:check'),
+
+  // Ambio tools: MCP servers added once for every agent.
+  listToolServers: (): Promise<ToolServerList> => ipcRenderer.invoke('tools:list'),
+  saveToolServer: (scopes: ToolServerScope[], name: string, config: ToolServerConfig, previous?: { scopes: ToolServerScope[]; name: string }): Promise<{ statuses: ToolServerStatus[]; agents: string[] }> =>
+    ipcRenderer.invoke('tools:save', scopes, name, config, previous),
+  removeToolServer: (scopes: ToolServerScope[], name: string): Promise<void> => ipcRenderer.invoke('tools:remove', scopes, name),
+  restartToolServer: (scopes: ToolServerScope[], name: string): Promise<void> => ipcRenderer.invoke('tools:restart', scopes, name),
+  onToolServersChanged: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('tools:changed', handler)
+    return () => { ipcRenderer.removeListener('tools:changed', handler) }
+  },
 
   // Settings
   getSettings: (): Promise<AppSettings> => ipcRenderer.invoke('settings:get'),
@@ -453,6 +466,11 @@ declare global {
       getUpdateStatus: () => Promise<UpdateStatus>
       installUpdate: () => Promise<void>
       checkForUpdates: () => Promise<UpdateCheckResult>
+      listToolServers: () => Promise<ToolServerList>
+      saveToolServer: (scopes: ToolServerScope[], name: string, config: ToolServerConfig, previous?: { scopes: ToolServerScope[]; name: string }) => Promise<{ statuses: ToolServerStatus[]; agents: string[] }>
+      removeToolServer: (scopes: ToolServerScope[], name: string) => Promise<void>
+      restartToolServer: (scopes: ToolServerScope[], name: string) => Promise<void>
+      onToolServersChanged: (callback: () => void) => () => void
       getSettings: () => Promise<AppSettings>
       setSettings: (patch: Partial<AppSettings>) => Promise<AppSettings>
       onSettingsChanged: (callback: (settings: AppSettings) => void) => () => void
