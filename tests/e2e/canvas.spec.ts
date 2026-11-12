@@ -4936,6 +4936,53 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
 })
 
+test('the editor explorer switches between systems and folders without losing either tree', async ({}, testInfo) => {
+  await page.evaluate(() => {
+    const graph = (window as any).__ambioGraphStore
+    graph.setState(({ files }: any) => ({ files: [...files, {
+      ...files[0], id: 'file_docs', relPath: 'docs/ARCHITECTURE.md', language: 'markdown', systemId: null,
+    }] }))
+  })
+  await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
+  const dialog = page.locator('.source-preview-dialog')
+  const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
+  const explorerTabs = explorer.getByRole('tablist', { name: 'Explorer views' })
+  const systemsTab = explorerTabs.getByRole('tab', { name: 'Systems' })
+  const filesTab = explorerTabs.getByRole('tab', { name: 'Files' })
+  const systems = explorer.getByRole('tabpanel', { name: 'Systems' })
+  const system = systems.getByRole('button', { name: 'Canvas Renderer', exact: true })
+  await expect(systemsTab).toHaveAttribute('aria-selected', 'true')
+  await system.click()
+  await systems.getByRole('button', { name: 'AmbioCanvas.tsx', exact: true }).click()
+  const editorTabs = dialog.getByRole('tablist', { name: 'Open files', exact: true })
+  await expect(editorTabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+
+  await systemsTab.press('ArrowRight')
+  await expect(filesTab).toBeFocused()
+  await expect(filesTab).toHaveAttribute('aria-selected', 'true')
+  const files = explorer.getByRole('tabpanel', { name: 'Files' })
+  const pathRow = (name: string) => files.getByRole('button', { name, exact: true })
+  await expect(pathRow('Canvas Renderer')).toHaveCount(0)
+  await expect(pathRow('Documents')).toHaveCount(0)
+  await pathRow('docs').click()
+  await expect(pathRow('ARCHITECTURE.md')).toBeVisible()
+  for (const folder of ['src', 'renderer', 'canvas']) await pathRow(folder).click()
+  await expect(pathRow('store')).toBeVisible()
+  await expect(pathRow('graphStore.ts')).toHaveCount(0)
+  await pathRow('AmbioCanvas.tsx').click()
+  await expect(editorTabs.getByRole('tab')).toHaveCount(1)
+  await systemsTab.click()
+  await expect(system).toHaveAttribute('aria-expanded', 'true')
+  await expect(systems.getByRole('button', { name: 'Documents', exact: true })).toBeVisible()
+  await filesTab.click()
+  await expect(pathRow('canvas')).toHaveAttribute('aria-expanded', 'true')
+  await expect(pathRow('AmbioCanvas.tsx')).toHaveAttribute('aria-current', 'true')
+  await pathRow('ARCHITECTURE.md').click()
+  await expect(editorTabs.getByRole('tab', { name: 'ARCHITECTURE.md' })).toHaveAttribute('aria-selected', 'true')
+  await expect(dialog.locator('.cm-content').filter({ visible: true })).toContainText('The renderer consumes indexed source only.')
+  await page.screenshot({ path: testInfo.outputPath('editor-files.png') })
+})
+
 test('editor explorer menus reveal the same file in either tree and run row actions', async () => {
   const code = page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true })
   await code.click()
@@ -5232,31 +5279,77 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   await page.unroute(/\/api\/files\/[^/]+\/source$/)
 })
 
-test('the Note tool places one note where the canvas is clicked, then hands back Select', async () => {
+test('the Note tool draws a sized note or places the default on click, then hands back Select', async () => {
   await page.setViewportSize({ width: 1400, height: 900 })
   // Search stays clear of the buttons beside it.
   const search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
   const investigations = await page.locator('.ambio-command-strip__start').boundingBox()
   expect(investigations!.x + investigations!.width).toBeLessThanOrEqual(search!.x)
 
-  let created: { positionX: number; positionY: number } | null = null
+  const created: { positionX: number; positionY: number; width?: number; height?: number }[] = []
   await page.route(/\/api\/annotations$/, async route => {
     if (route.request().method() !== 'POST') return route.fallback()
-    created = route.request().postDataJSON()
-    await route.fulfill({ json: { id: 'placed-note', workspaceId: 'demo', sheetId: null, kind: 'note', body: 'New note',
-      positionX: created!.positionX, positionY: created!.positionY, width: 260, height: 180, revision: 1, createdBy: 'human' } })
+    const placement = route.request().postDataJSON()
+    created.push(placement)
+    await route.fulfill({ json: { id: `placed-note-${created.length}`, workspaceId: 'demo', sheetId: null, kind: 'note',
+      body: 'New note', author: 'user', width: 260, height: 180, revision: 1, ...placement } })
   })
-  const note = page.getByRole('button', { name: /^Note/ })
+  const note = page.getByRole('group', { name: 'Canvas tool' }).getByRole('button', { name: /^Note/ })
+  const select = page.getByRole('button', { name: 'Select', exact: true })
+  const pane = page.locator('.react-flow__pane')
+  const preview = page.locator('.ambio-note-placement-preview')
+  const bounds = (await pane.boundingBox())!
+  const start = { x: bounds.x + 700, y: bounds.y + 500 }
+  await expect.poll(() => page.evaluate(canvasViewportSettled)).toBe(true)
+  const camera = () => page.locator('.react-flow__viewport').evaluate(element => {
+    const transform = new DOMMatrix(getComputedStyle(element).transform)
+    return { zoom: transform.a, x: transform.e, y: transform.f }
+  })
+  const before = await camera()
+  const dragWidth = Math.round(80 * before.zoom)
+  const dragHeight = Math.round(52 * before.zoom)
+  const end = { x: start.x - dragWidth, y: start.y - dragHeight }
   await note.click()
   await expect(note).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.ambio-canvas-placing-note')).toHaveCount(1)
-  await page.locator('.react-flow__pane').click({ position: { x: 700, y: 500 } })
-  await expect.poll(() => created).not.toBeNull()
-  await expect(page.getByRole('button', { name: 'Select', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  await expect(page.locator('.ambio-canvas-placing-note')).toHaveCount(0)
+  await page.mouse.move(start.x, start.y)
+  await page.mouse.down()
+  await page.mouse.move(end.x, end.y, { steps: 6 })
+  await expect(preview).toBeVisible()
+  const width = dragWidth / before.zoom
+  const height = dragHeight / before.zoom
+  const drawn = (await preview.boundingBox())!
+  expect(drawn.x + drawn.width).toBeCloseTo(start.x, 0)
+  expect(drawn.y + drawn.height).toBeCloseTo(start.y, 0)
+  expect(drawn.width).toBeCloseTo(width * before.zoom, 0)
+  expect(drawn.height).toBeCloseTo(height * before.zoom, 0)
+  expect(created).toHaveLength(0)
+  await page.mouse.up()
+  await expect.poll(() => created.length).toBe(1)
+  expect(created[0].width).toBeCloseTo(width, 2)
+  expect(created[0].height).toBeCloseTo(height, 2)
+  expect(created[0].positionX).toBeCloseTo((start.x - bounds.x - before.x) / before.zoom - width, 1)
+  expect(created[0].positionY).toBeCloseTo((start.y - bounds.y - before.y) / before.zoom - height, 1)
+  expect(await camera()).toEqual(before)
+  await expect(preview).toBeHidden()
+  await expect(select).toHaveAttribute('aria-pressed', 'true')
+
+  const empty = { x: start.x + 90, y: start.y + 90 }
+  await note.click()
+  await page.mouse.move(empty.x, empty.y)
+  await page.mouse.down()
+  await page.mouse.move(empty.x + 90, empty.y + 75, { steps: 4 })
+  await expect(preview).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(preview).toBeHidden()
+  await page.mouse.up()
+  await expect(select).toHaveAttribute('aria-pressed', 'true')
+  expect(created).toHaveLength(1)
 
   await note.click()
-  await page.keyboard.press('Escape')
-  await expect(note).toHaveAttribute('aria-pressed', 'false')
+  await page.mouse.click(empty.x, empty.y)
+  await expect.poll(() => created.length).toBe(2)
+  expect(created[1].width).toBeUndefined()
+  expect(created[1].height).toBeUndefined()
+  await expect(select).toHaveAttribute('aria-pressed', 'true')
   await page.unroute(/\/api\/annotations$/)
 })
