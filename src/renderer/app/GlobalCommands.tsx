@@ -93,6 +93,8 @@ export function GlobalCommands() {
     'app.settings': () => { setModelServiceSetup(undefined); setSettingsSection('general'); setDialog('settings') },
     // Agent connections are a section of Settings, with or without a project.
     'agent.connect': () => { setModelServiceSetup(undefined); setSettingsSection('agents'); setDialog('settings') },
+    // The MCP servers every agent gets (Ambio tools); also /mcp in the message box.
+    'agent.mcpServers': () => { setModelServiceSetup(undefined); setSettingsSection('mcp'); setDialog('settings') },
     'help.shortcuts': () => setDialog(current => (current === 'shortcuts' ? null : 'shortcuts')),
     'app.about': () => setDialog('about'),
     'app.checkUpdates': () => {

@@ -70,6 +70,7 @@ export type CommandId =
   | 'view.fullScreen'
   | 'agent.message'
   | 'agent.connect'
+  | 'agent.mcpServers'
   | 'agent.guidedSetup'
   | 'help.shortcuts'
   | 'help.whatsNew'
@@ -157,6 +158,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.fullScreen': { id: 'view.fullScreen', label: 'Toggle Full Screen', accelerator: 'F11' },
   'agent.message': { id: 'agent.message', label: 'Message Agent…', accelerator: 'CmdOrCtrl+Enter', needsProject: true },
   'agent.connect': { id: 'agent.connect', label: 'Agents…' },
+  'agent.mcpServers': { id: 'agent.mcpServers', label: 'MCP Servers…' },
   'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
   'help.shortcuts': { id: 'help.shortcuts', label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/' },
   'help.whatsNew': { id: 'help.whatsNew', label: "What's New" },
@@ -279,7 +281,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'agent', label: 'Agent', entries: [
-      command('agent.message'), command('agent.architectureDraft'), separator, command('agent.connect'), command('agent.guidedSetup'),
+      command('agent.message'), command('agent.architectureDraft'), separator, command('agent.connect'), command('agent.mcpServers'), command('agent.guidedSetup'),
     ],
   })
 

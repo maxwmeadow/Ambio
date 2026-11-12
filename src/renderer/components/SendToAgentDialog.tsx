@@ -30,6 +30,7 @@ import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName, type CommandCall } from '../../shared/agentCommands'
+import { emitCommand } from '../app/commands'
 import '../styles/inbox.css'
 
 export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
@@ -407,6 +408,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     if (name === 'ask' || name === 'propose' || name === 'build') setMode(name)
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
     else if (name === 'attach') setPickerOpen(true)
+    else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
     textarea.current?.focus()
   }
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }

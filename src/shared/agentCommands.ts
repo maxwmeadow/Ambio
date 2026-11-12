@@ -23,6 +23,7 @@ export const AMBIO_COMMANDS = [
   { name: 'build', description: 'Ask for a change to the code' },
   { name: 'new', description: 'Start a new conversation' },
   { name: 'attach', description: 'Attach a sheet, system, file or function' },
+  { name: 'mcp', description: 'Add or manage MCP servers for every agent' },
 ] as const satisfies readonly AgentCommand[]
 
 export type AmbioCommandName = typeof AMBIO_COMMANDS[number]['name']

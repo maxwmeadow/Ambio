@@ -84,6 +84,15 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await textbox.fill('/build')
     await textbox.press('Enter')
     await expect(panel.locator('.ambio-inbox__mode-button')).toContainText('Build')
+    // /mcp opens Settings at the MCP servers every agent gets.
+    await textbox.fill('/mcp')
+    await textbox.press('Enter')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'MCP servers', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(settings.getByText('Add a server', { exact: true })).toBeVisible()
+    await expect(textbox).toHaveValue('')
+    await settings.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(settings).toHaveCount(0)
     // The agent's command goes with the message and runs before the request.
     await textbox.fill('/pl')
     await textbox.press('Enter')
