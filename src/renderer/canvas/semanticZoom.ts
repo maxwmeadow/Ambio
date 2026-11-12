@@ -64,7 +64,9 @@ export const DETAIL_REVEAL_EFFECTIVE_ZOOM = (0.95 + 1.2) / 2
 interface VisibilityIndex {
   order: number[]
   thresholds: number[]
+  detailThresholds: number[]
   appliedTier?: number
+  appliedDepth?: number
 }
 // A visibility pass changes presentation only. Carry the geometry index onto
 // its result so easing frames between thresholds do no per-node work. A new
@@ -113,15 +115,16 @@ function sameVisibility(node: Node, next: {
     data.detailRevealed === next.detailRevealed
 }
 
-export function applyZoomVisibility(nodes: Node[], zoom: number, now = performance.now()): Node[] {
-  const steps = zoomVisibilitySteps(nodes, zoom, now)
+export function applyZoomVisibility(nodes: Node[], zoom: number, now = performance.now(), depth?: number): Node[] {
+  const steps = zoomVisibilitySteps(nodes, zoom, now, depth)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
 }
-export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performance.now()): Generator<void, Node[]> {
+export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performance.now(), depth?: number): Generator<void, Node[]> {
   let work = 0
   let index = visibilityIndices.get(nodes)
   if (!index) {
     const thresholds = new Set<number>()
+    const detailThresholds = new Set<number>()
     const order: number[] = [], depths: number[] = []
     let depthOrdered = true
     for (let i = 0; i < nodes.length; i++) {
@@ -133,16 +136,21 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
       const h = Number(node.style?.height ?? node.measured?.height ?? 0)
       if (w > 0 && h > 0) thresholds.add(REVEAL_CONTAINER_PX / Math.sqrt(w * h))
       const scale = Number(node.data.worldScale ?? 1)
-      if (scale > 0) thresholds.add(DETAIL_REVEAL_EFFECTIVE_ZOOM / scale)
+      if (scale > 0) {
+        const threshold = DETAIL_REVEAL_EFFECTIVE_ZOOM / scale
+        detailThresholds.add(threshold)
+        thresholds.add(threshold)
+      }
     }
     index = {
       order: depthOrdered ? order : yield* sortSceneSteps(order, (a, b) => depths[a] - depths[b]),
       thresholds: yield* sortSceneSteps([...thresholds], (a, b) => a - b),
+      detailThresholds: yield* sortSceneSteps([...detailThresholds], (a, b) => a - b),
     }
     visibilityIndices.set(nodes, index)
   }
-  const tier = visibilityTier(index.thresholds, zoom)
-  if (index.appliedTier === tier) return nodes
+  const tier = visibilityTier(depth === undefined ? index.thresholds : index.detailThresholds, zoom)
+  if (index.appliedTier === tier && index.appliedDepth === depth) return nodes
 
   const childrenVisibleByNode = new Map<string, number>()
   let changed = false
@@ -154,12 +162,16 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
       ? (childrenVisibleByNode.get(node.parentId) ?? 0)
       : 1
 
-    const worldWidth = Number(node.style?.width ?? node.measured?.width ?? 0)
-    const worldHeight = Number(node.style?.height ?? node.measured?.height ?? 0)
-    const measurable = worldWidth > 0 && worldHeight > 0
-    const renderedSize = Math.sqrt(worldWidth * worldHeight) * zoom
-    const childrenVisibility = selfVisibility
-      * (!measurable || renderedSize >= REVEAL_CONTAINER_PX ? 1 : 0)
+    let open: boolean
+    if (depth === undefined) {
+      const worldWidth = Number(node.style?.width ?? node.measured?.width ?? 0)
+      const worldHeight = Number(node.style?.height ?? node.measured?.height ?? 0)
+      const measurable = worldWidth > 0 && worldHeight > 0
+      open = !measurable || Math.sqrt(worldWidth * worldHeight) * zoom >= REVEAL_CONTAINER_PX
+    } else {
+      open = node.data.directChildCount !== 0 && Number(node.data.depth ?? 0) < depth
+    }
+    const childrenVisibility = open ? selfVisibility : 0
 
     childrenVisibleByNode.set(node.id, childrenVisibility)
 
@@ -226,7 +238,7 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
   // thresholds. Returning the input array between thresholds lets React and
   // React Flow bail out instead of reconciling the entire scene every frame.
   const result = changed ? updatedNodes : nodes
-  visibilityIndices.set(result, { ...index, appliedTier: tier })
+  visibilityIndices.set(result, { ...index, appliedTier: tier, appliedDepth: depth })
   return result
 }
 

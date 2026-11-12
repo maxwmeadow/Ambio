@@ -1910,6 +1910,80 @@ a { color: var(--accent); text-decoration: none; }
   box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.42), inset 0 0 0 3px #e6e3d9;
 }
 .react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
+
+.ambio-canvas-nesting {
+  --nesting-ink: #315e58;
+  right: 168px !important;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: 12px 1fr 14px;
+  justify-items: center;
+  width: 44px;
+  max-height: calc(100% - 30px);
+  padding: 5px 4px 4px;
+  border: 1px solid #6f7974;
+  border-radius: 2px;
+  background: linear-gradient(135deg, #eeeae0, #cbc9bf);
+  box-shadow: 3px 3px 0 #1d23206b, inset 1px 1px #f7f4ea;
+  color: var(--nesting-ink);
+  font: 700 9px/1 var(--font-mono);
+  text-transform: uppercase;
+  user-select: none;
+}
+.ambio-canvas-nesting__label { letter-spacing: .05em; }
+.ambio-canvas-nesting__fader { position: relative; width: 100%; min-height: 0; }
+.ambio-canvas-nesting__fader::before {
+  content: '';
+  position: absolute;
+  inset: 5px 0;
+  width: 4px;
+  margin-inline: auto;
+  background: #5d6e65;
+  box-shadow: 1px 0 #f7f4ea, inset 1px 0 #34443c;
+}
+.ambio-canvas-nesting__ticks {
+  position: absolute;
+  inset: 5px 3px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+.ambio-canvas-nesting__ticks span { height: 1px; background: #90988c; }
+.ambio-canvas-nesting__ticks span[data-active='true'] { background: var(--nesting-ink); }
+.ambio-canvas-nesting input {
+  appearance: none;
+  writing-mode: vertical-lr;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: transparent;
+  cursor: ns-resize;
+}
+.ambio-canvas-nesting input::-webkit-slider-thumb {
+  appearance: none;
+  width: 22px;
+  height: 11px;
+  border: 1px solid #284c45;
+  border-radius: 2px;
+  background: linear-gradient(90deg, transparent 8px, #efeee1 8px 10px, transparent 10px), #416d62;
+  box-shadow: 1px 1px 0 #283b32a8, inset 0 1px #ffffff45;
+}
+.ambio-canvas-nesting[data-auto='true'] input::-webkit-slider-thumb {
+  border-color: #645632;
+  background-color: #8a743d;
+}
+.ambio-canvas-nesting input:focus-visible { outline: 2px solid var(--nesting-ink); outline-offset: 1px; }
+.ambio-canvas-nesting__value {
+  align-self: end;
+  min-width: 27px;
+  padding: 2px 1px 1px;
+  background: #354741;
+  color: #edf0e6;
+  text-align: center;
+}
+
 .react-flow__edge-path { stroke: var(--border); }
 .react-flow__edge.selected .react-flow__edge-path { stroke: var(--accent) !important; }
 

@@ -1273,10 +1273,19 @@ layer identities and do not repack the canvas. `canvas/sheetPresentation.ts` mer
 while preserving unaffected node identities. React Flow dimension notifications
 are retained separately from saved layout and drag/resize snapshots: dropping
 `measured` resets handle bounds and forces off-screen cards through mounting again.
-Viewport culling uses the composed scene count, including planned sheet nodes.
+Viewport culling uses the composed scene count, including planned sheet nodes,
+and stays active whenever the Depth fader is set to a fixed level.
 `canvas/semanticZoom.ts` caches ancestry order and reveal/detail thresholds per
 immutable scene array; between thresholds an easing frame performs a binary
 search and reuses the scene. Geometry/measurement edits invalidate the cache.
+The fader uses the deepest prepared descriptor for the active surface. Fixed
+depth and camera zoom share one scheduled semantic pass, with fixed depth
+using the detail thresholds only for zoom changes. The resulting visibility
+feeds the existing spatial worker and detail budget without a new scene fetch.
+Fixed-depth exposure also stages new card shells in viewport-priority order
+through the admission scheduler, with a limit of 12 per frame that drops after
+slow frames. Explicit interaction targets and relationship endpoints retain
+their existing priority.
 Selection likewise preserves untouched objects. Search and agent reply pills use
 `canvas/useShowOnMap.ts`: the latest pending request waits for a visible, measured
 target and cancels wheel easing/pending growth fits on its own canvas before

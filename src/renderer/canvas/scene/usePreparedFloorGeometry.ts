@@ -20,7 +20,7 @@ export interface FloorModel {
    * compress live context that also needs its final body clearance restored. */
   automaticSheetSystems?: ReadonlySet<string>
 }
-export function usePreparedFloorGeometry(controller: SceneController, channel: string, input: FloorModel | null, placements: Map<string, GeneratedPlacement>, retry: number, currentZoom: () => number = () => 0.5, visibilityZoom?: () => number, canonicalNodeIds?: ReadonlySet<string>) {
+export function usePreparedFloorGeometry(controller: SceneController, channel: string, input: FloorModel | null, placements: Map<string, GeneratedPlacement>, retry: number, currentZoom: () => number = () => 0.5, visibility?: () => { zoom: number; depth?: number }, canonicalNodeIds?: ReadonlySet<string>) {
   const [state, setState] = useState<{ input: FloorModel; geometry: PreparedFloorGeometry; nodes: Node[] } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const cached = useRef<{ controller: SceneController; scope: string; input: FloorGeometryInput; promise: Promise<PreparedFloorGeometry> }>()
@@ -60,8 +60,9 @@ export function usePreparedFloorGeometry(controller: SceneController, channel: s
       let nodes: Node[]
       try { nodes = await runSceneSteps(projectFloorNodeSteps({ ...input, ...geometry, currentZoom: currentZoom() }), abort.signal) }
       finally { finishProjection() }
-      if (visibilityZoom) {
-        nodes = await runSceneSteps(zoomVisibilitySteps(nodes, visibilityZoom()), abort.signal)
+      if (visibility) {
+        const { zoom, depth } = visibility()
+        nodes = await runSceneSteps(zoomVisibilitySteps(nodes, zoom, undefined, depth), abort.signal)
         const finishCanonical = beginPerfStage('scene.canonical-preparation', nodes.length)
         let scene: CanonicalScene
         try { scene = await runSceneSteps(prepareCanonicalSceneSteps(nodes, prepared.current?.scene), abort.signal) }

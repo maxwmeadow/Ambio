@@ -95,7 +95,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The canvas does not snap nodes to a grid.
 - Off-screen culling activates above 40 composed React Flow nodes, including
   planned sheet nodes (the implementation threshold since the October 13 audit;
-  150 is the separate large-scene initial-materialization threshold).
+  150 is the separate large-scene initial-materialization threshold). A fixed
+  nesting depth also enables culling on smaller scenes.
 - Camera and selection updates retain measured node dimensions, so already
   initialized off-screen nodes do not remount just to be measured again.
 - Search and agent reply file pills wait for their target to be visible and
@@ -116,7 +117,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   when panning ends. Resting artwork, node drag/resize chrome and WASD retain
   their normal appearance. This is an intentional motion-cost reduction added
   for the 2026-10-23 review mouse-pan regression.
-- Above 40 composed nodes, spatial visibility runs in the same worker as
+- Above 40 composed nodes or at a fixed nesting depth, spatial visibility runs in the same worker as
   numeric Floor/sheet preparation. Complete canonical geometry lives outside
   React Flow; its interaction collection contains the admitted region and
   required interaction/relationship ancestors and endpoints. Canonical layout,
@@ -205,7 +206,17 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 
 ## Semantic zoom
 
-- Container reveal is based on rendered size, not hierarchy depth.
+- The Depth fader beside the minimap controls the Floor and sheets. Auto
+  follows the existing rendered-size thresholds. Level 0 shows top-level
+  nodes, and each lower tick adds one nesting level from the loaded scene.
+  Changing the level keeps the camera in place. The choice carries across a
+  project's sheets during the session and starts at Auto when changing projects.
+  Fixed depth uses the viewport buffer and existing detail budget. Symbol
+  loading and file detail still follow zoom, and explicit navigation can reveal
+  its target and ancestors beyond the chosen level.
+- At fixed depth, newly visible card shells are admitted in viewport-priority
+  batches. Already admitted cards and navigation targets stay responsive while
+  a dense view fills in.
 - A measurable container reveals its children when
   `sqrt(worldWidth * worldHeight) * zoom >= 480` screen pixels.
 - A child cannot reveal before all of its ancestors reveal.

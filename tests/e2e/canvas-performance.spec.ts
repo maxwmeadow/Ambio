@@ -43,9 +43,14 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         ? JSON.parse(readFileSync(process.env.AMBIO_PERF_SNAPSHOT, 'utf8')) : generatedSnapshot
       const sheet = { id: 'perf-sheet', workspaceId: 'demo', name: 'Performance Draft', purpose: '',
         kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 1, updatedAt: 1 }
+      // Sheet scope is explicit. Include the fixture systems and their contents
+      // so this scenario measures the sheet scene rather than an empty sheet.
+      const elements = snapshot.systems.map(system => ({ id: `element-${system.id}`, sheetId: sheet.id,
+        systemId: system.id, fileId: null, infraId: null, symbolRef: null, label: system.name,
+        parentSystemId: system.parentId, positionX: 0, positionY: 0, scale: 1, tombstoneAck: 0, ghost: 0, addedBy: 'user' }))
       const sheetPayload = process.env.AMBIO_PERF_SHEET
         ? { ...JSON.parse(readFileSync(process.env.AMBIO_PERF_SHEET, 'utf8')), sheet }
-        : { sheet, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [], removals: [] }
+        : { sheet, elements, annotations: [], planned: [], plannedEdges: [], layouts: [], removals: [] }
       const proposal = {
         id: 'perf-proposal', workspaceId: 'demo', currentRevision: 1,
         round: {
@@ -100,6 +105,17 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         metrics: (window as any).__ambioPerfMetrics,
       }))))
       await expect.poll(() => canvas.locator('.react-flow__node').count()).toBeGreaterThan(0)
+      if (mode === 'sheet' && !process.env.AMBIO_PERF_SHEET && !process.env.AMBIO_PERF_SNAPSHOT) {
+        const depth = canvas.getByRole('slider', { name: 'Canvas nesting depth' })
+        const fileNodes = canvas.locator('.react-flow__node-file')
+        await depth.press('ArrowDown')
+        await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+        await expect(fileNodes).toHaveCount(0)
+        await depth.press('End')
+        await expect.poll(() => fileNodes.count()).toBeGreaterThan(0)
+        await depth.press('Home')
+        await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+      }
       if (process.env.AMBIO_PERF_PROFILE) {
         const cdp = await page.context().newCDPSession(page)
         await cdp.send('Performance.enable')

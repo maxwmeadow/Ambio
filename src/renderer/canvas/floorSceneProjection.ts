@@ -227,7 +227,7 @@ export function* projectFloorNodeSteps({
         id, label: infra.name, name: infra.name, infraType: infra.infraType,
         category: infra.category ?? 'api', provider: infra.provider ?? 'generic',
         service: infra.service ?? '', subtype: infra.subtype ?? '', status: infra.status ?? 'confirmed',
-        frameScale: geometry.scale, worldScale,
+        depth, frameScale: geometry.scale, worldScale,
       } satisfies InfraNodeData as unknown as Record<string, unknown>,
       draggable: true, selectable: true,
     }

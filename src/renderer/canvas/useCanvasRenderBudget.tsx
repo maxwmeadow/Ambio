@@ -19,7 +19,7 @@ export function useNodeRenderTier(id: string) {
   return { tier, promote: () => budget?.promote(id, false) }
 }
 
-export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Edge[], transitioning = false, pinned: ReadonlySet<string>, sceneWorker: SceneController, decorate: (node: Node) => Node) {
+export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Edge[], transitioning = false, pinned: ReadonlySet<string>, sceneWorker: SceneController, decorate: (node: Node) => Node, stageShells = false) {
   const previousRelationships = useRef<RelationshipRecord[]>([])
   const relationships = useMemo(() => {
     const next = edges.filter(edge => !edge.hidden && edge.style?.opacity !== 0)
@@ -73,6 +73,7 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
   }, [nodes])
   const latestRecords = useRef(records); latestRecords.current = records
   const latestRelationships = useRef(relationships); latestRelationships.current = relationships
+  const stageShellsRef = useRef(stageShells); stageShellsRef.current = stageShells
   const metrics = getPerfMetrics()
   const projectionCache = useRef(new Map<string, { source: Node; hidden: boolean; node: Node; decorate: (node: Node) => Node }>())
   const previousProjection = useRef<Node[]>([])
@@ -88,6 +89,14 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
     const sentQueries = new Map<number, number>()
     let recent = new Map<string, number>()
     let mountLimit = 4, lastAdmissionAt = 0
+    let admittedIds: Set<string> | null = null
+    let pendingShells: string[] = [], nextShell = 0
+    let shellLimit = 6, lastShellAdmissionAt = 0, fastShellFrames = 0
+    const publishVisible = (ids: Set<string>) => {
+      if (admittedIds?.size === ids.size && [...ids].every(id => admittedIds!.has(id))) return
+      admittedIds = ids
+      setVisible(ids)
+    }
     const camera = (): CameraQuery => {
       const state = flow.getState()
       return { x: state.transform[0], y: state.transform[1], zoom: state.transform[2],
@@ -100,11 +109,30 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
       if (lastAdmissionAt && now - lastAdmissionAt > 25) mountLimit = Math.max(1, Math.floor(mountLimit / 2))
       else mountLimit = Math.min(6, mountLimit + 1)
       let result = { count: 0, pending: 0 }
-      unstable_batchedUpdates(() => { result = budget.drain(mountLimit, now + 3, performance.now.bind(performance)) })
+      unstable_batchedUpdates(() => {
+        if (nextShell < pendingShells.length) {
+          // Repeated slow commits shrink the shell batch promptly. Increase
+          // it only after several smooth frames to avoid alternating stalls.
+          if (lastShellAdmissionAt && now - lastShellAdmissionAt > 25) {
+            shellLimit = Math.max(4, Math.floor(shellLimit / 2))
+            fastShellFrames = 0
+          } else if (++fastShellFrames === 6) {
+            shellLimit = Math.min(12, shellLimit + 1)
+            fastShellFrames = 0
+          }
+          const ids = new Set(admittedIds)
+          const end = stageShellsRef.current ? Math.min(nextShell + shellLimit, pendingShells.length) : pendingShells.length
+          if (stageShellsRef.current) metrics.maxShellBatch = Math.max(metrics.maxShellBatch, end - nextShell)
+          for (; nextShell < end; nextShell++) ids.add(pendingShells[nextShell])
+          publishVisible(ids)
+          lastShellAdmissionAt = nextShell < pendingShells.length ? now : 0
+        }
+        result = budget.drain(mountLimit, now + 3, performance.now.bind(performance))
+      })
       metrics.budgetBatches++; metrics.budgetAdmissions += result.count
       metrics.maxBudgetBatch = Math.max(metrics.maxBudgetBatch, result.count)
       lastAdmissionAt = now
-      if (result.pending) mountFrame = requestAnimationFrame(admit)
+      if (result.pending || nextShell < pendingShells.length) mountFrame = requestAnimationFrame(admit)
     }
     const receive = (message: { scene: number; request: number; bounds: ViewRect; zoom: number; edgeIds: string[]; visible: Array<{ id: string; tier: 0 | 1 | 2 }> }) => {
       if (disposed || message.scene !== scene || message.request < accepted) return
@@ -121,7 +149,21 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
       recent = new Map(retained)
       const expiring = retained.some(([id]) => !next.has(id))
       for (const [id] of retained) next.add(id)
-      setVisible(previous => previous?.size === next.size && [...next].every(id => previous.has(id)) ? previous : next)
+      if (stageShellsRef.current) {
+        // A depth tick can reveal hundreds of compact cards at the same zoom.
+        // Keep previously admitted shells and add new ones in camera-priority
+        // order under the same adaptive frame scheduler as rich detail.
+        const q = camera()
+        const previous = admittedIds ?? source.filter(record => initialRootVisible(record, q)).map(record => record.id)
+        const kept = new Set([...previous].filter(id => next.has(id)))
+        pendingShells = message.visible.filter(row => !kept.has(row.id)).map(row => row.id)
+        nextShell = 0
+        publishVisible(kept)
+      } else {
+        pendingShells = []
+        nextShell = 0
+        publishVisible(next)
+      }
       budget.motion(camera().moving)
       budget.desired(message.visible)
       if (!mountFrame) mountFrame = requestAnimationFrame(admit)
@@ -159,6 +201,9 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
       if (changed) {
         local = undefined
         currentIds = new Set(next.filter(record => !record.hidden).map(record => record.id))
+        pendingShells = []
+        nextShell = 0
+        lastShellAdmissionAt = 0
       }
       if (worker) traceSync('worker.scene-post', () => sceneWorker.post({ op: 'scene', scene,
         ...(changed ? { records: source } : {}), relationships: edges, trace: perfTrace.enabled() }), source.length)
@@ -187,7 +232,7 @@ export function useCanvasRenderBudget(nodes: Node[], enabled: boolean, edges: Ed
       budget.promote(detail.nodeId)
       // Keep the destination admitted while the camera traverses intermediate
       // nodes. Only that target bypasses the background detail budget.
-      setVisible(previous => new Set([...(previous ?? []), detail.nodeId]))
+      publishVisible(new Set([...(admittedIds ?? []), detail.nodeId]))
       clearTimeout(settleTimer)
       settleTimer = window.setTimeout(() => { flightUntil = 0; schedule(true) }, detail.duration + 140)
     }

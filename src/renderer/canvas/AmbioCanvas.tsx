@@ -54,6 +54,7 @@ import { useCanvasFitView } from './useCanvasFitView'
 import { canvasScene, canonicalInternalNode } from './scene/canonicalScene'
 import { stampBooleanOverlay, stampRuntimeOverlay } from './nodeOverlays'
 import { CanvasMiniMap } from './CanvasMiniMap'
+import { CanvasNestingSlider } from './CanvasNestingSlider'
 import { OrthogonalEdge } from './edges/OrthogonalEdge'
 import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
@@ -760,9 +761,16 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   // the scene-mutation tracer so a teleporting frame names its own cause.
   const sceneSourceRef = useRef<string>('init')
   const sceneSnapshotRef = useRef<SceneNodeGeometry[]>([])
-  // Semantic visibility only changes with zoom - track the last zoom we restamped
-  // at so panning (zoom unchanged) never re-renders every node.
+  // The slider is a presentation choice for this project's Floor and sheets.
+  const [nestingDepth, setNestingDepth] = useState<number>()
+  const nestingDepthRef = useRef<number>()
+  useLayoutEffect(() => {
+    nestingDepthRef.current = undefined
+    setNestingDepth(undefined)
+  }, [sceneProjectId])
+  // Panning alone never changes semantic visibility.
   const lastVisibilityZoomRef = useRef(0.5)
+  const lastVisibilityDepthRef = useRef<number>()
   // Live reframing: gently fit the growing graph into view, but yield to the
   // user while they are actively navigating.
   const liveNodeCountRef = useRef(0)
@@ -910,7 +918,10 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies, layouts: floorLayouts, scope: `${sceneProjectId}:floor`,
   }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, sceneProjectId, deferCanvasMaterialization])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
-    () => layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current, canonicalNodeIds)
+    () => ({
+      zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,
+      depth: nestingDepthRef.current,
+    }), canonicalNodeIds)
   const [adoptedFloorModel, setAdoptedFloorModel] = useState<FloorModel | null>(null)
   const floorPending = Boolean(floorModel && adoptedFloorModel !== floorModel && !floorPreparation.error)
 
@@ -1243,6 +1254,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const canShowFileOnMap = useCallback((id: string) => sheetFileIds.has(id) || files.some(file => file.id === id), [sheetFileIds, files])
   const sheetInfraIds = useMemo(() => new Set(sheetModel?.infraNodes.map(infra => infra.id)), [sheetModel])
   const sheetPreparation = usePreparedFloorGeometry(sceneWorker, 'sheet', sheetModel, sheetPlacementsRef.current, preparationRetry, () => currentZoomRef.current)
+  const activePreparation = overlaySheetId ? sheetPreparation.value : floorPreparation.value
+  const maxNestingDepth = activePreparation?.geometry.descriptors.at(-1)?.depth ?? 0
   useEffect(() => {
     if (!overlaySheetId || pendingSheetFitRef.current !== overlaySheetId || !sheetPreparation.current || !sheetPreparation.value) return
     const roots = sheetPreparation.value.nodes.filter(node => !node.parentId && !sheetRemovedIds.has(node.id))
@@ -1439,7 +1452,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   sheetBaseNodesRef.current = sheetBaseNodes
   const visibleSheetNodes = useMemo(() => sheetBaseNodes
     ? sheetVisibility?.source === sheetBaseNodes ? sheetVisibility.nodes
-      : applyZoomVisibility(sheetBaseNodes, currentZoomRef.current)
+      : applyZoomVisibility(sheetBaseNodes, currentZoomRef.current, undefined, nestingDepthRef.current)
     : null, [sheetBaseNodes, sheetVisibility])
   const sheetPresentation = useRef(createSheetPresentation())
   // React Flow clears handleBounds when a controlled node drops `measured`.
@@ -2769,7 +2782,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
           resizeInteractionNodeIdsRef.current,
         )
       : layoutWithCallbacks
-    const withZoom = applyZoomVisibility(gestureSafeLayout, visibilityZoom)
+    const withZoom = applyZoomVisibility(gestureSafeLayout, visibilityZoom, undefined, nestingDepthRef.current)
     const fixed = stampSelection(withZoom, selectedIdsRef.current)
     sceneSourceRef.current = isFirstLayout ? 'layout-build' : 'layout-rebuild'
     setRfNodes(fixed)
@@ -2844,8 +2857,10 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         const settledZoom = getViewport().zoom
         currentZoomRef.current = settledZoom
         lastVisibilityZoomRef.current = settledZoom
+        const depth = nestingDepthRef.current
+        lastVisibilityDepthRef.current = depth
         sceneSourceRef.current = 'initial-fit-visibility'
-        setRfNodes(current => applyZoomVisibility(current, settledZoom))
+        setRfNodes(current => applyZoomVisibility(current, settledZoom, undefined, depth))
       })
     }
 
@@ -3200,16 +3215,47 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     }
   }, [handleWheel, sceneProjectId])
 
+  const scheduleVisibility = useCallback(() => {
+    if (zoomRafRef.current !== null) return
+    zoomRafRef.current = requestAnimationFrame(() => {
+      zoomRafRef.current = null
+      // Keep the conservative zoom tier through initial fit. Its completion
+      // handler applies the settled zoom once.
+      const zoom = pendingInitialFitProjectRef.current ? MIN_CANVAS_ZOOM : currentZoomRef.current
+      const depth = nestingDepthRef.current
+      const draggingId = draggingNodeIdRef.current
+      const depthChanged = depth !== lastVisibilityDepthRef.current
+      if (!draggingId && !depthChanged && Math.abs(zoom - lastVisibilityZoomRef.current) < 1e-4) return
+      lastVisibilityZoomRef.current = zoom
+      lastVisibilityDepthRef.current = depth
+      recordZoomVisibilityPass()
+      sceneSourceRef.current = depthChanged ? 'nesting-visibility' : 'zoom-visibility'
+      const sheetBase = sheetBaseNodesRef.current
+      if (sheetBase) {
+        setSheetVisibility(current => {
+          const nodes = current?.source === sheetBase ? current.nodes : sheetBase
+          const updated = applyZoomVisibility(nodes, zoom, undefined, depth)
+          return current?.source === sheetBase && current.nodes === updated ? current : { source: sheetBase, nodes: updated }
+        })
+      }
+      setRfNodes(current => {
+        const updated = applyZoomVisibility(current, zoom, undefined, depth)
+        return draggingId ? updated.map(node => node.id === draggingId ? makeFullyVisible(node) : node) : updated
+      })
+    })
+  }, [])
+
+  const changeNestingDepth = useCallback((depth: number | undefined) => {
+    nestingDepthRef.current = depth
+    setNestingDepth(depth)
+    scheduleVisibility()
+  }, [scheduleVisibility])
+
   const onMove: OnMove = useCallback((event, viewport) => {
     const zoom = viewport.zoom
     currentZoomRef.current = zoom
     // Write only to activity badges, never an inherited canvas-wide variable.
     zoomChromeRef.current?.setZoom(zoom)
-    // Keep the conservative overview tier throughout the entrance animation.
-    // Once fitView settles, its completion handler applies the final zoom once.
-    const visibilityZoom = pendingInitialFitProjectRef.current
-      ? MIN_CANVAS_ZOOM
-      : zoom
 
     // A sheet interaction snapshot must never outlive the geometry mutation
     // that created it, or it freezes semantic zoom on stale node styles.
@@ -3229,34 +3275,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       targetViewportRef.current = null
     }
 
-    if (zoomRafRef.current !== null) cancelAnimationFrame(zoomRafRef.current)
-    zoomRafRef.current = requestAnimationFrame(() => {
-      zoomRafRef.current = null
-      const draggingId = draggingNodeIdRef.current
-      // Panning (zoom unchanged) never alters semantic visibility. Restamping
-      // every node on each pan frame is what made panning feel janky - skip it
-      // unless the zoom actually changed (or a node is being dragged).
-      if (!draggingId && Math.abs(visibilityZoom - lastVisibilityZoomRef.current) < 1e-4) return
-      lastVisibilityZoomRef.current = visibilityZoom
-      recordZoomVisibilityPass()
-      sceneSourceRef.current = 'zoom-visibility'
-      const sheetBase = sheetBaseNodesRef.current
-      if (sheetBase) {
-        setSheetVisibility(current => {
-          const nodes = current?.source === sheetBase ? current.nodes : sheetBase
-          const updated = applyZoomVisibility(nodes, visibilityZoom)
-          return current?.source === sheetBase && current.nodes === updated ? current : { source: sheetBase, nodes: updated }
-        })
-      }
-      setRfNodes(curr => {
-        let updated = applyZoomVisibility(curr, visibilityZoom)
-        if (draggingId) {
-          updated = updated.map(n => n.id === draggingId ? makeFullyVisible(n) : n)
-        }
-        return updated
-      })
-    })
-  }, [])
+    scheduleVisibility()
+  }, [scheduleVisibility])
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
@@ -4086,7 +4106,9 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   }, [readOnly, reviewMode, reviewLayoutReady, getResizeHandlers, overlaySheetId, activeNodeIds])
   const resizeOwner = resizingNodeIdRef.current
   const pinnedResizeOwners = useMemo(() => new Set(resizeOwner ? [resizeOwner] : []), [resizeOwner])
-  const renderBudget = useCanvasRenderBudget(renderedNodes, renderedNodes.length > VIEWPORT_CULLING_NODE_COUNT, displayEdges, isTransitioningLayout, pinnedResizeOwners, sceneWorker, attachNodeInteractions)
+  const fixedNesting = nestingDepth !== undefined
+  const useSpatialBudget = fixedNesting || renderedNodes.length > VIEWPORT_CULLING_NODE_COUNT
+  const renderBudget = useCanvasRenderBudget(renderedNodes, useSpatialBudget, displayEdges, isTransitioningLayout, pinnedResizeOwners, sceneWorker, attachNodeInteractions, fixedNesting)
   useEffect(() => {
     const retained = new Set(renderBudget.nodes.map(node => node.id))
     for (const key of resizeHandlersRef.current.keys()) {
@@ -4508,12 +4530,14 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         // A CSS glide still paints between its old and new canonical positions.
         // Retain the existing transition path until it finishes, so exact
         // culling cannot cut off a card that is still moving through the view.
-        onlyRenderVisibleElements={renderedNodes.length > VIEWPORT_CULLING_NODE_COUNT && !isTransitioningLayout}
+        onlyRenderVisibleElements={useSpatialBudget && !isTransitioningLayout}
       >
         {/* Pattern color transparent - the drafting line grid is painted by
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
         <CanvasMiniMap />
+        {!isolatedScene && maxNestingDepth > 0 && <CanvasNestingSlider
+          depth={nestingDepth} maxDepth={maxNestingDepth} onChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}
           nodes={livingDisplayNodes}

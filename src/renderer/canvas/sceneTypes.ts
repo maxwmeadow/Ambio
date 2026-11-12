@@ -164,6 +164,7 @@ export interface FileNodeData {
 
 export interface InfraNodeData {
   omitConnectionHandles?: boolean
+  depth?: number
   sheetChange?: SheetChange
   id: string
   label: string

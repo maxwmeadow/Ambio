@@ -111,6 +111,31 @@ test('a child cannot become visible before its parent reveals children', () => {
   assert.equal(result[0].data.childrenVisible, 0)
 })
 
+test('a fixed depth opens the same levels at different zooms and Auto resumes size thresholds', () => {
+  const nodes = [
+    node('leaf', 30, 30, { depth: 2, parentId: 'nested' }),
+    node('root', 480, 480),
+    node('nested', 240, 240, { depth: 1, parentId: 'root' }),
+  ]
+  const visibleIds = scene => scene.filter(n => !n.hidden).map(n => n.id)
+  const overview = applyZoomVisibility(nodes, 3, 0, 0)
+  assert.deepEqual(visibleIds(overview), ['root'])
+  const firstLevel = applyZoomVisibility(overview, 0.1, 0, 1)
+  assert.deepEqual(visibleIds(firstLevel), ['root', 'nested'])
+  assert.equal(firstLevel[2].data.childrenVisible, 0)
+  assert.equal(applyZoomVisibility(firstLevel, 0.6, 0, 1), firstLevel)
+  const secondLevel = applyZoomVisibility(firstLevel, 0.1, 0, 2)
+  assert.deepEqual(visibleIds(secondLevel), ['leaf', 'root', 'nested'])
+  assert.equal(secondLevel[0].data.detailRevealed, false)
+  assert.equal(applyZoomVisibility(secondLevel, 3, 0, 2)[0].data.detailRevealed, true)
+  assert.deepEqual(visibleIds(applyZoomVisibility(secondLevel, 0.1, 0)), ['root'])
+  assert.deepEqual(visibleIds(applyZoomVisibility(overview, 3, 0)), ['leaf', 'root', 'nested'])
+
+  const empty = node('empty', 480, 480)
+  empty.data.directChildCount = 0
+  assert.equal(applyZoomVisibility([empty], 0.1, 0, 2)[0].data.childrenVisible, 0)
+})
+
 test('visibility is computed parent-first without changing render order', () => {
   const child = node('child', 20, 20, { depth: 1, parentId: 'parent' })
   const parent = node('parent', REVEAL_CONTAINER_PX, REVEAL_CONTAINER_PX)

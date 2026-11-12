@@ -7,6 +7,7 @@ export interface AmbioPerfMetrics {
   budgetBatches: number
   budgetAdmissions: number
   maxBudgetBatch: number
+  maxShellBatch: number
   mountedRichNodes: number
   workerQueries: number
   workerFallbacks: number
@@ -32,7 +33,7 @@ const metrics: AmbioPerfMetrics = {
   canvasRenderCount: 0,
   zoomVisibilityPasses: 0,
   sheetLayoutBuilds: 0,
-  budgetBatches: 0, budgetAdmissions: 0, maxBudgetBatch: 0, mountedRichNodes: 0, workerQueries: 0, workerFallbacks: 0,
+  budgetBatches: 0, budgetAdmissions: 0, maxBudgetBatch: 0, maxShellBatch: 0, mountedRichNodes: 0, workerQueries: 0, workerFallbacks: 0,
   activeSymbolRequests: 0, maxSymbolRequests: 0,
   navigationFlights: 0, prefetchedTargets: 0,
   backgroundBatches: 0, maxBackgroundBatch: 0, pendingBackgroundMessages: 0,
@@ -59,6 +60,7 @@ export function resetPerfMetrics(): void {
   metrics.budgetBatches = 0
   metrics.budgetAdmissions = 0
   metrics.maxBudgetBatch = 0
+  metrics.maxShellBatch = 0
   metrics.workerQueries = 0
   metrics.workerFallbacks = 0
   metrics.maxSymbolRequests = metrics.activeSymbolRequests

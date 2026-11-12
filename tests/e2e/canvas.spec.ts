@@ -1,7 +1,8 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { skipAgentGuides } from './agentGuides'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
-import { canvasViewportSettled } from './canvasComponentCounts'
+import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
+import { canvasScaleFixture } from '../fixtures/canvasScale'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
@@ -278,7 +279,55 @@ const canvasZoom = () => page.locator('.react-flow__viewport')
   .evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
 
 test('renders the deterministic Floor baseline', async () => {
-  await expect(page.locator('.react-flow')).toHaveScreenshot('floor-baseline.png')
+  await expect(page.locator('.react-flow')).toHaveScreenshot('floor-baseline.png', {
+    stylePath: join(__dirname, 'floor-baseline.css'),
+  })
+})
+
+test('steps through canvas nesting without moving the camera', async () => {
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  const viewport = page.locator('.react-flow__viewport')
+  const nested = page.locator('.react-flow__node[data-id="sys_nodes"]')
+  const leaf = page.locator('.react-flow__node[data-id="file_systemnode"]')
+  const camera = await viewport.getAttribute('style')
+  const minimap = (await page.locator('.ambio-canvas-minimap').boundingBox())!
+  const slider = (await depth.boundingBox())!
+  expect(slider.x + slider.width).toBeLessThan(minimap.x)
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+  await expect(nested).toHaveCount(0)
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 1')
+  await expect(nested).toBeVisible()
+  await expect(leaf).toHaveCount(0)
+  await depth.click({ position: { x: slider.width / 2, y: slider.height - 4 } })
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 2')
+  await expect(leaf).toBeVisible()
+  await expect(viewport).toHaveAttribute('style', camera!)
+  await depth.press('Home')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+})
+
+test('keeps distant subtrees out of Flow when revealing loaded nesting', async () => {
+  const snapshot = canvasScaleFixture({ entities: 7000, visibleSystems: 3, depth: 3 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await expect(depth).toHaveAttribute('max', '3')
+  await page.keyboard.press('ControlOrMeta+K')
+  const search = page.getByRole('textbox', { name: 'Search the map' })
+  await search.fill('Scale System 0')
+  await page.getByRole('option').first().click()
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  const viewport = page.locator('.react-flow__viewport')
+  const camera = await viewport.getAttribute('style')
+  await depth.press('End')
+  await expect(page.locator('.react-flow__node[data-id="scale-system-2"]')).toBeVisible()
+  await expect(page.locator('.react-flow__node[data-id="scale-file-12"]')).toBeVisible()
+  await expect(page.locator('.react-flow__node[data-id="scale-system-99"]')).toHaveCount(0)
+  await expect.poll(() => page.evaluate(canvasComponentCounts)).toMatchObject({ canonicalNodes: 7000, minimapWrappers: 0 })
+  await expect.poll(async () => (await page.evaluate(canvasComponentCounts)).flowNodes).toBeLessThanOrEqual(21)
+  await expect(viewport).toHaveAttribute('style', camera!)
 })
 
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
@@ -460,6 +509,42 @@ test('defers and virtualizes an 805-file fresh-project overview', async () => {
   })).toBe(805)
   await expect.poll(() => page.locator('.react-flow__node').count()).toBeLessThanOrEqual(24)
   await expect.poll(canvasZoom).toBeLessThanOrEqual(0.12)
+
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  const before = await page.evaluate(() => ({ ...(window as any).__ambioPerfMetrics }))
+  if (process.env.AMBIO_PERF_PROFILE) await depth.evaluate(slider => {
+    slider.addEventListener('keydown', () => {
+      const frames: number[] = []
+      const sampleState = { frames, running: true, start: performance.now() }
+      Object.assign(window, { __depthProfile: sampleState })
+      let previous = sampleState.start
+      const sample = (time: number) => {
+        frames.push(time - previous)
+        previous = time
+        if (sampleState.running) requestAnimationFrame(sample)
+      }
+      requestAnimationFrame(sample)
+    }, { once: true })
+  })
+  await depth.press('End')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 1')
+  await expect(page.locator('.react-flow__node-file')).toHaveCount(805, { timeout: 15_000 })
+  const revealed = await page.evaluate(() => ({ ...(window as any).__ambioPerfMetrics }))
+  expect(revealed.maxBudgetBatch).toBeLessThanOrEqual(6)
+  expect(revealed.maxShellBatch).toBeGreaterThan(0)
+  expect(revealed.maxShellBatch).toBeLessThanOrEqual(12)
+  expect(revealed.symbolFetches).toBe(before.symbolFetches)
+  if (process.env.AMBIO_PERF_PROFILE) {
+    const timing = await page.evaluate(() => {
+      const profile = (window as any).__depthProfile
+      profile.running = false
+      const frames = (profile.frames as number[]).sort((a, b) => a - b)
+      return { p95: frames[Math.floor(frames.length * .95)], p99: frames[Math.floor(frames.length * .99)], max: frames.at(-1), revealMs: performance.now() - profile.start }
+    })
+    console.log('NESTING_PROFILE', JSON.stringify({ ...timing, ...(await page.evaluate(canvasComponentCounts)) }))
+  }
+  await depth.press('Home')
+  await expect.poll(() => page.locator('.react-flow__node-file').count()).toBe(0)
 })
 
 test('keeps repeated hidden-node flows above every canvas node without clearing the scene', async () => {
