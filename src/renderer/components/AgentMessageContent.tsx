@@ -1,6 +1,5 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
@@ -11,6 +10,7 @@ import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { symbolFromAmbioHref, type FileHints } from './symbolReference'
 import { resolveSymbol, useResolvedSymbol } from './symbolLookup'
 import { InboxIcon } from './InboxIcon'
+import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath'
 
 function CodeBlock({ text, language }: { text: string; language?: string }) {
   const [status, setStatus] = useState('Copy code')
@@ -87,7 +87,7 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
   const { root, files } = useGraphStore(useShallow(state => ({ root: state.currentProject?.rootPath, files: state.files })))
   const byPath = useMemo(() => new Map(files.map(file => [file.relPath.replace(/\\/g, '/'), file.id])), [files])
   const paths = useMemo(() => new Set(byPath.keys()), [byPath])
-  const plugins = useMemo(() => [remarkGfm, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
+  const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
   const components: Components = useMemo(() => ({
     h1: ({ children }) => <h4>{children}</h4>,
     h2: ({ children }) => <h4>{children}</h4>,
@@ -124,6 +124,6 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
   }), [root, byPath, paths, references, workspaceId, showOnMap])
   return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
   </div>
 }

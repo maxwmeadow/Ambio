@@ -13,6 +13,7 @@ import '@fontsource/jetbrains-mono/400.css'
 import '@fontsource/jetbrains-mono/500.css'
 import '@fontsource/jetbrains-mono/600.css'
 import '@fontsource/jetbrains-mono/700.css'
+import 'katex/dist/katex.min.css'
 import './styles/global.css'
 // Per-track stylesheets. Loading them here keeps two long-running worktrees
 // out of global.css, which is the one file guaranteed to conflict.
@@ -26,6 +27,7 @@ import './styles/infraSidebar.css'
 import './styles/drafts.css'
 import './styles/appChrome.css'
 import './styles/investigations.css'
+import './styles/markdownMath.css'
 
 // Uncaught errors reach the log (warnings and errors are kept in
 // ~/.ambio/logs/renderer.log) instead of vanishing with the console.

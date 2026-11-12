@@ -1139,7 +1139,8 @@ the resize SVG remain protected until the harness covers their contracts.
   coordinates and inherited world/content scales use the same preparation,
   projection, worker and resize logic as other nodes. A sheet transforms its own
   geometry, including Floor context children, without changing the Floor.
-- Sticky notes render Markdown, including fenced code blocks, on the canvas.
+- Sticky notes render Markdown, including fenced code blocks and inline or
+  display LaTeX math, on the canvas and in the editor preview.
   Double-clicking a note (or pressing Enter while it is focused) opens its tab
   in the same centered code editor dialog as source files. The dialog keeps
   its size and position when switching between tabs. Opening the same note

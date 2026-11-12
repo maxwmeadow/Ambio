@@ -90,9 +90,10 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     messages[0].status = 'answered'
     messages[0].sessions[0].endedAt = Date.now()
     messages[0].sessions[0].summary = 'Explained the API boundary.'
-    messages[0].reply = { body: 'They communicate through the project API.', agent: 'Test agent', createdAt: Date.now(), result: { changedFiles: ['src/project-api.ts'], checks: [{ command: 'npm test', outcome: 'passed' }], remaining: ['Confirm timeout behavior'] } }
+    messages[0].reply = { body: String.raw`They communicate through the project API. Lookup changes from $O(\text{hash})$ to \(O(1)\).`, agent: 'Test agent', createdAt: Date.now(), result: { changedFiles: ['src/project-api.ts'], checks: [{ command: 'npm test', outcome: 'passed' }], remaining: ['Confirm timeout behavior'] } }
     messages[0].changes = [{ kind: 'file.updated', subjectLabel: 'project-api.ts', count: 1, at: Date.now() }]
     await expect(panel.getByText('They communicate through the project API.')).toBeVisible({ timeout: 10000 })
+    await expect(panel.locator('.ambio-inbox__prose .katex-html')).toHaveCount(2)
     await panel.getByRole('button', { name: /Review result/ }).click()
     await expect(panel.getByText('Explained the API boundary.')).toBeVisible()
     await expect(panel.getByText('Map changes')).toBeVisible()

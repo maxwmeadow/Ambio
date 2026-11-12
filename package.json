@@ -54,10 +54,16 @@
     "@xyflow/react": "^12.0.0",
     "electron-updater": "^6.2.1",
     "jose": "^5.10.0",
+    "katex": "^0.19.1",
+    "mdast-util-math": "^3.0.0",
+    "micromark-extension-math": "^3.1.0",
+    "micromark-util-symbol": "^2.0.1",
+    "micromark-util-types": "^2.0.3",
     "node-pty": "^1.1.0",
     "react": "^18.3.0",
     "react-dom": "^18.3.0",
     "react-markdown": "^9.1.0",
+    "rehype-katex": "^7.0.1",
     "remark-gfm": "^4.0.1",
     "shiki": "^4.3.1",
     "simple-icons": "^16.25.0",
@@ -236,5 +242,8 @@
     "opencode-linux-x64-baseline": "1.18.34",
     "opencode-windows-arm64": "1.18.34",
     "opencode-windows-x64-baseline": "1.18.34"
+  },
+  "overrides": {
+    "katex": "$katex"
   }
 }

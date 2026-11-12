@@ -10,6 +10,8 @@ in the app as "What's New" after updating, so write it for users.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.
+- Agent replies and sticky notes render inline and display LaTeX math, including
+  GitHub's math syntax.
 - The code editor has richer Dark Modern syntax colors across all indexed
   source languages, plus matching bracket colors by nesting depth.
 - Claude Code, Codex and Antigravity see attached images directly instead of

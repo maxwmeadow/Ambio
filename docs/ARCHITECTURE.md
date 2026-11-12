@@ -496,7 +496,8 @@ to API-key billing or another account. Setup and live-account validation:
   A deleted note can still exist in the prepared geometry until the next
   projection lands. Retained drafts still provide card data for recovery.
   Canvas cards and the paper in the note panel use `NoteMarkdown` to render the
-  same body. `SourcePreviewHost` provides the centered dialog and tab strip for
+  same body, with the Markdown math pipeline shared by agent replies.
+  `SourcePreviewHost` provides the centered dialog and tab strip for
   files and notes and keeps inactive panels mounted. Note tabs hold live text
   sessions for the current project session. The persisted annotation body is the Markdown
   source. Edit Markdown opens a live preview alongside the text field. Typing
@@ -1001,6 +1002,13 @@ each `session/prompt` result (agy 1.5) is summed across corrections into
 
 **Agent replies** (`AgentMessageContent.tsx`, `agentMessageFormat.ts`): replies
 render as Markdown (react-markdown + remark-gfm, raw HTML shown as text).
+Replies and sticky notes share `markdownMath.ts`. Its parser recognizes inline
+and display LaTeX in dollar, backslash and GitHub delimiters, plus `math`
+fences. Single-dollar math requires tight delimiters to preserve ordinary
+prices and shell variables. The Markdown parser keeps code and link destinations
+literal and gives formulas their own nodes before Ambio resolves references.
+KaTeX renders visual HTML and accessible MathML with trusted commands disabled.
+Vite bundles its stylesheet and fonts locally.
 `normalizeAgentText` repairs what agents commonly break (a `\b` decoded into a
 backspace, one-backtick fences, absolute project paths). Every way a client
 names a code location - inline code, plain prose, file://, vscode://file/ and

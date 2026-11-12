@@ -1,8 +1,7 @@
 import { isValidElement, memo } from 'react'
 import Markdown, { type Components } from 'react-markdown'
-import remarkGfm from 'remark-gfm'
+import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath'
 
-const plugins = [remarkGfm]
 const preview: Components = {
   a: ({ children }) => <span className="note-markdown__link">{children}</span>,
   img: ({ alt }) => <span>{alt}</span>,
@@ -26,7 +25,7 @@ const expanded: Components = {
 
 export const NoteMarkdown = memo(function NoteMarkdown({ body, links = false }: { body: string; links?: boolean }) {
   return <div className="note-markdown">
-    <Markdown remarkPlugins={plugins} components={links ? expanded : preview}>{body}</Markdown>
+    <Markdown remarkPlugins={remarkProsePlugins} rehypePlugins={rehypeProsePlugins} components={links ? expanded : preview}>{body}</Markdown>
   </div>
 })
 

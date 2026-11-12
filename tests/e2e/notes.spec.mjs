@@ -145,6 +145,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       '## Route registration',
       '```python\n' + snippet + '```',
       '- **GET** lists tasks.\n- **POST** validates the request and creates a task.',
+      String.raw`Lookup runs in $O(1)$. \[\frac{1}{2}\]`,
     ].join('\n\n')
     const markdownEditor = await startEdit(first.id)
     await markdownEditor.fill(markdown)
@@ -152,6 +153,12 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await expect(dialog.locator('pre code')).toBeVisible()
     expect(await dialog.locator('pre code').textContent()).toBe(snippet)
     await expect(dialog.getByText('python', { exact: true })).toBeVisible()
+    await expect(dialog.locator('.katex-html')).toHaveCount(2)
+    await expect(dialog.locator('.katex-display')).toBeVisible()
+    expect(await dialog.locator('.katex .mord').first().evaluate(async () => {
+      await document.fonts.ready
+      return [...document.fonts].some(font => font.status === 'loaded' && font.family.startsWith('KaTeX_'))
+    })).toBe(true)
     expect(await dialog.boundingBox()).toEqual(editorBounds)
     await expect.poll(async () => (await read('floor')).find(note => note.id === first.id)?.body).toBe(markdown)
     const tabs = dialog.getByRole('tablist', { name: 'Open files and notes' })
@@ -170,6 +177,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await expect(dialog).toBeHidden()
     await expect(noteCard(first.id).getByRole('heading', { name: 'Request flow' })).toBeVisible()
     await expect(noteCard(first.id).locator('pre code')).toContainText('def register(app):')
+    await expect(noteCard(first.id).locator('.katex')).toHaveCount(2)
     await noteCard(first.id).getByRole('article', { name: 'Sticky note' }).press('Enter')
     await expect(tabs.getByRole('tab')).toHaveCount(2)
     await page.keyboard.press('Escape')

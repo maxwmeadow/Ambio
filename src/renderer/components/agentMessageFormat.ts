@@ -101,8 +101,8 @@ export function architectureLinkTarget(href: string): { type: 'sheet' | 'system'
   try { return { type: target[1].toLowerCase() as 'sheet' | 'system', id: decodeURIComponent(target[2]) } } catch { return null }
 }
 
-/** Where a path is already code, a link or raw text, it is left as written. */
-const KEEP_AS_WRITTEN = new Set(['code', 'inlineCode', 'link', 'linkReference', 'definition', 'html'])
+/** These nodes already carry their own syntax or link destination. */
+const KEEP_AS_WRITTEN = new Set(['code', 'inlineCode', 'math', 'inlineMath', 'link', 'linkReference', 'definition', 'html'])
 const markdownText = (node: MarkdownNode): string => node.value ?? (node.children ?? []).map(markdownText).join('')
 
 /** A file name in prose, with any location suffix a client writes after it. */
