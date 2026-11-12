@@ -171,7 +171,7 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
-- ⬜ `more-hosts` **Installers for more agent hosts:** Gemini CLI, Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
+- ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
 - ⬜ `legacy-tool-names` **Remove the ~80 legacy MCP tool names** after checking `agent_actions` that nothing still calls them.
 - ⬜ `mcp-op-schemas` **Per-op validation.** Consolidated tools take `op: string` with loosely typed params; validate per op and return precise errors.
 - ⬜ `mcp-multi-root` **MCP connections that span roots** (single `rootPath` today; `branch_scope` falls back to `roots[0]`). Needed for `git-native` (several repositories) and `multi-window`.
