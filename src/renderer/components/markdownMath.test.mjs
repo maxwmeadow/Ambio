@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
@@ -89,4 +91,17 @@ test('keeps invalid formulas readable and disables trusted LaTeX commands', () =
   const html = render(String.raw`$\frac{1$ follows \(\href{https://example.com}{label}\).`)
   assert.match(html, /class="katex-error"[^>]*>\\frac\{1<\/span> follows/)
   assert.doesNotMatch(html, /<a\b/)
+})
+
+// The dev server loads micromark's development build, which asserts every
+// character is read inside an open token; the build these tests import skips
+// those checks, so a parser that breaks them passes here and crashes the app.
+test('parses without breaking micromark’s development-build checks', () => {
+  const samples = [
+    'Turn $O(1)$ here', '$', '$$', '$$x$$', '$$\n\\frac{1}{2}\n$$', '\\(x\\)', '\\[a\nb\\]', '$`x`$',
+    'Pay $5 to $10.50 and $1.50+$.50.', '> \\[\n> x\n> \\]', '- a\n\n  $$\n  O(n)\n  $$',
+  ]
+  const script = fileURLToPath(new URL('./markdownMath.devcheck.mjs', import.meta.url))
+  const run = spawnSync(process.execPath, ['--conditions=development', '--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', script, JSON.stringify(samples)], { encoding: 'utf8' })
+  assert.equal(run.status, 0, run.stdout + run.stderr)
 })

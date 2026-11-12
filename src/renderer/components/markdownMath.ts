@@ -12,6 +12,8 @@ declare module 'micromark-util-types' {
     ambioMath: 'ambioMath'
     ambioMathLineEnding: 'ambioMathLineEnding'
     ambioMathMarker: 'ambioMathMarker'
+    ambioMathValue: 'ambioMathValue'
+    ambioMathProbe: 'ambioMathProbe'
   }
 }
 
@@ -27,13 +29,21 @@ const isLineEnding = (code: Code) => code === codes.lineFeed || code === codes.c
 const isSpace = (code: Code) => code === codes.space || code === codes.horizontalTab || code === codes.virtualSpace
 const isWord = (code: Code) => code !== null && code >= 0 && /[\p{L}\p{N}_]/u.test(String.fromCharCode(code))
 const markdownLink = /\[[^\]]+\][([]|https?:\/\/|www\./i
+// micromark only consumes inside an open token; its development build (which
+// the dev server loads) asserts it. Every lookahead below therefore wraps what
+// it reads in a throwaway probe token.
 const decimalAmount: Construct = {
   partial: true,
   tokenize(effects, ok, nok) {
     return code => {
       if (code !== codes.dot) return nok(code)
+      effects.enter('ambioMathProbe')
       effects.consume(code)
-      return digit => digit !== null && digit >= codes.digit0 && digit <= codes.digit9 ? ok(digit) : nok(digit)
+      return digit => {
+        if (digit === null || digit < codes.digit0 || digit > codes.digit9) return nok(digit)
+        effects.exit('ambioMathProbe')
+        return ok(digit)
+      }
     }
   },
 }
@@ -47,6 +57,11 @@ function textMath({ open, close, display }: typeof delimiters[number]): Construc
       const context = this
       const tokenType = 'ambioMath'
       let bodyStart = context.now()
+      // The formula's characters sit in a value token, which line endings and
+      // the closing marker interrupt.
+      let inValue = false
+      const openValue = () => { if (!inValue) { effects.enter('ambioMathValue'); inValue = true } }
+      const closeValue = () => { if (inValue) { effects.exit('ambioMathValue'); inValue = false } }
 
       function sequence(value: string, next: State, fail: State, consume = effects.consume): State {
         let index = 0
@@ -62,13 +77,17 @@ function textMath({ open, close, display }: typeof delimiters[number]): Construc
 
       const lookForClose: Construct = {
         partial: true,
-        tokenize: (lookahead, yes, no) => sequence(close, yes, no, lookahead.consume),
+        tokenize: (lookahead, yes, no) => code => {
+          lookahead.enter('ambioMathProbe')
+          return sequence(close, after => { lookahead.exit('ambioMathProbe'); return yes(after) }, no, lookahead.consume)(code)
+        },
       }
 
       const readBody: State = code => {
         if (code === null) return nok(code)
         if (isLineEnding(code)) {
           if (!display) return nok(code)
+          closeValue()
           effects.enter('ambioMathLineEnding')
           effects.consume(code)
           effects.exit('ambioMathLineEnding')
@@ -80,6 +99,7 @@ function textMath({ open, close, display }: typeof delimiters[number]): Construc
       }
 
       const readCharacter: State = code => {
+        openValue()
         effects.consume(code)
         return code === codes.backslash ? readEscaped : readBody
       }
@@ -94,6 +114,7 @@ function textMath({ open, close, display }: typeof delimiters[number]): Construc
         const value = context.sliceSerialize({ start: bodyStart, end: context.now() })
         if (!value.trim()) return nok(code)
         if (singleDollar && (/\s$/u.test(value) || markdownLink.test(value))) return nok(code)
+        closeValue()
         effects.enter('ambioMathMarker')
         return sequence(close, finish, nok)(code)
       }
@@ -145,12 +166,19 @@ const dollarFence: Construct = {
       return sequence
     }
     const after: State = code => {
-      if (code === null || isLineEnding(code)) return ok(code)
+      if (code === null || isLineEnding(code)) {
+        effects.exit('ambioMathProbe')
+        return ok(code)
+      }
       if (!isSpace(code)) return nok(code)
       effects.consume(code)
       return after
     }
-    return sequence
+    return code => {
+      if (code !== codes.dollarSign) return nok(code)
+      effects.enter('ambioMathProbe')
+      return sequence(code)
+    }
   },
 }
 
