@@ -4058,6 +4058,81 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   text-shadow: 0 1px 0 #634719;
 }
 
+.ambio-open-codebase {
+  --ambio-dialog-width: 464px;
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  height: fit-content;
+  max-width: calc(100vw - 40px);
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.ambio-open-codebase::backdrop {
+  background: rgba(18, 23, 21, 0.66);
+  backdrop-filter: blur(1.5px);
+}
+
+.ambio-open-codebase__choice {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  border: 1px solid #7a8681;
+  background: linear-gradient(180deg, #f8f6ef 0%, #e9e6dc 100%);
+  color: #26332f;
+  text-align: left;
+}
+
+.ambio-open-codebase__choice:not(:disabled):hover,
+.ambio-open-codebase__choice:focus-visible {
+  border-color: #2d6d65;
+  box-shadow: 0 0 0 1px #2d6d65;
+}
+
+.ambio-open-codebase__choice strong { font-size: 14px; }
+.ambio-open-codebase__choice span { font-size: 12px; }
+
+.ambio-open-codebase__status {
+  display: flex;
+  justify-content: space-between;
+  margin-bottom: 6px;
+  color: #26332f;
+  font-size: 12px;
+}
+
+.ambio-open-codebase__progress progress,
+.ambio-open-codebase__activity {
+  display: block;
+  width: 100%;
+  height: 7px;
+  appearance: none;
+  overflow: hidden;
+  border: 1px solid #808a85;
+  background: #c5c9c3;
+}
+
+.ambio-open-codebase__progress progress::-webkit-progress-bar { background: #c5c9c3; }
+.ambio-open-codebase__progress progress::-webkit-progress-value { background: #326e66; }
+
+.ambio-open-codebase__activity {
+  background-image: linear-gradient(#326e66, #326e66);
+  background-position: 50% 0;
+  background-size: 28% 100%;
+  background-repeat: no-repeat;
+  animation: ambio-clone-progress 1.4s ease-in-out infinite alternate;
+}
+
+@keyframes ambio-clone-progress {
+  from { background-position: 0 0; }
+  to { background-position: 100% 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-open-codebase__activity { animation: none; }
+}
+
 .ambio-dialog-history {
   margin-top: 16px;
   padding-top: 10px;

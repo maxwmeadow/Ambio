@@ -8,6 +8,7 @@ import { projectSetupInProgress } from '../../shared/projectLifecycle'
 import { useUpdateStatus } from '../useUpdateStatus'
 import { emitCommand } from '../app/commands'
 import { archdApi } from '../archdEndpoint.ts'
+import { OpenCodebaseDialog } from './OpenCodebaseDialog'
 
 interface HomeScreenProps {
   /** A command from the menu or palette, e.g. File → New Project. */
@@ -15,7 +16,6 @@ interface HomeScreenProps {
   /** Opens Project Settings for a project without opening it. */
   onEditProject?: (config: ProjectConfig) => void
   onOpenProject: (config: ProjectConfig) => void
-  onOpenDialog: () => void
   onCreateProject: (config: ProjectConfig) => void
 }
 
@@ -47,7 +47,7 @@ function safeFolderName(name: string): string {
     .replace(/^[.\s-]+|[.\s-]+$/g, '')
 }
 
-export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog, onCreateProject }: HomeScreenProps) {
+export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProject }: HomeScreenProps) {
   const [recentProjects, setRecentProjects] = useState<ProjectConfig[]>([])
   const [deckStatus, setDeckStatus] = useState<Record<string, CommandDeckStatus>>({})
   const [projectToDelete, setProjectToDelete] = useState<ProjectConfig | null>(null)
@@ -65,6 +65,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
   const [trashBusy, setTrashBusy] = useState<string | null>(null)
   const [trashError, setTrashError] = useState<string | null>(null)
   const [mapNotice, setMapNotice] = useState<string | null>(null)
+  const [openingCodebase, setOpeningCodebase] = useState(false)
 
   // New Project flow
   const [creating, setCreating] = useState(false)
@@ -112,7 +113,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Do not intercept if a modal dialog is active
-      if (projectToDelete || creating || missingProject || menuProjectId) return
+      if (projectToDelete || openingCodebase || creating || missingProject || menuProjectId) return
 
       const action = handleLauncherKey(event, {
         isSearchFocused,
@@ -150,7 +151,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
 
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [projectToDelete, creating, missingProject, menuProjectId, isSearchFocused, searchQuery, filteredProjects, activeIndex, onOpenProject])
+  }, [projectToDelete, openingCodebase, creating, missingProject, menuProjectId, isSearchFocused, searchQuery, filteredProjects, activeIndex, onOpenProject])
 
   useEffect(() => {
     let active = true
@@ -317,7 +318,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
   }
 
   const openDialog = () => {
-    if (window.ambio) { onOpenDialog(); return }
+    if (window.ambio) { setOpeningCodebase(true); return }
     // Browser demo fallback
     onOpenProject({
       id: 'demo', name: 'Demo Project', rootPath: '/demo', ignoredPaths: [],
@@ -402,11 +403,11 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
           </div>
 
           <div className="ambio-launcher__forks">
-            <button className="ambio-launcher__fork ambio-launcher__fork--open" onClick={openDialog}>
+            <button className="ambio-launcher__fork ambio-launcher__fork--open" aria-haspopup="dialog" onClick={openDialog}>
               <span className="ambio-launcher__fork-glyph" aria-hidden="true">▤</span>
               <span className="ambio-launcher__fork-copy">
                 <strong>Open Codebase</strong>
-                <small>Map a project you already have.</small>
+                <small>Open a local folder or clone a Git repository.</small>
               </span>
               <span className="ambio-launcher__fork-arrow" aria-hidden="true">→</span>
             </button>
@@ -750,6 +751,16 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onOpenDialog
             </div>
           </div>
         </div>
+      )}
+
+      {openingCodebase && (
+        <OpenCodebaseDialog
+          onClose={() => setOpeningCodebase(false)}
+          onOpen={config => {
+            setOpeningCodebase(false)
+            onOpenProject(config)
+          }}
+        />
       )}
 
       {creating && (

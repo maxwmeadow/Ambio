@@ -18,6 +18,15 @@ and setup screens. Setup and review show progress in the page itself. On
 Windows, Electron reserves the bottom two pixels of the title bar for the
 underline below the native window controls.
 
+The launcher’s Open Codebase dialog can pick a local folder or clone a Git
+remote into a new subfolder of the selected location. The main process runs
+system Git with its configured credential helpers and SSH settings, and both
+paths use `registerFolder` and the regular source boundary setup.
+The clone dialog receives recognized Git progress stages and percentages from
+the main process. For silent transports, the first object file signals that
+the download has started. The dialog shows an activity bar while Git has no
+percentage to report.
+
 `ProjectSetupScreen` edits the display name in both initial setup and Project
 Settings. Confirmation trims the name and saves it with the source boundaries;
 blank names cannot be submitted. Electron's folder registration reuses a known

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { MapBackup, ProjectConfig, TrashedProject, WsMessage } from '../src/shared/types'
 import type { AppSettings } from '../src/shared/appSettings'
+import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
 import type { CommandId, SystemRole } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
@@ -56,11 +57,24 @@ contextBridge.exposeInMainWorld('ambio', {
   openProjectDialog: (): Promise<ProjectConfig | null> =>
     ipcRenderer.invoke('project:open-dialog'),
 
+  cloneProject: async (remoteUrl: string, parentDir: string, onProgress: (progress: CloneProgress) => void): Promise<ProjectConfig> => {
+    const requestId = crypto.randomUUID()
+    const handler = (_event: Electron.IpcRendererEvent, id: string, progress: CloneProgress) => {
+      if (id === requestId) onProgress(progress)
+    }
+    ipcRenderer.on('project:clone-progress', handler)
+    try {
+      return await ipcRenderer.invoke('project:clone', remoteUrl, parentDir, requestId)
+    } finally {
+      ipcRenderer.removeListener('project:clone-progress', handler)
+    }
+  },
+
   openProject: (config: ProjectConfig): Promise<ProjectConfig> =>
     ipcRenderer.invoke('project:open', config),
 
-  chooseDirectory: (): Promise<string | null> =>
-    ipcRenderer.invoke('dialog:choose-directory'),
+  chooseDirectory: (purpose?: 'clone'): Promise<string | null> =>
+    ipcRenderer.invoke('dialog:choose-directory', purpose),
 
   createProject: (parentDir: string, name: string): Promise<ProjectConfig> =>
     ipcRenderer.invoke('project:create', { parentDir, name }),
@@ -406,8 +420,9 @@ declare global {
       approveChat: (id: string, requestId: string, allow: boolean) => Promise<void>
       answerChat: (id: string, requestId: string, answers: string[][] | null) => Promise<void>
       openProjectDialog: () => Promise<ProjectConfig | null>
+      cloneProject: (remoteUrl: string, parentDir: string, onProgress: (progress: CloneProgress) => void) => Promise<ProjectConfig>
       openProject: (config: ProjectConfig) => Promise<ProjectConfig>
-      chooseDirectory: () => Promise<string | null>
+      chooseDirectory: (purpose?: 'clone') => Promise<string | null>
       createProject: (parentDir: string, name: string) => Promise<ProjectConfig>
       listRecentProjects: () => Promise<ProjectConfig[]>
       removeProject: (projectId: string) => Promise<void>

@@ -465,7 +465,10 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-13 `launcher-clone-silent-download` Show the download stage as soon as Git writes an object, including HTTP clones that emit no progress lines. Covered by a paused transfer in the desktop test. (`main`)
+- 2026-11-13 `launcher-clone-progress` Show activity while connecting and report Git’s download, delta and checkout progress in the clone dialog. (`main`)
 - 2026-11-12 `usage-split` `/usage` now asks only the agent chosen in the message box, because each look starts the client and some count it against usage; `/usage-all` asks every runnable client as before. (`main`)
+- 2026-11-12 `launcher-clone` Open Codebase offers a local folder picker and Git clone. A successful clone opens the checkout through the usual source setup. (`main`)
 - 2026-11-12 `usage-limits` (phase 5) `/usage` shows each runnable client's plan limits, read without a model request: Claude Code `claude -p "/usage"`, Antigravity `agy -p "/usage"`, Codex `account/rateLimits/read` (all checked here), Devin and Cursor via their own ACP `/usage` when they list it; Copilot, Grok and Muse say where their limits are. Also: command discovery for Copilot, Devin and Grok over ACP, Copilot print `--attachment` for images, and a per-client table in INBOX_PROTOCOL. (`main`)
 - 2026-11-13 `canvas-depth-ruler` Replaced compressed depth ticks with a fixed-spacing scrolling ruler. All ticks use the same weight and opacity. The badge moves to the top for Auto and to the bottom for the deepest level. Slow drags step through whole levels, fast flicks commit their destination, and the rail stays the height of the minimap.
 - 2026-11-12 `canvas-view-controls` Matched the depth rail and Fit icon to the minimap height. The thumb glides between stops, snaps on release and updates the canvas at whole levels. The reduced-motion preference skips the glide.

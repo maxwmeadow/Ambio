@@ -17,6 +17,7 @@ import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
 import { estimateScope } from './scopeEstimate'
 import { skipReasons } from './scopeDefaults'
+import { cloneCodebase } from './projectClone'
 import { parseAmbioUrl, parseLaunchArgs, type LaunchRequest } from './launchRequests'
 import { installCliLauncher } from './cliLauncher'
 import { changelogSection, shouldShowWhatsNew } from './whatsNew'
@@ -1108,6 +1109,16 @@ function setupIPC(): void {
     return registerFolder(result.filePaths[0])
   })
 
+  ipcMain.handle('project:clone', async (event, remoteUrl: string, parentDir: string, requestId: string) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('Cloning requires the Ambio workbench.')
+    }
+    const destination = await cloneCodebase(remoteUrl, parentDir, progress => {
+      if (!event.sender.isDestroyed()) event.sender.send('project:clone-progress', requestId, progress)
+    })
+    return registerFolder(destination)
+  })
+
   // Open a specific project path directly
   ipcMain.handle('project:open', async (_event, config: ProjectConfig) => {
     // Opening a project is the clearest signal it is recent again.
@@ -1126,11 +1137,11 @@ function setupIPC(): void {
     return currentConfig
   })
 
-  // Choose a directory to hold a new project (New Project flow → location).
-  ipcMain.handle('dialog:choose-directory', async () => {
+  // Choose a parent directory for a new or cloned project.
+  ipcMain.handle('dialog:choose-directory', async (_event, purpose?: 'clone') => {
     const result = await dialog.showOpenDialog(mainWindow!, {
       properties: ['openDirectory', 'createDirectory'],
-      title: 'Choose a location for the new project',
+      title: purpose === 'clone' ? 'Choose a parent folder for the checkout' : 'Choose a location for the new project',
     })
     if (result.canceled || !result.filePaths[0]) return null
     return result.filePaths[0]

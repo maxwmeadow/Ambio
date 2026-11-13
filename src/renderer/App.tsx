@@ -944,7 +944,6 @@ export default function App() {
           onOpenProject={(config) => {
             void routeProjectBySourceBoundaryState(config)
           }}
-          onOpenDialog={openProjectDialog}
           onCreateProject={(config) => {
             // A brand-new project has no source boundaries to choose, but it still
             // needs a live agent before the user begins on its empty Floor.

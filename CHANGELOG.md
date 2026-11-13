@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Open Codebase on the launcher can open a local folder or clone a Git
+  repository into a folder you choose and take you straight to project setup.
+  The clone dialog shows when downloading starts and displays Git’s percentage
+  when available.
 - Type /usage to see how much of your agent's plan limits you have used and when
   they reset, or /usage-all for every installed agent at once: Claude Code, Codex and Antigravity read directly, Devin and Cursor
   from their own /usage, and where Copilot, Grok and Muse show theirs. A limit
