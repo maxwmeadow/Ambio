@@ -1,114 +1,202 @@
-import React, { memo, useRef, useState } from 'react'
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Panel } from '@xyflow/react'
 import { emitCommand } from '../app/commands'
 import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH } from './minimapGeometry'
+
+const AUTO_DEPTH = -1
+const TICK_SPACING = 17
+const FAST_DRAG_SPEED = 0.5
+const DEPTH_KEY_OFFSETS: Readonly<Record<string, number>> = {
+  ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 5, PageUp: -5,
+}
 
 type SliderPointer = React.PointerEvent<HTMLInputElement>
 
 interface DepthDrag {
   pointerId: number
   startY: number
-  grabOffset: number | null
-  level: number
+  y: number
+  time: number
+  velocity: number
   moved: boolean
+  fast: boolean
 }
 
-export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxDepth, onDepthChange }: {
+interface DepthProps {
   depth?: number
   maxDepth: number
   onDepthChange: (depth: number | undefined) => void
-}) {
-  const railRef = useRef<HTMLDivElement>(null)
-  const thumbRef = useRef<HTMLSpanElement>(null)
-  const dragRef = useRef<DepthDrag | null>(null)
-  const [dragPosition, setDragPosition] = useState<number | null>(null)
-  const level = depth === undefined ? -1 : Math.min(depth, maxDepth)
-  const valueText = level === -1 ? 'Auto (follow zoom)' : level === 0 ? 'Level 0 (top level)' : `Level ${level}`
-  const stops = maxDepth + 1
-  const position = dragPosition ?? (level + 1) / stops
-  const hasDepth = maxDepth > 0
+}
 
-  const choose = (next: number) => onDepthChange(next === -1 ? undefined : next)
-  const stepsAt = (y: number) => {
-    const rail = railRef.current!.getBoundingClientRect()
-    return stops * Math.max(0, Math.min(1, (y - rail.top) / Math.max(1, rail.height)))
+function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
+  const level = Math.min(depth ?? AUTO_DEPTH, maxDepth)
+  const ruler = useRef<HTMLDivElement>(null)
+  const drag = useRef<DepthDrag | null>(null)
+  const currentLevel = useRef(depth ?? AUTO_DEPTH)
+  const currentPosition = useRef(level)
+  const frame = useRef(0)
+  const wheelTimer = useRef(0)
+  const [position, setPosition] = useState(level)
+  const [dragging, setDragging] = useState(false)
+  const clamp = (next: number) => Math.max(AUTO_DEPTH, Math.min(maxDepth, next))
+  const paint = (next: number) => {
+    currentPosition.current = next
+    setPosition(next)
   }
+  const choose = (next: number) => {
+    if (next === currentLevel.current) return
+    currentLevel.current = next
+    onDepthChange(next === AUTO_DEPTH ? undefined : next)
+  }
+  const stopMotion = () => {
+    cancelAnimationFrame(frame.current)
+    window.clearTimeout(wheelTimer.current)
+    wheelTimer.current = 0
+  }
+
+  const settle = (target: number, coasting = false) => {
+    stopMotion()
+    const next = Math.round(clamp(target))
+    const from = currentPosition.current
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || next === from) {
+      choose(next)
+      paint(next)
+      return
+    }
+    if (!coasting) choose(next)
+    const started = performance.now()
+    const duration = coasting ? 360 : 200
+    const advance = (time: number) => {
+      const fraction = Math.min(1, (time - started) / duration)
+      paint(from + (next - from) * (1 - (1 - fraction) ** 3))
+      if (fraction < 1) frame.current = requestAnimationFrame(advance)
+      else if (coasting) choose(next)
+    }
+    frame.current = requestAnimationFrame(advance)
+  }
+
+  useLayoutEffect(() => {
+    // Acknowledge a depth chosen here without interrupting its animation.
+    const chosen = depth ?? AUTO_DEPTH
+    if (chosen === currentLevel.current) return
+    stopMotion()
+    currentLevel.current = chosen
+    paint(level)
+  }, [depth, level])
+  useLayoutEffect(() => {
+    stopMotion()
+    paint(level)
+    return stopMotion
+  }, [maxDepth])
 
   const beginDrag = (event: SliderPointer) => {
     if (!event.isPrimary || event.button !== 0) return
-    const thumb = thumbRef.current!.getBoundingClientRect()
-    const onThumb = event.clientY >= thumb.top && event.clientY <= thumb.bottom &&
-      event.clientX >= thumb.left && event.clientX <= thumb.right
     event.preventDefault()
+    stopMotion()
     event.currentTarget.focus({ preventScroll: true })
     event.currentTarget.setPointerCapture(event.pointerId)
-    dragRef.current = {
-      pointerId: event.pointerId,
-      startY: event.clientY,
-      grabOffset: onThumb ? event.clientY - (thumb.top + thumb.height / 2) : null,
-      level,
-      moved: false,
+    drag.current = {
+      pointerId: event.pointerId, startY: event.clientY, y: event.clientY,
+      time: event.timeStamp, velocity: 0, moved: false, fast: false,
     }
+    setDragging(true)
   }
   const moveDrag = (event: SliderPointer) => {
-    const drag = dragRef.current
-    if (drag?.pointerId !== event.pointerId || (!drag.moved && Math.abs(event.clientY - drag.startY) < 3)) return
-    drag.moved = true
-    const steps = stepsAt(event.clientY - (drag.grabOffset ?? 0))
-    const stop = Math.round(steps)
-    // Pull gently near each detent. The thumb stays continuous while the
-    // canvas receives just the discrete levels crossed by the gesture.
-    const offset = steps - stop
-    const pull = 0.55 * Math.max(0, 1 - Math.abs(offset) / 0.4)
-    setDragPosition((steps - offset * pull) / stops)
-    if (stop - 1 !== drag.level) {
-      drag.level = stop - 1
-      choose(drag.level)
-    }
+    const gesture = drag.current
+    if (gesture?.pointerId !== event.pointerId) return
+    const distance = gesture.y - event.clientY
+    if (!gesture.moved && Math.abs(distance) < 3) return
+    const time = event.timeStamp
+    const speed = distance / Math.max(8, time - gesture.time)
+    gesture.velocity = gesture.velocity * 0.35 + speed * 0.65
+    gesture.fast ||= Math.abs(event.clientY - gesture.startY) > TICK_SPACING * 1.5 &&
+      Math.abs(gesture.velocity) > FAST_DRAG_SPEED
+    gesture.moved = true
+    gesture.y = event.clientY
+    gesture.time = time
+    const gain = gesture.fast ? 1 + Math.min(3, Math.max(0, Math.abs(gesture.velocity) - FAST_DRAG_SPEED) * 2.5) : 1
+    const next = clamp(currentPosition.current + distance * gain / TICK_SPACING)
+    paint(next)
+    if (!gesture.fast) choose(Math.round(next))
   }
-  const clearDrag = (event: SliderPointer) => {
-    if (dragRef.current?.pointerId !== event.pointerId) return
-    dragRef.current = null
-    setDragPosition(null)
-  }
-  const finishDrag = (event: SliderPointer) => {
-    const drag = dragRef.current
-    if (drag?.pointerId !== event.pointerId) return
-    if (drag.moved || drag.grabOffset === null) {
-      const next = Math.round(stepsAt(event.clientY - (drag.grabOffset ?? 0))) - 1
-      if (next !== drag.level) choose(next)
+  const finishDrag = (event: SliderPointer, cancelled = false) => {
+    const gesture = drag.current
+    if (gesture?.pointerId !== event.pointerId) return
+    drag.current = null
+    setDragging(false)
+    if (cancelled) { settle(currentLevel.current); return }
+    if (!gesture.moved) {
+      const rect = event.currentTarget.getBoundingClientRect()
+      const offset = Math.round((event.clientY - rect.top - rect.height / 2) / TICK_SPACING)
+      settle(Math.round(currentPosition.current) + offset)
+      return
     }
-    clearDrag(event)
+    const coast = gesture.fast && event.timeStamp - gesture.time < 100 && Math.abs(gesture.velocity) > FAST_DRAG_SPEED &&
+      !matchMedia('(prefers-reduced-motion: reduce)').matches
+      ? Math.max(-14, Math.min(14, gesture.velocity * 6))
+      : 0
+    settle(currentPosition.current + coast, coast !== 0)
   }
 
+  const handleWheel = useRef<(event: WheelEvent) => void>()
+  handleWheel.current = event => {
+    if (event.ctrlKey || !event.deltaY || drag.current) return
+    event.preventDefault()
+    // Mouse detents can arrive as line deltas or large pixel deltas scaled
+    // by the display. Small trackpad deltas accumulate before snapping.
+    if (event.deltaMode !== 0 || Math.abs(event.deltaY) >= 80) {
+      settle(clamp(currentLevel.current) + Math.sign(event.deltaY))
+      return
+    }
+    cancelAnimationFrame(frame.current)
+    const from = wheelTimer.current ? currentPosition.current : level
+    paint(clamp(from + event.deltaY / 24))
+    window.clearTimeout(wheelTimer.current)
+    wheelTimer.current = window.setTimeout(() => settle(currentPosition.current), 110)
+  }
+  useEffect(() => {
+    const element = ruler.current
+    const wheel = (event: WheelEvent) => handleWheel.current?.(event)
+    element?.addEventListener('wheel', wheel, { passive: false })
+    return () => element?.removeEventListener('wheel', wheel)
+  }, [])
+
+  const valueText = level === AUTO_DEPTH ? 'Auto (follow zoom)' : level === 0 ? 'Level 0 (top level)' : 'Level ' + level
+  const base = Math.floor(position)
+  const preview = Math.round(position)
+  // Recycle the same seven marks regardless of how deep the loaded map gets.
+  return <div ref={ruler} className="ambio-canvas-view__fader" data-dragging={dragging}>
+    <div className="ambio-canvas-view__rail" aria-hidden="true">
+      {Array.from({ length: 7 }, (_, index) => {
+        const tick = base + index - 3
+        return <span key={index} className="ambio-canvas-view__tick" hidden={tick < AUTO_DEPTH || tick > maxDepth}
+          data-major={tick === AUTO_DEPTH || tick % 5 === 0}
+          style={{ transform: 'translateY(' + (tick - position) * TICK_SPACING + 'px)' }} />
+      })}
+    </div>
+    <span className="ambio-canvas-view__thumb" aria-hidden="true" data-auto={preview === AUTO_DEPTH}>
+      {preview === AUTO_DEPTH ? 'Auto' : 'L' + preview}
+    </span>
+    <input type="range" min={AUTO_DEPTH} max={maxDepth} step={1} value={level}
+      aria-label="Canvas nesting depth" aria-orientation="vertical" aria-valuetext={valueText}
+      title={valueText}
+      onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={event => finishDrag(event)}
+      onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)}
+      onKeyDown={event => {
+        const offset = DEPTH_KEY_OFFSETS[event.key]
+        const next = event.key === 'Home' ? AUTO_DEPTH : event.key === 'End' ? maxDepth : clamp(currentLevel.current) + offset
+        if (event.key !== 'Home' && event.key !== 'End' && !offset) return
+        event.preventDefault()
+        settle(next)
+      }}
+      onChange={event => settle(event.currentTarget.valueAsNumber)} />
+  </div>
+}
+
+export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxDepth, onDepthChange }: DepthProps) {
   return <Panel position="top-right" className="ambio-canvas-view nopan nodrag nowheel"
     role="group" aria-label="Canvas view" style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8 }}>
-    {hasDepth &&
-      <div className="ambio-canvas-view__fader" data-dragging={dragPosition !== null}>
-        <div className="ambio-canvas-view__rail" ref={railRef} aria-hidden="true"
-          style={{ '--depth-position': `${position * 100}%` } as React.CSSProperties}>
-          <div className="ambio-canvas-view__ticks">
-            {Array.from({ length: stops + 1 }, (_, index) => <span key={index} data-active={index === level + 1} />)}
-          </div>
-          <div className="ambio-canvas-view__thumb-travel">
-            <span className="ambio-canvas-view__thumb" ref={thumbRef} data-auto={level === -1}>
-              {level === -1 ? 'Auto' : `L${level}`}
-            </span>
-          </div>
-        </div>
-        <input type="range" min={-1} max={maxDepth} step={1} value={level}
-          aria-label="Canvas nesting depth" aria-orientation="vertical" aria-valuetext={valueText}
-          title={valueText}
-          onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={finishDrag}
-          onPointerCancel={clearDrag} onLostPointerCapture={clearDrag}
-          onKeyDown={event => {
-            if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
-            event.preventDefault()
-            const next = Math.max(-1, Math.min(maxDepth, level + (event.key === 'ArrowDown' ? 1 : -1)))
-            if (next !== level) choose(next)
-          }}
-          onChange={event => choose(event.currentTarget.valueAsNumber)} />
-      </div>}
+    {maxDepth > 0 && <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />}
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
       onClick={() => emitCommand('view.fitView')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"

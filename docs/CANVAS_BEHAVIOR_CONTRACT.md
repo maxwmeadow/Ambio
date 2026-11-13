@@ -209,9 +209,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The view control beside the minimap matches its height on the Floor and
   sheets. The depth rail sits above the Fit icon. Fit also works in flat
   scenes and leaves the chosen depth in place.
-  The thumb follows a drag continuously, pulls toward nearby ticks, and
-  settles on release. The canvas updates at whole levels. Reduced motion
-  removes the glide and settle animations. Auto follows the existing
+  The level badge stays centered and equally spaced ticks scroll past it.
+  Click a nearby tick, scroll, or drag slowly to step through levels. Fast
+  drags move farther and coast on release. A fast gesture applies its
+  destination when it settles. Arrow keys step one level, Page Up and Page
+  Down step five, and Home and End jump to Auto and the deepest loaded level.
+  Reduced motion skips coasting and animated settling. Auto follows the existing
   rendered-size thresholds. Level 0 shows top-level
   nodes, and each lower tick adds one nesting level from the loaded scene.
   Changing the level keeps the camera in place. The choice carries across a

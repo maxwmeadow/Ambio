@@ -4535,7 +4535,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
         <CanvasMiniMap />
-        {!isolatedScene && <CanvasViewControls
+        {!isolatedScene && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}

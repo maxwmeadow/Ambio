@@ -301,6 +301,7 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(depth).toHaveAttribute('aria-valuetext', 'Level 1')
   await expect(nested).toBeVisible()
   await expect(leaf).toHaveCount(0)
+  await expect(depth).toHaveValue('1')
   await depth.click({ position: { x: slider.width / 2, y: slider.height - 4 } })
   await expect(depth).toHaveAttribute('aria-valuetext', 'Level 2')
   await expect(leaf).toBeVisible()
@@ -309,44 +310,81 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
 
-test('the depth thumb glides between stops and snaps back on release', async () => {
+test('scrolls equally spaced depth ticks and commits only the destination of a fast flick', async () => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const snapshot = canvasScaleFixture({ entities: 210, visibleSystems: 30, depth: 30 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
   const controls = page.getByRole('group', { name: 'Canvas view' })
   const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
   const thumb = controls.locator('.ambio-canvas-view__thumb')
-  const travel = controls.locator('.ambio-canvas-view__thumb-travel')
+  const ticks = controls.locator('.ambio-canvas-view__tick:not([hidden])')
+  await expect(depth).toHaveAttribute('max', '30')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const rail = (await controls.locator('.ambio-canvas-view__rail').boundingBox())!
-  const thumbY = async () => {
-    const box = (await thumb.boundingBox())!
-    return box.y + box.height / 2
-  }
-  const end = rail.y + rail.height
+  const y = rail.y + rail.height / 2
   const x = rail.x + rail.width / 2
-  await depth.press('End')
-  await expect.poll(thumbY).toBeCloseTo(end, 0)
+  await depth.press('Home')
+  await depth.press('PageDown')
+  await depth.press('ArrowDown')
+  await expect(thumb).toHaveText('L5')
+  const tickPositions = () => ticks.evaluateAll(elements => elements.map(tick => tick.getBoundingClientRect().top))
+  const centered = () => ticks.evaluateAll(elements => elements.some(tick => new DOMMatrix(getComputedStyle(tick).transform).f === 0))
+  await expect.poll(centered).toBe(true)
+  const initialTicks = await tickPositions()
+  expect(initialTicks).toHaveLength(7)
+  expect(initialTicks[1] - initialTicks[0]).toBeCloseTo(17, 1)
   const visibilityPasses = () => page.evaluate(() => (window as any).__ambioPerfMetrics.zoomVisibilityPasses)
   const before = await visibilityPasses()
 
-  await page.mouse.move(x, end)
+  await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(x, end - rail.height * 0.13, { steps: 6 })
-  await expect.poll(thumbY).toBeLessThan(end - 3)
-  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 2')
+  await page.mouse.move(x, y - 6)
+  await expect.poll(async () => (await tickPositions())[0]).toBeCloseTo(initialTicks[0] - 6, 1)
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 5')
   expect(await visibilityPasses()).toBe(before)
   await page.mouse.up()
-  await expect.poll(thumbY).toBeCloseTo(end, 0)
+  await expect.poll(centered).toBe(true)
+  expect(await tickPositions()).toEqual(initialTicks)
 
-  await page.mouse.move(x, end)
+  await page.mouse.move(x, y)
   await page.mouse.down()
-  await page.mouse.move(x, end - rail.height * 0.25, { steps: 6 })
-  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 1')
+  await page.mouse.move(x, y - 17, { steps: 8 })
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 6')
   await page.mouse.up()
-  await expect.poll(thumbY).toBeCloseTo(end - rail.height / 3, 0)
+  await expect.poll(centered).toBe(true)
+  await expect.poll(visibilityPasses).toBe(before + 1)
 
+  await page.mouse.move(x, y + 26)
+  await page.mouse.down()
+  await page.mouse.move(x, y - 85)
+  const duringFlick = await depth.evaluate(element => ({
+    applied: (element as HTMLInputElement).value,
+    preview: element.parentElement!.querySelector('.ambio-canvas-view__thumb')!.textContent,
+  }))
+  expect(duringFlick.applied).toBe('6')
+  expect(duringFlick.preview).not.toBe('L6')
+  await page.mouse.up()
+  await expect.poll(async () => Number(await depth.inputValue())).toBeGreaterThanOrEqual(13)
+  await expect.poll(visibilityPasses).toBe(before + 2)
+
+  await page.mouse.move(x, y)
+  const prior = Number(await depth.inputValue())
+  await page.mouse.wheel(0, -100)
+  await expect(depth).toHaveValue(String(prior - 1))
+  for (let index = 0; index < 3; index++) {
+    await depth.dispatchEvent('wheel', { deltaY: 8, bubbles: true, cancelable: true })
+  }
+  await expect(depth).toHaveValue(String(prior))
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  await expect(travel).toHaveCSS('transition-duration', '0s')
-  await depth.press('Home')
-  await expect.poll(thumbY).toBeCloseTo(rail.y, 0)
+  await depth.press('End')
+  await expect(thumb).toHaveText('L30')
+  expect(await centered()).toBe(true)
+  const fit = controls.getByRole('button', { name: 'Fit view' })
+  const minimap = (await page.locator('.ambio-canvas-minimap').boundingBox())!
+  const frame = (await controls.boundingBox())!
+  expect(frame.height).toBeCloseTo(minimap.height, 1)
+  expect(frame.y).toBeCloseTo(minimap.y, 1)
+  await expect(fit).toBeVisible()
 })
 
 test('keeps distant subtrees out of Flow when revealing loaded nesting', async () => {
@@ -2122,9 +2160,11 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
   await depth.press('ArrowDown')
   const zoomedOut = await zoomOf()
   await fit.click()
-  await expect.poll(zoomOf).toBeGreaterThan(zoomedOut)
+  // Fit uses tighter padding than the initial framing. Observe the camera
+  // directly: React Flow's fit queue can also contain an unrelated request.
+  await expect.poll(zoomOf).toBeGreaterThanOrEqual(initialZoom)
+  expect(await zoomOf()).toBeGreaterThan(zoomedOut)
   await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
-  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
 
   await page.keyboard.press('ControlOrMeta+Shift+L')
   await expect(page.locator('.layout-transition')).toHaveCount(0, { timeout: 5_000 })

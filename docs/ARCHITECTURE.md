@@ -1279,8 +1279,9 @@ and stays active whenever the Depth fader is set to a fixed level.
 immutable scene array; between thresholds an easing frame performs a binary
 search and reuses the scene. Geometry/measurement edits invalidate the cache.
 The fader uses the deepest prepared descriptor for the active surface.
-`CanvasViewControls.tsx` keeps fractional thumb motion in the control and sends
-whole depth levels to the canvas. Its Fit button dispatches the existing
+`CanvasViewControls.tsx` keeps fractional scrolling in the control, recycling
+seven ticks. It sends whole depth levels to the canvas and defers the commit
+of a fast drag until the ruler settles. Its Fit button dispatches the existing
 `view.fitView` command. Fixed
 depth and camera zoom share one scheduled semantic pass, with fixed depth
 using the detail thresholds only for zoom changes. The resulting visibility
