@@ -15,6 +15,7 @@ in the app as "What's New" after updating, so write it for users.
   attached images.
 - Use the Depth fader beside the minimap to show more or fewer nesting levels
   on the Floor and sheets. Uniform ticks scroll at a fixed spacing on deep maps.
+  Auto rests at the top of the rail and the deepest level rests at the bottom.
   Drag slowly to step through levels or flick to move several at once.
   Press the Fit icon below the rail to frame the map.
 - Type / in the message box for commands: /ask, /propose and /build switch the

@@ -1917,7 +1917,6 @@ a { color: var(--accent); text-decoration: none; }
   flex-direction: column;
   align-items: stretch;
   justify-content: flex-end;
-  gap: 2px;
   width: 36px;
   color: var(--view-ink);
   font: 700 9px/1 var(--font-mono);
@@ -1949,14 +1948,14 @@ a { color: var(--accent); text-decoration: none; }
 }
 .ambio-canvas-view__tick {
   position: absolute;
-  top: 50%;
+  top: var(--depth-badge-y);
   inset-inline: 5px;
   height: 1px;
   background: #879588;
 }
 .ambio-canvas-view__thumb {
   position: absolute;
-  top: 50%;
+  top: var(--depth-badge-y);
   left: 50%;
   display: grid;
   place-items: center;
@@ -2005,8 +2004,6 @@ a { color: var(--accent); text-decoration: none; }
   align-items: center;
   justify-content: center;
   align-self: center;
-  width: 26px;
-  height: 26px;
   padding: 0;
   border: 0;
   border-radius: 4px;

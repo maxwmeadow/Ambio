@@ -5,6 +5,10 @@ import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH } from './minimapGeometry'
 
 const AUTO_DEPTH = -1
 const TICK_SPACING = 17
+const FIT_SIZE = 26
+const CONTROL_GAP = 2
+const RULER_HEIGHT = CANVAS_MINIMAP_HEIGHT - FIT_SIZE - CONTROL_GAP
+const RULER_INSET = 10
 const FAST_DRAG_SPEED = 0.5
 const DEPTH_KEY_OFFSETS: Readonly<Record<string, number>> = {
   ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 5, PageUp: -5,
@@ -30,6 +34,14 @@ interface DepthProps {
 
 function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
   const level = Math.min(depth ?? AUTO_DEPTH, maxDepth)
+  const travel = RULER_HEIGHT - RULER_INSET * 2
+  const spacing = Math.max(TICK_SPACING, travel / (maxDepth - AUTO_DEPTH))
+  // Scroll only while the ruler can fill the window. Near either end, the
+  // ruler stops and the badge covers the remaining distance to the endpoint.
+  const badgeY = (value: number) => Math.max(
+    RULER_HEIGHT - RULER_INSET - (maxDepth - value) * spacing,
+    Math.min(RULER_HEIGHT / 2, RULER_INSET + (value - AUTO_DEPTH) * spacing),
+  )
   const ruler = useRef<HTMLDivElement>(null)
   const drag = useRef<DepthDrag | null>(null)
   const currentLevel = useRef(depth ?? AUTO_DEPTH)
@@ -109,13 +121,13 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
     const time = event.timeStamp
     const speed = distance / Math.max(8, time - gesture.time)
     gesture.velocity = gesture.velocity * 0.35 + speed * 0.65
-    gesture.fast ||= Math.abs(event.clientY - gesture.startY) > TICK_SPACING * 1.5 &&
+    gesture.fast ||= Math.abs(event.clientY - gesture.startY) > spacing * 1.5 &&
       Math.abs(gesture.velocity) > FAST_DRAG_SPEED
     gesture.moved = true
     gesture.y = event.clientY
     gesture.time = time
     const gain = gesture.fast ? 1 + Math.min(3, Math.max(0, Math.abs(gesture.velocity) - FAST_DRAG_SPEED) * 2.5) : 1
-    const next = clamp(currentPosition.current + distance * gain / TICK_SPACING)
+    const next = clamp(currentPosition.current + distance * gain / spacing)
     paint(next)
     if (!gesture.fast) choose(Math.round(next))
   }
@@ -127,8 +139,8 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
     if (cancelled) { settle(currentLevel.current); return }
     if (!gesture.moved) {
       const rect = event.currentTarget.getBoundingClientRect()
-      const offset = Math.round((event.clientY - rect.top - rect.height / 2) / TICK_SPACING)
-      settle(Math.round(currentPosition.current) + offset)
+      const position = currentPosition.current
+      settle(position + (event.clientY - rect.top - badgeY(position)) / spacing)
       return
     }
     const coast = gesture.fast && event.timeStamp - gesture.time < 100 && Math.abs(gesture.velocity) > FAST_DRAG_SPEED &&
@@ -165,12 +177,13 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
   const base = Math.floor(position)
   const preview = Math.round(position)
   // Recycle the same seven marks regardless of how deep the loaded map gets.
-  return <div ref={ruler} className="ambio-canvas-view__fader" data-dragging={dragging}>
+  return <div ref={ruler} className="ambio-canvas-view__fader" data-dragging={dragging}
+    style={{ '--depth-badge-y': badgeY(position) + 'px' } as React.CSSProperties}>
     <div className="ambio-canvas-view__rail" aria-hidden="true">
       {Array.from({ length: 7 }, (_, index) => {
         const tick = base + index - 3
         return <span key={index} className="ambio-canvas-view__tick" hidden={tick < AUTO_DEPTH || tick > maxDepth}
-          style={{ transform: 'translateY(' + (tick - position) * TICK_SPACING + 'px)' }} />
+          style={{ transform: 'translateY(' + (tick - position) * spacing + 'px)' }} />
       })}
     </div>
     <span className="ambio-canvas-view__thumb" aria-hidden="true" data-auto={preview === AUTO_DEPTH}>
@@ -194,10 +207,11 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
 
 export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxDepth, onDepthChange }: DepthProps) {
   return <Panel position="top-right" className="ambio-canvas-view nopan nodrag nowheel"
-    role="group" aria-label="Canvas view" style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8 }}>
+    role="group" aria-label="Canvas view"
+    style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8, gap: CONTROL_GAP }}>
     {maxDepth > 0 && <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />}
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
-      onClick={() => emitCommand('view.fitView')}>
+      style={{ width: FIT_SIZE, height: FIT_SIZE }} onClick={() => emitCommand('view.fitView')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>

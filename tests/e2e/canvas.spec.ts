@@ -379,6 +379,20 @@ test('scrolls equally spaced depth ticks and commits only the destination of a f
   await depth.press('End')
   await expect(thumb).toHaveText('L30')
   expect(await centered()).toBe(true)
+  const badgeY = async () => {
+    const box = (await thumb.boundingBox())!
+    return box.y + box.height / 2 - rail.y
+  }
+  expect(await badgeY()).toBeCloseTo(rail.height - 10, 1)
+  await depth.press('Home')
+  await expect(thumb).toHaveText('Auto')
+  expect(await badgeY()).toBeCloseTo(10, 1)
+  const visibleTickPositions = async () => (await tickPositions()).filter(y => y >= rail.y && y < rail.y + rail.height)
+  const startTicks = await visibleTickPositions()
+  await depth.click({ position: { x: rail.width / 2, y: 27 } })
+  await expect(thumb).toHaveText('L0')
+  expect(await badgeY()).toBeCloseTo(27, 1)
+  expect(await visibleTickPositions()).toEqual(startTicks)
   const fit = controls.getByRole('button', { name: 'Fit view' })
   const minimap = (await page.locator('.ambio-canvas-minimap').boundingBox())!
   const frame = (await controls.boundingBox())!
