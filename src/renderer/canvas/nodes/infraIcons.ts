@@ -86,6 +86,8 @@ export const CATEGORY_GLYPHS: Record<string, string> = {
   platform: 'M3 16h18v4H3v-4zm2-6l7-6 7 6v4H5v-4zm7-3.4L8.4 9H12h3.6L12 6.6z',
   // globe arcs (cdn)
   cdn: 'M12 2a10 10 0 100 20 10 10 0 000-20zm0 2c.9 0 2.4 2.7 2.4 8S12.9 20 12 20s-2.4-2.7-2.4-8S11.1 4 12 4zM4.3 9h3.4a22 22 0 000 6H4.3a8 8 0 010-6zm12 0h3.4a8 8 0 010 6h-3.4a22 22 0 000-6z',
+  // key (secrets)
+  secrets: 'M7 7a5 5 0 104.9 6H15v2h2v-2h2v2h2v-4h-9.1A5 5 0 007 7zm0 3a2 2 0 110 4 2 2 0 010-4z',
   // pulse line (observability)
   observability: 'M2 12h4l2-6 4 12 2-6h8v2h-6.6L13 20 9 8l-1.6 6H2v-2z',
   // envelope (email)

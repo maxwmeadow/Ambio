@@ -29,6 +29,7 @@ const TYPE_NAMES: Record<string, string> = {
   search: 'Search',
   api: 'External APIs',
   auth: 'Authentication',
+  secrets: 'Secrets',
   llm: 'AI & language models',
   observability: 'Observability',
   email: 'Email',
@@ -45,7 +46,7 @@ const QUICK_FILTERS: Array<{ id: QuickFilter; label: string; categories: string[
   { id: 'messaging', label: 'Messaging', categories: ['queue', 'email'] },
   { id: 'data', label: 'Cache & search', categories: ['cache', 'search'] },
   { id: 'integrations', label: 'API & AI', categories: ['api', 'llm'] },
-  { id: 'security', label: 'Auth', categories: ['auth'] },
+  { id: 'security', label: 'Auth & secrets', categories: ['auth', 'secrets'] },
   { id: 'observability', label: 'Observability', categories: ['observability'] },
   { id: 'app', label: 'Jobs, flags & realtime', categories: ['scheduler', 'flags', 'realtime'] },
 ]

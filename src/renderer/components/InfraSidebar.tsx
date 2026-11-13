@@ -29,7 +29,7 @@ import { archdApi } from '../archdEndpoint.ts'
 const GROUPS: Array<{ label: string; roles: string[] }> = [
   { label: 'Data', roles: ['database', 'cache', 'search', 'storage'] },
   { label: 'Messaging and jobs', roles: ['queue', 'realtime', 'scheduler'] },
-  { label: 'Services', roles: ['llm', 'api', 'email', 'auth', 'flags'] },
+  { label: 'Services', roles: ['llm', 'api', 'email', 'auth', 'secrets', 'flags'] },
   { label: 'Observability', roles: ['observability'] },
   { label: 'Hosting', roles: ['platform'] },
 ]

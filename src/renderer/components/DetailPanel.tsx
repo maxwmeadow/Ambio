@@ -32,6 +32,7 @@ const CONTENT_TITLE: Record<string, string> = {
   bucket: 'Buckets',
   function: 'Functions',
   database: 'Databases',
+  secret: 'Secrets it reads',
 }
 
 export function DetailPanel() {
@@ -742,7 +743,7 @@ function InfraDetail({
       .join(', ')
   }
   const itemKinds = [...new Set(items.map(item => item.kind))]
-  const needs = requirements.filter(req => req.infraId === infra.id)
+  const needs = requirements.filter(req => req.infraId === infra.id && req.kind !== 'secret')
   const detected = readDetectedBy(infra.detectedBy)
   const implementations = infra.implementations ?? []
 

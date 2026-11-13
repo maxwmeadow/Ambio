@@ -51,6 +51,7 @@ var Categories = map[string][]string{
 	"scheduler":     {"SCHEDULED_BY"},
 	"flags":         {"EVALUATES"},
 	"realtime":      {"PUBLISHES", "SUBSCRIBES"},
+	"secrets":       {"READS"},
 }
 
 // UniversalKinds are legal for every role.

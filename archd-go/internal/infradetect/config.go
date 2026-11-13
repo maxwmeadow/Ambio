@@ -42,7 +42,7 @@ func WantsConfig(relPath string) bool {
 	if strings.HasSuffix(name, ".sql") || name == "schema.prisma" || isRequirementsFile(relPath) || isDjangoSettings(relPath) {
 		return true
 	}
-	if strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".bicep") || isTemplateName(relPath) || isKubernetesPath(relPath) {
+	if strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".bicep") || isTemplateName(relPath) || isKubernetesPath(relPath) || isVaultTemplate(relPath) {
 		return true
 	}
 	dir := path.Dir(relPath)
@@ -412,6 +412,9 @@ var composeImages = []struct {
 	{regexp.MustCompile(`(^|/)(auto-setup|temporal)$`), "temporal/temporal", "", "local-service"},
 	{regexp.MustCompile(`(^|/)keycloak$`), "keycloak/auth", "", "local-service"},
 	{regexp.MustCompile(`(^|/)ollama$`), "ollama/api", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(ros|ros2|ros-[a-z]+|ros2-[a-z]+)$`), "ros/ros2", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(lichtblick|foxglove-studio)$|(^|/)foxglove/studio$`), "foxglove/foxglove", "", "local-service"},
+	{regexp.MustCompile(`(^|/)vault$`), "hashicorp/vault", "", "local-service"},
 	{regexp.MustCompile(`(^|/)stripe-mock$`), "stripe/api", "", "emulator"},
 	{regexp.MustCompile(`(^|/)(mailpit|mailhog|maildev)$`), "", "email", "emulator"},
 	{regexp.MustCompile(`(^|/)elasticsearch$`), "elastic/elasticsearch", "", "local-service"},
@@ -822,8 +825,23 @@ func (d *detection) collectRequirements() {
 			})
 			req.Service = claimants[0].p.Service
 		}
+		if req.Service == "" {
+			req.Service = d.vendorAPIFor(name)
+		}
 		d.requirement = append(d.requirement, req)
 	}
+}
+
+// vendorAPIFor is the External API node a variable belongs to by its vendor's
+// name: APOLLO_API_KEY is Apollo's when the code calls api.apollo.io.
+func (d *detection) vendorAPIFor(name string) string {
+	for key, p := range d.proposals {
+		if p.Service == "generic/http-api" && p.Instance != "" &&
+			strings.HasPrefix(withoutPublicPrefix(name), strings.ToUpper(p.Instance)+"_") {
+			return key
+		}
+	}
+	return ""
 }
 
 // rolePriority breaks ties for a shared variable (REDIS_URL serves both the

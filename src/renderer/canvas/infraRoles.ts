@@ -12,6 +12,7 @@ export const ROLE_LABEL: Record<string, string> = {
   llm: 'LLM',
   api: 'External API',
   auth: 'Auth',
+  secrets: 'Secrets',
   platform: 'Hosting',
   observability: 'Observability',
   email: 'Email',

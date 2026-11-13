@@ -13,6 +13,91 @@ import (
 
 // Cases found running detection on real capstone projects (2026-11-13).
 
+func TestROS2NodesTopicsAndTheImageTheyRunIn(t *testing.T) {
+	in := withSources(inputs(
+		map[string]string{"cam": "nodes/camera_publisher.py", "mask": "nodes/color_mask.py", "ui": "web/src/Flow.jsx"}, nil,
+		map[string][]string{"cam": {"rclpy"}, "mask": {"rclpy"}, "ui": {"roslib"}},
+		map[string]string{
+			"Dockerfile":   "FROM ros:jazzy\nRUN apt-get install -y ros-jazzy-rosbridge-suite ros-jazzy-foxglove-bridge",
+			"compose.yaml": "services:\n  viz:\n    image: ghcr.io/lichtblick-suite/lichtblick:latest\n",
+		},
+	), map[string]string{
+		"nodes/camera_publisher.py": `self.pub = self.create_publisher(Image, "image_raw", 10)`,
+		"nodes/color_mask.py": `self.sub = self.create_subscription(Image, "image_raw", self.on_image, 10)
+self.pub = self.create_publisher(Image, "image_masked", 10)`,
+		"web/src/Flow.jsx": "const t = new ROSLIB.Topic({ ros, name: '/image_masked', messageType: 'sensor_msgs/Image' })\nt.subscribe(onMessage)",
+	})
+	result := Analyze(in)
+	ros := find(result, "ros/ros2")
+	if ros == nil || !content(ros, "topic", "image_raw") || !content(ros, "topic", "image_masked") || !content(ros, "topic", "/image_masked") {
+		t.Fatalf("ROS 2 carries the nodes' topics: %+v", ros)
+	}
+	if !edgeTo(ros, "PUBLISHES", "cam") || !edgeTo(ros, "CONSUMES", "mask") || !edgeTo(ros, "CONSUMES", "ui") {
+		t.Errorf("who publishes and who subscribes: %+v", ros.Edges)
+	}
+	if fox := find(result, "foxglove/foxglove"); fox == nil || len(fox.Implementations) == 0 {
+		t.Errorf("the Foxglove bridge and Lichtblick: %+v", fox)
+	}
+}
+
+func TestAnAPIHostAmbioDoesNotKnowIsAnExternalAPIWithItsKey(t *testing.T) {
+	in := inputs(map[string]string{"helpers": "app/helpers.py"}, nil, nil, nil)
+	in.URLs = []URLRef{
+		{FileID: "helpers", URL: "https://api.apollo.io/api/v1/people/match", Line: 387},
+		{FileID: "helpers", URL: "https://api.sapling.ai/api/v1/aidetect", Line: 37},
+		{FileID: "helpers", URL: "https://careers.example.com/jobs", Line: 40},
+		{FileID: "helpers", URL: "http://api.orders.svc.cluster.local/v1", Line: 41},
+	}
+	in.EnvReads = []EnvRead{{FileID: "helpers", Name: "APOLLO_API_KEY", Line: 24}}
+	result := Analyze(in)
+	var apis []string
+	for _, p := range result.Proposals {
+		if p.Service == "generic/http-api" {
+			apis = append(apis, p.Instance)
+			if !edgeTo(&p, "USES", "helpers") {
+				t.Errorf("helpers.py calls %s: %+v", p.Instance, p.Edges)
+			}
+		}
+	}
+	if len(apis) != 2 || apis[0] != "Apollo" || apis[1] != "Sapling" {
+		t.Errorf("one External API per vendor api. host, none for other or internal hosts: %v", apis)
+	}
+	for _, r := range result.Requirements {
+		if r.Name == "APOLLO_API_KEY" && r.Service != "generic/http-api#Apollo" {
+			t.Errorf("Apollo's key is Apollo's: %+v", r)
+		}
+	}
+}
+
+func TestAnSMTPHostNamesTheEmailProvider(t *testing.T) {
+	in := withSources(inputs(
+		map[string]string{"mail": "app/main.py", "plain": "app/notify.py"}, nil,
+		map[string][]string{"mail": {"smtplib"}, "plain": {"smtplib"}}, nil,
+	), map[string]string{
+		"app/main.py":   "with smtplib.SMTP_SSL('smtp.gmail.com', 465) as smtp:\n    smtp.send_message(m)",
+		"app/notify.py": "smtplib.SMTP(host, port)",
+	})
+	result := Analyze(in)
+	if p := find(result, "google/gmail"); p == nil || !edgeTo(p, "USES", "mail") || !edgeTo(p, "USES", "plain") {
+		t.Errorf("smtp.gmail.com is Gmail, and the SMTP use naming no server folds into the project's one provider: %+v", p)
+	}
+	if find(result, "generic/email") != nil {
+		t.Errorf("no separate generic email node")
+	}
+}
+
+func TestTheOpenAIClientOnAnAzureV1EndpointIsAzureOpenAI(t *testing.T) {
+	in := withSources(inputs(
+		map[string]string{"aoai": "shared/azure_openai.py"}, nil,
+		map[string][]string{"aoai": {"openai"}}, nil,
+	), map[string]string{"shared/azure_openai.py": `from openai import AsyncOpenAI
+client = AsyncOpenAI(api_key=s.AOAI_KEY, base_url=f"{s.AOAI_ENDPOINT.rstrip('/')}/openai/v1/")`})
+	result := Analyze(in)
+	if find(result, "azure/openai") == nil || find(result, "openai/api") != nil {
+		t.Errorf("Azure OpenAI, not OpenAI: %+v", result.Proposals)
+	}
+}
+
 func TestQuarkusExtensionsAndConfigNameTheServices(t *testing.T) {
 	result := Analyze(inputs(
 		map[string]string{"chat": "llm-manager/src/main/java/Chatbot.java"}, nil,

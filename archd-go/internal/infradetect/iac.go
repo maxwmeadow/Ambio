@@ -30,6 +30,7 @@ func (d *detection) readIaC() {
 	d.readTerraform()
 	d.readBicep()
 	d.readKubernetes()
+	d.readSecretStores()
 	d.readWrangler()
 	d.readFirebase()
 	d.readPlatformFiles()
@@ -202,6 +203,10 @@ func (d *detection) hostFolder(p *Proposal, config string) {
 
 var sourceExt = map[string]bool{".py": true, ".js": true, ".mjs": true, ".cjs": true, ".ts": true, ".mts": true,
 	".go": true, ".rb": true, ".java": true, ".cs": true, ".php": true, ".rs": true, ".kt": true}
+
+// uiComponentExt are UI component files: a component tree is never a
+// stand-in for infrastructure.
+var uiComponentExt = map[string]bool{".jsx": true, ".tsx": true, ".vue": true, ".svelte": true}
 
 // webSourceExt are other source files whose URL literals are calls.
 var webSourceExt = map[string]bool{".jsx": true, ".tsx": true, ".vue": true, ".svelte": true, ".swift": true,

@@ -112,9 +112,13 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 		}
 		changes.Upserted = append(changes.Upserted, *node)
 		wantedNodes[node.ID] = true
-		if p.Instance == "" {
-			nodeForService[p.Service] = node.ID
+		// Requirements name a node by service, or service#instance for one of
+		// several (an External API per vendor).
+		serviceKey := p.Service
+		if p.Instance != "" {
+			serviceKey += "#" + p.Instance
 		}
+		nodeForService[serviceKey] = node.ID
 
 		status := "proposed"
 		if node.Status == "confirmed" {
@@ -148,7 +152,11 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 
 	wantedRequirements := map[string]bool{}
 	for _, r := range result.Requirements {
-		req := db.InfraRequirement{WorkspaceID: workspaceID, Kind: "env", Name: r.Name, Present: r.Present, Source: "parser"}
+		kind := r.Kind
+		if kind == "" {
+			kind = "env"
+		}
+		req := db.InfraRequirement{WorkspaceID: workspaceID, Kind: kind, Name: r.Name, Present: r.Present, Source: "parser"}
 		if id, ok := nodeForService[r.Service]; ok {
 			req.InfraID = &id
 		}
@@ -159,7 +167,7 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 		if err := db.UpsertInfraRequirement(sqlDB, &req); err != nil {
 			return changes, err
 		}
-		wantedRequirements[r.Name] = true
+		wantedRequirements[kind+"|"+r.Name] = true
 	}
 
 	// Withdraw parser-owned evidence that no longer holds.
@@ -212,7 +220,7 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 		return changes, err
 	}
 	for _, r := range requirements {
-		if r.Source == "parser" && !wantedRequirements[r.Name] {
+		if r.Source == "parser" && !wantedRequirements[r.Kind+"|"+r.Name] {
 			if _, err := sqlDB.Exec(`DELETE FROM infra_requirements WHERE id = ?`, r.ID); err != nil {
 				return changes, err
 			}

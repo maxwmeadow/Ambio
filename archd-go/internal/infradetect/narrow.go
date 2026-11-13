@@ -44,7 +44,7 @@ func clientKey(name string) string {
 // notInfrastructure are clients of a shared SDK that reach no role: identity,
 // permissions, configuration, the account itself.
 var notInfrastructure = map[string]bool{
-	"sts": true, "iam": true, "ssm": true, "secretsmanager": true, "kms": true, "sso": true,
+	"sts": true, "iam": true, "kms": true, "sso": true,
 	"ssooidc": true, "organizations": true, "account": true, "ce": true, "pricing": true,
 	"cloudformation": true, "ec2": true, "acm": true, "route53": true, "servicequotas": true,
 	"ecr": true, "xray": true, "config": true, "credentials": true, "sharedinifilecredentials": true,
@@ -116,27 +116,70 @@ func (d *detection) matchURLs() {
 		if !ok {
 			continue
 		}
+		known := false
+		at := ref(file.RelPath, u.Line)
 		for _, s := range services {
+			if !urlNames(s, u.URL) {
+				continue
+			}
+			known = true
 			key := s.ID + "|" + u.FileID
-			if seen[key] || !urlNames(s, u.URL) {
+			if seen[key] {
 				continue
 			}
 			seen[key] = true
 			p := d.proposal(s)
-			at := ref(file.RelPath, u.Line)
 			p.Evidence = append(p.Evidence, Evidence{Signal: "url", Ref: at, Detail: urlHost(u.URL)})
-			if s.Category == "platform" {
-				continue
+			if s.Category != "platform" {
+				d.usesOnce(p, u.FileID, at+" (calls "+urlHost(u.URL)+")")
 			}
-			related := false
-			for _, e := range p.Edges {
-				related = related || e.FileID == u.FileID
-			}
-			if !related {
-				p.Edges = append(p.Edges, Edge{FileID: u.FileID, Kind: "USES", Evidence: at + " (calls " + urlHost(u.URL) + ")"})
+		}
+		// An API the registry does not know, called by its api. host
+		// (api.apollo.io): an External API node per vendor.
+		if vendor := apiVendor(urlHost(u.URL)); !known && vendor != "" {
+			if s, ok := d.in.Registry.Get("generic/http-api"); ok && !seen["api|"+vendor+"|"+u.FileID] {
+				seen["api|"+vendor+"|"+u.FileID] = true
+				p := d.instance(s, vendor)
+				p.Evidence = append(p.Evidence, Evidence{Signal: "url", Ref: at, Detail: urlHost(u.URL)})
+				d.usesOnce(p, u.FileID, at+" (calls "+urlHost(u.URL)+")")
 			}
 		}
 	}
+}
+
+func (d *detection) usesOnce(p *Proposal, fileID, evidence string) {
+	for _, e := range p.Edges {
+		if e.FileID == fileID {
+			return
+		}
+	}
+	p.Edges = append(p.Edges, Edge{FileID: fileID, Kind: "USES", Evidence: evidence})
+}
+
+// apiVendor names the vendor behind an API host: api.apollo.io is Apollo.
+// Only api.<vendor>.<tld> hosts count; internal, local and example hosts never.
+func apiVendor(host string) string {
+	host = strings.ToLower(host)
+	if at := strings.LastIndex(host, ":"); at >= 0 {
+		host = host[:at]
+	}
+	labels := strings.Split(host, ".")
+	if len(labels) < 3 || labels[0] != "api" || strings.ContainsAny(host, "{}$*") {
+		return ""
+	}
+	vendor := labels[len(labels)-2]
+	switch labels[len(labels)-1] {
+	case "local", "internal", "svc", "test", "localhost", "lan", "corp":
+		return ""
+	}
+	switch vendor {
+	case "example", "co", "com", "gov", "edu", "amazonaws", "azure", "googleapis", "windows", "nuget", "npmjs", "github":
+		return ""
+	}
+	if vendor == "" || vendor[0] >= '0' && vendor[0] <= '9' {
+		return ""
+	}
+	return strings.ToUpper(vendor[:1]) + vendor[1:]
 }
 
 func urlNames(s registry.Service, url string) bool {

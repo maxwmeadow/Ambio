@@ -1,0 +1,11 @@
+[
+  { "id": "ros/ros2", "name": "ROS 2", "category": "queue", "subtype": "pubsub", "provider": "ros",
+    "brand": { "icon": "ros", "color": "#22314E", "darkColor": "#8FA7D6" }, "configFields": ["distro", "domainId", "topics"],
+    "detect": { "packages": { "py": ["rclpy", "rospy", "launch_ros"], "js": ["rclnodejs", "roslib", "@foxglove/roslibjs", "ros2-web-bridge"], "java": ["org.ros2", "org.ros"], "rs": ["rclrs", "r2r"], "cs": ["ROS2"] },
+      "envPatterns": ["ROS_DOMAIN_ID", "ROS_DISTRO", "ROS_LOCALHOST_ONLY", "ROS_AUTOMATIC_DISCOVERY", "RMW_", "FASTRTPS_", "FASTDDS_", "CYCLONEDDS_"],
+      "urlPatterns": ["^wss?://[^/]*:9090"] } },
+  { "id": "foxglove/foxglove", "name": "Foxglove", "category": "observability", "provider": "foxglove",
+    "brand": { "icon": "", "color": "#6F3BE8" }, "configFields": ["bridge"],
+    "detect": { "packages": { "js": ["@foxglove/ws-protocol", "@foxglove/schemas", "@foxglove/sdk", "@lichtblick/suite"], "py": ["foxglove_websocket", "foxglove-websocket", "foxglove", "foxglove-sdk"], "rs": ["foxglove"] },
+      "envPatterns": ["FOXGLOVE_"], "urlPatterns": ["^wss?://[^/]*:8765", "app\\.foxglove\\.dev"] } }
+]

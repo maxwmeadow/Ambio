@@ -63,6 +63,7 @@ func (d *detection) readHosting() {
 		p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: file})
 		addContent(p, "hosts", folderLabel(hosted), map[string]any{"dir": hosted, "config": file}, file)
 		containers[file] = proposalKey(p)
+		d.readDockerfileImages(file)
 	}
 	// The container a platform builds from: its named Dockerfile, else one
 	// sitting in the folder it deploys.
@@ -149,6 +150,44 @@ func (d *detection) readHosting() {
 	// the folder holding vercel.json is what it deploys.
 	for _, file := range d.configFiles("vercel.json") {
 		host("vercel/platform", file, path.Dir(file), "")
+	}
+}
+
+var (
+	dockerFrom = regexp.MustCompile(`(?mi)^\s*FROM\s+(?:--platform=\S+\s+)?([^\s]+)`)
+	// System packages a Dockerfile installs that are a service, by name:
+	// ROS distribution packages, the Foxglove bridge.
+	dockerPackages = []struct {
+		pattern *regexp.Regexp
+		service string
+	}{
+		{regexp.MustCompile(`\bros-[a-z]+-foxglove-bridge\b`), "foxglove/foxglove"},
+		{regexp.MustCompile(`\bros-(?:humble|iron|jazzy|kilted|rolling|galactic|foxy|noetic)-[a-z0-9-]+`), "ros/ros2"},
+	}
+)
+
+// readDockerfileImages proposes what a Dockerfile builds on: a base image
+// that is a service (FROM postgres, FROM ros:jazzy) and the service packages
+// it installs. The container itself is readHosting's.
+func (d *detection) readDockerfileImages(file string) {
+	body := d.in.Config[file]
+	for _, m := range dockerFrom.FindAllSubmatchIndex(body, -1) {
+		image := strings.ToLower(string(body[m[2]:m[3]]))
+		if at := strings.LastIndex(image, ":"); at > strings.LastIndex(image, "/") {
+			image = image[:at]
+		}
+		image = strings.SplitN(image, "@", 2)[0]
+		for _, known := range composeImages {
+			if known.service != "" && known.pattern.MatchString(image) {
+				d.declareID(known.service, file, lineAt(body, m[0]), "base image "+image)
+				break
+			}
+		}
+	}
+	for _, pkg := range dockerPackages {
+		if loc := pkg.pattern.FindIndex(body); loc != nil {
+			d.declareID(pkg.service, file, lineAt(body, loc[0]), "installs "+string(body[loc[0]:loc[1]]))
+		}
 	}
 }
 

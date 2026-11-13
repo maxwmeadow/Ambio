@@ -21,6 +21,7 @@ func (d *detection) extractContracts() {
 	d.extractCollections()
 	d.extractCacheKeys()
 	d.extractFlagsAndModels()
+	d.extractSecrets()
 }
 
 var (
@@ -175,6 +176,15 @@ var topicPatterns = []struct {
 	{regexp.MustCompile(`\bKafkaConsumer\(\s*` + topicExpr), "CONSUMES", ""},
 	{regexp.MustCompile(`\bnew\s+Worker\s*(?:<[^>]*>)?\(\s*` + topicExpr), "CONSUMES", ""},
 	{regexp.MustCompile(`\bQueue\(\s*` + topicExpr), "CONSUMES", "Consumer"},
+	// ROS 2: rclpy create_publisher(String, "chatter", 10), rclcpp
+	// create_publisher<T>("chatter", 10), rclnodejs createPublisher(type,
+	// "chatter"), roslib new ROSLIB.Topic({ name: "/chatter" }).
+	{regexp.MustCompile(`\bcreate_publisher\s*(?:<[^>]*>)?\(\s*(?:[\w.:]+\s*,\s*)?` + topicExpr), "PUBLISHES", ""},
+	{regexp.MustCompile(`\bcreate_subscription\s*(?:<[^>]*>)?\(\s*(?:[\w.:]+\s*,\s*)?` + topicExpr), "CONSUMES", ""},
+	{regexp.MustCompile(`\bcreatePublisher\(\s*['"][\w/]+['"]\s*,\s*` + topicExpr), "PUBLISHES", ""},
+	{regexp.MustCompile(`\bcreateSubscription\(\s*['"][\w/]+['"]\s*,\s*` + topicExpr), "CONSUMES", ""},
+	{regexp.MustCompile(`(?s)\bnew\s+ROSLIB\.Topic\(\s*\{[^}]*?\bname\s*:\s*` + topicExpr), "CONSUMES", ".subscribe("},
+	{regexp.MustCompile(`(?s)\bnew\s+ROSLIB\.Topic\(\s*\{[^}]*?\bname\s*:\s*` + topicExpr), "PUBLISHES", ".publish("},
 }
 
 var (

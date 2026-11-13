@@ -1111,7 +1111,7 @@ custom schemes no host.
 **Infra detection** (`internal/infradetect`, `internal/registry`): a pure
 analysis of package imports, environment reads, the import graph and config
 files (compose, `.env`, Dockerfile, Procfile, fly/vercel/netlify/render/railway,
-GitHub workflows) against a 195-service registry; results are proposals until
+GitHub workflows) against a 212-service registry; results are proposals until
 confirmed. A generic role's entry matches only packages no named service
 claims, and folds into the one named service of its role when there is one.
 
@@ -1131,7 +1131,13 @@ gives it to the project's one candidate service or leaves it unresolved; an
 umbrella SDK alone never creates a node. `Load` also collects the URL literals
 of source files (`fileURLs`, cached by path, size and modification time), which
 `matchURLs` turns into uses of the services whose URL patterns they match, and
-which count toward naming a service in the files that import them.
+which count toward naming a service in the files that import them; an
+`api.<vendor>` host no service claims becomes a `generic/http-api` instance per
+vendor. A facade (`dedicatedFolder`) needs a folder given to its role.
+`secrets.go` reads secret stores: secret names from SDK calls, Vault Agent
+annotations and consul-template files become contents and requirements of kind
+`secret` (`Apply` keeps the kind; requirements name instances as
+`service#instance`).
 
 **Investigations and runtime** (`internal/runtime`, `adapters/`): hypothesis
 runs record watched functions in-process with each language's own toolchain:

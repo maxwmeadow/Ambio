@@ -128,6 +128,9 @@ type Requirement struct {
 	Service  string // "" when no role claims it
 	Evidence string
 	Present  bool // defined in a local .env file (names only)
+	// Kind is "env" (also when empty) or "secret": a secret the code reads by
+	// name from a store (Service), which must exist there for it to run.
+	Kind string
 }
 
 // Unresolved is evidence detection saw but could not attribute to exactly one
@@ -679,11 +682,50 @@ func (d *detection) narrowByEnv(candidates []registry.Service) []registry.Servic
 	return candidates
 }
 
+// facadeLimit is how many files beside an adapter may import it and still be
+// its facade. A role's folder has one or two (index.ts, types.ts); a flat app
+// package has many modules calling the adapter.
+const facadeLimit = 2
+
+// dedicatedFolder reports whether an adapter's folder belongs to its role, so
+// that the files beside it importing it are its facade: no other file there
+// loads another service's package (a server/app/ package holding db.py and
+// generation.py is the app, not the LLM's folder), and few files there import
+// the adapter.
+func (d *detection) dedicatedFolder(service, adapterID string, importers []string) bool {
+	dir := path.Dir(d.files[adapterID].RelPath)
+	beside := 0
+	for _, importer := range importers {
+		if path.Dir(d.files[importer].RelPath) == dir {
+			beside++
+		}
+	}
+	if beside > facadeLimit {
+		return false
+	}
+	for _, use := range d.in.Packages {
+		if use.FileID == adapterID {
+			continue
+		}
+		f, ok := d.files[use.FileID]
+		if !ok || path.Dir(f.RelPath) != dir {
+			continue
+		}
+		family := languageFamily(f.Language)
+		for _, s := range append(d.servicesForPackage(family, use.Package), d.sdkServices(family, use.Package)...) {
+			if s.ID != service && s.Provider != "generic" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // attribute builds the role's family from the files that load its SDK:
 //
 //   - an SDK file other files import is an adapter: it IMPLEMENTS the role;
 //   - a file in the adapter's folder that imports it is the role's facade and
-//     IMPLEMENTS it too;
+//     IMPLEMENTS it too, when the folder is dedicated to the role;
 //   - a file in that folder the facade loads, which does not load the SDK, is
 //     an in-process stand-in: it IMPLEMENTS the role locally;
 //   - every other importer of the adapter or facade USES the role;
@@ -709,8 +751,13 @@ func (d *detection) attribute(p *Proposal, uses []PackageUse) {
 		p.Implementations = append(p.Implementations, Implementation{Environment: "local", Kind: "vendor",
 			Ref: file.RelPath, Evidence: ref(file.RelPath, use.Line), Source: "parser"})
 		dir := path.Dir(file.RelPath)
+		if !d.dedicatedFolder(p.Service, fileID, importers) {
+			continue // a flat app package: its modules use the adapter
+		}
 		for _, importer := range importers {
-			if path.Dir(d.files[importer].RelPath) == dir {
+			// A facade is there to be imported: main.py beside the adapter,
+			// which nothing imports, is the app using it.
+			if path.Dir(d.files[importer].RelPath) == dir && len(d.importers[importer]) > 0 {
 				family[importer] = d.files[importer].RelPath + " (loads " + path.Base(file.RelPath) + ")"
 			}
 		}
@@ -727,6 +774,21 @@ func (d *detection) attribute(p *Proposal, uses []PackageUse) {
 			}
 			if d.loadsAnyPackage(loaded) {
 				continue // another vendor's adapter sharing the folder
+			}
+			if ext := strings.ToLower(path.Ext(d.files[loaded].RelPath)); !sourceExt[ext] && !webSourceExt[ext] || uiComponentExt[ext] {
+				continue // a stylesheet, asset or UI component is no stand-in
+			}
+			// A stand-in is the role's local alternative, loaded only from
+			// within the role (sqlite.ts behind db/index.ts); a component the
+			// rest of the app imports too is just a module.
+			private := true
+			for _, importer := range d.importers[loaded] {
+				if _, inFamily := family[importer]; !inFamily {
+					private = false
+				}
+			}
+			if !private {
+				continue
 			}
 			family[loaded] = d.files[loaded].RelPath + " (stand-in loaded by " + path.Base(d.files[member].RelPath) + ")"
 			p.Implementations = append(p.Implementations, Implementation{Environment: "local", Kind: "in-process",

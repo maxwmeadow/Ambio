@@ -37,6 +37,17 @@ in the app as "What's New" after updating, so write it for users.
 - Quarkus and Spring projects show the services their extensions and
   application properties configure, such as Azure OpenAI through LangChain4j
   or MongoDB through Panache, with collections from entity annotations.
+- Secret stores are infrastructure: Vault, AWS Secrets Manager, Azure Key Vault
+  and Google Secret Manager appear when your code or deployment reads from
+  them, listing the secrets it needs by name (never their values).
+- APIs Ambio has no entry for still appear, one per vendor, when your code
+  calls an api.<vendor> address, with the matching API key. The email provider
+  behind an SMTP connection is named (Gmail, Microsoft 365, SendGrid).
+- Files that only call an AI or database adapter are shown using it, no longer
+  implementing it.
+- ROS 2 robotics projects show their topics and which nodes publish and
+  subscribe to each, including web pages connected through rosbridge, plus the
+  Foxglove bridge.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.

@@ -101,10 +101,10 @@
       "envPatterns": ["POSTHOG_"], "urlPatterns": ["app\\.posthog\\.com", "us\\.i\\.posthog\\.com"] } },
   { "id": "resend/email", "name": "Resend", "category": "email", "provider": "resend",
     "brand": { "icon": "resend", "color": "#000000", "darkColor": "#FFFFFF" }, "configFields": ["domain"],
-    "detect": { "packages": { "js": ["resend"], "py": ["resend"], "java": ["com.resend"], "cs": ["Resend"], "rb": ["resend"], "rs": ["resend_rs"], "php": ["Resend", "resend/resend-php"], "ex": ["Resend", "resend"] }, "envPatterns": ["RESEND_"], "urlPatterns": ["api\\.resend\\.com"] } },
+    "detect": { "codePatterns": ["smtp\\.resend\\.com"], "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] }, "packages": { "js": ["resend"], "py": ["resend"], "java": ["com.resend"], "cs": ["Resend"], "rb": ["resend"], "rs": ["resend_rs"], "php": ["Resend", "resend/resend-php"], "ex": ["Resend", "resend"] }, "envPatterns": ["RESEND_"], "urlPatterns": ["api\\.resend\\.com"] } },
   { "id": "twilio/sendgrid", "name": "SendGrid", "category": "email", "provider": "twilio",
     "brand": { "icon": "twilio", "color": "#1A82E2" }, "configFields": ["domain"],
-    "detect": { "packages": { "js": ["@sendgrid/mail"], "py": ["sendgrid"], "java": ["com.sendgrid"], "cs": ["SendGrid"], "rb": ["sendgrid-ruby"], "php": ["SendGrid", "sendgrid/sendgrid"] }, "envPatterns": ["SENDGRID_"], "urlPatterns": ["api\\.sendgrid\\.com"] } },
+    "detect": { "codePatterns": ["smtp\\.sendgrid\\.net"], "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] }, "packages": { "js": ["@sendgrid/mail"], "py": ["sendgrid"], "java": ["com.sendgrid"], "cs": ["SendGrid"], "rb": ["sendgrid-ruby"], "php": ["SendGrid", "sendgrid/sendgrid"] }, "envPatterns": ["SENDGRID_"], "urlPatterns": ["api\\.sendgrid\\.com"] } },
   { "id": "fastly/cdn", "name": "Fastly", "category": "platform", "subtype": "cdn", "provider": "fastly",
     "brand": { "icon": "fastly", "color": "#FF282D" }, "configFields": ["service"],
     "detect": { "envPatterns": ["FASTLY_"] } },
@@ -185,11 +185,11 @@
 
   { "id": "mailgun/email", "name": "Mailgun", "category": "email", "provider": "mailgun",
     "brand": { "icon": "mailgun", "color": "#F06B66" }, "configFields": ["domain"],
-    "detect": { "packages": { "js": ["mailgun.js", "mailgun-js"], "py": ["mailgun"], "go": ["github.com/mailgun/mailgun-go/v4"], "java": ["com.mailgun"], "rb": ["mailgun-ruby"], "php": ["Mailgun", "mailgun/mailgun-php"] },
+    "detect": { "codePatterns": ["smtp\\.mailgun\\.org"], "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] }, "packages": { "js": ["mailgun.js", "mailgun-js"], "py": ["mailgun"], "go": ["github.com/mailgun/mailgun-go/v4"], "java": ["com.mailgun"], "rb": ["mailgun-ruby"], "php": ["Mailgun", "mailgun/mailgun-php"] },
       "envPatterns": ["MAILGUN_"], "urlPatterns": ["api\\.(eu\\.)?mailgun\\.net"] } },
   { "id": "postmark/email", "name": "Postmark", "category": "email", "provider": "postmark",
     "brand": { "icon": "", "color": "#FFDE00" }, "configFields": ["server"],
-    "detect": { "packages": { "js": ["postmark"], "py": ["postmarker"], "go": ["github.com/mrz1836/postmark"], "cs": ["Postmark"], "rb": ["postmark"], "php": ["Postmark", "wildbit/postmark-php"] },
+    "detect": { "codePatterns": ["smtp\\.postmarkapp\\.com"], "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] }, "packages": { "js": ["postmark"], "py": ["postmarker"], "go": ["github.com/mrz1836/postmark"], "cs": ["Postmark"], "rb": ["postmark"], "php": ["Postmark", "wildbit/postmark-php"] },
       "envPatterns": ["POSTMARK_"], "urlPatterns": ["api\\.postmarkapp\\.com"] } },
 
   { "id": "mixpanel/observability", "name": "Mixpanel", "category": "observability", "provider": "mixpanel",
@@ -250,5 +250,14 @@
   { "id": "microsoft/graph", "name": "Microsoft Graph", "category": "api", "provider": "microsoft",
     "brand": { "icon": "", "color": "#0078D4" }, "configFields": ["tenant"],
     "detect": { "packages": { "js": ["@microsoft/microsoft-graph-client", "@microsoft/msgraph-sdk"], "py": ["msgraph", "msgraph-sdk", "msgraph_core"], "go": ["github.com/microsoftgraph/msgraph-sdk-go"], "java": ["com.microsoft.graph"], "cs": ["Microsoft.Graph"] },
-      "envPatterns": ["GRAPH_", "MS_GRAPH"], "urlPatterns": ["graph\\.microsoft\\.com"] } }
+      "envPatterns": ["GRAPH_", "MS_GRAPH"], "urlPatterns": ["graph\\.microsoft\\.com"] } },
+  { "id": "google/gmail", "name": "Gmail", "category": "email", "provider": "google",
+    "brand": { "icon": "gmail", "color": "#EA4335" }, "configFields": ["account"],
+    "detect": { "packages": { "js": ["@googleapis/gmail"], "py": ["googleapiclient.discovery"] }, "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] },
+      "codePatterns": ["smtp\\.gmail\\.com", "service:\\s*[\"']gmail[\"']"],
+      "envPatterns": ["GMAIL_"], "urlPatterns": ["gmail\\.googleapis\\.com"] } },
+  { "id": "microsoft/exchange-online", "name": "Microsoft 365 Mail", "category": "email", "provider": "microsoft",
+    "brand": { "icon": "", "color": "#0078D4" }, "configFields": ["account"],
+    "detect": { "sdks": { "py": ["smtplib", "aiosmtplib"], "js": ["nodemailer"], "go": ["net/smtp", "github.com/wneessen/go-mail", "gopkg.in/gomail.v2"], "java": ["jakarta.mail", "javax.mail"], "cs": ["MailKit", "System.Net.Mail"], "rb": ["mail"], "php": ["PHPMailer"] },
+      "codePatterns": ["smtp\\.office365\\.com", "smtp-mail\\.outlook\\.com"] } }
 ]

@@ -181,7 +181,7 @@ export function fitFrameAmongSiblings(
  */
 export const INFRA_BAND_ORDER = [
   'database', 'cache', 'search', 'storage', 'queue', 'realtime', 'llm', 'api',
-  'email', 'auth', 'flags', 'observability', 'scheduler', 'platform',
+  'email', 'auth', 'secrets', 'flags', 'observability', 'scheduler', 'platform',
 ]
 
 export function placeInfraBand(

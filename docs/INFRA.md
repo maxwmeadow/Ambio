@@ -100,13 +100,17 @@ implementation.
 | `scheduler` | SCHEDULED_BY | schedules (cron expressions, repeat intervals) and their jobs | what runs with no caller, and when | explains entry points the call graph cannot reach |
 | `flags` | EVALUATES | flag keys and their variants | where behaviour depends on a flag | a flag as a variable in a hypothesis: same code, different result |
 | `realtime` | PUBLISHES, SUBSCRIBES | channels | push flows to clients | channel traffic in a run |
+| `secrets` | READS | secret names read from the store (never values) | where credentials come from; what must exist in the store to run | why it cannot run locally; which secret a code path needs |
 
 `cdn` is retired as a role and becomes a `platform` subtype: it has almost no
 meaning during local development and no distinct relationships.
 
 **Configuration is not a role.** Environment variables are requirements
 attached to the roles and files that read them (see Runnability), not nodes -
-one node per variable would bury the map.
+one node per variable would bury the map. A secret store (Vault, Secrets
+Manager, Key Vault) is a `secrets` node only on direct evidence: code calling
+it, infrastructure as code, or a cluster injecting from it (DECISIONS
+2026-11-13); the secrets read from it by name are its requirements.
 
 ---
 
@@ -329,8 +333,10 @@ server instructions that tell the agent when infra matters.
 > Quarkus and Spring integrations that exist only as an extension and its
 > configuration (`quarkus-langchain4j-azure-openai`,
 > `quarkus.mongodb.connection-string`, `spring.data.mongodb.uri`) name their
-> service; secret stores (Vault, Secrets Manager) are left out until a role is
-> decided (WORK `infra-secrets-role`).
+> service. Secret stores are the `secrets` role (DECISIONS 2026-11-13). By the
+> eleventh project (Magna, ROS 2) the pub/sub graph of a robotics stack is a
+> queue role too: topics from `create_publisher` / `create_subscription` and
+> `ROSLIB.Topic`, its image from the Dockerfile's `FROM ros:jazzy`.
 
 ### L3 - Visibility
 

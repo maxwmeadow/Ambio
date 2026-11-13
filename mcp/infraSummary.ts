@@ -32,7 +32,7 @@ export interface SummaryInput {
   nodes: SummaryNode[]
   edges: SummaryEdge[]
   contents: Array<{ infraId: string; kind: string; name: string; detail?: Record<string, unknown> }>
-  requirements: Array<{ name: string; infraId?: string | null; present: boolean }>
+  requirements: Array<{ name: string; kind?: string; infraId?: string | null; present: boolean }>
   unresolved: Array<{ Package: string; Candidates: string[] | null; Evidence: string; Detail?: string }>
   /** Relationship kinds each role accepts (category → kinds). */
   edgeKinds?: Record<string, string[]>
@@ -50,6 +50,10 @@ const CONTENT_LABEL: Record<string, string> = {
   flag: 'Flag keys',
   model: 'Models',
   schedule: 'Schedules',
+  route: 'Routes',
+  bucket: 'Buckets',
+  function: 'Functions',
+  secret: 'Secrets read (names only)',
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -93,7 +97,7 @@ export function infraSummary(input: SummaryInput): string {
     lines.push(`${node.name} - ${role}${node.service ? ` (${node.service})` : ''}${node.status === 'proposed' ? ' - PROPOSED' : ''} - id ${node.id}`)
     const local = (node.implementations ?? []).filter(impl => impl.environment === 'local')
     if (local.length > 0) lines.push(`  Locally: ${local.map(describeImplementation).join('; ')}`)
-    const needs = input.requirements.filter(req => req.infraId === node.id)
+    const needs = input.requirements.filter(req => req.infraId === node.id && req.kind !== 'secret')
     if (needs.length > 0) {
       lines.push(`  Needs: ${needs.map(req => `${req.name}${req.present ? '' : ' (not set locally)'}`).join(', ')}`)
     }
@@ -127,7 +131,7 @@ export function infraSummary(input: SummaryInput): string {
       lines.push(`  ! ${item.kind} ${item.name}: ${item.detail.warning}${who.length ? ` (${list(who, 3)})` : ''}`)
     }
   }
-  const unclaimed = input.requirements.filter(req => !req.infraId).map(req => req.name)
+  const unclaimed = input.requirements.filter(req => !req.infraId && req.kind !== 'secret').map(req => req.name)
   if (unclaimed.length > 0) {
     lines.push('')
     lines.push(`Env vars no infra claims: ${list(unclaimed, 16)}`)

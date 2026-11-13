@@ -313,7 +313,7 @@ export interface DbDependency {
 export type InfraCategory =
   | 'database' | 'cache' | 'queue' | 'storage' | 'search' | 'llm'
   | 'api' | 'auth' | 'platform' | 'observability' | 'email'
-  | 'scheduler' | 'flags' | 'realtime'
+  | 'scheduler' | 'flags' | 'realtime' | 'secrets'
 
 export interface DbInfraNode {
   id: string
@@ -360,7 +360,7 @@ export interface InfraContent {
 export interface InfraRequirement {
   id: string
   workspaceId: string
-  kind: 'env'
+  kind: 'env' | 'secret'
   name: string
   infraId?: string
   evidence?: string
