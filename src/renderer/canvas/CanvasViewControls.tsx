@@ -170,7 +170,6 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
       {Array.from({ length: 7 }, (_, index) => {
         const tick = base + index - 3
         return <span key={index} className="ambio-canvas-view__tick" hidden={tick < AUTO_DEPTH || tick > maxDepth}
-          data-major={tick === AUTO_DEPTH || tick % 5 === 0}
           style={{ transform: 'translateY(' + (tick - position) * TICK_SPACING + 'px)' }} />
       })}
     </div>

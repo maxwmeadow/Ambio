@@ -1935,7 +1935,6 @@ a { color: var(--accent); text-decoration: none; }
   position: absolute;
   inset: 0;
   overflow: hidden;
-  mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
   pointer-events: none;
 }
 .ambio-canvas-view__rail::before {
@@ -1946,6 +1945,7 @@ a { color: var(--accent); text-decoration: none; }
   margin-inline: auto;
   border-radius: 2px;
   background: #65796c;
+  mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
 }
 .ambio-canvas-view__tick {
   position: absolute;
@@ -1953,10 +1953,6 @@ a { color: var(--accent); text-decoration: none; }
   inset-inline: 5px;
   height: 1px;
   background: #879588;
-}
-.ambio-canvas-view__tick[data-major='true'] {
-  height: 2px;
-  background: #65796c;
 }
 .ambio-canvas-view__thumb {
   position: absolute;

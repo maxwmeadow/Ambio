@@ -209,7 +209,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The view control beside the minimap matches its height on the Floor and
   sheets. The depth rail sits above the Fit icon. Fit also works in flat
   scenes and leaves the chosen depth in place.
-  The level badge stays centered and equally spaced ticks scroll past it.
+  The level badge stays centered and equally spaced ticks of equal weight
+  and opacity scroll past it.
   Click a nearby tick, scroll, or drag slowly to step through levels. Fast
   drags move farther and coast on release. A fast gesture applies its
   destination when it settles. Arrow keys step one level, Page Up and Page
