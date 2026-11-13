@@ -23,6 +23,14 @@ var ConfigNames = map[string]bool{
 	"build.sbt": true, "composer.json": true, "Package.swift": true, "mix.exs": true,
 	"database.yml": true, "application.properties": true, "application.yml": true, "application.yaml": true,
 	"appsettings.json": true, "appsettings.Development.json": true,
+	// Infrastructure as code and the platform files that name what they run.
+	"serverless.yml": true, "serverless.yaml": true, "wrangler.toml": true, "wrangler.json": true, "wrangler.jsonc": true,
+	"firebase.json": true, "app.yaml": true, "apprunner.yaml": true, "amplify.yml": true, "amplify.yaml": true,
+	"staticwebapp.config.json": true, "host.json": true, "azure.yaml": true, "azuredeploy.json": true, "mainTemplate.json": true,
+	"Chart.yaml": true, "kustomization.yaml": true, "kustomization.yml": true,
+	// CI files whose deploy steps name where the project runs.
+	".gitlab-ci.yml": true, "cloudbuild.yaml": true, "cloudbuild.yml": true, "azure-pipelines.yml": true,
+	"buildspec.yml": true, "bitbucket-pipelines.yml": true,
 }
 
 // WantsConfig reports whether detection reads a file at this relative path.
@@ -31,7 +39,10 @@ func WantsConfig(relPath string) bool {
 	if ConfigNames[name] || strings.HasPrefix(name, "Dockerfile.") || strings.HasSuffix(name, ".csproj") {
 		return true
 	}
-	if strings.HasSuffix(name, ".sql") || name == "schema.prisma" {
+	if strings.HasSuffix(name, ".sql") || name == "schema.prisma" || isRequirementsFile(relPath) || isDjangoSettings(relPath) {
+		return true
+	}
+	if strings.HasSuffix(name, ".tf") || strings.HasSuffix(name, ".bicep") || isTemplateName(relPath) || isKubernetesPath(relPath) {
 		return true
 	}
 	dir := path.Dir(relPath)
@@ -110,13 +121,24 @@ func (d *detection) readManifests() {
 			}
 		}
 	}
-	for _, file := range d.configFiles("requirements.txt") {
+	for file := range d.in.Config {
+		if !isRequirementsFile(file) {
+			continue
+		}
 		for _, raw := range strings.Split(string(d.in.Config[file]), "\n") {
 			name := strings.TrimSpace(strings.SplitN(raw, "#", 2)[0])
+			if strings.HasPrefix(name, "-") {
+				continue // -r base.txt, --index-url
+			}
 			name = requirementName.ReplaceAllString(name, "")
 			if name != "" {
 				declared["py"] = append(declared["py"], declaration{name, file})
 			}
+		}
+	}
+	for _, file := range d.configFiles("pyproject.toml") {
+		for _, name := range pyprojectDependencies(d.in.Config[file]) {
+			declared["py"] = append(declared["py"], declaration{name, file})
 		}
 	}
 	for _, file := range d.configFiles("go.mod") {
@@ -187,11 +209,22 @@ func (d *detection) readManifests() {
 			}
 		}
 	}
+	// A package a file loads was already attributed by what that file names:
+	// openai loaded only as Groq's client is not an unused OpenAI.
+	loadedPackages := map[string]bool{}
+	for _, use := range d.in.Packages {
+		if f, ok := d.files[use.FileID]; ok {
+			loadedPackages[languageFamily(f.Language)+"|"+use.Package] = true
+		}
+	}
 	for family, packages := range declared {
 		sort.Slice(packages, func(i, j int) bool { return packages[i].pkg+packages[i].file < packages[j].pkg+packages[j].file })
 		for _, decl := range packages {
 			candidates := d.servicesForPackage(family, decl.pkg)
 			if len(candidates) != 1 {
+				continue
+			}
+			if _, attributed := d.proposals[candidates[0].ID]; !attributed && loadedPackages[family+"|"+decl.pkg] {
 				continue
 			}
 			service := candidates[0]
@@ -203,6 +236,69 @@ func (d *detection) readManifests() {
 			p := d.proposal(service)
 			p.DeclaredOnly = true
 			p.Evidence = append(p.Evidence, Evidence{Signal: "package", Ref: decl.file, Detail: decl.pkg + " (declared, not loaded by any file)"})
+		}
+	}
+	d.readFrameworkArtifacts()
+}
+
+var (
+	jvmArtifact = regexp.MustCompile(`<artifactId>([\w.-]+)</artifactId>|['"][\w.-]+:([\w.-]+)(?::[^'"]*)?['"]`)
+	// LangChain4j and Spring AI artifacts name their model provider.
+	llmArtifact = regexp.MustCompile(`^(?:quarkus-)?langchain4j-([a-z0-9-]+?)(?:-spring-boot-starter)?$|^spring-ai-(?:starter-model-)?([a-z0-9-]+?)(?:-spring-boot-starter)?$`)
+	// Framework extensions whose artifact names the service they connect to.
+	frameworkArtifacts = []struct {
+		pattern *regexp.Regexp
+		service string
+	}{
+		{regexp.MustCompile(`^(quarkus-mongodb-(client|panache)|spring-boot-starter-data-mongodb(-reactive)?)$`), "mongodb/mongodb"},
+		{regexp.MustCompile(`^(quarkus-redis-client|spring-boot-starter-data-redis(-reactive)?)$`), "redis/redis"},
+		{regexp.MustCompile(`^(quarkus-(messaging|smallrye-reactive-messaging)-kafka|spring-kafka)$`), "apache/kafka"},
+		{regexp.MustCompile(`^(quarkus-(messaging|smallrye-reactive-messaging)-rabbitmq|spring-boot-starter-amqp)$`), "rabbitmq/rabbitmq"},
+		{regexp.MustCompile(`^(quarkus-jdbc-postgresql|quarkus-reactive-pg-client)$`), "postgresql/postgres"},
+		{regexp.MustCompile(`^(quarkus-jdbc-mysql|quarkus-reactive-mysql-client)$`), "mysql/mysql"},
+		{regexp.MustCompile(`^quarkus-jdbc-mssql$`), "microsoft/sql-server"},
+		{regexp.MustCompile(`^quarkus-google-cloud-storage$`), "gcp/gcs"},
+		{regexp.MustCompile(`^(quarkus-amazon-s3|spring-cloud-aws-starter-s3)$`), "aws/s3"},
+		{regexp.MustCompile(`^(quarkus-amazon-dynamodb|spring-cloud-aws-starter-dynamodb)$`), "aws/dynamodb"},
+		{regexp.MustCompile(`^(quarkus-amazon-sqs|spring-cloud-aws-starter-sqs)$`), "aws/sqs"},
+		{regexp.MustCompile(`^(quarkus-elasticsearch-rest-client|spring-boot-starter-data-elasticsearch)$`), "elastic/elasticsearch"},
+	}
+)
+
+// readFrameworkArtifacts reads the Quarkus and Spring extensions a Maven or
+// Gradle build declares: quarkus-langchain4j-azure-openai is Azure OpenAI,
+// quarkus-mongodb-client MongoDB, though no import names the vendor.
+func (d *detection) readFrameworkArtifacts() {
+	files := d.configFiles("pom.xml", "build.gradle", "build.gradle.kts")
+	for _, file := range files {
+		body := d.in.Config[file]
+		for _, m := range jvmArtifact.FindAllSubmatchIndex(body, -1) {
+			artifact := ""
+			if m[2] >= 0 {
+				artifact = string(body[m[2]:m[3]])
+			} else if m[4] >= 0 {
+				artifact = string(body[m[4]:m[5]])
+			}
+			id := ""
+			if lm := llmArtifact.FindStringSubmatch(artifact); lm != nil {
+				id = llmProviderService(lm[1] + lm[2])
+			}
+			for _, fa := range frameworkArtifacts {
+				if id == "" && fa.pattern.MatchString(artifact) {
+					id = fa.service
+				}
+			}
+			s, ok := d.in.Registry.Get(id)
+			if id == "" || !ok {
+				continue
+			}
+			if existing := d.proposals[s.ID]; existing != nil {
+				existing.Evidence = append(existing.Evidence, Evidence{Signal: "package", Ref: file, Detail: artifact})
+				continue
+			}
+			p := d.proposal(s)
+			p.DeclaredOnly = true
+			p.Evidence = append(p.Evidence, Evidence{Signal: "package", Ref: ref(file, lineAt(body, m[0])), Detail: artifact + " (declared)"})
 		}
 	}
 }
@@ -221,10 +317,74 @@ var (
 	mixDependency = regexp.MustCompile(`\{\s*:([a-z][\w]*)\s*,`)
 )
 
-var requirementName = regexp.MustCompile(`[<>=!~\[; ].*$`)
+var requirementName = regexp.MustCompile(`[<>=!~\[; @].*$`)
+
+// isRequirementsFile is a pip requirements file: requirements.txt,
+// requirements-gpu.txt, requirements/base.txt.
+func isRequirementsFile(relPath string) bool {
+	name := path.Base(relPath)
+	if path.Ext(name) != ".txt" {
+		return false
+	}
+	return strings.HasPrefix(name, "requirements") || path.Base(path.Dir(relPath)) == "requirements"
+}
+
+var (
+	tomlTable   = regexp.MustCompile(`^\s*\[\[?([^\]]+)\]\]?\s*$`)
+	tomlArray   = regexp.MustCompile(`^\s*([A-Za-z0-9_.-]+)\s*=\s*\[(.*)$`)
+	tomlKey     = regexp.MustCompile(`^\s*([A-Za-z0-9_.-]+)\s*=`)
+	tomlStrings = regexp.MustCompile(`["']([^"']+)["']`)
+)
+
+// pyprojectDependencies lists the packages a pyproject.toml depends on: PEP
+// 621 [project] dependencies and optional-dependencies, PEP 735
+// [dependency-groups], and Poetry's dependency tables. Not a TOML parser.
+func pyprojectDependencies(body []byte) []string {
+	var out []string
+	table := ""
+	inArray := false
+	add := func(spec string) {
+		if name := requirementName.ReplaceAllString(strings.TrimSpace(spec), ""); name != "" && name != "python" {
+			out = append(out, name)
+		}
+	}
+	for _, raw := range strings.Split(strings.ReplaceAll(string(body), "\r\n", "\n"), "\n") {
+		line := strings.SplitN(raw, "#", 2)[0]
+		if inArray {
+			for _, m := range tomlStrings.FindAllStringSubmatch(line, -1) {
+				add(m[1])
+			}
+			if strings.Contains(line, "]") {
+				inArray = false
+			}
+			continue
+		}
+		if m := tomlTable.FindStringSubmatch(line); m != nil {
+			table = strings.TrimSpace(m[1])
+			continue
+		}
+		poetry := strings.HasPrefix(table, "tool.poetry") && strings.HasSuffix(table, "dependencies")
+		arrays := table == "project" || table == "project.optional-dependencies" || table == "dependency-groups" ||
+			table == "tool.uv" || table == "tool.pdm.dev-dependencies"
+		if m := tomlArray.FindStringSubmatch(line); m != nil && arrays &&
+			(table != "project" || m[1] == "dependencies") && (table != "tool.uv" || m[1] == "dev-dependencies") {
+			for _, s := range tomlStrings.FindAllStringSubmatch(m[2], -1) {
+				add(s[1])
+			}
+			inArray = !strings.Contains(m[2], "]")
+			continue
+		}
+		if m := tomlKey.FindStringSubmatch(line); m != nil && poetry {
+			add(m[1])
+		}
+	}
+	return out
+}
 
 // Compose images and what they stand in for locally. A service entry names a
-// registry id; a category entry attaches to whichever node fills that role.
+// registry id; a category entry attaches to whichever node fills that role,
+// and "provider:aws" to every node of that provider (LocalStack emulates all
+// of AWS).
 var composeImages = []struct {
 	pattern  *regexp.Regexp
 	service  string
@@ -236,7 +396,22 @@ var composeImages = []struct {
 	{regexp.MustCompile(`(^|/)mongo(db)?$`), "mongodb/mongodb", "", "local-service"},
 	{regexp.MustCompile(`(^|/)(redis|valkey|redis-stack)$`), "redis/redis", "", "local-service"},
 	{regexp.MustCompile(`(^|/)minio$`), "aws/s3", "", "emulator"},
-	{regexp.MustCompile(`(^|/)localstack$`), "aws/s3", "", "emulator"},
+	{regexp.MustCompile(`(^|/)localstack(-pro)?$`), "", "provider:aws", "emulator"},
+	{regexp.MustCompile(`(^|/)dynamodb-local$`), "aws/dynamodb", "", "emulator"},
+	{regexp.MustCompile(`(^|/)fake-gcs-server$`), "gcp/gcs", "", "emulator"},
+	{regexp.MustCompile(`(^|/)azurite$`), "azure/blob-storage", "", "emulator"},
+	{regexp.MustCompile(`(^|/)(azure-cosmos-emulator|azure-cosmosdb-emulator)$`), "azure/cosmosdb", "", "emulator"},
+	{regexp.MustCompile(`(^|/)(mssql/server|azure-sql-edge)$`), "microsoft/sql-server", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(cockroach|cockroachdb)$`), "cockroachdb/cockroachdb", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(cassandra|scylla)$`), "apache/cassandra", "", "local-service"},
+	{regexp.MustCompile(`(^|/)neo4j$`), "neo4j/neo4j", "", "local-service"},
+	{regexp.MustCompile(`(^|/)memcached$`), "memcached/memcached", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(nats|nats-streaming)$`), "nats/nats", "", "local-service"},
+	{regexp.MustCompile(`(^|/)influxdb$`), "influxdata/influxdb", "", "local-service"},
+	{regexp.MustCompile(`(^|/)typesense$`), "typesense/typesense", "", "local-service"},
+	{regexp.MustCompile(`(^|/)(auto-setup|temporal)$`), "temporal/temporal", "", "local-service"},
+	{regexp.MustCompile(`(^|/)keycloak$`), "keycloak/auth", "", "local-service"},
+	{regexp.MustCompile(`(^|/)ollama$`), "ollama/api", "", "local-service"},
 	{regexp.MustCompile(`(^|/)stripe-mock$`), "stripe/api", "", "emulator"},
 	{regexp.MustCompile(`(^|/)(mailpit|mailhog|maildev)$`), "", "email", "emulator"},
 	{regexp.MustCompile(`(^|/)elasticsearch$`), "elastic/elasticsearch", "", "local-service"},
@@ -254,11 +429,27 @@ type composeService struct {
 	name  string
 	image string
 	line  int
+	// build context and Dockerfile, relative to the compose file's folder.
+	context, dockerfile string
+	// env are the variable names the service sets (never their values).
+	env []composeEnv
 }
 
-// parseCompose reads service names and images from a compose file. It is an
-// indentation scanner, not a YAML parser: compose files are regular enough,
-// and archd takes no YAML dependency for two fields.
+type composeEnv struct {
+	name string
+	line int
+}
+
+var (
+	composeEnvMap  = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*)\s*:`)
+	composeEnvList = regexp.MustCompile(`^-\s*["']?([A-Za-z_][A-Za-z0-9_]*)(?:=|["']?$)`)
+	composeVarRef  = regexp.MustCompile(`\$\{([A-Z_][A-Z0-9_]*)(?::?[-?][^}]*)?\}`)
+)
+
+// parseCompose reads service names, images, build folders and the names of
+// the variables each service sets from a compose file. It is an indentation
+// scanner, not a YAML parser: compose files are regular enough, and archd
+// takes no YAML dependency for a few fields.
 func parseCompose(body []byte) []composeService {
 	var out []composeService
 	scanner := bufio.NewScanner(bytes.NewReader(body))
@@ -266,6 +457,7 @@ func parseCompose(body []byte) []composeService {
 	serviceIndent := -1
 	line := 0
 	var current *composeService
+	block, blockIndent := "", -1 // the service key being read: build, environment
 	for scanner.Scan() {
 		line++
 		text := scanner.Text()
@@ -288,9 +480,40 @@ func parseCompose(body []byte) []composeService {
 		if indent == serviceIndent && strings.HasSuffix(trimmed, ":") {
 			out = append(out, composeService{name: strings.TrimSuffix(trimmed, ":"), line: line})
 			current = &out[len(out)-1]
+			block, blockIndent = "", -1
 			continue
 		}
-		if current != nil && indent > serviceIndent && strings.HasPrefix(trimmed, "image:") {
+		if current == nil || indent <= serviceIndent {
+			continue
+		}
+		if block != "" && indent <= blockIndent {
+			block, blockIndent = "", -1
+		}
+		switch {
+		case block == "environment":
+			if m := composeEnvMap.FindStringSubmatch(trimmed); m != nil {
+				current.env = append(current.env, composeEnv{m[1], line})
+			} else if m := composeEnvList.FindStringSubmatch(trimmed); m != nil {
+				current.env = append(current.env, composeEnv{m[1], line})
+			}
+			continue
+		case block == "build":
+			if value, ok := strings.CutPrefix(trimmed, "context:"); ok {
+				current.context = strings.Trim(strings.TrimSpace(value), `"'`)
+			} else if value, ok := strings.CutPrefix(trimmed, "dockerfile:"); ok {
+				current.dockerfile = strings.Trim(strings.TrimSpace(value), `"'`)
+			}
+			continue
+		}
+		if trimmed == "environment:" || trimmed == "build:" {
+			block, blockIndent = strings.TrimSuffix(trimmed, ":"), indent
+			continue
+		}
+		if value, ok := strings.CutPrefix(trimmed, "build:"); ok {
+			current.context = strings.Trim(strings.TrimSpace(value), `"'`)
+			continue
+		}
+		if strings.HasPrefix(trimmed, "image:") {
 			image := strings.Trim(strings.TrimSpace(strings.TrimPrefix(trimmed, "image:")), `"'`)
 			if at := strings.LastIndex(image, ":"); at > strings.LastIndex(image, "/") {
 				image = image[:at]
@@ -302,9 +525,57 @@ func parseCompose(body []byte) []composeService {
 	return out
 }
 
+// composeFiles are the compose files detection read, root first.
+func (d *detection) composeFiles() []string {
+	return d.configFiles("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
+}
+
+// readComposeEnv declares the variables compose sets or passes through
+// (HF_TOKEN: ${HF_TOKEN}): names only, values are never kept.
+func (d *detection) readComposeEnv() {
+	for _, file := range d.composeFiles() {
+		body := d.in.Config[file]
+		declare := func(name string, line int) {
+			if _, seen := d.envDeclared[name]; !seen {
+				d.envDeclared[name] = ref(file, line)
+			}
+		}
+		for _, svc := range parseCompose(body) {
+			for _, env := range svc.env {
+				declare(env.name, env.line)
+			}
+		}
+		for _, m := range composeVarRef.FindAllSubmatchIndex(body, -1) {
+			declare(string(body[m[2]:m[3]]), lineAt(body, m[0]))
+		}
+	}
+}
+
+// composeBuilds maps each Dockerfile a compose service builds to the folder
+// it builds from: Quarkus keeps src/main/docker/Dockerfile.jvm but builds
+// the backend folder.
+func (d *detection) composeBuilds() map[string]string {
+	out := map[string]string{}
+	for _, file := range d.composeFiles() {
+		base := path.Dir(file)
+		for _, svc := range parseCompose(d.in.Config[file]) {
+			if svc.context == "" {
+				continue
+			}
+			context := path.Clean(path.Join(base, svc.context))
+			dockerfile := svc.dockerfile
+			if dockerfile == "" {
+				dockerfile = "Dockerfile"
+			}
+			out[path.Clean(path.Join(context, dockerfile))] = context
+		}
+	}
+	return out
+}
+
 // readConfig reads compose, platform and CI files.
 func (d *detection) readConfig() {
-	for _, file := range d.configFiles("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml") {
+	for _, file := range d.composeFiles() {
 		body := d.in.Config[file]
 		for _, svc := range parseCompose(body) {
 			if svc.image == "" {
@@ -323,8 +594,9 @@ func (d *detection) readConfig() {
 						p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: ref(file, svc.line), Detail: "image " + svc.image})
 					}
 				} else {
+					provider, byProvider := strings.CutPrefix(known.category, "provider:")
 					for _, p := range d.proposals {
-						if p.Category == known.category {
+						if (byProvider && p.Provider == provider) || (!byProvider && p.Category == known.category) {
 							p.Implementations = append(p.Implementations, impl)
 						}
 					}

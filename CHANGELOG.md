@@ -18,6 +18,25 @@ in the app as "What's New" after updating, so write it for users.
   Auto rests at the top of the rail and the deepest level rests at the bottom.
   Drag slowly to step through levels or flick to move several at once.
   Press the Fit icon below the rail to frame the map.
+- Infrastructure detection reads infrastructure as code: AWS CDK, CloudFormation
+  and SAM, the Serverless Framework, Terraform, Bicep, Kubernetes and Helm,
+  wrangler and firebase.json, plus deploy steps in CI. Functions show the files
+  they run, and tables, buckets, queues, routes and schedules appear on their
+  nodes.
+- About 80 more services are recognised, including Amazon Bedrock, Cognito, API
+  Gateway, SNS, EventBridge and Transcribe, Google Cloud Run and Vertex AI, Azure
+  OpenAI and Entra ID, Cloudflare D1 and KV, Gemini, Mistral and SQL Server.
+- A file that uses several AWS services through boto3 or the AWS SDK now shows
+  all of them, and a client Ambio does not know is named instead of guessed at.
+- Services called over plain HTTP are found from the URLs in your code, and the
+  OpenAI client pointed at Groq, Meta, DeepSeek, Together or another compatible
+  provider shows that provider rather than OpenAI.
+- Infrastructure detection also reads pyproject.toml dependencies, Django
+  settings, compose environment variables and emulators, and migrations in
+  deeply nested folders, and lists MongoDB collections from Mongoose models.
+- Quarkus and Spring projects show the services their extensions and
+  application properties configure, such as Azure OpenAI through LangChain4j
+  or MongoDB through Panache, with collections from entity annotations.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.

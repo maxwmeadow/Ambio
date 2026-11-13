@@ -299,9 +299,38 @@ server instructions that tell the agent when infra matters.
 > with reads/writes (SQL text, Prisma calls); topics from .publish/.consume,
 > kafkajs, kafka-go, amqplib, kombu, BullMQ and adapter wrappers; cache keys
 > (get/set/del on a cache-named receiver); Mongo collections; flag keys; LLM
-> model names. Not yet: Terraform, Kubernetes manifests,
-> ORMs beyond Prisma (SQLAlchemy models, ActiveRecord, GORM), SQS/SNS/Pub/Sub
-> topic names.
+> model names. Not yet: Pulumi, ORMs beyond Prisma (SQLAlchemy models,
+> ActiveRecord, GORM), SQS/SNS/Pub/Sub topic names from code.
+>
+> **Infrastructure as code (2026-11-13).** AWS CDK in any language,
+> CloudFormation and SAM, the Serverless Framework, Terraform (resources, data
+> sources, terraform-*-modules), Bicep and ARM, Kubernetes manifests and Helm
+> chart dependencies, wrangler bindings, firebase.json and its emulators,
+> app.yaml / apprunner.yaml / amplify.yml / staticwebapp.config.json / host.json
+> / azure.yaml, and deploy commands in CI files. Declared services are proposed
+> before imports are matched; function handlers become RUNS_ON edges and a
+> hosting frame; table, bucket, queue, route and schedule names become
+> contents. Umbrella SDKs (boto3, aws-sdk, firebase, openai) count for a
+> service only when the file names it: a client (`boto3.client("s3")`), a code
+> pattern (`AzureOpenAI(`, `getFirestore(`) or a URL; a file reaches every
+> service it names, and a boto3 session that names none goes to the project's
+> one AWS service. Measured on team-amazon (a CDK + boto3 + Amplify capstone):
+> 1 of 8 services before, 8 of 8 after with no unresolved packages.
+>
+> **Capstone check (2026-11-13).** Seven sponsor capstone repositories, each
+> scored against its own code, compose, manifests and env names, all come out
+> with no unresolved packages. What they added: URL literals in source files
+> are a channel (cached by file modification time), so APIs called over plain
+> HTTP appear (Bot Framework Direct Line, Microsoft Graph, Entra login, Meta's
+> model API); an OpenAI client's base URL, also from a module the file imports,
+> names an OpenAI-compatible provider; pyproject.toml and requirements-*.txt
+> dependencies, Django settings, compose environment names, emulator images
+> and build contexts are read; migrations up to eight folders deep count.
+> Quarkus and Spring integrations that exist only as an extension and its
+> configuration (`quarkus-langchain4j-azure-openai`,
+> `quarkus.mongodb.connection-string`, `spring.data.mongodb.uri`) name their
+> service; secret stores (Vault, Secrets Manager) are left out until a role is
+> decided (WORK `infra-secrets-role`).
 
 ### L3 - Visibility
 
@@ -393,8 +422,8 @@ and surfaced to the agent.
 
 - Environments beyond local: how dev, staging and production implementations
   sit on one node, and how the person switches between them.
-- Infrastructure as code (Terraform, CDK, Kubernetes manifests) as a detection
-  channel and as the source of cross-service edges (a function triggered by a
-  queue with no code in between).
+- Infrastructure as code as the source of cross-service edges (a function
+  triggered by a queue with no code in between). Detection reads IaC since
+  2026-11-13 but records triggers only as schedules.
 - Services the team runs themselves (another repository's API) as `api` nodes
   backed by a second Ambio workspace.

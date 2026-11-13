@@ -13,6 +13,8 @@ func inputs(files map[string]string, imports [][2]string, packages map[string][]
 		lang := "typescript"
 		if strings.HasSuffix(rel, ".py") {
 			lang = "python"
+		} else if strings.HasSuffix(rel, ".java") {
+			lang = "java"
 		}
 		in.Files = append(in.Files, File{ID: id, RelPath: rel, Language: lang})
 	}

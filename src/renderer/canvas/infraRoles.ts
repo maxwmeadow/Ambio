@@ -92,6 +92,21 @@ export function fileName(relPath: string): string {
   return relPath.split('/').pop() ?? relPath
 }
 
+/**
+ * The rest of "boto3 in jobs.py …" for a package detection could not settle:
+ * what the file creates when no service fits, its few candidates, or how many
+ * there are when listing them would bury the panel.
+ */
+export function unresolvedText(
+  item: { Candidates?: string[] | null; Detail?: string },
+  nameOf: (id: string) => string,
+): string {
+  const candidates = item.Candidates ?? []
+  if (candidates.length === 0) return item.Detail ? `${item.Detail}.` : 'names no service Ambio knows.'
+  if (candidates.length > 4) return `could be any of ${candidates.length} services; it names none of them.`
+  return `could be ${candidates.map(nameOf).join(', ')}.`
+}
+
 /** An infra card's authored size. */
 export const INFRA_CARD_SIZE = { width: 260, height: 160 }
 /** A platform frame's authored size: roomy enough to drop a system into. */

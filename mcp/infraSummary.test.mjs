@@ -44,6 +44,12 @@ test('the agent reads infra as paths, roles and next steps, not ids and joins', 
   assert.ok(text.indexOf('PostgreSQL') < text.indexOf('Stripe'), 'confirmed infra first')
 })
 
+test('a client for an unknown service is said as seen', () => {
+  const text = infraSummary({ ...input, unresolved: [{ Package: 'boto3', Candidates: null, Evidence: 'geo.py:1',
+    Detail: 'creates a location client, which is not a service Ambio knows yet' }] })
+  assert.match(text, /boto3 in geo\.py:1 - creates a location client/)
+})
+
 test('an empty map says how it fills', () => {
   assert.match(infraSummary({ ...input, nodes: [], unresolved: [] }), /Detection runs as files are saved/)
   assert.equal(infraSummary({ ...input, status: 'proposed', nodes: [input.nodes[0]], unresolved: [] }), 'No proposed infrastructure.')

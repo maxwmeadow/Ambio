@@ -7,7 +7,7 @@ import { ServiceIcon } from './InfraPickerDialog'
 import { useGraphStore } from '../store/graphStore'
 import { useRegistryStore } from '../store/registryStore'
 import { CATEGORY_GLYPHS } from '../canvas/nodes/infraIcons'
-import { ROLE_LABEL, fileName, readDetectedBy } from '../canvas/infraRoles'
+import { ROLE_LABEL, fileName, readDetectedBy, unresolvedText } from '../canvas/infraRoles'
 import { infraLinks } from '../canvas/infraLinks'
 import { CreateInfraDialog } from './CreateInfraDialog'
 import { currentPlatform, useCommandHandlers } from '../app/commands'
@@ -295,8 +295,8 @@ export function InfraSidebar() {
             <ul>
               {unresolved.map(item => (
                 <li key={`${item.Package}-${item.Evidence}`}>
-                  <code>{item.Package}</code> in {fileName(item.Evidence.replace(/:\d+$/, ''))} could be{' '}
-                  {item.Candidates.map(id => services.get(id)?.name ?? id).join(', ')}.
+                  <code>{item.Package}</code> in {fileName(item.Evidence.replace(/:\d+$/, ''))}{' '}
+                  {unresolvedText(item, id => services.get(id)?.name ?? id)}
                 </li>
               ))}
             </ul>

@@ -85,11 +85,26 @@ type Brand struct {
 	DarkColor string `json:"darkColor,omitempty"` // optional dark-theme override
 }
 
-// Detect holds the (Phase I2/I3, currently unused) detection signatures.
+// Detect holds a service's detection signatures (internal/infradetect).
 type Detect struct {
 	Packages    map[string][]string `json:"packages,omitempty"`    // language → package names
 	EnvPatterns []string            `json:"envPatterns,omitempty"` // env var name prefixes
 	URLPatterns []string            `json:"urlPatterns,omitempty"` // hostname regexes
+	// SDKs are umbrella packages (language → names) that reach this service
+	// and many others: boto3, aws-sdk, firebase. Loading one is evidence only
+	// when the file names this service (a client, a code pattern, a URL).
+	SDKs map[string][]string `json:"sdks,omitempty"`
+	// Clients are the names a shared SDK gives this service's client:
+	// boto3.client("bedrock-runtime"), new AWS.DynamoDB(), Aws::S3::Client.
+	// Matched without case, hyphens or underscores.
+	Clients []string `json:"clients,omitempty"`
+	// CodePatterns are regexes that settle a package several services share
+	// when a file's text matches: getFirestore( for the firebase package.
+	CodePatterns []string `json:"codePatterns,omitempty"`
+	// Resources are infrastructure-as-code type prefixes that declare this
+	// service: CloudFormation ("AWS::DynamoDB::", also what CDK modules map
+	// to), Terraform ("aws_dynamodb_"), Bicep and ARM ("Microsoft.Cache/redis").
+	Resources []string `json:"resources,omitempty"`
 }
 
 // Service is one registry entry.

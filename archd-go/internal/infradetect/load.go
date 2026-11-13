@@ -6,10 +6,62 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/registry"
 )
+
+type urlLine struct {
+	url  string
+	line int
+}
+
+type urlCacheEntry struct {
+	mod  time.Time
+	size int64
+	urls []urlLine
+}
+
+// urlCache keeps each file's URL literals until the file changes, so the
+// detection that runs whenever the watcher settles stats files instead of
+// reading them.
+var urlCache = struct {
+	sync.Mutex
+	entries map[string]urlCacheEntry
+}{entries: map[string]urlCacheEntry{}}
+
+// fileURLs lists the quoted URL literals in a source file: the APIs it calls
+// over plain HTTP (fetch("https://api.deepgram.com/..."), httpx to
+// directline.botframework.com) and the connection strings it hard-codes.
+func fileURLs(abs string) []urlLine {
+	info, err := os.Stat(abs)
+	if err != nil || info.IsDir() || info.Size() > 512*1024 {
+		return nil
+	}
+	urlCache.Lock()
+	entry, ok := urlCache.entries[abs]
+	urlCache.Unlock()
+	if ok && entry.size == info.Size() && entry.mod.Equal(info.ModTime()) {
+		return entry.urls
+	}
+	body, err := os.ReadFile(abs)
+	if err != nil {
+		return nil
+	}
+	var urls []urlLine
+	line, last := 1, 0
+	for _, m := range urlLiteral.FindAllSubmatchIndex(body, -1) {
+		line += bytes.Count(body[last:m[0]], []byte("\n"))
+		last = m[0]
+		urls = append(urls, urlLine{string(body[m[2]:m[3]]), line})
+	}
+	urlCache.Lock()
+	urlCache.entries[abs] = urlCacheEntry{mod: info.ModTime(), size: info.Size(), urls: urls}
+	urlCache.Unlock()
+	return urls
+}
 
 // Load gathers detection inputs for one root from the index and the disk.
 func Load(sqlDB *sql.DB, root db.Root, reg *registry.Registry) (Inputs, error) {
@@ -22,6 +74,12 @@ func Load(sqlDB *sql.DB, root db.Root, reg *registry.Registry) (Inputs, error) {
 	for _, f := range files {
 		byID[f.ID] = f
 		in.Files = append(in.Files, File{ID: f.ID, RelPath: f.RelPath, Language: f.Language})
+		if !sourceExt[strings.ToLower(filepath.Ext(f.RelPath))] && !webSourceExt[strings.ToLower(filepath.Ext(f.RelPath))] {
+			continue // a README's example URL is not a call
+		}
+		for _, u := range fileURLs(f.Path) {
+			in.URLs = append(in.URLs, URLRef{FileID: f.ID, URL: u.url, Line: u.line})
+		}
 	}
 	deps, err := db.GetDependenciesByRoot(sqlDB, root.ID)
 	if err != nil {
@@ -110,7 +168,8 @@ func Load(sqlDB *sql.DB, root db.Root, reg *registry.Registry) (Inputs, error) {
 // contract) are read too; they are not indexed as source.
 func walkConfig(rootPath string, config map[string][]byte) {
 	skip := map[string]bool{"node_modules": true, ".git": true, "dist": true, "build": true, "out": true,
-		"vendor": true, "target": true, ".next": true, "venv": true, ".venv": true, "__pycache__": true}
+		"vendor": true, "target": true, ".next": true, "venv": true, ".venv": true, "__pycache__": true,
+		"cdk.out": true}
 	count := 0
 	_ = filepath.WalkDir(rootPath, func(path string, entry os.DirEntry, err error) error {
 		if err != nil {
@@ -125,7 +184,7 @@ func walkConfig(rootPath string, config map[string][]byte) {
 			if path == rootPath {
 				return nil
 			}
-			if skip[entry.Name()] || strings.HasPrefix(entry.Name(), ".") || strings.Count(rel, "/") >= 5 {
+			if skip[entry.Name()] || strings.HasPrefix(entry.Name(), ".") || strings.Count(rel, "/") >= 8 {
 				return filepath.SkipDir
 			}
 			return nil

@@ -175,6 +175,9 @@ func (d *detection) extractFlagsAndModels() {
 			}
 			visited[edge.FileID] = true
 			file := d.files[edge.FileID]
+			if isTestFile(file.RelPath) {
+				continue // a test's fake model or flag is not what the code relies on
+			}
 			source := d.in.ReadSource(file.RelPath)
 			for _, m := range pattern.FindAllSubmatchIndex(source, -1) {
 				name := string(source[m[2]:m[3]])

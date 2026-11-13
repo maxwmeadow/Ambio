@@ -1111,9 +1111,27 @@ custom schemes no host.
 **Infra detection** (`internal/infradetect`, `internal/registry`): a pure
 analysis of package imports, environment reads, the import graph and config
 files (compose, `.env`, Dockerfile, Procfile, fly/vercel/netlify/render/railway,
-GitHub workflows) against a 93-service registry; results are proposals until
+GitHub workflows) against a 195-service registry; results are proposals until
 confirmed. A generic role's entry matches only packages no named service
 claims, and folds into the one named service of its role when there is one.
+
+Infrastructure as code is read first (`iac.go`), because declared services
+settle ambiguous imports later: CDK files (found by their CDK package imports,
+read through `ReadSource`) map each `aws_<module>` to the service whose
+`AWS::<Namespace>::` resource prefix it wraps; CloudFormation/SAM, serverless.yml,
+Terraform, Bicep/ARM, Kubernetes/Helm, wrangler, firebase.json, platform files
+and CI deploy steps match the registry's `resources` prefixes (longest wins).
+Function handlers resolve to files (`fileForHandler`) and become RUNS_ON edges
+plus a `hosts` folder. Package matching (`matchPackages`) treats a package one
+service owns as that service; a shared package or an umbrella SDK (registry
+`sdks`: boto3, aws-sdk, firebase, openai) is settled by what the file names
+(`namedBy`: URL literals, `clients`, `codePatterns`), and the file reaches every
+service it names. A use that names nothing waits for `settleUndecided`, which
+gives it to the project's one candidate service or leaves it unresolved; an
+umbrella SDK alone never creates a node. `Load` also collects the URL literals
+of source files (`fileURLs`, cached by path, size and modification time), which
+`matchURLs` turns into uses of the services whose URL patterns they match, and
+which count toward naming a service in the files that import them.
 
 **Investigations and runtime** (`internal/runtime`, `adapters/`): hypothesis
 runs record watched functions in-process with each language's own toolchain:

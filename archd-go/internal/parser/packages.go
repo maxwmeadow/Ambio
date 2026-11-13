@@ -146,7 +146,23 @@ func extractPythonPackages(root *sitter.Node, src []byte) []PackageRef {
 			}
 		case "import_from_statement":
 			if module := node.ChildByFieldName("module_name"); module != nil && module.Type() == "dotted_name" {
-				add(module.Content(src), line)
+				base := module.Content(src)
+				add(base, line)
+				// `from google.cloud import storage` loads google.cloud.storage:
+				// a namespace package names its service in the imported name.
+				for i := 0; i < int(node.NamedChildCount()); i++ {
+					child := node.NamedChild(i)
+					if child.Equal(module) {
+						continue
+					}
+					name := child
+					if child.Type() == "aliased_import" {
+						name = child.ChildByFieldName("name")
+					}
+					if name != nil && name.Type() == "dotted_name" {
+						add(base+"."+name.Content(src), line)
+					}
+				}
 			}
 		}
 		for i := 0; i < int(node.ChildCount()); i++ {

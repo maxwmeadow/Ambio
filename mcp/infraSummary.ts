@@ -33,7 +33,7 @@ export interface SummaryInput {
   edges: SummaryEdge[]
   contents: Array<{ infraId: string; kind: string; name: string; detail?: Record<string, unknown> }>
   requirements: Array<{ name: string; infraId?: string | null; present: boolean }>
-  unresolved: Array<{ Package: string; Candidates: string[]; Evidence: string }>
+  unresolved: Array<{ Package: string; Candidates: string[] | null; Evidence: string; Detail?: string }>
   /** Relationship kinds each role accepts (category → kinds). */
   edgeKinds?: Record<string, string[]>
   /** file or system id → path or name. */
@@ -135,7 +135,12 @@ export function infraSummary(input: SummaryInput): string {
   if (input.unresolved.length > 0) {
     lines.push('')
     lines.push('Detection could not tell which service these are:')
-    for (const item of input.unresolved) lines.push(`  ${item.Package} in ${item.Evidence} - one of ${item.Candidates.join(', ')}`)
+    for (const item of input.unresolved) {
+      const candidates = item.Candidates ?? []
+      lines.push(candidates.length > 0
+        ? `  ${item.Package} in ${item.Evidence} - one of ${list(candidates, 8)}`
+        : `  ${item.Package} in ${item.Evidence} - ${item.Detail ?? 'names no known service'}`)
+    }
   }
   const next: string[] = []
   if (proposed > 0) next.push('confirm or dismiss proposals once you have read the code: edit_infra {op:"decide", id, status}')

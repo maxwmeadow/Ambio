@@ -24,7 +24,7 @@ func (d *detection) extractContracts() {
 }
 
 var (
-	createTable = regexp.MustCompile(`(?is)create\s+table\s+(?:if\s+not\s+exists\s+)?["` + "`" + `]?([a-z_][a-z0-9_]*)["` + "`" + `]?\s*\((.*?)\n\s*\)`)
+	createTable = regexp.MustCompile(`(?is)create\s+table\s+(?:if\s+not\s+exists\s+)?["` + "`" + `]?([a-z_][a-z0-9_]*)["` + "`" + `]?\s*\((.*?)(?:\)\s*;|\n\s*\)\s*(?:\n|$))`)
 	prismaModel = regexp.MustCompile(`(?m)^model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{`)
 	sqlWrite    = regexp.MustCompile(`(?i)\b(?:insert\s+into|update|delete\s+from)\s+["` + "`" + `]?([a-z_][a-z0-9_]*)`)
 	// The optional "delete" consumes DELETE FROM, which is a write, not a read.
@@ -387,7 +387,32 @@ func firstValue(m map[string]string) string {
 	return m[keys[0]]
 }
 
-var collectionCall = regexp.MustCompile(`\.(?:Collection|collection|get_collection)\(\s*["']([A-Za-z_][\w.-]*)["']`)
+var (
+	collectionCall = regexp.MustCompile(`\.(?:Collection|collection|get_collection|getCollection|GetCollection)\(\s*["']([A-Za-z_][\w.-]*)["']`)
+	// Java and C#: a collection named by an annotation or a constant
+	// (@MongoEntity(collection = "orders"), COLLECTION = "orders").
+	collectionDecl = regexp.MustCompile(`@(?:MongoEntity|Document)\(\s*(?:collection\s*=\s*)?(?:"([\w.-]+)"|([A-Z_][A-Z0-9_]*))|\b[A-Z_]*COLLECTION(?:_NAME)?\s*=\s*"([\w.-]+)"`)
+	javaConstant   = regexp.MustCompile(`\b([A-Z_][A-Z0-9_]*)\s*=\s*"([\w.-]+)"`)
+	// mongoose.model("Promotion", schema[, "promotions"]): the collection is the
+	// third argument, else the model name lowercased and pluralised.
+	mongooseModel = regexp.MustCompile(`\b(?:mongoose\.)?model\s*(?:<[^>]*>)?\(\s*["']([A-Z]\w*)["']\s*,\s*[\w.]+\s*(?:,\s*["']([\w.-]+)["'])?`)
+)
+
+// mongooseCollection is Mongoose's default collection name for a model.
+func mongooseCollection(model string) string {
+	name := strings.ToLower(model)
+	switch {
+	case strings.HasSuffix(name, "ss"):
+		return name + "es"
+	case strings.HasSuffix(name, "s"):
+		return name
+	case strings.HasSuffix(name, "y") && !strings.HasSuffix(name, "ay") && !strings.HasSuffix(name, "ey") && !strings.HasSuffix(name, "oy"):
+		return strings.TrimSuffix(name, "y") + "ies"
+	case strings.HasSuffix(name, "ch") || strings.HasSuffix(name, "sh") || strings.HasSuffix(name, "x"):
+		return name + "es"
+	}
+	return name + "s"
+}
 
 // extractCollections lists a document database's collections from the calls
 // that open them, and which files use each.
@@ -403,13 +428,62 @@ func (d *detection) extractCollections() {
 			}
 			file := d.files[edge.FileID]
 			source := d.in.ReadSource(file.RelPath)
-			for _, m := range collectionCall.FindAllSubmatchIndex(source, -1) {
-				name := string(source[m[2]:m[3]])
+			use := func(name string, at int) {
 				if users[name] == nil {
 					users[name] = map[string]string{}
 				}
 				if _, ok := users[name][file.RelPath]; !ok {
-					users[name][file.RelPath] = ref(file.RelPath, lineAt(source, m[0]))
+					users[name][file.RelPath] = ref(file.RelPath, lineAt(source, at))
+				}
+			}
+			for _, m := range collectionCall.FindAllSubmatchIndex(source, -1) {
+				use(string(source[m[2]:m[3]]), m[0])
+			}
+			if p.Service == "mongodb/mongodb" {
+				for _, m := range mongooseModel.FindAllSubmatchIndex(source, -1) {
+					if m[4] >= 0 {
+						use(string(source[m[4]:m[5]]), m[0])
+					} else {
+						use(mongooseCollection(string(source[m[2]:m[3]])), m[0])
+					}
+				}
+			}
+			// Collection constants often sit in a constants class the
+			// repository imports (MongoConstant.java): read one hop.
+			hop := append([]string{edge.FileID}, d.imports[edge.FileID]...)
+			texts := map[string][]byte{}
+			constants := map[string]string{}
+			for _, id := range hop {
+				text := source
+				if id != edge.FileID {
+					text = d.in.ReadSource(d.files[id].RelPath)
+				}
+				texts[id] = text
+				for _, m := range javaConstant.FindAllSubmatch(text, -1) {
+					constants[string(m[1])] = string(m[2])
+				}
+			}
+			for _, id := range hop {
+				text := texts[id]
+				for _, m := range collectionDecl.FindAllSubmatchIndex(text, -1) {
+					name := ""
+					switch {
+					case m[2] >= 0:
+						name = string(text[m[2]:m[3]])
+					case m[4] >= 0:
+						name = constants[string(text[m[4]:m[5]])]
+					default:
+						name = string(text[m[6]:m[7]])
+					}
+					if name == "" || (id != edge.FileID && m[6] < 0) {
+						continue // an annotation counts in its own file only
+					}
+					if users[name] == nil {
+						users[name] = map[string]string{}
+					}
+					if _, ok := users[name][file.RelPath]; !ok {
+						users[name][file.RelPath] = ref(d.files[id].RelPath, lineAt(text, m[0]))
+					}
 				}
 			}
 		}

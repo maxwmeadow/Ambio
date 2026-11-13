@@ -20,6 +20,14 @@ import (
 // container inside the platform instead of placing both around the same code.
 func (d *detection) readHosting() {
 	containers := map[string]string{} // Dockerfile path → container key
+	// What a Dockerfile builds: the context compose gives it, else its folder.
+	// Variants beside one compose builds (Quarkus's src/main/docker holds
+	// Dockerfile.jvm, .native, ...) build the same folder: one container.
+	builds := d.composeBuilds()
+	folderBuilds := map[string]string{}
+	for dockerfile, context := range builds {
+		folderBuilds[path.Dir(dockerfile)] = context
+	}
 	for file := range d.in.Config {
 		name := path.Base(file)
 		if name != "Dockerfile" && !strings.HasPrefix(name, "Dockerfile.") {
@@ -30,14 +38,30 @@ func (d *detection) readHosting() {
 			continue
 		}
 		dir := path.Dir(file)
+		hosted, built := builds[file]
+		if !built {
+			hosted, built = folderBuilds[dir]
+		}
+		if module, ok := strings.CutSuffix(dir, "src/main/docker"); !built && ok {
+			// Quarkus generates src/main/docker/Dockerfile.jvm, .native, ...;
+			// each builds the module the folder sits in.
+			hosted, built = path.Clean(strings.TrimSuffix(module, "/")), true
+			if module == "" {
+				hosted = "."
+			}
+		}
 		instance := folderLabel(dir)
-		if variant := strings.TrimPrefix(name, "Dockerfile."); variant != name {
-			instance += "." + variant
+		if built {
+			instance = folderLabel(hosted)
+		} else {
+			hosted = dir
+			if variant := strings.TrimPrefix(name, "Dockerfile."); variant != name {
+				instance += "." + variant
+			}
 		}
 		p := d.instance(s, instance)
 		p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: file})
-		p.Contents = append(p.Contents, Content{Kind: "hosts", Name: folderLabel(dir),
-			Detail: map[string]any{"dir": dir, "config": file}, Evidence: file})
+		addContent(p, "hosts", folderLabel(hosted), map[string]any{"dir": hosted, "config": file}, file)
 		containers[file] = proposalKey(p)
 	}
 	// The container a platform builds from: its named Dockerfile, else one

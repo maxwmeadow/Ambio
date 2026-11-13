@@ -28,6 +28,10 @@ const CONTENT_TITLE: Record<string, string> = {
   collection: 'Collections',
   flag: 'Flag keys',
   model: 'Models',
+  route: 'Routes',
+  bucket: 'Buckets',
+  function: 'Functions',
+  database: 'Databases',
 }
 
 export function DetailPanel() {

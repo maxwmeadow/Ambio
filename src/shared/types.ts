@@ -371,8 +371,10 @@ export interface InfraRequirement {
 /** A package detection saw but could not attribute to one service. */
 export interface InfraUnresolved {
   Package: string
-  Candidates: string[]
+  Candidates: string[] | null
   Evidence: string
+  /** What was seen when there are no candidates: a client for a service Ambio does not know. */
+  Detail?: string
 }
 
 export interface InfraPolicies {

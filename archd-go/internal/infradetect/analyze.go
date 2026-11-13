@@ -40,12 +40,21 @@ type EnvRead struct {
 	Line   int
 }
 
+// URLRef is one quoted URL literal in a source file.
+type URLRef struct {
+	FileID string
+	URL    string
+	Line   int
+}
+
 // Inputs is everything detection looks at for one root.
 type Inputs struct {
 	Files    []File
 	Imports  []Import
 	Packages []PackageUse
 	EnvReads []EnvRead
+	// URLs are the URL literals in source files: APIs called over plain HTTP.
+	URLs []URLRef
 	// Config holds project files detection reads directly, by relative path:
 	// package manifests, .env.example / .env, docker-compose.yml, vercel.json,
 	// .github/workflows/*.yml, fly.toml, ...
@@ -122,11 +131,14 @@ type Requirement struct {
 }
 
 // Unresolved is evidence detection saw but could not attribute to exactly one
-// service - boto3 alone could be any of five AWS services. The agent decides.
+// service - a boto3 session handed elsewhere could reach any AWS service. The
+// agent decides. Detail says what was seen when there are no candidates: a
+// client for a service the registry does not know.
 type Unresolved struct {
 	Package    string
 	Candidates []string
 	Evidence   string
+	Detail     string `json:",omitempty"`
 }
 
 // Result is the full detection output for one root.
@@ -166,10 +178,13 @@ func languageFamily(language string) string {
 // Analyze turns evidence into proposals.
 func Analyze(in Inputs) Result {
 	d := newDetection(in)
+	d.readIaC()
 	d.matchPackages()
+	d.matchURLs()
 	d.dropInfraJobs()
 	d.readManifests()
 	d.readConfig()
+	d.settleUndecided()
 	d.foldGenerics()
 	d.collectRequirements()
 	d.linkEnvReaders()
@@ -189,13 +204,27 @@ type detection struct {
 	proposals   map[string]*Proposal
 	unresolved  []Unresolved
 	requirement []Requirement
+	// undecided package uses wait for the whole project's evidence: a boto3
+	// file that names no client is the project's one AWS service, if it has one.
+	undecided    []undecidedUse
+	sourceFacts  map[string]*sourceFacts
+	knownClients map[string]bool
+	resourceIdx  *resourceIndex
+	declared     map[string]bool // service|file pairs an IaC file already declared
+	urlsByFile   map[string][]URLRef
+}
+
+type undecidedUse struct {
+	use        PackageUse
+	candidates []registry.Service
+	umbrella   bool // only umbrella SDKs claim the package
 }
 
 func newDetection(in Inputs) *detection {
 	d := &detection{
 		in: in, files: map[string]File{}, importers: map[string][]string{}, imports: map[string][]string{},
 		envByName: map[string][]EnvRead{}, envDeclared: map[string]string{}, envPresent: map[string]bool{},
-		proposals: map[string]*Proposal{},
+		proposals: map[string]*Proposal{}, sourceFacts: map[string]*sourceFacts{},
 	}
 	for _, f := range in.Files {
 		d.files[f.ID] = f
@@ -210,7 +239,12 @@ func newDetection(in Inputs) *detection {
 	for _, r := range in.EnvReads {
 		d.envByName[r.Name] = append(d.envByName[r.Name], r)
 	}
+	d.urlsByFile = map[string][]URLRef{}
+	for _, u := range in.URLs {
+		d.urlsByFile[u.FileID] = append(d.urlsByFile[u.FileID], u)
+	}
 	d.readEnvFiles()
+	d.readComposeEnv()
 	return d
 }
 
@@ -253,26 +287,45 @@ func (d *detection) proposal(service registry.Service) *Proposal {
 func (d *detection) servicesForPackage(family, pkg string) []registry.Service {
 	var named, generic []registry.Service
 	for _, s := range d.in.Registry.All() {
-		if s.Detect == nil {
+		if s.Detect == nil || !packageListed(s.Detect.Packages[family], family, pkg) {
 			continue
 		}
-		for _, candidate := range s.Detect.Packages[family] {
-			if candidate == pkg || ((family == "go" || family == "rb") && strings.HasPrefix(pkg, candidate+"/")) ||
-				((family == "py" || family == "java" || family == "cs" || family == "swift" || family == "ex") && strings.HasPrefix(pkg, candidate+".")) ||
-				(family == "php" && strings.HasPrefix(pkg, candidate+`\`)) {
-				if s.Provider == "generic" {
-					generic = append(generic, s)
-				} else {
-					named = append(named, s)
-				}
-				break
-			}
+		if s.Provider == "generic" {
+			generic = append(generic, s)
+		} else {
+			named = append(named, s)
 		}
 	}
 	if len(named) > 0 {
 		return named
 	}
 	return generic
+}
+
+// sdkServices lists the services an umbrella package can reach (boto3 →
+// every AWS service it has a client for). Loading it says nothing on its own.
+func (d *detection) sdkServices(family, pkg string) []registry.Service {
+	var out []registry.Service
+	for _, s := range d.in.Registry.All() {
+		if s.Detect != nil && packageListed(s.Detect.SDKs[family], family, pkg) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// packageListed matches an import against a registry list. Go and Ruby match
+// by module prefix, dotted languages at a dot, PHP by namespace
+// (Aws\S3\S3Client is Aws\S3's).
+func packageListed(list []string, family, pkg string) bool {
+	for _, candidate := range list {
+		if candidate == pkg || ((family == "go" || family == "rb") && strings.HasPrefix(pkg, candidate+"/")) ||
+			((family == "py" || family == "java" || family == "cs" || family == "swift" || family == "ex") && strings.HasPrefix(pkg, candidate+".")) ||
+			(family == "php" && strings.HasPrefix(pkg, candidate+`\`)) {
+			return true
+		}
+	}
+	return false
 }
 
 // foldGenerics: a library that only names its role (knex is "some SQL
@@ -372,6 +425,14 @@ var roleEnvPrefixes = map[string][]string{
 	"observability": {"LOG_LEVEL", "OTEL_"},
 }
 
+// roleEnvSuffixes name a role's resource at the end: ORDERS_TABLE is a
+// table, UPLOADS_BUCKET a bucket, JOBS_QUEUE_URL a queue.
+var roleEnvSuffixes = map[string][]string{
+	"database": {"_TABLE", "_TABLE_NAME"},
+	"storage":  {"_BUCKET", "_BUCKET_NAME"},
+	"queue":    {"_QUEUE", "_QUEUE_URL", "_QUEUE_NAME", "_TOPIC", "_TOPIC_ARN"},
+}
+
 // envMatches reports whether a variable belongs to a service: its registry
 // patterns, its provider's own prefix (AWS_REGION is an AWS setting whichever
 // AWS service reads it), or its role's generic prefixes.
@@ -384,6 +445,7 @@ func envMatches(s registry.Service, name string) bool {
 // only its role's generic prefix (1). DATABASE_URL is Postgres's by pattern
 // and only generically MongoDB's.
 func envMatchStrength(s registry.Service, name string) int {
+	name = withoutPublicPrefix(name)
 	best := 0
 	if s.Detect != nil {
 		for _, pattern := range s.Detect.EnvPatterns {
@@ -407,44 +469,102 @@ func envMatchStrength(s registry.Service, name string) int {
 				best = 1
 			}
 		}
+		for _, suffix := range roleEnvSuffixes[s.Category] {
+			if strings.HasSuffix(name, suffix) {
+				best = 1
+			}
+		}
 	}
 	return best
 }
 
+// publicEnvPrefixes are what frontend build tools require before a variable
+// they expose to the browser: VITE_COGNITO_DOMAIN is a Cognito setting.
+var publicEnvPrefixes = []string{"NEXT_PUBLIC_", "NUXT_PUBLIC_", "EXPO_PUBLIC_", "REACT_APP_", "VITE_", "PUBLIC_", "GATSBY_", "VUE_APP_"}
+
+func withoutPublicPrefix(name string) string {
+	for _, prefix := range publicEnvPrefixes {
+		if strings.HasPrefix(name, prefix) && len(name) > len(prefix) {
+			return name[len(prefix):]
+		}
+	}
+	return name
+}
+
 // matchPackages attributes every package use to a service and separates the
 // role's own files (IMPLEMENTS) from the files that use it (USES).
+//
+// A package one service owns is that service. A package several services
+// share (sqlalchemy, firebase) is settled by what the file names - a
+// connection URL, a client, a code pattern - and the file reaches every
+// service it names. An umbrella SDK (boto3) counts only for what the file
+// names; one that names nothing waits for settleUndecided.
 func (d *detection) matchPackages() {
 	byService := map[string][]PackageUse{}
 	services := map[string]registry.Service{}
+	add := func(s registry.Service, use PackageUse) {
+		byService[s.ID] = append(byService[s.ID], use)
+		services[s.ID] = s
+	}
 	for _, use := range d.in.Packages {
 		file, ok := d.files[use.FileID]
 		if !ok {
 			continue
 		}
 		family := languageFamily(file.Language)
-		candidates := d.servicesForPackage(family, use.Package)
-		if len(candidates) > 1 {
-			candidates = d.narrowBySource(file, candidates)
-		}
-		if len(candidates) > 1 {
-			candidates = d.narrowByEnv(candidates)
-		}
-		switch len(candidates) {
-		case 0:
+		direct := d.servicesForPackage(family, use.Package)
+		shared := d.sdkServices(family, use.Package)
+		if len(direct) == 0 && len(shared) == 0 {
 			continue
-		case 1:
-			byService[candidates[0].ID] = append(byService[candidates[0].ID], use)
-			services[candidates[0].ID] = candidates[0]
-		default:
-			ids := make([]string, 0, len(candidates))
-			for _, c := range candidates {
-				ids = append(ids, c.ID)
+		}
+		if len(direct) == 1 && len(shared) == 0 {
+			add(direct[0], use)
+			continue
+		}
+		facts := d.facts(file)
+		var named []registry.Service
+		seen := map[string]bool{}
+		for _, c := range append(append([]registry.Service{}, direct...), shared...) {
+			if !seen[c.ID] && namedBy(c, facts) {
+				named = append(named, c)
 			}
-			d.unresolved = append(d.unresolved, Unresolved{Package: use.Package, Candidates: ids,
-				Evidence: ref(file.RelPath, use.Line)})
+			seen[c.ID] = true
+		}
+		switch {
+		case len(named) > 0:
+			for _, s := range named {
+				add(s, use)
+			}
+		case len(direct) == 1:
+			add(direct[0], use)
+		case len(direct) > 1:
+			if candidates := d.narrowByEnv(direct); len(candidates) == 1 {
+				add(candidates[0], use)
+			} else {
+				d.undecided = append(d.undecided, undecidedUse{use: use, candidates: candidates})
+			}
+		default:
+			if unknown := d.unknownClients(facts); len(unknown) > 0 {
+				d.unresolved = append(d.unresolved, Unresolved{Package: use.Package, Evidence: ref(file.RelPath, use.Line),
+					Detail: "creates a " + strings.Join(unknown, ", ") + " client, which is not a service Ambio knows yet"})
+			} else if facts == nil || len(facts.clients) == 0 {
+				d.undecided = append(d.undecided, undecidedUse{use: use, candidates: shared, umbrella: true})
+			}
+			// A file whose only clients are identity or configuration
+			// (sts, ssm) reaches no infrastructure.
 		}
 	}
-	for id, uses := range byService {
+	d.attributeAll(byService, services)
+}
+
+func (d *detection) attributeAll(byService map[string][]PackageUse, services map[string]registry.Service) {
+	ids := make([]string, 0, len(byService))
+	for id := range byService {
+		ids = append(ids, id)
+	}
+	sort.Strings(ids)
+	for _, id := range ids {
+		uses := byService[id]
 		p := d.proposal(services[id])
 		if p.Category == "scheduler" {
 			d.attributeScheduler(p, uses)
@@ -452,6 +572,44 @@ func (d *detection) matchPackages() {
 		}
 		d.attribute(p, uses)
 	}
+}
+
+// settleUndecided gives a package use that named no service to the project's
+// one candidate found by other evidence (a boto3 session passed around in a
+// project whose only AWS service is S3). Several stay for the agent, narrowed
+// to the ones the project has.
+func (d *detection) settleUndecided() {
+	byService := map[string][]PackageUse{}
+	services := map[string]registry.Service{}
+	for _, u := range d.undecided {
+		candidates := u.candidates
+		var inProject []registry.Service
+		for _, c := range candidates {
+			if p := d.proposals[c.ID]; p != nil && !p.DeclaredOnly {
+				inProject = append(inProject, c)
+			}
+		}
+		if len(inProject) > 0 {
+			candidates = inProject
+		} else if u.umbrella && len(candidates) == 1 {
+			// transformers that names no Hugging Face model is local ML, not
+			// the Hub: an umbrella SDK alone is no evidence.
+			continue
+		}
+		if len(candidates) == 1 {
+			byService[candidates[0].ID] = append(byService[candidates[0].ID], u.use)
+			services[candidates[0].ID] = candidates[0]
+			continue
+		}
+		ids := make([]string, 0, len(candidates))
+		for _, c := range candidates {
+			ids = append(ids, c.ID)
+		}
+		d.unresolved = append(d.unresolved, Unresolved{Package: u.use.Package, Candidates: ids,
+			Evidence: ref(d.files[u.use.FileID].RelPath, u.use.Line)})
+	}
+	d.undecided = nil
+	d.attributeAll(byService, services)
 }
 
 // attributeScheduler: the file that loads a scheduler SDK is the scheduler
@@ -595,7 +753,7 @@ func (d *detection) loadsAnyPackage(fileID string) bool {
 	for _, use := range d.in.Packages {
 		if use.FileID == fileID {
 			family := languageFamily(d.files[fileID].Language)
-			if len(d.servicesForPackage(family, use.Package)) > 0 {
+			if len(d.servicesForPackage(family, use.Package)) > 0 || len(d.sdkServices(family, use.Package)) > 0 {
 				return true
 			}
 		}
@@ -648,7 +806,7 @@ func (d *detection) result() Result {
 }
 
 func sortProposal(p *Proposal) {
-	sort.Slice(p.Edges, func(i, j int) bool {
+	sort.SliceStable(p.Edges, func(i, j int) bool {
 		if p.Edges[i].Kind != p.Edges[j].Kind {
 			return p.Edges[i].Kind < p.Edges[j].Kind
 		}
@@ -657,6 +815,15 @@ func sortProposal(p *Proposal) {
 		}
 		return p.Edges[i].Item < p.Edges[j].Item
 	})
+	// Two channels finding the same relationship is one relationship.
+	edges := p.Edges[:0]
+	for i, e := range p.Edges {
+		if i > 0 && e.Kind == p.Edges[i-1].Kind && e.FileID == p.Edges[i-1].FileID && e.Item == p.Edges[i-1].Item {
+			continue
+		}
+		edges = append(edges, e)
+	}
+	p.Edges = edges
 	sort.Slice(p.Implementations, func(i, j int) bool {
 		return p.Implementations[i].Kind+p.Implementations[i].Ref < p.Implementations[j].Kind+p.Implementations[j].Ref
 	})
