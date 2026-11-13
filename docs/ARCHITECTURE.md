@@ -1126,6 +1126,14 @@ claims, and folds into the one named service of its role when there is one.
 
 Infrastructure as code is read first (`iac.go`), because declared services
 settle ambiguous imports later: CDK files (found by their CDK package imports,
+Hosting evidence uses `hosts` items with a source directory or file and an
+optional Docker instance (`via`). `hostingPlan.ts` chooses visual parents for
+unplaced confirmed hosts from those paths and explicit deployment edges. The
+Floor scene worker sizes and places the resulting subtree through the shared
+system packing and incremental layout, then the regular Floor batch persists
+its geometry and containment. Confirm All stages the confirmed frames until
+its decisions have been submitted so the worker can place them together.
+
 read through `ReadSource`) map each `aws_<module>` to the service whose
 `AWS::<Namespace>::` resource prefix it wraps; CloudFormation/SAM, serverless.yml,
 Terraform, Bicep/ARM, Kubernetes/Helm, wrangler, firebase.json, platform files

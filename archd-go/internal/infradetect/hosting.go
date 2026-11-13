@@ -6,7 +6,10 @@ import (
 	"encoding/json"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 )
 
 // readHosting finds what runs the code and which part of the project each
@@ -25,46 +28,63 @@ func (d *detection) readHosting() {
 	// Dockerfile.jvm, .native, ...) build the same folder: one container.
 	builds := d.composeBuilds()
 	folderBuilds := map[string]string{}
-	for dockerfile, context := range builds {
-		folderBuilds[path.Dir(dockerfile)] = context
-	}
+	contextOwner := map[string]string{}
+	var dockerfiles []string
 	for file := range d.in.Config {
 		name := path.Base(file)
-		if name != "Dockerfile" && !strings.HasPrefix(name, "Dockerfile.") {
-			continue
+		if name == "Dockerfile" || strings.HasPrefix(name, "Dockerfile.") {
+			dockerfiles = append(dockerfiles, file)
 		}
+	}
+	sort.Strings(dockerfiles)
+	for _, dockerfile := range dockerfiles {
+		if context, ok := builds[dockerfile]; ok {
+			folderBuilds[path.Dir(dockerfile)] = context
+			if contextOwner[context] == "" {
+				contextOwner[context] = dockerfile
+			}
+		}
+	}
+	for _, file := range dockerfiles {
+		name := path.Base(file)
 		s, ok := d.in.Registry.Get("docker/docker")
 		if !ok {
 			continue
 		}
 		dir := path.Dir(file)
 		hosted, built := builds[file]
-		if !built {
-			hosted, built = folderBuilds[dir]
-		}
-		if module, ok := strings.CutSuffix(dir, "src/main/docker"); !built && ok {
+		module, quarkus := strings.CutSuffix("/"+dir, "/src/main/docker")
+		if quarkus && !built {
 			// Quarkus generates src/main/docker/Dockerfile.jvm, .native, ...;
 			// each builds the module the folder sits in.
-			hosted, built = path.Clean(strings.TrimSuffix(module, "/")), true
-			if module == "" {
-				hosted = "."
+			hosted, built = folderBuilds[dir]
+			if !built {
+				hosted, built = path.Clean(strings.TrimPrefix(module, "/")), true
 			}
 		}
-		instance := folderLabel(dir)
-		if built {
-			instance = folderLabel(hosted)
-		} else {
+		if !built {
 			hosted = dir
-			if variant := strings.TrimPrefix(name, "Dockerfile."); variant != name {
-				instance += "." + variant
+		}
+		instance := folderLabel(hosted)
+		if !quarkus {
+			switch {
+			case built && contextOwner[hosted] != file:
+				instance = file
+			case !built && name != "Dockerfile":
+				instance += "." + strings.TrimPrefix(name, "Dockerfile.")
 			}
 		}
 		p := d.instance(s, instance)
 		p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: file})
-		addContent(p, "hosts", folderLabel(hosted), map[string]any{"dir": hosted, "config": file}, file)
+		if quarkus {
+			addHostedPath(p, hosted, "", "", file)
+		} else {
+			d.readDockerSources(p, file, hosted, built)
+		}
 		containers[file] = proposalKey(p)
 		d.readDockerfileImages(file)
 	}
+	d.linkKubernetesImages(containers)
 	// The container a platform builds from: its named Dockerfile, else one
 	// sitting in the folder it deploys.
 	containerFor := func(dockerfile, dir string) string {
@@ -82,11 +102,7 @@ func (d *detection) readHosting() {
 		}
 		p := d.proposal(s)
 		p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: file})
-		detail := map[string]any{"dir": dir, "config": file}
-		if via := containerFor(dockerfile, dir); via != "" {
-			detail["via"] = via
-		}
-		p.Contents = append(p.Contents, Content{Kind: "hosts", Name: folderLabel(dir), Detail: detail, Evidence: file})
+		addHostedPath(p, dir, "", containerFor(dockerfile, dir), file)
 	}
 
 	for _, file := range d.configFiles("fly.toml") {
@@ -151,6 +167,285 @@ func (d *detection) readHosting() {
 	for _, file := range d.configFiles("vercel.json") {
 		host("vercel/platform", file, path.Dir(file), "")
 	}
+}
+
+func addHostedPath(p *Proposal, dir, file, via, config string) {
+	detail := map[string]any{"config": config}
+	name := folderLabel(dir)
+	if file != "" {
+		detail["file"] = file
+		name = file
+	} else {
+		detail["dir"] = dir
+	}
+	if via != "" {
+		detail["via"] = via
+		for i := range p.Contents {
+			existing := &p.Contents[i]
+			if existing.Kind != "hosts" || existing.Name != name || existing.Detail["via"] == via {
+				continue
+			}
+			if existing.Detail["via"] == nil {
+				existing.Detail, existing.Evidence = detail, config
+				return
+			}
+			name += " via " + strings.TrimPrefix(via, "docker/docker#")
+			break
+		}
+	}
+	addContent(p, "hosts", name, detail, config)
+}
+
+var dockerCopy = regexp.MustCompile(`(?mi)^[ \t]*(?:COPY|ADD)[ \t]+([^\r\n]+)`)
+var dockerContinuation = regexp.MustCompile(`\\[ \t]*\r?\n[ \t]*`)
+
+// COPY/ADD describe the source included in an image. A Compose context is
+// authoritative. For a standalone Dockerfile, look up its ancestors when
+// the literal sources resolve better there than beside the Dockerfile.
+func (d *detection) readDockerSources(p *Proposal, file, context string, explicit bool) {
+	var sources []string
+	for _, match := range dockerCopy.FindAllStringSubmatch(dockerContinuation.ReplaceAllString(string(d.in.Config[file]), " "), -1) {
+		args := strings.TrimSpace(match[1])
+		for strings.HasPrefix(args, "--") {
+			flag, rest, _ := strings.Cut(args, " ")
+			args = strings.TrimSpace(rest)
+			if strings.HasPrefix(flag, "--from=") {
+				args = ""
+				break
+			}
+		}
+		var fields []string
+		if strings.HasPrefix(args, "[") {
+			if json.Unmarshal([]byte(args), &fields) != nil {
+				continue
+			}
+		} else {
+			fields = strings.Fields(args)
+		}
+		if len(fields) >= 2 {
+			sources = append(sources, fields[:len(fields)-1]...)
+		}
+	}
+	if len(sources) == 0 {
+		addHostedPath(p, context, "", "", file)
+		return
+	}
+	files, dirs := map[string]bool{}, map[string]bool{}
+	sourceFiles := map[string]bool{}
+	for _, f := range d.in.Files {
+		files[f.RelPath] = true
+		sourceFiles[f.RelPath] = true
+	}
+	for config := range d.in.Config {
+		files[config] = true
+	}
+	for file := range files {
+		for dir := path.Dir(file); !dirs[dir]; dir = path.Dir(dir) {
+			dirs[dir] = true
+			if dir == "." {
+				break
+			}
+		}
+	}
+	var bestDirs, bestFiles []string
+	bestScore := 0
+	for base := context; ; base = path.Dir(base) {
+		var matchedDirs, matchedFiles []string
+		score := 0
+		for _, src := range sources {
+			if strings.ContainsAny(src, "$:\\") || strings.HasPrefix(src, "<<") {
+				continue
+			}
+			target := path.Join(base, path.Clean("/" + src)[1:])
+			switch {
+			case dirs[target]:
+				matchedDirs = append(matchedDirs, target)
+			case files[target]:
+				matchedFiles = append(matchedFiles, target)
+			case strings.ContainsAny(src, "*?["):
+				if dirs[path.Dir(target)] {
+					// A manifest wildcard helps locate the build context.
+					// It does not claim the rest of its directory.
+					score++
+				}
+				continue
+			default:
+				continue
+			}
+			score++
+		}
+		if score > bestScore {
+			bestScore, bestDirs, bestFiles = score, matchedDirs, matchedFiles
+		}
+		if explicit || base == "." {
+			break
+		}
+	}
+	for _, dir := range bestDirs {
+		addHostedPath(p, dir, "", "", file)
+	}
+	for _, source := range bestFiles {
+		if sourceFiles[source] && !WantsConfig(source) {
+			addHostedPath(p, "", source, "", file)
+		}
+	}
+}
+
+// A workflow can deploy a build artifact. Walk back to its owning module
+// when a prebuilt path contains no indexed source.
+func (d *detection) readStaticWebAppWorkflow(p *Proposal, file string) {
+	type step struct {
+		Uses string
+		With map[string]string
+	}
+	var workflow struct {
+		Jobs map[string]struct{ Steps []step }
+	}
+	if yaml.Unmarshal(d.in.Config[file], &workflow) != nil {
+		return
+	}
+	var jobs []string
+	for job := range workflow.Jobs {
+		jobs = append(jobs, job)
+	}
+	sort.Strings(jobs)
+	for _, job := range jobs {
+		for _, step := range workflow.Jobs[job].Steps {
+			if !strings.HasPrefix(strings.ToLower(step.Uses), "azure/static-web-apps-deploy@") ||
+				step.With["action"] == "close" {
+				continue
+			}
+			for _, part := range []string{"app", "api"} {
+				location := step.With[part+"_location"]
+				if location == "" || strings.ContainsAny(location, "$:\\") {
+					continue
+				}
+				dir := path.Clean(strings.TrimLeft(location, "/"))
+				if dir == ".." || strings.HasPrefix(dir, "../") {
+					continue
+				}
+				if strings.EqualFold(step.With["skip_"+part+"_build"], "true") {
+					if !d.hasHostingSource(dir) {
+						dir = d.sourceModule(path.Dir(dir))
+					}
+				}
+				if dir != "" && d.hasHostingSource(dir) {
+					addHostedPath(p, dir, "", "", file)
+				}
+			}
+		}
+	}
+}
+
+func (d *detection) hasHostingSource(dir string) bool {
+	for _, f := range d.in.Files {
+		if (dir == "." || strings.HasPrefix(f.RelPath, dir+"/")) && !isTestFile(f.RelPath) {
+			return true
+		}
+	}
+	return false
+}
+
+func (d *detection) sourceModule(dir string) string {
+	for {
+		for _, manifest := range []string{"package.json", "pom.xml", "build.gradle", "build.gradle.kts", "go.mod",
+			"pyproject.toml", "requirements.txt", "Cargo.toml", "Gemfile", "composer.json"} {
+			if _, ok := d.in.Config[path.Join(dir, manifest)]; ok && d.hasHostingSource(dir) {
+				return dir
+			}
+		}
+		if dir == "." {
+			break
+		}
+		dir = path.Dir(dir)
+	}
+	return ""
+}
+
+// A Helm application chart shipped inside its matching source module is
+// evidence of where the workload comes from, even when its image is templated.
+// A shared chart directory or a chart with no workload leaves source unknown.
+func (d *detection) hostHelmApplication(p *Proposal, file string) {
+	var chart struct {
+		Name string
+		Type string
+	}
+	if yaml.Unmarshal(d.in.Config[file], &chart) != nil || chart.Name == "" || chart.Type == "library" {
+		return
+	}
+	dir := path.Dir(file)
+	module := d.sourceModule(path.Dir(dir))
+	if module == "" || module == "." || path.Base(module) != chart.Name {
+		return
+	}
+	for template, body := range d.in.Config {
+		if !strings.HasPrefix(template, dir+"/templates/") {
+			continue
+		}
+		if kind := k8sKind.FindSubmatch(body); kind != nil && string(kind[1]) != "Service" && string(kind[1]) != "Ingress" {
+			addHostedPath(p, module, "", "", file)
+			return
+		}
+	}
+}
+
+// A literal Kubernetes workload image can be traced to Compose's explicit
+// image/build pair. Match the repository path (ignoring tag and digest).
+func (d *detection) linkKubernetesImages(containers map[string]string) {
+	p := d.proposals["kubernetes/kubernetes"]
+	if p == nil || len(containers) == 0 {
+		return
+	}
+	images := map[string]map[string]string{}
+	for _, file := range d.composeFiles() {
+		for _, service := range parseCompose(d.in.Config[file]) {
+			image := imageRepository(service.image)
+			dockerfile, dir := composeBuild(path.Dir(file), service)
+			container := containers[dockerfile]
+			if image == "" || container == "" {
+				continue
+			}
+			if images[image] == nil {
+				images[image] = map[string]string{}
+			}
+			images[image][container] = dir
+		}
+	}
+	if len(images) == 0 {
+		return
+	}
+	var manifests []string
+	for file := range d.in.Config {
+		if isKubernetesPath(file) {
+			manifests = append(manifests, file)
+		}
+	}
+	sort.Strings(manifests)
+	for _, file := range manifests {
+		for _, doc := range splitYAMLDocuments(d.in.Config[file]) {
+			kind := k8sKind.FindSubmatch(doc.text)
+			if kind == nil || string(kind[1]) == "Service" || string(kind[1]) == "Ingress" {
+				continue
+			}
+			for _, match := range k8sImage.FindAllSubmatch(doc.text, -1) {
+				owners := images[imageRepository(string(match[1]))]
+				if len(owners) != 1 {
+					continue
+				}
+				for container, dir := range owners {
+					addHostedPath(p, dir, "", container, file)
+				}
+			}
+		}
+	}
+}
+
+func imageRepository(image string) string {
+	image = strings.SplitN(image, "@", 2)[0]
+	if tag := strings.LastIndex(image, ":"); tag > strings.LastIndex(image, "/") {
+		image = image[:tag]
+	}
+	return image
 }
 
 var (

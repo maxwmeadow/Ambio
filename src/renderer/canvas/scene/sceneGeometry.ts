@@ -12,6 +12,7 @@ export type GeometryDependency = Pick<DbDependency, 'src' | 'dst'>
 export interface FloorGeometryInput {
   systems: GeometrySystem[]; files: GeometryFile[]; infraNodes: GeometryInfra[]; notes?: GeometryFile[]
   dependencies: GeometryDependency[]; layouts: FloorLayout[]; placements: Map<string, GeneratedPlacement>
+  incomingParents?: Map<string, string>
 }
 export function numericGeometryInput(...args: Parameters<typeof numericGeometryInputSteps>): FloorGeometryInput {
   const steps = numericGeometryInputSteps(...args)
@@ -729,6 +730,7 @@ export function* prepareFloorGeometrySteps(
   floorLayouts: FloorLayout[],
   generatedPlacements: Map<string, GeneratedPlacement> = new Map(),
   notes: GeometryFile[] = [],
+  incomingParents: ReadonlyMap<string, string> = new Map(),
 ): Generator<void, PreparedFloorGeometry, void> {
   let work = 0
   files = [...files, ...notes]
@@ -751,6 +753,12 @@ export function* prepareFloorGeometrySteps(
   for (const system of systems) parentById.set(system.id, layoutsById.has(system.id) ? layoutsById.get(system.id)!.parentNodeId : system.parentId)
   for (const file of files) parentById.set(file.id, layoutsById.has(file.id) ? layoutsById.get(file.id)!.parentNodeId : file.systemId)
   for (const infra of infraNodes) parentById.set(infra.id, layoutsById.get(infra.id)?.parentNodeId ?? null)
+  const reparented = new Set<string>()
+  for (const [child, parent] of incomingParents) {
+    if (!nodeTypes.has(child) || !nodeTypes.has(parent) || parentById.get(child) === parent) continue
+    parentById.set(child, parent)
+    reparented.add(child)
+  }
 
   // Invalid/missing parents and cycles degrade to root instead of making the
   // graph disappear. The API rejects new invalid writes; this protects legacy DBs.
@@ -812,15 +820,25 @@ export function* prepareFloorGeometrySteps(
   // than what it holds and post-hoc growth never creates sibling overlap.
   const freshPackPositions = new Map<string, { x: number; y: number }>()
   const freshPackSizes = new Map<string, { width: number; height: number }>()
-  if (initialGraphLayout) {
-    const sizeOf = (id: string) => freshPackSizes.get(id) ?? defaultSize(id)
+  const incomingFrames = new Set([...reparented].map(id => parentById.get(id)).filter((id): id is string => !!id))
+  if (initialGraphLayout || incomingFrames.size) {
+    const sizeOf = (id: string) => {
+      const size = freshPackSizes.get(id) ?? layoutsById.get(id) ?? defaultSize(id)
+      const scale = layoutsById.get(id)?.scale ?? 1
+      return { width: size.width * scale, height: size.height * scale }
+    }
     const packedFrames = new Set<string>()
     const packContainer = (containerId: string) => {
       if (packedFrames.has(containerId)) return
       packedFrames.add(containerId)
       const children = siblingsByParent.get(containerId) ?? []
-      for (const childId of children) if (siblingsByParent.has(childId)) packContainer(childId)
+      for (const childId of children) {
+        if (initialGraphLayout || incomingFrames.has(childId)) packContainer(childId)
+      }
       if (children.length === 0) return
+      // An occupied frame keeps its authored children. Incoming nodes find
+      // space in the existing frame through the normal incremental path.
+      if (children.some(child => layoutsById.has(child) && !reparented.has(child))) return
       const packed = packFrame(
         children.map(childId => ({ id: childId, ...sizeOf(childId) })),
         { baseGap: FRAME_ITEM_GAP },
@@ -828,7 +846,6 @@ export function* prepareFloorGeometrySteps(
       // The title chrome scales with the frame's presentation scale, and the
       // frame's size depends on the header in turn - iterate to the fixed
       // point so children never start under the rendered title band.
-      const base = defaultSize(containerId)
       const depth = depthOf(containerId)
       let insets = frameContentInsets(420, depth)
       for (let round = 0; round < 4; round++) {
@@ -846,20 +863,24 @@ export function* prepareFloorGeometrySteps(
         height: Math.max(220, packed.height + insets.top + insets.bottom),
       })
     }
-    for (const parentKey of siblingsByParent.keys()) {
+    for (const parentKey of initialGraphLayout ? siblingsByParent.keys() : incomingFrames) {
       if ((++work & 255) === 0) yield
       if (parentKey) packContainer(parentKey)
     }
   }
 
   const generatedLayoutNodeIds = new Set<string>()
+  const repacked = new Set([...freshPackSizes.keys()].filter(id => incomingFrames.has(id)))
   const placementCandidates = [...parentById].map(([id, parentId]) => {
-    const layout = layoutsById.get(id)
+    const saved = layoutsById.get(id)
+    const layout = reparented.has(id) || repacked.has(id) ? undefined : saved
     const fallback = defaultSize(id)
+    const size = layout ?? freshPackSizes.get(id) ?? saved ?? fallback
     const semantic = systemsById.get(id) ?? filesById.get(id) ?? infraById.get(id)
     const initialPosition = parentId === null ? initialGraphLayout?.get(id) : undefined
-    let x = layout?.positionX ?? initialPosition?.x ?? semantic?.positionX ?? 0
-    let y = layout?.positionY ?? initialPosition?.y ?? semantic?.positionY ?? 0
+    const freshPlacement = reparented.has(id) || repacked.has(id)
+    let x = layout?.positionX ?? (freshPlacement ? 0 : initialPosition?.x ?? semantic?.positionX ?? 0)
+    let y = layout?.positionY ?? (freshPlacement ? 0 : initialPosition?.y ?? semantic?.positionY ?? 0)
     const fresh = freshPackPositions.get(id)
     if (!layout && x === 0 && y === 0 && fresh) {
       x = fresh.x
@@ -870,7 +891,9 @@ export function* prepareFloorGeometrySteps(
       id,
       parentId,
       layout,
+      saved,
       fallback,
+      size,
       x,
       y,
       placementPriority: layout ? 0 as const : (fresh || x !== 0 || y !== 0) ? 1 as const : 2 as const,
@@ -880,14 +903,13 @@ export function* prepareFloorGeometrySteps(
   // Database/API order is not spatial order. Register every persisted sibling
   // first so an incoming system/file cannot be placed underneath a persisted
   // node that happens to appear later in the snapshot.
-  // Infrastructure nobody has placed goes in a band below the map rather than
-  // wherever the packer finds a gap; it is placed after everything else so
-  // the band knows where the map ends.
+  // Non-hosting infrastructure on sheets uses the infrastructure band.
+  // Hosting frames enter the same sibling layout as systems.
   const bandedInfra: typeof placementCandidates = []
   for (const candidate of orderFramePlacementCandidates(placementCandidates)) {
     if ((++work & 255) === 0) yield
-    const { id, parentId, layout, fallback } = candidate
-    if (!layout && parentId === null && infraById.has(id)) {
+    const { id, parentId, layout, saved, fallback, size } = candidate
+    if (!layout && parentId === null && infraById.has(id) && infraById.get(id)?.category !== 'platform') {
       const remembered = generatedPlacements.get(id)
       if (!remembered || remembered.parentId !== null) {
         bandedInfra.push(candidate)
@@ -901,14 +923,14 @@ export function* prepareFloorGeometrySteps(
       // position depend on the current geometry of everything around it, so a
       // single drop scattered every unpersisted node in the frame.
       const remembered = generatedPlacements.get(id)
-      if (remembered && remembered.parentId === parentId) {
+      if (remembered && remembered.parentId === parentId && !repacked.has(id)) {
         x = remembered.x
         y = remembered.y
       } else {
         // A node indexed after the initial layout was persisted clusters in
         // beside its siblings instead of landing on a blind grid.
         const spot = placeIncoming(
-          { id, width: fallback.width, height: fallback.height },
+          { id, width: size.width * (saved?.scale ?? 1), height: size.height * (saved?.scale ?? 1) },
           occupied,
           {
             // Same clearance a drop or a repack would use, so a node that
@@ -928,13 +950,12 @@ export function* prepareFloorGeometrySteps(
       // the remembered guess must not outlive it.
       generatedPlacements.delete(id)
     }
-    const freshSize = freshPackSizes.get(id)
     const geometry = normalizeGeometry({
       x, y,
-      width: layout?.width ?? freshSize?.width ?? fallback.width,
-      height: layout?.height ?? freshSize?.height ?? fallback.height,
-      scale: layout?.scale ?? 1,
-      interiorScale: layout?.interiorScale ?? 1,
+      width: size.width,
+      height: size.height,
+      scale: saved?.scale ?? 1,
+      interiorScale: repacked.has(id) ? 1 : saved?.interiorScale ?? 1,
     }, fallback)
     geometryById.set(id, geometry)
     occupied.push({ x: geometry.x, y: geometry.y, width: geometry.width * geometry.scale, height: geometry.height * geometry.scale })
@@ -989,14 +1010,14 @@ export function* prepareFloorGeometrySteps(
     if ((++work & 255) === 0) yield
     const isContainer = systemsById.has(containerId) || infraById.get(containerId)?.category === 'platform'
     if (!isContainer || children.length === 0) continue
-    const hasIncomingChild = children.some(childId => !layoutsById.has(childId))
+    const hasIncomingChild = children.some(childId => generatedLayoutNodeIds.has(childId))
     const container = geometryById.get(containerId)
     if (!container) continue
     const childFrames = children.flatMap(childId => {
       const child = geometryById.get(childId)
       return child ? [child] : []
     })
-    if (layoutsById.has(containerId) && !hasIncomingChild) {
+    if (layoutsById.has(containerId) && !repacked.has(containerId) && !hasIncomingChild) {
       const placed = children.filter(childId => geometryById.has(childId))
       const contained = compressFrameToContainChildren(container, placed.map(childId => geometryById.get(childId)!), insetsOf(containerId).right)
       if (contained) {

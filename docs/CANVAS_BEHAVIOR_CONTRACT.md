@@ -392,9 +392,15 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   has no infra button.
 - Detected infrastructure is proposed and waits at the top of the sidebar
   until it is confirmed or dismissed. Dismissal is sticky.
-- A confirmed platform arranges its hosted systems once (containers inside
-  platforms, systems inside containers) without covering other nodes; after
-  that its contents are only moved by the person.
+- Confirm All introduces its hosting frames in one Floor layout pass.
+  Hosting and ordinary systems share sibling placement, packing, resizing,
+  Tidy Layout, and drag containment. The pass sizes new containers from their
+  contents before placing them beside existing systems and notes.
+- An unplaced confirmed host can collect systems from deployment evidence once.
+  A host is unplaced until the Floor has saved its layout row, so the record
+  lives in the project: a frame emptied on purpose stays empty on every
+  machine. Saved containment stays authored. A later outer deployment can
+  take a standalone container with its contents intact.
 - Selecting a sidebar row draws its relationships onto the canvas: lines to
   visible boxes, outlines, a label on each box, and edge markers for boxes out
   of view. Selecting a system or file while the sidebar is open lights the rows

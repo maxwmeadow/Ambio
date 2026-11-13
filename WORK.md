@@ -198,6 +198,8 @@ Plan and phases: [docs/INFRA.md](docs/INFRA.md).
 - ⬜ `infra-l5-runnability` **L5 runnability pre-flight** (can this project run locally; what is missing).
 - ⬜ `infra-l6-runtime` **L6 observe infrastructure at runtime.**
 - ⬜ `compose-yaml` **Parse compose files as YAML** (today a line scanner).
+- ⬜ `infra-before-mapping` **Map systems with deployment evidence and review hosting in setup.** Finish infra detection before launching the mapping agent, give every client the same deployment evidence, and review hosting placements alongside systems. **Done when** a frontend/backend fixture opens with both hosts and their approved systems already placed, shared code keeps one semantic home, and dismissing a host preserves its systems. [Implementation plan](docs/INFRA_MAPPING_PLAN.md).
+- ⬜ `infra-hosting-both-ways` **Hosting placement both ways after setup** (PRODUCT §1; plan §5). An agent can place a system in a confirmed host, move it between hosts, or lift it out through an optional parent field on existing `edit_infra` / `edit_systems` writes (no new tool; mind the MCP budget), journaled and shown in Review Changes; a person's drag into or out of a hosting frame reaches the next agent's `start_work` and `get_architecture`, which lists each host with its systems. **Done when** each direction has a test (MCP e2e, Playwright drag).
 
 ## Investigations and runtime
 
@@ -262,6 +264,9 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 ---
 
 ## Inbox
+
+- ⬜ `infra-docker-instance-names` When two Compose services build the same folder with different Dockerfiles, the second container's instance is its raw file path, so the node reads "Docker / backend/Dockerfile.dev". Name it by service or variant ("backend (dev)") without changing the first container's key, which existing nodes and dismissals are keyed by. Start: `readHosting` in `internal/infradetect/hosting.go`. (2026-11-13)
+- ⬜ `infra-helm-chart-source` A Helm chart links to local source only when it sits inside a module folder named exactly like the chart (DSLSV's `calculation-service`). Also use the chart's image repository matched to a Compose or CI image build, and `values.yaml` image names, so charts kept in a top-level `charts/` or `deploy/` folder find their source. Start: `hostHelmApplication`, `linkKubernetesImages`. (2026-11-13)
 
 - ⬜ `codex-native-review-fixture-flake` The native Codex UI test timed out waiting for the review findings in the follow-up prompt during the mapping recovery suite. It passed on an isolated rerun and on HEAD. (2026-11-11)
 - ⬜ `ambio-tools-agent-direction` Agents can't add or change Ambio tools servers yet (PRODUCT §1). They can only edit `~/.ambio/tools.json`, which the gateway watches. Add an `op` on an existing Ambio tool (MCP_SURFACE budget) to list, add, turn off and remove servers, the person seeing each change. (2026-11-11)
@@ -466,6 +471,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 ## Done log
 
 - 2026-11-13 `launcher-clone-silent-download` Show the download stage as soon as Git writes an object, including HTTP clones that emit no progress lines. Covered by a paused transfer in the desktop test. (`main`)
+- 2026-11-13 `hosting-confirmation-layout` Confirm All places hosting frames through the shared Floor geometry. Docker build sources, Azure Static Web Apps uploads, and Kubernetes workload evidence can populate hosting frames. Existing system assignment rules still apply.
 - 2026-11-13 `launcher-clone-progress` Show activity while connecting and report Git’s download, delta and checkout progress in the clone dialog. (`main`)
 - 2026-11-12 `usage-split` `/usage` now asks only the agent chosen in the message box, because each look starts the client and some count it against usage; `/usage-all` asks every runnable client as before. (`main`)
 - 2026-11-12 `launcher-clone` Open Codebase offers a local folder picker and Git clone. A successful clone opens the checkout through the usual source setup. (`main`)

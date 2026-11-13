@@ -21,6 +21,11 @@ export function* sameGeometryInputSteps(a: FloorGeometryInput, b: FloorGeometryI
     }
   }
   if (a.layouts.length !== b.layouts.length || a.placements.size !== b.placements.size) return false
+  if ((a.incomingParents?.size ?? 0) !== (b.incomingParents?.size ?? 0)) return false
+  for (const [id, parent] of a.incomingParents ?? []) {
+    if (b.incomingParents?.get(id) !== parent) return false
+    if ((++work & 255) === 0) yield
+  }
   const layouts = new Map<string, FloorGeometryInput['layouts'][number]>()
   for (const row of a.layouts) { layouts.set(row.nodeId, row); if ((++work & 255) === 0) yield }
   for (const row of b.layouts) {

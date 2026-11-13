@@ -189,16 +189,17 @@ good automatic place for a database on a map of code, so it is not on the map.
   touches and labels each line beside its row. Lines last as long as the
   selection.
 - **No rims, no band.** Removed.
-- **Hosting frames.** Detection records the folders each host runs ("hosts"
-  contents; "via" names the container a platform builds from) and every
-  Dockerfile is its own container. A confirmed platform then wraps the
-  top-level systems it runs, once: containers inside their platform, systems
-  inside their container, the frame opening where the code already was or
-  moving aside rather than covering the map. Afterwards the frame is the
-  person's to rearrange. A platform that names the files it runs (vercel.json
-  functions) does not also claim the whole project; code no host runs stays
-  outside every frame. The canvas shows the production nesting; local
-  implementations are in the inspector.
+- **Hosting frames.** Detection records source paths in `hosts` contents.
+  Docker reads Compose build contexts and Dockerfile COPY/ADD sources. Azure
+  Static Web Apps reads upload paths, tracing prebuilt output to its source
+  module. Kubernetes links a workload image to its explicit Compose build
+  and recognises Helm application charts shipped in the matching source module.
+  A `via` entry places the Docker frame inside the deployment platform.
+  A host can claim a system through an explicit deployment edge or by
+  covering at least 60% of its files across its source paths. More specific
+  path evidence takes precedence. Confirm All packs new host frames in the
+  same Floor layout as systems. Containment is editable by dragging and is
+  saved with the Floor.
 - **Canvas chrome.** Fit (Cmd+0), zoom (Cmd+= / Cmd+-) and Tidy Layout
   (Shift+Cmd+L) moved to the View and Map menus, the command palette and the
   keyboard (all in `src/shared/appMenu.ts`); the zoom buttons and zoom readout

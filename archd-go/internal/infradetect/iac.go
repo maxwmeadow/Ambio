@@ -843,7 +843,8 @@ func (d *detection) readKubernetes() {
 	for _, file := range files {
 		body := d.in.Config[file]
 		if path.Base(file) == "Chart.yaml" {
-			d.declare(k8s, file, 1, "Helm chart")
+			p := d.declare(k8s, file, 1, "Helm chart")
+			d.hostHelmApplication(p, file)
 			if at := bytes.Index(body, []byte("dependencies:")); at >= 0 {
 				for _, m := range helmDep.FindAllSubmatchIndex(body[at:], -1) {
 					knownImage(string(body[at+m[2]:at+m[3]]), file, lineAt(body, at+m[0]), "Helm dependency")
@@ -1096,7 +1097,10 @@ func (d *detection) readDeploySteps() {
 		body := d.in.Config[file]
 		for _, step := range deploySteps {
 			if loc := step.pattern.FindIndex(body); loc != nil {
-				d.declareID(step.service, file, lineAt(body, loc[0]), "deploys with "+strings.TrimSpace(string(body[loc[0]:loc[1]])))
+				p := d.declareID(step.service, file, lineAt(body, loc[0]), "deploys with "+strings.TrimSpace(string(body[loc[0]:loc[1]])))
+				if p != nil && step.service == "azure/static-web-apps" {
+					d.readStaticWebAppWorkflow(p, file)
+				}
 			}
 		}
 	}

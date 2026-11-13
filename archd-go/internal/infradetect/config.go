@@ -565,15 +565,30 @@ func (d *detection) composeBuilds() map[string]string {
 			if svc.context == "" {
 				continue
 			}
-			context := path.Clean(path.Join(base, svc.context))
-			dockerfile := svc.dockerfile
-			if dockerfile == "" {
-				dockerfile = "Dockerfile"
+			dockerfile, context := composeBuild(base, svc)
+			if _, known := out[dockerfile]; dockerfile != "" && !known {
+				out[dockerfile] = context
 			}
-			out[path.Clean(path.Join(context, dockerfile))] = context
 		}
 	}
 	return out
+}
+
+func composeBuild(base string, svc composeService) (dockerfile, context string) {
+	if svc.context == "" || strings.ContainsAny(svc.context+svc.dockerfile, "$:\\") ||
+		strings.HasPrefix(svc.context, "/") || strings.HasPrefix(svc.dockerfile, "/") {
+		return "", ""
+	}
+	context = path.Join(base, svc.context)
+	dockerfile = svc.dockerfile
+	if dockerfile == "" {
+		dockerfile = "Dockerfile"
+	}
+	dockerfile = path.Join(context, dockerfile)
+	if context == ".." || strings.HasPrefix(context, "../") || strings.HasPrefix(dockerfile, "../") {
+		return "", ""
+	}
+	return dockerfile, context
 }
 
 // readConfig reads compose, platform and CI files.

@@ -1,44 +1,25 @@
-import { FRAME_ITEM_GAP, FRAME_ROOT_GAP, frameContentInsets } from './frameGeometry.ts'
-import { packFrame, placeIncoming } from './packing.ts'
-
-/**
- * Hosting on the canvas (docs/INFRA.md, "Canvas placement"): what runs
- * the code is a frame around the systems it runs, nested the way it really is
- * - the backend in a Docker image, on Fly. Detection says which folder each
- * host runs ("hosts" contents, with "via" naming the container a platform
- * builds from) and which files run on it (RUNS_ON / DEPLOYS_TO). This turns
- * that into containment, then into frame geometry. Pure, so it is tested
- * without a canvas.
- */
+import type { DbDependency, DbFile, DbInfraNode, DbSystem, FloorLayout, InfraContent } from '../../shared/types'
+import { readDetectedBy } from './infraRoles.ts'
 
 export interface HostingPlatform {
   id: string
   /** service, or service#instance for one of several (a Dockerfile each). */
   key: string
-  name: string
-  hosts: Array<{ dir: string; via?: string }>
+  hosts: Array<{ dir?: string; file?: string; via?: string }>
 }
 
 export interface HostingInput {
   platforms: readonly HostingPlatform[]
-  systems: ReadonlyArray<{ id: string; parentId?: string | null }>
-  files: ReadonlyArray<{ id: string; relPath: string; systemId?: string | null }>
+  systems: ReadonlyArray<Pick<DbSystem, 'id' | 'parentId'>>
+  files: ReadonlyArray<Pick<DbFile, 'id' | 'relPath' | 'systemId'>>
   /** RUNS_ON / DEPLOYS_TO relationships into platforms. */
-  runsOn: ReadonlyArray<{ src: string; srcType: string; dst: string }>
+  runsOn: ReadonlyArray<Pick<DbDependency, 'src' | 'srcType' | 'dst'>>
 }
-
-export interface HostingPlan {
-  /** Root system or container → the platform frame that holds it. */
-  parentOf: Map<string, string>
-}
-
-/** Extra room inside a hosting frame, so nested frames read as layers. */
-const HOST_MARGIN = 40
 
 /** Share of a system's files that must sit in a host's folder for it to be hosted there. */
 const MAJORITY = 0.6
 
-export function planHosting(input: HostingInput): HostingPlan {
+export function planHosting(input: HostingInput): Map<string, string> {
   const parentOf = new Map<string, string>()
   const systemParent = new Map(input.systems.map(system => [system.id, system.parentId ?? null]))
   const rootOf = (systemId: string): string => {
@@ -58,7 +39,9 @@ export function planHosting(input: HostingInput): HostingPlan {
     if (!file.systemId || !systemParent.has(file.systemId)) continue
     const root = rootOf(file.systemId)
     rootOfFile.set(file.id, root)
-    filesByRoot.set(root, [...(filesByRoot.get(root) ?? []), file.relPath])
+    const paths = filesByRoot.get(root) ?? []
+    paths.push(file.relPath)
+    filesByRoot.set(root, paths)
   }
   const byKey = new Map(input.platforms.map(platform => [platform.key, platform]))
 
@@ -78,24 +61,35 @@ export function planHosting(input: HostingInput): HostingPlan {
   const namesItsFiles = new Set(input.runsOn.map(edge => edge.dst))
   for (const platform of input.platforms) {
     for (const host of platform.hosts) {
-      if ((host.dir === '.' || host.dir === '') && namesItsFiles.has(platform.id) && !host.via) continue
       const via = host.via ? byKey.get(host.via) : undefined
       if (via && via.id !== platform.id) {
         // The platform runs this folder through a container: the container
         // sits inside the platform, and the container holds the code.
         parentOf.set(via.id, platform.id)
-        continue
       }
-      const depth = host.dir === '.' || host.dir === '' ? 0 : host.dir.split('/').length
-      for (const [root, paths] of filesByRoot) {
-        const inside = paths.filter(relPath => inFolder(relPath, host.dir)).length
-        if (paths.length > 0 && inside / paths.length >= MAJORITY) claim(root, platform.id, 10 + depth)
+    }
+    const scopes = platform.hosts.filter(host =>
+      (!host.via || !byKey.has(host.via)) && (host.file || host.dir !== undefined) &&
+      !((host.dir === '.' || host.dir === '') && namesItsFiles.has(platform.id) && !host.via))
+    for (const [root, paths] of filesByRoot) {
+      let inside = 0
+      let depth = 0
+      for (const relPath of paths) {
+        let matchedDepth = -1
+        for (const { dir, file } of scopes) {
+          if (file === relPath) matchedDepth = Math.max(matchedDepth, relPath.split('/').length)
+          if (dir !== undefined && inFolder(relPath, dir)) {
+            matchedDepth = Math.max(matchedDepth, dir === '.' || dir === '' ? 0 : dir.split('/').length)
+          }
+        }
+        if (matchedDepth >= 0) { inside++; depth = Math.max(depth, matchedDepth) }
       }
+      if (inside / paths.length >= MAJORITY) claim(root, platform.id, 10 + depth)
     }
   }
   // A named file running on a platform is stronger evidence than a folder.
   for (const edge of input.runsOn) {
-    const root = edge.srcType === 'system' ? rootOf(edge.src) : rootOfFile.get(edge.src)
+    const root = edge.srcType === 'system' && systemParent.has(edge.src) ? rootOf(edge.src) : rootOfFile.get(edge.src)
     if (root && input.platforms.some(platform => platform.id === edge.dst)) claim(root, edge.dst, 100)
   }
   // A folder claimed at the root ("the whole app") only takes systems no
@@ -112,129 +106,57 @@ export function planHosting(input: HostingInput): HostingPlan {
       current = parentOf.get(current)
     }
   }
-  return { parentOf }
+  return parentOf
 }
 
-export interface HostedChild {
-  id: string
-  nodeType: 'system' | 'infra'
-  /** Current top-left in world space. */
-  worldX: number
-  worldY: number
-  width: number
-  height: number
-  scale: number
-  interiorScale: number
-}
-
-export interface HostingLayoutRow {
-  nodeId: string
-  nodeType: 'system' | 'infra'
-  parentNodeId: string | null
-  parentNodeType: 'infra' | null
-  containmentKind: 'root' | 'hosted_by'
-  positionX: number
-  positionY: number
-  width: number
-  height: number
-  scale: number
-  interiorScale: number
-}
-
-/**
- * Frame geometry for one outermost host and everything nested in it. Frames
- * are packed inside out; the outer frame appears where its contents already
- * were, unless that would cover something else on the map.
- */
-export function arrangeHosting(
-  rootFrameId: string,
-  plan: HostingPlan,
-  current: ReadonlyMap<string, HostedChild>,
-  occupied: ReadonlyArray<{ x: number; y: number; width: number; height: number }>,
-): HostingLayoutRow[] {
-  const childrenOf = new Map<string, string[]>()
-  for (const [child, parent] of plan.parentOf) childrenOf.set(parent, [...(childrenOf.get(parent) ?? []), child])
-  const rows: HostingLayoutRow[] = []
-  const sizes = new Map<string, { width: number; height: number }>()
-  const worldOrigin = new Map<string, { x: number; y: number }>()
-
-  const pack = (frameId: string, depth: number) => {
-    const children = (childrenOf.get(frameId) ?? []).sort()
-    for (const child of children) if (childrenOf.has(child)) pack(child, depth + 1)
-    const items = children.map(child => {
-      const size = sizes.get(child) ?? (current.has(child)
-        ? { width: current.get(child)!.width * current.get(child)!.scale, height: current.get(child)!.height * current.get(child)!.scale }
-        : { width: 320, height: 220 })
-      return { id: child, ...size }
+/** Saved frames are already placed. New hosts may collect eligible root
+ * systems and standalone containers. A container with existing contents can
+ * move intact when its enclosing deployment platform is confirmed later.
+ *
+ * A host is new until the Floor has saved a layout row for it. The layout
+ * pass that places it writes that row, so a host collects its systems once,
+ * and a frame someone emptied on purpose stays empty, on every machine. A
+ * reviewer or agent that places a host writes the same row. */
+export function incomingHostingParents(
+  nodes: readonly DbInfraNode[], contents: readonly InfraContent[],
+  systems: HostingInput['systems'], files: HostingInput['files'],
+  dependencies: readonly DbDependency[], layouts: readonly FloorLayout[],
+): Map<string, string> | undefined {
+  const saved = new Map(layouts.map(row => [row.nodeId, row]))
+  const liveIds = new Set([...nodes, ...systems, ...files].map(node => node.id))
+  const occupiedHosts = new Set(layouts.flatMap(row =>
+    row.parentNodeType === 'infra' && row.parentNodeId && liveIds.has(row.nodeId) ? [row.parentNodeId] : []))
+  const newHosts = new Set(nodes.filter(node => !occupiedHosts.has(node.id) && !saved.has(node.id)).map(node => node.id))
+  if (!newHosts.size) return undefined
+  const platforms = nodes.map(node => {
+    const instance = readDetectedBy(node.detectedBy).instance
+    return { id: node.id, key: instance ? `${node.service}#${instance}` : node.service, hosts: [] as HostingPlatform['hosts'] }
+  })
+  const platformById = new Map(platforms.map(platform => [platform.id, platform]))
+  for (const item of contents) {
+    const platform = platformById.get(item.infraId)
+    if (!platform || item.kind !== 'hosts') continue
+    const { dir, file, via } = item.detail ?? {}
+    platform.hosts.push({
+      dir: typeof dir === 'string' ? dir : undefined,
+      file: typeof file === 'string' ? file : undefined,
+      via: typeof via === 'string' ? via : undefined,
     })
-    const packed = packFrame(items, { baseGap: FRAME_ITEM_GAP * 2 })
-    let insets = frameContentInsets(420, depth)
-    for (let round = 0; round < 4; round++) {
-      insets = frameContentInsets(Math.max(220, packed.height + insets.top + insets.bottom), depth)
-    }
-    // Hosting frames get a margin beyond a system's packing so each layer of
-    // nesting reads as its own boundary.
-    // The frame's cut top-left corner and coloured edge need clearance too, or
-    // a nested frame's corner and tab crowd into them.
-    insets = {
-      left: insets.left + HOST_MARGIN,
-      right: insets.right + HOST_MARGIN,
-      bottom: insets.bottom + HOST_MARGIN,
-      top: insets.top + HOST_MARGIN / 2,
-    }
-    const width = Math.max(320, packed.width + insets.left + insets.right)
-    const height = Math.max(220, packed.height + insets.top + insets.bottom)
-    sizes.set(frameId, { width, height })
-    // Where this frame's contents are now, to open the frame around them.
-    const origins = children.map(child => worldOrigin.get(child) ?? (current.has(child)
-      ? { x: current.get(child)!.worldX, y: current.get(child)!.worldY }
-      : null)).filter((point): point is { x: number; y: number } => point !== null)
-    if (origins.length > 0) {
-      worldOrigin.set(frameId, {
-        x: Math.min(...origins.map(point => point.x)) - insets.left,
-        y: Math.min(...origins.map(point => point.y)) - insets.top,
-      })
-    }
-    for (const child of children) {
-      const position = packed.positions.get(child)!
-      const known = current.get(child)
-      rows.push({
-        nodeId: child,
-        nodeType: known?.nodeType ?? 'infra',
-        parentNodeId: frameId,
-        parentNodeType: 'infra',
-        containmentKind: 'hosted_by',
-        positionX: insets.left + position.x,
-        positionY: insets.top + position.y,
-        width: sizes.has(child) ? sizes.get(child)!.width : known?.width ?? 320,
-        height: sizes.has(child) ? sizes.get(child)!.height : known?.height ?? 220,
-        scale: sizes.has(child) ? 1 : known?.scale ?? 1,
-        interiorScale: sizes.has(child) ? 1 : known?.interiorScale ?? 1,
-      })
+  }
+  const runsOn = dependencies.filter(dep => dep.dstType === 'infra' && dep.status !== 'dismissed'
+    && dep.evidence !== 'canvas:hosted' && (dep.dependencyType === 'RUNS_ON' || dep.dependencyType === 'DEPLOYS_TO'))
+  const plan = planHosting({ platforms, systems, files, runsOn })
+  for (const [child, parent] of plan) {
+    if (!newHosts.has(parent) || saved.get(child)?.parentNodeId) plan.delete(child)
+  }
+  // A proposed parent can be visually inside an existing child through a
+  // saved layout. Respect that layout even when the semantic tree differs.
+  for (const [child, parent] of plan) {
+    const seen = new Set([child])
+    for (let ancestor: string | null | undefined = parent; ancestor; ancestor = plan.get(ancestor) ?? saved.get(ancestor)?.parentNodeId) {
+      if (seen.has(ancestor)) { plan.delete(child); break }
+      seen.add(ancestor)
     }
   }
-  pack(rootFrameId, 0)
-
-  const size = sizes.get(rootFrameId)!
-  const wanted = worldOrigin.get(rootFrameId) ?? { x: 80, y: 80 }
-  const overlaps = occupied.some(rect =>
-    wanted.x < rect.x + rect.width + FRAME_ROOT_GAP / 2 && wanted.x + size.width + FRAME_ROOT_GAP / 2 > rect.x
-    && wanted.y < rect.y + rect.height + FRAME_ROOT_GAP / 2 && wanted.y + size.height + FRAME_ROOT_GAP / 2 > rect.y)
-  const spot = overlaps
-    ? placeIncoming({ id: rootFrameId, ...size }, occupied, { baseGap: FRAME_ROOT_GAP, origin: wanted })
-    : wanted
-  rows.push({
-    nodeId: rootFrameId,
-    nodeType: 'infra',
-    parentNodeId: null,
-    parentNodeType: null,
-    containmentKind: 'root',
-    positionX: spot.x,
-    positionY: spot.y,
-    width: size.width,
-    height: size.height,
-    scale: 1,
-    interiorScale: 1,
-  })
-  return rows
+  return plan.size ? plan : undefined
 }

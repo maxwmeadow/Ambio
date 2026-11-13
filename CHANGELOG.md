@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Confirm All lays out Docker, Kubernetes, and other hosts alongside systems
+  and notes without overlap. Hosting detection now reads Docker build inputs,
+  Azure Static Web Apps upload paths, and Kubernetes workload source evidence.
 - Open Codebase on the launcher can open a local folder or clone a Git
   repository into a folder you choose and take you straight to project setup.
   The clone dialog shows when downloading starts and displays Git’s percentage

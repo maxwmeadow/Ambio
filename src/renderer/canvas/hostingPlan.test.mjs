@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { arrangeHosting, planHosting } from './hostingPlan.ts'
+import { incomingHostingParents, planHosting } from './hostingPlan.ts'
+import { prepareFloorGeometry } from './scene/sceneGeometry.ts'
 
 const systems = [
   { id: 'api', parentId: null }, { id: 'api_routes', parentId: 'api' },
@@ -19,7 +20,7 @@ const platforms = [
 ]
 
 test('code sits in its container and the container sits on its platform', () => {
-  const { parentOf } = planHosting({ platforms, systems, files, runsOn: [] })
+  const parentOf = planHosting({ platforms, systems, files, runsOn: [] })
   assert.equal(parentOf.get('api'), 'docker_api', 'the api system (and its nested routes) is in the api image')
   assert.equal(parentOf.get('docker_api'), 'fly', 'Fly runs the api image')
   assert.equal(parentOf.get('worker'), 'docker_worker')
@@ -28,7 +29,7 @@ test('code sits in its container and the container sits on its platform', () => 
 })
 
 test('a file named as running on a platform beats a folder', () => {
-  const { parentOf } = planHosting({
+  const parentOf = planHosting({
     platforms: [{ id: 'vercel', key: 'vercel/platform', name: 'Vercel', hosts: [{ dir: '.' }] }, platforms[0]],
     systems, files, runsOn: [{ src: 'f3', srcType: 'file', dst: 'vercel' }],
   })
@@ -39,25 +40,73 @@ test('a file named as running on a platform beats a folder', () => {
     platforms: [{ id: 'railway', key: 'railway/platform', name: 'Railway', hosts: [{ dir: '.' }] }],
     systems, files, runsOn: [],
   })
-  assert.equal(whole.parentOf.get('shared'), 'railway', 'a root config with nothing narrower runs the whole app')
+  assert.equal(whole.get('shared'), 'railway', 'a root config with nothing narrower runs the whole app')
 })
 
-test('frames open around their contents, inside out, and move aside rather than cover the map', () => {
-  const plan = planHosting({ platforms, systems, files, runsOn: [] })
-  const current = new Map([
-    ['api', { id: 'api', nodeType: 'system', worldX: 1000, worldY: 400, width: 600, height: 400, scale: 1, interiorScale: 1 }],
-  ])
-  const rows = arrangeHosting('fly', plan, current, [])
-  const byId = new Map(rows.map(row => [row.nodeId, row]))
-  assert.equal(byId.get('api').parentNodeId, 'docker_api')
-  assert.equal(byId.get('docker_api').parentNodeId, 'fly')
-  assert.equal(byId.get('fly').parentNodeId, null)
-  assert.ok(byId.get('docker_api').width > 600, 'the container is sized to hold the system')
-  assert.ok(byId.get('fly').width > byId.get('docker_api').width, 'the platform is sized to hold the container')
-  assert.ok(Math.abs(byId.get('fly').positionX - 1000) < 160, 'the frame opens where the code already was, less its two layers of margin')
 
-  const blocked = arrangeHosting('fly', plan, current, [{ x: 900, y: 300, width: 900, height: 700 }])
-  const fly = blocked.find(row => row.nodeId === 'fly')
-  const overlapsBlock = fly.positionX < 1800 && fly.positionX + fly.width > 900 && fly.positionY < 1000 && fly.positionY + fly.height > 300
-  assert.equal(overlapsBlock, false)
+test('multiple source paths can together account for a system', () => {
+  const parents = planHosting({
+    platforms: [{ id: 'render', key: 'docker/docker#render', hosts: [{ file: 'render/main.py' }, { dir: 'shared' }] }],
+    systems: [{ id: 'renderCode', parentId: null }],
+    files: [
+      { id: 'r', relPath: 'render/main.py', systemId: 'renderCode' },
+      { id: 's', relPath: 'shared/types.py', systemId: 'renderCode' },
+      { id: 't', relPath: 'render/tests/test_main.py', systemId: 'renderCode' },
+    ],
+    runsOn: [],
+  })
+  assert.equal(parents.get('renderCode'), 'render')
+})
+
+test('a new outer platform takes an already placed Docker frame with its contents intact', () => {
+  const nodes = [
+    { id: 'docker', service: 'docker/docker', detectedBy: { instance: 'app' } },
+    { id: 'kube', service: 'kubernetes/kubernetes' },
+  ]
+  const contents = [
+    { infraId: 'docker', kind: 'hosts', detail: { dir: 'api' } },
+    { infraId: 'kube', kind: 'hosts', detail: { dir: 'api', via: 'docker/docker#app' } },
+  ]
+  const saved = [{ nodeId: 'docker', parentNodeId: null }, { nodeId: 'api', parentNodeId: 'docker', parentNodeType: 'infra' }]
+  assert.deepEqual([...incomingHostingParents(nodes, contents, systems, files, [], saved)], [['docker', 'kube']])
+  // Once the Floor has saved the outer platform, it is placed: no second collection.
+  assert.equal(incomingHostingParents(nodes, contents, systems, files, [], [...saved, { nodeId: 'kube', parentNodeId: null }]), undefined)
+})
+
+test('a host collects once: a saved frame, even one emptied on purpose, stays as authored', () => {
+  const node = { id: 'host', service: 'azure/static-web-apps' }
+  const contents = [{ infraId: 'host', kind: 'hosts', detail: { dir: 'api' } }]
+  assert.deepEqual([...incomingHostingParents([node], contents, systems, files, [], [])], [['api', 'host']])
+  // The saved layout row is the record that it was placed; it lives in the
+  // project, so another machine or a reset browser profile agrees.
+  assert.equal(incomingHostingParents([node], contents, systems, files, [], [{ nodeId: 'host', parentNodeId: null }]), undefined)
+})
+
+test('Confirm All packs final host sizes together and leaves saved systems and notes in place', () => {
+  const node = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0 })
+  const row = (nodeId, parentNodeId, positionX, positionY, width, height) =>
+    ({ nodeId, parentNodeId, positionX, positionY, width, height, scale: 1, interiorScale: 1 })
+  const layouts = [
+    row('api', null, 0, 0, 850, 700), row('worker', null, 950, 0, 750, 850),
+    row('shared', null, 0, 1000, 620, 420), row('note:sticky', null, 720, 1000, 260, 160),
+  ]
+  const ids = ['docker_api', 'docker_worker', 'fly', 'unknown']
+  const infra = ids.map(id => ({ ...node(id), category: 'platform' }))
+  const parents = planHosting({ platforms, systems, files, runsOn: [] })
+  const { descriptors, geometryById, generatedLayoutNodeIds } = prepareFloorGeometry(
+    [node('api'), node('worker'), node('shared')], [], infra, [], layouts, new Map(),
+    [{ id: 'note:sticky', systemId: null, positionX: 0, positionY: 0 }], parents,
+  )
+  assert.deepEqual(descriptors.filter(d => d.parentId).map(d => [d.id, d.parentId]),
+    [['docker_api', 'fly'], ['worker', 'docker_worker'], ['api', 'docker_api']])
+  assert.ok(generatedLayoutNodeIds.has('api') && generatedLayoutNodeIds.has('worker'))
+  assert.equal(geometryById.get('shared').y, 1000)
+  assert.equal(geometryById.get('note:sticky').x, 720)
+  const roots = descriptors.filter(d => !d.parentId)
+  for (const [index, { id, geometry: a }] of roots.entries()) {
+    for (const { id: other, geometry: b } of roots.slice(index + 1)) {
+      assert.ok(a.x + a.width <= b.x || b.x + b.width <= a.x ||
+        a.y + a.height <= b.y || b.y + b.height <= a.y, `${id} overlaps ${other}`)
+    }
+  }
 })

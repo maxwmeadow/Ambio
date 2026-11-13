@@ -47,6 +47,7 @@ export function InfraSidebar() {
   const dependencies = useGraphStore(s => s.dependencies)
   const files = useGraphStore(s => s.files)
   const systems = useGraphStore(s => s.systems)
+  const floorLayouts = useGraphStore(s => s.floorLayouts)
   const contents = useGraphStore(s => s.infraContents)
   const unresolved = useGraphStore(s => s.infraUnresolved)
   const proposalKey = useGraphStore(s => s.infraProposalKey)
@@ -62,6 +63,18 @@ export function InfraSidebar() {
   const proposals = useMemo(() => listed.filter(node => node.status === 'proposed')
     .sort((a, b) => a.name.localeCompare(b.name)), [listed])
   const confirmed = useMemo(() => listed.filter(node => node.status !== 'proposed'), [listed])
+  const hostingCounts = useMemo(() => {
+    const sources = new Map<string, number>()
+    const children = new Map<string, number>()
+    for (const item of contents) {
+      if (item.kind === 'hosts') sources.set(item.infraId, (sources.get(item.infraId) ?? 0) + 1)
+    }
+    for (const row of floorLayouts) {
+      if (!row.parentNodeId || row.parentNodeType !== 'infra' || row.nodeType === 'note') continue
+      children.set(row.parentNodeId, (children.get(row.parentNodeId) ?? 0) + 1)
+    }
+    return { sources, children }
+  }, [contents, floorLayouts])
 
   // Distinct files that use each item, and what looks wrong in its contract.
   const facts = useMemo(() => {
@@ -131,6 +144,9 @@ export function InfraSidebar() {
   const decide = async (nodes: DbInfraNode[], status: 'confirmed' | 'dismissed') => {
     setBusy(nodes.length === 1 ? nodes[0].id : 'all')
     setError(null)
+    const confirmation = { workspaceId, ids: new Set(nodes.map(node => node.id)) }
+    const confirmedIds = new Set<string>()
+    if (status === 'confirmed') useGraphStore.setState({ infraConfirmation: confirmation })
     try {
       for (const node of nodes) {
         const response = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(node.id)}`, {
@@ -139,11 +155,22 @@ export function InfraSidebar() {
           body: JSON.stringify({ workspaceId, status }),
         })
         if (!response.ok) throw new Error(await response.text())
+        if (status === 'confirmed') confirmedIds.add(node.id)
       }
       if (status === 'dismissed' && nodes.some(node => node.id === selectedInfraId)) setSelectedInfra(null)
     } catch (err) {
       setError(`Could not save the decision: ${err instanceof Error ? err.message : String(err)}`)
     } finally {
+      if (confirmedIds.size && useGraphStore.getState().infraConfirmation === confirmation) {
+        await useGraphStore.getState().loadInfraDetails(workspaceId)
+      }
+      if (useGraphStore.getState().infraConfirmation === confirmation) {
+        useGraphStore.setState(state => ({
+          infraConfirmation: null,
+          infraNodes: state.infraNodes.map(node => confirmedIds.has(node.id) && node.status === 'proposed'
+            ? { ...node, status: 'confirmed' } : node),
+        }))
+      }
       setBusy(null)
     }
   }
@@ -156,6 +183,11 @@ export function InfraSidebar() {
     const usage = users > 0
       ? `${users} file${users === 1 ? '' : 's'}`
       : implementers > 0 ? 'implemented, not used yet' : 'nothing connected'
+    const sources = hostingCounts.sources.get(node.id) ?? 0
+    const children = hostingCounts.children.get(node.id) ?? 0
+    const hosting = proposal
+      ? sources > 0 ? `${sources} source path${sources === 1 ? '' : 's'}` : users > 0 ? usage : 'source unknown'
+      : children > 0 ? `${children} hosted item${children === 1 ? '' : 's'}` : 'empty on the map'
     const detected = proposal ? readDetectedBy(node.detectedBy) : null
     const vendor = (node.implementations ?? []).find(impl => impl.kind === 'vendor')
     const foundIn = proposal ? vendor?.ref ?? detected?.evidence?.[0]?.ref : undefined
@@ -184,7 +216,7 @@ export function InfraSidebar() {
             <span className="ambio-infra-sidebar__meta">
               {ROLE_LABEL[node.category] ?? node.category}
               {', '}
-              {node.category === 'platform' && !proposal ? 'on the map' : usage}
+              {node.category === 'platform' ? hosting : usage}
             </span>
             {foundIn && <span className="ambio-infra-sidebar__found">found in {fileName(foundIn.replace(/:\d+$/, ''))}</span>}
           </span>

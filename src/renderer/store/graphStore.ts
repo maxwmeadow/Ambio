@@ -223,6 +223,8 @@ interface GraphState {
   infraUnresolved: InfraUnresolved[]
   /** Bumped when detection proposes infrastructure, so the tray can say so. */
   infraProposalKey: number
+  infraConfirmation: { workspaceId: string; ids: ReadonlySet<string> } | null
+  infraDetailsWorkspaceId: string | null
   loadInfraDetails: (workspaceId: string) => Promise<void>
   dependencies: DbDependency[]
   floorLayouts: FloorLayout[]
@@ -489,6 +491,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   files: [],
   infraNodes: [],
   infraContents: [],
+  infraConfirmation: null,
+  infraDetailsWorkspaceId: null,
   infraRequirements: [],
   infraUnresolved: [],
   infraProposalKey: 0,
@@ -501,6 +505,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       }
       if (get().currentProject?.id !== workspaceId) return
       set({
+        infraDetailsWorkspaceId: workspaceId,
         infraContents: body.contents ?? [],
         infraRequirements: body.requirements ?? [],
         infraUnresolved: body.unresolved ?? [],
@@ -914,6 +919,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       systems: [],
       files: [],
       infraNodes: [],
+      infraContents: [],
+      infraConfirmation: null,
+      infraDetailsWorkspaceId: null,
       dependencies: [],
       floorLayouts: [],
       indexingProgress: null,

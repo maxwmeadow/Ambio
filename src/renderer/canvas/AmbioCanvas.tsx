@@ -119,8 +119,7 @@ import { stampAgentPresence } from './agentPresence'
 import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
-import { arrangeHosting, planHosting, type HostedChild } from './hostingPlan'
-import { readDetectedBy } from './infraRoles'
+import { incomingHostingParents } from './hostingPlan'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
@@ -600,9 +599,14 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   // relationships onto the canvas on demand (docs/INFRA.md, "Canvas
   // placement"). There is no good automatic place for a database on a map of
   // code.
+  const currentProject = useGraphStore(s => s.currentProject)
+  const infraConfirmation = useGraphStore(s => s.infraConfirmation)
+  const infraDetailsWorkspaceId = useGraphStore(s => s.infraDetailsWorkspaceId)
+  const hostingEvidenceReady = !currentProject || infraDetailsWorkspaceId === currentProject.id
   const hostingInfraNodes = useMemo(
-    () => liveInfraNodes.filter(node => (node.status ?? 'confirmed') === 'confirmed' && node.category === 'platform'),
-    [liveInfraNodes],
+    () => liveInfraNodes.filter(node => (node.status ?? 'confirmed') === 'confirmed' && node.category === 'platform'
+      && !(infraConfirmation?.workspaceId === currentProject?.id && infraConfirmation?.ids.has(node.id))),
+    [liveInfraNodes, currentProject?.id, infraConfirmation],
   )
   const infraNodes = isolatedScene ? emptyReviewLiveState.infraNodes : hostingInfraNodes
   const dependencies = isolatedScene ? emptyReviewLiveState.dependencies : liveDependencies
@@ -628,7 +632,6 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     }))
   )
   const setSelectedNode = reviewScene?.onSelectNode ?? setLiveSelectedNode
-  const currentProject = useGraphStore(s => s.currentProject)
   const { getViewport, setViewport, getInternalNode: getFlowInternalNode, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow()
   const fitView = useCanvasFitView()
   const reactFlowStore = useStoreApi()
@@ -913,10 +916,16 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const workspaceIdForOverlay = reviewScene?.workspaceId ?? liveWorkspaceIdForOverlay
   const canvasNotes = useCanvasNotes(workspaceIdForOverlay, overlaySheetId, visibleSheetIds, !isolatedScene && !binMode && !reviewMode, readOnly)
 
+  const infraContents = useGraphStore(s => s.infraContents)
+  const hostingParents = useMemo(() => {
+    if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || infraNodes.length === 0) return undefined
+    return incomingHostingParents(infraNodes, infraContents, systems, files, dependencies, floorLayouts)
+  }, [isolatedScene, readOnly, currentProject, hostingEvidenceReady, infraNodes, infraContents, systems, files, dependencies, floorLayouts])
+
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
-    systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies, layouts: floorLayouts, scope: `${sceneProjectId}:floor`,
-  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, sceneProjectId, deferCanvasMaterialization])
+    systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
+  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
     () => ({
       zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,
@@ -2694,7 +2703,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       }
     } else if (!reviewMode && !binMode && !readOnly && currentProject && systems.length > 0 && floorLayouts.length === 0 && files.every(file => !!file.systemId) && initialFloorPersistRef.current !== projectId) {
       initialFloorPersistRef.current = projectId
-      const initialLayouts = layout.map(serializeFloorNode)
+      const initialLayouts = layout.filter(node => hostingEvidenceReady || !persistence().infra.has(node.id)).map(serializeFloorNode)
       const optimistic = initialLayouts.map(item => ({ ...item, workspaceId: currentProject.id, updatedAt: Date.now() }))
       useGraphStore.setState({ floorLayouts: optimistic })
       const noticeId = `initial-floor-save:${projectId}`
@@ -2716,6 +2725,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       // Do not pin a just-created, still-unclassified file to the Floor root.
       // Its semantic parent arrives in the classifier's atomic snapshot.
       const persistableGeneratedIds = [...generatedLayoutNodeIds].filter(nodeId => {
+        if (!hostingEvidenceReady && persistence().infra.has(nodeId)) return false
         const file = persistence().files.get(nodeId)
         const nodeType: FloorNodeType = file ? 'file' : persistence().systems.has(nodeId) ? 'system' : 'infra'
         return canPersistGeneratedFrame(nodeType, file?.systemId ?? null)
@@ -2746,11 +2756,22 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
           useGraphStore.setState(state => ({
             floorLayouts: replaceFloorLayouts(state.floorLayouts, optimistic, changedKeys),
           }))
-          void apiSaveFloorLayouts(currentProject.id, updates).catch(error => {
+          void apiSaveFloorLayouts(currentProject.id, updates).then(() => {
+            resolveInterruption(`incremental-floor-save:${projectId}`)
+          }).catch(error => {
             console.error('[AmbioCanvas] incremental Floor reconciliation failed', error)
-            useGraphStore.setState(state => ({
-              floorLayouts: replaceFloorLayouts(state.floorLayouts, previousLayouts, changedKeys),
-            }))
+            const live = useGraphStore.getState()
+            if (live.currentProject?.id !== projectId) return
+            const attempted = new Set(optimistic)
+            const rollbackKeys = new Set(live.floorLayouts.filter(row => attempted.has(row)).map(row => `${row.nodeType}:${row.nodeId}`))
+            useGraphStore.setState({
+              floorLayouts: replaceFloorLayouts(live.floorLayouts, previousLayouts.filter(row => rollbackKeys.has(`${row.nodeType}:${row.nodeId}`)), rollbackKeys),
+            })
+            raiseFailure(`incremental-floor-save:${projectId}`, 'Could not save the map layout', String(error), [{ label: 'Retry', run: () => {
+              if (useGraphStore.getState().currentProject?.id !== projectId) return
+              incrementalFloorPersistRef.current = null
+              setFloorPersistenceRetry(revision => revision + 1)
+            } }])
           })
         }
       }
@@ -2797,7 +2818,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       layoutBuiltRef.current = projectId
       pendingInitialFitProjectRef.current = manualCameraProjectRef.current === projectId ? null : projectId
     }
-  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, files, infraNodes, floorLayouts, dependencies, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId])
+  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, files, infraNodes, floorLayouts, dependencies, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId, hostingEvidenceReady, hostingParents])
 
   // The first camera used to be an 80ms guess after setRfNodes. That raced both
   // React Flow measurement and the immediate persisted-layout reprojection, so
@@ -4339,104 +4360,6 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       store.setInfraSidebarOpen(!store.infraSidebarOpen)
     },
   })
-
-  // ── Hosting frames ────────────────────────────────────────────────────────
-  // A confirmed platform wraps the code it runs, nested the way it really is
-  // (docs/INFRA.md, "Canvas placement"). Arranged once per platform:
-  // afterwards the frame is the person's to rearrange, and emptying it on
-  // purpose must not make it grab the code back.
-  const infraContents = useGraphStore(s => s.infraContents)
-  const hostingArrangedRef = useRef(new Set<string>())
-  useEffect(() => {
-    if (isolatedScene || readOnly || !currentProject || hostingInfraNodes.length === 0) return
-    const workspaceId = currentProject.id
-    const platforms = hostingInfraNodes.map(node => {
-      const instance = readDetectedBy(node.detectedBy).instance
-      return {
-        id: node.id,
-        key: instance ? `${node.service}#${instance}` : node.service,
-        name: node.name,
-        hosts: infraContents
-          .filter(item => item.infraId === node.id && item.kind === 'hosts')
-          .map(item => ({
-            dir: typeof item.detail?.dir === 'string' ? item.detail.dir : '.',
-            via: typeof item.detail?.via === 'string' ? item.detail.via : undefined,
-          })),
-      }
-    })
-    const runsOn = dependencies.filter(dep => dep.dstType === 'infra' && dep.status !== 'dismissed'
-      && (dep.dependencyType === 'RUNS_ON' || dep.dependencyType === 'DEPLOYS_TO'))
-    const plan = planHosting({ platforms, systems, files, runsOn })
-    if (plan.parentOf.size === 0) return
-    const layoutById = new Map(floorLayouts.map(layout => [layout.nodeId, layout]))
-    const frameIds = new Set(platforms.map(platform => platform.id))
-    const parents = new Set(plan.parentOf.values())
-    const outermost = [...parents].filter(id => !plan.parentOf.has(id))
-    const storageKey = (id: string) => `ambio:hosting-arranged:${workspaceId}:${id}`
-    const remembered = (id: string) => {
-      try { return window.localStorage.getItem(storageKey(id)) === '1' } catch { return false }
-    }
-    const remember = (id: string) => {
-      hostingArrangedRef.current.add(`${workspaceId}:${id}`)
-      try { window.localStorage.setItem(storageKey(id), '1') } catch { /* per-session only */ }
-    }
-    for (const rootFrame of outermost) {
-      if (hostingArrangedRef.current.has(`${workspaceId}:${rootFrame}`) || remembered(rootFrame)) continue
-      const members: string[] = []
-      const collect = (frame: string) => {
-        for (const [child, parent] of plan.parentOf) if (parent === frame) { members.push(child); collect(child) }
-      }
-      collect(rootFrame)
-      if (members.every(member => layoutById.get(member)?.parentNodeId === plan.parentOf.get(member))) {
-        remember(rootFrame)
-        continue
-      }
-      // Code someone already put in a frame of their own stays there.
-      const claimed = members.filter(member => {
-        const parent = layoutById.get(member)?.parentNodeId ?? null
-        return parent !== null && !frameIds.has(parent)
-      })
-      if (claimed.length > 0) { remember(rootFrame); continue }
-      const rendered = displayNodesRef.current
-      const rects = absoluteRects(rendered)
-      const current = new Map<string, HostedChild>()
-      for (const member of members) {
-        const rect = rects.get(member)
-        const layout = layoutById.get(member)
-        if (!rect) continue
-        current.set(member, {
-          id: member,
-          nodeType: frameIds.has(member) ? 'infra' : 'system',
-          worldX: rect.x,
-          worldY: rect.y,
-          width: layout?.width ?? rect.width,
-          height: layout?.height ?? rect.height,
-          scale: layout?.scale ?? 1,
-          interiorScale: layout?.interiorScale ?? 1,
-        })
-      }
-      if (current.size === 0) continue
-      const moving = new Set([rootFrame, ...members])
-      const occupied = rendered
-        .filter(node => !node.parentId && !moving.has(node.id) && !node.hidden)
-        .map(node => rects.get(node.id))
-        .filter((rect): rect is NonNullable<typeof rect> => Boolean(rect))
-      const rows = arrangeHosting(rootFrame, plan, current, occupied)
-      remember(rootFrame)
-      const changedKeys = new Set(rows.map(row => `${row.nodeType}:${row.nodeId}`))
-      const previousLayouts = floorLayouts.filter(item => changedKeys.has(`${item.nodeType}:${item.nodeId}`))
-      useGraphStore.setState(state => ({
-        floorLayouts: replaceFloorLayouts(state.floorLayouts,
-          rows.map(row => ({ ...row, workspaceId, updatedAt: Date.now() })), changedKeys),
-      }))
-      void apiSaveFloorLayouts(workspaceId, rows).catch(error => {
-        console.error('[AmbioCanvas] hosting arrangement failed', error)
-        useGraphStore.setState(state => ({
-          floorLayouts: replaceFloorLayouts(state.floorLayouts, previousLayouts, changedKeys),
-        }))
-      })
-    }
-  }, [isolatedScene, readOnly, currentProject, hostingInfraNodes, infraContents, dependencies, systems, files, floorLayouts])
 
   return (<>
     <div
