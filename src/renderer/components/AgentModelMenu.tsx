@@ -16,7 +16,7 @@ const remember = (key: string, model: string) => { try { localStorage.setItem(`a
 
 const lists = new Map<string, Promise<ModelOption[]>>()
 function hostModels(hostId: string): Promise<ModelOption[]> {
-  if (hostId === 'antigravity-cli' && window.ambio?.agentModels) return window.ambio.agentModels(hostId).catch(() => [])
+  if (hostId === 'antigravity-cli' && window.ambio?.agentModels) return window.ambio.agentModels(hostId)
   let list = lists.get(hostId)
   if (!list) {
     list = window.ambio?.agentModels ? window.ambio.agentModels(hostId).catch(() => []) : Promise.resolve([])
@@ -45,7 +45,12 @@ export interface AgentModelChoice {
   setThinking?: (level: string) => void
 }
 
-export function useAgentModel({ key, hostId, chatOptions, current, context = '', currentThinking }: {
+function catalogError(error: unknown): string {
+  const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
+  return message || 'Could not refresh Antigravity models.'
+}
+
+export function useAgentModel({ key, hostId, chatOptions, current, context = '', currentThinking, catalogActive = true }: {
   /** What the choice is remembered under: a host ID, or chat:<service>. */
   key: string
   /** An agent Ambio runs, whose models are looked up. */
@@ -56,6 +61,8 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   current?: string
   context?: string
   currentThinking?: string
+  /** Only check Antigravity's catalog while this picker is in use. */
+  catalogActive?: boolean
 }): AgentModelChoice {
   const [found, setFound] = useState<ModelOption[]>([])
   const [loading, setLoading] = useState(false)
@@ -66,28 +73,34 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const [thought, setThought] = useState<{ context: string; value: string }>()
   const identity = `${key}:${context}`
   const antigravity = hostId === 'antigravity-cli'
+  const shouldLoad = !!hostId && (!antigravity || catalogActive)
   useEffect(() => {
     setFound([])
-    setLoading(!!hostId && !antigravity)
-    if (!hostId) return
+    setLoading(shouldLoad)
+    setRefreshError('')
+    if (!hostId || !shouldLoad) return
     let active = true
     let requested = 0
     const load = () => {
       const request = ++requested
-      void hostModels(hostId).then(list => { if (active && request === requested) { setFound(list); setLoading(false) } })
+      void hostModels(hostId).then(list => {
+        if (active && request === requested) { setFound(list); setLoading(false); setRefreshError('') }
+      }, error => {
+        if (active && request === requested) { setLoading(false); setRefreshError(catalogError(error)) }
+      })
     }
-    const unsubscribe = antigravity ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    const unsubscribe = antigravity ? window.ambio?.onAntigravityCatalogChanged?.(load) : undefined
+    // Main checks the age before starting any process. The shorter interval
+    // accounts for time spent fetching and lets a failed cold lookup retry.
+    const timer = antigravity ? setInterval(load, 60_000) : undefined
     load()
-    return () => { active = false; unsubscribe?.() }
-  }, [hostId, antigravity])
+    return () => { active = false; clearInterval(timer); unsubscribe?.() }
+  }, [hostId, antigravity, shouldLoad])
   const refresh = async () => {
     setRefreshing(true)
     setRefreshError('')
     try { await window.ambio.refreshAntigravityModels() }
-    catch (error) {
-      const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
-      setRefreshError(message || 'Could not refresh Antigravity models.')
-    }
+    catch (error) { setRefreshError(catalogError(error)) }
     finally { setRefreshing(false) }
   }
   const options = chatOptions ?? found

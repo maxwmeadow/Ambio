@@ -7,8 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Antigravity opens its saved model list immediately. Use **Refresh models**
-  to get the latest choices and slash commands from your signed-in CLI.
+- Selecting Antigravity automatically loads your models and slash commands from
+  the signed-in CLI. Saved choices stay available while Ambio checks for updates.
 - Mapping Review shows how many indexed source files the proposal covers.
   The mapping agent can find missing paths before submitting.
 - On the Floor, overlapping inferred repository frames move clear of reviewed

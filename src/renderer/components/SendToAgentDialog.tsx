@@ -276,6 +276,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // New Codex conversations use the native interactive connection; older exec conversations keep theirs.
   const selectedCodexTransport = codexRun ? codexRun.codexTransport ?? 'exec' : 'app-server'
   const agentModel = useAgentModel({
+    catalogActive: isOpen,
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
     chatOptions: toChat && chatProvider ? chatModels(chatProvider).map((id): ModelOption => ({ id, label: id })) : undefined,

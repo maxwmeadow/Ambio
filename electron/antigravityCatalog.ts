@@ -10,11 +10,15 @@ import { antigravityOptions, inspectAntigravity } from './antigravityTransport.t
 interface Catalog {
   models: ModelOption[]
   commands: AgentCommand[]
+  refreshedAt?: number
 }
+
+const CATALOG_MAX_AGE_MS = 5 * 60_000
 
 /** The saved choices belong to one local CLI installation and profile. */
 export class AntigravityCatalog {
   private pending = new Map<string, Promise<Catalog>>()
+  private failures = new Map<string, { error: unknown; retryAt: number }>()
   private directory: string
   private consoleLauncher?: string
   private changed: () => void
@@ -40,6 +44,24 @@ export class AntigravityCatalog {
         && saved.commands.every((command: AgentCommand) => typeof command?.name === 'string' && typeof command.description === 'string')) return saved
     } catch { /* first use or an unreadable catalog */ }
     return { models: [], commands: [] }
+  }
+
+  /** A cold picker waits for choices. A stale picker keeps its saved choices. */
+  async load(launcher: DriverLauncher, now = Date.now()): Promise<Catalog> {
+    const saved = this.read(launcher)
+    if (saved.models.length && typeof saved.refreshedAt === 'number' && now - saved.refreshedAt < CATALOG_MAX_AGE_MS) return saved
+
+    const file = this.file(launcher)
+    const failure = this.failures.get(file)
+    const pending = this.pending.get(file)
+    if (!pending && failure && now < failure.retryAt) {
+      if (saved.models.length) return saved
+      throw failure.error
+    }
+    const refresh = pending ?? this.refresh(launcher)
+    if (!saved.models.length) return refresh
+    void refresh.catch(() => {}) // Keep the last successful catalog available.
+    return saved
   }
 
   private save(file: string, catalog: Catalog): void {
@@ -75,10 +97,14 @@ export class AntigravityCatalog {
       if (!print.length && saved.models.some(model => model.transport === 'print' || model.printIds?.length)) {
         throw new Error('Could not refresh Antigravity’s print models. The saved model list is still available.')
       }
-      const catalog = { models, commands: session?.commands ?? saved.commands }
+      const catalog = { models, commands: session?.commands ?? saved.commands, refreshedAt: Date.now() }
       this.save(file, catalog)
+      this.failures.delete(file)
       return catalog
-    })().finally(() => this.pending.delete(file))
+    })().catch(error => {
+      this.failures.set(file, { error, retryAt: Date.now() + 60_000 })
+      throw error
+    }).finally(() => this.pending.delete(file))
     this.pending.set(file, task)
     return task
   }

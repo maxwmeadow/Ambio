@@ -21,18 +21,24 @@ const catalog = {
 }
 const print = [{ id: 'offered-high', label: 'Offered High' }, { id: 'offered-low', label: 'Offered Low' }, { id: 'other-model', label: 'Other' }]
 
-test('Antigravity reads saved choices, coalesces manual refreshes and preserves print choices on session updates', async t => {
+test('Antigravity loads missing choices, refreshes stale choices and preserves its saved catalog on failure', { timeout: 10_000 }, async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-catalog-test-'))
   t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
   const fixture = fileURLToPath(new URL('../tests/e2e/fixtures/antigravity-agent.cjs', import.meta.url))
   const launcher = { command: process.execPath, args: [fixture] }
   const store = new AntigravityCatalog(directory)
   assert.deepEqual(store.read(launcher), { models: [], commands: [] })
+  const loading = store.load(launcher)
   const refreshing = store.refresh(launcher)
   assert.equal(store.refresh(launcher), refreshing)
-  const saved = await refreshing
-  const reopened = new AntigravityCatalog(directory)
-  assert.deepEqual(reopened.read(launcher), saved)
+  const saved = await loading
+  assert.deepEqual(await refreshing, saved)
+  let changes = 0
+  let refreshed
+  const updated = new Promise(resolve => { refreshed = resolve })
+  const reopened = new AntigravityCatalog(directory, undefined, () => { if (++changes === 2) refreshed() })
+  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + 299_999), saved)
+  assert.equal(changes, 0)
   assert.deepEqual(saved.models.map(model => [model.id, model.transport]), [
     ['gemini-fixture', 'acp'], ['plain-fixture', 'acp'], ['claude-fixture', 'print'],
   ])
@@ -41,11 +47,18 @@ test('Antigravity reads saved choices, coalesces manual refreshes and preserves 
   reopened.observe(launcher, catalog)
   assert.deepEqual(reopened.read(launcher).models.map(model => model.id), ['offered', 'claude-fixture'])
   assert.deepEqual(reopened.read(launcher).commands, saved.commands)
-  const previous = reopened.read(launcher)
+  const stale = reopened.read(launcher)
+  assert.equal(stale.refreshedAt, saved.refreshedAt, 'a real ACP session does not refresh the print catalog')
+  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + 300_000), stale)
+  await updated
+  assert.deepEqual(reopened.read(launcher).models, saved.models)
+  assert.equal(changes, 2)
+  const failing = new AntigravityCatalog(directory)
+  const previous = failing.read(launcher)
   process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE = '1'
   try {
-    await assert.rejects(reopened.refresh(launcher), /saved model list is still available/)
-    assert.deepEqual(reopened.read(launcher), previous)
+    await assert.rejects(failing.refresh(launcher), /saved model list is still available/)
+    assert.deepEqual(failing.read(launcher), previous)
   } finally { delete process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE }
 })
 

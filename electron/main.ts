@@ -1691,9 +1691,9 @@ function setupIPC(): void {
   ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
     .map(host => clientUsage(host.id, host.label, host.launcher))))
-  ipcMain.handle('agent:models', (_event, hostId: string) => {
+  ipcMain.handle('agent:models', async (_event, hostId: string) => {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
-    if (hostId === 'antigravity-cli') return target?.launcher ? antigravityCatalog.read(target.launcher).models : []
+    if (hostId === 'antigravity-cli') return target?.launcher ? (await antigravityCatalog.load(target.launcher)).models : []
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   })
   ipcMain.handle('agent:refresh-antigravity-models', async () => {

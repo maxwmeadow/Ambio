@@ -56,11 +56,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const panel = page.getByRole('complementary', { name: 'Agent inbox' })
     await agentMenu(panel).choose('antigravity-cli')
     const setup = agentSetup(panel)
-    await setup.openModels()
-    await expect(setup.models.getByRole('menuitemradio')).toHaveCount(1)
-    await expect(setup.models.getByRole('menuitemradio', { name: 'Default', exact: true })).toBeVisible()
-    expect(captured()).toEqual([])
-    await setup.panel.getByRole('button', { name: 'Refresh models', exact: true }).click()
+    // Selecting the client should load the cold catalog without a manual refresh.
+    await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
     await setup.chooseModel('Gemini Fixture')
     // The thinking level is chosen in the same control, back on its rows.
     await setup.chooseThinking('Low')
