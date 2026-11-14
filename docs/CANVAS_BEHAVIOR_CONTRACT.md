@@ -248,6 +248,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   The proposal review shortcuts yield to the reader and its bin button.
 - Revealing a node never makes it draggable when its scene locked it: review's
   approved and live nodes stay in place at every zoom.
+- Mapping review draws the hosts the agent placed top-level systems on as
+  frames around them, nested as on the Floor (Railway holding the Docker
+  container that holds the service). Dropping a pending system into a host
+  frame puts it on that host; dropping it out of every host clears its host,
+  and a host left holding nothing disappears. The frames themselves are not
+  saved with the proposal.
 - The initial fit settles the zoom tier once it lands; a visibility pass queued
   by its last animation frame is dropped rather than folding the scene back.
 - File detail reveals when effective zoom reaches `1.075`, where effective

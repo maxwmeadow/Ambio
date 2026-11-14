@@ -93,6 +93,10 @@ type ArchitectureProposalLayout struct {
 	Scale         float64 `json:"scale"`
 	InteriorScale float64 `json:"interiorScale"`
 	UpdatedAt     int64   `json:"updatedAt"`
+	// HostRefID, on a top-level system's layout, is the host frame the
+	// reviewer left it in ("" when out of every host). Absent leaves the
+	// agent's choice; it is not stored with the layout.
+	HostRefID *string `json:"hostRefId,omitempty"`
 }
 
 func validateProposalRound(round *ArchitectureProposalRound) error {
@@ -559,6 +563,22 @@ func ApplyArchitectureProposalLayouts(database *sql.DB, proposalID, workspaceID 
 
 	for key, state := range systems {
 		if _, err := tx.Exec(`UPDATE architecture_proposal_systems SET parent_ref_type=?,parent_ref_id=?,depth=? WHERE proposal_id=? AND revision=? AND system_key=?`, state.parentType, state.parentID, depths[key], proposalID, revision, key); err != nil {
+			return nil, err
+		}
+	}
+	for _, u := range updates {
+		if u.NodeType != "system" || (u.HostRefID == nil && u.ParentRefType == "scope") {
+			continue
+		}
+		// A nested system runs where its parent does.
+		host := []ArchitectureProposalSystem{{Name: u.NodeKey, ParentRefType: u.ParentRefType}}
+		if u.HostRefID != nil {
+			host[0].HostRefID = *u.HostRefID
+		}
+		if err := resolveProposalHosts(tx, workspaceID, host); err != nil {
+			return nil, err
+		}
+		if _, err := tx.Exec(`UPDATE architecture_proposal_systems SET host_ref_id=? WHERE proposal_id=? AND revision=? AND system_key=?`, host[0].HostRefID, proposalID, revision, u.NodeKey); err != nil {
 			return nil, err
 		}
 	}

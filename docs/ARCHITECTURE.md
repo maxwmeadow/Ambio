@@ -245,6 +245,19 @@ and notes) so an agent can redraw before submitting. Draft systems decode
 strictly (`db.DraftSystems`): an unknown key is refused with the chunk, not
 dropped into a system that owns nothing.
 
+A mapping starts only after the workspace's root sync (indexing, then
+infrastructure detection) finishes: `POST /api/mapping-attempts` waits up to
+two minutes for it. A top-level draft or proposed system may name a `host`, a
+platform infra node by id or name, stored as `host_ref_id` (nested systems
+drop it). Review shows those hosts, and the platforms running them through
+`via`, as frames around the systems (`reviewHosting` in `hostingPlan.ts`), and
+a drop into or out of one sends `hostRefId` with the system's review layout.
+Finish Review confirms each host holding an approved system, and the platforms
+that run it, and records `DEPLOYS_TO` with evidence `mapping:review`; the
+Floor's hosting pass then places the system in the new host. Once the frame
+holds it, hosting reconciliation rewrites the evidence to `canvas:hosted`, so
+the canvas owns the fact from then on.
+
 Mapping `session_status` compares saved file assignments with the workspace
 index and returns source totals and a page of missing paths with their roots.
 The mapping brief tells the agent to reconcile those paths before submission.

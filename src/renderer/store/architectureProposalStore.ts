@@ -59,6 +59,8 @@ export interface ProposalLayout {
   scale: number
   interiorScale: number
   updatedAt?: number
+  /** A top-level system's host frame after a review gesture; '' for none. */
+  hostRefId?: string
 }
 
 /**
@@ -136,6 +138,7 @@ function withOptimisticLayouts(proposal: ProposalSummary, layouts: ProposalLayou
         ...system,
         parentRefType: layout.parentRefType,
         parentRefId: layout.parentRefType === 'scope' ? null : layout.parentRefId,
+        hostRefId: layout.parentRefType !== 'scope' ? '' : layout.hostRefId ?? system.hostRefId,
       } : system
     }),
     memberships: proposal.memberships.map(membership => {

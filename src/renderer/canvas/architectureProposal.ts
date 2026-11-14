@@ -31,6 +31,8 @@ export interface ProposedSystem {
   description?: string | null
   parentRefType: ParentRefType
   parentRefId?: string | null
+  /** The hosting infra node (Railway, Docker...) a top-level system runs on. */
+  hostRefId?: string | null
   depth: number
   decision: Decision
   rejectionReason?: string | null

@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -100,10 +101,8 @@ func recordProposalHostsTx(tx *sql.Tx, workspaceID string, systems []Architectur
 		if err != nil {
 			return err
 		}
-		if status == "proposed" {
-			if _, err := tx.Exec(`UPDATE infra_nodes SET status='confirmed' WHERE id=? AND workspace_id=?`, system.HostRefID, workspaceID); err != nil {
-				return err
-			}
+		if err := confirmHostChainTx(tx, workspaceID, system.HostRefID); err != nil {
+			return err
 		}
 		if _, err := tx.Exec(`
 			INSERT INTO dependencies (id, workspace_id, src, dst, src_type, dst_type, dependency_type, weight, created_by, evidence, target_item, status)
@@ -112,6 +111,51 @@ func recordProposalHostsTx(tx *sql.Tx, workspaceID string, systems []Architectur
 			uuid.NewString(), workspaceID, *system.MaterializedSystemID, system.HostRefID, evidence); err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// confirmHostChainTx confirms a host and every platform that runs it: Docker
+// that Railway deploys ("via" the container) shows inside Railway only when
+// Railway is on the Floor too.
+func confirmHostChainTx(tx *sql.Tx, workspaceID, hostID string) error {
+	seen := map[string]bool{}
+	for hostID != "" && !seen[hostID] {
+		seen[hostID] = true
+		var service, status string
+		var detectedBy sql.NullString
+		if err := tx.QueryRow(`SELECT service,status,detected_by FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform'`, hostID, workspaceID).Scan(&service, &status, &detectedBy); err != nil {
+			if err == sql.ErrNoRows {
+				return nil
+			}
+			return err
+		}
+		if status == "dismissed" {
+			return nil
+		}
+		if status == "proposed" {
+			if _, err := tx.Exec(`UPDATE infra_nodes SET status='confirmed' WHERE id=? AND workspace_id=?`, hostID, workspaceID); err != nil {
+				return err
+			}
+		}
+		key := service
+		var detected struct {
+			Instance string `json:"instance"`
+		}
+		if detectedBy.Valid && json.Unmarshal([]byte(detectedBy.String), &detected) == nil && detected.Instance != "" {
+			key = service + "#" + detected.Instance
+		}
+		var outer string
+		err := tx.QueryRow(`SELECT c.infra_id FROM infra_contents c JOIN infra_nodes i ON i.id=c.infra_id
+			WHERE c.workspace_id=? AND c.kind='hosts' AND json_extract(c.detail,'$.via')=? AND c.infra_id!=? AND i.category='platform'
+			ORDER BY c.infra_id LIMIT 1`, workspaceID, key, hostID).Scan(&outer)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		hostID = outer
 	}
 	return nil
 }

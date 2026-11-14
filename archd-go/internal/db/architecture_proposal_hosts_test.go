@@ -27,13 +27,18 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 	}
 	for _, node := range []InfraNode{
 		{ID: "railway", WorkspaceID: "ws", Name: "Railway", Category: "platform", Provider: "railway", Status: "proposed"},
-		{ID: "docker", WorkspaceID: "ws", Name: "Docker", Category: "platform", Provider: "docker", Status: "proposed"},
+		{ID: "docker", WorkspaceID: "ws", Name: "Docker", Category: "platform", Provider: "docker", Service: "docker/docker", Status: "proposed"},
+		{ID: "vercel", WorkspaceID: "ws", Name: "Vercel", Category: "platform", Provider: "vercel", Service: "vercel/vercel", Status: "proposed"},
 		{ID: "pg", WorkspaceID: "ws", Name: "PostgreSQL", Category: "database", Provider: "generic", Status: "proposed"},
 	} {
 		node := node
 		if err := UpsertInfraNode(database, &node); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// Railway deploys the api folder through the Docker container.
+	if err := UpsertInfraContent(database, &InfraContent{WorkspaceID: "ws", InfraID: "railway", Kind: "hosts", Name: "api via docker", Detail: []byte(`{"dir":"api","via":"docker/docker"}`), Source: "parser"}); err != nil {
+		t.Fatal(err)
 	}
 	draft, err := BeginArchitectureProposalDraft(database, "ws", "Map with hosts")
 	if err != nil {
@@ -72,14 +77,19 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 	if hostOf["api"] != "docker" || hostOf["store"] != "" || hostOf["web"] != "" {
 		t.Fatalf("hosts = %#v; a nested system runs where its parent does", hostOf)
 	}
+	// The reviewer drops Web into the Vercel frame.
+	vercel := "vercel"
+	if _, err := ApplyArchitectureProposalLayouts(database, proposal.ID, "ws", proposal.CurrentRevision, []ArchitectureProposalLayout{{NodeType: "system", NodeKey: "web", ParentRefType: "scope", Width: 300, Height: 200, Scale: 1, InteriorScale: 1, HostRefID: &vercel}}); err != nil {
+		t.Fatal(err)
+	}
 	finalized, err := FinalizeArchitectureProposal(database, proposal.ID, "ws", proposal.CurrentRevision, "max")
 	if err != nil {
 		t.Fatal(err)
 	}
-	var apiID string
+	hostOfSystem := map[string]string{}
 	for _, system := range finalized.Round.Systems {
-		if system.SystemKey == "api" && system.MaterializedSystemID != nil {
-			apiID = *system.MaterializedSystemID
+		if system.MaterializedSystemID != nil {
+			hostOfSystem[*system.MaterializedSystemID] = map[string]string{"api": "docker", "web": "vercel"}[system.SystemKey]
 		}
 	}
 	deps, err := GetDependencies(database, "ws")
@@ -90,13 +100,13 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 	for _, dep := range deps {
 		if dep.DependencyType == "DEPLOYS_TO" {
 			deploys++
-			if dep.Src != apiID || dep.Dst != "docker" || dep.Evidence == nil || *dep.Evidence != MappingHostingEvidence {
+			if hostOfSystem[dep.Src] != dep.Dst || dep.Evidence == nil || *dep.Evidence != MappingHostingEvidence {
 				t.Fatalf("deployment = %#v", dep)
 			}
 		}
 	}
-	if deploys != 1 {
-		t.Fatalf("deployments = %d, want 1", deploys)
+	if deploys != 2 {
+		t.Fatalf("deployments = %d, want 2", deploys)
 	}
 	statuses := map[string]string{}
 	rows, err := database.Query(`SELECT id,status FROM infra_nodes WHERE workspace_id='ws'`)
@@ -109,7 +119,7 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 		statuses[id] = status
 	}
 	rows.Close()
-	if statuses["docker"] != "confirmed" || statuses["railway"] != "proposed" || statuses["pg"] != "proposed" {
-		t.Fatalf("statuses = %#v; only the host the reviewer saw hold a system is confirmed", statuses)
+	if statuses["docker"] != "confirmed" || statuses["railway"] != "confirmed" || statuses["vercel"] != "confirmed" || statuses["pg"] != "proposed" {
+		t.Fatalf("statuses = %#v; the host holding a system and the platform running it are confirmed, nothing else", statuses)
 	}
 }

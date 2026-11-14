@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Mapping waits for Ambio to finish reading the project, including its
+  infrastructure, so the agent sees where the code runs. It places services
+  on their hosts (Railway, Vercel, Docker...), Review shows them inside those
+  frames, and dropping a system in or out of a host changes where it runs.
+  The first Floor opens with the reviewed hosts already holding their systems.
 - Antigravity opens its saved model list immediately. Use **Refresh models**
   to get the latest choices and slash commands from your signed-in CLI.
 - Mapping Review shows how many indexed source files the proposal covers.

@@ -5550,3 +5550,91 @@ test('the Note tool draws a sized note or places the default on click, then hand
   await expect(select).toHaveAttribute('aria-pressed', 'true')
   await page.unroute(/\/api\/annotations$/)
 })
+
+test('a mapping review shows systems inside the hosts the agent chose, and dropping one out clears its host', async () => {
+  const proposalBody = {
+    id: 'proposal-hosts',
+    workspaceId: 'demo',
+    currentRevision: 1,
+    createdAt: Date.now(),
+    round: {
+      rationale: 'Services by what runs them.',
+      evidenceSummary: '',
+      systems: [{
+        systemKey: 'api', name: 'Order API', description: 'Serves orders.', parentRefType: 'scope', parentRefId: null,
+        hostRefId: 'docker_api', depth: 0, decision: 'pending', fileCount: 1, affectedFileCount: 1,
+      }],
+      memberships: [{
+        id: 'member-api', fileId: 'file_canvas', rootId: 'root_demo', filePath: 'src/renderer/canvas/AmbioCanvas.tsx',
+        targetSystemKey: 'api', disposition: 'assign', rationale: '',
+      }],
+      layouts: [] as Array<Record<string, any>>,
+    },
+  }
+  const saves: Array<Array<Record<string, any>>> = []
+  await page.route(/\/api\/architecture-proposals\?workspace=demo/, route => route.fulfill({ json: [{ id: 'proposal-hosts' }] }))
+  await page.route(/\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/, route => route.fulfill({ json: proposalBody }))
+  await page.route(/\/api\/architecture-proposals\/proposal-hosts\/layouts/, async route => {
+    const { layouts } = route.request().postDataJSON() as { layouts: Array<Record<string, any>> }
+    saves.push(layouts)
+    proposalBody.round.layouts = [
+      ...proposalBody.round.layouts.filter(previous => !layouts.some(layout => layout.nodeType === previous.nodeType && layout.nodeKey === previous.nodeKey)),
+      ...layouts.map(({ hostRefId: _host, ...layout }) => layout),
+    ]
+    for (const layout of layouts) {
+      const system = proposalBody.round.systems.find(item => layout.nodeType === 'system' && item.systemKey === layout.nodeKey)
+      if (system && layout.hostRefId !== undefined) system.hostRefId = layout.hostRefId
+    }
+    await route.fulfill({ json: proposalBody })
+  })
+  const contents = [{ id: 'runs_api', workspaceId: 'demo', infraId: 'railway', kind: 'hosts', name: 'api via api', detail: { dir: 'api', via: 'docker/docker#api' }, source: 'parser' }]
+  await page.route(/\/api\/infra\?workspace=demo/, route => route.fulfill({ json: { contents, requirements: [], unresolved: [] } }))
+  const reviewUrl = new URL(page.url())
+  reviewUrl.searchParams.set('review', '1')
+  await page.goto(reviewUrl.toString())
+  await expect(page.getByRole('heading', { name: 'Review the architecture your agent found' })).toBeVisible()
+  await page.evaluate(() => {
+    const host = (id: string, name: string, service: string, instance?: string) => ({
+      id, workspaceId: 'demo', name, infraType: '', category: 'platform', provider: '', service, subtype: '',
+      status: 'proposed', detectedBy: instance ? { instance } : {}, positionX: 0, positionY: 0,
+    })
+    ;(window as any).__ambioGraphStore.setState({ infraNodes: [host('docker_api', 'API container', 'docker/docker', 'api'), host('railway', 'Railway', 'railway/railway')] })
+  })
+
+  const canvas = page.locator('.ambio-review__canvas')
+  // Hosting frames are drawn exactly as systems are.
+  const container = canvas.locator('.react-flow__node-system[data-id="docker_api"]')
+  const railway = canvas.locator('.react-flow__node-system[data-id="railway"]')
+  const api = canvas.locator('.react-flow__node-system[data-id="proposal:proposal-hosts:api"]')
+  await expect(railway).toBeVisible()
+  // Zoomed out, Railway folds what it holds; choosing the system in the
+  // review list brings the camera to it.
+  await page.locator('.ambio-review__panel').getByText('Order API', { exact: true }).click()
+  await expect(container).toBeVisible()
+  await expect(api).toBeVisible()
+  const inside = async (inner: Locator, outer: Locator) => {
+    const a = await inner.boundingBox()
+    const b = await outer.boundingBox()
+    return !!a && !!b && a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1
+  }
+  await expect.poll(() => inside(api, container)).toBe(true)
+  await expect.poll(() => inside(container, railway)).toBe(true)
+  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === 'docker_api')).toBe(true)
+
+  // The reviewer takes the API out of every host: its host is cleared, and
+  // with nothing left to hold, the frames go.
+  const from = await api.boundingBox()
+  const frame = await railway.boundingBox()
+  expect(from && frame).toBeTruthy()
+  await page.mouse.move(from!.x + 20, from!.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(frame!.x + frame!.width + 300, frame!.y + 40, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === '')).toBe(true)
+  await expect(container).toHaveCount(0)
+  await expect(railway).toHaveCount(0)
+  await page.unroute(/\/api\/architecture-proposals\?workspace=demo/)
+  await page.unroute(/\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/)
+  await page.unroute(/\/api\/architecture-proposals\/proposal-hosts\/layouts/)
+  await page.unroute(/\/api\/infra\?workspace=demo/)
+})

@@ -160,3 +160,40 @@ export function incomingHostingParents(
   }
   return plan.size ? plan : undefined
 }
+
+/** The hosts a proposal review shows: each host a proposed top-level system
+ * names, and the platforms that run those hosts (Railway around Docker), with
+ * the deployments that put the systems inside them. Only "via" contents come
+ * along, for nesting: in review the agent's choice and the reviewer's gestures
+ * decide where a system runs, not folder matches. */
+export function reviewHosting(
+  systems: ReadonlyArray<{ nodeId: string; hostRefId?: string | null; topLevel: boolean; rejected: boolean }>,
+  nodes: readonly DbInfraNode[], contents: readonly InfraContent[], workspaceId: string,
+): { infraNodes: DbInfraNode[]; infraContents: InfraContent[]; dependencies: DbDependency[] } {
+  const hosts = new Map(nodes.filter(node => node.category === 'platform' && node.status !== 'dismissed').map(node => [node.id, node]))
+  const placed = systems.filter(system => system.topLevel && !system.rejected && system.hostRefId && hosts.has(system.hostRefId))
+  const keyOf = (node: DbInfraNode) => {
+    const instance = readDetectedBy(node.detectedBy).instance
+    return instance ? `${node.service}#${instance}` : node.service
+  }
+  const byKey = new Map([...hosts.values()].map(node => [keyOf(node), node.id]))
+  const viaContents = contents.filter(item => item.kind === 'hosts' && hosts.has(item.infraId)
+    && typeof item.detail?.via === 'string' && byKey.has(item.detail.via as string))
+  const outer = new Map<string, string>()
+  for (const item of viaContents) {
+    const inner = byKey.get(item.detail!.via as string)!
+    if (inner !== item.infraId && !outer.has(inner)) outer.set(inner, item.infraId)
+  }
+  const shown = new Set<string>()
+  for (const system of placed) {
+    for (let host: string | undefined = system.hostRefId!; host && !shown.has(host); host = outer.get(host)) shown.add(host)
+  }
+  return {
+    infraNodes: [...shown].map(id => hosts.get(id)!),
+    infraContents: viaContents.filter(item => shown.has(item.infraId)),
+    dependencies: placed.map(system => ({
+      id: `review-host:${system.nodeId}`, workspaceId, src: system.nodeId, dst: system.hostRefId!,
+      srcType: 'system', dstType: 'infra', dependencyType: 'DEPLOYS_TO', weight: 1, createdBy: 'agent', status: 'confirmed',
+    })),
+  }
+}
