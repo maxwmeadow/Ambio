@@ -258,7 +258,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   each host is a row holding the hosts it runs and the systems placed on it.
   Keeping a host confirms it with the hosts inside it and approves the pending
   systems it holds; dismissing it removes its frame, and what it held moves
-  up to the enclosing host or the top level.
+  up to the enclosing host or the top level. Clicking a host row's subtitle
+  renames it in place.
+- A hosting frame shows its service ("Docker") as the title and which one it
+  is ("llm-manager") as a subtitle: under the title when the frame is closed,
+  after it in the open frame's tab.
 - The initial fit settles the zoom tier once it lands; a visibility pass queued
   by its last animation frame is dropped rather than folding the scene back.
 - File detail reveals when effective zoom reaches `1.075`, where effective

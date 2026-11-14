@@ -13,6 +13,7 @@ import {
 import { reviewRows, type ReviewRow } from '../canvas/hostingPlan'
 import { raiseInvitation, resolveInterruption } from '../store/interruptionStore.ts'
 import { useReviewHosting } from './useReviewHosting'
+import { infraLabel } from '../../shared/infraLabel'
 
 /**
  * Reviewing the architecture an agent proposed for this codebase.
@@ -41,7 +42,7 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
   const workspaceId = useGraphStore(state => state.currentProject?.id ?? '')
   const {
     proposal, reviewing, cursor, selectedSystemKey, refusals, deciding, error,
-    load, decide, decideHost, beginReview, endReview, setCursor, selectSystem, focusSystem,
+    load, decide, decideHost, labelHost, beginReview, endReview, setCursor, selectSystem, focusSystem,
   } = useProposalStore(useShallow(state => ({
     proposal: state.proposal,
     reviewing: state.reviewing,
@@ -53,6 +54,7 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
     load: state.load,
     decide: state.decide,
     decideHost: state.decideHost,
+    labelHost: state.labelHost,
     beginReview: state.beginReview,
     endReview: state.endReview,
     setCursor: state.setCursor,
@@ -62,6 +64,7 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
 
   const [rejecting, setRejecting] = useState<string | null>(null)
   const [reason, setReason] = useState('')
+  const [labelling, setLabelling] = useState<string | null>(null)
   // Branches the reviewer opened; everything else starts folded.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const listRef = useRef<HTMLOListElement>(null)
@@ -275,7 +278,8 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
 
       <ol className="ambio-proposal__list" ref={listRef}>
         {ordered.map((row, index) => {
-          const name = row.kind === 'host' ? row.host.name : row.node.name
+          // Controls name a host fully ("Docker (llm-manager)"): several share "Docker".
+          const name = row.kind === 'host' ? infraLabel(row.host) : row.node.name
           const refusal = refusals[row.key]
           const busy = deciding.includes(row.key)
           const isActive = index === active
@@ -314,7 +318,35 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
                   </button>
                 ) : <span className="ambio-proposal__toggle-spacer" />}
                 <span className="ambio-proposal__name">
-                  {name}
+                  {row.kind === 'host' ? row.host.name : name}
+                  {row.kind === 'host' && labelling === row.host.id ? (
+                    <input
+                      autoFocus
+                      className="ambio-proposal__subtitle-input"
+                      aria-label={`Subtitle for ${name}`}
+                      defaultValue={row.host.subtitle ?? ''}
+                      onClick={event => event.stopPropagation()}
+                      onKeyDown={event => {
+                        if (event.key === 'Enter') event.currentTarget.blur()
+                        if (event.key === 'Escape') { event.currentTarget.value = row.host.subtitle ?? ''; event.currentTarget.blur() }
+                      }}
+                      onBlur={event => {
+                        const value = event.currentTarget.value.trim()
+                        setLabelling(null)
+                        if (value !== (row.host.subtitle ?? '')) void labelHost(row.host.id, value)
+                      }}
+                    />
+                  ) : row.kind === 'host' && (
+                    <button
+                      type="button"
+                      className="ambio-proposal__subtitle"
+                      aria-label={`Rename ${name}`}
+                      title="Say which one this is"
+                      onClick={event => { event.stopPropagation(); setLabelling(row.host.id) }}
+                    >
+                      {row.host.subtitle || 'add a subtitle'}
+                    </button>
+                  )}
                   {row.kind === 'host' && <span className="ambio-proposal__kind">Host</span>}
                 </span>
                 <span className="ambio-proposal__count">{count}</span>

@@ -1,3 +1,5 @@
+import { infraLabel } from '../src/shared/infraLabel.ts'
+
 /**
  * The infra layer as an agent reads it (get_architecture scope "infra").
  *
@@ -12,6 +14,7 @@
 export interface SummaryNode {
   id: string
   name: string
+  subtitle?: string
   category: string
   subtype?: string
   service?: string
@@ -94,7 +97,7 @@ export function infraSummary(input: SummaryInput): string {
   for (const node of sorted) {
     const role = [node.category, node.subtype].filter(Boolean).join(', ')
     lines.push('')
-    lines.push(`${node.name} - ${role}${node.service ? ` (${node.service})` : ''}${node.status === 'proposed' ? ' - PROPOSED' : ''} - id ${node.id}`)
+    lines.push(`${infraLabel(node)} - ${role}${node.service ? ` (${node.service})` : ''}${node.status === 'proposed' ? ' - PROPOSED' : ''} - id ${node.id}`)
     const local = (node.implementations ?? []).filter(impl => impl.environment === 'local')
     if (local.length > 0) lines.push(`  Locally: ${local.map(describeImplementation).join('; ')}`)
     const needs = input.requirements.filter(req => req.infraId === node.id && req.kind !== 'secret')
@@ -162,7 +165,7 @@ export function infraSummary(input: SummaryInput): string {
  * are often the bug itself, and cost nothing to mention.
  */
 export function infraGaps(input: Pick<SummaryInput, 'nodes' | 'contents'>, max = 5): string[] {
-  const nameOf = new Map(input.nodes.filter(node => node.status !== 'dismissed').map(node => [node.id, node.name]))
+  const nameOf = new Map(input.nodes.filter(node => node.status !== 'dismissed').map(node => [node.id, infraLabel(node)]))
   const gaps = input.contents.filter(item => nameOf.has(item.infraId) && typeof item.detail?.warning === 'string')
     .sort((a, b) => (b.detail?.similar ? 1 : 0) - (a.detail?.similar ? 1 : 0))
   // A typo shows up on both sides (receipts published, receipt consumed);

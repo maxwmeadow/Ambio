@@ -510,6 +510,9 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 	if err := sealMappingAttemptTx(tx, workspaceID, id, proposal.ID); err != nil {
 		return nil, err
 	}
+	if err := applyDraftHostLabelsTx(tx, id, workspaceID); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}

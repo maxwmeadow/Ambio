@@ -101,8 +101,15 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 			continue
 		}
 		if node == nil {
-			node = &db.InfraNode{WorkspaceID: workspaceID, Name: p.Name, Category: p.Category,
+			node = &db.InfraNode{WorkspaceID: workspaceID, Name: p.Name, Subtitle: p.Subtitle, Category: p.Category,
 				Provider: p.Provider, Service: p.Service, Subtype: p.Subtype, Status: "proposed"}
+		} else if p.Instance != "" && node.Name == p.Name+" / "+p.Instance {
+			// Named before subtitles ("Docker / llm-manager"): the service's
+			// name and the instance under it. A name someone chose stays.
+			node.Name = p.Name
+			if node.Subtitle == "" {
+				node.Subtitle = p.Subtitle
+			}
 		}
 		evidence, _ := json.Marshal(detectedBy{Evidence: p.Evidence, DeclaredOnly: p.DeclaredOnly, Instance: p.Instance})
 		node.DetectedBy = evidence

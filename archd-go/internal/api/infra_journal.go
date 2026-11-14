@@ -41,7 +41,7 @@ func journalInfraLink(sqlDB *sql.DB, workspaceID, rootID string, dep db.Dependen
 		detail.SrcSystem, detail.SrcSystemName = dep.Src, srcLabel
 	}
 	infraName := dep.Dst
-	_ = sqlDB.QueryRow(`SELECT name FROM infra_nodes WHERE id = ?`, dep.Dst).Scan(&infraName)
+	_ = sqlDB.QueryRow(`SELECT CASE WHEN subtitle != '' THEN name || ' (' || subtitle || ')' ELSE name END FROM infra_nodes WHERE id = ?`, dep.Dst).Scan(&infraName)
 	encoded, _ := json.Marshal(detail)
 	if err := db.RecordStructuralEvent(sqlDB, db.StructuralEvent{
 		WorkspaceID: workspaceID, RootID: rootID, Actor: actor, Kind: kind,

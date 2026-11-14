@@ -5601,8 +5601,8 @@ async function openHostReview() {
     await route.fulfill({ json: proposalBody })
   })
   await page.route(/\/api\/infra\/(docker_api|railway)$/, async route => {
-    const { status } = route.request().postDataJSON() as { status: string }
-    infraDecisions.push([route.request().url().split('/api/infra/')[1], status])
+    const { status, subtitle } = route.request().postDataJSON() as { status?: string; subtitle?: string }
+    infraDecisions.push([route.request().url().split('/api/infra/')[1], status ?? `subtitle: ${subtitle}`])
     await route.fulfill({ json: { ok: true } })
   })
   const contents = [{ id: 'runs_api', workspaceId: 'demo', infraId: 'railway', kind: 'hosts', name: 'api via api', detail: { dir: 'api', via: 'docker/docker#api' }, source: 'parser' }]
@@ -5691,5 +5691,14 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   await expect.poll(() => systemDecisions).toEqual([['api', 'approved']])
   await expect(panel.locator('.ambio-proposal__item[data-kind="host"]').getByText('✓ Kept')).toBeVisible()
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"]').getByText('✓ Approved')).toBeVisible()
+
+  // A host says which one it is in its subtitle, renamed in place; the frame
+  // on the canvas shows it under the name.
+  await panel.getByRole('button', { name: 'Rename API container' }).click()
+  await panel.getByRole('textbox', { name: 'Subtitle for API container' }).fill('Order service')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => infraDecisions.at(-1)).toEqual(['docker_api', 'subtitle: Order service'])
+  await expect(panel.getByRole('button', { name: 'Rename API container (Order service)' })).toHaveText('Order service')
+  await expect(container.locator('.ambio-node-subtitle').first()).toHaveText('Order service')
   await done()
 })

@@ -173,6 +173,8 @@ interface ProposalState {
    * dismissing one lets its systems out. Keyed `host:<id>` in the list.
    */
   decideHost: (hostIds: string[], status: 'confirmed' | 'dismissed', systemKeys: string[]) => Promise<void>
+  /** Rename which host this is: its subtitle ("Calculation service"). */
+  labelHost: (hostId: string, subtitle: string) => Promise<void>
   finalize: () => Promise<void>
   previewLayouts: (layouts: ProposalLayout[]) => void
   saveLayouts: (layouts: ProposalLayout[]) => Promise<void>
@@ -325,6 +327,27 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
       }))
     } finally {
       set(state => ({ deciding: state.deciding.filter(key => key !== systemKey) }))
+    }
+  },
+
+  labelHost: async (hostId, subtitle) => {
+    const { proposal } = get()
+    const key = `host:${hostId}`
+    if (!proposal) return
+    try {
+      const res = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(hostId)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ workspaceId: proposal.workspaceId, subtitle }),
+      })
+      if (!res.ok) throw new Error(await res.text())
+      useGraphStore.setState(state => ({
+        infraNodes: state.infraNodes.map(node => node.id === hostId ? { ...node, subtitle: subtitle.trim() } : node),
+      }))
+    } catch (error) {
+      set(state => ({
+        refusals: { ...state.refusals, [key]: error instanceof Error ? error.message : 'That name did not save.' },
+      }))
     }
   },
 

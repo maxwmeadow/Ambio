@@ -4,6 +4,7 @@ import { Chevron } from './ui/Chevron'
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { untakenSheetName } from '../../shared/sheetNames'
+import { infraLabel } from '../../shared/infraLabel'
 import { useGraphStore } from '../store/graphStore'
 import { handleSheetPatch, sheetElementHasChange, useSheetStore, type Sheet } from '../store/sheetStore'
 import { archdApi } from '../archdEndpoint.ts'
@@ -59,7 +60,7 @@ function SheetContents({ sheetId, workspaceId }: { sheetId: string; workspaceId:
     const node = planned.find(node => `planned:${node.id}` === id)
     return node ? node.kind === 'file' ? plannedFilename(node) : node.name
       : files.find(file => file.id === id)?.relPath.split(/[\\/]/).pop() ?? systems.find(system => system.id === id)?.name
-        ?? infraNodes.find(node => node.id === id)?.name ?? references.find(item => item.id === id)?.element.label ?? 'Unavailable item'
+        ?? (() => { const infra = infraNodes.find(node => node.id === id); return infra ? infraLabel(infra) : undefined })() ?? references.find(item => item.id === id)?.element.label ?? 'Unavailable item'
   }
   const focus = async (id: string, relationship?: string) => {
     await useSheetStore.getState().openSheet(workspaceId, sheetId)

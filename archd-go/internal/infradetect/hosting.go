@@ -26,7 +26,7 @@ func (d *detection) readHosting() {
 	// What a Dockerfile builds: the context compose gives it, else its folder.
 	// Variants beside one compose builds (Quarkus's src/main/docker holds
 	// Dockerfile.jvm, .native, ...) build the same folder: one container.
-	builds := d.composeBuilds()
+	builds, serviceNames := d.composeBuilds()
 	folderBuilds := map[string]string{}
 	contextOwner := map[string]string{}
 	var dockerfiles []string
@@ -75,6 +75,9 @@ func (d *detection) readHosting() {
 			}
 		}
 		p := d.instance(s, instance)
+		if p.Subtitle == instance {
+			p.Subtitle = containerSubtitle(serviceNames[file], folderLabel(hosted), name)
+		}
 		p.Evidence = append(p.Evidence, Evidence{Signal: "config", Ref: file})
 		if quarkus {
 			addHostedPath(p, hosted, "", "", file)
@@ -487,6 +490,21 @@ func (d *detection) readDockerfileImages(file string) {
 }
 
 // folderLabel names a folder for people: "api", or "app" for the root.
+// containerSubtitle says which container this is: the compose service that
+// builds it, else its folder, with the Dockerfile's variant ("backend (dev)"
+// for Dockerfile.dev). Quarkus's Dockerfile.jvm and friends build the module
+// and need no variant.
+func containerSubtitle(service, folder, dockerfile string) string {
+	if service != "" {
+		return service
+	}
+	variant := strings.TrimPrefix(dockerfile, "Dockerfile.")
+	if variant == dockerfile || variant == "jvm" || variant == "native" || variant == "native-micro" || variant == "legacy-jar" {
+		return path.Base(folder)
+	}
+	return path.Base(folder) + " (" + variant + ")"
+}
+
 func folderLabel(dir string) string {
 	if dir == "." || dir == "" {
 		return "app"

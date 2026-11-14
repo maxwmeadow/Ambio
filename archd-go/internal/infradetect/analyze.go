@@ -108,8 +108,11 @@ type Proposal struct {
 	Service string
 	// Instance tells apart several nodes of one service: each Dockerfile is its
 	// own container ("api", "worker"). Empty for one-per-project services.
-	Instance        string
-	Name            string
+	Instance string
+	Name     string
+	// Subtitle tells instances apart on screen ("llm-manager"); the name
+	// stays the service's ("Docker").
+	Subtitle        string
 	Category        string
 	Provider        string
 	Subtype         string
@@ -269,7 +272,7 @@ func (d *detection) instance(service registry.Service, instance string) *Proposa
 	if p, ok := d.proposals[key]; ok {
 		return p
 	}
-	p := &Proposal{Service: service.ID, Instance: instance, Name: service.Name + " / " + instance,
+	p := &Proposal{Service: service.ID, Instance: instance, Name: service.Name, Subtitle: instance,
 		Category: service.Category, Provider: service.Provider, Subtype: service.Subtype}
 	d.proposals[key] = p
 	return p

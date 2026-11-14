@@ -218,6 +218,27 @@
   white-space: nowrap;
 }
 
+/* Which container of several: "llm-manager" after "Docker". Click to rename. */
+.ambio-proposal .ambio-proposal__subtitle {
+  margin-left: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--proposal-ink-soft);
+  font: inherit;
+  font-weight: 400;
+  cursor: text;
+}
+
+.ambio-proposal .ambio-proposal__subtitle:hover { text-decoration: underline dotted; }
+
+.ambio-proposal__subtitle-input {
+  margin-left: 8px;
+  width: 14em;
+  font: inherit;
+  font-weight: 400;
+}
+
 /* A host row's tag, so a frame reads as a host and not a system. */
 .ambio-proposal__kind {
   margin-left: 8px;

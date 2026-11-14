@@ -27,7 +27,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 15 // 15: proposed systems can name the host they run on
+const SchemaVersion = 16 // 16: infra nodes carry a subtitle
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -899,6 +899,11 @@ func migrate(db *sql.DB) error {
 		// The hosting infra node (Railway, Docker, ...) a proposed top-level
 		// system runs on; Finish Review records it as the system's deployment.
 		`ALTER TABLE architecture_proposal_systems ADD COLUMN host_ref_id TEXT NOT NULL DEFAULT ''`,
+		// Which of several nodes of one service this is ("llm-manager" for one
+		// Docker container of many); the name stays the service's.
+		`ALTER TABLE infra_nodes ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''`,
+		// Subtitles a mapping agent gives the hosts it uses, {hostId: subtitle}.
+		`ALTER TABLE architecture_proposal_drafts ADD COLUMN host_labels TEXT NOT NULL DEFAULT '{}'`,
 	} {
 		if _, err := db.Exec(col); err != nil {
 			// "duplicate column name" means the column already exists - safe to ignore

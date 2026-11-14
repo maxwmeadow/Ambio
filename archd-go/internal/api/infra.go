@@ -149,6 +149,7 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 		var body struct {
 			WorkspaceID     string          `json:"workspaceId"`
 			Name            *string         `json:"name"`
+			Subtitle        *string         `json:"subtitle"`
 			Service         *string         `json:"service"` // reskin: re-resolves category/provider
 			Subtype         *string         `json:"subtype"`
 			Status          *string         `json:"status"`    // 'proposed'|'confirmed'|'dismissed'
@@ -173,6 +174,9 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 		}
 		if body.Name != nil {
 			n.Name = *body.Name
+		}
+		if body.Subtitle != nil {
+			n.Subtitle = strings.TrimSpace(*body.Subtitle)
 		}
 		if body.Service != nil {
 			n.Service = *body.Service

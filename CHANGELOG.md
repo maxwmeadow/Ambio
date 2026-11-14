@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Docker containers are named "Docker", with which one shown underneath
+  ("llm-manager", or the Compose service that builds it) instead of
+  "Docker / llm-manager". The mapping agent can give a container a clearer
+  subtitle, and you can rename it in Review or the inspector.
 - Agents always use the Ambio that is running. Opening Ambio updates where
   each agent finds it, so a moved or second install no longer leaves agents
   on another copy's tools.

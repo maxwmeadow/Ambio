@@ -123,3 +123,62 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 		t.Fatalf("statuses = %#v; the host holding a system and the platform running it are confirmed, nothing else", statuses)
 	}
 }
+
+// A mapping agent names the hosts it uses; the hosts awaiting review take the
+// subtitle when the map is submitted, and a host already decided keeps its own.
+func TestMappingLabelsHostsAtSubmission(t *testing.T) {
+	database, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	for _, step := range []error{
+		UpsertWorkspace(database, Workspace{ID: "ws", Name: "labels"}),
+		UpsertRoot(database, Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir(), IsPrimary: true}),
+		UpsertFile(database, File{ID: "a", RootID: "root", Path: "a.go", RelPath: "a.go", Language: "go"}),
+	} {
+		if step != nil {
+			t.Fatal(step)
+		}
+	}
+	for _, node := range []InfraNode{
+		{ID: "calc", WorkspaceID: "ws", Name: "Kubernetes", Subtitle: "", Category: "platform", Status: "proposed"},
+		{ID: "docker", WorkspaceID: "ws", Name: "Docker", Subtitle: "llm-manager", Category: "platform", Status: "confirmed"},
+		{ID: "pg", WorkspaceID: "ws", Name: "PostgreSQL", Category: "database", Status: "proposed"},
+	} {
+		node := node
+		if err := UpsertInfraNode(database, &node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := StartMappingAttempt(database, "ws", "root", "map", "", "hash"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := LabelMappingDraftHost(database, "ws", "map", "pg", "Orders"); err == nil {
+		t.Fatal("a database was labelled as a host")
+	}
+	if _, err := LabelMappingDraftHost(database, "ws", "map", "calc", "Calculation service"); err != nil {
+		t.Fatal(err)
+	}
+	labels, err := LabelMappingDraftHost(database, "ws", "map", "Docker", "Assistant")
+	if err != nil || labels["docker"] != "Assistant" || labels["calc"] != "Calculation service" {
+		t.Fatalf("labels = %v, %v; a host may be named instead of given by id", labels, err)
+	}
+	if _, err := AddArchitectureProposalDraftChunk(database, "map", "ws", "all", []DraftSystem{{SystemKey: "a", Name: "A", Files: []string{"a.go"}, Host: "calc"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CommitArchitectureProposalDraft(database, "map", "ws"); err != nil {
+		t.Fatal(err)
+	}
+	subtitles := map[string]string{}
+	nodes, err := GetInfraNodes(database, "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range nodes {
+		subtitles[node.ID] = node.Subtitle
+	}
+	if subtitles["calc"] != "Calculation service" || subtitles["docker"] != "llm-manager" {
+		t.Fatalf("subtitles = %v", subtitles)
+	}
+}

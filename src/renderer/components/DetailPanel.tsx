@@ -747,6 +747,19 @@ function InfraDetail({
   const detected = readDetectedBy(infra.detectedBy)
   const implementations = infra.implementations ?? []
 
+  const saveSubtitle = async (subtitle: string) => {
+    setError(null)
+    const response = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(infra.id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId, subtitle }),
+    })
+    if (!response.ok) { setError(`Could not save: ${await response.text()}`); return }
+    useGraphStore.setState(state => ({
+      infraNodes: state.infraNodes.map(node => node.id === infra.id ? { ...node, subtitle: subtitle.trim() } : node),
+    }))
+  }
+
   const decide = async (status: 'confirmed' | 'dismissed') => {
     setError(null)
     const response = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(infra.id)}`, {
@@ -765,6 +778,9 @@ function InfraDetail({
         detail={[service?.name !== infra.name ? service?.name : '', ROLE_LABEL[infra.category] ?? infra.category, infra.subtype]
           .filter(Boolean).join(', ')}
       />
+      {/* Which of several nodes of one service this is ("llm-manager" for one
+          Docker container). Agents set it too, through edit_infra. */}
+      <InspectorText label="SUBTITLE" value={infra.subtitle ?? ''} onCommit={subtitle => void saveSubtitle(subtitle)} />
       {infra.status === 'proposed' && (
         <Section title="Decide">
           <div className="ambio-inspector-decide">

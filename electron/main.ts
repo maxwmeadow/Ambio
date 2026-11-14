@@ -2369,7 +2369,10 @@ Ambio has already found them: \`get_architecture\` with scope "infra" lists
 each host, its id and the folders it runs. Set \`host\` (the id) on each
 top-level system that runs there, choosing the innermost host. Leave it off
 nested systems, which run where their parent does, and on code no host runs.
-Never make a system for a Dockerfile or deployment config itself.
+Never make a system for a Dockerfile or deployment config itself. A host
+shows its kind ("Docker") with a subtitle saying which one it is; when the
+detected subtitle (a folder) says less than a few words could, name what it
+runs with \`edit_systems\` \`label_host\` (host id, and the subtitle as name).
 
 The human confirms, renames or rejects each system. Nothing reaches their map
 until they do.

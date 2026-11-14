@@ -55,6 +55,7 @@ const SYSTEM_OPS: Record<string, string> = {
   begin: 'begin_architecture_proposal_draft',
   add_chunk: 'add_architecture_proposal_draft_chunk',
   chunk: 'add_architecture_proposal_draft_chunk',
+  label_host: 'label_architecture_draft_host',
   commit_session: 'commit_architecture_proposal_draft',
   commit: 'commit_architecture_proposal_draft',
   abort_session: 'abort_architecture_proposal_draft',

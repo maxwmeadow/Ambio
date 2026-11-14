@@ -55,6 +55,8 @@ export interface SystemNodeData {
   name: string
   /** On a sheet that proposes a rename: the name the map has today. */
   renamedFrom?: string
+  /** A hosting frame's instance under its service name ("llm-manager" under "Docker"). */
+  subtitle?: string
   source: DbSystem['source']
   /** "repository" for the frame holding one repository in a project. */
   kind?: string
