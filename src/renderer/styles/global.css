@@ -4287,8 +4287,11 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   --launcher-muted: #4a5752;
   --launcher-accent: #4f8279;
   --launcher-accent-dark: #32655d;
-  min-height: 100vh;
-  overflow: auto;
+  /* The launcher is the scroller: html, body and #root clip (index.html), so a
+     launcher taller than the window must scroll itself. */
+  height: 100vh;
+  overflow-x: hidden;
+  overflow-y: auto;
   color: var(--launcher-ink);
   background-color: var(--launcher-board);
   background-image:
@@ -4889,6 +4892,12 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   border: 1px solid #a4aaa5;
   background: #f6f4ee;
   box-shadow: 0 10px 28px rgba(31, 42, 38, 0.18);
+  overflow-y: auto;
+}
+
+.ambio-launcher__menu--up {
+  top: auto;
+  bottom: calc(100% - 8px);
 }
 
 .ambio-launcher__menu button {

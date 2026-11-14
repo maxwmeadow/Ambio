@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The home screen scrolls when your recent projects do not fit the window, a
+  project's actions menu opens upward near the bottom of the window, and
+  opening it no longer shifts the screen.
 - Type / in the message box for commands: /ask, /propose and /build switch the
   turn, /new starts a conversation, /attach adds context, and the chosen agent's
   own commands and skills are listed too; the agent runs one before your request.
