@@ -1,8 +1,10 @@
 import { spawn } from 'node:child_process'
+import { StringDecoder } from 'node:string_decoder'
 import fs from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
+import type { AgentCommand } from '../src/shared/agentCommands.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 
@@ -35,7 +37,7 @@ export function antigravityOptions(print: ModelOption[], session: any): ModelOpt
 /** An explicit model chooses the transport once; retained sessions never change it. */
 export function antigravityRoute(models: ModelOption[], selected: string | undefined, pinned?: 'acp' | 'print', thinking?: string): { transport: 'acp' | 'print'; model?: string; thinking?: string } {
   const option = selected ? models.find(item => item.id === selected || item.aliases?.includes(selected)) : undefined
-  if (selected && !option && pinned !== 'print') throw new Error('Antigravity did not report this model. Refresh its models or start a new conversation.')
+  if (selected && !option && pinned !== 'print') throw new Error('This model is missing from the Antigravity catalog. Use Refresh models to look up your available models.')
   const transport = pinned ?? option?.transport ?? 'print'
   const level = thinking ?? option?.thinkingLevels?.find(level => selected === `${option.id}-${level.id}`)?.id
   if (transport === 'acp' && selected && option?.transport !== 'acp') throw new Error('This conversation uses Antigravity’s Gemini connection. Start a new conversation to use this model; your existing conversation is kept.')
@@ -49,16 +51,23 @@ export function antigravityRoute(models: ModelOption[], selected: string | undef
   return { transport, ...(selected ? { model: transport === 'acp' ? option!.id : selected } : {}), ...(transport === 'acp' && level ? { thinking: level } : {}) }
 }
 
-/** Inspect one empty vendor session. No prompt, tools, credential copying or MCP. */
+/** Inspect one empty vendor session without sending a prompt or supplying MCP servers. */
 export function inspectAntigravity(launcher: DriverLauncher, spawnProcess: typeof spawn = spawn): Promise<any> {
   return new Promise(resolve => {
     const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-agy-catalog-'))
     const child = spawnProcess(launcher.command, [...launcher.args, 'acp'], { cwd, shell: false, windowsHide: true, env: { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['pipe', 'pipe', 'ignore'] })
     let buffer = '', finished = false
-    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
+    const decoder = new StringDecoder('utf8')
+    let discovered: any
+    let commands: AgentCommand[] | undefined
+    let commandsReceived!: () => void
+    const listedCommands = new Promise<void>(done => { commandsReceived = done })
+    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {},
+      onCommands: list => { commands = list; commandsReceived() },
+    })
     const finish = (session?: any) => {
       if (finished) return
-      finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(session)
+      finished = true; discovered = session; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill()
     }
     const timer = setTimeout(() => finish(), 30000)
     child.stdin?.on('error', () => {})
@@ -67,9 +76,10 @@ export function inspectAntigravity(launcher: DriverLauncher, spawnProcess: typeo
       finish()
       // Only the scratch directory created above is removed, after process exit.
       fs.rm(cwd, { recursive: true, force: true }, () => {})
+      resolve(discovered)
     })
     child.stdout?.on('data', chunk => {
-      buffer += chunk.toString()
+      buffer += decoder.write(chunk)
       if (buffer.length > 1024 * 1024) { finish(); return }
       const lines = buffer.split(/\r?\n/); buffer = lines.pop() ?? ''
       for (const line of lines) client.receive(line)
@@ -78,8 +88,15 @@ export function inspectAntigravity(launcher: DriverLauncher, spawnProcess: typeo
       void client.open().then(async session => {
         // Without this, the current model's options would be taken for every model's.
         const optionsByModel = await client.optionsByModel().catch(() => undefined)
-        await client.disposeSession()
-        finish(session && optionsByModel ? { ...session, optionsByModel } : session)
+        if (!commands && !finished) {
+          let wait: ReturnType<typeof setTimeout> | undefined
+          await Promise.race([listedCommands, new Promise<void>(done => { wait = setTimeout(done, 3000) })])
+          clearTimeout(wait)
+        }
+        let closeTimeout: ReturnType<typeof setTimeout> | undefined
+        await Promise.race([client.disposeSession().catch(() => {}), new Promise<void>(done => { closeTimeout = setTimeout(done, 500) })])
+        clearTimeout(closeTimeout)
+        finish({ ...session, optionsByModel, commands })
       }, () => finish()).catch(() => finish())
     })
   })

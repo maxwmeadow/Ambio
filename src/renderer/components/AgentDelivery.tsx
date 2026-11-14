@@ -323,7 +323,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
   const agent = fixed?.label ?? groups.flatMap(group => group.items).find(item => item.value === value)?.label ?? 'Choose an agent'
-  const offersModels = !!model && (model.loading || model.options.length > 0)
+  const offersModels = !!model && (model.loading || model.options.length > 0 || !!model.refresh)
   const chosenModel = model && model.value ? modelLabel(model) : undefined
   const thinking = model ? thinkingLabel(model) : undefined
   const summary = [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')

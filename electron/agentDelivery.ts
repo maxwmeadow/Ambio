@@ -237,7 +237,7 @@ export interface RunInput {
   /** Started instead when a continued session will not start: the same turn, fresh. */
   fresh?: () => { args: string[]; stdin?: string; sessionId?: string }
   /** Run the turn as an Agent Client Protocol session with these MCP servers. */
-  acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'strictResume' | 'steering' | 'onPermission' | 'attachments' | 'command'>
+  acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'strictResume' | 'steering' | 'onPermission' | 'attachments' | 'command' | 'onConfiguration'>
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string

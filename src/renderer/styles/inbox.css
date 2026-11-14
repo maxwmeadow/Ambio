@@ -496,6 +496,10 @@
 .ambio-agent-setup .ambio-agent-setup__back:hover { background: #d2ded2; }
 .ambio-agent-setup__back > svg { transform: rotate(180deg); }
 .ambio-agent-setup .ambio-agent-setup__list { position: static; width: auto; max-height: min(380px, 55vh); padding: 2px 0 0; border: 0; box-shadow: none; background: transparent; }
+.ambio-agent-setup .ambio-agent-setup__refresh { display: block; width: 100%; padding: 8px 9px; border: 0; border-top: 1px solid #c9cbbf; background: transparent; color: #2f6a5d; font: 700 11px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
+.ambio-agent-setup .ambio-agent-setup__refresh:hover:not(:disabled) { background: #d2ded2; }
+.ambio-agent-setup .ambio-agent-setup__refresh:disabled { cursor: progress; }
+.ambio-agent-setup__error { margin: 4px 9px 8px; color: #8e2929; font-size: 12px; }
 /* Setup's version: a full-width field the size of setup's other controls. */
 .ambio-agent-setup--field { display: block; width: 100%; }
 .ambio-agent-setup--field .ambio-agent-setup__trigger { width: 100%; max-width: none; height: 40px; padding: 0 12px; border-color: #b0beb5; background: #fbfaf5; font-size: 14px; }

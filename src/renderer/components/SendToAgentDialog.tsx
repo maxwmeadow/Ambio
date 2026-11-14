@@ -140,8 +140,14 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     setAgentCommands([])
     if (!isOpen || !commandHost) return
     let active = true
-    void window.ambio.listAgentCommands(graph.workspaceId, commandHost.id).then(list => { if (active) setAgentCommands(list) }, () => {})
-    return () => { active = false }
+    let requested = 0
+    const load = () => {
+      const request = ++requested
+      void window.ambio.listAgentCommands(graph.workspaceId, commandHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
+    }
+    const unsubscribe = commandHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    load()
+    return () => { active = false; unsubscribe?.() }
   }, [isOpen, graph.workspaceId, commandHost?.id])
   // What agents did through Ambio's tools. An agent Ambio runs shows it in its
   // own turn; the record fills in turns and work that no Ambio run shows.

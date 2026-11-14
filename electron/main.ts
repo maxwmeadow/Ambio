@@ -8,6 +8,7 @@ import { detectTerminalProfiles } from './terminalProfiles'
 import type { TerminalStart } from '../src/shared/terminal'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityRoute } from './antigravityTransport'
+import { AntigravityCatalog } from './antigravityCatalog'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
@@ -1671,6 +1672,9 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
+    process.platform === 'win32' ? archdBinaryPath() : undefined,
+    () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
@@ -1678,7 +1682,9 @@ function setupIPC(): void {
   ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string) => {
     const project = loadRecentProjects().find(item => item.id === workspaceId)
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
-    return project && target ? listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir()) : []
+    if (!project || !target?.launcher) return []
+    return hostId === 'antigravity-cli' ? antigravityCatalog.read(target.launcher).commands
+      : listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir())
   })
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
@@ -1687,7 +1693,13 @@ function setupIPC(): void {
     .map(host => clientUsage(host.id, host.label, host.launcher))))
   ipcMain.handle('agent:models', (_event, hostId: string) => {
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+    if (hostId === 'antigravity-cli') return target?.launcher ? antigravityCatalog.read(target.launcher).models : []
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
+  })
+  ipcMain.handle('agent:refresh-antigravity-models', async () => {
+    const launcher = availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+    if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
+    return (await antigravityCatalog.refresh(launcher)).models
   })
   // Each agent says which access levels it honours and whether it takes messages while it works.
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
@@ -1834,9 +1846,16 @@ function setupIPC(): void {
       const conversation = typeof body.threadId === 'string' && body.threadId ? body.threadId : request.messageId
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
-      const models = antigravity ? await listModels(request.hostId, target.launcher, os.homedir()) : []
-      const chosen = antigravity ? antigravityRoute(models, validModel(request.model) ? request.model : prior?.model,
-        deliveryRunner.conversationTransport(project.id, conversation, request.hostId), validModel(request.thinking) ? request.thinking : undefined) : undefined
+      const models = antigravity ? antigravityCatalog.read(target.launcher!).models : []
+      const pinned = antigravity ? deliveryRunner.conversationTransport(project.id, conversation, request.hostId) : undefined
+      const selected = validModel(request.model) ? request.model : prior?.model
+      // A conversation from before the cache existed still has its ACP route.
+      // Its real session validates that model and its thinking level on resume.
+      if (pinned === 'acp' && selected && prior?.model === selected && !models.some(model => model.id === selected || model.aliases?.includes(selected))) {
+        models.push({ id: selected, label: selected, transport: 'acp' })
+      }
+      const chosen = antigravity ? antigravityRoute(models, selected, pinned,
+        validModel(request.thinking) ? request.thinking : prior?.model === selected ? prior?.thinking : undefined) : undefined
       const useAntigravityAcp = chosen?.transport === 'acp'
       // Another agent's effort level is honoured only when its chosen model lists it.
       const effortModels = !antigravity && validModel(request.model) && validModel(request.thinking) ? await listModels(request.hostId, target.launcher, os.homedir()) : []
@@ -1883,6 +1902,7 @@ function setupIPC(): void {
         resume,
         ...(useAntigravityAcp ? {
           model: turn.model, thinking: chosen?.thinking,
+          onConfiguration: (session: unknown) => antigravityCatalog.observe(target.launcher!, session),
           strictResume: true, steering: !mapping,
           // Full access answers the agent's requests itself (acpPermission); anything else asks in the conversation.
           // A mapping turn always runs with full access: setup shows no permission cards.

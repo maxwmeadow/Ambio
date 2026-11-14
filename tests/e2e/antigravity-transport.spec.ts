@@ -4,6 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
 
+// /usage-all must only reach the fixture, including on machines with real agents on PATH.
+const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
+
 test('Antigravity uses its reported model route, asks permission and finishes steered work', async () => {
   test.setTimeout(120000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-ui-'))
@@ -16,8 +19,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(path.join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
-  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
+  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
   const captured = () => fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   try {
     const page = await app.firstWindow()
@@ -54,6 +56,11 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const panel = page.getByRole('complementary', { name: 'Agent inbox' })
     await agentMenu(panel).choose('antigravity-cli')
     const setup = agentSetup(panel)
+    await setup.openModels()
+    await expect(setup.models.getByRole('menuitemradio')).toHaveCount(1)
+    await expect(setup.models.getByRole('menuitemradio', { name: 'Default', exact: true })).toBeVisible()
+    expect(captured()).toEqual([])
+    await setup.panel.getByRole('button', { name: 'Refresh models', exact: true }).click()
     await setup.chooseModel('Gemini Fixture')
     // The thinking level is chosen in the same control, back on its rows.
     await setup.chooseThinking('Low')
@@ -75,6 +82,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const commands = panel.getByRole('listbox', { name: 'Commands' })
     await expect(commands.locator('.ambio-inbox__picker-label')).toHaveText(['Ambio', 'Antigravity CLI'])
     await expect(commands.getByRole('option', { name: /\/plan/ })).toBeVisible()
+    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
     await page.screenshot({ path: 'test-results/slash-commands.png' })
     // Ambio's commands act at once and are not sent.
     await textbox.fill('/as')
@@ -129,6 +137,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await panel.getByRole('group', { name: 'Permission request: Edit fixture.txt' }).getByRole('button', { name: 'Allow', exact: true }).click()
+    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
     await expect.poll(() => fs.existsSync(path.join(root, 'fixture.txt'))).toBe(true)
     // The tool call's update replaced it in place, with its change behind one expandable diff.
     const activity = panel.getByRole('list', { name: 'What the agent is doing' })

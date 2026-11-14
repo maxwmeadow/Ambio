@@ -42,6 +42,10 @@ func main() {
 		runMCP(os.Args[2:])
 		return
 	}
+	if len(os.Args) > 1 && os.Args[1] == "agent-catalog" {
+		runAgentCatalog(os.Args[2:])
+		return
+	}
 	dataDir := flag.String("data", "", "directory for ambio.db (required)")
 	wsPort := flag.Int("ws-port", 7744, "WebSocket port")
 	apiPort := flag.Int("api-port", 7743, "HTTP API port")

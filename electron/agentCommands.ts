@@ -13,8 +13,7 @@ import { CodexAppServer } from './codexAppServer.ts'
  * (src/shared/agentCommands.ts). Checked against the agents on a real machine
  * (2026-11-11): Claude Code lists them only once it is sent a message, so they
  * are read from where it keeps them; Codex lists its skills over App Server
- * (skills/list); Antigravity sends available_commands_update as soon as a
- * session opens, so an empty session in a scratch folder is opened and closed.
+ * (skills/list); Antigravity's commands come from its saved catalog.
  */
 
 /** A markdown file's frontmatter field, or undefined. */
@@ -139,7 +138,6 @@ const CACHE_MS = 10 * 60_000
  * list them, so neither is asked.
  */
 const ACP_COMMANDS: Record<string, { args: string[]; authentication?: 'grok' }> = {
-  'antigravity-cli': { args: ['acp'] },
   'copilot-cli': { args: ['--acp'] },
   'devin-cli': { args: ['acp'] },
   grok: { args: ['--sandbox', 'read-only', 'agent', '--no-leader', 'stdio'], authentication: 'grok' },

@@ -6,7 +6,12 @@ const lines = require('node:readline')
 const capture = value => { if (process.env.AMBIO_AGY_CAPTURE) fs.appendFileSync(process.env.AMBIO_AGY_CAPTURE, JSON.stringify(value) + '\n') }
 const args = process.argv.slice(2)
 if (args.includes('--version')) { console.log('Antigravity CLI 1.5.0'); process.exit(0) }
-if (args.includes('models')) { console.log('gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture'); process.exit(0) }
+if (args.includes('models')) {
+  capture({ catalog: 'print' })
+  if (process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE === '1') process.exit(1)
+  console.log('gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture')
+  process.exit(0)
+}
 // agy 1.5.6's /usage in print mode: its weekly and 5-hour buckets, no turn.
 if (args.includes('-p') && args[args.indexOf('-p') + 1] === '/usage') {
   console.log(JSON.stringify({ event: 'command_result', command: { name: 'usage', data: { groups: [
@@ -41,6 +46,7 @@ reader.on('line', line => {
   if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true, audio: false, embeddedContext: true } } } })
   if (method === 'session/new' || method === 'session/resume') {
     if (params.mcpServers.length) capture({ transport: 'acp', resumed: method === 'session/resume', mcpServers: params.mcpServers, cwd: params.cwd })
+    else capture({ catalog: 'acp' })
     currentModel = 'gemini-fixture'
     send({ id, result: { sessionId, configOptions: optionsFor(currentModel), models: { availableModels: [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } })
     // agy sends its commands as soon as a session opens.

@@ -16,6 +16,7 @@ const remember = (key: string, model: string) => { try { localStorage.setItem(`a
 
 const lists = new Map<string, Promise<ModelOption[]>>()
 function hostModels(hostId: string): Promise<ModelOption[]> {
+  if (hostId === 'antigravity-cli' && window.ambio?.agentModels) return window.ambio.agentModels(hostId).catch(() => [])
   let list = lists.get(hostId)
   if (!list) {
     list = window.ambio?.agentModels ? window.ambio.agentModels(hostId).catch(() => []) : Promise.resolve([])
@@ -33,6 +34,9 @@ export interface AgentModelChoice {
   hasDefault: boolean
   /** The agent's models are still being looked up. */
   loading: boolean
+  refresh?: () => void
+  refreshing?: boolean
+  refreshError?: string
   set: (model: string) => void
   thinking?: string
   thinkingLevels?: Array<{ id: string; label: string }>
@@ -55,22 +59,41 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
 }): AgentModelChoice {
   const [found, setFound] = useState<ModelOption[]>([])
   const [loading, setLoading] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshError, setRefreshError] = useState('')
   const [, setVersion] = useState(0)
   const [choice, setChoice] = useState<{ context: string; value: string }>()
   const [thought, setThought] = useState<{ context: string; value: string }>()
   const identity = `${key}:${context}`
+  const antigravity = hostId === 'antigravity-cli'
   useEffect(() => {
     setFound([])
-    setLoading(!!hostId)
+    setLoading(!!hostId && !antigravity)
     if (!hostId) return
     let active = true
-    void hostModels(hostId).then(list => { if (active) { setFound(list); setLoading(false) } })
-    return () => { active = false }
-  }, [hostId])
+    let requested = 0
+    const load = () => {
+      const request = ++requested
+      void hostModels(hostId).then(list => { if (active && request === requested) { setFound(list); setLoading(false) } })
+    }
+    const unsubscribe = antigravity ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    load()
+    return () => { active = false; unsubscribe?.() }
+  }, [hostId, antigravity])
+  const refresh = async () => {
+    setRefreshing(true)
+    setRefreshError('')
+    try { await window.ambio.refreshAntigravityModels() }
+    catch (error) {
+      const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
+      setRefreshError(message || 'Could not refresh Antigravity models.')
+    }
+    finally { setRefreshing(false) }
+  }
   const options = chatOptions ?? found
   const saved = key ? remembered(key) : null
   const normalize = (id: string | null | undefined) => options.find(option => option.id === id || option.aliases?.includes(id ?? ''))?.id
-  const value = choice?.context === identity ? choice.value : chatOptions
+  const value = choice?.context === identity && (!antigravity || !choice.value || normalize(choice.value)) ? choice.value : chatOptions
     ? [current, saved].find(model => model && options.some(option => option.id === model)) ?? options[0]?.id ?? ''
     : normalize(current) ?? normalize(saved) ?? ''
   const selected = options.find(option => option.id === value)
@@ -79,6 +102,7 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? remembered(`${key}:thinking:${value}`) ?? aliasThinking ?? selected?.defaultThinking
   return {
     options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
+    ...(antigravity ? { refresh, refreshing, refreshError } : {}),
     set: model => { if (key) { remember(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
     thinking: selected?.thinkingLevels?.some(level => level.id === thinking) ? thinking : selected?.defaultThinking,
     thinkingLevels: selected?.thinkingLevels,
@@ -125,7 +149,7 @@ export function thinkingLabel(model: AgentModelChoice): string | undefined {
  * the Thinking row. Choosing keeps the control open with the new one checked.
  */
 export function ModelRow({ model, disabled, onOpen }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void }) {
-  const offers = model.loading || model.options.length > 0
+  const offers = model.loading || model.options.length > 0 || !!model.refresh
   return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : offers ? modelLabel(model) : 'set by the agent'}`}
     disabled={disabled || !offers || model.loading} onClick={onOpen}>
     <span className="ambio-agent-setup__label">Model</span>
@@ -148,13 +172,18 @@ export function ThinkingRow({ model, disabled }: { model: AgentModelChoice; disa
 }
 
 export function ModelList({ model }: { model: AgentModelChoice }) {
-  return <div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
+  return <><div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
     {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
       autoFocus={model.value === option.id} onClick={() => model.set(option.id)}>
       <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
       {model.value === option.id && <InboxIcon name="check" size={13} />}
     </button>)}
   </div>
+    {model.refresh && <button type="button" className="ambio-agent-setup__refresh" onClick={model.refresh} disabled={model.refreshing}>
+      {model.refreshing ? 'Refreshing models…' : 'Refresh models'}
+    </button>}
+    {model.refreshError && <p className="ambio-agent-setup__error" role="alert">{model.refreshError}</p>}
+  </>
 }
 
 /** The way back from a list to the control's rows. */
@@ -178,7 +207,7 @@ export function AgentModelPicker({ model, disabled }: { model: AgentModelChoice;
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
-  if (!model.loading && !model.options.length) return null
+  if (!model.loading && !model.options.length && !model.refresh) return null
   const chosen = model.loading ? 'Loading models…' : model.value ? modelLabel(model) : 'Default model'
   const thinking = model.loading ? undefined : thinkingLabel(model)
   const close = () => { setOpen(false); setView('main') }

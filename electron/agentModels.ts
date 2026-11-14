@@ -6,7 +6,6 @@ import { StringDecoder } from 'node:string_decoder'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
 import { MuseClient } from './museClient.ts'
-import { antigravityOptions, inspectAntigravity } from './antigravityTransport.ts'
 import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer.ts'
 
 /**
@@ -17,7 +16,7 @@ import { CodexAppServer, codexAccessLevels, effortLabel } from './codexAppServer
  * Claude Code: its documented aliases (the latest of each family).
  * Codex: the model list it caches for its own picker (~/.codex/models_cache.json).
  * Copilot CLI: the choices `copilot help config` lists for its model setting.
- * Antigravity CLI: `agy models`.
+ * Antigravity CLI: the saved catalog in antigravityCatalog.ts.
  */
 
 // `claude --effort` takes these (Claude Code 2.1.322) and steps a level a model
@@ -101,15 +100,16 @@ function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
   })
 }
 
-function run(launcher: DriverLauncher, args: string[]): Promise<string> {
+export function readAgentOutput(launcher: DriverLauncher, args: string[], requireSuccess = false): Promise<string> {
   return new Promise(resolve => {
     // Nothing is written to it: some CLIs (agy) read stdin even when told what to do.
     const child = spawn(launcher.command, [...launcher.args, ...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(launcher.command) })
     let output = ''
     const timer = setTimeout(() => child.kill(), 30000)
+    child.stdout?.setEncoding('utf8')
     child.stdout?.on('data', chunk => { if (output.length < 1 << 20) output += chunk })
-    child.on('error', () => { clearTimeout(timer); resolve(output) })
-    child.on('close', () => { clearTimeout(timer); resolve(output) })
+    child.on('error', () => { clearTimeout(timer); resolve(requireSuccess ? '' : output) })
+    child.on('close', code => { clearTimeout(timer); resolve(requireSuccess && code !== 0 ? '' : output) })
   })
 }
 
@@ -186,13 +186,9 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
       try { return codexModels(fs.readFileSync(join(process.env.CODEX_HOME ?? join(home, '.codex'), 'models_cache.json'), 'utf8')) } catch { return [] }
     }
     if (!launcher) return []
-    if (hostId === 'grok') return grokModels(await run(launcher, ['models']))
+    if (hostId === 'grok') return grokModels(await readAgentOutput(launcher, ['models']))
     if (hostId === 'muse') return museModels(launcher)
-    if (hostId === 'copilot-cli') return copilotModels(await run(launcher, ['help', 'config']))
-    if (hostId === 'antigravity-cli') {
-      const [print, session] = await Promise.all([run(launcher, ['models']), inspectAntigravity(launcher)])
-      return antigravityOptions(antigravityModels(print), session)
-    }
+    if (hostId === 'copilot-cli') return copilotModels(await readAgentOutput(launcher, ['help', 'config']))
     return []
   })()
   cache.set(key, { lookup, expires: Date.now() + 300000 })

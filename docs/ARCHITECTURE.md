@@ -973,9 +973,13 @@ Mapping turns also send `MAPPING_PROGRESS` after the contract, asking the agent
 for a one-line progress message before each major step. Ambio chat keeps OpenCode's
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
 
-**Antigravity connections** (`antigravityTransport.ts`, `agentModels.ts`): model
-discovery opens and closes an empty native `agy acp` session, with no prompt or
-MCP servers, and combines its catalog with `agy models`. Canonical model options
+**Antigravity connections** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
+opening the picker reads a saved catalog for the selected CLI and local profile.
+Refresh models opens one empty native `agy acp` session without a prompt or
+supplied MCP servers, reads model capabilities and slash commands, and uses
+`agy models` for print choices. On Windows these probes run inside a private
+pseudoconsole via `archd agent-catalog`, with standard streams on pipes.
+Real ACP sessions can update the models they report. Canonical model options
 retain legacy model aliases and separate thinking choices. New CLI conversations
 use ACP for offered models and print for the others; an unspecified Default uses
 print. Delivery receipts store the transport/model/thinking. An existing CLI

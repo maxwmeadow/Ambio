@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { AcpClient, acpModeFor, acpToolDetail } from './acpClient.ts'
 import { antigravityOptions, antigravityRoute, inspectAntigravity } from './antigravityTransport.ts'
 import { DeliveryRunner } from './agentDelivery.ts'
+import { AntigravityCatalog } from './antigravityCatalog.ts'
 
 // Shape captured from signed-in agy 1.5.0; names are arbitrary to prevent
 // routing code from recognizing a provider/model family instead of the catalog.
@@ -19,6 +20,34 @@ const catalog = {
   modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] },
 }
 const print = [{ id: 'offered-high', label: 'Offered High' }, { id: 'offered-low', label: 'Offered Low' }, { id: 'other-model', label: 'Other' }]
+
+test('Antigravity reads saved choices, coalesces manual refreshes and preserves print choices on session updates', async t => {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-catalog-test-'))
+  t.after(() => fs.rmSync(directory, { recursive: true, force: true }))
+  const fixture = fileURLToPath(new URL('../tests/e2e/fixtures/antigravity-agent.cjs', import.meta.url))
+  const launcher = { command: process.execPath, args: [fixture] }
+  const store = new AntigravityCatalog(directory)
+  assert.deepEqual(store.read(launcher), { models: [], commands: [] })
+  const refreshing = store.refresh(launcher)
+  assert.equal(store.refresh(launcher), refreshing)
+  const saved = await refreshing
+  const reopened = new AntigravityCatalog(directory)
+  assert.deepEqual(reopened.read(launcher), saved)
+  assert.deepEqual(saved.models.map(model => [model.id, model.transport]), [
+    ['gemini-fixture', 'acp'], ['plain-fixture', 'acp'], ['claude-fixture', 'print'],
+  ])
+  assert.ok(saved.commands.some(command => command.name === 'plan'))
+  assert.deepEqual(reopened.read({ ...launcher, args: [] }), { models: [], commands: [] })
+  reopened.observe(launcher, catalog)
+  assert.deepEqual(reopened.read(launcher).models.map(model => model.id), ['offered', 'claude-fixture'])
+  assert.deepEqual(reopened.read(launcher).commands, saved.commands)
+  const previous = reopened.read(launcher)
+  process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE = '1'
+  try {
+    await assert.rejects(reopened.refresh(launcher), /saved model list is still available/)
+    assert.deepEqual(reopened.read(launcher), previous)
+  } finally { delete process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE }
+})
 
 test('native catalog discovery opens and closes an empty session without prompting or tools', async () => {
   const fixture = fileURLToPath(new URL('../tests/e2e/fixtures/antigravity-agent.cjs', import.meta.url))
@@ -65,7 +94,7 @@ test('legacy selections and print conversations retain their transport, and ACP 
   assert.deepEqual(antigravityRoute(options, 'offered', 'print', 'low'), { transport: 'print', model: 'offered-low' })
   assert.deepEqual(antigravityRoute(options, 'offered-high'), { transport: 'acp', model: 'offered', thinking: 'high' })
   assert.throws(() => antigravityRoute(options, 'other-model', 'acp'), /new conversation/)
-  assert.throws(() => antigravityRoute([], 'offered', 'acp'), /did not report/)
+  assert.throws(() => antigravityRoute([], 'offered', 'acp'), /Refresh models/)
   // If the account/vendor later exposes another model, the same data-driven
   // routing works without maintaining a Gemini-prefix list.
   const future = antigravityOptions(print, { models: { availableModels: [{ modelId: 'other-model', name: 'Other' }] } })
