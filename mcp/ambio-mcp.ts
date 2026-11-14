@@ -57,7 +57,7 @@ let mappingCommitted = false
 const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems', 'update_work'])
 const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose'])
 
-const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files']
+const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
 const DRAFT_SYSTEM_SHAPE = `Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
 
 // The systems of propose and add_chunk. An unknown key is refused by name, not
@@ -710,7 +710,7 @@ const CORE_TOOLS = [
         systems: {
           type: 'array',
           items: { type: 'object' },
-          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[]}, no other keys',
+          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
         },
         rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
         systemId: { type: 'string' },
@@ -1428,6 +1428,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
                   ? 'proposed_system'
                   : system.parentSystemId ? 'live_system' : 'scope',
                 parentRefId: parentKeyOf(system) ?? system.parentSystemId ?? null,
+                hostRefId: system.host ?? '',
                 depth: depthOf(system),
               })),
               memberships,

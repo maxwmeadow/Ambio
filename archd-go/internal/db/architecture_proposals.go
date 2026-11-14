@@ -51,6 +51,7 @@ type ArchitectureProposalSystem struct {
 	Description          string  `json:"description"`
 	ParentRefType        string  `json:"parentRefType"`
 	ParentRefID          string  `json:"parentRefId"`
+	HostRefID            string  `json:"hostRefId"`
 	Depth                int     `json:"depth"`
 	Decision             string  `json:"decision"`
 	RejectionReason      string  `json:"rejectionReason"`
@@ -284,8 +285,11 @@ func insertProposalRound(tx *sql.Tx, proposalID string, round *ArchitecturePropo
 	if _, err := tx.Exec(`INSERT INTO architecture_proposal_rounds(proposal_id,revision,rationale,evidence_summary,coverage,created_by,created_at) VALUES(?,?,?,?,?,?,?)`, proposalID, round.Revision, round.Rationale, round.EvidenceSummary, round.Coverage, round.CreatedBy, round.CreatedAt); err != nil {
 		return err
 	}
+	if err := resolveProposalHosts(tx, workspaceID, round.Systems); err != nil {
+		return err
+	}
 	for _, system := range round.Systems {
-		if _, err := tx.Exec(`INSERT INTO architecture_proposal_systems(proposal_id,revision,system_key,name,description,parent_ref_type,parent_ref_id,depth) VALUES(?,?,?,?,?,?,?,?)`, proposalID, round.Revision, system.SystemKey, system.Name, system.Description, system.ParentRefType, system.ParentRefID, system.Depth); err != nil {
+		if _, err := tx.Exec(`INSERT INTO architecture_proposal_systems(proposal_id,revision,system_key,name,description,parent_ref_type,parent_ref_id,host_ref_id,depth) VALUES(?,?,?,?,?,?,?,?,?)`, proposalID, round.Revision, system.SystemKey, system.Name, system.Description, system.ParentRefType, system.ParentRefID, system.HostRefID, system.Depth); err != nil {
 			return err
 		}
 	}
@@ -937,14 +941,14 @@ func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID stri
 		return nil, fmt.Errorf("stale proposal revision: current=%d", current)
 	}
 
-	rows, err := tx.Query(`SELECT system_key,name,description,parent_ref_type,parent_ref_id,depth,decision,rejection_reason,materialized_system_id FROM architecture_proposal_systems WHERE proposal_id=? AND revision=? ORDER BY depth,name,system_key`, proposalID, revision)
+	rows, err := tx.Query(`SELECT system_key,name,description,parent_ref_type,parent_ref_id,host_ref_id,depth,decision,rejection_reason,materialized_system_id FROM architecture_proposal_systems WHERE proposal_id=? AND revision=? ORDER BY depth,name,system_key`, proposalID, revision)
 	if err != nil {
 		return nil, err
 	}
 	systems := make([]ArchitectureProposalSystem, 0)
 	for rows.Next() {
 		var system ArchitectureProposalSystem
-		if err := rows.Scan(&system.SystemKey, &system.Name, &system.Description, &system.ParentRefType, &system.ParentRefID, &system.Depth, &system.Decision, &system.RejectionReason, &system.MaterializedSystemID); err != nil {
+		if err := rows.Scan(&system.SystemKey, &system.Name, &system.Description, &system.ParentRefType, &system.ParentRefID, &system.HostRefID, &system.Depth, &system.Decision, &system.RejectionReason, &system.MaterializedSystemID); err != nil {
 			rows.Close()
 			return nil, err
 		}
@@ -969,6 +973,9 @@ func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID stri
 			return nil, fmt.Errorf("could not finalize %s: %w", systems[i].Name, err)
 		}
 		wroteFloorLayout = wroteFloorLayout || wrote
+	}
+	if err := recordProposalHostsTx(tx, workspaceID, systems); err != nil {
+		return nil, fmt.Errorf("record where systems run: %w", err)
 	}
 	prunedClassifierSystems, err := pruneEmptyClassifierSystemsTx(tx, workspaceID)
 	if err != nil {
@@ -997,14 +1004,14 @@ func GetArchitectureProposal(database *sql.DB, proposalID, workspaceID string, i
 	if err := database.QueryRow(`SELECT revision,rationale,evidence_summary,coverage,created_by,created_at FROM architecture_proposal_rounds WHERE proposal_id=? AND revision=?`, proposalID, proposal.CurrentRevision).Scan(&round.Revision, &round.Rationale, &round.EvidenceSummary, &round.Coverage, &round.CreatedBy, &round.CreatedAt); err != nil {
 		return nil, err
 	}
-	rows, err := database.Query(`SELECT s.system_key,s.name,s.description,s.parent_ref_type,s.parent_ref_id,s.depth,s.decision,s.rejection_reason,s.decided_by,s.decided_at,s.materialized_system_id,COUNT(CASE WHEN m.disposition='assign' THEN 1 END),COUNT(CASE WHEN m.disposition!='retain' THEN 1 END) FROM architecture_proposal_systems s LEFT JOIN architecture_proposal_memberships m ON m.proposal_id=s.proposal_id AND m.revision=s.revision AND m.target_system_key=s.system_key WHERE s.proposal_id=? AND s.revision=? GROUP BY s.system_key ORDER BY s.depth,s.name`, proposalID, round.Revision)
+	rows, err := database.Query(`SELECT s.system_key,s.name,s.description,s.parent_ref_type,s.parent_ref_id,s.host_ref_id,s.depth,s.decision,s.rejection_reason,s.decided_by,s.decided_at,s.materialized_system_id,COUNT(CASE WHEN m.disposition='assign' THEN 1 END),COUNT(CASE WHEN m.disposition!='retain' THEN 1 END) FROM architecture_proposal_systems s LEFT JOIN architecture_proposal_memberships m ON m.proposal_id=s.proposal_id AND m.revision=s.revision AND m.target_system_key=s.system_key WHERE s.proposal_id=? AND s.revision=? GROUP BY s.system_key ORDER BY s.depth,s.name`, proposalID, round.Revision)
 	if err != nil {
 		return nil, err
 	}
 	round.Systems = make([]ArchitectureProposalSystem, 0)
 	for rows.Next() {
 		var system ArchitectureProposalSystem
-		if err := rows.Scan(&system.SystemKey, &system.Name, &system.Description, &system.ParentRefType, &system.ParentRefID, &system.Depth, &system.Decision, &system.RejectionReason, &system.DecidedBy, &system.DecidedAt, &system.MaterializedSystemID, &system.FileCount, &system.AffectedFileCount); err != nil {
+		if err := rows.Scan(&system.SystemKey, &system.Name, &system.Description, &system.ParentRefType, &system.ParentRefID, &system.HostRefID, &system.Depth, &system.Decision, &system.RejectionReason, &system.DecidedBy, &system.DecidedAt, &system.MaterializedSystemID, &system.FileCount, &system.AffectedFileCount); err != nil {
 			rows.Close()
 			return nil, err
 		}

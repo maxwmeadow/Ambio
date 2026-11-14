@@ -2362,6 +2362,15 @@ Call \`commit_session\` after the whole tree is submitted. If your
 session is interrupted, use \`session_status\` and resume with the same
 sessionId. A small map can still use \`op: "propose"\` in one call.
 
+**Hosting.** Hosting infrastructure (Railway, Vercel, Docker, Kubernetes and
+the like) works just like a system on the map: a frame that holds systems, and
+hosts nest, so Railway can hold Docker, which holds the services it runs.
+Ambio has already found them: \`get_architecture\` with scope "infra" lists
+each host, its id and the folders it runs. Set \`host\` (the id) on each
+top-level system that runs there, choosing the innermost host. Leave it off
+nested systems, which run where their parent does, and on code no host runs.
+Never make a system for a Dockerfile or deployment config itself.
+
 The human confirms, renames or rejects each system. Nothing reaches their map
 until they do.
 `
