@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents always use the Ambio that is running. Opening Ambio updates where
+  each agent finds it, so a moved or second install no longer leaves agents
+  on another copy's tools.
 - Mapping waits for Ambio to finish reading the project, including its
   infrastructure, so the agent sees where the code runs. It places services
   on their hosts (Railway, Vercel, Docker...), Review shows them inside those

@@ -470,6 +470,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-14 `ambio-entry-refresh` On startup Ambio points every agent's `ambio` MCP entry that launches an Ambio server at the running build (JSON and TOML; JetBrains XML still needs an install). Found when a DSLSV mapping in the branch build ran Antigravity on the main checkout's server, whose draft schema had no `host`. (`claude/infra-mapping`)
 - 2026-11-13 `infra-before-mapping` Mapping waits for indexing and infra detection (detection's package lookups are memoized, about halving it). The brief says hosts work like systems; draft systems take a `host`, Review draws host frames around them and a drop changes the host, and Finish Review confirms the host chain and records the deployment so the Floor places them. Review has no separate confirm or dismiss for a host: holding an approved system confirms it. (`claude/infra-mapping`)
 - 2026-11-13 `antigravity-picker-console` The model picker and slash-command menu use a saved catalog. Refresh models shares an ACP probe between both menus, runs the probes in private pseudoconsoles on Windows, and retains print-only model choices. Real ACP sessions update the models they advertise. (`codex/antigravity-catalog`)
 - 2026-11-13 `multi-repo-mapping-review` Compare saved mapping drafts with indexed source, report missing paths to the agent and coverage in Review, move overlapping inferred repository frames clear of the reviewed map, and locate existing frames from Repositories. (`codex/mapping-review-fixes`)

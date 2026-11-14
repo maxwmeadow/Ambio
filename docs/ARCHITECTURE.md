@@ -1254,6 +1254,12 @@ tool list changes, and watches `tools.json` for hand edits. It serves the
 combined list on a loopback port with a bearer token, refusing requests that
 carry an `Origin`; the port and token are in `~/.ambio/tools-gateway.json`.
 
+On startup `refreshAmbioEntry` points every `ambio` JSON or TOML entry that
+launches an Ambio MCP server (`ambio-mcp.ts`/`.mjs`) at the running build,
+keeping the arguments after the script and the entry's other fields. An entry
+someone pointed at another command is left alone. Without it, whichever build
+last installed Ambio kept serving its tools to every agent.
+
 Agents reach it through `mcp/ambio-tools.ts` (bundled as
 `out/mcp/ambio-tools.mjs`), a separate `ambio-tools` entry so agents can tell
 these tools are not Ambio's. `installToolsEntry` writes it beside every

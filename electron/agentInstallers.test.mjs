@@ -8,6 +8,7 @@ import {
   buildHosts,
   inspectHostConfiguration,
   installFamily,
+  refreshAmbioEntry,
   upsertJetBrainsXml,
 } from './agentInstallers.ts'
 import { getPlatformPaths } from './platformPaths.ts'
@@ -451,4 +452,38 @@ test('JetBrains XML reports a document it cannot update instead of claiming succ
   const result = upsertJetBrainsXml(file, '/usr/bin/node', ['/a.mjs'])
   assert.equal(result.ok, false, 'an unrecognised document is a failure, not a silent no-op')
   assert.equal(fs.readFileSync(file, 'utf8'), original, 'the file must be left untouched')
+})
+
+test('the running Ambio takes over every ambio entry another build wrote, and nothing else', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-refresh-'))
+  try {
+    const hosts = buildHosts(home)
+    const antigravity = hosts.find(host => host.id === 'antigravity')
+    const codex = hosts.find(host => host.id === 'codex')
+    const jsonPath = path.join(home, '.gemini', 'config', 'mcp_config.json')
+    fs.mkdirSync(path.dirname(jsonPath), { recursive: true })
+    fs.writeFileSync(jsonPath, JSON.stringify({ mcpServers: {
+      ambio: { command: 'node', args: [String.raw`C:\old\Axiom\mcp\ambio-mcp.ts`, '--ambio-host=antigravity'], env: { KEEP: '1' } },
+      other: { command: 'node', args: ['other.js'] },
+    } }))
+    const launch = [String.raw`C:\new\Axiom-claude\mcp\ambio-mcp.ts`]
+    assert.deepEqual(refreshAmbioEntry(antigravity, 'node', launch), [jsonPath])
+    const servers = JSON.parse(fs.readFileSync(jsonPath, 'utf8')).mcpServers
+    assert.deepEqual(servers.ambio, { command: 'node', args: [...launch, '--ambio-host=antigravity'], env: { KEEP: '1' } })
+    assert.deepEqual(servers.other, { command: 'node', args: ['other.js'] })
+    assert.deepEqual(refreshAmbioEntry(antigravity, 'node', launch), [], 'an entry already current is not rewritten')
+
+    // A packaged Ambio launches through archd; the host flag stays.
+    const tomlPath = path.join(home, '.codex', 'config.toml')
+    fs.mkdirSync(path.dirname(tomlPath), { recursive: true })
+    fs.writeFileSync(tomlPath, ['model = "x"', '', '[mcp_servers.ambio]', 'command = "node"', 'args = ["/old/mcp/ambio-mcp.ts", "--ambio-host=codex"]', 'startup_timeout_sec = 30', '', '[mcp_servers.github]', 'command = "gh"', ''].join('\n'))
+    assert.deepEqual(refreshAmbioEntry(codex, '/app/archd', ['mcp-run', '/app/Ambio', '/app/resources/mcp/ambio-mcp.mjs']), [tomlPath])
+    assert.equal(fs.readFileSync(tomlPath, 'utf8'), ['model = "x"', '', '[mcp_servers.ambio]', 'command = "/app/archd"', 'args = ["mcp-run", "/app/Ambio", "/app/resources/mcp/ambio-mcp.mjs", "--ambio-host=codex"]', 'startup_timeout_sec = 30', '', '[mcp_servers.github]', 'command = "gh"', ''].join('\n'))
+
+    // Someone pointed Ambio's entry at their own wrapper: leave it.
+    fs.writeFileSync(jsonPath, JSON.stringify({ mcpServers: { ambio: { command: 'my-wrapper', args: ['--debug'] } } }))
+    assert.deepEqual(refreshAmbioEntry(antigravity, 'node', launch), [])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })

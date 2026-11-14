@@ -34,7 +34,7 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
@@ -2453,6 +2453,14 @@ app.whenReady().then(() => {
     tray.on('double-click', revealWindow)
   }
   setupIPC()
+  // Agents launch whichever Ambio last wrote their `ambio` entry; point the
+  // ones that launch an Ambio server at this one, as Ambio tools already is.
+  if (!IS_E2E) {
+    const launch = mcpLaunchSpec()
+    for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
+      try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+    }
+  }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
   if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
     void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))

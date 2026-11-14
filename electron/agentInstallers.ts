@@ -252,6 +252,78 @@ export function installToolsEntry(host: HostDescriptor, command: string, args: s
   return changed
 }
 
+/** An argument naming Ambio's own MCP server script, from any Ambio build. */
+const AMBIO_SERVER_SCRIPT = /[\\/]ambio-mcp\.(?:ts|mjs|js)$/
+
+/**
+ * The same `ambio` entry launched by this Ambio: its command and its leading
+ * arguments through the server script become this build's, and what follows
+ * the script (`--ambio-host=...`) stays. Undefined when the entry does not
+ * launch an Ambio server (someone pointed it elsewhere) or is already current.
+ */
+export function refreshedAmbioLaunch(
+  entry: { command?: unknown; args?: unknown }, command: string, args: string[],
+): { command: string; args: string[] } | undefined {
+  if (!Array.isArray(entry.args) || !entry.args.every(arg => typeof arg === 'string')) return undefined
+  const current = entry.args as string[]
+  const script = current.findIndex(arg => AMBIO_SERVER_SCRIPT.test(arg))
+  if (script < 0) return undefined
+  const next = { command, args: [...args, ...current.slice(script + 1)] }
+  return entry.command === next.command && JSON.stringify(current) === JSON.stringify(next.args) ? undefined : next
+}
+
+/**
+ * Point every `ambio` entry this host has at the running Ambio. An entry
+ * written by another build (a second checkout, a moved install) would
+ * otherwise keep serving that build's tools to every agent, since adding
+ * Ambio again is the only other thing that rewrites it. Returns the files
+ * changed. JetBrains' XML is left to an explicit install.
+ */
+export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoot?: string): string[] {
+  const changed: string[] = []
+  for (const location of host.serverLocations(projectRoot)) {
+    if (!fs.existsSync(location.path)) continue
+    try {
+      if (location.format === 'json') {
+        const document = readJson(location.path)
+        let servers: unknown = document
+        for (const key of location.keyPath) servers = jsonObject(servers) ? servers[key] : undefined
+        if (!jsonObject(servers) || !jsonObject(servers.ambio)) continue
+        const next = refreshedAmbioLaunch(servers.ambio, command, args)
+        if (!next) continue
+        servers.ambio = { ...servers.ambio, ...next }
+        writeJson(location.path, document)
+        changed.push(location.path)
+      } else if (location.format === 'toml') {
+        const source = fs.readFileSync(location.path, 'utf8')
+        const newline = source.includes('\r\n') ? '\r\n' : '\n'
+        const lines = source.split(/\r?\n/)
+        const start = lines.findIndex(line => /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/.test(line))
+        if (start < 0) continue
+        let end = lines.findIndex((line, index) => index > start && /^\s*\[/.test(line))
+        if (end < 0) end = lines.length
+        const commandLine = lines.findIndex((line, index) => index > start && index < end && /^\s*command\s*=/.test(line))
+        const argsLine = lines.findIndex((line, index) => index > start && index < end && /^\s*args\s*=\s*\[.*\]\s*$/.test(line))
+        if (commandLine < 0 || argsLine < 0) continue
+        let entry: { command?: unknown; args?: unknown }
+        try {
+          entry = {
+            command: JSON.parse(lines[commandLine].replace(/^\s*command\s*=\s*/, '').trim()),
+            args: JSON.parse(lines[argsLine].replace(/^\s*args\s*=\s*/, '').trim()),
+          }
+        } catch { continue } // literal strings or a split array: leave it
+        const next = refreshedAmbioLaunch(entry, command, args)
+        if (!next) continue
+        lines[commandLine] = `command = ${JSON.stringify(next.command)}`
+        lines[argsLine] = `args = [${next.args.map(arg => JSON.stringify(arg)).join(', ')}]`
+        fs.writeFileSync(location.path, lines.join(newline), 'utf8')
+        changed.push(location.path)
+      }
+    } catch { /* a file Ambio cannot read keeps its entry */ }
+  }
+  return changed
+}
+
 function installCommandFile(path: string, brief: string): string {
   fs.mkdirSync(join(path, '..'), { recursive: true })
   fs.writeFileSync(path, brief, 'utf8')
