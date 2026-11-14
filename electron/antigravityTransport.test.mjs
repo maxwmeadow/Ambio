@@ -37,7 +37,8 @@ test('Antigravity loads missing choices, refreshes stale choices and preserves i
   let refreshed
   const updated = new Promise(resolve => { refreshed = resolve })
   const reopened = new AntigravityCatalog(directory, undefined, () => { if (++changes === 2) refreshed() })
-  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + 299_999), saved)
+  const day = 24 * 60 * 60_000
+  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + day - 1), saved)
   assert.equal(changes, 0)
   assert.deepEqual(saved.models.map(model => [model.id, model.transport]), [
     ['gemini-fixture', 'acp'], ['plain-fixture', 'acp'], ['claude-fixture', 'print'],
@@ -49,7 +50,7 @@ test('Antigravity loads missing choices, refreshes stale choices and preserves i
   assert.deepEqual(reopened.read(launcher).commands, saved.commands)
   const stale = reopened.read(launcher)
   assert.equal(stale.refreshedAt, saved.refreshedAt, 'a real ACP session does not refresh the print catalog')
-  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + 300_000), stale)
+  assert.deepEqual(await reopened.load(launcher, saved.refreshedAt + day), stale)
   await updated
   assert.deepEqual(reopened.read(launcher).models, saved.models)
   assert.equal(changes, 2)

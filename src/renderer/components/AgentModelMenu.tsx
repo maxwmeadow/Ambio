@@ -90,11 +90,8 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
       })
     }
     const unsubscribe = antigravity ? window.ambio?.onAntigravityCatalogChanged?.(load) : undefined
-    // Main checks the age before starting any process. The shorter interval
-    // accounts for time spent fetching and lets a failed cold lookup retry.
-    const timer = antigravity ? setInterval(load, 60_000) : undefined
     load()
-    return () => { active = false; clearInterval(timer); unsubscribe?.() }
+    return () => { active = false; unsubscribe?.() }
   }, [hostId, antigravity, shouldLoad])
   const refresh = async () => {
     setRefreshing(true)

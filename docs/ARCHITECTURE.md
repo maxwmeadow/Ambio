@@ -981,9 +981,9 @@ for a one-line progress message before each major step. Ambio chat keeps OpenCod
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
 
 **Antigravity connections** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
-selecting the CLI reads its saved catalog for the local profile and loads it
-from the CLI if missing. While the picker is in use, Ambio checks the saved
-catalog's age every minute and refreshes in the background after five minutes.
+Selecting the CLI or reopening the agent panel reads its saved catalog for the
+local profile. Ambio loads a missing catalog from the CLI and refreshes a
+catalog at least 24 hours old in the background.
 Refresh models bypasses the age check. A refresh opens one empty native
 `agy acp` session without a prompt or supplied MCP servers, reads model
 capabilities and slash commands, and uses `agy models` for print choices.

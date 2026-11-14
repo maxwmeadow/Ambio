@@ -13,7 +13,7 @@ interface Catalog {
   refreshedAt?: number
 }
 
-const CATALOG_MAX_AGE_MS = 5 * 60_000
+const CATALOG_MAX_AGE_MS = 24 * 60 * 60_000
 
 /** The saved choices belong to one local CLI installation and profile. */
 export class AntigravityCatalog {

@@ -469,6 +469,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-13 `antigravity-daily-catalog` Antigravity refreshes a catalog at least 24 hours old on selection or panel reopen. First use and manual refresh still fetch immediately. (`codex/antigravity-daily-catalog`)
+
 - 2026-11-13 `antigravity-auto-refresh` Selecting Antigravity populates a missing catalog automatically and refreshes saved models and commands after five minutes while in use. Manual refresh remains available. (`codex/antigravity-auto-refresh`)
 
 - 2026-11-13 `antigravity-picker-console` The model picker and slash-command menu use a saved catalog. Refresh models shares an ACP probe between both menus, runs the probes in private pseudoconsoles on Windows, and retains print-only model choices. Real ACP sessions update the models they advertise. (`codex/antigravity-catalog`)
