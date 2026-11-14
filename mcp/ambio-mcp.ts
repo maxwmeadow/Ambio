@@ -76,14 +76,26 @@ function draftSystemsArg(systems: unknown): any[] {
   return systems
 }
 
-async function mappingRequest(op: string, body?: Record<string, unknown>): Promise<any> {
+async function mappingRequest(op: string, body?: Record<string, unknown>, query?: Record<string, string>): Promise<any> {
   const project = await getActiveProject()
   const base = `${API_BASE}/api/mapping-attempts/${encodeURIComponent(mappingAttemptId)}`
-  const response = await fetch(body ? `${base}/${op}` : `${base}${op ? `/${op}` : ''}?workspace=${encodeURIComponent(project.workspaceId)}`, body ? {
+  const url = `${base}${op ? `/${op}` : ''}`
+  const response = await fetch(body ? url : `${url}?${new URLSearchParams({ workspace: project.workspaceId, ...query })}`, body ? {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, workspaceId: project.workspaceId }),
   } : undefined)
   if (!response.ok) throw new Error(await response.text())
   return response.json()
+}
+
+function mappingSubmissionResult(proposal: { id: string; round?: { systems?: unknown[]; coverage?: string } }) {
+  return {
+    status: 'submitted',
+    proposalId: proposal.id,
+    systems: proposal.round?.systems?.length ?? 0,
+    coverage: proposal.round?.coverage,
+    final: true,
+    instruction: 'The map is submitted for review. This session is locked and will stop automatically. Do not call any more tools or start work.',
+  }
 }
 
 function workSessionFor(workspaceId: string, sessionId?: string): ActiveWorkSession {
@@ -995,7 +1007,16 @@ async function approveAction(args: Record<string, any>, signal?: AbortSignal) {
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
     ...tool,
-    ...(tool.name === 'edit_systems' ? { description: 'Map this project only: begin_session, add_chunk, session_status, abort_session (clears every drafted chunk to start the map over); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request. No further tools or work sessions.' } : {}),
+    ...(tool.name === 'edit_systems' ? {
+      description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
+      inputSchema: {
+        ...tool.inputSchema,
+        properties: {
+          ...tool.inputSchema.properties,
+          missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
+        },
+      },
+    } : {}),
     ...(tool.name === 'update_work' ? { description: 'Save a mapping note before submitting: pass note. Do not start a work session or pass done. Mapping commit is the final action.' } : {}),
   })) : [...(DEBUG_PROFILE_ENABLED ? [...CORE_TOOLS, ...DEBUG_PROFILE_TOOLS] : CORE_TOOLS), ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
 }))
@@ -1257,7 +1278,23 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       }
 
       case 'get_architecture_proposal_draft': {
-        if (mappingAttemptId) { if (args.sessionId !== mappingAttemptId) throw new Error('This draft belongs to another mapping attempt.'); result = await mappingRequest('draft'); break }
+        if (mappingAttemptId) {
+          if (args.sessionId !== mappingAttemptId) throw new Error('This draft belongs to another mapping attempt.')
+          const draft = await mappingRequest('draft', undefined, { missingOffset: String(args.missingOffset ?? 0) })
+          result = args.missingOffset === undefined ? {
+            sourceCoverage: draft.sourceCoverage,
+            sessionId: draft.sessionId, workspaceId: draft.workspaceId, rationale: draft.rationale,
+            status: draft.status, proposalId: draft.proposalId, chunkCount: draft.chunkCount,
+            chunkIds: draft.chunkIds, systems: draft.systems, updatedAt: draft.updatedAt,
+          } : {
+            sourceCoverage: draft.sourceCoverage,
+            status: draft.status, sessionId: draft.sessionId, chunks: draft.chunkCount, chunkIds: draft.chunkIds,
+            systems: draft.systems.map((system: { systemKey: string; name: string; files?: string[] }) => ({
+              systemKey: system.systemKey, name: system.name, files: system.files?.length ?? 0,
+            })),
+          }
+          break
+        }
         if (!args.sessionId) throw new Error('session_status requires sessionId.')
         const response = await fetch(`${API_BASE}/api/architecture-proposal-drafts/${encodeURIComponent(args.sessionId)}?workspace=${encodeURIComponent(project.workspaceId)}`)
         if (!response.ok) throw new Error(`Could not read proposal session: ${await response.text()}`)
@@ -1271,7 +1308,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           if (args.sessionId !== mappingAttemptId) throw new Error('This draft belongs to another mapping attempt.')
           const proposal = await mappingRequest('submit', {})
           mappingCommitted = true
-          result = { status: 'submitted', proposalId: proposal.id, systems: proposal.round?.systems?.length ?? 0, final: true, instruction: 'Mapping is complete. This session is locked and will stop automatically. Do not call any more tools or start work.' }
+          result = mappingSubmissionResult(proposal)
           break
         }
         if (!args.sessionId) throw new Error('commit_session requires sessionId.')
@@ -1326,7 +1363,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           await mappingRequest('chunks', { sessionId: mappingAttemptId, chunkId: 'whole-map', systems })
           const proposal = await mappingRequest('submit', {})
           mappingCommitted = true
-          result = { status: 'submitted', proposalId: proposal.id, systems: proposal.round?.systems?.length ?? 0, final: true, instruction: 'Mapping is complete. This session is locked and will stop automatically. Do not call any more tools or start work.' }
+          result = mappingSubmissionResult(proposal)
           break
         }
         const proposed = systems

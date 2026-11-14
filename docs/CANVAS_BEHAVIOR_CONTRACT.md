@@ -374,6 +374,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   `REPO · branch` tag once open; the branch is that repository's own HEAD
   (`GET /api/checkouts`). Files outside every repository are clustered at the
   top level beside the frames.
+- The Repositories menu can locate an existing repository frame on the Floor.
+  The Floor repairs overlaps by moving inferred top-level repository frames
+  into free space, preserving reviewed frame positions and file ownership.
 - Drop preview translation affects the visual shell, not the logical React
   Flow frame or interaction chrome.
 
@@ -1030,6 +1033,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 - The initial review shows the real repository materializing as the baseline;
   it never substitutes sample data or calls the baseline a change.
+- Mapping Review shows how many indexed source files the proposal covers.
+  Source omitted from the proposal is visible in Review's Unsorted bin.
 - The guide advances from Sheet creation to drawing to dispatch only when each
   persisted state exists, and completes only when that exact planned node is
   realized or flattened.

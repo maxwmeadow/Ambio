@@ -49,9 +49,20 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     assert.equal((await client.callTool('edit_systems', { op: 'session_status', sessionId: draft.payload.sessionId })).payload.systems.length, 0)
     const chunk = await client.callTool('edit_systems', { op: 'add_chunk', sessionId: draft.payload.sessionId, chunkId: 'one', systems: [{ systemKey: 'storage', name: 'Storage', files: ['storage/record.py'] }] })
     assert.equal(chunk.isError, false, chunk.text)
+    const status = await client.callTool('edit_systems', { op: 'session_status', sessionId: draft.payload.sessionId, missingOffset: 0 })
+    assert.equal(status.isError, false, status.text)
+    assert.deepEqual(status.payload.sourceCoverage, {
+      indexedSourceFiles: 6, placedSourceFiles: 1, missingSourceFiles: 5,
+      missing: ['api/handlers.py', 'api/routes.py', 'api/serializers.py', 'storage/index.py', 'storage/task_store.py']
+        .map(path => ({ rootId: started.binding.attempt.rootId, path })),
+    })
+    const tail = await client.callTool('edit_systems', { op: 'session_status', sessionId: draft.payload.sessionId, missingOffset: 4 })
+    assert.equal(tail.isError, false, tail.text)
+    assert.deepEqual(tail.payload.sourceCoverage.missing, status.payload.sourceCoverage.missing.slice(4))
     const submitted = await client.callTool('edit_systems', { op: 'commit_session', sessionId: draft.payload.sessionId })
     assert.equal(submitted.isError, false, submitted.text)
     assert.equal(submitted.payload.final, true)
+    assert.equal(submitted.payload.coverage, 'partial')
     for (const [name, args] of [['get_architecture', {}], ['start_work', {}], ['reply_to_canvas', {}], ['update_work', { note: 'Late' }], ['edit_systems', { op: 'begin_session' }]]) {
       const late = await client.callTool(name, args)
       assert.equal(late.isError, true, late.text)
@@ -59,6 +70,7 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     }
     const proposal = await (await harnessFetch(`${h.apiBase}/api/architecture-proposals/${submitted.payload.proposalId}?workspace=${h.workspaceId}`)).json()
     assert.equal(proposal.round.evidenceSummary, 'Storage owns record persistence.')
+    assert.equal(proposal.round.coverage, 'partial')
     const attempt = await (await harnessFetch(`${h.apiBase}/api/mapping-attempts/${started.binding.attempt.id}?workspace=${h.workspaceId}`)).json()
     assert.equal(attempt.state, 'submitted')
     assert.ok(!attempt.endedAt, 'a proposal alone must not assert process termination')

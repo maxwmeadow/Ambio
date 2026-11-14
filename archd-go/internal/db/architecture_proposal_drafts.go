@@ -66,6 +66,79 @@ type SkippedDraftFile struct {
 	Reason    string `json:"reason"`
 }
 
+type MappingCoverage struct {
+	IndexedSourceFiles int                  `json:"indexedSourceFiles"`
+	PlacedSourceFiles  int                  `json:"placedSourceFiles"`
+	MissingSourceFiles int                  `json:"missingSourceFiles"`
+	Missing            []MappingMissingFile `json:"missing,omitempty"`
+	NextOffset         *int                 `json:"nextOffset,omitempty"`
+}
+
+type MappingMissingFile struct {
+	RootID string `json:"rootId"`
+	Path   string `json:"path"`
+}
+
+// Compare the saved draft with the current source index. A rootless path
+// counts only while it resolves unambiguously within the workspace.
+func mappingDraftCoverage(reader Reader, draft *ArchitectureProposalDraft, offset int) (*MappingCoverage, error) {
+	const pageSize = 50
+	type fileKey struct{ root, path string }
+	placed := make(map[fileKey]bool)
+	for _, system := range draft.Systems {
+		for _, file := range system.Files {
+			placed[fileKey{system.RootID, file}] = true
+		}
+	}
+	rows, err := reader.Query(`
+		WITH indexed AS (
+			SELECT f.root_id, f.rel_path, f.language, COUNT(*) OVER (PARTITION BY f.rel_path) AS matches
+			FROM files f JOIN roots r ON r.id=f.root_id WHERE r.workspace_id=?
+		)
+		SELECT root_id, rel_path, matches FROM indexed
+		WHERE language NOT IN ('markdown','text') ORDER BY root_id, rel_path`, draft.WorkspaceID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	coverage := &MappingCoverage{}
+	for rows.Next() {
+		var file MappingMissingFile
+		var matches int
+		if err := rows.Scan(&file.RootID, &file.Path, &matches); err != nil {
+			return nil, err
+		}
+		coverage.IndexedSourceFiles++
+		if placed[fileKey{file.RootID, file.Path}] || (matches == 1 && placed[fileKey{"", file.Path}]) {
+			coverage.PlacedSourceFiles++
+			continue
+		}
+		if coverage.MissingSourceFiles >= offset && len(coverage.Missing) < pageSize {
+			coverage.Missing = append(coverage.Missing, file)
+		}
+		coverage.MissingSourceFiles++
+	}
+	if offset < coverage.MissingSourceFiles-len(coverage.Missing) {
+		next := offset + len(coverage.Missing)
+		coverage.NextOffset = &next
+	}
+	return coverage, rows.Err()
+}
+
+func GetMappingDraftStatus(database *sql.DB, id, workspaceID string, offset int) (*ArchitectureProposalDraft, *MappingCoverage, error) {
+	tx, err := database.Begin()
+	if err != nil {
+		return nil, nil, err
+	}
+	defer tx.Rollback()
+	draft, err := getArchitectureProposalDraft(tx, id, workspaceID)
+	if err != nil {
+		return nil, nil, err
+	}
+	coverage, err := mappingDraftCoverage(tx, draft, offset)
+	return draft, coverage, err
+}
+
 func BeginArchitectureProposalDraft(database *sql.DB, workspaceID, rationale string) (*ArchitectureProposalDraft, error) {
 	if workspaceID == "" {
 		return nil, fmt.Errorf("workspace id is required")
@@ -416,6 +489,13 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 			return nil, err
 		}
 		round.EvidenceSummary = strings.Join(entries, "\n\n")
+		coverage, err := mappingDraftCoverage(tx, draft, 0)
+		if err != nil {
+			return nil, err
+		}
+		if coverage.MissingSourceFiles > 0 {
+			round.Coverage = "partial"
+		}
 	}
 	proposal, err := createArchitectureProposalTx(tx, ArchitectureProposal{ID: id, WorkspaceID: workspaceID, ParentScopeType: "workspace", CreatedBy: "agent", Round: round})
 	if err != nil {

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"ambio.local/archd/internal/db"
@@ -202,12 +203,23 @@ func (s *Server) handleMappingAttempt(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet && op == "draft" {
-		draft, e := db.GetArchitectureProposalDraft(sqlDB, id, input.WorkspaceID)
+		offset := 0
+		if raw := r.URL.Query().Get("missingOffset"); raw != "" {
+			offset, err = strconv.Atoi(raw)
+			if err != nil || offset < 0 {
+				jsonError(w, "missingOffset must be a non-negative integer", http.StatusBadRequest)
+				return
+			}
+		}
+		draft, coverage, e := db.GetMappingDraftStatus(sqlDB, id, input.WorkspaceID, offset)
 		if e != nil {
 			jsonError(w, e.Error(), 404)
 			return
 		}
-		jsonOK(w, draft)
+		jsonOK(w, struct {
+			*db.ArchitectureProposalDraft
+			SourceCoverage *db.MappingCoverage `json:"sourceCoverage"`
+		}{draft, coverage})
 		return
 	}
 	if r.Method == http.MethodGet && op == "" {
@@ -272,6 +284,11 @@ func (s *Server) handleMappingAttempt(w http.ResponseWriter, r *http.Request) {
 		draft, e := db.AddArchitectureProposalDraftChunk(sqlDB, id, input.WorkspaceID, input.ChunkID, input.Systems)
 		err = e
 		if err == nil {
+			for index := range draft.Skipped {
+				if draft.Skipped[index].Reason == db.DraftFileNotIndexed {
+					draft.Skipped[index].Reason = notIndexedReason(draft.Skipped[index].Path)
+				}
+			}
 			jsonOK(w, draft)
 			return
 		}

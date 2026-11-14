@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ReactFlowProvider } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import type { ProjectConfig } from '../../shared/types'
+import { isDocumentationFile } from '../../shared/fileKinds'
 import { blockedReason, readProgress } from '../canvas/architectureProposal'
 import { ArchitectureProposalPanel } from '../components/ArchitectureProposalPanel'
 import { ProposalReviewCanvas } from '../components/ProposalReviewCanvas'
@@ -64,7 +65,19 @@ export function ProjectReviewScreen({ project, onFinishReview, onBack }: Project
     () => readProgress(proposal?.systems ?? []),
     [proposal?.systems],
   )
-  const proposedFiles = proposal?.memberships.filter(item => item.disposition === 'assign').length ?? 0
+  const assignedIds = useMemo(() => new Set((proposal?.memberships ?? [])
+    .flatMap(item => item.disposition === 'assign' && item.fileId ? [item.fileId] : [])),
+  [proposal?.memberships])
+  const sourceCoverage = useMemo(() => {
+    let indexed = 0
+    let assigned = 0
+    for (const file of files) {
+      if (isDocumentationFile(file)) continue
+      indexed++
+      if (assignedIds.has(file.id)) assigned++
+    }
+    return { indexed, assigned, missing: indexed - assigned }
+  }, [files, assignedIds])
   const finishReview = useCallback(async () => {
     try {
       await finalize()
@@ -111,8 +124,11 @@ export function ProjectReviewScreen({ project, onFinishReview, onBack }: Project
             <h1 id="review-title">Review the architecture your agent found</h1>
             <p>
               Approve what fits, or send it back with a reason. Approving a system approves everything inside it.
-              {proposal && <span className="ambio-review__summary"> {progress.total} {progress.total === 1 ? 'system' : 'systems'}, {proposedFiles} {proposedFiles === 1 ? 'file' : 'files'} placed.</span>}
+              {proposal && <span className="ambio-review__summary"> {progress.total} {progress.total === 1 ? 'system' : 'systems'}. {sourceCoverage.assigned} of {sourceCoverage.indexed} indexed source files in the proposal.</span>}
             </p>
+            {proposal && sourceCoverage.missing > 0 && (
+              <p>{sourceCoverage.missing} indexed source {sourceCoverage.missing === 1 ? 'file is' : 'files are'} missing from the proposal. Open Unsorted on the review canvas to see them.</p>
+            )}
           </header>
 
           {proposal ? (
@@ -170,6 +186,7 @@ export function ProjectReviewScreen({ project, onFinishReview, onBack }: Project
                 indexedSystems={systems}
                 indexedFiles={files}
                 indexedLayouts={floorLayouts}
+                placedBinFileIds={assignedIds}
               />
             </ReactFlowProvider>
           ) : (

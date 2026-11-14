@@ -25,11 +25,53 @@ func mappingFixture(t *testing.T) *sql.DB {
 	return d
 }
 
+func TestMappingDraftCoveragePaginatesUnmappedSource(t *testing.T) {
+	d := mappingFixture(t)
+	must(t, UpsertFile(d, File{ID: "doc", RootID: "root", Path: "README.md", RelPath: "README.md", Language: "markdown"}))
+	for i := range 53 {
+		name := fmt.Sprintf("web/file-%02d.ts", i)
+		must(t, UpsertFile(d, File{ID: name, RootID: "root", Path: name, RelPath: name, Language: "typescript"}))
+	}
+	_, first, err := GetMappingDraftStatus(d, "map", "ws", 0)
+	must(t, err)
+	if first.IndexedSourceFiles != 55 || first.PlacedSourceFiles != 1 || first.MissingSourceFiles != 54 ||
+		len(first.Missing) != 50 || first.Missing[0] != (MappingMissingFile{RootID: "root", Path: "b.go"}) ||
+		first.NextOffset == nil || *first.NextOffset != 50 {
+		t.Fatalf("first coverage page = %+v", first)
+	}
+	_, last, err := GetMappingDraftStatus(d, "map", "ws", *first.NextOffset)
+	must(t, err)
+	if len(last.Missing) != 4 || last.Missing[0].Path != "web/file-49.ts" || last.NextOffset != nil {
+		t.Fatalf("last coverage page = %+v", last)
+	}
+	missing := make([]string, 0, first.MissingSourceFiles)
+	for _, file := range append(first.Missing, last.Missing...) {
+		missing = append(missing, file.Path)
+	}
+	_, err = AddArchitectureProposalDraftChunk(d, "map", "ws", "remaining", []DraftSystem{
+		{SystemKey: "remaining", Name: "Remaining", RootID: "root", Files: missing},
+	})
+	must(t, err)
+	_, complete, err := GetMappingDraftStatus(d, "map", "ws", 0)
+	must(t, err)
+	if complete.PlacedSourceFiles != 55 || complete.MissingSourceFiles != 0 {
+		t.Fatalf("coverage after follow-up chunk = %+v", complete)
+	}
+	p, err := CommitArchitectureProposalDraft(d, "map", "ws")
+	must(t, err)
+	if p.Round.Coverage != "complete" {
+		t.Fatalf("full draft submitted with coverage %q", p.Round.Coverage)
+	}
+}
+
 func TestMappingCommitIsFinalAndReviewWaitsForProcess(t *testing.T) {
 	d := mappingFixture(t)
 	must(t, NoteMappingAttempt(d, "ws", "map", "Boundary rationale from the source", "Two responsibilities"))
 	p, err := CommitArchitectureProposalDraft(d, "map", "ws")
 	must(t, err)
+	if p.Round.Coverage != "partial" {
+		t.Fatalf("incomplete draft submitted with coverage %q", p.Round.Coverage)
+	}
 	m, err := GetMappingAttempt(d, "ws", "map")
 	must(t, err)
 	if m.State != "submitted" || m.ProposalID != p.ID || m.EndedAt != 0 || m.SystemCount != 1 {
@@ -56,6 +98,9 @@ func TestMappingCommitIsFinalAndReviewWaitsForProcess(t *testing.T) {
 	must(t, err)
 	if replay.ID != p.ID {
 		t.Fatal("submission replay duplicated proposal")
+	}
+	if replay.Round.Coverage != p.Round.Coverage {
+		t.Fatalf("submission replay changed coverage to %q", replay.Round.Coverage)
 	}
 	m, err = EndMappingAttempt(d, "ws", "map", true)
 	must(t, err)

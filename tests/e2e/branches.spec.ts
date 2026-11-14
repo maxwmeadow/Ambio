@@ -61,7 +61,7 @@ const REPOS = {
   workspaceId: 'demo', vcs: 'repos', collisions: [],
   checkouts: [checkout({ branch: '', headCommit: '', headState: 'none' })],
   repositories: [
-    { folder: 'web', branch: 'redesign', headCommit: 'abc1234', headState: 'commit', changedFiles: 1, ahead: 0, behind: 0 },
+    { folder: 'web', frameId: 'sys_canvas', branch: 'redesign', headCommit: 'abc1234', headState: 'commit', changedFiles: 1, ahead: 0, behind: 0 },
     { folder: 'services/api', branch: 'main', headCommit: 'def5678', headState: 'commit', changedFiles: 0, ahead: 2, behind: 0, upstream: 'origin/main' },
   ],
 }
@@ -425,8 +425,14 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
 })
 
-test('a folder of repositories shows each repository and its branch', async () => {
+test('a folder of repositories shows each branch and can locate its frame', async () => {
   await launch(REPOS)
+  await page.evaluate(() => {
+    const graph = (window as any).__ambioGraphStore
+    graph.setState({ systems: graph.getState().systems.map(system =>
+      system.id === 'sys_canvas' ? { ...system, name: 'web', kind: 'repository', source: 'cluster' } : system
+    ) })
+  })
   const chip = page.locator('.ambio-branch-chip')
   await expect(chip).toContainText('2 repos')
   await expect(chip.locator('.ambio-branch-chip__dirty')).toBeVisible()
@@ -443,6 +449,10 @@ test('a folder of repositories shows each repository and its branch', async () =
     await page.waitForTimeout(400)
     await page.screenshot({ path: join(SHOTS, 'repositories.png') })
   }
+  await expect(rows.nth(1).getByRole('button', { name: /on the Floor/ })).toHaveCount(0)
+  await rows.first().getByRole('button', { name: 'Show web on the Floor' }).click()
+  await expect(popover).toHaveCount(0)
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('sys_canvas')
 })
 
 test('changed files are listed, staged and committed from the branch menu', async () => {

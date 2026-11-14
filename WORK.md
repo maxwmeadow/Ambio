@@ -470,6 +470,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 ## Done log
 
 - 2026-11-13 `antigravity-picker-console` The model picker and slash-command menu use a saved catalog. Refresh models shares an ACP probe between both menus, runs the probes in private pseudoconsoles on Windows, and retains print-only model choices. Real ACP sessions update the models they advertise. (`codex/antigravity-catalog`)
+- 2026-11-13 `multi-repo-mapping-review` Compare saved mapping drafts with indexed source, report missing paths to the agent and coverage in Review, move overlapping inferred repository frames clear of the reviewed map, and locate existing frames from Repositories. (`codex/mapping-review-fixes`)
 
 - 2026-11-13 `launcher-clone-silent-download` Show the download stage as soon as Git writes an object, including HTTP clones that emit no progress lines. Covered by a paused transfer in the desktop test. (`main`)
 - 2026-11-13 `hosting-confirmation-layout` Confirm All places hosting frames through the shared Floor geometry. Docker build sources, Azure Static Web Apps uploads, and Kubernetes workload evidence can populate hosting frames. Existing system assignment rules still apply.

@@ -12,6 +12,7 @@ import (
 	"ambio.local/archd/internal/collision"
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/gitworktree"
+	"ambio.local/archd/internal/indexer"
 )
 
 // Checkout head states, as the branch chip words them.
@@ -77,6 +78,7 @@ type checkoutsSnapshot struct {
 type repositoryStatus struct {
 	// Folder is relative to the Floor's checkout.
 	Folder       string `json:"folder"`
+	FrameID      string `json:"frameId,omitempty"`
 	Branch       string `json:"branch"`
 	HeadCommit   string `json:"headCommit"`
 	HeadState    string `json:"headState"`
@@ -279,6 +281,7 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		for _, folder := range s.cachedNestedRepositories(*focused) {
 			repository := repositoryState(filepath.Join(focused.Path, filepath.FromSlash(folder)))
 			repository.Folder = folder
+			repository.FrameID = indexer.RepositoryFrameID(workspaceID, folder)
 			snapshot.Repositories = append(snapshot.Repositories, repository)
 		}
 	}

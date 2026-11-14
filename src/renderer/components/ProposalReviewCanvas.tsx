@@ -20,11 +20,13 @@ export function ProposalReviewCanvas({
   indexedSystems,
   indexedFiles,
   indexedLayouts,
+  placedBinFileIds,
 }: {
   proposal: ProposalSummary
   indexedSystems: readonly DbSystem[]
   indexedFiles: readonly DbFile[]
   indexedLayouts: readonly FloorLayout[]
+  placedBinFileIds: ReadonlySet<string>
 }) {
   const model = useMemo(
     () => buildProposalPreviewModel(proposal, indexedSystems, indexedFiles),
@@ -130,24 +132,6 @@ export function ProposalReviewCanvas({
   ) => {
     await saveLayouts(translateLayouts(updates))
   }, [saveLayouts, translateLayouts])
-
-  // What the bins judge against on this surface. "Has a home" during review
-  // means the proposal claimed the file, not that a classifier once placed it -
-  // so a file the agent skipped shows as unsorted here exactly as it will on
-  // the Floor after commit.
-  const placedBinFileIds = useMemo(() => {
-    const claimed = new Set<string>()
-    const byPath = new Map(indexedFiles.map(file => [
-      file.relPath.replaceAll('\\', '/').toLowerCase(), file.id,
-    ]))
-    for (const membership of proposal.memberships) {
-      if (membership.disposition !== 'assign') continue
-      const id = membership.fileId
-        ?? byPath.get(membership.filePath.replaceAll('\\', '/').toLowerCase())
-      if (id) claimed.add(id)
-    }
-    return claimed
-  }, [proposal.memberships, indexedFiles])
 
   const reviewScene = useMemo(() => ({
     // Layout saves and branch decisions must not create a "new" camera scene.

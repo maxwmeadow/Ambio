@@ -8,6 +8,7 @@ import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
 import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiListBranches, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
+import { useShowOnMap } from '../canvas/useShowOnMap'
 import type { BranchReview } from '../../shared/types'
 
 const LENSES: Array<{ value: OverlayLens; label: string; title: string }> = [
@@ -67,6 +68,9 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const snapshot = useCheckoutStore(state => (state.workspaceId === workspaceId ? state.snapshot : null))
   const chip = useMemo(() => buildBranchChip(snapshot), [snapshot])
   const repositories = useMemo(() => buildRepositoryRows(snapshot), [snapshot])
+  const systems = useGraphStore(state => state.systems)
+  const frameIds = useMemo(() => new Set(systems.filter(system => system.kind === 'repository').map(system => system.id)), [systems])
+  const showOnMap = useShowOnMap(false)
   // A folder of repositories has no checkout of its own worth a row.
   const rows = useMemo(() => (chip.repositories ? [] : buildCheckoutRows(snapshot)), [snapshot, chip.repositories])
   const lens = useCheckoutStore(state => state.lens)
@@ -590,15 +594,24 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               {repositories.length > 0 && (
                 <section className="ambio-checkouts__repositories" aria-label="Repositories in this folder">
                   {!chip.repositories && <SectionLabel count={repositories.length}>Inside this repository</SectionLabel>}
-                  {repositories.map(repository => (
-                    <article className="ambio-checkout" key={repository.folder}>
-                      <div className="ambio-checkout__title">
-                        <strong title={repository.folder}>{repository.folder}</strong>
-                        <span className="ambio-checkout__tag ambio-checkout__tag--quiet">{repository.name}</span>
-                      </div>
-                      {repository.state && <p className="ambio-checkout__state">{repository.state}</p>}
-                    </article>
-                  ))}
+                  {repositories.map(repository => {
+                    const frameId = repository.frameId
+                    return (
+                      <article className="ambio-checkout" key={repository.folder}>
+                        <div className="ambio-checkout__title">
+                          <strong title={repository.folder}>{repository.folder}</strong>
+                          <span className="ambio-checkout__tag ambio-checkout__tag--quiet">{repository.name}</span>
+                          {frameId && frameIds.has(frameId) && (
+                            <ToolButton icon="eye" label={`Show ${repository.folder} on the Floor`} onClick={() => {
+                              setOpen(false)
+                              showOnMap(frameId)
+                            }} />
+                          )}
+                        </div>
+                        {repository.state && <p className="ambio-checkout__state">{repository.state}</p>}
+                      </article>
+                    )
+                  })}
                 </section>
               )}
               {unplaced > 0 && (

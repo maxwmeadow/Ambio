@@ -1469,6 +1469,8 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
 
   await expect(page.getByRole('heading', { name: 'Review the architecture your agent found' })).toBeVisible()
   await expect(page.getByText('STEP 04 / REVIEW THE MAP')).toBeVisible()
+  await expect(page.getByText(/2 of \d+ indexed source files in the proposal/)).toBeVisible()
+  await expect(page.getByText(/indexed source files are missing from the proposal/)).toBeVisible()
   const proposalPanel = page.getByRole('complementary', { name: 'Proposed architecture' })
   await expect(proposalPanel).toBeVisible()
   await expect(proposalPanel.getByText('Living Canvas', { exact: true })).toBeVisible()

@@ -1,11 +1,13 @@
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType } from '../../../shared/types'
 import { FRAME_ITEM_GAP, FRAME_ROOT_GAP, frameContentInsets, normalizeGeometry, type FrameGeometry } from '../frameGeometry.ts'
-import { packFrame, placeIncoming } from '../packing.ts'
+import { packFrame, placeIncoming, placeNearest } from '../packing.ts'
 import { compressFrameToContainChildren, fitFrameAmongSiblings, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
 import { INFRA_CARD_SIZE, PLATFORM_FRAME_SIZE } from '../infraRoles.ts'
 import type { FloorSceneDescriptor } from '../floorSceneProjection'
 
-export type GeometrySystem = Pick<DbSystem, 'id' | 'parentId' | 'positionX' | 'positionY' | 'width' | 'height'>
+export type GeometrySystem = Pick<DbSystem, 'id' | 'parentId' | 'positionX' | 'positionY' | 'width' | 'height'> & {
+  inferredRepository?: boolean
+}
 export type GeometryFile = Pick<DbFile, 'id' | 'systemId' | 'positionX' | 'positionY' | 'width' | 'height'>
 export type GeometryInfra = Pick<DbInfraNode, 'id' | 'category' | 'positionX' | 'positionY'>
 export type GeometryDependency = Pick<DbDependency, 'src' | 'dst'>
@@ -18,7 +20,7 @@ export function numericGeometryInput(...args: Parameters<typeof numericGeometryI
   const steps = numericGeometryInputSteps(...args)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
 }
-export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = []): Generator<void, FloorGeometryInput> {
+export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = [], repairRepositoryOverlaps = false): Generator<void, FloorGeometryInput> {
   const authored = new Set<string>()
   let work = 0
   for (const row of layouts) {
@@ -26,8 +28,12 @@ export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[],
     if ((++work & 255) === 0) yield
   }
   const input: FloorGeometryInput = { systems: [], files: [], infraNodes: [], dependencies: [], layouts, placements: new Map() }
-  for (const { id, parentId, positionX, positionY, width, height } of systems) {
-    input.systems.push({ id, parentId, positionX: authored.has(id) ? 0 : positionX, positionY: authored.has(id) ? 0 : positionY, width: authored.has(id) ? null : width, height: authored.has(id) ? null : height })
+  for (const { id, parentId, positionX, positionY, width, height, kind, source } of systems) {
+    input.systems.push({
+      id, parentId, positionX: authored.has(id) ? 0 : positionX, positionY: authored.has(id) ? 0 : positionY,
+      width: authored.has(id) ? null : width, height: authored.has(id) ? null : height,
+      inferredRepository: repairRepositoryOverlaps && kind === 'repository' && source === 'cluster',
+    })
     if ((++work & 255) === 0) yield
   }
   for (const { id, systemId, positionX, positionY, width, height } of files) {
@@ -1091,6 +1097,43 @@ export function* prepareFloorGeometrySteps(
         }
       }
       if (!moved) break
+    }
+  }
+
+  // After review, inferred repository frames may still hold unmapped files.
+  // Place those frames around the reviewed geometry using their fitted sizes.
+  const rootIds = siblingsByParent.get(null) ?? []
+  const repositoryIds = rootIds.filter(id => systemsById.get(id)?.inferredRepository)
+  if (repositoryIds.length > 0) {
+    const repositorySet = new Set(repositoryIds)
+    const boundsOf = (id: string) => {
+      const { x, y, width, height, scale } = geometryById.get(id)!
+      return { x, y, width: width * scale, height: height * scale }
+    }
+    const overlaps = (a: ReturnType<typeof boundsOf>, b: ReturnType<typeof boundsOf>) =>
+      a.x < b.x + b.width && a.x + a.width > b.x &&
+      a.y < b.y + b.height && a.y + a.height > b.y
+    const occupied = rootIds.filter(id => !repositorySet.has(id)).map(boundsOf)
+    const repositories = repositoryIds.map(id => ({ id, ...boundsOf(id) }))
+    const unobstructed = new Set(repositories.filter(rect =>
+      !occupied.some(other => overlaps(rect, other)) &&
+      !repositories.some(other => other !== rect && overlaps(rect, other))
+    ))
+    occupied.push(...unobstructed)
+    for (const rect of repositories) {
+      if ((++work & 255) === 0) yield
+      if (unobstructed.has(rect)) continue
+      if (!occupied.some(other => overlaps(rect, other))) {
+        occupied.push(rect)
+        continue
+      }
+      const options = { baseGap: FRAME_ROOT_GAP }
+      const position = placeNearest(rect, occupied, { ...options, preferred: rect })
+        ?? placeIncoming(rect, occupied, options)
+      geometryById.set(rect.id, { ...geometryById.get(rect.id)!, ...position })
+      if (generatedPlacements.has(rect.id)) generatedPlacements.set(rect.id, { parentId: null, ...position })
+      resizedContainerIds.add(rect.id)
+      occupied.push({ ...rect, ...position })
     }
   }
 

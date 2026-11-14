@@ -71,6 +71,13 @@ draft stays separate from the live map and becomes a normal reviewable
 proposal only at commit. `abort_session` discards an unfinished draft; the
 single-call `propose` operation remains available for small maps.
 
+During managed onboarding mapping, `session_status` reports coverage from
+saved chunks. Its `sourceCoverage` includes indexed, placed and missing source
+counts and up to 50 missing paths. Pass `missingOffset: 0` for a compact
+coverage check, then pass `nextOffset` as `missingOffset` to read more before
+adding follow-up chunks. Start from the first page to recheck.
+Submitting an incomplete map records partial coverage and closes the attempt.
+
 ## Debug profile - 1 tool, off by default
 
 The inbox lifecycle, workspace binding, local authentication, and migration

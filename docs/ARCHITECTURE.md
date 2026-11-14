@@ -245,6 +245,13 @@ and notes) so an agent can redraw before submitting. Draft systems decode
 strictly (`db.DraftSystems`): an unknown key is refused with the chunk, not
 dropped into a system that owns nothing.
 
+Mapping `session_status` compares saved file assignments with the workspace
+index and returns source totals and a page of missing paths with their roots.
+The mapping brief tells the agent to reconcile those paths before submission.
+The same check inside the commit transaction records incomplete coverage as
+partial. Review shows the count from the current index and lists missing files
+in Unsorted.
+
 `internal/api/mapping_attempts.go` issues a random task credential whose hash is
 persisted. Every mapped MCP/HTTP call is scoped to the attempt and workspace;
 only code/map inspection, mapping draft operations, notes and activity are

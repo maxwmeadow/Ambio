@@ -135,7 +135,7 @@ export interface DeliveryRun {
   mappingPaused?: boolean
 }
 
-export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chunks as you go. Keep scratch work in memory and avoid long inline shell commands. Do not write any files in the project, including temporary scripts or mapping JSON. If a command fails or a write is refused, proceed using read-only inspection and submit the map through Ambio.'
+export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chunks as you go. Keep scratch work in memory and avoid long inline shell commands. Do not write any files in the project, including temporary scripts or mapping JSON. If a command fails or a write is refused, proceed using read-only inspection and submit the map through Ambio. Before submitting, call session_status with missingOffset: 0 and check sourceCoverage. Read all missing-file pages using nextOffset as missingOffset before adding the missing files. Recheck from offset 0 after saving more chunks.'
 
 /** One thing a running agent said or did, as the host reported it. */
 export interface DeliveryEvent {

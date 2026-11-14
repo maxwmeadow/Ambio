@@ -33,9 +33,9 @@ func repositoryOf(relPath string, repositories []string) string {
 	return best
 }
 
-// repositoryFrameID is stable per workspace and folder, so a frame keeps its
+// RepositoryFrameID is stable per workspace and folder, so a frame keeps its
 // layout and anything a person adopted about it across reclustering.
-func repositoryFrameID(workspaceID, folder string) string {
+func RepositoryFrameID(workspaceID, folder string) string {
 	return stableClusterSystemID(workspaceID, nil, "repository:"+folder)
 }
 
@@ -90,7 +90,7 @@ func clusterRepositories(
 		if len(members) == 0 {
 			continue
 		}
-		frameID := repositoryFrameID(root.WorkspaceID, folder)
+		frameID := RepositoryFrameID(root.WorkspaceID, folder)
 		name := folder
 		if _, clash := taken[strings.ToLower(name)]; clash {
 			name = folder + " (repository)"

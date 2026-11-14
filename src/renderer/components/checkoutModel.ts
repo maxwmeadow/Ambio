@@ -274,6 +274,7 @@ export function overlaySummary(checkout: CheckoutStatus): string {
 
 export interface RepositoryRow {
   folder: string
+  frameId?: string
   name: string
   state: string
 }
@@ -282,6 +283,7 @@ export interface RepositoryRow {
 export function buildRepositoryRows(snapshot: CheckoutsSnapshot | null): RepositoryRow[] {
   return list<RepositoryStatus>(snapshot?.repositories).map(repository => ({
     folder: repository.folder,
+    frameId: repository.frameId,
     name: checkoutName(repository),
     state: checkoutState(repository),
   }))

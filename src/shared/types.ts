@@ -808,6 +808,7 @@ export interface BranchReview {
 export interface RepositoryStatus {
   /** Relative to the Floor's folder. */
   folder: string
+  frameId?: string
   branch: string
   headCommit: string
   headState: CheckoutHeadState

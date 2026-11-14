@@ -924,8 +924,9 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
 
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
+    repairRepositoryOverlaps: !isolatedScene,
     systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
-  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization])
+  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
     () => ({
       zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,

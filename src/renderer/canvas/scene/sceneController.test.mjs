@@ -9,6 +9,46 @@ const input = (count = 1) => ({ systems: [], infraNodes: [], dependencies: [], p
   files: Array.from({ length: count }, (_, i) => ({ id: String(i), systemId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110 })),
   layouts: Array.from({ length: count }, (_, i) => ({ nodeId: String(i), parentNodeId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110, scale: 1, interiorScale: 1 })) })
 const prepare = data => prepareFloorGeometry(data.systems, data.files, data.infraNodes, data.dependencies, data.layouts, data.placements)
+test('Floor clears overlap between reviewed systems and inferred repository frames', () => {
+  const systems = [
+    { id: 'reviewed', source: 'agent' },
+    { id: 'repository-a', kind: 'repository', source: 'cluster' },
+    { id: 'repository-b', kind: 'repository', source: 'cluster' },
+    { id: 'repository-c', kind: 'repository', source: 'cluster' },
+    { id: 'adopted', kind: 'repository', source: 'user' },
+  ].map(system => ({ ...system, parentId: null, positionX: 0, positionY: 0 }))
+  const files = [{ id: 'remaining-source', systemId: 'repository-a', positionX: 0, positionY: 0 }]
+  const layouts = [
+    ['reviewed', null, 100, 120, 1200, 800, 1],
+    ['repository-a', null, 700, 200, 2100, 1200, 0.8],
+    ['repository-b', null, 900, 200, 2800, 1200, 1],
+    ['repository-c', null, 4100, 200, 900, 1200, 1],
+    ['adopted', null, 5300, 200, 900, 1200, 1],
+    ['remaining-source', 'repository-a', 80, 160, 220, 110, 1],
+  ].map(([nodeId, parentNodeId, positionX, positionY, width, height, scale]) => ({
+    nodeId, parentNodeId, positionX, positionY, width, height, scale, interiorScale: 1,
+  }))
+  const inputFor = (rows, repair) => numericGeometryInput(systems, files, [], [], rows, new Map(), [], repair)
+  const original = prepare(inputFor(layouts, false))
+  const repaired = prepare(inputFor(layouts, true))
+  assert.deepEqual([...repaired.resizedContainerIds].sort(), ['repository-a', 'repository-b'])
+  for (const id of ['reviewed', 'repository-c', 'adopted', 'remaining-source']) {
+    assert.deepEqual(repaired.geometryById.get(id), original.geometryById.get(id))
+  }
+  const roots = repaired.descriptors.filter(node => node.parentId === null)
+  for (const [index, { geometry: a }] of roots.entries()) {
+    for (const { geometry: b } of roots.slice(index + 1)) {
+      assert.ok(a.x + a.width * a.scale <= b.x || b.x + b.width * b.scale <= a.x ||
+        a.y + a.height * a.scale <= b.y || b.y + b.height * b.scale <= a.y)
+    }
+  }
+  const saved = layouts.map(row => {
+    const { x, y } = repaired.geometryById.get(row.nodeId)
+    return { ...row, positionX: x, positionY: y }
+  })
+  assert.equal(prepare(inputFor(saved, true)).resizedContainerIds.size, 0)
+})
+
 test('numeric extraction matches frozen output from the pre-refactor layout', () => {
   const fixtures = JSON.parse(readFileSync(new URL('./sceneGeometry.fixtures.json', import.meta.url), 'utf8'))
   for (const fixture of fixtures.cases) {
