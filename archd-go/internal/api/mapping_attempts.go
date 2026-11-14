@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,12 +15,34 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"ambio.local/archd/internal/db"
 	"github.com/google/uuid"
 )
 
 type mappingContextKey struct{}
+
+// mappingSyncWait bounds how long a new mapping attempt waits for the
+// workspace's index and detection pass to finish.
+var mappingSyncWait = 2 * time.Minute
+
+// waitForWorkspaceSync reports whether no root of the workspace is syncing,
+// waiting up to max for running syncs to finish.
+func (s *Server) waitForWorkspaceSync(ctx context.Context, sqlDB *sql.DB, workspaceID string, max time.Duration) bool {
+	deadline := time.Now().Add(max)
+	for s.workspaceSyncing(sqlDB, workspaceID) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return true
+}
 
 func mappingSecret() (string, string, error) {
 	var raw [32]byte
@@ -147,6 +170,13 @@ func (s *Server) handleMappingAttempts(w http.ResponseWriter, r *http.Request) {
 	sqlDB, err := s.dbFor(input.WorkspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), 404)
+		return
+	}
+	// The agent maps against what indexing and infrastructure detection found:
+	// a project still being read would show it half the files and no hosts.
+	// Both run in the root sync, which takes seconds, so the request waits.
+	if !s.waitForWorkspaceSync(r.Context(), sqlDB, input.WorkspaceID, mappingSyncWait) {
+		jsonError(w, "the project is still being read; try again in a moment", 409)
 		return
 	}
 	secret, hash, err := mappingSecret()

@@ -131,6 +131,7 @@ func (s Service) EdgeKinds() []string {
 type Registry struct {
 	mu       sync.RWMutex
 	services map[string]Service // id → service
+	sorted   []Service          // All's answer, rebuilt after a load
 }
 
 // Validate checks a single service definition. Returns nil if usable.
@@ -219,6 +220,7 @@ func (r *Registry) addFile(data []byte, layer, name string) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	r.sorted = nil
 	for _, s := range many {
 		if retired, ok := RetiredCategories[s.Category]; ok {
 			s.Category = retired.Category
@@ -257,9 +259,19 @@ func (r *Registry) Get(id string) (Service, bool) {
 
 // All returns every service sorted by provider then name - the canonical
 // order for pickers and the API response.
+// The slice is shared: callers read it and never change it.
 func (r *Registry) All() []Service {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	sorted := r.sorted
+	r.mu.RUnlock()
+	if sorted != nil {
+		return sorted
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.sorted != nil {
+		return r.sorted
+	}
 	out := make([]Service, 0, len(r.services))
 	for _, s := range r.services {
 		out = append(out, s)
@@ -270,6 +282,7 @@ func (r *Registry) All() []Service {
 		}
 		return out[i].Name < out[j].Name
 	})
+	r.sorted = out
 	return out
 }
 
