@@ -1,13 +1,11 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import type { DbFile, DbSystem, FloorLayout } from '../../shared/types'
 import { AmbioCanvas } from '../canvas/AmbioCanvas'
 import { buildProposalPreviewModel } from '../canvas/proposalPreview'
-import { reviewHosting } from '../canvas/hostingPlan'
-import { useGraphStore } from '../store/graphStore'
+import { proposalSystemNodeId, useReviewHosting } from './useReviewHosting'
 import { useProposalStore, type ProposalLayout, type ProposalSummary } from '../store/architectureProposalStore'
 
-const systemNodeId = (proposalId: string, systemKey: string) =>
-  `proposal:${proposalId}:${systemKey}`
+const systemNodeId = proposalSystemNodeId
 
 const fileNodeId = (proposalId: string, membershipId: string) =>
   `proposal-file:${proposalId}:${membershipId}`
@@ -59,22 +57,7 @@ export function ProposalReviewCanvas({
 
   // Hosts work like systems: the review shows the frames the agent put
   // systems in, and dropping a system into or out of one changes its host.
-  const infraNodes = useGraphStore(state => state.infraNodes)
-  const infraContents = useGraphStore(state => state.infraContents)
-  const infraDetailsWorkspaceId = useGraphStore(state => state.infraDetailsWorkspaceId)
-  useEffect(() => {
-    // Which platform runs which container lives in the contents.
-    if (infraDetailsWorkspaceId !== proposal.workspaceId) void useGraphStore.getState().loadInfraDetails(proposal.workspaceId)
-  }, [infraDetailsWorkspaceId, proposal.workspaceId])
-  const hosting = useMemo(() => reviewHosting(
-    proposal.systems.map(system => ({
-      nodeId: systemNodeId(proposal.id, system.systemKey),
-      hostRefId: system.hostRefId,
-      topLevel: system.parentRefType === 'scope',
-      rejected: system.decision === 'rejected',
-    })),
-    infraNodes, infraContents, proposal.workspaceId,
-  ), [proposal.id, proposal.systems, proposal.workspaceId, infraNodes, infraContents])
+  const hosting = useReviewHosting(proposal)
   const hostIds = useMemo(() => new Set(hosting.infraNodes.map(node => node.id)), [hosting])
   const hostOfSystem = useMemo(() => new Map(proposal.systems.map(system => [system.systemKey, system.hostRefId ?? ''])), [proposal.systems])
 
@@ -99,9 +82,9 @@ export function ProposalReviewCanvas({
     selectSystem(
       systemKeyByNodeId.get(nodeId)
         ?? membershipByNodeId.get(nodeId)?.targetSystemKey
-        ?? null,
+        ?? (hostIds.has(nodeId) ? `host:${nodeId}` : null),
     )
-  }, [selectSystem, systemKeyByNodeId, membershipByNodeId])
+  }, [selectSystem, systemKeyByNodeId, membershipByNodeId, hostIds])
 
   const translateLayouts = useCallback((
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
@@ -175,11 +158,12 @@ export function ProposalReviewCanvas({
     placedBinFileIds,
     floorLayouts,
     editableNodeIds,
+    // The review list keys a host row `host:<id>`.
     selectedNodeId: selectedSystemKey
-      ? systemNodeId(proposal.id, selectedSystemKey)
+      ? selectedSystemKey.startsWith('host:') ? selectedSystemKey.slice(5) : systemNodeId(proposal.id, selectedSystemKey)
       : null,
     focusNodeId: focusedSystemKey
-      ? systemNodeId(proposal.id, focusedSystemKey)
+      ? focusedSystemKey.startsWith('host:') ? focusedSystemKey.slice(5) : systemNodeId(proposal.id, focusedSystemKey)
       : null,
     focusToken,
     onSelectNode,

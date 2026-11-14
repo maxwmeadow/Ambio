@@ -179,7 +179,9 @@
 .ambio-proposal__item[data-decision='approved'] .ambio-proposal__name,
 .ambio-proposal__item[data-decision='approved'] .ambio-proposal__count,
 .ambio-proposal__item[data-decision='rejected'] .ambio-proposal__name,
-.ambio-proposal__item[data-decision='rejected'] .ambio-proposal__count { opacity: 0.6; }
+.ambio-proposal__item[data-decision='rejected'] .ambio-proposal__count,
+.ambio-proposal__item[data-decision='confirmed'] .ambio-proposal__name,
+.ambio-proposal__item[data-decision='confirmed'] .ambio-proposal__count { opacity: 0.6; }
 
 .ambio-proposal__row {
   display: flex;
@@ -214,6 +216,19 @@
   font-weight: 600;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* A host row's tag, so a frame reads as a host and not a system. */
+.ambio-proposal__kind {
+  margin-left: 8px;
+  padding: 1px 5px;
+  border: 1px solid var(--proposal-green);
+  color: var(--proposal-green);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  vertical-align: 2px;
 }
 
 .ambio-proposal__count {

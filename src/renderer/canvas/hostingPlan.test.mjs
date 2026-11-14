@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { incomingHostingParents, planHosting, reviewHosting } from './hostingPlan.ts'
+import { incomingHostingParents, planHosting, reviewHosting, reviewRows } from './hostingPlan.ts'
 import { prepareFloorGeometry } from './scene/sceneGeometry.ts'
 
 const systems = [
@@ -141,4 +141,21 @@ test('a mapping review shows the hosts the agent chose, nested as on the Floor',
     [{ id: 'p:api', parentId: null }], [], hosting.dependencies, [])
   assert.equal(parents.get('p:api'), 'docker_api')
   assert.equal(parents.get('docker_api'), 'railway')
+})
+
+test('the review list starts folded and holds systems under their hosts', () => {
+  const host = (id, name) => ({ id, name, category: 'platform', status: 'proposed' })
+  const system = (systemKey, name, extra = {}) => ({ systemKey, name, parentRefType: 'scope', decision: 'pending', hostRefId: '', children: [], ...extra })
+  const routes = system('routes', 'Routes', { parentRefType: 'proposed_system', parentRefId: 'api' })
+  const api = system('api', 'API', { hostRefId: 'docker', children: [routes] })
+  const web = system('web', 'Web')
+  const sent = system('old', 'Old', { hostRefId: 'docker', decision: 'rejected' })
+  const hosting = { infraNodes: [host('docker', 'Docker'), host('railway', 'Railway')], outer: new Map([['docker', 'railway']]) }
+  const keys = expanded => reviewRows([api, web, sent], hosting, new Set(expanded)).map(row => `${'  '.repeat(row.depth)}${row.key}`)
+  assert.deepEqual(keys([]), ['host:railway', 'web', 'old'], 'folded: the outer host and what no host runs')
+  assert.deepEqual(keys(['host:railway', 'host:docker', 'api']),
+    ['host:railway', '  host:docker', '    api', '      routes', 'web', 'old'])
+  const rows = reviewRows([api, web, sent], hosting, new Set(['host:railway']))
+  assert.equal(rows.find(row => row.key === 'host:railway').childCount, 1)
+  assert.equal(rows.find(row => row.key === 'host:docker').childCount, 1, 'a sent-back system is not on its host')
 })

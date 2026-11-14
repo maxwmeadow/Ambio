@@ -167,6 +167,12 @@ interface ProposalState {
   load: (workspaceId: string) => Promise<void>
   refresh: () => Promise<void>
   decide: (systemKey: string, decision: Decision, rejectionReason?: string) => Promise<void>
+  /**
+   * Keep or dismiss hosts in review. Keeping a host keeps the hosts inside it
+   * and approves the pending systems they hold, like approving a branch;
+   * dismissing one lets its systems out. Keyed `host:<id>` in the list.
+   */
+  decideHost: (hostIds: string[], status: 'confirmed' | 'dismissed', systemKeys: string[]) => Promise<void>
   finalize: () => Promise<void>
   previewLayouts: (layouts: ProposalLayout[]) => void
   saveLayouts: (layouts: ProposalLayout[]) => Promise<void>
@@ -319,6 +325,39 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
       }))
     } finally {
       set(state => ({ deciding: state.deciding.filter(key => key !== systemKey) }))
+    }
+  },
+
+  decideHost: async (hostIds, status, systemKeys) => {
+    const { proposal, deciding } = get()
+    const key = `host:${hostIds[0]}`
+    if (!proposal || !hostIds.length || deciding.includes(key)) return
+    set(state => ({ deciding: [...state.deciding, key], refusals: { ...state.refusals, [key]: '' } }))
+    try {
+      for (const hostId of hostIds) {
+        const res = await fetch(`${archdApi()}/api/infra/${encodeURIComponent(hostId)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId: proposal.workspaceId, status }),
+        })
+        if (!res.ok) throw new Error(await res.text())
+        useGraphStore.setState(state => ({
+          infraNodes: state.infraNodes.map(node => node.id === hostId ? { ...node, status } : node),
+        }))
+      }
+      if (status === 'confirmed') {
+        for (const systemKey of systemKeys) {
+          if (get().proposal?.systems.find(system => system.systemKey === systemKey)?.decision === 'pending') {
+            await get().decide(systemKey, 'approved')
+          }
+        }
+      }
+    } catch (error) {
+      set(state => ({
+        refusals: { ...state.refusals, [key]: error instanceof Error ? error.message : 'That decision did not save.' },
+      }))
+    } finally {
+      set(state => ({ deciding: state.deciding.filter(item => item !== key) }))
     }
   },
 

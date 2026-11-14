@@ -15,6 +15,9 @@ in the app as "What's New" after updating, so write it for users.
   on their hosts (Railway, Vercel, Docker...), Review shows them inside those
   frames, and dropping a system in or out of a host changes where it runs.
   The first Floor opens with the reviewed hosts already holding their systems.
+- Mapping Review opens with its list folded at the top level. Hosts appear in
+  the list holding their systems: keep a host to approve it with what it
+  runs, or dismiss it and its systems stay on the map without it.
 - Antigravity opens its saved model list immediately. Use **Refresh models**
   to get the latest choices and slash commands from your signed-in CLI.
 - Mapping Review shows how many indexed source files the proposal covers.

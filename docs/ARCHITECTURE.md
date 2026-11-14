@@ -252,6 +252,9 @@ platform infra node by id or name, stored as `host_ref_id` (nested systems
 drop it). Review shows those hosts, and the platforms running them through
 `via`, as frames around the systems (`reviewHosting` in `hostingPlan.ts`), and
 a drop into or out of one sends `hostRefId` with the system's review layout.
+The review list builds the same tree (`reviewRows`), with host rows keyed
+`host:<id>`; keeping or dismissing a host sets its infra status straight away
+(`decideHost`), and keeping one also approves the pending systems it holds.
 Finish Review confirms each host holding an approved system, and the platforms
 that run it, and records `DEPLOYS_TO` with evidence `mapping:review`; the
 Floor's hosting pass then places the system in the new host. Once the frame

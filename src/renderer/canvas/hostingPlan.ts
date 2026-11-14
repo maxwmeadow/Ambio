@@ -169,7 +169,7 @@ export function incomingHostingParents(
 export function reviewHosting(
   systems: ReadonlyArray<{ nodeId: string; hostRefId?: string | null; topLevel: boolean; rejected: boolean }>,
   nodes: readonly DbInfraNode[], contents: readonly InfraContent[], workspaceId: string,
-): { infraNodes: DbInfraNode[]; infraContents: InfraContent[]; dependencies: DbDependency[] } {
+): { infraNodes: DbInfraNode[]; infraContents: InfraContent[]; dependencies: DbDependency[]; outer: Map<string, string> } {
   const hosts = new Map(nodes.filter(node => node.category === 'platform' && node.status !== 'dismissed').map(node => [node.id, node]))
   const placed = systems.filter(system => system.topLevel && !system.rejected && system.hostRefId && hosts.has(system.hostRefId))
   const keyOf = (node: DbInfraNode) => {
@@ -195,5 +195,59 @@ export function reviewHosting(
       id: `review-host:${system.nodeId}`, workspaceId, src: system.nodeId, dst: system.hostRefId!,
       srcType: 'system', dstType: 'infra', dependencyType: 'DEPLOYS_TO', weight: 1, createdBy: 'agent', status: 'confirmed',
     })),
+    /** Each shown host's enclosing platform (Docker's Railway). */
+    outer: new Map([...outer].filter(([inner, enclosing]) => shown.has(inner) && shown.has(enclosing))),
   }
+}
+
+/** One row of the review list: a host frame or a proposed system. */
+export type ReviewRow<System> =
+  | { kind: 'host'; key: string; host: DbInfraNode; depth: number; childCount: number }
+  | { kind: 'system'; key: string; node: System; depth: number; childCount: number }
+
+/**
+ * The review list as the canvas draws it: hosts hold the hosts they run and
+ * the top-level systems placed on them, and everything else follows. Rows a
+ * reviewer has not expanded hide what they hold.
+ */
+export function reviewRows<System extends { systemKey: string; name: string; hostRefId?: string | null; parentRefType: string; decision: string; children: System[] }>(
+  roots: readonly System[], hosting: { infraNodes: readonly DbInfraNode[]; outer: ReadonlyMap<string, string> },
+  expanded: ReadonlySet<string>,
+): ReviewRow<System>[] {
+  const shown = new Map(hosting.infraNodes.map(host => [host.id, host]))
+  const hostOf = (system: System) => system.parentRefType === 'scope' && system.decision !== 'rejected'
+    && system.hostRefId && shown.has(system.hostRefId) ? system.hostRefId : null
+  const innerHosts = new Map<string, DbInfraNode[]>()
+  const outerHosts: DbInfraNode[] = []
+  for (const host of shown.values()) {
+    const enclosing = hosting.outer.get(host.id)
+    if (enclosing) innerHosts.set(enclosing, [...(innerHosts.get(enclosing) ?? []), host])
+    else outerHosts.push(host)
+  }
+  const hostedSystems = new Map<string, System[]>()
+  const loose: System[] = []
+  for (const root of roots) {
+    const host = hostOf(root)
+    if (host) hostedSystems.set(host, [...(hostedSystems.get(host) ?? []), root])
+    else loose.push(root)
+  }
+  const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+  const rows: ReviewRow<System>[] = []
+  const walkSystem = (node: System, depth: number) => {
+    const key = node.systemKey
+    rows.push({ kind: 'system', key, node, depth, childCount: node.children.length })
+    if (expanded.has(key)) for (const child of node.children) walkSystem(child, depth + 1)
+  }
+  const walkHost = (host: DbInfraNode, depth: number) => {
+    const key = `host:${host.id}`
+    const hosts = [...(innerHosts.get(host.id) ?? [])].sort(byName)
+    const systems = hostedSystems.get(host.id) ?? []
+    rows.push({ kind: 'host', key, host, depth, childCount: hosts.length + systems.length })
+    if (!expanded.has(key)) return
+    for (const inner of hosts) walkHost(inner, depth + 1)
+    for (const system of systems) walkSystem(system, depth + 1)
+  }
+  for (const host of outerHosts.sort(byName)) walkHost(host, 0)
+  for (const system of loose) walkSystem(system, 0)
+  return rows
 }

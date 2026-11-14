@@ -254,6 +254,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   frame puts it on that host; dropping it out of every host clears its host,
   and a host left holding nothing disappears. The frames themselves are not
   saved with the proposal.
+- The review list opens folded at the top level and draws the same tree:
+  each host is a row holding the hosts it runs and the systems placed on it.
+  Keeping a host confirms it with the hosts inside it and approves the pending
+  systems it holds; dismissing it removes its frame, and what it held moves
+  up to the enclosing host or the top level.
 - The initial fit settles the zoom tier once it lands; a visibility pass queued
   by its last animation frame is dropped rather than folding the scene back.
 - File detail reveals when effective zoom reaches `1.075`, where effective
