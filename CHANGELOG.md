@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Mapping Review and a newly mapped Floor arrange hosts with the systems
+  around them: a host takes the place of the systems it runs, at its real
+  size, instead of leaving gaps where those systems would have stood. Review
+  now also places connected systems near each other, as the Floor does.
 - An agent's thoughts are formatted like its messages: bold, lists, code and
   maths render instead of showing their raw marks, and each of Codex's thoughts
   sits on its own line.

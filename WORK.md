@@ -470,6 +470,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `host-first-arrangement` The first arrangement applies hosting before the top-level force layout: hosted systems count toward their outermost host, hosts are sized from their packed contents and keep the arranged place (remembered in review, where host frames have no saved row). Review now arranges by indexed file dependencies mapped onto proposal files; before, it had none. (`claude/thinking-markdown`)
+
 - 2026-11-15 `thinking-markdown` A turn's Thinking steps render through the same Markdown and LaTeX renderer as agent messages (Codex's thought titles arrive as `**bold**`); Codex's summary parts are separated by a blank line so each is its own paragraph. (`claude/thinking-markdown`)
 
 - 2026-11-14 `infra-subtitles` Infra nodes have a subtitle: containers are "Docker" with the Compose service or folder underneath (closes the Inbox's `infra-docker-instance-names`), old "Docker / x" names move into it on the next detection, and every surface shows it. People edit it in the inspector and review list, agents through `edit_infra` and, while mapping, `edit_systems` `label_host`. Schema 16. (`claude/infra-mapping`)

@@ -74,7 +74,7 @@ export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[],
  * A remembered placement is dropped as soon as the node gains a persisted row
  * or moves to a different parent, so this only ever supplies the FIRST answer.
  */
-export interface GeneratedPlacement { parentId: string | null; x: number; y: number }
+export interface GeneratedPlacement { parentId: string | null; x: number; y: number; /** Set by the first arrangement, so a repack keeps it. */ arranged?: boolean }
 export interface PreparedFloorGeometry {
   descriptors: FloorSceneDescriptor[]
   siblingsByParent: Map<string | null, string[]>
@@ -173,7 +173,11 @@ export function* runAlternateAxisLayoutSteps(
   files: GeometryFile[],
   infraNodes: GeometryInfra[],
   dependencies: GeometryDependency[],
-  existingMap: Map<string, any>
+  existingMap: Map<string, any>,
+  // Where each node sits once hosting is applied, and the packed size of the
+  // frames that hold others. With it the top level is what the canvas will
+  // show at the top: a host stands for the systems it runs, at its real size.
+  nesting?: { parentOf: ReadonlyMap<string, string | null>; frameSize: (id: string) => { width: number; height: number } | undefined },
 ): Generator<void, Map<string, LayoutNodeResult>, void> {
   let work = 0
   const systemsById = new Map(systems.map(s => [s.id, s]))
@@ -211,6 +215,20 @@ export function* runAlternateAxisLayoutSteps(
   for (const inf of infraNodes) {
     if ((++work & 255) === 0) yield
     rootParentOf.set(inf.id, inf.id)
+  }
+  const atTop = (id: string) => !nesting || !nesting.parentOf.get(id)
+  if (nesting) {
+    // A hosted system, and everything in it, counts toward its outermost host.
+    for (const [id, top] of rootParentOf) {
+      if ((++work & 255) === 0) yield
+      const seen = new Set([top])
+      let outer = top
+      for (let parent = nesting.parentOf.get(outer); parent && !seen.has(parent); parent = nesting.parentOf.get(outer)) {
+        seen.add(parent)
+        outer = parent
+      }
+      if (outer !== top) rootParentOf.set(id, outer)
+    }
   }
   const parentMap = new Map<string, string>()
   for (const f of files) {
@@ -276,9 +294,9 @@ export function* runAlternateAxisLayoutSteps(
 
   function* layoutNode(systemId: string | null, depth: number): Generator<void, void, void> {
     let work = 0
-    const childSystems = childrenOf.get(systemId) ?? []
-    const childFiles   = filesOf.get(systemId) ?? []
-    const childInfra   = systemId === null ? infraNodes : []
+    const childSystems = (childrenOf.get(systemId) ?? []).filter(system => systemId !== null || atTop(system.id))
+    const childFiles   = (filesOf.get(systemId) ?? []).filter(file => systemId !== null || atTop(file.id))
+    const childInfra   = systemId === null ? infraNodes.filter(infra => atTop(infra.id)) : []
 
     // Bottom-up: layout children before the parent
     for (const cs of childSystems) yield* layoutNode(cs.id, depth + 1)
@@ -293,6 +311,10 @@ export function* runAlternateAxisLayoutSteps(
     }
 
     if (systemId === null) {
+      for (const infra of childInfra) {
+        const size = nesting?.frameSize(infra.id)
+        if (size) computedSizes.set(infra.id, { w: size.width, h: size.height })
+      }
       // Populate computedSizes for root files
       for (const f of childFiles) {
         if ((++work & 255) === 0) yield
@@ -744,9 +766,9 @@ export function* prepareFloorGeometrySteps(
   const filesById = new Map(files.map(file => [file.id, file]))
   const infraById = new Map(infraNodes.map(infra => [infra.id, infra]))
   const layoutsById = new Map(floorLayouts.map(layout => [layout.nodeId, layout]))
-  const initialGraphLayout = floorLayouts.length === 0
-    ? yield* runAlternateAxisLayoutSteps(systems, files, infraNodes, dependencies, new Map())
-    : null
+  // A Floor with nothing saved gets one relationship-aware arrangement of its
+  // top level. It runs below, once hosting has said what the top level is.
+  const fresh = floorLayouts.length === 0
   const nodeTypes = new Map<string, FloorNodeType>([
     ...systems.map(system => [system.id, 'system'] as const),
     ...files.map(file => [file.id, file.id.startsWith('note:') ? 'note' : 'file'] as const),
@@ -827,7 +849,7 @@ export function* prepareFloorGeometrySteps(
   const freshPackPositions = new Map<string, { x: number; y: number }>()
   const freshPackSizes = new Map<string, { width: number; height: number }>()
   const incomingFrames = new Set([...reparented].map(id => parentById.get(id)).filter((id): id is string => !!id))
-  if (initialGraphLayout || incomingFrames.size) {
+  if (fresh || incomingFrames.size) {
     const sizeOf = (id: string) => {
       const size = freshPackSizes.get(id) ?? layoutsById.get(id) ?? defaultSize(id)
       const scale = layoutsById.get(id)?.scale ?? 1
@@ -839,7 +861,7 @@ export function* prepareFloorGeometrySteps(
       packedFrames.add(containerId)
       const children = siblingsByParent.get(containerId) ?? []
       for (const childId of children) {
-        if (initialGraphLayout || incomingFrames.has(childId)) packContainer(childId)
+        if (fresh || incomingFrames.has(childId)) packContainer(childId)
       }
       if (children.length === 0) return
       // An occupied frame keeps its authored children. Incoming nodes find
@@ -869,11 +891,17 @@ export function* prepareFloorGeometrySteps(
         height: Math.max(220, packed.height + insets.top + insets.bottom),
       })
     }
-    for (const parentKey of initialGraphLayout ? siblingsByParent.keys() : incomingFrames) {
+    for (const parentKey of fresh ? siblingsByParent.keys() : incomingFrames) {
       if ((++work & 255) === 0) yield
       if (parentKey) packContainer(parentKey)
     }
   }
+  const initialGraphLayout = fresh
+    ? yield* runAlternateAxisLayoutSteps(systems, files, infraNodes, dependencies, new Map(), {
+        parentOf: parentById,
+        frameSize: id => infraById.has(id) ? freshPackSizes.get(id) : undefined,
+      })
+    : null
 
   const generatedLayoutNodeIds = new Set<string>()
   const repacked = new Set([...freshPackSizes.keys()].filter(id => incomingFrames.has(id)))
@@ -884,7 +912,9 @@ export function* prepareFloorGeometrySteps(
     const size = layout ?? freshPackSizes.get(id) ?? saved ?? fallback
     const semantic = systemsById.get(id) ?? filesById.get(id) ?? infraById.get(id)
     const initialPosition = parentId === null ? initialGraphLayout?.get(id) : undefined
-    const freshPlacement = reparented.has(id) || repacked.has(id)
+    // A host that has just collected its systems keeps the place the
+    // arrangement gave it; only without one does it look for free space.
+    const freshPlacement = reparented.has(id) || (repacked.has(id) && !initialPosition)
     let x = layout?.positionX ?? (freshPlacement ? 0 : initialPosition?.x ?? semantic?.positionX ?? 0)
     let y = layout?.positionY ?? (freshPlacement ? 0 : initialPosition?.y ?? semantic?.positionY ?? 0)
     const fresh = freshPackPositions.get(id)
@@ -903,6 +933,7 @@ export function* prepareFloorGeometrySteps(
       x,
       y,
       placementPriority: layout ? 0 as const : (fresh || x !== 0 || y !== 0) ? 1 as const : 2 as const,
+      arranged: !layout && !!initialPosition && !freshPlacement,
     }
   })
 
@@ -912,6 +943,7 @@ export function* prepareFloorGeometrySteps(
   // Non-hosting infrastructure on sheets uses the infrastructure band.
   // Hosting frames enter the same sibling layout as systems.
   const bandedInfra: typeof placementCandidates = []
+  const arrangedHosts: string[] = []
   for (const candidate of orderFramePlacementCandidates(placementCandidates)) {
     if ((++work & 255) === 0) yield
     const { id, parentId, layout, saved, fallback, size } = candidate
@@ -929,7 +961,7 @@ export function* prepareFloorGeometrySteps(
       // position depend on the current geometry of everything around it, so a
       // single drop scattered every unpersisted node in the frame.
       const remembered = generatedPlacements.get(id)
-      if (remembered && remembered.parentId === parentId && !repacked.has(id)) {
+      if (remembered && remembered.parentId === parentId && (!repacked.has(id) || remembered.arranged)) {
         x = remembered.x
         y = remembered.y
       } else {
@@ -951,6 +983,8 @@ export function* prepareFloorGeometrySteps(
         y = spot.y
         generatedPlacements.set(id, { parentId, x, y })
       }
+    } else if (candidate.arranged && infraById.has(id)) {
+      arrangedHosts.push(id)
     } else if (generatedPlacements.has(id)) {
       // It has real geometry now - persisted, semantic, or freshly packed - so
       // the remembered guess must not outlive it.
@@ -1097,6 +1131,12 @@ export function* prepareFloorGeometrySteps(
         }
       }
       if (!moved) break
+    }
+    // A review never saves a host frame, so the frame would look for free
+    // space again on the next pass. Where it settled here is its first answer.
+    for (const id of arrangedHosts) {
+      const settled = geometryById.get(id)!
+      generatedPlacements.set(id, { parentId: null, x: settled.x, y: settled.y, arranged: true })
     }
   }
 

@@ -261,6 +261,15 @@ Floor's hosting pass then places the system in the new host. Once the frame
 holds it, hosting reconciliation rewrites the evidence to `canvas:hosted`, so
 the canvas owns the fact from then on.
 
+The first arrangement (`prepareFloorGeometrySteps`, only when no layout row
+exists) applies hosting, packs every frame, then runs the top-level force
+layout over what is left at the top: each node counts toward its outermost
+host, and a host is sized from its packed contents. Review passes the indexed
+file dependencies renamed onto its own file nodes
+(`proposalLayoutDependencies`) for that layout alone. A host frame has no
+saved row in review, so where it settled is remembered for the session
+(`GeneratedPlacement.arranged`). Later arrivals use `placeIncoming`.
+
 Mapping `session_status` compares saved file assignments with the workspace
 index and returns source totals and a page of missing paths with their roots.
 The mapping brief tells the agent to reconcile those paths before submission.

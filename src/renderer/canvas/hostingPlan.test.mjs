@@ -159,3 +159,51 @@ test('the review list starts folded and holds systems under their hosts', () => 
   assert.equal(rows.find(row => row.key === 'host:railway').childCount, 1)
   assert.equal(rows.find(row => row.key === 'host:docker').childCount, 1, 'a sent-back system is not on its host')
 })
+
+test('a first arrangement treats a host as the systems it runs', () => {
+  const node = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0 })
+  const names = ['web', 'api', 'jobs', 'billing', 'search', 'docs', 'tools', 'tests']
+  const fileOf = name => ({ id: `${name}.ts`, systemId: name, positionX: 0, positionY: 0 })
+  const hosts = ['edge', 'functions'].map(id => ({ ...node(id), category: 'platform' }))
+  // The agent put web on the edge host and api and jobs on functions.
+  const parents = new Map([['web', 'edge'], ['api', 'functions'], ['jobs', 'functions']])
+  // billing leans on api, which runs on functions; nothing else is connected.
+  const dependencies = Array.from({ length: 6 }, () => ({ src: 'billing.ts', dst: 'api.ts' }))
+  const placements = new Map()
+  const first = prepareFloorGeometry(names.map(name => node(name)), names.map(fileOf), hosts, dependencies, [], placements, [], parents)
+
+  const roots = first.descriptors.filter(d => !d.parentId)
+  assert.deepEqual(roots.map(d => d.id).sort(), ['billing', 'docs', 'edge', 'functions', 'search', 'tests', 'tools'],
+    'hosted systems are inside their hosts, not standing at the top level')
+  // What billing leans on decides which host it settles beside.
+  const apart = (geometry, a, b) => {
+    const [p, q] = [geometry.get(a), geometry.get(b)]
+    const dx = Math.max(0, p.x - (q.x + q.width * q.scale), q.x - (p.x + p.width * p.scale))
+    const dy = Math.max(0, p.y - (q.y + q.height * q.scale), q.y - (p.y + p.height * p.scale))
+    return Math.hypot(dx, dy)
+  }
+  assert.ok(apart(first.geometryById, 'billing', 'functions') < apart(first.geometryById, 'billing', 'edge'), 'billing sits by the host running api')
+  const onEdge = prepareFloorGeometry(names.map(name => node(name)), names.map(fileOf), hosts,
+    Array.from({ length: 6 }, () => ({ src: 'billing.ts', dst: 'web.ts' })), [], new Map(), [], parents)
+  assert.ok(apart(onEdge.geometryById, 'billing', 'edge') < apart(onEdge.geometryById, 'billing', 'functions'), 'and by the host running web when it leans on web')
+  for (const [index, { id, geometry: a }] of roots.entries()) {
+    for (const { id: other, geometry: b } of roots.slice(index + 1)) {
+      assert.ok(a.x + a.width * a.scale <= b.x || b.x + b.width * b.scale <= a.x ||
+        a.y + a.height * a.scale <= b.y || b.y + b.height * b.scale <= a.y, `${id} overlaps ${other}`)
+    }
+  }
+  // The frame is sized by what it holds, and nothing else moved in to fill a hole.
+  const functions = first.geometryById.get('functions')
+  for (const hosted of ['api', 'jobs']) {
+    const inner = first.geometryById.get(hosted)
+    assert.ok(inner.x + inner.width * inner.scale <= functions.width && inner.y + inner.height * inner.scale <= functions.height, `${hosted} fits in its host`)
+  }
+
+  // A review saves its systems but never a host frame. The frame stays put.
+  const row = d => ({ nodeId: d.id, parentNodeId: null, positionX: d.geometry.x, positionY: d.geometry.y, width: d.geometry.width, height: d.geometry.height, scale: 1, interiorScale: 1 })
+  const saved = first.descriptors.filter(d => names.includes(d.id)).map(row)
+  const second = prepareFloorGeometry(names.map(name => node(name)), names.map(fileOf), hosts, dependencies, saved, placements, [], parents)
+  for (const host of ['edge', 'functions']) {
+    assert.deepEqual([second.geometryById.get(host).x, second.geometryById.get(host).y], [first.geometryById.get(host).x, first.geometryById.get(host).y], `${host} keeps its place`)
+  }
+})

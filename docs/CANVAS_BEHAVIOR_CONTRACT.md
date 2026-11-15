@@ -254,6 +254,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   frame puts it on that host; dropping it out of every host clears its host,
   and a host left holding nothing disappears. The frames themselves are not
   saved with the proposal.
+- The first arrangement of a map with nothing saved, on the Floor and in
+  review, places the top level only: unhosted systems and outermost hosts.
+  A host stands for the systems it runs, at the size of its packed contents,
+  and connected neighbours settle beside it. Review arranges by the indexed
+  dependencies between the proposal's files and draws none of them. A host
+  frame keeps that place while the review is open.
 - The review list opens folded at the top level and draws the same tree:
   each host is a row holding the hosts it runs and the systems placed on it.
   Keeping a host confirms it with the hosts inside it and approves the pending

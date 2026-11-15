@@ -417,6 +417,8 @@ interface AmbioCanvasProps {
     onSelectNode: (nodeId: string | null) => void
     onPreviewLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => void
     onSaveLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => Promise<void>
+    /** File dependencies between the proposal's files: they arrange the review, and are not drawn. */
+    layoutDependencies?: DbDependency[]
     /** Hosting frames the proposal places systems in, laid out by the Floor's own hosting pass. */
     hosting?: {
       infraNodes: DbInfraNode[]
@@ -933,11 +935,16 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     return incomingHostingParents(infraNodes, infraContents, systems, files, dependencies, floorLayouts)
   }, [reviewHosting, isolatedScene, readOnly, currentProject, hostingEvidenceReady, infraNodes, infraContents, systems, files, dependencies, floorLayouts])
 
+  const reviewLayoutDependencies = reviewScene?.layoutDependencies
+  const floorDependencies = useMemo(
+    () => reviewLayoutDependencies?.length ? [...dependencies, ...reviewLayoutDependencies] : dependencies,
+    [dependencies, reviewLayoutDependencies],
+  )
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
     repairRepositoryOverlaps: !isolatedScene,
-    systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
-  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, dependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
+    systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies: floorDependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
+  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, floorDependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
     () => ({
       zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,

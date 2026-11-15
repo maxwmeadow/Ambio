@@ -1,7 +1,8 @@
 import { useCallback, useMemo } from 'react'
 import type { DbFile, DbSystem, FloorLayout } from '../../shared/types'
 import { AmbioCanvas } from '../canvas/AmbioCanvas'
-import { buildProposalPreviewModel } from '../canvas/proposalPreview'
+import { buildProposalPreviewModel, proposalLayoutDependencies } from '../canvas/proposalPreview'
+import { useGraphStore } from '../store/graphStore'
 import { proposalSystemNodeId, useReviewHosting } from './useReviewHosting'
 import { useProposalStore, type ProposalLayout, type ProposalSummary } from '../store/architectureProposalStore'
 
@@ -31,6 +32,11 @@ export function ProposalReviewCanvas({
   const model = useMemo(
     () => buildProposalPreviewModel(proposal, indexedSystems, indexedFiles),
     [proposal, indexedSystems, indexedFiles],
+  )
+  const indexedDependencies = useGraphStore(state => state.dependencies)
+  const layoutDependencies = useMemo(
+    () => proposalLayoutDependencies(model.files, indexedDependencies),
+    [model.files, indexedDependencies],
   )
   const previewLayouts = useProposalStore(state => state.previewLayouts)
   const saveLayouts = useProposalStore(state => state.saveLayouts)
@@ -157,6 +163,7 @@ export function ProposalReviewCanvas({
     binFiles: indexedFiles,
     placedBinFileIds,
     floorLayouts,
+    layoutDependencies,
     editableNodeIds,
     // The review list keys a host row `host:<id>`.
     selectedNodeId: selectedSystemKey
@@ -171,7 +178,7 @@ export function ProposalReviewCanvas({
     onSaveLayouts,
     // No hosts: the scene keeps its stable empty infra, so saves don't re-plan it.
     hosting: hosting.infraNodes.length > 0 ? hosting : undefined,
-  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts, hosting])
+  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, layoutDependencies, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts, hosting])
 
   return <AmbioCanvas reviewScene={reviewScene} />
 }

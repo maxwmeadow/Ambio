@@ -84,3 +84,17 @@ test('a system-scoped proposal keeps scope roots inside the live coordinate fram
   assert.equal(core.parentId, live.id)
   assert.equal(coreLayout.parentNodeId, live.id)
 })
+
+test('a review is arranged by the indexed dependencies between its files', async () => {
+  const { proposalLayoutDependencies } = await import('./proposalPreview.ts')
+  const files = [
+    { id: 'proposal-file:p:m1', sourceFileId: 'file_a' },
+    { id: 'proposal-file:p:m2', sourceFileId: 'file_b' },
+    { id: 'proposal-file:p:m3' },
+  ]
+  const dependency = (src, dst, srcType = 'file', dstType = 'file') => ({ id: `${src}>${dst}`, src, dst, srcType, dstType, dependencyType: 'IMPORTS', weight: 1 })
+  const result = proposalLayoutDependencies(files, [
+    dependency('file_a', 'file_b'), dependency('file_a', 'file_outside'), dependency('system_x', 'infra_y', 'system', 'infra'),
+  ])
+  assert.deepEqual(result.map(d => [d.src, d.dst]), [['proposal-file:p:m1', 'proposal-file:p:m2']])
+})

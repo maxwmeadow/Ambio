@@ -1,4 +1,4 @@
-import type { DbFile, DbSystem, FloorLayout } from '../../shared/types'
+import type { DbDependency, DbFile, DbSystem, FloorLayout } from '../../shared/types'
 import type { ProposalSummary } from '../store/architectureProposalStore'
 
 export interface ProposalPreviewModel {
@@ -140,4 +140,22 @@ export function buildProposalPreviewModel(
   })
 
   return { systems, files, layouts }
+}
+
+/**
+ * The indexed file dependencies, said between the proposal's own file nodes,
+ * so the first arrangement of a review puts connected systems together the
+ * way the Floor's does. They place nodes only; a review draws no lines.
+ */
+export function proposalLayoutDependencies(
+  files: readonly DbFile[],
+  dependencies: readonly DbDependency[],
+): DbDependency[] {
+  const proposed = new Map(files.flatMap(file => file.sourceFileId ? [[file.sourceFileId, file.id] as const] : []))
+  return dependencies.flatMap(dependency => {
+    if (dependency.srcType !== 'file' || dependency.dstType !== 'file') return []
+    const src = proposed.get(dependency.src)
+    const dst = proposed.get(dependency.dst)
+    return src && dst ? [{ ...dependency, src, dst }] : []
+  })
 }
