@@ -643,8 +643,9 @@
 .ambio-connect__review:hover { background: #3e866f; }
 
 /* Mapping hands over to review: the map unrolls as a blueprint, a brass check
-   is struck onto it, and the way into Review lands right under it.
-   Timeline: unroll 0-560ms, drawing 380-1100ms, strike 1150ms, button 1500ms. */
+   is struck onto it, and the way into Review sits right under it. The motion
+   belongs to the blueprint; the button stays still.
+   Timeline: unroll 0-560ms, drawing 380-1100ms, strike 1150ms. */
 .ambio-ready {
   display: flex;
   flex: 1 1 auto;
@@ -738,7 +739,6 @@
   margin-top: 22px;
   padding: 12px 30px;
   font-size: 15px;
-  animation: ambio-ready-punch 520ms 1500ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
 .ambio-ready__go span { transition: transform 140ms ease; }
@@ -782,14 +782,6 @@
 @keyframes ambio-ready-rise {
   from { opacity: 0; transform: translateY(8px); }
   to { opacity: 1; transform: none; }
-}
-
-/* The button answers the strike: it is there from the start and jumps once. */
-@keyframes ambio-ready-punch {
-  0% { transform: none; }
-  30% { transform: scale(1.09); background: #3e866f; }
-  60% { transform: scale(0.98); }
-  100% { transform: none; }
 }
 
 .ambio-connect__step-actions {
