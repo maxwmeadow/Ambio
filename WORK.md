@@ -470,6 +470,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-13 `launcher-recent-list-fit` Launcher scrolls itself (html, body and #root clip), so a long Recently opened list and Show all stay reachable; a row's actions menu opens on the side with room, capped to it, and focuses its first item without scrolling, which had shifted the whole window up. New `launcher-recent-list.spec.ts` covers a 1100x640 window and fails on the old code. (claude/launcher-list-fit)
 - 2026-11-15 `review-ready-step` Setup's Review step, once mapping has finished, is a handoff: a blueprint unrolls, is struck with a brass check and carries how many systems were proposed, who mapped them and how long it took, with the button into review centred under it. (`claude/review-ready-step`)
 
 - 2026-11-15 `antigravity-complete-catalog` Antigravity rediscovers catalogs from builds that allowed conversation-scoped models to overwrite the picker list. Only dedicated discovery now writes the catalog. (`codex/antigravity-complete-catalog`)

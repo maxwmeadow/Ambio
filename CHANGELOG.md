@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The home screen scrolls when your recent projects do not fit the window, a
+  project's actions menu opens upward near the bottom of the window, and
+  opening it no longer shifts the screen.
 - When an agent finishes mapping, setup unrolls a blueprint of the map and
   stamps it, with how many systems were proposed, who mapped them and how long
   it took, right above the button that opens the review.

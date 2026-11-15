@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { ProjectConfig, TrashedProject } from '../../shared/types'
 import { clearProjectLocalState } from '../projectLocalState'
 import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
@@ -194,6 +194,26 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
     })
     return () => { active = false }
   }, [filteredProjects])
+
+  // Open the row menu on whichever side of its button has room, cap it to
+  // that room, then focus its first item without scrolling: a focus-scroll
+  // here used to shift the whole launcher, window chrome included.
+  const menuRef = useRef<HTMLDivElement | null>(null)
+  const [menuPlacement, setMenuPlacement] = useState<{ up: boolean; maxHeight: number } | null>(null)
+  useLayoutEffect(() => {
+    const menu = menuRef.current
+    const anchor = menu?.parentElement
+    if (!menuProjectId || !menu || !anchor) { setMenuPlacement(null); return }
+    const margin = 8
+    const button = anchor.getBoundingClientRect()
+    const titlebar = document.querySelector('.ambio-launcher__titlebar')?.getBoundingClientRect().bottom ?? 0
+    const below = window.innerHeight - button.bottom - margin
+    const above = button.top - Math.max(0, titlebar) - margin
+    const needed = menu.scrollHeight
+    const up = needed > below && above > below
+    setMenuPlacement({ up, maxHeight: Math.max(120, Math.floor(up ? above : below)) })
+    menu.querySelector<HTMLElement>('[role="menuitem"]')?.focus({ preventScroll: true })
+  }, [menuProjectId])
 
   // Close the row menu on any click elsewhere or Escape.
   useEffect(() => {
@@ -525,8 +545,14 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                             {removingProjectId === project.id ? '…' : '⋯'}
                           </button>
                           {menuOpen && (
-                            <div className="ambio-launcher__menu" role="menu" aria-label={`${project.name} actions`}>
-                              <button role="menuitem" autoFocus onClick={() => { setMenuProjectId(null); openOrLocate(project) }}>
+                            <div
+                              ref={menuRef}
+                              className={`ambio-launcher__menu${menuPlacement?.up ? ' ambio-launcher__menu--up' : ''}`}
+                              style={menuPlacement ? { maxHeight: menuPlacement.maxHeight } : undefined}
+                              role="menu"
+                              aria-label={`${project.name} actions`}
+                            >
+                              <button role="menuitem" onClick={() => { setMenuProjectId(null); openOrLocate(project) }}>
                                 {project.rootMissing ? 'Locate folder…' : 'Open'}
                               </button>
                               {!project.rootMissing && (
