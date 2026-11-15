@@ -1902,7 +1902,6 @@ function setupIPC(): void {
         resume,
         ...(useAntigravityAcp ? {
           model: turn.model, thinking: chosen?.thinking,
-          onConfiguration: (session: unknown) => antigravityCatalog.observe(target.launcher!, session),
           strictResume: true, steering: !mapping,
           // Full access answers the agent's requests itself (acpPermission); anything else asks in the conversation.
           // A mapping turn always runs with full access: setup shows no permission cards.

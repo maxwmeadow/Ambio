@@ -10,9 +10,13 @@ import { antigravityOptions, inspectAntigravity } from './antigravityTransport.t
 interface Catalog {
   models: ModelOption[]
   commands: AgentCommand[]
+  version?: number
   refreshedAt?: number
 }
 
+// Older builds let live sessions overwrite the discovered list while
+// keeping its age. Those files need a new discovery even when they look fresh.
+const CATALOG_VERSION = 1
 const CATALOG_MAX_AGE_MS = 24 * 60 * 60_000
 
 /** The saved choices belong to one local CLI installation and profile. */
@@ -46,20 +50,21 @@ export class AntigravityCatalog {
     return { models: [], commands: [] }
   }
 
-  /** A cold picker waits for choices. A stale picker keeps its saved choices. */
+  /** Only a catalog from a dedicated discovery can be shown during a refresh. */
   async load(launcher: DriverLauncher, now = Date.now()): Promise<Catalog> {
     const saved = this.read(launcher)
-    if (saved.models.length && typeof saved.refreshedAt === 'number' && now - saved.refreshedAt < CATALOG_MAX_AGE_MS) return saved
+    const verified = saved.version === CATALOG_VERSION && saved.models.length > 0
+    if (verified && typeof saved.refreshedAt === 'number' && now - saved.refreshedAt < CATALOG_MAX_AGE_MS) return saved
 
     const file = this.file(launcher)
     const failure = this.failures.get(file)
     const pending = this.pending.get(file)
     if (!pending && failure && now < failure.retryAt) {
-      if (saved.models.length) return saved
+      if (verified) return saved
       throw failure.error
     }
     const refresh = pending ?? this.refresh(launcher)
-    if (!saved.models.length) return refresh
+    if (!verified) return refresh
     void refresh.catch(() => {}) // Keep the last successful catalog available.
     return saved
   }
@@ -87,17 +92,17 @@ export class AntigravityCatalog {
     // Both processes can start the vendor's per-user helpers.
     const task = (async () => {
       const output = await readAgentOutput(probe, ['models'], true)
-      const session = await inspectAntigravity(probe)
       const print = antigravityModels(output)
+      if (!print.length) {
+        throw new Error('Could not read Antigravity’s model list. Check that Antigravity CLI is signed in, then try again.')
+      }
+      const session = await inspectAntigravity(probe)
       const models = antigravityOptions(print, session).filter(option => validModel(option.id) && typeof option.label === 'string')
       const saved = this.read(launcher)
-      if (!models.length || (!session && saved.models.some(model => model.transport === 'acp'))) {
-        throw new Error('Could not refresh Antigravity models. Check that Antigravity CLI is signed in, then try again.')
+      if (!models.some(model => model.transport === 'acp') && saved.models.some(model => model.transport === 'acp')) {
+        throw new Error('Could not read Antigravity’s interactive models. Check that Antigravity CLI is signed in, then try again.')
       }
-      if (!print.length && saved.models.some(model => model.transport === 'print' || model.printIds?.length)) {
-        throw new Error('Could not refresh Antigravity’s print models. The saved model list is still available.')
-      }
-      const catalog = { models, commands: session?.commands ?? saved.commands, refreshedAt: Date.now() }
+      const catalog = { models, commands: session?.commands ?? saved.commands, version: CATALOG_VERSION, refreshedAt: Date.now() }
       this.save(file, catalog)
       this.failures.delete(file)
       return catalog
@@ -107,30 +112,5 @@ export class AntigravityCatalog {
     }).finally(() => this.pending.delete(file))
     this.pending.set(file, task)
     return task
-  }
-
-  /** A live session only reports thinking settings for its current model. */
-  observe(launcher: DriverLauncher, session: unknown): void {
-    const file = this.file(launcher)
-    if (this.pending.has(file)) return
-    try {
-      const saved = this.read(launcher)
-      const reported = antigravityOptions([], session).filter(option => validModel(option.id) && typeof option.label === 'string')
-      if (!reported.length) return
-      const acp = reported.map(option => {
-        const existing = saved.models.find(model => model.id === option.id && model.transport === 'acp')
-        if (!existing) return option
-        return {
-          ...option,
-          ...(existing.thinkingLevels && !option.thinkingLevels ? { thinkingLevels: existing.thinkingLevels, defaultThinking: existing.defaultThinking } : {}),
-          aliases: [...new Set([...(option.aliases ?? []), ...(existing.aliases ?? [])])],
-          printIds: existing.printIds,
-        }
-      })
-      const ids = new Set(acp.flatMap(model => [model.id, ...(model.aliases ?? [])]))
-      const models = [...acp.filter(option => !acp.some(model => model.aliases?.includes(option.id))),
-        ...saved.models.filter(option => option.transport === 'print' && !ids.has(option.id))]
-      if (JSON.stringify(models) !== JSON.stringify(saved.models)) this.save(file, { ...saved, models })
-    } catch { /* catalog updates should never interrupt a turn */ }
   }
 }

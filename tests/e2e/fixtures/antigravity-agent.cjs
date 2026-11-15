@@ -48,7 +48,13 @@ reader.on('line', line => {
     if (params.mcpServers.length) capture({ transport: 'acp', resumed: method === 'session/resume', mcpServers: params.mcpServers, cwd: params.cwd })
     else capture({ catalog: 'acp' })
     currentModel = 'gemini-fixture'
-    send({ id, result: { sessionId, configOptions: optionsFor(currentModel), models: { availableModels: [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } })
+    const configOptions = optionsFor(currentModel)
+    // A conversation can report only its current model. A discovery session
+    // still reports the account's full selection.
+    if (params.mcpServers.length && process.env.AMBIO_AGY_FIXTURE_SCOPED_MODELS === '1') {
+      configOptions[0].options = configOptions[0].options.filter(option => option.value === currentModel)
+    }
+    send({ id, result: { sessionId, configOptions, models: { availableModels: [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } })
     // agy sends its commands as soon as a session opens.
     update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'plan', description: 'Plan carefully before executing a task.' }, { name: 'goal', description: 'Run until the specified goal is completely finished.' }] })
     return

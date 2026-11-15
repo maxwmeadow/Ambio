@@ -469,6 +469,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `antigravity-complete-catalog` Antigravity rediscovers catalogs from builds that allowed conversation-scoped models to overwrite the picker list. Only dedicated discovery now writes the catalog. (`codex/antigravity-complete-catalog`)
+
 - 2026-11-13 `antigravity-daily-catalog` Antigravity refreshes a catalog at least 24 hours old on selection or panel reopen. First use and manual refresh still fetch immediately. (`codex/antigravity-daily-catalog`)
 
 - 2026-11-13 `antigravity-auto-refresh` Selecting Antigravity populates a missing catalog automatically and refreshes saved models and commands after five minutes while in use. Manual refresh remains available. (`codex/antigravity-auto-refresh`)

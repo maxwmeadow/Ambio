@@ -55,8 +55,6 @@ export interface AcpTurn {
   command?: CommandCall
   /** The agent's commands, as it advertises them (available_commands_update). */
   onCommands?: (commands: AgentCommand[]) => void
-  /** Model configuration advertised when a native session opens. */
-  onConfiguration?: (session: unknown) => void
   mapping?: boolean
   /** Optional human permission desk; without it the host's existing policy applies. */
   onPermission?: (question: { title: string; detail: string; kind?: string }, signal: AbortSignal) => Promise<boolean>
@@ -475,7 +473,6 @@ export class AcpClient {
     }
     turn.onSession(this.sessionId)
     this.configuration = session
-    turn.onConfiguration?.(session)
     return session
   }
 

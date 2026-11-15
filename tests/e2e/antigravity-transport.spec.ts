@@ -19,7 +19,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(path.join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
-  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
+  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
   const captured = () => fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   try {
     const page = await app.firstWindow()
@@ -177,7 +177,12 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]
     expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }])
     expect(server.args).toContain('--ambio-host=antigravity-cli')
+    await setup.openModels()
+    await expect(setup.models.getByRole('menuitemradio')).toHaveText([
+      /Default/, /Gemini Fixture/, /Plain Fixture/, /Claude Fixture/,
+    ])
     await setup.chooseModel('Claude Fixture')
+    await setup.close()
     await textbox.fill('Switch the model')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
     await expect(panel.getByRole('alert')).toContainText('Start a new conversation')
@@ -203,7 +208,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   } finally { await app.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })
 
-test('opening the agent panel goes straight to the agent used last, with no introduction flashing first', async () => {
+test('Antigravity reopens without an introduction and setup replaces a partial catalog automatically', async () => {
   test.setTimeout(60000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-reopen-'))
   const root = path.join(home, 'project')
@@ -244,5 +249,28 @@ test('opening the agent panel goes straight to the agent used last, with no intr
     await expect(agentSetup(panel).trigger).toHaveAccessibleName(/^Client and model: Antigravity CLI/, { timeout: 15000 })
     expect(await page.evaluate(() => (window as any).__introSeen)).toBe(false)
     await expect(page.getByRole('dialog', { name: /^Before you use / })).toHaveCount(0)
-  } finally { await app.close() }
+
+    // Reopen in project setup with a saved list from an older build that
+    // contains only the last conversation's model.
+    const setup = agentSetup(panel)
+    await setup.openModels()
+    await expect(setup.models.getByRole('menuitemradio', { name: 'Plain Fixture' })).toBeVisible()
+    const directory = path.join(home, '.ambio', 'antigravity-catalogs')
+    const [filename] = fs.readdirSync(directory)
+    const file = path.join(directory, filename)
+    const { models, commands } = JSON.parse(fs.readFileSync(file, 'utf8'))
+    fs.writeFileSync(file, JSON.stringify({ models: models.slice(0, 1), commands }))
+    const setupUrl = new URL(page.url())
+    setupUrl.searchParams.set('connect', '1')
+    setupUrl.searchParams.delete('blank')
+    await page.goto(setupUrl.toString())
+    await page.getByRole('radiogroup', { name: 'Agents' }).getByRole('radio', { name: /Antigravity CLI/ }).click()
+    const picker = page.getByRole('button', { name: 'Model and thinking: Default model' })
+    await expect(picker).toBeEnabled()
+    await picker.click()
+    await page.getByRole('button', { name: 'Model: Default' }).click()
+    await expect(page.getByRole('menu', { name: 'Model' }).getByRole('menuitemradio')).toHaveText([
+      /Default/, /Gemini Fixture/, /Plain Fixture/, /Claude Fixture/,
+    ])
+  } finally { await app.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })

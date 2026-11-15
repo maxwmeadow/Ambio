@@ -10,6 +10,8 @@ in the app as "What's New" after updating, so write it for users.
 - Selecting Antigravity automatically loads your models and slash commands from
   the signed-in CLI. Ambio reuses saved choices for 24 hours, then checks for
   updates the next time you select Antigravity or reopen the agent panel.
+  It automatically rebuilds older model lists that could contain only one
+  conversation's choices.
 - Mapping Review shows how many indexed source files the proposal covers.
   The mapping agent can find missing paths before submitting.
 - On the Floor, overlapping inferred repository frames move clear of reviewed
