@@ -525,7 +525,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               </div>
             ) : (<>
             <div className="ambio-checkouts__body">
-              {mainView && selectedRow && (
+              {selectedRow && (
                 <article className="ambio-checkout ambio-sync" data-focused data-state={sync.state}>
                   <SourceControlChanges key={JSON.stringify([workspaceId, repository])} workspaceId={workspaceId} repository={repository}
                     readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
