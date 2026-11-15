@@ -439,6 +439,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   lives in the project: a frame emptied on purpose stays empty on every
   machine. Saved containment stays authored. A later outer deployment can
   take a standalone container with its contents intact.
+- The Floor draws a confirmed host only while it holds a system or file,
+  directly or through a host it runs. A host holding nothing is listed in the
+  sidebar as "not on the map"; Show on map there draws it for the session so
+  systems can be dropped into it. Its saved row is kept either way, so an
+  emptied host does not collect systems again and returns to its old place.
 - Selecting a sidebar row draws its relationships onto the canvas: lines to
   visible boxes, outlines, a label on each box, and edge markers for boxes out
   of view. Selecting a system or file while the sidebar is open lights the rows

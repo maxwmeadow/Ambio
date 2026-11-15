@@ -161,6 +161,57 @@ export function incomingHostingParents(
   return plan.size ? plan : undefined
 }
 
+/**
+ * The hosts the Floor draws: those that hold a system or file, directly or
+ * through a host they run, and any the person asked to see. A frame with
+ * nothing in it says nothing, so a host like that waits in the sidebar. Its
+ * saved row is kept, so it neither collects systems again nor loses its place.
+ */
+export function hostsOnMap(
+  hosts: readonly { id: string }[],
+  layouts: readonly Pick<FloorLayout, 'nodeId' | 'nodeType' | 'parentNodeId'>[],
+  incoming: ReadonlyMap<string, string> | undefined,
+  liveIds: ReadonlySet<string>,
+  shown: ReadonlySet<string>,
+): Set<string> {
+  const hostIds = new Set(hosts.map(host => host.id))
+  const held = new Map<string, string[]>()
+  const hold = (child: string, parent: string) => {
+    if (!hostIds.has(parent) || child === parent) return
+    const children = held.get(parent) ?? []
+    children.push(child)
+    held.set(parent, children)
+  }
+  for (const row of layouts) {
+    if (row.parentNodeId && row.nodeType !== 'note' && liveIds.has(row.nodeId)) hold(row.nodeId, row.parentNodeId)
+  }
+  for (const [child, parent] of incoming ?? []) hold(child, parent)
+
+  const onMap = new Set<string>()
+  const holds = (id: string, seen: Set<string>): boolean => {
+    if (onMap.has(id)) return true
+    if (seen.has(id)) return false
+    seen.add(id)
+    const full = (held.get(id) ?? []).some(child => !hostIds.has(child) || holds(child, seen))
+    if (full) onMap.add(id)
+    return full
+  }
+  for (const id of hostIds) holds(id, new Set())
+  for (const id of shown) if (hostIds.has(id)) onMap.add(id)
+  // A host inside one that is drawn is drawn with it, empty or not: taking a
+  // frame out of the frame that holds it would move it on the map.
+  for (let grew = true; grew;) {
+    grew = false
+    for (const [parent, children] of held) {
+      if (!onMap.has(parent)) continue
+      for (const child of children) {
+        if (hostIds.has(child) && !onMap.has(child)) { onMap.add(child); grew = true }
+      }
+    }
+  }
+  return onMap
+}
+
 /** The hosts a proposal review shows: each host a proposed top-level system
  * names, and the platforms that run those hosts (Railway around Docker), with
  * the deployments that put the systems inside them. Only "via" contents come

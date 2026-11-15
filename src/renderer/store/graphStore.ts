@@ -224,6 +224,9 @@ interface GraphState {
   /** Bumped when detection proposes infrastructure, so the tray can say so. */
   infraProposalKey: number
   infraConfirmation: { workspaceId: string; ids: ReadonlySet<string> } | null
+  /** Hosts holding nothing that the person asked to see on the Floor, for this session. */
+  shownHostIds: ReadonlySet<string>
+  showHostOnMap: (id: string) => void
   infraDetailsWorkspaceId: string | null
   loadInfraDetails: (workspaceId: string) => Promise<void>
   dependencies: DbDependency[]
@@ -492,6 +495,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   infraNodes: [],
   infraContents: [],
   infraConfirmation: null,
+  shownHostIds: new Set<string>(),
+  showHostOnMap: id => set(state => ({ shownHostIds: new Set([...state.shownHostIds, id]) })),
   infraDetailsWorkspaceId: null,
   infraRequirements: [],
   infraUnresolved: [],

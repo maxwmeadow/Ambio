@@ -119,7 +119,7 @@ import { stampAgentPresence } from './agentPresence'
 import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
-import { incomingHostingParents } from './hostingPlan'
+import { hostsOnMap, incomingHostingParents } from './hostingPlan'
 import { dropFrameAt, type DropFrame } from './dropTarget'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
@@ -618,11 +618,26 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const infraConfirmation = useGraphStore(s => s.infraConfirmation)
   const infraDetailsWorkspaceId = useGraphStore(s => s.infraDetailsWorkspaceId)
   const hostingEvidenceReady = !currentProject || infraDetailsWorkspaceId === currentProject.id
-  const hostingInfraNodes = useMemo(
+  const confirmedHosts = useMemo(
     () => liveInfraNodes.filter(node => (node.status ?? 'confirmed') === 'confirmed' && node.category === 'platform'
       && !(infraConfirmation?.workspaceId === currentProject?.id && infraConfirmation?.ids.has(node.id))),
     [liveInfraNodes, currentProject?.id, infraConfirmation],
   )
+  const infraContents = useGraphStore(s => s.infraContents)
+  const shownHostIds = useGraphStore(s => s.shownHostIds)
+  // What each new host would collect, worked out over every confirmed host so
+  // that one about to receive systems is drawn and one that would not is left out.
+  const liveHostingParents = useMemo(() => {
+    if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || confirmedHosts.length === 0) return undefined
+    return incomingHostingParents(confirmedHosts, infraContents, systems, files, liveDependencies, floorLayouts)
+  }, [isolatedScene, readOnly, currentProject, hostingEvidenceReady, confirmedHosts, infraContents, systems, files, liveDependencies, floorLayouts])
+  // A host holding nothing is not drawn: it waits in the sidebar.
+  const hostingInfraNodes = useMemo(() => {
+    if (confirmedHosts.length === 0) return confirmedHosts
+    const liveIds = new Set([...systems, ...files, ...confirmedHosts].map(node => node.id))
+    const onMap = hostsOnMap(confirmedHosts, floorLayouts, liveHostingParents, liveIds, shownHostIds)
+    return onMap.size === confirmedHosts.length ? confirmedHosts : confirmedHosts.filter(host => onMap.has(host.id))
+  }, [confirmedHosts, systems, files, floorLayouts, liveHostingParents, shownHostIds])
   const reviewHosting = reviewScene?.hosting
   const infraNodes = reviewHosting?.infraNodes ?? (isolatedScene ? emptyReviewLiveState.infraNodes : hostingInfraNodes)
   const dependencies = reviewHosting?.dependencies ?? (isolatedScene ? emptyReviewLiveState.dependencies : liveDependencies)
@@ -932,15 +947,13 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const workspaceIdForOverlay = reviewScene?.workspaceId ?? liveWorkspaceIdForOverlay
   const canvasNotes = useCanvasNotes(workspaceIdForOverlay, overlaySheetId, visibleSheetIds, !isolatedScene && !binMode && !reviewMode, readOnly)
 
-  const infraContents = useGraphStore(s => s.infraContents)
   const hostingParents = useMemo(() => {
     if (reviewHosting) {
       return reviewHosting.infraNodes.length === 0 ? undefined
         : incomingHostingParents(reviewHosting.infraNodes, reviewHosting.infraContents, systems, files, reviewHosting.dependencies, floorLayouts)
     }
-    if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || infraNodes.length === 0) return undefined
-    return incomingHostingParents(infraNodes, infraContents, systems, files, dependencies, floorLayouts)
-  }, [reviewHosting, isolatedScene, readOnly, currentProject, hostingEvidenceReady, infraNodes, infraContents, systems, files, dependencies, floorLayouts])
+    return infraNodes.length === 0 ? undefined : liveHostingParents
+  }, [reviewHosting, infraNodes, systems, files, floorLayouts, liveHostingParents])
 
   const reviewLayoutDependencies = reviewScene?.layoutDependencies
   const floorDependencies = useMemo(

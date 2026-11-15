@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- A hosting platform with nothing on it is no longer drawn as an empty frame
+  after Confirm All. It stays in the Infrastructure sidebar as "not on the
+  map", with Show on map for when you want to drop systems into it.
 - Dropping a note, file, system or host onto a closed system puts it in that
   system. It used to fall through into a system folded away inside it.
 - The Documents reader no longer shows HTML comments, such as the markers

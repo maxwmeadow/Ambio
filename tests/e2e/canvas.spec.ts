@@ -284,6 +284,46 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('a host holding nothing stays in the sidebar until it is shown on the map', async () => {
+  const before = await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const host = (id: string, name: string, service: string) => ({
+      id, workspaceId: state.currentProject.id, name, infraType: '', category: 'platform', provider: '', service, subtype: '',
+      status: 'confirmed', detectedBy: {}, positionX: 0, positionY: 0,
+    })
+    const saved = { infraNodes: state.infraNodes, floorLayouts: state.floorLayouts, infraDetailsWorkspaceId: state.infraDetailsWorkspaceId, infraSidebarOpen: state.infraSidebarOpen, shownHostIds: state.shownHostIds }
+    const daemon = state.floorLayouts.find((row: any) => row.nodeId === 'sys_daemon')
+    store.setState({
+      infraDetailsWorkspaceId: state.currentProject.id,
+      infraNodes: [...state.infraNodes, host('host_full', 'Functions host', 'aws/lambda'), host('host_empty', 'Edge host', 'aws/cloudfront')],
+      // The daemon system runs on one host; nothing runs on the other.
+      floorLayouts: [
+        ...state.floorLayouts.filter((row: any) => row.nodeId !== 'sys_daemon'),
+        { ...daemon, parentNodeId: 'host_full', parentNodeType: 'infra', containmentKind: 'hosted_by', positionX: 20, positionY: 60 },
+        { ...daemon, nodeId: 'host_full', nodeType: 'infra', parentNodeId: null, parentNodeType: null, containmentKind: 'root', width: daemon.width + 40, height: daemon.height + 100 },
+        { ...daemon, nodeId: 'host_empty', nodeType: 'infra', parentNodeId: null, parentNodeType: null, containmentKind: 'root', positionX: daemon.positionX + 60, positionY: daemon.positionY + 60 },
+      ],
+      infraSidebarOpen: true,
+    })
+    return saved
+  })
+  const sidebar = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const full = page.locator('.react-flow__node[data-id="host_full"]')
+  const empty = page.locator('.react-flow__node[data-id="host_empty"]')
+  await expect(full).toBeVisible()
+  await expect(empty).toHaveCount(0)
+  const row = sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Edge host' })
+  await expect(row).toContainText('not on the map')
+  await expect(sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Functions host' })).toContainText('1 hosted item')
+  await row.getByRole('button', { name: 'Show on map' }).click()
+  await expect(row).toContainText('empty on the map')
+  await expect(empty).toBeVisible()
+  // Put the fixture back for the tests that follow.
+  await page.evaluate(saved => (window as any).__ambioGraphStore.setState(saved), before)
+  await expect(full).toHaveCount(0)
+})
+
 test('a drop on a closed system lands in it, not in a system folded away inside it', async () => {
   const parentOf = (id: string) => page.evaluate(nodeId => {
     const store = (window as any).__ambioGraphStore.getState()

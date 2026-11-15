@@ -227,3 +227,21 @@ test('a host in a reopened review finds its place once and keeps it when a syste
   const third = prepareFloorGeometry(systems, [], hosts, [], moved, placements, [], parents)
   assert.deepEqual([third.geometryById.get('functions').x, third.geometryById.get('functions').y], [1500, 40])
 })
+
+test('the Floor draws a host only when it holds something or was asked for', async () => {
+  const { hostsOnMap } = await import('./hostingPlan.ts')
+  const hosts = ['lambda', 'cloudfront', 'gateway', 'railway', 'docker'].map(id => ({ id }))
+  const live = new Set(['lambda', 'cloudfront', 'gateway', 'railway', 'docker', 'api', 'web', 'gone'])
+  const row = (nodeId, parentNodeId, nodeType = 'system') => ({ nodeId, parentNodeId, nodeType })
+  // lambda holds a system, railway holds docker which holds one; the rest hold nothing.
+  const layouts = [row('api', 'lambda'), row('docker', 'railway', 'infra'), row('web', 'docker'),
+    row('cloudfront', null, 'infra'), row('note:1', 'gateway', 'note'), row('removed', 'gateway')]
+  const none = new Set()
+  assert.deepEqual([...hostsOnMap(hosts, layouts, undefined, live, none)].sort(), ['docker', 'lambda', 'railway'])
+  // A host about to collect a system is drawn before any row says so.
+  assert.deepEqual([...hostsOnMap(hosts, layouts, new Map([['gone', 'cloudfront']]), live, none)].sort(), ['cloudfront', 'docker', 'lambda', 'railway'])
+  // Asked for, an empty host is drawn so systems can be dropped into it.
+  assert.deepEqual([...hostsOnMap(hosts, layouts, undefined, live, new Set(['gateway']))].sort(), ['docker', 'gateway', 'lambda', 'railway'])
+  // A host that only runs an empty host is empty too.
+  assert.deepEqual([...hostsOnMap(hosts, [row('docker', 'railway', 'infra')], undefined, live, none)], [])
+})

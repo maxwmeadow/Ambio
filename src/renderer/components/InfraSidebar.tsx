@@ -55,6 +55,8 @@ export function InfraSidebar() {
   const services = useRegistryStore(s => s.byId)
   const fitView = useCanvasFitView()
   const [busy, setBusy] = useState<string | null>(null)
+  const shownHostIds = useGraphStore(s => s.shownHostIds)
+  const showHostOnMap = useGraphStore(s => s.showHostOnMap)
   const [adding, setAdding] = useState(false)
   // Map → Add Infrastructure and the canvas right-click menu.
   useCommandHandlers({ 'map.addInfra': () => setAdding(true) })
@@ -188,7 +190,10 @@ export function InfraSidebar() {
     const children = hostingCounts.children.get(node.id) ?? 0
     const hosting = proposal
       ? sources > 0 ? `${sources} source path${sources === 1 ? '' : 's'}` : users > 0 ? usage : 'source unknown'
-      : children > 0 ? `${children} hosted item${children === 1 ? '' : 's'}` : 'empty on the map'
+      : children > 0 ? `${children} hosted item${children === 1 ? '' : 's'}`
+        : shownHostIds.has(node.id) ? 'empty on the map' : 'not on the map'
+    // A host holding nothing is left off the map until someone asks for it.
+    const offMap = !proposal && node.category === 'platform' && children === 0 && !shownHostIds.has(node.id)
     const detected = proposal ? readDetectedBy(node.detectedBy) : null
     const vendor = (node.implementations ?? []).find(impl => impl.kind === 'vendor')
     const foundIn = proposal ? vendor?.ref ?? detected?.evidence?.[0]?.ref : undefined
@@ -228,6 +233,11 @@ export function InfraSidebar() {
             <span className="ambio-infra-sidebar__gap" aria-label={`${gaps.length} thing${gaps.length === 1 ? '' : 's'} look wrong`}>!</span>
           )}
         </button>
+        {offMap && (
+          <div className="ambio-infra-sidebar__decide">
+            <button type="button" title="Draw this host on the map, so systems can be dropped into it" onClick={() => showHostOnMap(node.id)}>Show on map</button>
+          </div>
+        )}
         {proposal && (
           <div className="ambio-infra-sidebar__decide">
             <button type="button" disabled={busy !== null} onClick={() => void decide([node], 'confirmed')}>
