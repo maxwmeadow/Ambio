@@ -193,6 +193,8 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 Plan and phases: [docs/INFRA.md](docs/INFRA.md).
 
+- 🚧 `infra-properties` **Lead with the details that matter for each service.** Show declared resources, schema and entry points first, with evidence and usage drill-down. Start with SQL and the AWS services in Team Amazon. **Done when:** the inspector and agent reads expose the first service profiles, and the next profiles have concrete work items. (🚧 Codex, codex/infrastructure-properties, 2026-11-15)
+
 - ⬜ `infra-contracts-demo` **A local demo that checks contracts:** a small app with a database and a queue shows roles, contracts, implementations and evidence; changing the schema or a producer exposes the gap.
 - ⬜ `infra-l4-rest` **Remaining contracts:** SDK methods, webhooks, and the rest of L4.
 - ⬜ `infra-l5-runnability` **L5 runnability pre-flight** (can this project run locally; what is missing).
