@@ -264,8 +264,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   each host is a row holding the hosts it runs and the systems placed on it.
   Keeping a host confirms it with the hosts inside it and approves the pending
   systems it holds; dismissing it removes its frame, and what it held moves
-  up to the enclosing host or the top level. Clicking a host row's subtitle
-  renames it in place.
+  up to the enclosing host or the top level. A host row shows its subtitle
+  when it has one; the agent sets it, or the inspector on the canvas does.
+  Each row carries a line for every level it sits inside. The review screen
+  has no step label, key hints or host tags: the list is names, counts and
+  the two decisions.
 - A hosting frame shows its service ("Docker") as the title and which one it
   is ("llm-manager") as a subtitle: under the title when the frame is closed,
   after it in the open frame's tab.

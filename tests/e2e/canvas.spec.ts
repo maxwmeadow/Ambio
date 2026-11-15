@@ -1468,7 +1468,7 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   await page.goto(reviewUrl.toString())
 
   await expect(page.getByRole('heading', { name: 'Review the architecture your agent found' })).toBeVisible()
-  await expect(page.getByText('STEP 04 / REVIEW THE MAP')).toBeVisible()
+  await expect(page.getByText('STEP 04 / REVIEW THE MAP')).toHaveCount(0)
   await expect(page.getByText(/2 of \d+ indexed source files in the proposal/)).toBeVisible()
   await expect(page.getByText(/indexed source files are missing from the proposal/)).toBeVisible()
   const proposalPanel = page.getByRole('complementary', { name: 'Proposed architecture' })
@@ -5698,13 +5698,13 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   await expect(panel.locator('.ambio-proposal__item[data-kind="host"]').getByText('✓ Kept')).toBeVisible()
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"]').getByText('✓ Approved')).toBeVisible()
 
-  // A host says which one it is in its subtitle, renamed in place; the frame
-  // on the canvas shows it under the name.
-  await panel.getByRole('button', { name: 'Rename API container' }).click()
-  await panel.getByRole('textbox', { name: 'Subtitle for API container' }).fill('Order service')
-  await page.keyboard.press('Enter')
-  await expect.poll(() => infraDecisions.at(-1)).toEqual(['docker_api', 'subtitle: Order service'])
-  await expect(panel.getByRole('button', { name: 'Rename API container (Order service)' })).toHaveText('Order service')
-  await expect(container.locator('.ambio-node-subtitle').first()).toHaveText('Order service')
+  // The list only reads: no host tag, no prompt to name a host, no key hints.
+  // A host's subtitle is set by the agent or in the inspector on the canvas.
+  await expect(panel.locator('.ambio-proposal__kind')).toHaveCount(0)
+  await expect(panel.getByText('add a subtitle')).toHaveCount(0)
+  await expect(panel.getByRole('button', { name: /^Rename / })).toHaveCount(0)
+  await expect(panel.locator('.ambio-proposal__footer')).toHaveCount(0)
+  // A row inside a host carries a line for each level it sits in.
+  await expect(panel.locator('.ambio-proposal__item[data-kind="system"] .ambio-proposal__guide')).toHaveCount(1)
   await done()
 })

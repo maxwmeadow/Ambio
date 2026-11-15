@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Chevron } from './ui/Chevron'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useProposalStore } from '../store/architectureProposalStore.ts'
@@ -42,7 +43,7 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
   const workspaceId = useGraphStore(state => state.currentProject?.id ?? '')
   const {
     proposal, reviewing, cursor, selectedSystemKey, refusals, deciding, error,
-    load, decide, decideHost, labelHost, beginReview, endReview, setCursor, selectSystem, focusSystem,
+    load, decide, decideHost, beginReview, endReview, setCursor, selectSystem, focusSystem,
   } = useProposalStore(useShallow(state => ({
     proposal: state.proposal,
     reviewing: state.reviewing,
@@ -54,7 +55,6 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
     load: state.load,
     decide: state.decide,
     decideHost: state.decideHost,
-    labelHost: state.labelHost,
     beginReview: state.beginReview,
     endReview: state.endReview,
     setCursor: state.setCursor,
@@ -64,7 +64,6 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
 
   const [rejecting, setRejecting] = useState<string | null>(null)
   const [reason, setReason] = useState('')
-  const [labelling, setLabelling] = useState<string | null>(null)
   // Branches the reviewer opened; everything else starts folded.
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set())
   const listRef = useRef<HTMLOListElement>(null)
@@ -302,6 +301,10 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
               style={{ paddingLeft: `${12 + row.depth * 16}px` }}
               onClick={() => focusIndex(index)}
             >
+              {/* One line per level it sits inside, under that level's arrow. */}
+              {Array.from({ length: row.depth }, (_, level) => (
+                <span key={level} className="ambio-proposal__guide" aria-hidden="true" style={{ left: `${26 + level * 16}px` }} />
+              ))}
               <div className="ambio-proposal__row">
                 {row.childCount > 0 ? (
                   <button
@@ -314,40 +317,12 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
                       toggleBranch(row, index)
                     }}
                   >
-                    {open ? 'v' : '>'}
+                    <Chevron size={11} expanded={open} />
                   </button>
                 ) : <span className="ambio-proposal__toggle-spacer" />}
                 <span className="ambio-proposal__name">
                   {row.kind === 'host' ? row.host.name : name}
-                  {row.kind === 'host' && labelling === row.host.id ? (
-                    <input
-                      autoFocus
-                      className="ambio-proposal__subtitle-input"
-                      aria-label={`Subtitle for ${name}`}
-                      defaultValue={row.host.subtitle ?? ''}
-                      onClick={event => event.stopPropagation()}
-                      onKeyDown={event => {
-                        if (event.key === 'Enter') event.currentTarget.blur()
-                        if (event.key === 'Escape') { event.currentTarget.value = row.host.subtitle ?? ''; event.currentTarget.blur() }
-                      }}
-                      onBlur={event => {
-                        const value = event.currentTarget.value.trim()
-                        setLabelling(null)
-                        if (value !== (row.host.subtitle ?? '')) void labelHost(row.host.id, value)
-                      }}
-                    />
-                  ) : row.kind === 'host' && (
-                    <button
-                      type="button"
-                      className="ambio-proposal__subtitle"
-                      aria-label={`Rename ${name}`}
-                      title="Say which one this is"
-                      onClick={event => { event.stopPropagation(); setLabelling(row.host.id) }}
-                    >
-                      {row.host.subtitle || 'add a subtitle'}
-                    </button>
-                  )}
-                  {row.kind === 'host' && <span className="ambio-proposal__kind">Host</span>}
+                  {row.kind === 'host' && row.host.subtitle && <span className="ambio-proposal__subtitle">{row.host.subtitle}</span>}
                 </span>
                 <span className="ambio-proposal__count">{count}</span>
                 {/* Always in the row, so deciding never needs the row opened
@@ -387,10 +362,6 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
                 )}
               </div>
 
-              {isActive && row.kind === 'host' && (
-                <p className="ambio-proposal__purpose">Runs the systems inside it. Keep it to show it on the map, or dismiss it and its systems stay on the map without it.</p>
-              )}
-
               {isActive && row.kind === 'system' && row.node.description && (
                 <p className="ambio-proposal__purpose">{row.node.description}</p>
               )}
@@ -426,11 +397,9 @@ export function ArchitectureProposalPanel({ embedded = false }: { embedded?: boo
         })}
       </ol>
 
-      <footer className="ambio-proposal__footer">
-        <span>{embedded
-          ? 'W A S D pan, J K review, Enter approve, R send back'
-          : 'J K move, Enter approve, R send back, Esc leave'}</span>
-      </footer>
+      {!embedded && <footer className="ambio-proposal__footer">
+        <span>J K move, Enter approve, R send back, Esc leave</span>
+      </footer>}
     </aside>
   )
 }

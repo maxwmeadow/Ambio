@@ -470,6 +470,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `review-declutter` Mapping Review loses its step label, embedded key hints, footer note, Host tag, host explanation and in-list subtitle editing (subtitles come from the agent or the inspector); the list uses the shared Chevron and draws nesting guide lines. Keyboard triage still works. (`claude/thinking-markdown`)
+
 - 2026-11-15 `host-first-arrangement` The first arrangement applies hosting before the top-level force layout: hosted systems count toward their outermost host, hosts are sized from their packed contents and keep the arranged place (remembered in review, where host frames have no saved row). Review now arranges by indexed file dependencies mapped onto proposal files; before, it had none. (`claude/thinking-markdown`)
 
 - 2026-11-15 `thinking-markdown` A turn's Thinking steps render through the same Markdown and LaTeX renderer as agent messages (Codex's thought titles arrive as `**bold**`); Codex's summary parts are separated by a blank line so each is its own paragraph. (`claude/thinking-markdown`)

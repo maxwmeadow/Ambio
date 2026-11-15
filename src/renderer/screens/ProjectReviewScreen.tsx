@@ -119,7 +119,6 @@ export function ProjectReviewScreen({ project, onFinishReview, onBack }: Project
                 <span aria-hidden="true">←</span>
                 Agent connection
               </button>
-              <div className="ambio-onboarding__step">STEP 04 / REVIEW THE MAP</div>
             </div>
             <h1 id="review-title">Review the architecture your agent found</h1>
             <p>
@@ -154,13 +153,9 @@ export function ProjectReviewScreen({ project, onFinishReview, onBack }: Project
           )}
 
           <footer className="ambio-review__actions ambio-review__actions--proposal">
-            <p>
-              {progress.pending > 0
-                ? 'Done Reviewing accepts the remaining proposed branches and commits this exact map.'
-                : 'The review is settled. Commit it as the live canvas to continue.'}
-            </p>
             <button
               className="ambio-onboarding__primary"
+              title={progress.pending > 0 ? 'Approves everything still pending and makes this map the live canvas' : undefined}
               onClick={() => {
                 if (sentBack.systems.length > 0) setConfirming(true)
                 else void finishReview()

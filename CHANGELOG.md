@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Mapping Review is quieter: the step label, the key hints, the note beside
+  Done Reviewing, the Host tags and the "add a subtitle" prompts are gone, and
+  the list draws a line for each level a system sits inside.
 - Mapping Review and a newly mapped Floor arrange hosts with the systems
   around them: a host takes the place of the systems it runs, at its real
   size, instead of leaving gaps where those systems would have stood. Review
@@ -17,7 +20,7 @@ in the app as "What's New" after updating, so write it for users.
 - Docker containers are named "Docker", with which one shown underneath
   ("llm-manager", or the Compose service that builds it) instead of
   "Docker / llm-manager". The mapping agent can give a container a clearer
-  subtitle, and you can rename it in Review or the inspector.
+  subtitle, and you can rename it in the inspector.
 - Agents always use the Ambio that is running. Opening Ambio updates where
   each agent finds it, so a moved or second install no longer leaves agents
   on another copy's tools.
