@@ -453,9 +453,12 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Systems carry no infrastructure chips.
 - A contract gap (a topic published with no consumer, or the reverse) marks
   the sidebar row and heads the inspector.
-- Infrastructure Properties shows the editable record and resource details
-  before the collapsed code relationships, setup requirements and detection
-  evidence. Indexed evidence opens the source at its recorded line.
+- Infrastructure Properties leads with compact resource rows. A row shows up
+  to three values from its primary property and any known reader or writer
+  counts. Expand the row for the full properties, source and code links.
+  The editable record follows the resource list. Code relationships, setup,
+  detection evidence and resource settings start collapsed. Indexed evidence
+  opens the source at its recorded line.
 - Adding a resource through the Infrastructure catalog selects it and opens
   Properties, including when it is a host with nothing running on it yet.
 - Fit, zoom and Tidy Layout are View-menu and keyboard commands. The canvas

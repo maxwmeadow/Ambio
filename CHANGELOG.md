@@ -9,8 +9,8 @@ in the app as "What's New" after updating, so write it for users.
 
 - Infrastructure Properties now has a shared record. Plan and confirm settings
   for each environment, attach source references, and see what you and your
-  agent changed. Resource details include declared database fields and selected
-  AWS settings, with code relationships and detection evidence available on demand.
+  agent changed. Compact resource rows show key fields and usage at a glance.
+  Expand a row for the full details and source links.
 
 - A hosting platform with nothing on it is no longer drawn as an empty frame
   after Confirm All. It stays in the Infrastructure sidebar as "not on the

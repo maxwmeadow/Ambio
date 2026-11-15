@@ -141,17 +141,17 @@ export function InfraRecordPanel({ infra, workspaceId, evidence }: Props) {
   }
 
   return (
-    <section className="ambio-inspector-section" aria-label="Infrastructure record">
-      <div className="ambio-infra-record__header">
-        <h3>Infrastructure record</h3>
-        {record && !draft && <button type="button" className="ambio-inspector-link" onClick={() => {
+    <section className="ambio-infra-record" aria-label="Infrastructure record">
+      <div className="ambio-infra-inspector__section-heading">
+        <h3>Record</h3>
+        {record && !draft && <button type="button" className="ambio-infra-record__add" onClick={() => {
           setError('')
           setDraft(emptyDraft)
-        }}>Add property</button>}
+        }}><span aria-hidden="true">+</span> Add property</button>}
       </div>
       {error && <p className="ambio-inspector-error" role="alert">{error}</p>}
       {current.length > 0 && (
-        <ul className="ambio-inspector-list ambio-infra-contents">
+        <ul className="ambio-infra-inspector__rows ambio-infra-record__entries">
           {current.map(entry => (
             <li key={JSON.stringify([entry.environment, entry.field])}>
               <div className="ambio-infra-record__header">
@@ -160,7 +160,7 @@ export function InfraRecordPanel({ infra, workspaceId, evidence }: Props) {
                   aria-label={`Edit ${labelOf(entry.field)} for ${entry.environment || 'all environments'}`}>Edit</button>
               </div>
               <div className="ambio-infra-record__value">{infraRecordValueText(entry.value)}</div>
-              <div className="ambio-inspector-list__kind">
+              <div className="ambio-infra-record__byline">
                 {entry.environment || 'All environments'}, {entry.state} by {entry.source === 'user' ? 'you' : entry.author}
               </div>
               {entry.evidence && <div>{evidence(entry.evidence)}</div>}

@@ -477,6 +477,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `infra-properties-style` Restyled Infrastructure Properties with compact resource rows, expandable source details, a quieter record action, and grouped supporting sections. (`codex/infrastructure-properties`)
+
 - 2026-11-15 `infra-properties` Added shared infrastructure records with role, subtype and provider fields, environment scope, attribution, revision history and bidirectional editing. Properties lead with resource facts and fold setup evidence and code relationships. Added selected AWS and SQL source details. (`codex/infrastructure-properties`)
 
 - 2026-11-15 `hide-empty-hosts` The Floor draws a confirmed host only while it holds something (`hostsOnMap` in `hostingPlan.ts`); an empty one waits in the sidebar with Show on map (session only). Found when a Team Amazon mapping left CloudFront and API Gateway unused and Confirm All drew both empty. (`claude/hide-empty-hosts`)
