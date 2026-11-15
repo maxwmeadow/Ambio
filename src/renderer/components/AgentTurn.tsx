@@ -107,7 +107,7 @@ function AgentSteps({ items, rootPath, current }: { items: WorkItem[]; rootPath?
     <ol className="ambio-turn__step-list" hidden={!open}>
       {items.map(item => <li key={item.key} data-kind={item.kind}>
         {item.kind === 'thinking'
-          ? <div className="ambio-turn__thinking"><span>Thinking</span><p>{item.text}</p></div>
+          ? <div className="ambio-turn__thinking"><span>Thinking</span><AgentMessageContent text={item.text} mapLinks={false} /></div>
           : <ToolLine item={item} rootPath={rootPath} />}
       </li>)}
     </ol>

@@ -470,6 +470,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `thinking-markdown` A turn's Thinking steps render through the same Markdown and LaTeX renderer as agent messages (Codex's thought titles arrive as `**bold**`); Codex's summary parts are separated by a blank line so each is its own paragraph. (`claude/thinking-markdown`)
+
 - 2026-11-14 `infra-subtitles` Infra nodes have a subtitle: containers are "Docker" with the Compose service or folder underneath (closes the Inbox's `infra-docker-instance-names`), old "Docker / x" names move into it on the next detection, and every surface shows it. People edit it in the inspector and review list, agents through `edit_infra` and, while mapping, `edit_systems` `label_host`. Schema 16. (`claude/infra-mapping`)
 - 2026-11-14 `review-hosts-in-list` Mapping Review's list starts folded and shows hosts as rows holding their systems, nested as on the canvas. Keep confirms the host branch and approves its pending systems; Dismiss drops the frame and lifts what it held. Covered by unit tests and two review e2e tests. (`claude/infra-mapping`)
 - 2026-11-14 `ambio-entry-refresh` On startup Ambio points every agent's `ambio` MCP entry that launches an Ambio server at the running build (JSON and TOML; JetBrains XML still needs an install). Found when a DSLSV mapping in the branch build ran Antigravity on the main checkout's server, whose draft schema had no `host`. (`claude/infra-mapping`)

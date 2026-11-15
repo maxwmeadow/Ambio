@@ -31,7 +31,9 @@
 /* Thinking reads as the agent's own words, in full contrast, set apart only by its label. */
 .ambio-turn__thinking { padding: 1px 0 3px; }
 .ambio-turn__thinking > span { display: block; margin-bottom: 1px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
-.ambio-turn__thinking > p { margin: 0; color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); white-space: pre-wrap; overflow-wrap: anywhere; }
+/* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
+.ambio-turn__thinking .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
+.ambio-turn__thinking .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
 
 /* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. */
 .ambio-turn__tool { display: grid; grid-template-columns: 10px 50px minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: #33433d; font: 11.5px/1.5 var(--font-ui, sans-serif); text-align: left; }

@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- An agent's thoughts are formatted like its messages: bold, lists, code and
+  maths render instead of showing their raw marks, and each of Codex's thoughts
+  sits on its own line.
 - Docker containers are named "Docker", with which one shown underneath
   ("llm-manager", or the Compose service that builds it) instead of
   "Docker / llm-manager". The mapping agent can give a container a clearer
