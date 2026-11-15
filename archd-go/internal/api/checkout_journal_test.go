@@ -429,6 +429,107 @@ func TestABranchSwitchInsideOneOfSeveralRepositoriesIsNotCode(t *testing.T) {
 	}
 }
 
+func TestNestedRepositorySourceControlTargetsOneCheckout(t *testing.T) {
+	parent, data := t.TempDir(), t.TempDir()
+	for _, folder := range []string{"web", "services/api"} {
+		repo := filepath.Join(parent, filepath.FromSlash(folder))
+		writeRepoFile(t, repo, "shared.go", "package sample\n\nfunc Shared() {}\n")
+		runWorktreeGit(t, repo, "init", "-b", "dev")
+		runWorktreeGit(t, repo, "config", "user.email", "ambio-test@example.com")
+		runWorktreeGit(t, repo, "config", "user.name", "Ambio Test")
+		runWorktreeGit(t, repo, "add", ".")
+		runWorktreeGit(t, repo, "commit", "-m", "base")
+		runWorktreeGit(t, repo, "branch", "standby")
+	}
+	web := filepath.Join(parent, "web")
+	api := filepath.Join(parent, "services", "api")
+	remote := filepath.Join(t.TempDir(), "web.git")
+	runWorktreeGit(t, filepath.Dir(remote), "init", "--bare", "-b", "dev", remote)
+	runWorktreeGit(t, web, "remote", "add", "origin", remote)
+	runWorktreeGit(t, web, "push", "-u", "origin", "dev")
+	runWorktreeGit(t, web, "switch", "standby")
+	commitFile(t, web, "branch.go", "package sample\n\nfunc OnBranch() {}\n", "web branch")
+	runWorktreeGit(t, web, "switch", "dev")
+
+	server := openCheckoutServer(t, data, parent)
+	t.Cleanup(func() { server.closeDB("ws") })
+	settleCheckout(server)
+	writeCheckoutFile(t, web, "shared.go", "package sample\n\nfunc Web() {}\n")
+	writeCheckoutFile(t, api, "shared.go", "package sample\n\nfunc API() {}\n")
+	writeCheckoutFile(t, web, "only-web.txt", "draft\n")
+
+	webChanges := getJSON(t, server.handleCheckoutChanges, "/api/checkouts/changes?workspace=ws&repository=web")
+	apiChanges := getJSON(t, server.handleCheckoutChanges, "/api/checkouts/changes?workspace=ws&repository=services%2Fapi")
+	if webChanges["branch"] != "dev" || len(webChanges["files"].([]any)) != 2 || len(apiChanges["files"].([]any)) != 1 {
+		t.Fatalf("changes web=%v api=%v", webChanges, apiChanges)
+	}
+	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"workspaceId": "ws", "repository": "../web", "paths": []string{"shared.go"}, "stage": true}, http.StatusConflict)
+	postRun(t, server.handleStageChanges, "/api/checkouts/stage", map[string]any{"workspaceId": "ws", "repository": "web", "paths": []string{"shared.go"}, "stage": true}, http.StatusOK)
+	if staged := runWorktreeGit(t, api, "diff", "--cached", "--name-only"); staged != "" {
+		t.Fatalf("staged in the API repository: %s", staged)
+	}
+	postRun(t, server.handleCommit, "/api/checkouts/commit", map[string]any{"workspaceId": "ws", "repository": "web", "message": "web change"}, http.StatusOK)
+	postRun(t, server.handleCheckoutSync, "/api/checkouts/sync", map[string]any{"workspaceId": "ws", "repository": "web", "action": "push"}, http.StatusOK)
+	if subject := runWorktreeGit(t, remote, "log", "-1", "--format=%s"); subject != "web change" {
+		t.Fatalf("web push to its remote = %s", subject)
+	}
+	if subject := runWorktreeGit(t, api, "log", "-1", "--format=%s"); subject != "base" {
+		t.Fatalf("commit landed in the API repository: %s", subject)
+	}
+	postRun(t, server.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "standby"}, http.StatusConflict)
+	postRun(t, server.handleDiscardChanges, "/api/checkouts/discard", map[string]any{"workspaceId": "ws", "repository": "web", "paths": []string{"only-web.txt"}}, http.StatusOK)
+	settleCheckout(server)
+	since := time.Now().UnixMilli()
+	postRun(t, server.handleSwitchBranch, "/api/checkouts/switch", map[string]any{"workspaceId": "ws", "repository": "web", "branch": "standby"}, http.StatusOK)
+	settleCheckout(server)
+	if branch := runWorktreeGit(t, api, "branch", "--show-current"); branch != "dev" {
+		t.Fatalf("API branch changed to %s", branch)
+	}
+	if work := runWorktreeGit(t, api, "-c", "core.safecrlf=false", "diff", "--name-only"); work != "shared.go" {
+		t.Fatalf("API working changes = %q", work)
+	}
+	review := getJSON(t, server.handleBranchReview, "/api/checkouts/review?workspace=ws&repository=web&base=dev")
+	if review["branch"] != "standby" || review["files"].(float64) == 0 {
+		t.Fatalf("web branch review = %v", review)
+	}
+	events := journalSince(t, server, since)
+	if len(codeEvents(events)) != 0 || !hasEvent(events, db.EventCheckoutSwitched, "web: standby", "", "git") {
+		t.Fatalf("switch journal = %+v", events)
+	}
+
+	server.closeDB("ws")
+	since = time.Now().UnixMilli()
+	runWorktreeGit(t, web, "switch", "dev")
+	reopened := openCheckoutServer(t, data, parent)
+	t.Cleanup(func() { reopened.closeDB("ws") })
+	settleCheckout(reopened)
+	events = journalSince(t, reopened, since)
+	if len(codeEvents(events)) != 0 || !hasEvent(events, db.EventCheckoutSwitched, "web: dev", "", "git") {
+		t.Fatalf("offline switch journal = %+v", events)
+	}
+	linked := filepath.Join(t.TempDir(), "linked-web")
+	runWorktreeGit(t, web, "worktree", "add", linked, "standby")
+	reopened.invalidateCollisionCache("ws")
+	snapshot := getCheckouts(t, reopened)
+	for _, repository := range snapshot.Repositories {
+		if repository.Folder != "web" {
+			if len(repository.Worktrees) != 0 {
+				t.Fatalf("web worktree leaked into %s", repository.Folder)
+			}
+			continue
+		}
+		if len(repository.Worktrees) != 1 || repository.Worktrees[0].Branch != "standby" {
+			t.Fatalf("web worktrees = %+v", repository.Worktrees)
+		}
+		tree := repository.Worktrees[0]
+		if len(tree.Overlay) != 1 || tree.Overlay[0].Path != "web/branch.go" {
+			t.Fatalf("web overlay = %+v", tree.Overlay)
+		}
+		return
+	}
+	t.Fatal("web repository missing")
+}
+
 // A branch switch large enough to be indexed as one batch, which also
 // changes how a file it did not touch resolves its calls: caller.go's
 // Render() was ambiguous and becomes unique when the switch removes one of

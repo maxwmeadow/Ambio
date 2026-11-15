@@ -66,10 +66,11 @@ export async function apiGetCheckouts(
 }
 
 /** A branch's architecture against its base; the Floor's checkout by default. */
-export async function apiGetBranchReview(workspaceId: string, rootId?: string, base?: string, signal?: AbortSignal): Promise<BranchReview> {
-  const params = new URLSearchParams({ workspace: workspaceId })
+export async function apiGetBranchReview(workspaceId: string, rootId?: string, base?: string, signal?: AbortSignal, repository?: string, branch?: string): Promise<BranchReview> {
+  const params = checkoutQuery(workspaceId, repository)
   if (rootId) params.set('root', rootId)
   if (base) params.set('base', base)
+  if (branch) params.set('branch', branch)
   const res = await fetch(`${archdWsHttp()}/api/checkouts/review?${params}`, { signal })
   if (!res.ok) throw new Error(await res.text() || `Unable to review that branch (${res.status})`)
   return res.json() as Promise<BranchReview>
@@ -88,6 +89,12 @@ async function postCheckout<T>(path: string, body: Record<string, unknown>, fail
   return parsed as T
 }
 
+function checkoutQuery(workspaceId: string, repository?: string) {
+  const params = new URLSearchParams({ workspace: workspaceId })
+  if (repository) params.set('repository', repository)
+  return params
+}
+
 /** Finish an Ambio run's worktree: apply its work to the Floor's branch as
  *  uncommitted changes, or discard it. */
 export function apiFinishRunWorktree(workspaceId: string, rootId: string, action: 'apply' | 'discard') {
@@ -97,20 +104,20 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
 
 /** Switch the Floor's checkout to another branch, or to a new one started
  *  where it is; refused with uncommitted changes. */
-export function apiSwitchBranch(workspaceId: string, branch: string, create = false) {
-  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, ...(create ? { create } : {}) }, 'Unable to switch branch')
+export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string) {
+  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}) }, 'Unable to switch branch')
 }
 
 /** Delete a local branch whose commits are safe elsewhere; Git refuses otherwise. */
-export function apiDeleteBranch(workspaceId: string, branch: string) {
-  return postCheckout<{ branch: string }>('/api/checkouts/branches/delete', { workspaceId, branch }, 'Unable to delete that branch')
+export function apiDeleteBranch(workspaceId: string, branch: string, repository?: string) {
+  return postCheckout<{ branch: string }>('/api/checkouts/branches/delete', { workspaceId, branch, repository }, 'Unable to delete that branch')
 }
 
 export type CheckoutSyncAction = 'fetch' | 'pull' | 'push' | 'publish'
 
 /** Fetch, fast-forward pull, push or publish the Floor's branch (docs/GIT_WORKFLOW.md stage 1). */
-export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction) {
-  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action }, 'Unable to reach the remote')
+export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string) {
+  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository }, 'Unable to reach the remote')
 }
 
 /** A changed file in the Floor's checkout, with Git's one-letter states
@@ -128,25 +135,25 @@ export interface CheckoutChange {
   conflicted?: boolean
 }
 
-export async function apiListChanges(workspaceId: string, signal?: AbortSignal): Promise<{ branch: string; files: CheckoutChange[] }> {
-  const res = await fetch(`${archdWsHttp()}/api/checkouts/changes?workspace=${encodeURIComponent(workspaceId)}`, { signal })
+export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string): Promise<{ branch: string; files: CheckoutChange[] }> {
+  const res = await fetch(`${archdWsHttp()}/api/checkouts/changes?${checkoutQuery(workspaceId, repository)}`, { signal })
   if (!res.ok) throw new Error(await res.text() || `Unable to list changes (${res.status})`)
   return res.json()
 }
 
 /** Stage or unstage files in the Floor's checkout. */
-export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean) {
-  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage }, stage ? 'Unable to stage' : 'Unable to unstage')
+export function apiStageChanges(workspaceId: string, paths: string[], stage: boolean, repository?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/stage', { workspaceId, paths, stage, repository }, stage ? 'Unable to stage' : 'Unable to unstage')
 }
 
 /** Throw away files' unstaged changes; an untracked file is deleted. */
-export function apiDiscardChanges(workspaceId: string, paths: string[]) {
-  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths }, 'Unable to discard')
+export function apiDiscardChanges(workspaceId: string, paths: string[], repository?: string) {
+  return postCheckout<{ files: number }>('/api/checkouts/discard', { workspaceId, paths, repository }, 'Unable to discard')
 }
 
 /** Commit what is staged, or with all, every change. */
-export function apiCommit(workspaceId: string, message: string, all: boolean) {
-  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all }, 'Unable to commit')
+export function apiCommit(workspaceId: string, message: string, all: boolean, repository?: string) {
+  return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository }, 'Unable to commit')
 }
 
 /** A local branch as the branch menu lists it. */
@@ -154,6 +161,7 @@ export interface BranchListing {
   name: string
   /** The checkout it is open in, if any. */
   rootId?: string
+  worktreePath?: string
   upstream?: string
   /** Its upstream was deleted on the remote. */
   gone?: boolean
@@ -163,8 +171,8 @@ export interface BranchListing {
   subject?: string
 }
 
-export async function apiListBranches(workspaceId: string): Promise<{ current: string; branches: BranchListing[] }> {
-  const res = await fetch(`${archdWsHttp()}/api/checkouts/branches?workspace=${encodeURIComponent(workspaceId)}`)
+export async function apiListBranches(workspaceId: string, repository?: string): Promise<{ current: string; branches: BranchListing[] }> {
+  const res = await fetch(`${archdWsHttp()}/api/checkouts/branches?${checkoutQuery(workspaceId, repository)}`)
   if (!res.ok) throw new Error(await res.text() || `Unable to list branches (${res.status})`)
   return res.json()
 }

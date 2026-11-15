@@ -26,7 +26,7 @@ import (
 
 func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 	workspaceID := r.URL.Query().Get("workspace")
-	focused, ok := s.commitCheckout(w, workspaceID)
+	focused, ok := s.commitCheckout(w, workspaceID, r.URL.Query().Get("repository"), false)
 	if !ok {
 		return
 	}
@@ -41,13 +41,14 @@ func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string   `json:"workspaceId"`
+		Repository  string   `json:"repository"`
 		Paths       []string `json:"paths"`
 		Stage       bool     `json:"stage"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Paths, func(ctx context.Context, dir string, picked []gitworktree.Change) error {
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Paths, func(ctx context.Context, dir string, picked []gitworktree.Change) error {
 		paths := make([]string, len(picked))
 		for index, change := range picked {
 			paths[index] = change.Path
@@ -62,17 +63,19 @@ func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDiscardChanges(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string   `json:"workspaceId"`
+		Repository  string   `json:"repository"`
 		Paths       []string `json:"paths"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
 	}
-	s.changeFiles(w, r, body.WorkspaceID, body.Paths, gitworktree.Discard)
+	s.changeFiles(w, r, body.WorkspaceID, body.Repository, body.Paths, gitworktree.Discard)
 }
 
 func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
+		Repository  string `json:"repository"`
 		Message     string `json:"message"`
 		All         bool   `json:"all"`
 	}
@@ -84,7 +87,13 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Write a commit message first.", http.StatusBadRequest)
 		return
 	}
-	focused, ok := s.commitCheckout(w, body.WorkspaceID)
+	key := indexLock(body.WorkspaceID, body.Repository)
+	if !s.beginSync(key) {
+		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
+		return
+	}
+	defer s.endSync(key)
+	focused, ok := s.commitCheckout(w, body.WorkspaceID, body.Repository, true)
 	if !ok {
 		return
 	}
@@ -115,11 +124,6 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, "Nothing is staged. Stage the files to commit, or commit all of them.", http.StatusConflict)
 		return
 	}
-	if !s.beginSync(indexLock(body.WorkspaceID)) {
-		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
-		return
-	}
-	defer s.endSync(indexLock(body.WorkspaceID))
 	commit, err := gitworktree.Commit(r.Context(), focused.Path, message, body.All)
 	s.resyncWorktrees(body.WorkspaceID)
 	if err != nil {
@@ -133,14 +137,14 @@ func (s *Server) handleCommit(w http.ResponseWriter, r *http.Request) {
 	jsonOK(w, map[string]any{"commit": commit, "branch": focused.Branch, "files": files})
 }
 
-// commitCheckout is the Floor's checkout for workspaceID, or a written error.
-func (s *Server) commitCheckout(w http.ResponseWriter, workspaceID string) (db.Root, bool) {
+// commitCheckout resolves the Source Control target or writes the refusal.
+func (s *Server) commitCheckout(w http.ResponseWriter, workspaceID, repository string, write bool) (db.Root, bool) {
 	sqlDB, err := s.dbFor(workspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return db.Root{}, false
 	}
-	focused, _, err := s.focusedRoot(sqlDB, workspaceID)
+	focused, _, err := s.sourceControlCheckout(sqlDB, workspaceID, repository, write)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return db.Root{}, false
@@ -150,7 +154,7 @@ func (s *Server) commitCheckout(w http.ResponseWriter, workspaceID string) (db.R
 
 // changeFiles runs work on the named paths once each is checked against the
 // checkout's current changes.
-func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID string, paths []string,
+func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID, repository string, paths []string,
 	work func(ctx context.Context, dir string, picked []gitworktree.Change) error) {
 	if len(paths) == 0 {
 		jsonError(w, "paths is required", http.StatusBadRequest)
@@ -162,7 +166,13 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID
 			return
 		}
 	}
-	focused, ok := s.commitCheckout(w, workspaceID)
+	key := indexLock(workspaceID, repository)
+	if !s.beginSync(key) {
+		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
+		return
+	}
+	defer s.endSync(key)
+	focused, ok := s.commitCheckout(w, workspaceID, repository, true)
 	if !ok {
 		return
 	}
@@ -184,11 +194,6 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID
 		}
 		picked = append(picked, change)
 	}
-	if !s.beginSync(indexLock(workspaceID)) {
-		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
-		return
-	}
-	defer s.endSync(indexLock(workspaceID))
 	err = work(r.Context(), focused.Path, picked)
 	s.resyncWorktrees(workspaceID)
 	if err != nil {
@@ -200,7 +205,9 @@ func (s *Server) changeFiles(w http.ResponseWriter, r *http.Request, workspaceID
 
 // indexLock keys index changes apart from network syncs, so staging is not
 // refused while the menu's own fetch runs.
-func indexLock(workspaceID string) string { return workspaceID + "\x00index" }
+func indexLock(workspaceID, repository string) string {
+	return workspaceID + "\x00index\x00" + repository
+}
 
 // commitRefusal says what Git's refusal means, keeping Git's own words for
 // anything it does not recognise.

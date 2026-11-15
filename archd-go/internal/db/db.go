@@ -27,7 +27,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 14 // 14: sheet layouts can record presentation without proposing placement
+const SchemaVersion = 15 // 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -126,6 +126,14 @@ func migrate(db *sql.DB) error {
 		source_boundaries_reviewed_at INTEGER,
 		delta_reviewed_at INTEGER,
 		is_focused   INTEGER NOT NULL DEFAULT 0
+	);
+
+	CREATE TABLE IF NOT EXISTS nested_repository_heads (
+		root_id       TEXT NOT NULL REFERENCES roots(id) ON DELETE CASCADE,
+		folder        TEXT NOT NULL,
+		branch        TEXT NOT NULL,
+		head_commit   TEXT NOT NULL,
+		PRIMARY KEY (root_id, folder)
 	);
 
 	-- ─── Systems ──────────────────────────────────────────────────────────────

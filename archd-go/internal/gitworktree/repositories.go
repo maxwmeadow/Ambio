@@ -7,6 +7,12 @@ import (
 	"strings"
 )
 
+// IsSubmodule reports whether Git found a superproject that pins this checkout.
+func IsSubmodule(folder string) (bool, error) {
+	output, err := gitOutput(folder, "rev-parse", "--show-superproject-working-tree")
+	return len(strings.TrimSpace(string(output))) > 0, err
+}
+
 // FindRepositories lists the Git repositories inside root - separate
 // repositories under a parent folder, and submodules - as folders relative to
 // root, nearest first. root's own repository is not listed. A repository's

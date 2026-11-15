@@ -679,12 +679,13 @@ to API-key billing or another account. Setup and live-account validation:
   on open unless it fetched in the last minute. A pull is journalled by the
   existing HEAD reconcile as one "Pulled N commits" entry. Ambio does not
   commit or merge yet (stages 2-3).
-- **Repositories inside a project** (stage 6, first slice): a root is
+- **Repositories inside a project** (stage 6): a root is
   searched (depth 4, the indexer's skip rules, cached 30 s) for repositories
   inside it - several under a parent folder, or submodules
   (`gitworktree.FindRepositories`). The journal's HEAD tracker is keyed per
-  repository (`rootID|folder`, `nestedRepository`), seeded on sync
-  (`indexer.SeedRepositories`), so a switch inside one is quiet and leaves a
+  repository (`rootID|folder`, `nestedRepository`) and seeded from
+  `nested_repository_heads` (schema 15). Root sync saves each HEAD that stayed
+  consistent for the pass. A switch inside one is quiet and leaves a
   `checkout.switched` row naming it on the root's branch. `GET
   /api/checkouts` reports them as `repositories` (`vcs: "repos"` for a plain
   folder of repositories); the chip reads "N repos". The map is one
@@ -697,8 +698,12 @@ to API-key billing or another account. Setup and live-account validation:
   map indexed before frames existed reclusters once on its next sync
   (`NeedsRepositoryFrames`). Imports resolve against the whole project, so an
   edge between repositories is drawn wherever an import resolves across them
-  (DECISIONS 2026-10-21). Overlays and reviews per nested repository, and
-  adding unrelated folders, are WORK follow-ups.
+  (DECISIONS 2026-10-21). The Source Control handlers accept an optional
+  repository folder and resolve it against the focused root's discovered
+  repositories. Branch review and worktree overlays translate Git-relative
+  paths back to the corresponding Floor file identities. Linked worktrees
+  for nested repositories remain overlays. Worktree focus, agent worktree
+  runs and adding unrelated folders are tracked in WORK.
 - **Git moves files too** (`internal/indexer/checkout.go`): before a file
   change is journaled, its checkout's HEAD is read from the administration
   files, once any running Git command releases `index.lock` and `HEAD.lock`

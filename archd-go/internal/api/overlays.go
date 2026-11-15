@@ -5,12 +5,27 @@ import (
 	"path"
 	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
 
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/gitworktree"
 	"ambio.local/archd/internal/indexer"
 )
+
+// filesInRepository keeps file identities and changes only the path used for
+// matching Git results, which are relative to the repository.
+func filesInRepository(files []db.File, folder string) []db.File {
+	prefix := folder + "/"
+	var result []db.File
+	for _, file := range files {
+		if relPath, found := strings.CutPrefix(filepath.ToSlash(file.RelPath), prefix); found {
+			file.RelPath = relPath
+			result = append(result, file)
+		}
+	}
+	return result
+}
 
 // Another checkout's work, drawn on the Floor without indexing that checkout
 // (docs/GIT_AND_PROJECT_SHAPES.md "One map, many checkouts"): only the files

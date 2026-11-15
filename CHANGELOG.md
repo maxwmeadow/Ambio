@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Open either repository in a multi-repository project to stage changes,
+  commit, manage branches, and sync its remote. Review its branches and see
+  linked worktree changes on the shared Floor.
+
 - Selecting Antigravity automatically loads your models and slash commands from
   the signed-in CLI. Ambio reuses saved choices for 24 hours, then checks for
   updates the next time you select Antigravity or reopen the agent panel.

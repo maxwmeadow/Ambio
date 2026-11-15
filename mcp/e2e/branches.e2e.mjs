@@ -64,3 +64,34 @@ test('an agent reads every branch and reviews one', { timeout: 90000 }, async ()
     for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true })
   }
 })
+
+test('branch reviews distinguish identical branch names across repositories', { timeout: 90000 }, async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), 'ambio-mcp-repositories-'))
+  let harness
+  try {
+    for (const folder of ['web', 'api']) {
+      const repo = join(projectDir, folder)
+      write(repo, 'shared.ts', 'export const shared = 1\n')
+      git(repo, 'init', '-b', 'main')
+      git(repo, 'config', 'user.email', 'ambio-test@example.com')
+      git(repo, 'config', 'user.name', 'Ambio Test')
+      git(repo, 'add', '.')
+      git(repo, 'commit', '-m', 'base')
+      git(repo, 'switch', '-c', 'dev')
+    }
+    write(join(projectDir, 'web'), 'frontend.ts', 'export const frontend = 2\n')
+    harness = await startHarness({ projectDir, minFiles: 3 })
+    const listed = await harness.client.callTool('get_architecture', { scope: 'branches' })
+    assert.equal(listed.isError, false, listed.text)
+    assert.deepEqual(listed.payload.repositories.map(entry => [entry.folder, entry.branch]).sort(), [['api', 'dev'], ['web', 'dev']])
+    for (const [repository, changed] of [['web', 1], ['api', 0]]) {
+      const reviewed = await harness.client.callTool('get_architecture', { scope: 'branches', repository, id: 'dev' })
+      assert.equal(reviewed.isError, false, reviewed.text)
+      assert.equal(reviewed.payload.repository.folder, repository)
+      assert.equal(reviewed.payload.review.files, changed, reviewed.text)
+    }
+  } finally {
+    harness?.stop()
+    rmSync(projectDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+  }
+})

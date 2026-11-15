@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"ambio.local/archd/internal/gitworktree"
+	"ambio.local/archd/internal/indexer"
 )
 
 // POST /api/checkouts/sync {workspaceId, action: "fetch"|"pull"|"push"|"publish"}
@@ -19,6 +20,7 @@ import (
 func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
+		Repository  string `json:"repository"`
 		Action      string `json:"action"`
 	}
 	if !decodeJSON(w, r, &body) {
@@ -35,16 +37,25 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	focused, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+	key := body.WorkspaceID + "\x00remote\x00" + body.Repository
+	if !s.beginSync(key) {
+		jsonError(w, "Ambio is already talking to this repository's remote. Try again when it finishes.", http.StatusConflict)
+		return
+	}
+	defer s.endSync(key)
+	if body.Action == "pull" {
+		index := indexLock(body.WorkspaceID, body.Repository)
+		if !s.beginSync(index) {
+			jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
+			return
+		}
+		defer s.endSync(index)
+	}
+	focused, _, err := s.sourceControlCheckout(sqlDB, body.WorkspaceID, body.Repository, true)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return
 	}
-	if !s.beginSync(body.WorkspaceID) {
-		jsonError(w, "Ambio is already talking to this project's remote. Try again when it finishes.", http.StatusConflict)
-		return
-	}
-	defer s.endSync(body.WorkspaceID)
 
 	status, err := gitworktree.ReadStatus(focused.Path)
 	if err != nil {
@@ -92,6 +103,12 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		err = gitworktree.Publish(ctx, focused.Path, remote, branch)
 	}
 	s.resyncWorktrees(body.WorkspaceID)
+	if body.Repository != "" && body.Action == "pull" {
+		if floor, _, floorErr := s.focusedRoot(sqlDB, body.WorkspaceID); floorErr == nil {
+			indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+			s.launchRootSync(sqlDB, floor, false)
+		}
+	}
 	if err != nil {
 		jsonError(w, syncRefusal(body.Action, branch, status.Upstream, err), http.StatusConflict)
 		return

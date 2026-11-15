@@ -375,6 +375,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   (`GET /api/checkouts`). Files outside every repository are clustered at the
   top level beside the frames.
 - The Repositories menu can locate an existing repository frame on the Floor.
+  Opening a repository row shows Source Control for that checkout while the
+  shared Floor continues to show the project. Linked worktrees draw their
+  overlays via the existing lens and carry the repository name on the mark.
   The Floor repairs overlaps by moving inferred top-level repository frames
   into free space, preserving reviewed frame positions and file ownership.
 - Drop preview translation affects the visual shell, not the logical React

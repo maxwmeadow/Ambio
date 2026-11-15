@@ -133,8 +133,9 @@ export interface CheckoutRow {
   canSwitch: boolean
 }
 
-export function buildCheckoutRows(snapshot: CheckoutsSnapshot | null): CheckoutRow[] {
-  return list(snapshot?.checkouts).map(checkout => ({
+export function buildCheckoutRows(snapshot: CheckoutsSnapshot | null, repository?: string): CheckoutRow[] {
+  const checkouts = repository ? snapshot?.repositories?.find(entry => entry.folder === repository)?.worktrees : snapshot?.checkouts
+  return list(checkouts).map(checkout => ({
     rootId: checkout.rootId,
     name: checkoutName(checkout),
     state: checkoutState(checkout),
@@ -146,7 +147,7 @@ export function buildCheckoutRows(snapshot: CheckoutsSnapshot | null): CheckoutR
     collidingSystems: checkout.collidingSystems,
     overlay: checkout.isFocused ? '' : overlaySummary(checkout),
     tint: overlayTint(snapshot, checkout.rootId),
-    canShow: !checkout.isFocused && checkout.headState !== 'none',
+    canShow: !repository && !checkout.isFocused && checkout.headState !== 'none',
     canReview: checkout.headState === 'commit' || checkout.headState === 'detached',
     ambioRun: !!checkout.isAmbioRun && !checkout.isFocused,
     canSwitch: checkout.isFocused && checkout.headState !== 'none',
@@ -219,21 +220,29 @@ export interface CanvasOverlay {
 }
 
 export function overlayTint(snapshot: CheckoutsSnapshot | null, rootId: string): string {
-  const others = list(snapshot?.checkouts).filter(checkout => !checkout.isFocused).map(checkout => checkout.rootId).sort()
+  const others = overlayCheckouts(snapshot).map(({ checkout }) => checkout.rootId).sort()
   const index = others.indexOf(rootId)
   return index < 0 ? OVERLAY_TINTS[0] : OVERLAY_TINTS[index % OVERLAY_TINTS.length]
+}
+
+function overlayCheckouts(snapshot: CheckoutsSnapshot | null) {
+  return [
+    ...list(snapshot?.checkouts).filter(checkout => !checkout.isFocused)
+      .map(checkout => ({ checkout, name: checkoutName(checkout) })),
+    ...list(snapshot?.repositories).flatMap(repository => list(repository.worktrees)
+      .map(checkout => ({ checkout, name: `${repository.folder} / ${checkoutName(checkout)}` }))),
+  ]
 }
 
 export function buildCanvasOverlay(snapshot: CheckoutsSnapshot | null, lens: OverlayLens): CanvasOverlay {
   const overlay: CanvasOverlay = { byFile: new Map(), arrivals: new Map(), unplaced: 0, shown: [] }
   if (lens === 'off') return overlay
-  const others = list(snapshot?.checkouts).filter(checkout => !checkout.isFocused).map(checkout => checkout.rootId).sort()
-  const tints = new Map(others.map((id, index) => [id, OVERLAY_TINTS[index % OVERLAY_TINTS.length]]))
-  for (const checkout of list(snapshot?.checkouts)) {
-    if (checkout.isFocused) continue
+  const checkouts = overlayCheckouts(snapshot)
+  const ids = checkouts.map(({ checkout }) => checkout.rootId).sort()
+  const tints = new Map(ids.map((id, index) => [id, OVERLAY_TINTS[index % OVERLAY_TINTS.length]]))
+  for (const { checkout, name } of checkouts) {
     if (lens === 'agents' && list(checkout.agents).length === 0) continue
     overlay.shown.push(checkout)
-    const name = checkoutName(checkout)
     const tint = tints.get(checkout.rootId) ?? OVERLAY_TINTS[0]
     const arrivals = new Map<string, string[]>()
     for (const file of list(checkout.overlay)) {
@@ -344,7 +353,7 @@ export function timeAgo(at: number, now = Date.now()): string {
  * (docs/GIT_WORKFLOW.md "The branch popover"): the situation and the action it
  * calls for. Diverged branches get no action: that is a merge, not a pull.
  */
-export function buildSync(checkout: CheckoutStatus | undefined, now = Date.now()): SyncModel {
+export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'publishRemote' | 'fetchedAt'> | undefined, now = Date.now()): SyncModel {
   const blank: SyncModel = { state: 'other', headline: '', ahead: 0, behind: 0, canCheck: false, checked: '', uncommitted: 0 }
   if (!checkout) return blank
   const uncommitted = checkout.changedFiles
@@ -381,6 +390,7 @@ export interface BranchRow {
   current: boolean
   /** Open in another worktree: choosing it shows that checkout instead. */
   rootId?: string
+  worktreePath?: string
   upstream?: string
   gone: boolean
   ahead: number
@@ -408,6 +418,7 @@ export function buildBranchRows(
       const current = branch.name === listing.current
       return {
         name: branch.name, current, rootId: current ? undefined : branch.rootId,
+        ...(branch.worktreePath ? { worktreePath: branch.worktreePath } : {}),
         upstream: branch.upstream, gone: !!branch.gone, ahead: branch.ahead ?? 0, behind: branch.behind ?? 0,
         last: [branch.committedAt ? timeAgo(branch.committedAt, now) : '', branch.subject ?? ''].filter(Boolean).join(', '),
       }

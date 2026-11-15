@@ -1030,6 +1030,29 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-branches > .ambio-checkouts__unplaced { margin: 10px; }
 
 .ambio-checkouts__repositories .ambio-checkout__title strong { font-size: 11px; font-weight: 700; }
+.ambio-scm__repository-pick {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  font: inherit;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+.ambio-scm__repository-pick:hover,
+.ambio-scm__repository-pick:focus-visible { background: var(--scm-row-hover); border-color: var(--scm-accent-dark); }
+.ambio-scm__repository-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ambio-checkouts__repositories .ambio-checkout__state { margin-top: 2px; color: var(--scm-muted); font-size: 10.5px; }
 
 /* Committing (docs/GIT_WORKFLOW.md stage 2): a message box and Commit, then

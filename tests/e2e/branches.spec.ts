@@ -455,6 +455,46 @@ test('a folder of repositories shows each branch and can locate its frame', asyn
   await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('sys_canvas')
 })
 
+test('nested Source Control keeps branch commands and commit drafts scoped to the selected repository', async () => {
+  await launch(REPOS)
+  const requests: Array<{ pathname: string; repository: string; body?: unknown }> = []
+  await page.route(/\/api\/checkouts\/(?:changes|stage|commit|branches|switch)(?:\?|$)/, async route => {
+    const request = route.request()
+    const { pathname, searchParams } = new URL(request.url())
+    const body = request.method() === 'POST' ? request.postDataJSON() : undefined
+    const repository = body?.repository ?? searchParams.get('repository')
+    requests.push({ pathname, repository, ...(body ? { body } : {}) })
+    const response = pathname.endsWith('/changes') ? {
+      branch: repository === 'web' ? 'redesign' : 'main',
+      files: [{ path: repository === 'web' ? 'frontend.ts' : 'backend.go', unstaged: 'M' }],
+    } : pathname.endsWith('/branches') ? { current: 'redesign', branches: [{ name: 'redesign' }, { name: 'feature' }] }
+      : pathname.endsWith('/commit') ? { files: 1, branch: 'main', commit: 'abc' }
+      : { files: 1, branch: 'feature' }
+    await route.fulfill({ json: response })
+  })
+  await page.locator('.ambio-branch-chip').click()
+  const panel = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await panel.getByRole('button', { name: 'web', exact: true }).click()
+  await expect(panel.getByLabel('frontend.ts, Modified')).toBeVisible()
+  await panel.getByLabel('Commit message').fill('Frontend draft')
+  await panel.getByRole('button', { name: 'Stage all' }).click()
+  await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/stage'))?.body).toMatchObject({ repository: 'web', paths: ['frontend.ts'], stage: true })
+  await panel.getByRole('button', { name: 'Switch branch…' }).click()
+  await panel.getByRole('button', { name: /feature/ }).click()
+  await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/switch'))?.body).toMatchObject({ repository: 'web', branch: 'feature' })
+  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
+  await panel.getByRole('button', { name: 'services/api', exact: true }).click()
+  await expect(panel.getByLabel('backend.go, Modified')).toBeVisible()
+  await expect(panel.getByLabel('Commit message')).toHaveValue('')
+  await panel.getByLabel('Commit message').fill('Backend commit')
+  await panel.getByRole('button', { name: 'Commit all 1' }).click()
+  await expect.poll(() => requests.find(entry => entry.pathname.endsWith('/commit'))?.body).toMatchObject({ repository: 'services/api', message: 'Backend commit' })
+  await panel.getByRole('button', { name: 'Repositories', exact: true }).click()
+  await panel.getByRole('button', { name: 'web', exact: true }).click()
+  await expect(panel.getByLabel('Commit message')).toHaveValue('Frontend draft')
+  expect(requests.every(entry => entry.repository === 'web' || entry.repository === 'services/api')).toBe(true)
+})
+
 test('changed files are listed, staged and committed from the branch menu', async () => {
   await launch(PARALLEL)
   await page.keyboard.press('ControlOrMeta+Shift+B')

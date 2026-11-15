@@ -21,16 +21,20 @@ const drafts = new Map<string, string>()
  * stage, unstage and discard. Opening a file shows it in Ambio's editor.
  * `between` sits under the Commit button: the branch's sync action.
  */
-export function SourceControlChanges({ workspaceId, branch, uncommitted, between, onNotice }: {
+export function SourceControlChanges({ workspaceId, repository, readOnly, branch, uncommitted, between, onNotice }: {
   workspaceId: string
+  repository?: string
+  readOnly?: boolean
   branch: string
   /** The snapshot's count; when it changes the list is read again. */
   uncommitted: number
   between?: React.ReactNode
   onNotice: (text: string | null, done: boolean) => void
 }) {
+  const draftKey = JSON.stringify([workspaceId, repository])
   const [changes, setChanges] = useState<CheckoutChange[] | null>(null)
-  const [message, setMessageState] = useState(() => drafts.get(workspaceId) ?? '')
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [message, setMessageState] = useState(() => drafts.get(draftKey) ?? '')
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
   const files = useGraphStore(state => state.files)
@@ -39,68 +43,80 @@ export function SourceControlChanges({ workspaceId, branch, uncommitted, between
 
   const setMessage = (value: string) => {
     setMessageState(value)
-    if (value) drafts.set(workspaceId, value)
-    else drafts.delete(workspaceId)
+    if (value) drafts.set(draftKey, value)
+    else drafts.delete(draftKey)
   }
 
-  const load = useCallback((signal?: AbortSignal) => apiListChanges(workspaceId, signal)
-    .then(result => setChanges(result.files))
+  const load = useCallback((signal?: AbortSignal) => apiListChanges(workspaceId, signal, repository)
+    .then(result => { setChanges(result.files); setLoadError(null) })
     .catch((error: unknown) => {
-      if (!(error instanceof Error && error.name === 'AbortError')) setChanges([])
-    }), [workspaceId])
+      if (!(error instanceof Error && error.name === 'AbortError')) {
+        setChanges(null)
+        setLoadError(error instanceof Error ? error.message : 'Could not read Git changes.')
+      }
+    }), [workspaceId, repository])
 
   useEffect(() => {
     const request = new AbortController()
     void load(request.signal)
     return () => request.abort()
-  }, [load, uncommitted])
+  }, [load, uncommitted, branch])
 
   const fileByPath = useMemo(() => new Map(files.map(file => [file.relPath, file])), [files])
+  const indexedPath = (path: string) => repository ? `${repository}/${path}` : path
   const systemName = useMemo(() => new Map(systems.map(system => [system.id, system.name])), [systems])
 
   const staged = (changes ?? []).filter(change => change.staged)
   const unstaged = (changes ?? []).filter(change => change.unstaged)
   const total = changes?.length ?? uncommitted
   const commitAll = staged.length === 0
-  const canCommit = !!message.trim() && total > 0 && busy === null
+  const canCommit = !readOnly && !!message.trim() && !!changes?.length && busy === null
+
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
 
   const act = async (key: string, work: () => Promise<string | null>) => {
     setBusy(key)
     onNotice(null, false)
     try {
       const done = await work()
-      if (done) onNotice(done, true)
+      if (done && mounted.current) onNotice(done, true)
     } catch (error) {
-      onNotice(error instanceof Error ? error.message : 'Git refused without saying why.', false)
+      if (mounted.current) onNotice(error instanceof Error ? error.message : 'Git refused without saying why.', false)
     } finally {
-      setBusy(null)
-      await load()
+      if (mounted.current) {
+        setBusy(null)
+        await load()
+      }
       await useCheckoutStore.getState().refresh(workspaceId)
     }
   }
 
   const stage = (paths: string[], to: boolean) => act(`${to ? 'stage' : 'unstage'}:${paths.join('\n')}`, async () => {
-    await apiStageChanges(workspaceId, paths, to)
+    await apiStageChanges(workspaceId, paths, to, repository)
     return null
   })
 
   const discard = (change: CheckoutChange) => act(`discard:${change.path}`, async () => {
     setConfirmDiscard(null)
-    await apiDiscardChanges(workspaceId, [change.path])
+    await apiDiscardChanges(workspaceId, [change.path], repository)
     return change.untracked ? `Deleted ${change.path}.` : `Discarded the changes to ${change.path}.`
   })
 
   const commit = () => {
     if (!canCommit) return
     void act('commit', async () => {
-      const result = await apiCommit(workspaceId, message.trim(), commitAll)
+      const result = await apiCommit(workspaceId, message.trim(), commitAll, repository)
       setMessage('')
       return `Committed ${result.files} file${result.files === 1 ? '' : 's'} to ${result.branch} as ${result.commit}.`
     })
   }
 
   const open = (change: CheckoutChange) => {
-    const file = fileByPath.get(change.path)
+    const file = fileByPath.get(indexedPath(change.path))
     if (!file) return
     useSourcePreviewStore.getState().open({ fileId: file.id, workspaceId, name: change.path.split('/').pop() ?? change.path, lineStart: 1, wholeFile: true })
   }
@@ -110,7 +126,7 @@ export function SourceControlChanges({ workspaceId, branch, uncommitted, between
     const slash = change.path.lastIndexOf('/')
     const name = change.path.slice(slash + 1)
     const folder = slash > 0 ? change.path.slice(0, slash) : ''
-    const file = fileByPath.get(change.path)
+    const file = fileByPath.get(indexedPath(change.path))
     const system = file?.systemId ? systemName.get(file.systemId) : undefined
     const state = change.conflicted ? 'Conflicted' : STATE_NAMES[letter] ?? letter
     const key = `${inIndex ? 'staged' : 'changes'}:${change.path}`
@@ -124,13 +140,13 @@ export function SourceControlChanges({ workspaceId, branch, uncommitted, between
           {folder && <span className="ambio-scm-file__folder">{folder}</span>}
           {system && <span className="ambio-scm-file__system">{system}</span>}
         </button>
-        <span className="ambio-scm-file__tools" role="toolbar" aria-label={`${change.path} actions`}>
+        {!readOnly && <span className="ambio-scm-file__tools" role="toolbar" aria-label={`${change.path} actions`}>
           {!inIndex && <ToolButton icon="discard" label={change.untracked ? 'Delete file…' : 'Discard changes…'} danger
             hint="asks first" disabled={busy !== null} onClick={() => setConfirmDiscard(confirmDiscard === key ? null : key)} />}
           {inIndex
             ? <ToolButton icon="minus" label="Unstage" disabled={busy !== null} onClick={() => void stage([change.path], false)} />
             : <ToolButton icon="plus" label="Stage" disabled={busy !== null || change.conflicted} onClick={() => void stage([change.path], true)} />}
-        </span>
+        </span>}
         <span className="ambio-scm-file__state" title={state} aria-hidden="true">{letter}</span>
         {confirmDiscard === key && (
           <div className="ambio-worktree__confirm ambio-scm-file__confirm" role="group" aria-label="Confirm discard">
@@ -146,7 +162,7 @@ export function SourceControlChanges({ workspaceId, branch, uncommitted, between
   }
 
   return <>
-    {total > 0 && (
+    {!readOnly && total > 0 && (
       <div className="ambio-scm-commit">
         <textarea
           ref={messageRef}
@@ -171,19 +187,20 @@ export function SourceControlChanges({ workspaceId, branch, uncommitted, between
       </div>
     )}
     {between}
+    {loadError && <p className="ambio-sync__error" role="alert">{loadError}</p>}
     {staged.length > 0 && <>
-      <SectionLabel count={staged.length} tools={
+      <SectionLabel count={staged.length} tools={!readOnly && (
         <ToolButton icon="minus" label="Unstage all" disabled={busy !== null} onClick={() => void stage(staged.map(change => change.path), false)} />
-      }>Staged changes</SectionLabel>
+      )}>Staged changes</SectionLabel>
       <ul className="ambio-scm-files" aria-label="Staged changes">{staged.map(change => row(change, true))}</ul>
     </>}
-    <SectionLabel count={unstaged.length || undefined} tools={unstaged.length > 0 ? (
+    <SectionLabel count={unstaged.length || undefined} tools={!readOnly && unstaged.length > 0 ? (
       <ToolButton icon="plus" label="Stage all" disabled={busy !== null}
         onClick={() => void stage(unstaged.filter(change => !change.conflicted).map(change => change.path), true)} />
     ) : undefined}>Changes</SectionLabel>
     {unstaged.length > 0
       ? <ul className="ambio-scm-files" aria-label="Changes">{unstaged.map(change => row(change, false))}</ul>
-      : (
+      : !loadError && (
         <div className="ambio-scm__row ambio-sync__tree">
           <GitIcon name="clean" size={14} />
           <span>{changes === null && uncommitted > 0 ? 'Reading changes…' : staged.length > 0 ? 'Everything else is committed' : 'No uncommitted changes'}</span>

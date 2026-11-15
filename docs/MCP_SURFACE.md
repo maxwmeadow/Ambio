@@ -64,6 +64,10 @@ in the surface for exactly that reason.
 | `update_work` | `note_work`, `finish_work` (via `done`) |
 | `investigation` | start, hypothesis, run, verdict, note, conclude, stop, case, list, get - see INVESTIGATIONS.md |
 
+With `get_architecture(scope: "branches")`, use `repository` for a nested
+repository's branch review. The optional `id` selects a branch currently
+checked out there or in one of its linked worktrees.
+
 Large architecture maps use `edit_systems` with `begin_session`, repeated
 `add_chunk` calls, and `commit_session`. The session and its chunk IDs are
 stored in SQLite, so `session_status` can resume after an MCP restart. The

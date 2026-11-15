@@ -633,7 +633,7 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read any part of the architecture map. Use `scope` to say what you want: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes (recent moves, renames, regroupings) | branches (every checkout, what each changes; id = a branch to review). Start here before editing anything.",
+    description: "Read the map before editing. Scopes: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes | branches (checkouts and overlays; id selects a branch to review).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -644,6 +644,7 @@ const CORE_TOOLS = [
         limit: { type: 'number' },
         minWeight: { type: 'number', description: 'cross_dependencies: ignore edges lighter than this' },
         status: { type: 'string', description: 'infra: filter by confirmed/proposed' },
+        repository: { type: 'string', description: 'branches: nested repository folder' },
       },
     },
   },
@@ -2646,7 +2647,7 @@ Steps to execute:
             overlay: Array<{ path: string; change: string; systemId?: string }>
           }>
           collisions: Array<{ systemName: string; branches: Array<{ rootId: string; branch: string; files: string[] }> }>
-          repositories?: Array<{ folder: string; branch: string; headState: string; changedFiles: number; ahead: number; behind: number }>
+          repositories?: Array<{ folder: string; branch: string; headState: string; changedFiles: number; ahead: number; behind: number; worktrees?: Array<{ branch: string; headState: string }> }>
         }
         if (snapshot.vcs === 'none') {
           result = { branches: [], note: 'This project is not a Git repository.' }
@@ -2658,9 +2659,27 @@ Steps to execute:
           folder: repository.folder, branch: repository.branch || repository.headState,
           ...(repository.changedFiles ? { uncommitted: repository.changedFiles } : {}),
           ...(repository.ahead || repository.behind ? { ahead: repository.ahead, behind: repository.behind } : {}),
+          ...(repository.worktrees?.length ? { worktrees: repository.worktrees.map(tree => tree.branch || tree.headState) } : {}),
         }))
+        const wanted = typeof args.id === 'string' ? args.id : ''
+        if (typeof args.repository === 'string' && args.repository) {
+          const repository = repositories.find(entry => entry.folder === args.repository)
+          if (!repository) throw new Error(`No repository named "${args.repository}". Repositories: ${repositories.map(entry => entry.folder).join(', ')}`)
+          const params = new URLSearchParams({ workspace: project.workspaceId, repository: repository.folder })
+          if (wanted) params.set('branch', wanted)
+          const reviewRes = await fetch(`${API_BASE}/api/checkouts/review?${params}`)
+          if (!reviewRes.ok) throw new Error(`review failed: ${await reviewRes.text()}`)
+          const body = await reviewRes.json() as { branch: string; base: string; files: number; claims: Array<{ title: string; internal?: boolean }>; message?: string }
+          result = {
+            repository,
+            review: { branch: body.branch, against: body.base, files: body.files,
+              claims: body.claims.filter(claim => !claim.internal).map(claim => claim.title),
+              ...(body.message ? { note: body.message } : {}) },
+          }
+          break
+        }
         if (snapshot.vcs === 'repos') {
-          result = { repositories, note: 'This project is a folder holding several Git repositories.' }
+          result = { repositories, note: 'Pass repository to review its branch, or specify id for one of its linked worktrees.' }
           break
         }
         const systems = await queryDb(project.workspaceId, 'SELECT id, name FROM systems WHERE workspace_id = ?', [project.workspaceId]) as Array<{ id: string; name: string }>
@@ -2690,7 +2709,6 @@ Steps to execute:
           .filter(collision => !mine || collision.branches.some(branch => branch.rootId === mine.rootId))
           .map(collision => ({ system: collision.systemName, branches: collision.branches.map(branch => branch.branch) }))
         let review: unknown
-        const wanted = typeof args.id === 'string' ? args.id : ''
         if (wanted) {
           const target = snapshot.checkouts.find(checkout => checkout.branch === wanted || checkout.rootId === wanted)
           if (!target) throw new Error(`No checkout is on "${wanted}". Branches: ${snapshot.checkouts.map(checkout => checkout.branch).join(', ')}`)

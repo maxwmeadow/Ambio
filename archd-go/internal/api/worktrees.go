@@ -329,7 +329,7 @@ func (s *Server) syncWorkspaceWorktrees(
 				seed = gitworktree.Head{Branch: prior.Branch, Commit: prior.HeadCommit}
 			}
 			indexer.SeedHead(root.ID, seed)
-			indexer.SeedRepositories(root, s.nestedRepositories(root))
+			indexer.SeedRepositories(sqlDB, root, s.nestedRepositories(root))
 		}
 		rootChanged := !known || !prior.IsActive || prior.Branch != root.Branch ||
 			prior.HeadCommit != root.HeadCommit || prior.IsPrimary != root.IsPrimary ||
@@ -472,6 +472,8 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			// Indexed by the sync that ran before this one was queued.
 			fullIndex = false
 		}
+		repositoryHeads := indexer.RepositoryHeads(root, s.cachedNestedRepositories(root))
+		checkpoint := true
 		if fullIndex {
 			// Cleared here, not when asked: a full index already under way
 			// must not have its files deleted from under it.
@@ -513,6 +515,7 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			}
 			if err != nil {
 				log.Printf("api: reconcile %s: %v", root.Path, err)
+				checkpoint = false
 			}
 			snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
 			needsCluster := snapshot != nil && len(snapshot.Files) > 0 &&
@@ -522,6 +525,11 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 				if err := indexer.ClusterOnly(sqlDB, root); err != nil {
 					log.Printf("api: cluster-only %s: %v", root.Path, err)
 				}
+			}
+		}
+		if checkpoint {
+			if err := indexer.SaveIndexedRepositoryHeads(sqlDB, root, repositoryHeads); err != nil {
+				log.Printf("api: checkpoint repository HEADs for %s: %v", root.Path, err)
 			}
 		}
 
@@ -669,6 +677,18 @@ func (s *Server) startWorktreeMonitor(
 			case <-resync:
 				reconcile()
 			case <-checkoutPoll.C:
+				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {
+					moved := false
+					for _, repository := range s.cachedNestedRepositories(floor) {
+						moved = indexer.NoteRepositoryHead(sqlDB, floor, repository) || moved
+					}
+					s.mu.RLock()
+					syncing := s.rootSyncing[floor.ID]
+					s.mu.RUnlock()
+					if moved && !syncing {
+						s.launchRootSync(sqlDB, floor, false)
+					}
+				}
 				lastCheckouts = s.pushCheckoutChanges(sqlDB, workspaceID, lastCheckouts)
 			case <-notGit:
 				if _, err := os.Stat(filepath.Join(anchorPath, ".git")); err != nil || !watch() {

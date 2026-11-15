@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { createPortal } from 'react-dom'
 import { CHECKOUTS_CHANGED, REVIEW_BRANCH, useCheckoutStore } from '../store/checkoutStore'
 import { useCommandHandlers } from '../app/commands'
-import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, focusedCheckout, homePath, type OverlayLens, type SyncState } from './checkoutModel'
+import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, checkoutName, focusedCheckout, homePath, type OverlayLens, type SyncState } from './checkoutModel'
 import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
@@ -68,11 +68,13 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const snapshot = useCheckoutStore(state => (state.workspaceId === workspaceId ? state.snapshot : null))
   const chip = useMemo(() => buildBranchChip(snapshot), [snapshot])
   const repositories = useMemo(() => buildRepositoryRows(snapshot), [snapshot])
+  const [repository, setRepository] = useState<string>()
+  const selectedRepository = snapshot?.repositories?.find(entry => entry.folder === repository)
   const systems = useGraphStore(state => state.systems)
   const frameIds = useMemo(() => new Set(systems.filter(system => system.kind === 'repository').map(system => system.id)), [systems])
   const showOnMap = useShowOnMap(false)
   // A folder of repositories has no checkout of its own worth a row.
-  const rows = useMemo(() => (chip.repositories ? [] : buildCheckoutRows(snapshot)), [snapshot, chip.repositories])
+  const rows = useMemo(() => (chip.repositories && !repository ? [] : buildCheckoutRows(snapshot, repository)), [snapshot, chip.repositories, repository])
   const lens = useCheckoutStore(state => state.lens)
   const setLens = useCheckoutStore(state => state.setLens)
   const unplaced = useCheckoutStore(state => state.unplaced)
@@ -85,21 +87,29 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
   // "Review this branch" swaps the popover's list for that branch's claims.
-  const [reviewing, setReviewing] = useState<{ rootId: string; name: string } | null>(null)
+  const [reviewing, setReviewing] = useState<{ rootId?: string; repository?: string; name: string } | null>(null)
   const [review, setReview] = useState<BranchReview | null>(null)
   const [reviewError, setReviewError] = useState<string | null>(null)
   // Checking the remote when the popover opens, and why that failed.
   const [checking, setChecking] = useState(false)
   const [checkError, setCheckError] = useState<string | null>(null)
   const focused = useMemo(() => focusedCheckout(snapshot), [snapshot])
-  const sync = useMemo(() => buildSync(focused), [focused])
+  const syncTarget = repository ? selectedRepository : focused
+  const sync = useMemo(() => buildSync(syncTarget), [syncTarget])
   const floorRow = rows.find(row => row.focused)
+  const selectedRow = selectedRepository ? {
+    rootId: '',
+    name: checkoutName(selectedRepository),
+    path: selectedRepository.path ?? selectedRepository.folder,
+    canSwitch: selectedRepository.headState !== 'none' && !selectedRepository.submodule,
+    agents: [],
+  } : repository ? undefined : floorRow
   const branchList = useMemo(() => buildBranchRows(branches, query), [branches, query])
   const others = rows.filter(row => !row.focused)
   // The branch menu proper, as opposed to a review, a folder of repositories
   // or a folder without Git. Its header stays put while the branch list is
   // open under it.
-  const mainView = !chip.repositories && !chip.plain && !reviewing
+  const mainView = !chip.plain && !reviewing && (!!selectedRepository || (!chip.repositories && !repository))
   const picking = mainView && branches !== null
   const setSelectedNode = useGraphStore(state => state.setSelectedNode)
   const setInspectedNode = useGraphStore(state => state.setInspectedNode)
@@ -109,7 +119,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     setReviewError(null)
     if (!reviewing) return
     const request = new AbortController()
-    apiGetBranchReview(workspaceId, reviewing.rootId, undefined, request.signal)
+    apiGetBranchReview(workspaceId, reviewing.rootId, undefined, request.signal, reviewing.repository, reviewing.repository ? reviewing.name : undefined)
       .then(setReview)
       .catch((error: unknown) => {
         if (!(error instanceof Error && error.name === 'AbortError')) {
@@ -135,17 +145,23 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   // Opening the popover asks the remote what is new, so "3 to pull" is true
   // now rather than as of the last fetch someone happened to run. A fetch
   // changes only remote-tracking refs (docs/GIT_WORKFLOW.md principle 3).
-  const checkRemote = useCallback(() => {
-    const floor = focusedCheckout(useCheckoutStore.getState().snapshot)
-    if (!floor || floor.headState !== 'commit' || !(floor.upstream || floor.publishRemote)) return
+  const checkRemote = useCallback(async (signal: AbortSignal) => {
+    const fresh = useCheckoutStore.getState().snapshot
+    if (signal.aborted || fresh?.workspaceId !== workspaceId) return
+    const floor = repository ? fresh.repositories?.find(entry => entry.folder === repository) : focusedCheckout(fresh)
+    if (!floor || ('submodule' in floor && floor.submodule) || floor.headState !== 'commit' || !(floor.upstream || floor.publishRemote)) return
     if (floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
     setChecking(true)
     setCheckError(null)
-    apiSyncCheckout(workspaceId, 'fetch')
-      .then(() => useCheckoutStore.getState().refresh(workspaceId))
-      .catch((error: unknown) => setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.'))
-      .finally(() => setChecking(false))
-  }, [workspaceId])
+    try {
+      await apiSyncCheckout(workspaceId, 'fetch', repository)
+      if (!signal.aborted) await useCheckoutStore.getState().refresh(workspaceId)
+    } catch (error) {
+      if (!signal.aborted) setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
+    } finally {
+      if (!signal.aborted) setChecking(false)
+    }
+  }, [workspaceId, repository])
 
   const toggle = useCallback(() => {
     setNotice(null)
@@ -157,8 +173,11 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   // which started two fetches and the second was refused as already running.
   useEffect(() => {
     if (!open) return
+    const request = new AbortController()
     updatePosition()
-    void useCheckoutStore.getState().refresh(workspaceId).then(checkRemote)
+    setChecking(false)
+    void useCheckoutStore.getState().refresh(workspaceId).then(() => checkRemote(request.signal))
+    return () => request.abort()
   }, [open, updatePosition, workspaceId, checkRemote])
 
   useCommandHandlers({ 'view.checkouts': toggle })
@@ -172,12 +191,18 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
 
   useEffect(() => {
     if (!open) return
-    const closeOnEscape = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false) }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || busy !== null || checking) return
+      if (reviewing) setReviewing(null)
+      else if (branches) closeBranches()
+      else if (repository) setRepository(undefined)
+      else setOpen(false)
+    }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [open])
+  }, [open, busy, checking, branches, repository, reviewing])
 
-  useEffect(() => { setOpen(false) }, [workspaceId])
+  useEffect(() => { setOpen(false); setRepository(undefined) }, [workspaceId])
   useEffect(() => {
     const reviewBranch = (event: Event) => {
       const detail = (event as CustomEvent<{ rootId: string; name: string }>).detail
@@ -190,6 +215,14 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     return () => window.removeEventListener(REVIEW_BRANCH, reviewBranch)
   }, [updatePosition])
   useEffect(() => { if (!open) { setReviewing(null); closeBranches(); setConfirmDiscard(null); setCheckError(null) } }, [open])
+
+  const selectRepository = (folder?: string) => {
+    closeBranches()
+    setReviewing(null)
+    setNotice(null)
+    setCheckError(null)
+    setRepository(folder)
+  }
 
   const showOnFloor = async (rootId: string) => {
     setShowing(rootId)
@@ -239,17 +272,18 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const toggleBranches = () => {
     if (branches) { closeBranches(); setNotice(null); return }
     void act('branches', async () => {
-      setBranches(await apiListBranches(workspaceId))
+      setBranches(await apiListBranches(workspaceId, repository))
       return null
     })
   }
 
-  const switchTo = (branch: { name: string; rootId?: string }) => act(`switch:${branch.name}`, async () => {
+  const switchTo = (branch: { name: string; rootId?: string; worktreePath?: string }) => act(`switch:${branch.name}`, async () => {
+    if (branch.worktreePath) return `${branch.name} is checked out in ${branch.worktreePath}.`
     if (branch.rootId) {
       // Git keeps a branch in one worktree at a time: show that one instead.
       await apiFocusCheckout(workspaceId, branch.rootId)
     } else {
-      await apiSwitchBranch(workspaceId, branch.name)
+      await apiSwitchBranch(workspaceId, branch.name, false, repository)
     }
     closeBranches()
     return null
@@ -257,15 +291,15 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
 
   const createBranch = (name: string) => act(`create:${name}`, async () => {
     const from = branches?.current
-    await apiSwitchBranch(workspaceId, name, true)
+    await apiSwitchBranch(workspaceId, name, true, repository)
     closeBranches()
     return from ? `Created ${name} from ${from}. The Floor is on it now.` : `Created ${name}.`
   })
 
   const deleteBranch = (name: string) => act(`delete:${name}`, async () => {
     setConfirmDelete(null)
-    await apiDeleteBranch(workspaceId, name)
-    setBranches(await apiListBranches(workspaceId))
+    await apiDeleteBranch(workspaceId, name, repository)
+    setBranches(await apiListBranches(workspaceId, repository))
     return `Deleted ${name}.`
   })
 
@@ -283,16 +317,16 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
       else closeBranches()
     } else if (event.key === 'Enter' && busy === null) {
       const only = branchList.rows.length === 1 ? branchList.rows[0] : null
-      if (only && !only.current) void switchTo(only)
+      if (only && !only.current && !only.worktreePath) void switchTo(only)
       else if (branchList.create && branchList.rows.length === 0) void createBranch(branchList.create)
     }
   }
 
   const SYNCING: Record<CheckoutSyncAction, string> = { fetch: 'Checking…', pull: 'Pulling…', push: 'Pushing…', publish: 'Publishing…' }
   const runSync = (kind: CheckoutSyncAction) => act(`sync:${kind}`, async () => {
-    const floor = focused
+    const floor = syncTarget
     setCheckError(null)
-    await apiSyncCheckout(workspaceId, kind)
+    await apiSyncCheckout(workspaceId, kind, repository)
     const count = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
     if (kind === 'pull' && floor) return `Pulled ${count(floor.behind)}. Review Changes shows what they changed on the map.`
     if (kind === 'push' && floor) return `Pushed ${count(floor.ahead)} to ${floor.upstream}.`
@@ -300,8 +334,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     return null
   })
 
-  const openCheckout = async (rootId: string, how: 'reveal' | 'editor') => {
-    const result = await window.ambio?.openCheckout?.(workspaceId, rootId, how)
+  const openCheckout = async (rootId: string, how: 'reveal' | 'editor', repositoryFolder?: string) => {
+    const result = await window.ambio?.openCheckout?.(workspaceId, rootId, how, repositoryFolder)
     setNoticeDone(false)
     setNotice(result && !result.ok ? result.detail : null)
   }
@@ -352,35 +386,41 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             <header className="ambio-checkouts__header">
               <div className="ambio-scm__titlebar">
                 <span>Source control</span>
-                {mainView && floorRow && <div className="ambio-scm__title-tools">
-                  {sync.canCheck && (
+                {mainView && selectedRow && <div className="ambio-scm__title-tools">
+                  {repository && <button type="button" className="ambio-checkouts__back" disabled={busy !== null || checking} onClick={() => selectRepository()}>Repositories</button>}
+                  {sync.canCheck && !selectedRepository?.submodule && (
                     <ToolButton icon="refresh" label="Check for updates" hint="fetch from the remote; changes no files"
                       disabled={checking || busy !== null} spinning={checking || busy === 'sync:fetch'} onClick={() => void runSync('fetch')} />
                   )}
-                  <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(floorRow.rootId, 'reveal')} />
-                  <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(floorRow.rootId, 'editor')} />
+                  {selectedRepository?.headState === 'commit' && <ToolButton icon="review" label="Review this branch"
+                    onClick={() => setReviewing({ name: selectedRepository.branch, repository })} />}
+                  <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(selectedRow.rootId, 'reveal', repository)} />
+                  <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(selectedRow.rootId, 'editor', repository)} />
                 </div>}
               </div>
-              {mainView && floorRow ? (
+              {mainView && selectedRow ? (
                 <div className="ambio-scm__branch">
-                  {floorRow.canSwitch ? (
-                    <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${floorRow.name}. Switch branch…`}
+                  {repository && <strong className="ambio-scm__repository-name" title={repository}>{repository}</strong>}
+                  {selectedRow.canSwitch ? (
+                    <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
                       aria-expanded={picking} data-open={picking || undefined}
                       disabled={busy === 'branches'} onClick={toggleBranches}>
-                      <GitIcon name="branch" size={14} /><span>{floorRow.name}</span><GitIcon name="chevronDown" size={12} />
+                      <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><GitIcon name="chevronDown" size={12} />
                     </button>
-                  ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{floorRow.name}</span></span>}
+                  ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>}
                   {/* Left-to-right marks keep the path's own order while the
                       ellipsis, set right-to-left, trims its start. */}
-                  <p className="ambio-checkouts__path" title={floorRow.path}>{'‎'}{homePath(floorRow.path)}{'‎'}</p>
-                  {others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
+                  <p className="ambio-checkouts__path" title={selectedRow.path}>{'‎'}{homePath(selectedRow.path)}{'‎'}</p>
+                  {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
+                  {!repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
                 </div>
               ) : (
                 <div className="ambio-scm__view">
                   <div>
-                    <h2>{chip.repositories ? 'Repositories' : chip.plain ? 'No Git' : reviewing ? `Review ${reviewing.name}` : 'Branches and worktrees'}</h2>
-                    {chip.repositories ? <p>Each repository in this folder</p> : chip.plain ? <p>This folder is not a Git repository</p>
-                      : reviewing ? <p>{review ? `Against ${review.base || 'its base'}, ${review.files} file${review.files === 1 ? '' : 's'}` : 'Reading the branch…'}</p> : null}
+                    <h2>{reviewing ? `Review ${reviewing.name}` : chip.repositories ? 'Repositories' : chip.plain ? 'No Git' : 'Branches and worktrees'}</h2>
+                    {reviewing ? <p>{reviewing.repository && `${reviewing.repository} `}
+                      {review ? `Against ${review.base || 'its base'}, ${review.files} file${review.files === 1 ? '' : 's'}` : 'Reading the branch…'}</p>
+                      : chip.repositories ? <p>Each repository in this folder</p> : chip.plain ? <p>This folder is not a Git repository</p> : null}
                   </div>
                   {chip.repositories > 0 && <output>{chip.repositories}</output>}
                   {reviewing && <button type="button" className="ambio-checkouts__back" onClick={() => setReviewing(null)}>← Back</button>}
@@ -406,7 +446,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       <button
                         type="button"
                         className="ambio-branches__pick"
-                        disabled={busy !== null || row.current}
+                        disabled={busy !== null || row.current || !!row.worktreePath}
                         aria-current={row.current || undefined}
                         title={row.current ? `The Floor is on ${row.name}` : row.rootId ? `Show ${row.name}'s worktree on the Floor` : `Switch the Floor to ${row.name}`}
                         onClick={() => void switchTo(row)}
@@ -416,7 +456,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                           <span className="ambio-branches__name">{row.name}</span>
                           <span className="ambio-branches__meta">
                             {row.current ? <span className="ambio-branches__where">on the Floor</span>
-                              : row.rootId ? <span className="ambio-branches__where">in a worktree</span> : null}
+                              : row.rootId || row.worktreePath ? <span className="ambio-branches__where">in a worktree</span> : null}
                             {row.gone ? <span>gone from the remote</span>
                               : row.upstream ? (row.behind > 0 || row.ahead > 0) && (
                                 <span className="ambio-branches__counts" aria-label={`${row.behind} to pull, ${row.ahead} to push from ${row.upstream}`}>
@@ -431,9 +471,11 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       <div className="ambio-branches__tools" role="toolbar" aria-label={`${row.name} actions`}>
                         {row.rootId && <ToolButton icon="review" label="Review this branch" hint="what it changes in the architecture"
                           onClick={() => { closeBranches(); setReviewing({ rootId: row.rootId!, name: row.name }) }} />}
+                        {row.worktreePath && repository && <ToolButton icon="review" label="Review this branch" hint={row.worktreePath}
+                          onClick={() => { closeBranches(); setReviewing({ repository, name: row.name }) }} />}
                         {row.rootId && <ToolButton icon="folder" label="Reveal folder" hint="its worktree" onClick={() => void openCheckout(row.rootId!, 'reveal')} />}
                         <ToolButton icon="copy" label="Copy name" onClick={() => copyName(row.name)} />
-                        {!row.current && !row.rootId && (
+                        {!row.current && !row.rootId && !row.worktreePath && (
                           <ToolButton icon="trash" label="Delete branch…" hint="asks first; Git keeps a branch whose commits are nowhere else" danger
                             disabled={busy !== null} onClick={() => setConfirmDelete(confirmDelete === row.name ? null : row.name)} />
                         )}
@@ -483,12 +525,13 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               </div>
             ) : (<>
             <div className="ambio-checkouts__body">
-              {floorRow && (
+              {mainView && selectedRow && (
                 <article className="ambio-checkout ambio-sync" data-focused data-state={sync.state}>
-                  <SourceControlChanges workspaceId={workspaceId} branch={floorRow.name} uncommitted={sync.uncommitted}
+                  <SourceControlChanges key={JSON.stringify([workspaceId, repository])} workspaceId={workspaceId} repository={repository}
+                    readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
                     onNotice={(text, done) => { setNotice(text); setNoticeDone(done) }}
                     between={<>
-                      {sync.action && (
+                      {sync.action && !selectedRepository?.submodule && (
                         <button
                           type="button"
                           className="ambio-sync__action"
@@ -526,9 +569,9 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
                     </div>
                   </>}
-                  {floorRow.agents.length > 0 && (
+                  {selectedRow.agents.length > 0 && (
                     <ul className="ambio-checkout__agents">
-                      {floorRow.agents.map(agent => (
+                      {selectedRow.agents.map(agent => (
                         <li key={agent.id} title={agent.goal}><GitIcon name="agent" size={13} /><span>{agent.name}</span> {agent.goal}</li>
                       ))}
                     </ul>
@@ -574,11 +617,11 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       )}
                       <div className="ambio-worktree__tools" role="toolbar" aria-label={`${row.name} actions`}>
                         {row.canShow && <ToolButton icon="eye" label="Show on the Floor" disabled={showing !== null} spinning={showing === row.rootId} onClick={() => void showOnFloor(row.rootId)} />}
-                        {row.canReview && <ToolButton icon="review" label="Review this branch" hint="what it changes in the architecture" onClick={() => setReviewing({ rootId: row.rootId, name: row.name })} />}
+                        {row.canReview && <ToolButton icon="review" label="Review this branch" hint="what it changes in the architecture" onClick={() => setReviewing({ rootId: row.rootId, repository, name: row.name })} />}
                         {row.ambioRun && <ToolButton icon="apply" label={`Apply to ${chip.label}`} hint="bring this run's work in as uncommitted changes" disabled={busy !== null} spinning={busy === `apply:${row.rootId}`} onClick={() => void finishRun(row.rootId, 'apply')} />}
                         {row.ambioRun && <ToolButton icon="trash" label="Discard…" hint="asks before anything is removed" danger disabled={busy !== null} onClick={() => setConfirmDiscard(confirmDiscard === row.rootId ? null : row.rootId)} />}
-                        <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(row.rootId, 'reveal')} />
-                        <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(row.rootId, 'editor')} />
+                        <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(row.rootId, 'reveal', repository)} />
+                        <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(row.rootId, 'editor', repository)} />
                       </div>
                       {confirmDiscard === row.rootId && (
                         <div className="ambio-worktree__confirm" role="group" aria-label="Confirm discard">
@@ -591,7 +634,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   ))}
                 </section>
               )}
-              {repositories.length > 0 && (
+              {!selectedRepository && repositories.length > 0 && (
                 <section className="ambio-checkouts__repositories" aria-label="Repositories in this folder">
                   {!chip.repositories && <SectionLabel count={repositories.length}>Inside this repository</SectionLabel>}
                   {repositories.map(repository => {
@@ -599,7 +642,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                     return (
                       <article className="ambio-checkout" key={repository.folder}>
                         <div className="ambio-checkout__title">
-                          <strong title={repository.folder}>{repository.folder}</strong>
+                          <button type="button" className="ambio-scm__repository-pick" title={repository.folder}
+                            onClick={() => selectRepository(repository.folder)}>{repository.folder}</button>
                           <span className="ambio-checkout__tag ambio-checkout__tag--quiet">{repository.name}</span>
                           {frameId && frameIds.has(frameId) && (
                             <ToolButton icon="eye" label={`Show ${repository.folder} on the Floor`} onClick={() => {

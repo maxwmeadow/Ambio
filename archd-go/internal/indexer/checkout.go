@@ -69,13 +69,15 @@ type checkoutState struct {
 	// repository is a repository nested inside the root (one of several under
 	// a parent folder, or a submodule), relative to the root; "" for the
 	// root's own repository.
-	repository string
-	checkout   gitworktree.Checkout
-	located    bool
-	lookedAt   time.Time
-	head       gitworktree.Head
-	headKnown  bool
-	move       *headMove
+	repository       string
+	checkout         gitworktree.Checkout
+	located          bool
+	lookedAt         time.Time
+	head             gitworktree.Head
+	headKnown        bool
+	indexedHead      gitworktree.Head
+	indexedHeadKnown bool
+	move             *headMove
 }
 
 var (
@@ -114,7 +116,7 @@ func SeedHead(rootID string, head gitworktree.Head) {
 
 // SeedRepositories records the HEAD of each repository nested in a root, so
 // the first branch switch inside one is recognized as a switch.
-func SeedRepositories(root db.Root, repositories []string) {
+func SeedRepositories(sqlDB *sql.DB, root db.Root, repositories []string) {
 	for _, repository := range repositories {
 		checkout, err := gitworktree.Locate(filepath.Join(root.Path, filepath.FromSlash(repository)))
 		if err != nil {
@@ -128,10 +130,57 @@ func SeedRepositories(root db.Root, repositories []string) {
 		state.mu.Lock()
 		if !state.headKnown {
 			state.repository, state.checkout, state.located = repository, checkout, true
+			var saved gitworktree.Head
+			err := sqlDB.QueryRow(`SELECT branch, head_commit FROM nested_repository_heads WHERE root_id=? AND folder=?`, root.ID, repository).
+				Scan(&saved.Branch, &saved.Commit)
+			if err == nil {
+				head = saved
+				state.indexedHead, state.indexedHeadKnown = saved, true
+			} else if err != sql.ErrNoRows {
+				log.Printf("journal: read indexed HEAD for %s: %v", repository, err)
+			}
 			state.head, state.headKnown = head, true
 		}
 		state.mu.Unlock()
 	}
+}
+
+// RepositoryHeads reads the live HEADs once at the start of a root sync.
+func RepositoryHeads(root db.Root, repositories []string) map[string]gitworktree.Head {
+	heads := make(map[string]gitworktree.Head, len(repositories))
+	for _, folder := range repositories {
+		checkout, err := gitworktree.Locate(filepath.Join(root.Path, filepath.FromSlash(folder)))
+		if err == nil && !checkout.Busy(gitLockStale) {
+			if head, err := checkout.ReadHead(); err == nil {
+				heads[folder] = head
+			}
+		}
+	}
+	return heads
+}
+
+// SaveIndexedRepositoryHeads checkpoints a completed root sync only for
+// checkouts that kept the same HEAD throughout it.
+func SaveIndexedRepositoryHeads(sqlDB *sql.DB, root db.Root, heads map[string]gitworktree.Head) error {
+	folders := make([]string, 0, len(heads))
+	for folder := range heads {
+		folders = append(folders, folder)
+	}
+	for folder, current := range RepositoryHeads(root, folders) {
+		if current != heads[folder] {
+			continue
+		}
+		if _, err := sqlDB.Exec(`INSERT INTO nested_repository_heads(root_id,folder,branch,head_commit) VALUES(?,?,?,?)
+			ON CONFLICT(root_id,folder) DO UPDATE SET branch=excluded.branch, head_commit=excluded.head_commit`,
+			root.ID, folder, current.Branch, current.Commit); err != nil {
+			return err
+		}
+		state := checkoutFor(root.ID + "|" + folder)
+		state.mu.Lock()
+		state.indexedHead, state.indexedHeadKnown = current, true
+		state.mu.Unlock()
+	}
+	return nil
 }
 
 // NoteHead records a HEAD move as soon as Git's metadata reports it, so a
@@ -142,6 +191,23 @@ func NoteHead(sqlDB *sql.DB, root db.Root) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 	state.observe(sqlDB, root)
+}
+
+// NoteRepositoryHead observes one nested checkout even when its branch
+// changes without writing any files (for example two branches at the same commit).
+func NoteRepositoryHead(sqlDB *sql.DB, root db.Root, repository string) bool {
+	state := checkoutFor(root.ID + "|" + repository)
+	state.mu.Lock()
+	defer state.mu.Unlock()
+	state.repository = repository
+	before := state.head
+	if state.located {
+		head, err := state.checkout.ReadHead()
+		if err == nil && state.headKnown && head == before {
+			return !state.indexedHeadKnown || head != state.indexedHead
+		}
+	}
+	return state.observe(sqlDB, root) && (!state.indexedHeadKnown || state.head != state.indexedHead)
 }
 
 // ForgetCheckout drops what the journal knows about a root's Git state,

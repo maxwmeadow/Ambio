@@ -123,10 +123,10 @@ Native Git: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) (decided 2026-10-28). S
 - ⬜ `git-commit-agent` **Agents commit through MCP too** (PRODUCT.md §1, the other direction of the Source control panel): an `op` on an existing tool that lists changes, stages and commits on the Floor's checkout through the same archd endpoints, so a person can ask an agent to commit and an agent can hand a commit back for review. [mcp, archd api]
 - ⬜ `git-merge-with-map` **Stage 3: merge, previewed and resolved on the map.** Architectural preview from the branch review; clean merges journalled; each conflict shown on the systems it hits, resolvable here, in the editor or by an agent as a work order; map edits that disagree treated the same way; abort until committed. Needs `git-workflow-questions` Q2-Q4. [archd, Review Changes, agent panel]
 - ⬜ `git-pull-requests` **Stage 4: pull requests** opened from a branch with the architectural diff as the description; review state and checks on the branch's row.
-- ⬜ `git-sync-mcp` **Stage 5 (the agent direction of stage 1, PRODUCT §1):** agents can see where a branch stands and ask for fetch/pull/push, list branches and ask to create, switch or delete one, through an `op` on an existing tool (MCP_SURFACE budget), the person seeing each and approving anything that writes.
+- ⬜ `git-sync-mcp` **Stage 5 (the agent direction of Source Control, PRODUCT §1):** agents can see where a branch stands and request sync, staging, commit and branch operations through an `op` on an existing tool (MCP_SURFACE budget). Each operation names its target repository, and the person sees and approves writes.
 
 - ⬜ `git-cross-repo-edges` **Relationships between repositories Ambio has to infer** (DECISIONS 2026-10-21). Imports that resolve across repositories are drawn; add an HTTP client to a detected service in another repository, infrastructure both use, and a package one publishes and the other installs (a workspace package, a Go `replace`). Start: `infradetect`, `indexer` import resolution, the relationship layer.
-- ⬜ `git-nested-repo-branches` **Branches of repositories inside a project.** Overlays, Review a branch, worktree runs and Switch branch work per checkout of the project's own repository; extend them to nested repositories, and persist each nested repository's last indexed HEAD so a switch made inside one while Ambio was closed is caught up quietly (only the root's own HEAD is persisted, as `roots.head_commit`). Submodules show their pinned commit from the same data.
+- ⬜ `git-nested-repo-worktrees` **Complete worktree support for repositories inside a project.** Select a linked checkout as one repository's Floor projection while the other repositories stay visible. Include nested worktrees in collision detection. Let a Build choose one or several repositories and create one worktree per selected repository under a shared run folder, with individual review and apply/discard. Preserve submodule pins. Source Control, branch review, discovery, overlays and persistent nested HEADs shipped in `git-nested-repo-branches`.
 - ⬜ `git-add-folder` **Add Folder to Project…** (after launch). Unrelated folders in one project need several simultaneous projections: root sync that adds roots, history, Review Changes and sessions across them, and `mcp-multi-root`. The old notes are in DECISIONS §6 "Add a second folder/repo to a project".
 
 ## Sheets and work orders
@@ -470,6 +470,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 ## Done log
 
 - 2026-11-15 `antigravity-complete-catalog` Antigravity rediscovers catalogs from builds that allowed conversation-scoped models to overwrite the picker list. Only dedicated discovery now writes the catalog. (`codex/antigravity-complete-catalog`)
+
+- 2026-11-15 `git-nested-repo-branches` Select a repository in Source Control for changes, staging, commits, branch management, remote sync and branch review. Linked worktrees appear under their repository and draw overlays on the shared Floor. Persist each nested HEAD so offline branch switches reconcile quietly. (`codex/multi-repo-source-control`)
 
 - 2026-11-13 `antigravity-daily-catalog` Antigravity refreshes a catalog at least 24 hours old on selection or panel reopen. First use and manual refresh still fetch immediately. (`codex/antigravity-daily-catalog`)
 

@@ -1401,13 +1401,19 @@ function setupIPC(): void {
   // A checkout can live outside the project folder (an agent's worktree under
   // ~/.codex/worktrees), so the renderer names it by root and archd says
   // where it is: no path from the renderer is ever opened.
-  ipcMain.handle('checkout:open', async (_event, projectId: string, rootId: string, how: 'reveal' | 'editor'): Promise<{ ok: boolean; detail: string }> => {
+  ipcMain.handle('checkout:open', async (_event, projectId: string, rootId: string, how: 'reveal' | 'editor', repository?: string): Promise<{ ok: boolean; detail: string }> => {
     if (typeof projectId !== 'string' || typeof rootId !== 'string' || !loadRecentProjects().some(project => project.id === projectId)) {
       return { ok: false, detail: 'That checkout is not part of an open project.' }
     }
-    const { status, body } = await archdJson(`/api/roots?workspace=${encodeURIComponent(projectId)}`)
-    const root = status === 200 && Array.isArray(body) ? body.find((candidate: any) => candidate?.id === rootId) : undefined
-    const folder = typeof root?.path === 'string' ? root.path : ''
+    const workspace = encodeURIComponent(projectId)
+    const { status, body } = await archdJson(`/api/${repository ? 'checkouts' : 'roots'}?workspace=${workspace}`)
+    const selectedRepository = status === 200 && repository
+      ? body?.repositories?.find((candidate: any) => candidate?.folder === repository)
+      : undefined
+    const checkout = status !== 200 ? undefined : repository
+      ? rootId ? selectedRepository?.worktrees?.find((candidate: any) => candidate?.rootId === rootId) : selectedRepository
+      : Array.isArray(body) ? body.find((candidate: any) => candidate?.id === rootId) : undefined
+    const folder = typeof checkout?.path === 'string' ? checkout.path : ''
     if (!folder || !fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
       return { ok: false, detail: 'Ambio could not find that checkout\'s folder.' }
     }

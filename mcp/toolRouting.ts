@@ -166,6 +166,7 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
           limit: args.limit,
           minWeight: args.minWeight,
           status: args.status,
+          repository: scope === 'branches' ? args.repository : undefined,
         }),
       }
     }

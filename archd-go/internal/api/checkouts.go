@@ -3,8 +3,10 @@ package api
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -77,23 +79,28 @@ type checkoutsSnapshot struct {
 
 type repositoryStatus struct {
 	// Folder is relative to the Floor's checkout.
-	Folder       string `json:"folder"`
-	FrameID      string `json:"frameId,omitempty"`
-	Branch       string `json:"branch"`
-	HeadCommit   string `json:"headCommit"`
-	HeadState    string `json:"headState"`
-	ChangedFiles int    `json:"changedFiles"`
-	Upstream     string `json:"upstream,omitempty"`
-	Ahead        int    `json:"ahead"`
-	Behind       int    `json:"behind"`
-	Error        string `json:"error,omitempty"`
+	Folder        string           `json:"folder"`
+	FrameID       string           `json:"frameId,omitempty"`
+	Path          string           `json:"path,omitempty"`
+	Branch        string           `json:"branch"`
+	HeadCommit    string           `json:"headCommit"`
+	HeadState     string           `json:"headState"`
+	ChangedFiles  int              `json:"changedFiles"`
+	Upstream      string           `json:"upstream,omitempty"`
+	Ahead         int              `json:"ahead"`
+	Behind        int              `json:"behind"`
+	FetchedAt     int64            `json:"fetchedAt,omitempty"`
+	PublishRemote string           `json:"publishRemote,omitempty"`
+	Submodule     bool             `json:"submodule,omitempty"`
+	Error         string           `json:"error,omitempty"`
+	Worktrees     []checkoutStatus `json:"worktrees,omitempty"`
 }
 
 func repositoryState(folder string) repositoryStatus {
-	status := repositoryStatus{HeadState: headCommit}
+	status := repositoryStatus{HeadState: headCommit, Path: folder}
 	checkout, err := gitworktree.Locate(folder)
-	if err != nil {
-		status.Error, status.HeadState = err.Error(), headNone
+	if err != nil || !sameRootPath(checkout.TopLevel, folder) {
+		status.Error, status.HeadState = "Git could not locate this repository.", headNone
 		return status
 	}
 	head, err := checkout.ReadHead()
@@ -108,10 +115,60 @@ func repositoryState(folder string) repositoryStatus {
 	case head.Commit == "":
 		status.HeadState = headUnborn
 	}
+	status.Submodule, err = gitworktree.IsSubmodule(folder)
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
 	if git, err := gitworktree.ReadStatus(folder); err == nil {
 		status.ChangedFiles, status.Upstream, status.Ahead, status.Behind = git.ChangedFiles, git.Upstream, git.Ahead, git.Behind
+	} else {
+		status.Error = err.Error()
+	}
+	if fetched := gitworktree.FetchedAt(folder); !fetched.IsZero() {
+		status.FetchedAt = fetched.UnixMilli()
+	}
+	if remotes, err := gitworktree.Remotes(folder); err == nil {
+		status.PublishRemote = gitworktree.PublishRemote(remotes)
 	}
 	return status
+}
+
+// sourceControlCheckout resolves the selected repository within the watched
+// Floor folder. The projected checkout borrows the Floor root's identity for
+// indexing. Git commands use the selected repository's own path and HEAD.
+func (s *Server) sourceControlCheckout(sqlDB *sql.DB, workspaceID, repository string, write bool) (db.Root, []db.Root, error) {
+	root, roots, err := s.focusedRoot(sqlDB, workspaceID)
+	if err != nil || repository == "" {
+		return root, roots, err
+	}
+	if !slices.Contains(s.cachedNestedRepositories(root), repository) {
+		return db.Root{}, nil, fmt.Errorf("that repository is not part of this project")
+	}
+	folder := filepath.Join(root.Path, filepath.FromSlash(repository))
+	relative, err := filepath.Rel(resolvedRootPath(root.Path), resolvedRootPath(folder))
+	if err != nil || relative == "." || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		return db.Root{}, nil, fmt.Errorf("that repository is outside this project")
+	}
+	checkout, err := gitworktree.Locate(folder)
+	if err != nil || !sameRootPath(checkout.TopLevel, folder) {
+		return db.Root{}, nil, fmt.Errorf("that repository is no longer available")
+	}
+	if write {
+		submodule, err := gitworktree.IsSubmodule(folder)
+		if err != nil {
+			return db.Root{}, nil, err
+		}
+		if submodule {
+			return db.Root{}, nil, fmt.Errorf("this submodule follows the commit pinned by its parent repository")
+		}
+	}
+	head, err := checkout.ReadHead()
+	if err != nil {
+		return db.Root{}, nil, err
+	}
+	root.Path, root.Branch, root.HeadCommit = folder, head.Branch, head.Commit
+	return root, nil, nil
 }
 
 func headStateOf(root db.Root) string {
@@ -278,10 +335,23 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		}
 	}
 	if focused != nil {
+		var floorFiles []db.File
 		for _, folder := range s.cachedNestedRepositories(*focused) {
 			repository := repositoryState(filepath.Join(focused.Path, filepath.FromSlash(folder)))
 			repository.Folder = folder
 			repository.FrameID = indexer.RepositoryFrameID(workspaceID, folder)
+			if !repository.Submodule && repository.HeadState == headCommit {
+				trees, err := gitworktree.Discover(repository.Path)
+				if err == nil && len(trees) > 1 {
+					if floorFiles == nil {
+						floorFiles, err = db.GetFilesByRoot(sqlDB, focused.ID)
+						if err != nil {
+							return checkoutsSnapshot{}, err
+						}
+					}
+					repository.Worktrees = nestedWorktrees(*focused, repository, trees, floorFiles)
+				}
+			}
 			snapshot.Repositories = append(snapshot.Repositories, repository)
 		}
 	}
@@ -304,6 +374,46 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 		return a.Branch < b.Branch
 	})
 	return snapshot, nil
+}
+
+func nestedWorktrees(floor db.Root, repository repositoryStatus, trees []gitworktree.Worktree, files []db.File) []checkoutStatus {
+	focused := floor
+	focused.Path, focused.Branch, focused.HeadCommit = repository.Path, repository.Branch, repository.HeadCommit
+	repositoryFiles := filesInRepository(files, repository.Folder)
+	var worktrees []checkoutStatus
+	for _, tree := range trees {
+		if sameRootPath(tree.Path, focused.Path) {
+			continue
+		}
+		root := focused
+		root.ID = stableRootID(floor.WorkspaceID, tree.Path)
+		root.Path, root.Branch, root.HeadCommit = tree.Path, tree.Branch, tree.HeadCommit
+		root.IgnoredPaths = ignoredPathsForWorktree(floor.IgnoredPaths, focused.Path, root.Path)
+		status := checkoutStatus{
+			RootID: root.ID, Path: root.Path, Branch: root.Branch, HeadCommit: root.HeadCommit,
+			HeadState: headStateOf(root), IsPrimary: tree.Primary,
+			Agents: []collision.Agent{}, Overlay: []overlayFile{},
+		}
+		if git, err := gitworktree.ReadStatus(root.Path); err == nil {
+			status.ChangedFiles, status.Upstream, status.Ahead, status.Behind = git.ChangedFiles, git.Upstream, git.Ahead, git.Behind
+		} else {
+			status.Error = err.Error()
+		}
+		if overlay, truncated, err := checkoutOverlay(focused, repositoryFiles, root); err == nil {
+			touched := map[string]bool{}
+			for i := range overlay {
+				overlay[i].Path = repository.Folder + "/" + overlay[i].Path
+				if overlay[i].SystemID != "" {
+					touched[overlay[i].SystemID] = true
+				}
+			}
+			status.Overlay, status.OverlayTruncated, status.TouchedSystems = overlay, truncated, len(touched)
+		} else if status.Error == "" {
+			status.Error = err.Error()
+		}
+		worktrees = append(worktrees, status)
+	}
+	return worktrees
 }
 
 func (snapshot checkoutsSnapshot) checkoutFocused(rootID string) bool {

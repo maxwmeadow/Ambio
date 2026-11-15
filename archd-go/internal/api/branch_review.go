@@ -58,12 +58,44 @@ func (s *Server) handleBranchReview(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	review, status, err := s.reviewBranch(sqlDB, workspaceID, query.Get("root"), query.Get("base"))
+	var review branchReview
+	var status int
+	if repository := query.Get("repository"); repository != "" {
+		review, status, err = s.reviewRepositoryBranch(sqlDB, workspaceID, repository, query.Get("root"), query.Get("branch"), query.Get("base"))
+	} else {
+		review, status, err = s.reviewBranch(sqlDB, workspaceID, query.Get("root"), query.Get("base"))
+	}
 	if err != nil {
 		jsonError(w, err.Error(), status)
 		return
 	}
 	jsonOK(w, review)
+}
+
+func (s *Server) reviewRepositoryBranch(sqlDB *sql.DB, workspaceID, repository, rootID, branch, base string) (branchReview, int, error) {
+	focused, _, err := s.sourceControlCheckout(sqlDB, workspaceID, repository, false)
+	if err != nil {
+		return branchReview{}, http.StatusConflict, err
+	}
+	target := focused
+	if rootID != "" || (branch != "" && branch != focused.Branch) {
+		trees, err := gitworktree.Discover(focused.Path)
+		if err != nil {
+			return branchReview{}, http.StatusInternalServerError, err
+		}
+		for _, tree := range trees {
+			if (rootID != "" && stableRootID(workspaceID, tree.Path) == rootID) || (rootID == "" && tree.Branch == branch) {
+				target.Path, target.Branch, target.HeadCommit = tree.Path, tree.Branch, tree.HeadCommit
+				target.ID = stableRootID(workspaceID, tree.Path)
+				target.IgnoredPaths = ignoredPathsForWorktree(focused.IgnoredPaths, focused.Path, target.Path)
+				break
+			}
+		}
+		if target.Path == focused.Path {
+			return branchReview{}, http.StatusNotFound, fmt.Errorf("no checkout of %q in %s", branch, repository)
+		}
+	}
+	return s.reviewCheckout(sqlDB, workspaceID, focused, target, repository, base)
 }
 
 func (s *Server) reviewBranch(sqlDB *sql.DB, workspaceID, rootID, base string) (branchReview, int, error) {
@@ -91,11 +123,15 @@ func (s *Server) reviewBranch(sqlDB *sql.DB, workspaceID, rootID, base string) (
 	if target == nil {
 		return branchReview{}, http.StatusNotFound, fmt.Errorf("that checkout is not part of this project")
 	}
+	return s.reviewCheckout(sqlDB, workspaceID, *focused, *target, "", base)
+}
+
+func (s *Server) reviewCheckout(sqlDB *sql.DB, workspaceID string, focused, target db.Root, repository, base string) (branchReview, int, error) {
 	review := branchReview{
 		WorkspaceID: workspaceID, RootID: target.ID, Branch: target.Branch,
 		HeadCommit: target.HeadCommit, Claims: []delta.Claim{},
 	}
-	switch headStateOf(*target) {
+	switch headStateOf(target) {
 	case headNone:
 		review.Message = "This folder is not a Git repository, so there is no branch to review."
 		return review, http.StatusOK, nil
@@ -107,7 +143,7 @@ func (s *Server) reviewBranch(sqlDB *sql.DB, workspaceID, rootID, base string) (
 	// Another checkout is compared with the Floor's branch; the Floor's own
 	// branch with the repository's default branch.
 	if base == "" {
-		if target.ID != focused.ID {
+		if target.Path != focused.Path {
 			base = focused.Branch
 			if base == "" || base == gitworktree.DetachedBranch {
 				base = focused.HeadCommit
@@ -135,6 +171,9 @@ func (s *Server) reviewBranch(sqlDB *sql.DB, workspaceID, rootID, base string) (
 	if err != nil {
 		return branchReview{}, http.StatusInternalServerError, err
 	}
+	if repository != "" {
+		floorFiles = filesInRepository(floorFiles, repository)
+	}
 	systems, err := db.GetSystems(sqlDB, workspaceID)
 	if err != nil {
 		return branchReview{}, http.StatusInternalServerError, err
@@ -143,12 +182,12 @@ func (s *Server) reviewBranch(sqlDB *sql.DB, workspaceID, rootID, base string) (
 	for _, system := range systems {
 		names[system.ID] = system.Name
 	}
-	events, files, truncated, err := branchEvents(*target, floorFiles, names, baseCommit, s.branchActor(sqlDB, workspaceID, *target))
+	events, files, truncated, err := branchEvents(target, floorFiles, names, baseCommit, s.branchActor(sqlDB, workspaceID, target))
 	if err != nil {
 		return branchReview{}, http.StatusInternalServerError, err
 	}
 	if files == 0 {
-		review.Message = fmt.Sprintf("%s changes nothing Ambio maps against %s.", displayBranch(*target), base)
+		review.Message = fmt.Sprintf("%s changes nothing Ambio maps against %s.", displayBranch(target), base)
 		return review, http.StatusOK, nil
 	}
 	for index := range events {

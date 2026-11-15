@@ -15,6 +15,7 @@ import (
 
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/gitworktree"
+	"ambio.local/archd/internal/indexer"
 )
 
 // A worktree per run (docs/GIT_AND_PROJECT_SHAPES.md stage 4): an agent Ambio
@@ -298,6 +299,7 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
+		Repository  string `json:"repository"`
 		Branch      string `json:"branch"`
 		Create      bool   `json:"create"`
 	}
@@ -313,11 +315,17 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	focused, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+	focused, _, err := s.sourceControlCheckout(sqlDB, body.WorkspaceID, body.Repository, true)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return
 	}
+	key := indexLock(body.WorkspaceID, body.Repository)
+	if !s.beginSync(key) {
+		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
+		return
+	}
+	defer s.endSync(key)
 	status, err := gitworktree.ReadStatus(focused.Path)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
@@ -335,16 +343,34 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 		}
 		switchTo = gitworktree.CreateBranch
 	}
+	if body.Repository != "" {
+		floor, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusConflict)
+			return
+		}
+		indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+	}
 	if err := switchTo(focused.Path, body.Branch); err != nil {
 		message := err.Error()
 		if strings.Contains(message, "already exists") {
 			message = "A branch called " + body.Branch + " already exists."
 		}
 		if strings.Contains(message, "already checked out") || strings.Contains(message, "already used by worktree") {
-			message = body.Branch + " is checked out in another worktree. Use Show on the Floor for that checkout instead."
+			message = body.Branch + " is checked out in another worktree."
+			if body.Repository == "" {
+				message += " Use Show on the Floor for that checkout instead."
+			}
 		}
 		jsonError(w, message, http.StatusConflict)
 		return
+	}
+	if body.Repository != "" {
+		floor, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+		if err == nil {
+			indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+			s.launchRootSync(sqlDB, floor, false)
+		}
 	}
 	s.resyncWorktrees(body.WorkspaceID)
 	jsonOK(w, map[string]any{"branch": body.Branch})
@@ -365,7 +391,8 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	focused, roots, err := s.focusedRoot(sqlDB, workspaceID)
+	repository := r.URL.Query().Get("repository")
+	focused, roots, err := s.sourceControlCheckout(sqlDB, workspaceID, repository, false)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return
@@ -379,13 +406,27 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 	for _, root := range roots {
 		openIn[root.Branch] = root.ID
 	}
+	linked := map[string]string{}
+	if repository != "" {
+		worktrees, err := gitworktree.Discover(focused.Path)
+		if err != nil {
+			jsonError(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		for _, tree := range worktrees {
+			if !sameRootPath(tree.Path, focused.Path) {
+				linked[tree.Branch] = tree.Path
+			}
+		}
+	}
 	type branch struct {
 		gitworktree.Branch
-		RootID string `json:"rootId,omitempty"`
+		RootID       string `json:"rootId,omitempty"`
+		WorktreePath string `json:"worktreePath,omitempty"`
 	}
 	branches := make([]branch, 0, len(listed))
 	for _, listedBranch := range listed {
-		branches = append(branches, branch{Branch: listedBranch, RootID: openIn[listedBranch.Name]})
+		branches = append(branches, branch{Branch: listedBranch, RootID: openIn[listedBranch.Name], WorktreePath: linked[listedBranch.Name]})
 	}
 	jsonOK(w, map[string]any{"current": focused.Branch, "branches": branches})
 }
@@ -398,6 +439,7 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleDeleteBranch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
+		Repository  string `json:"repository"`
 		Branch      string `json:"branch"`
 	}
 	if !decodeJSON(w, r, &body) {
@@ -412,7 +454,7 @@ func (s *Server) handleDeleteBranch(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	focused, roots, err := s.focusedRoot(sqlDB, body.WorkspaceID)
+	focused, roots, err := s.sourceControlCheckout(sqlDB, body.WorkspaceID, body.Repository, true)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusConflict)
 		return
@@ -423,6 +465,12 @@ func (s *Server) handleDeleteBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	key := indexLock(body.WorkspaceID, body.Repository)
+	if !s.beginSync(key) {
+		jsonError(w, "Ambio is already changing this checkout. Try again when it finishes.", http.StatusConflict)
+		return
+	}
+	defer s.endSync(key)
 	if err := gitworktree.DeleteBranch(focused.Path, body.Branch); err != nil {
 		message := err.Error()
 		switch {
@@ -430,6 +478,8 @@ func (s *Server) handleDeleteBranch(w http.ResponseWriter, r *http.Request) {
 			message = body.Branch + " has commits that are on no other branch, so deleting it would lose them. Merge or push it first."
 		case strings.Contains(message, "not found"):
 			message = "There is no branch called " + body.Branch + "."
+		case strings.Contains(message, "checked out"), strings.Contains(message, "used by worktree"):
+			message = body.Branch + " is checked out in a worktree. Switch that checkout to another branch first."
 		}
 		jsonError(w, message, http.StatusConflict)
 		return

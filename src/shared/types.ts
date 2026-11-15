@@ -809,6 +809,7 @@ export interface RepositoryStatus {
   /** Relative to the Floor's folder. */
   folder: string
   frameId?: string
+  path?: string
   branch: string
   headCommit: string
   headState: CheckoutHeadState
@@ -816,6 +817,10 @@ export interface RepositoryStatus {
   upstream?: string
   ahead: number
   behind: number
+  fetchedAt?: number
+  publishRemote?: string
+  submodule?: boolean
+  worktrees?: CheckoutStatus[]
   error?: string
 }
 
