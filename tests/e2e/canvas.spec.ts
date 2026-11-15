@@ -4592,6 +4592,12 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(page.getByRole('heading', { name: 'Your architecture is ready' })).toBeVisible()
   await expect(mascot).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Review architecture' })).toBeVisible()
+  // The handoff is a stamped blueprint that says what the run produced and
+  // leaves the systems to Review.
+  const blueprint = page.getByRole('img', { name: /^Architecture map of .+ ready for review\. 7 systems proposed\.$/ })
+  await expect(blueprint).toContainText('7 systems proposed')
+  await expect(blueprint).toContainText('Claude Code CLI')
+  await expect(page.locator('.ambio-connect__stage')).not.toContainText('Mapped Responsibility')
   await page.screenshot({ path: 'test-results/setup-mapping-settled.png' })
   await page.getByRole('tab', { name: /Map project/ }).click()
   await expect(page.getByRole('heading', { name: 'Project mapping is complete' })).toBeVisible()

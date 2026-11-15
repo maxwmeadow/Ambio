@@ -265,6 +265,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `setup-mapping-e2e-stale` `setup maps a codebase with an agent Ambio runs and follows it live` (tests/e2e/canvas.spec.ts) fails on main at its first Mapping activity assertion: it still expects the old activity wording ("is mapping the project", "get_architecture", "Read, src/app.ts") and the old step headings. Its review handoff assertions pass once those lines are skipped. (2026-11-15)
 - ⬜ `infra-docker-instance-names` When two Compose services build the same folder with different Dockerfiles, the second container's instance is its raw file path, so the node reads "Docker / backend/Dockerfile.dev". Name it by service or variant ("backend (dev)") without changing the first container's key, which existing nodes and dismissals are keyed by. Start: `readHosting` in `internal/infradetect/hosting.go`. (2026-11-13)
 - ⬜ `infra-helm-chart-source` A Helm chart links to local source only when it sits inside a module folder named exactly like the chart (DSLSV's `calculation-service`). Also use the chart's image repository matched to a Compose or CI image build, and `values.yaml` image names, so charts kept in a top-level `charts/` or `deploy/` folder find their source. Start: `hostHelmApplication`, `linkKubernetesImages`. (2026-11-13)
 - ⬜ `codex-native-review-fixture-flake` The native Codex UI test timed out waiting for the review findings in the follow-up prompt during the mapping recovery suite. It passed on an isolated rerun and on HEAD. (2026-11-11)
@@ -468,6 +469,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
 ## Done log
+
+- 2026-11-15 `review-ready-step` Setup's Review step, once mapping has finished, is a handoff: a blueprint unrolls, is struck with a brass check and carries how many systems were proposed, who mapped them and how long it took, with the button into review centred under it. (`claude/review-ready-step`)
 
 - 2026-11-15 `antigravity-complete-catalog` Antigravity rediscovers catalogs from builds that allowed conversation-scoped models to overwrite the picker list. Only dedicated discovery now writes the catalog. (`codex/antigravity-complete-catalog`)
 

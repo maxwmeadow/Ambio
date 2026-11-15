@@ -5,6 +5,7 @@ import { useProposalStore } from '../store/architectureProposalStore'
 import type { AgentHostInfo, AgentInstallResult } from '../../../electron/preload'
 import { startMapping, stopMappingRun, MappingActivity, rememberedMappingRun, type MappingRun } from './MapWithAgent'
 import { ChooseAgent } from './ChooseAgent'
+import { MappingReady } from './MappingReady'
 import { discoveryRequest } from '../components/agentDiscovery'
 import { WorkbenchTitleBar } from '../components/ui/WorkbenchTitleBar'
 import {
@@ -451,24 +452,27 @@ export function ConnectAgentScreen({
               </div>
             )}
 
-            {activeStep === 3 && !blankProject && (
+            {activeStep === 3 && !blankProject && readyForReview && (
+              <div className="ambio-connect__step-panel">
+                <MappingReady
+                  projectName={project.name}
+                  attempt={mappingRecord}
+                  agentLabel={mappingLabel}
+                  onReview={() => { if (mappingRecord?.proposalId) useProposalStore.setState({ pinned: { workspaceId: project.id, id: mappingRecord.proposalId } }); onReview() }}
+                />
+              </div>
+            )}
+
+            {activeStep === 3 && !blankProject && !readyForReview && (
               <div className="ambio-connect__step-panel">
                 <p className="ambio-connect__step-kicker">Step 3 of 3</p>
-                <h2>{readyForReview ? 'Your architecture is ready'
-                  : mappingRun ? `Project mapping with ${mappingLabel}`
-                    : 'Start mapping in step 1'}</h2>
+                <h2>{mappingRun ? `Project mapping with ${mappingLabel}` : 'Start mapping in step 1'}</h2>
                 <p className="ambio-connect__step-copy">
-                  {readyForReview
-                    ? 'Review its systems, nesting and file placement before anything becomes part of your map.'
-                    : mappingRun
-                      ? 'Review opens after the complete map is submitted and the agent session has stopped.'
-                      : 'Choose an agent in step 1 to create a complete map.'}
+                  {mappingRun
+                    ? 'Review opens after the complete map is submitted and the agent session has stopped.'
+                    : 'Choose an agent in step 1 to create a complete map.'}
                 </p>
-                {readyForReview
-                  ? <button type="button" className="ambio-connect__review" onClick={() => { if (mappingRecord?.proposalId) useProposalStore.setState({ pinned: { workspaceId: project.id, id: mappingRecord.proposalId } }); onReview() }}>Review architecture →</button>
-                  : mappingRun
-                    ? <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
-                    : null}
+                {mappingRun && <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />}
               </div>
             )}
           </section>

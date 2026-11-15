@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- When an agent finishes mapping, setup unrolls a blueprint of the map and
+  stamps it, with how many systems were proposed, who mapped them and how long
+  it took, right above the button that opens the review.
 - Open either repository in a multi-repository project to stage changes,
   commit, manage branches, and sync its remote. Review its branches and see
   linked worktree changes on the shared Floor.
