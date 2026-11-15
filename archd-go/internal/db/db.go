@@ -27,7 +27,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 17 // 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 18 // 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -567,6 +567,21 @@ func migrate(db *sql.DB) error {
 		evidence      TEXT,                              -- file:line
 		source        TEXT NOT NULL DEFAULT 'agent',     -- 'parser'|'agent'|'user'|'runtime'
 		UNIQUE(infra_id, kind, name)
+	);
+
+	-- Shared infrastructure settings carry their own environment and history.
+	CREATE TABLE IF NOT EXISTS infra_record_entries (
+		infra_id      TEXT NOT NULL REFERENCES infra_nodes(id) ON DELETE CASCADE,
+		environment   TEXT NOT NULL,
+		field         TEXT NOT NULL,
+		revision      INTEGER NOT NULL,
+		value         TEXT NOT NULL,
+		state         TEXT NOT NULL CHECK(state IN ('planned', 'confirmed', 'removed')),
+		source        TEXT NOT NULL CHECK(source IN ('user', 'agent')),
+		author        TEXT NOT NULL,
+		evidence      TEXT NOT NULL,
+		updated_at    INTEGER NOT NULL,
+		PRIMARY KEY(infra_id, environment, field, revision)
 	);
 
 	-- What running this code needs. kind 'env': an environment variable, read

@@ -1,5 +1,5 @@
 import { useGraphStore } from '../store/graphStore'
-import type { InfraService } from '../../shared/types'
+import type { DbInfraNode, InfraService } from '../../shared/types'
 import { InfraPickerDialog } from './InfraPickerDialog'
 import { archdApi } from '../archdEndpoint.ts'
 
@@ -30,19 +30,12 @@ export function CreateInfraDialog({ isOpen, onClose }: CreateInfraDialogProps) {
       }),
     })
     if (!response.ok) throw new Error(await response.text())
-    // The node arrives through the infra:upserted patch. Hosting becomes a
-    // frame on the canvas; everything else lives in the infrastructure
-    // sidebar, so open it on what was just added rather than leave the
-    // person wondering where it went.
-    const created = await response.json().catch(() => null) as { id?: string } | null
-    if (service.category !== 'platform') {
-      const store = useGraphStore.getState()
-      store.setInfraSidebarOpen(true)
-      if (created?.id) {
-        store.setSelectedInfra(created.id)
-        store.setInspectedNode(created.id)
-      }
-    }
+    const created = await response.json() as DbInfraNode
+    const store = useGraphStore.getState()
+    store.applyDbPatch({ type: 'infra:upserted', payload: created })
+    store.setInfraSidebarOpen(true)
+    store.setSelectedInfra(created.id)
+    store.setInspectedNode(created.id)
   }
 
   return (

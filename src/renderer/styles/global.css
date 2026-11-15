@@ -8557,3 +8557,94 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 .ambio-sheet-tree__note:hover, .ambio-sheet-tree__note:focus-visible { background: #eed79055; }
 .ambio-sheet-tree__note svg { width: 16px; height: 16px; flex: 0 0 auto; fill: #f1dc91; stroke: #99783a; stroke-width: 1.2; }
 .ambio-sheet-tree__note span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.ambio-inspector-disclosure {
+  border: 1px solid #c5c8c4;
+  background: #ebe9e3;
+}
+.ambio-inspector-disclosure > summary {
+  padding: 8px 9px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.ambio-inspector-disclosure > .ambio-inspector-section {
+  margin: 0 9px 9px;
+}
+.ambio-inspector-disclosure > .ambio-inspector-list {
+  border-width: 1px 0 0;
+}
+.ambio-infra-contents > li {
+  display: grid;
+  align-items: start;
+  gap: 5px;
+  padding: 8px 9px;
+}
+.ambio-infra-contents__name {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  font-weight: 600;
+}
+.ambio-infra-contents__facts {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  color: #59635f;
+}
+.ambio-infra-contents__facts > div {
+  display: grid;
+  grid-template-columns: minmax(76px, 1fr) minmax(0, 1.7fr);
+  gap: 6px;
+}
+.ambio-infra-contents__facts dd {
+  margin: 0;
+  color: #28332f;
+  overflow-wrap: anywhere;
+}
+.ambio-infra-contents__evidence { min-width: 0; }
+.ambio-infra-contents__disclosure > summary {
+  font-weight: 600;
+  color: #42514b;
+}
+.ambio-infra-contents__values {
+  list-style: none;
+  padding: 0 0 0 12px;
+  margin: 0;
+}
+.ambio-infra-contents__values > li { padding: 4px 0; }
+
+.ambio-infra-record__header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.ambio-infra-record__value {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.ambio-infra-record__form {
+  display: grid;
+  gap: 8px;
+  padding: 9px;
+  border: 1px solid #c5c8c4;
+  background: #ebe9e3;
+  font-size: 11px;
+}
+.ambio-infra-record__form > label {
+  display: grid;
+  gap: 3px;
+}
+.ambio-infra-record__form :is(input, textarea, select) {
+  min-width: 0;
+  padding: 4px 5px;
+  border: 1px solid #c5c8c4;
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font: inherit;
+}
+.ambio-infra-record__form textarea { resize: vertical; }
+.ambio-inspector-section[aria-label="Infrastructure record"] > :is(ul, details, form) + :is(details, form) {
+  margin-top: 6px;
+}

@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Infrastructure Properties now has a shared record. Plan and confirm settings
+  for each environment, attach source references, and see what you and your
+  agent changed. Resource details include declared database fields and selected
+  AWS settings, with code relationships and detection evidence available on demand.
+
 - A hosting platform with nothing on it is no longer drawn as an empty frame
   after Confirm All. It stays in the Infrastructure sidebar as "not on the
   map", with Show on map for when you want to drop systems into it.

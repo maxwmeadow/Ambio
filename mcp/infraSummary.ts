@@ -1,4 +1,6 @@
+import { infraRecordValueText, type InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { infraLabel } from '../src/shared/infraLabel.ts'
+import { infraContentTitle, infraItemDetails } from '../src/shared/infraProperties.ts'
 
 /**
  * The infra layer as an agent reads it (get_architecture scope "infra").
@@ -34,29 +36,15 @@ export interface SummaryEdge {
 export interface SummaryInput {
   nodes: SummaryNode[]
   edges: SummaryEdge[]
-  contents: Array<{ infraId: string; kind: string; name: string; detail?: Record<string, unknown> }>
+  contents: Array<{ infraId: string; kind: string; name: string; detail?: Record<string, unknown>; evidence?: string }>
   requirements: Array<{ name: string; kind?: string; infraId?: string | null; present: boolean }>
+  recordEntries?: InfraRecordEntry[]
   unresolved: Array<{ Package: string; Candidates: string[] | null; Evidence: string; Detail?: string }>
   /** Relationship kinds each role accepts (category → kinds). */
   edgeKinds?: Record<string, string[]>
   /** file or system id → path or name. */
   nameOf: (id: string) => string
   status?: string
-}
-
-const CONTENT_LABEL: Record<string, string> = {
-  hosts: 'Runs the folders',
-  key_pattern: 'Cache keys',
-  topic: 'Topics',
-  table: 'Tables',
-  collection: 'Collections',
-  flag: 'Flag keys',
-  model: 'Models',
-  schedule: 'Schedules',
-  route: 'Routes',
-  bucket: 'Buckets',
-  function: 'Functions',
-  secret: 'Secrets read (names only)',
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -70,6 +58,9 @@ function list(names: string[], max = 8): string {
   const unique = [...new Set(names)]
   return unique.length > max ? `${unique.slice(0, max).join(', ')} (+${unique.length - max} more)` : unique.join(', ')
 }
+
+const summaryContentTitle = (kind: string) => kind === 'hosts' ? 'Runs the folders'
+  : kind === 'secret' ? 'Secrets read (names only)' : infraContentTitle(kind)
 
 function asStrings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
@@ -98,6 +89,12 @@ export function infraSummary(input: SummaryInput): string {
     const role = [node.category, node.subtype].filter(Boolean).join(', ')
     lines.push('')
     lines.push(`${infraLabel(node)} - ${role}${node.service ? ` (${node.service})` : ''}${node.status === 'proposed' ? ' - PROPOSED' : ''} - id ${node.id}`)
+    const recorded = (input.recordEntries ?? []).filter(entry => entry.infraId === node.id && entry.state !== 'removed')
+    for (const entry of recorded.slice(0, 12)) {
+      const value = infraRecordValueText(entry.value).replaceAll('\n', ', ')
+      lines.push(`  ${entry.field}${entry.environment ? ` (${entry.environment})` : ''}: ${value} [${entry.state} by ${entry.author}]`)
+    }
+    if (recorded.length > 12) lines.push('  More settings: use edit_infra op "record" to read the resource record.')
     const local = (node.implementations ?? []).filter(impl => impl.environment === 'local')
     if (local.length > 0) lines.push(`  Locally: ${local.map(describeImplementation).join('; ')}`)
     const needs = input.requirements.filter(req => req.infraId === node.id && req.kind !== 'secret')
@@ -124,8 +121,14 @@ export function infraSummary(input: SummaryInput): string {
     const items = input.contents.filter(item => item.infraId === node.id)
     const itemKinds = [...new Set(items.map(item => item.kind))]
     for (const kind of itemKinds) {
-      lines.push(`  ${CONTENT_LABEL[kind] ?? `${kind.replace('_', ' ')}s`}: ${list(items.filter(item => item.kind === kind).map(item =>
+      lines.push(`  ${summaryContentTitle(kind)}: ${list(items.filter(item => item.kind === kind).map(item =>
         typeof item.detail?.cron === 'string' ? `${item.name} (${item.detail.cron})` : item.name), 12)}`)
+      for (const item of items.filter(item => item.kind === kind).slice(0, 12)) {
+        const properties = infraItemDetails(node.service, item).filter(row => row.label !== 'Expression')
+        if (properties.length === 0) continue
+        const values = properties.map(row => `${row.label}: ${list(row.values, 12)}`).join('; ')
+        lines.push(`    ${item.name} — ${values}${item.evidence ? ` (${item.evidence})` : ''}`)
+      }
     }
     // A contract gap is often the bug itself: a topic sent with nobody listening.
     for (const item of items) {
@@ -178,7 +181,7 @@ export function infraGaps(input: Pick<SummaryInput, 'nodes' | 'contents'>, max =
     said.add(`${item.infraId}:${item.name}`)
     const who = [...asStrings(item.detail?.publishers), ...asStrings(item.detail?.consumers),
       ...asStrings(item.detail?.readers), ...asStrings(item.detail?.invalidators)]
-    const label = (CONTENT_LABEL[item.kind] ?? item.kind).toLowerCase().replace(/s$/, '')
+    const label = infraContentTitle(item.kind).toLowerCase().replace(/s$/, '')
     lines.push(`${nameOf.get(item.infraId)} ${label} "${item.name}": ${item.detail!.warning}${who.length ? ` (${list(who, 3)})` : ''}`)
   }
   const shown = lines.slice(0, max)

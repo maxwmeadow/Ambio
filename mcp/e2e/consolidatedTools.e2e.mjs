@@ -315,6 +315,26 @@ test('infra catalog and creation route correctly', async () => {
   assert.equal(created.isError, false, created.text)
 })
 
+test('agent setup plans are visible in infrastructure reads', async () => {
+  const created = await client.callTool('edit_infra', { op: 'create', service: 'mongodb/mongodb', name: 'Application data' })
+  assert.equal(created.isError, false, created.text)
+  const id = created.payload.id
+  const record = await client.callTool('edit_infra', { op: 'record', id })
+  assert.equal(record.isError, false, record.text)
+  assert.ok(record.payload.fields.some(field => field.key === 'database.document.collections'))
+  assert.ok(record.payload.fields.some(field => field.key === 'mongodb/mongodb.cluster'))
+  const edit = { field: 'database.document.collections', environment: 'staging', revision: 0, value: ['orders'], state: 'planned' }
+  const saved = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
+  assert.equal(saved.isError, false, saved.text)
+  assert.equal(saved.payload.entries[0].source, 'agent')
+  const stale = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
+  assert.equal(stale.isError, true)
+  assert.match(stale.text, /record changed/)
+  const result = await client.callTool('get_architecture', { scope: 'infra' })
+  assert.equal(result.isError, false, result.text)
+  assert.match(result.text, /database.document.collections \(staging\): orders \[planned by/)
+})
+
 test('the work session lifecycle runs through two tools', async () => {
   const started = await client.callTool('start_work', {
     goal: 'Exercise the consolidated surface', agent: 'harness',

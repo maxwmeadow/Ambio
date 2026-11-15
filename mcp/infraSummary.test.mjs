@@ -64,3 +64,16 @@ test('contract gaps are offered to an agent that starts debugging', () => {
   assert.equal(typo.length, 1, 'a typo is one gap, not two')
   assert.deepEqual(infraGaps({ ...input, nodes: [] }), [], 'gaps on unknown or dismissed nodes are not mentioned')
 })
+
+test('agent reads include service properties and their evidence', () => {
+  const text = infraSummary({
+    ...input,
+    nodes: [{ id: 'ddb', name: 'Amazon DynamoDB', service: 'aws/dynamodb', category: 'database', status: 'confirmed' }],
+    contents: [
+      { infraId: 'ddb', kind: 'table', name: 'orders', detail: { partitionKey: 'tenant (string)' }, evidence: 'infra/stack.py:8' },
+      { infraId: 'ddb', kind: 'table', name: 'sessions', detail: { resourceSource: 'reference' } },
+    ],
+  })
+  assert.match(text, /orders .* Partition key: tenant \(string\) \(infra\/stack\.py:8\)/)
+  assert.match(text, /sessions .* Resource: Existing resource referenced by name/)
+})

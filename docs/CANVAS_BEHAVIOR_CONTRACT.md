@@ -453,6 +453,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Systems carry no infrastructure chips.
 - A contract gap (a topic published with no consumer, or the reverse) marks
   the sidebar row and heads the inspector.
+- Infrastructure Properties shows the editable record and resource details
+  before the collapsed code relationships, setup requirements and detection
+  evidence. Indexed evidence opens the source at its recorded line.
+- Adding a resource through the Infrastructure catalog selects it and opens
+  Properties, including when it is a host with nothing running on it yet.
 - Fit, zoom and Tidy Layout are View-menu and keyboard commands. The canvas
   combines Fit and Depth in the view control beside the minimap (Project chrome).
 

@@ -31,7 +31,7 @@ const WRITE_TOOLS = new Set([
   'create_system', 'update_system', 'delete_system', 'assign_files_to_system',
   'merge_systems', 'update_systems_bulk', 'edit_systems',
   'create_infra_node', 'update_infra_node', 'delete_infra_node', 'connect_infra',
-  'record_infra_contents', 'record_infra_requirements', 'decide_infra',
+  'record_infra_contents', 'edit_infra_record', 'record_infra_requirements', 'decide_infra',
   'edit_infra',
   'create_sheet', 'add_to_sheet', 'move_on_sheet', 'rename_on_sheet', 'annotate_sheet', 'connect_sheet', 'edit_sheet',
 ])
@@ -183,6 +183,7 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
         case 'delete': return `Removed ${what || 'infrastructure'}`
         case 'connect': return `Connected ${firstString(args, ['src']) || 'code'} to ${what || 'infrastructure'}`
         case 'contents': return `Recorded what ${what || 'it'} holds`
+        case 'record': return listLength(args.items) ? `Updated the record for ${what || 'infrastructure'}` : `Read the record for ${what || 'infrastructure'}`
         case 'require': return `Recorded what ${what || 'it'} needs`
         case 'decide': return `Decided on ${what || 'infrastructure'}`
       }

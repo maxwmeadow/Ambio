@@ -1216,6 +1216,17 @@ annotations and consul-template files become contents and requirements of kind
 `secret` (`Apply` keeps the kind; requirements name instances as
 `service#instance`).
 
+**Infrastructure records** (`internal/db/infra_records.go`,
+`internal/registry/infra_records.go`): the registry selects typed fields by
+role, subtype, provider and service. `GET/POST /api/infra/:id/record` reads
+the catalog and appends environment-scoped changes, attributed to the person
+or agent. Each field write supplies its expected revision. One stale write
+rolls back the batch. Removals preserve history. The inspector refreshes
+from `infra:record` patches, and agents use `edit_infra` op `record` and
+`get_architecture` scope `infra`. Detection continues supplying separate
+contents and edges. The setup workflow and remaining work are described in
+[Infrastructure records](INFRA_RECORDS.md).
+
 **Investigations and runtime** (`internal/runtime`, `adapters/`): hypothesis
 runs record watched functions in-process with each language's own toolchain:
 Node load-time instrumentation, Python `sys.settrace`, Ruby and PHP recorders

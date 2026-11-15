@@ -13,7 +13,7 @@ var ContentKinds = map[string]bool{
 	"table": true, "collection": true, "topic": true, "key_pattern": true,
 	"bucket": true, "index": true, "method": true, "webhook": true,
 	"model": true, "prompt": true, "flag": true, "schedule": true,
-	"channel": true, "route": true, "event": true,
+	"channel": true, "route": true, "event": true, "function": true, "user_pool": true,
 }
 
 // InfraContent is one item of an infra node's contract.

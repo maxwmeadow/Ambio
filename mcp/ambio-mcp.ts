@@ -24,6 +24,7 @@ import { findWorktreeForCwd, type WorktreeContext, type WorktreeRow } from './wo
 import fs from 'fs'
 import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
 import { infraGaps, infraSummary } from './infraSummary.ts'
+import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { DRAW_FIRST_WORKFLOW } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
 
@@ -440,7 +441,7 @@ When you are asked to find the cause of a bug, a wrong value, a crash, a flaky t
 
 Keep reading and searching files the way you normally do. What you do through \`investigation\` appears on the person's map next to the code it concerns, and anything they say back to you arrives in your tool results.
 
-The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code.`
+The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code. Use edit_infra op "record" with a node id to read its typed setup fields and revisions. Write items with field, environment, revision (0 for new fields), value, state (planned or confirmed), and optional evidence. Use names or references for secrets.`
 
 const server = new Server(
   { name: 'ambio', version: '0.3.0' },
@@ -730,7 +731,7 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_infra',
-    description: 'Record what the code depends on (db, cache, queue, api, llm, storage, email, auth, platform, scheduler, flags, realtime...), in-process stand-ins included, and who uses it. ops: create|update|delete|connect|contents|require|decide',
+    description: 'Manage infrastructure, setup and code links. Ops: create|update|delete|connect|contents|require|decide|record',
     inputSchema: {
       type: 'object',
       properties: {
@@ -745,10 +746,11 @@ const CORE_TOOLS = [
         kind: { type: 'string', description: 'READS|WRITES|PUBLISHES|IMPLEMENTS...' },
         item: { type: 'string', description: 'table/topic/key it is about' },
         evidence: { type: 'string', description: 'file:line' },
-        items: { type: 'array', items: { type: 'object' }, description: 'contents [{kind,name,detail}] | require [{name}]' },
+        items: { type: 'array', items: { type: 'object' }, description: 'contents, require or record entries' },
         implementations: { type: 'array', items: { type: 'object' }, description: '[{environment,kind,ref}]' },
         policies: { type: 'object' },
         config: { type: 'object' },
+        history: { type: 'boolean', description: 'record: read previous revisions' },
       },
       required: ['op'],
     },
@@ -2428,6 +2430,7 @@ Steps to execute:
         const data = await res.json() as {
           nodes: any[] | null; edges: any[] | null; contents: any[] | null; requirements: any[] | null; unresolved: any[] | null
           edgeKinds?: Record<string, string[]>
+          recordEntries?: InfraRecordEntry[]
         }
         const names = new Map<string, string>()
         for (const row of await queryDb(project.workspaceId,
@@ -2442,6 +2445,7 @@ Steps to execute:
           requirements: data.requirements ?? [],
           unresolved: data.unresolved ?? [],
           edgeKinds: data.edgeKinds,
+          recordEntries: data.recordEntries,
           nameOf: id => names.get(id) ?? id,
           status: args.status as string | undefined,
         })
@@ -2544,6 +2548,21 @@ Steps to execute:
           }),
         })
         if (!res.ok) throw new Error(`connect infra failed: ${await res.text()}`)
+        result = await res.json()
+        break
+      }
+
+      case 'edit_infra_record': {
+        if (typeof args.id !== 'string' || !args.id) throw new Error('record needs an infrastructure node id')
+        const workspace = new URLSearchParams({ workspace: project.workspaceId })
+        if (args.history) workspace.set('history', '1')
+        const url = `${API_BASE}/api/infra/${encodeURIComponent(args.id)}/record?${workspace}`
+        const res = await fetch(url, args.items == null ? undefined : {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ actor: agentHostId === 'unknown' ? 'Agent' : agentHostId, items: args.items }),
+        })
+        if (!res.ok) throw new Error(`infrastructure record failed: ${await res.text()}`)
         result = await res.json()
         break
       }

@@ -82,6 +82,7 @@
       "envPatterns": ["FUNCTIONS_WORKER_RUNTIME"],
       "resources": ["azurerm_function_app", "azurerm_linux_function_app", "azurerm_windows_function_app"] } },
   { "id": "azure/app-service", "name": "Azure App Service", "category": "platform", "provider": "azure",
+    "recordFields": [{"key": "app", "label": "App name", "type": "text"}, {"key": "plan", "label": "App Service plan", "type": "text"}, {"key": "slot", "label": "Deployment slot", "type": "text"}],
     "brand": { "icon": "microsoftazure", "color": "#0078D4" },
     "configFields": ["tenantId", "subscription", "resourceGroup", "app", "environment"],
     "detect": { "urlPatterns": ["\\.azurewebsites\\.net"],

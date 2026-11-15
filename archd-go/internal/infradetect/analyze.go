@@ -212,12 +212,13 @@ type detection struct {
 	requirement []Requirement
 	// undecided package uses wait for the whole project's evidence: a boto3
 	// file that names no client is the project's one AWS service, if it has one.
-	undecided    []undecidedUse
-	sourceFacts  map[string]*sourceFacts
-	knownClients map[string]bool
-	resourceIdx  *resourceIndex
-	declared     map[string]bool // service|file pairs an IaC file already declared
-	urlsByFile   map[string][]URLRef
+	undecided       []undecidedUse
+	sourceFacts     map[string]*sourceFacts
+	knownClients    map[string]bool
+	resourceIdx     *resourceIndex
+	dynamoEnvTables map[string]string // CDK variable bindings that name a table
+	declared        map[string]bool   // service|file pairs an IaC file already declared
+	urlsByFile      map[string][]URLRef
 	// Package lookups repeat for every file importing the package: memoized.
 	packageServices map[string][]registry.Service
 	sdkServiceCache map[string][]registry.Service

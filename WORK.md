@@ -193,7 +193,10 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 Plan and phases: [docs/INFRA.md](docs/INFRA.md).
 
-- 🚧 `infra-properties` **Lead with the details that matter for each service.** Show declared resources, schema and entry points first, with evidence and usage drill-down. Start with SQL and the AWS services in Team Amazon. **Done when:** the inspector and agent reads expose the first service profiles, and the next profiles have concrete work items. (🚧 Codex, codex/infrastructure-properties, 2026-11-15)
+- ⬜ `infra-record-sheets` **Carry records on planned infrastructure and frozen work orders.** Preserve the authored fields and history when binding a planned resource to a live node. Both people and agents can fill a draft. See [Infrastructure records](docs/INFRA_RECORDS.md).
+- ❓ `infra-record-enrichment` **Decide when to surface prefilled properties.** Review the initial mapping experience, ongoing detection and a deliberate enrichment pass with Max. Decide which typed values can be backed by automatic evidence and where differences with a plan should appear.
+- ⬜ `infra-record-connections` **Link deployment variables to resources and reuse provider context.** A Railway variable can reference the MongoDB node without exposing a connection value. Resources in the same provider account or project can share its context.
+- ⬜ `infra-record-profile-coverage` **Audit provider-specific fields and setup journeys.** Test hosting, storage, auth and model providers across real projects, plus SQL, document, vector and time-series databases. Add richer item-level schemas and show material differences in Review Changes.
 
 - ⬜ `infra-contracts-demo` **A local demo that checks contracts:** a small app with a database and a queue shows roles, contracts, implementations and evidence; changing the schema or a producer exposes the gap.
 - ⬜ `infra-l4-rest` **Remaining contracts:** SDK methods, webhooks, and the rest of L4.
@@ -473,6 +476,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
 ## Done log
+
+- 2026-11-15 `infra-properties` Added shared infrastructure records with role, subtype and provider fields, environment scope, attribution, revision history and bidirectional editing. Properties lead with resource facts and fold setup evidence and code relationships. Added selected AWS and SQL source details. (`codex/infrastructure-properties`)
 
 - 2026-11-15 `hide-empty-hosts` The Floor draws a confirmed host only while it holds something (`hostsOnMap` in `hostingPlan.ts`); an empty one waits in the sidebar with Show on map (session only). Found when a Team Amazon mapping left CloudFront and API Gateway unused and Confirm All drew both empty. (`claude/hide-empty-hosts`)
 

@@ -3,6 +3,7 @@
     "brand": { "icon": "vercel", "color": "#000000", "darkColor": "#FFFFFF" }, "configFields": ["project", "environment"],
     "detect": { "packages": { "js": ["@vercel/node", "@vercel/analytics"] }, "envPatterns": ["VERCEL_"], "urlPatterns": ["\\.vercel\\.app"] } },
   { "id": "railway/platform", "name": "Railway", "category": "platform", "provider": "railway",
+    "recordFields": [{"key": "project", "label": "Railway project", "type": "text"}, {"key": "service", "label": "Railway service", "type": "text"}, {"key": "root", "label": "Service root directory", "type": "text"}],
     "brand": { "icon": "railway", "color": "#0B0D0E", "darkColor": "#E8E8E8" }, "configFields": ["project", "environment"],
     "detect": { "envPatterns": ["RAILWAY_"], "urlPatterns": ["\\.railway\\.app", "\\.up\\.railway\\.app"] } },
   { "id": "render/platform", "name": "Render", "category": "platform", "provider": "render",

@@ -223,6 +223,7 @@ interface GraphState {
   infraUnresolved: InfraUnresolved[]
   /** Bumped when detection proposes infrastructure, so the tray can say so. */
   infraProposalKey: number
+  infraRecordVersion: number
   infraConfirmation: { workspaceId: string; ids: ReadonlySet<string> } | null
   /** Hosts holding nothing that the person asked to see on the Floor, for this session. */
   shownHostIds: ReadonlySet<string>
@@ -501,6 +502,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   infraRequirements: [],
   infraUnresolved: [],
   infraProposalKey: 0,
+  infraRecordVersion: 0,
   loadInfraDetails: async (workspaceId) => {
     try {
       const response = await fetch(`${archdApi()}/api/infra?workspace=${encodeURIComponent(workspaceId)}`)
@@ -1335,6 +1337,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
             ...infraArrival(state, state.infraNodes, next),
           }
         }
+        case 'infra:record': {
+          const { workspaceId } = patch.payload as { workspaceId: string }
+          return workspaceId === state.currentProject?.id ? { infraRecordVersion: state.infraRecordVersion + 1 } : {}
+        }
         case 'infra:edge_status': {
           const { id, status } = patch.payload as { id: string; status: DbDependency['status'] }
           return { dependencies: state.dependencies.map(d => d.id === id ? { ...d, status } : d) }
@@ -1349,12 +1355,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         }
         case 'infra:connected': {
           const dep = patch.payload as DbDependency
-          const exists = state.dependencies.some(d => d.id === dep.id ||
-            (d.src === dep.src && d.dst === dep.dst && d.dependencyType === dep.dependencyType))
+          const matches = (edge: DbDependency) => edge.id === dep.id ||
+            (edge.src === dep.src && edge.dst === dep.dst && edge.dependencyType === dep.dependencyType &&
+              (edge.targetItem ?? '') === (dep.targetItem ?? ''))
           return {
-            dependencies: exists
-              ? state.dependencies.map(d =>
-                  (d.id === dep.id || (d.src === dep.src && d.dst === dep.dst && d.dependencyType === dep.dependencyType)) ? dep : d)
+            dependencies: state.dependencies.some(matches)
+              ? state.dependencies.map(edge => matches(edge) ? dep : edge)
               : [...state.dependencies, dep],
           }
         }
@@ -1845,7 +1851,8 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       break
     case 'graph:patch':
       store.applyDbPatch(msg.payload as DbGraphPatch)
-      if (String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
+      if ((msg.payload as DbGraphPatch).type !== 'infra:record' &&
+        String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
       break
     case 'indexing:progress':
       store.setIndexingProgress(msg.payload as { indexed: number; total: number })

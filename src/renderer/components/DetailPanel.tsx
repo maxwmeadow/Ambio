@@ -1,7 +1,7 @@
 import React from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbDependency, DbFile, DbInfraNode, DbSystem } from '../../shared/types'
-import { IMPLEMENTATION_LABEL, ITEM_ROLE, RELATIONSHIP_LABEL, RELATIONSHIP_ORDER, ROLE_LABEL, readDetectedBy } from '../canvas/infraRoles'
+import { IMPLEMENTATION_LABEL, RELATIONSHIP_LABEL, RELATIONSHIP_ORDER, ROLE_LABEL, readDetectedBy } from '../canvas/infraRoles'
 import { apiUpdateSystem } from '../canvas/arcdApi'
 import { filenameForLanguage, languageDefinition, languageFromFilename, LanguagePicker } from '../canvas/languages'
 import { plannedFileProperties, plannedFileSymbols, renamePlannedFile, fileSymbolTab, plannedDescription } from '../canvas/plannedFileIdentity'
@@ -19,21 +19,10 @@ import {
 import { archdApi } from '../archdEndpoint.ts'
 import { useCheckoutStore } from '../store/checkoutStore'
 
-const CONTENT_TITLE: Record<string, string> = {
-  hosts: 'Folders it runs',
-  schedule: 'Schedules',
-  key_pattern: 'Cache keys',
-  topic: 'Topics',
-  table: 'Tables',
-  collection: 'Collections',
-  flag: 'Flag keys',
-  model: 'Models',
-  route: 'Routes',
-  bucket: 'Buckets',
-  function: 'Functions',
-  database: 'Databases',
-  secret: 'Secrets it reads',
-}
+import { DisclosureSummary } from './ui/Chevron'
+import { InfraContents } from './InfraContents'
+import { InfraRecordPanel } from './InfraRecordPanel'
+import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 
 export function DetailPanel() {
   const { liveInspectedId, files, systems, infraNodes, dependencies, setSelectedNode, setInspectedNode } = useGraphStore(
@@ -110,6 +99,7 @@ export function DetailPanel() {
         {system && <SystemDetail system={system} files={files} systems={systems} />}
         {infra && (
           <InfraDetail
+            key={infra.id}
             infra={infra}
             dependencies={dependencies}
             onOpen={id => {
@@ -729,23 +719,22 @@ function InfraDetail({
       gapsSeen.add(item.name)
       return true
     })
-  const itemUse = (name: string) => {
-    const kindsFor = new Map<string, number>()
-    for (const dep of touching) {
-      if (dep.targetItem === name) kindsFor.set(dep.dependencyType, (kindsFor.get(dep.dependencyType) ?? 0) + 1)
-    }
-    return [...kindsFor.entries()]
-      .sort((a, b) => RELATIONSHIP_ORDER.indexOf(a[0]) - RELATIONSHIP_ORDER.indexOf(b[0]))
-      .map(([kind, count]) => {
-        const [one, many] = ITEM_ROLE[kind] ?? [kind.toLowerCase(), kind.toLowerCase()]
-        return `${count} ${count === 1 ? one : many}`
-      })
-      .join(', ')
-  }
-  const itemKinds = [...new Set(items.map(item => item.kind))]
   const needs = requirements.filter(req => req.infraId === infra.id && req.kind !== 'secret')
   const detected = readDetectedBy(infra.detectedBy)
   const implementations = infra.implementations ?? []
+  const files = useGraphStore(state => state.files)
+  const openSource = useSourcePreviewStore(state => state.open)
+  const evidence = (reference: string) => {
+    const match = reference.match(/^(.*):(\d+)$/)
+    const file = files.find(file => file.relPath === (match?.[1] ?? reference))
+    if (!file || !workspaceId) return <code>{reference}</code>
+    return (
+      <button type="button" className="ambio-inspector-link" onClick={() => openSource({
+        fileId: file.id, workspaceId, name: file.relPath, lineStart: Number(match?.[2] ?? 1), wholeFile: !match,
+      })}>{reference}</button>
+    )
+  }
+
 
   const saveSubtitle = async (subtitle: string) => {
     setError(null)
@@ -778,18 +767,16 @@ function InfraDetail({
         detail={[service?.name !== infra.name ? service?.name : '', ROLE_LABEL[infra.category] ?? infra.category, infra.subtype]
           .filter(Boolean).join(', ')}
       />
-      {/* Which of several nodes of one service this is ("llm-manager" for one
-          Docker container). Agents set it too, through edit_infra. */}
-      <InspectorText label="SUBTITLE" value={infra.subtitle ?? ''} onCommit={subtitle => void saveSubtitle(subtitle)} />
       {infra.status === 'proposed' && (
         <Section title="Decide">
           <div className="ambio-inspector-decide">
             <button type="button" className="ambio-inspector-decide__confirm" onClick={() => void decide('confirmed')}>Confirm</button>
             <button type="button" className="ambio-inspector-decide__dismiss" onClick={() => void decide('dismissed')}>Dismiss</button>
           </div>
-          {error && <p className="ambio-inspector-error" role="alert">{error}</p>}
         </Section>
       )}
+
+      {error && <p className="ambio-inspector-error" role="alert">{error}</p>}
 
       {gaps.length > 0 && (
         <Section title="Looks wrong">
@@ -811,91 +798,93 @@ function InfraDetail({
         </Section>
       )}
 
-      {implementations.length > 0 && (
-        <Section title="How it runs">
-          <ul className="ambio-inspector-list">
-            {implementations.map((impl, index) => {
-              const fileId = impl.kind === 'in-process' || impl.kind === 'vendor'
-                ? useGraphStore.getState().files.find(file => file.relPath === impl.ref)?.id
-                : undefined
-              return (
-                <li key={`${impl.kind}-${impl.ref}-${index}`}>
-                  <span className="ambio-inspector-list__kind">{impl.environment}, {IMPLEMENTATION_LABEL[impl.kind] ?? impl.kind}</span>
-                  {fileId
-                    ? <button type="button" className="ambio-inspector-link" onClick={() => onOpen(fileId)}>{impl.ref}</button>
-                    : <code>{impl.ref.startsWith('compose:') ? `${impl.ref.slice(8)} (docker compose)` : impl.ref}</code>}
-                </li>
-              )
-            })}
-          </ul>
-        </Section>
+      <InfraRecordPanel infra={infra} workspaceId={workspaceId} evidence={evidence} />
+
+      <InfraContents items={items} service={infra.service} dependencies={touching} nameOf={nameOf} onOpen={onOpen} evidence={evidence} />
+
+      {items.length === 0 && (
+        <p className="ambio-inspector-note">No resource details have been found in this project.</p>
       )}
 
-      {needs.length > 0 && (
-        <Section title="Needs to run">
-          <ul className="ambio-inspector-list">
-            {needs.map(req => (
-              <li key={req.id} title={req.evidence ?? undefined}>
-                <code>{req.name}</code>
-                <span className={req.present ? 'ambio-inspector-list__ok' : 'ambio-inspector-list__missing'}>
-                  {req.present ? 'set in .env' : 'not set locally'}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </Section>
+      {kinds.length > 0 && (
+        <details className="ambio-inspector-disclosure">
+          <DisclosureSummary>Code relationships</DisclosureSummary>
+          {kinds.map(kind => {
+            const rows = [...(byKind.get(kind)?.values() ?? [])]
+            return (
+              <Section key={kind} title={`${RELATIONSHIP_LABEL[kind] ?? kind} (${rows.length})`}>
+                <ul className="ambio-inspector-list">
+                  {rows.map(({ dep, items: touched, proposed }) => (
+                    <li key={dep.id}>
+                      <button type="button" className="ambio-inspector-link" onClick={() => onOpen(dep.src)}>{nameOf(dep.src)}</button>
+                      {touched.length > 0 && <code>{touched.sort().join(', ')}</code>}
+                      {proposed && <span className="ambio-inspector-list__proposed">proposed</span>}
+                    </li>
+                  ))}
+                </ul>
+              </Section>
+            )
+          })}
+        </details>
       )}
 
-      {kinds.length === 0 ? (
-        <Section title="Who touches it">
-          <p className="ambio-inspector-note">No file is connected to it yet. Ask your agent to record who uses it, or save a file that imports it.</p>
-        </Section>
-      ) : kinds.map(kind => {
-        const rows = [...(byKind.get(kind)?.values() ?? [])]
-        return (
-          <Section key={kind} title={`${RELATIONSHIP_LABEL[kind] ?? kind} (${rows.length})`}>
-            <ul className="ambio-inspector-list">
-              {rows.slice(0, 12).map(({ dep, items: touched, proposed }) => (
-                <li key={dep.id}>
-                  <button type="button" className="ambio-inspector-link" onClick={() => onOpen(dep.src)}>{nameOf(dep.src)}</button>
-                  {touched.length > 0 && <code>{touched.sort().join(', ')}</code>}
-                  {proposed && <span className="ambio-inspector-list__proposed">proposed</span>}
-                </li>
-              ))}
-              {rows.length > 12 && <li className="ambio-inspector-more">+{rows.length - 12} more</li>}
-            </ul>
-          </Section>
-        )
-      })}
+      {(implementations.length > 0 || needs.length > 0) && (
+        <details className="ambio-inspector-disclosure">
+          <DisclosureSummary>Setup and requirements</DisclosureSummary>
+          {implementations.length > 0 && (
+            <Section title="How it runs">
+              <ul className="ambio-inspector-list">
+                {implementations.map((impl, index) => {
+                  const fileId = impl.kind === 'in-process' || impl.kind === 'vendor'
+                    ? files.find(file => file.relPath === impl.ref)?.id
+                    : undefined
+                  return (
+                    <li key={`${impl.kind}-${impl.ref}-${index}`}>
+                      <span className="ambio-inspector-list__kind">{impl.environment}, {IMPLEMENTATION_LABEL[impl.kind] ?? impl.kind}</span>
+                      {fileId
+                        ? <button type="button" className="ambio-inspector-link" onClick={() => onOpen(fileId)}>{impl.ref}</button>
+                        : <code>{impl.ref.startsWith('compose:') ? `${impl.ref.slice(8)} (docker compose)` : impl.ref}</code>}
+                    </li>
+                  )
+                })}
+              </ul>
+            </Section>
+          )}
 
-      {itemKinds.map(kind => (
-        <Section key={`contents-${kind}`} title={CONTENT_TITLE[kind] ?? `${kind.replace('_', ' ')}s`}>
-          <ul className="ambio-inspector-list">
-            {items.filter(item => item.kind === kind).map(item => (
-              <li key={item.id} title={item.evidence ?? undefined}>
-                <code>{item.name}</code>
-                {typeof item.detail?.cron === 'string' && <span className="ambio-inspector-list__kind">{item.detail.cron}</span>}
-                {itemUse(item.name) && <span className="ambio-inspector-list__kind">{itemUse(item.name)}</span>}
-                {typeof item.detail?.warning === 'string' && <span className="ambio-inspector-list__missing">{item.detail.warning}</span>}
-              </li>
-            ))}
-          </ul>
-        </Section>
-      ))}
+          {needs.length > 0 && (
+            <Section title="Needs to run">
+              <ul className="ambio-inspector-list">
+                {needs.map(req => (
+                  <li key={req.id} title={req.evidence ?? undefined}>
+                    <code>{req.name}</code>
+                    <span className={req.present ? 'ambio-inspector-list__ok' : 'ambio-inspector-list__missing'}>
+                      {req.present ? 'set in .env' : 'not set locally'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
+        </details>
+      )}
 
       {(detected.evidence?.length ?? 0) > 0 && (
-        <Section title="Why Ambio thinks it's here">
+        <details className="ambio-inspector-disclosure">
+          <DisclosureSummary>Detection evidence</DisclosureSummary>
           <ul className="ambio-inspector-list ambio-inspector-list--quiet">
-            {detected.evidence!.slice(0, 8).map((evidence, index) => (
-              <li key={`${evidence.ref}-${index}`}>
-                <span className="ambio-inspector-list__kind">{evidence.signal}</span>
-                <code>{evidence.ref}</code>
-                {evidence.detail && <span>{evidence.detail}</span>}
+            {detected.evidence!.map((entry, index) => (
+              <li key={`${entry.ref}-${index}`}>
+                <span className="ambio-inspector-list__kind">{entry.signal}</span>
+                {evidence(entry.ref)}
+                {entry.detail && <span>{entry.detail}</span>}
               </li>
             ))}
           </ul>
-        </Section>
+        </details>
       )}
+      {/* Which of several nodes of one service this is ("llm-manager" for one
+          Docker container). Agents set it too, through edit_infra. */}
+      <InspectorText label="SUBTITLE" value={infra.subtitle ?? ''} onCommit={subtitle => void saveSubtitle(subtitle)} />
     </>
   )
 }

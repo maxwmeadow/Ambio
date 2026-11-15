@@ -110,16 +110,17 @@ type Detect struct {
 
 // Service is one registry entry.
 type Service struct {
-	ID           string   `json:"id"`   // "aws/rds" - provider/slug, unique
-	Name         string   `json:"name"` // "Amazon RDS"
-	Category     string   `json:"category"`
-	Subtype      string   `json:"subtype,omitempty"` // category-specific: 'sql'|'document'|'kv'|'vector'|...
-	Provider     string   `json:"provider"`
-	Brand        Brand    `json:"brand"`
-	ConfigFields []string `json:"configFields,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
-	Detect       *Detect  `json:"detect,omitempty"`
-	Layer        string   `json:"layer,omitempty"` // resolved provenance: 'embedded'|'user'|'workspace'
+	ID           string               `json:"id"`   // "aws/rds" - provider/slug, unique
+	Name         string               `json:"name"` // "Amazon RDS"
+	Category     string               `json:"category"`
+	Subtype      string               `json:"subtype,omitempty"` // category-specific: 'sql'|'document'|'kv'|'vector'|...
+	Provider     string               `json:"provider"`
+	Brand        Brand                `json:"brand"`
+	ConfigFields []string             `json:"configFields,omitempty"`
+	RecordFields []ServiceRecordField `json:"recordFields,omitempty"`
+	Capabilities []string             `json:"capabilities,omitempty"`
+	Detect       *Detect              `json:"detect,omitempty"`
+	Layer        string               `json:"layer,omitempty"` // resolved provenance: 'embedded'|'user'|'workspace'
 }
 
 // EdgeKinds returns the legal dependency_type values for this service's category.
@@ -147,6 +148,18 @@ func Validate(s Service) error {
 	}
 	if s.Provider == "" {
 		return fmt.Errorf("service %s: provider is required", s.ID)
+	}
+	keys := map[string]bool{}
+	for _, field := range s.RecordFields {
+		if field.Key == "" || strings.ContainsAny(field.Key, " .\t\r\n/") || strings.TrimSpace(field.Label) == "" || keys[field.Key] {
+			return fmt.Errorf("service %s: invalid or repeated record field %q", s.ID, field.Key)
+		}
+		switch field.Type {
+		case "text", "list", "env", "integer", "boolean":
+		default:
+			return fmt.Errorf("service %s: unsupported record field type %q", s.ID, field.Type)
+		}
+		keys[field.Key] = true
 	}
 	return nil
 }

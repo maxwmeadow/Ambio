@@ -247,6 +247,9 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 		s.broadcastPatch("infra:deleted", map[string]string{"id": id, "workspaceId": workspaceID})
 		jsonOK(w, map[string]string{"deleted": id})
 
+	case (r.Method == http.MethodGet || r.Method == http.MethodPost) && sub == "record":
+		s.handleInfraRecord(w, r, id)
+
 	case r.Method == http.MethodPost && sub == "contents":
 		s.handleInfraContents(w, r, id)
 
@@ -467,7 +470,7 @@ func (s *Server) handleInfraContents(w http.ResponseWriter, r *http.Request, inf
 	saved := make([]db.InfraContent, 0, len(body.Items))
 	for _, item := range body.Items {
 		if !db.ContentKinds[item.Kind] || strings.TrimSpace(item.Name) == "" {
-			jsonError(w, fmt.Sprintf("item %q: kind must be one of table, collection, topic, key_pattern, bucket, index, method, webhook, model, prompt, flag, schedule, channel, route, event, and name is required", item.Name), 400)
+			jsonError(w, fmt.Sprintf("item %q: kind must be one of table, collection, topic, key_pattern, bucket, index, method, webhook, model, prompt, flag, schedule, channel, route, event, function, user_pool, and name is required", item.Name), 400)
 			return
 		}
 		c := db.InfraContent{WorkspaceID: body.WorkspaceID, InfraID: infraID, Kind: item.Kind,
@@ -623,6 +626,11 @@ func (s *Server) writeInfraList(w http.ResponseWriter, sqlDB *sql.DB, workspaceI
 		jsonError(w, err.Error(), 500)
 		return
 	}
+	entries, err := db.GetInfraRecordEntries(sqlDB, workspaceID, "", false)
+	if err != nil {
+		jsonError(w, err.Error(), 500)
+		return
+	}
 	s.detectMu.Lock()
 	unresolved := s.infraUnresolved[workspaceID]
 	s.detectMu.Unlock()
@@ -636,5 +644,5 @@ func (s *Server) writeInfraList(w http.ResponseWriter, sqlDB *sql.DB, workspaceI
 		edgeKinds[n.Category] = registry.EdgeKindsFor(n.Category)
 	}
 	jsonOK(w, map[string]any{"nodes": nodes, "edges": edges, "contents": contents,
-		"requirements": requirements, "unresolved": unresolved, "edgeKinds": edgeKinds})
+		"requirements": requirements, "unresolved": unresolved, "edgeKinds": edgeKinds, "recordEntries": entries})
 }

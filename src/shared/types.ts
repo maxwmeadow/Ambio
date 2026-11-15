@@ -687,7 +687,7 @@ export interface DbGraphPatch {
     | 'infra:upserted'  | 'infra:deleted'
     | 'infra:connected' | 'infra:disconnected'
     | 'infra:refreshed' | 'infra:edge_status'
-    | 'infra:contents'  | 'infra:requirements'
+    | 'infra:contents'  | 'infra:requirements' | 'infra:record'
     | 'floor:layouts'
   payload:
     | DbSystem | DbFile | FileUpdatePatch | FileDeletePatch

@@ -359,6 +359,9 @@ func (d *detection) readCDK() {
 				declared[s.ID] = d.declare(s, f.RelPath, lineAt(source, m[0]), "CDK "+module)
 			}
 		}
+		if languageFamily(f.Language) == "py" {
+			d.readPythonCDKProperties(f.RelPath, source, declared)
+		}
 		for _, name := range cdkNames {
 			p := declared[name.service]
 			if p == nil {

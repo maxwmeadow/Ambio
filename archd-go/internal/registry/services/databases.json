@@ -11,6 +11,7 @@
     "brand": { "icon": "sqlite", "color": "#003B57" }, "configFields": ["path"],
     "detect": { "packages": { "js": ["better-sqlite3", "sqlite3"], "py": ["sqlite3", "sqlalchemy", "aiosqlite"], "go": ["github.com/mattn/go-sqlite3", "modernc.org/sqlite"], "java": ["org.sqlite"], "cs": ["Microsoft.Data.Sqlite", "System.Data.SQLite"], "rb": ["sqlite3"], "rs": ["rusqlite", "sqlx"], "swift": ["SQLite", "GRDB"], "ex": ["Exqlite", "exqlite", "ecto_sqlite3"] } } },
   { "id": "mongodb/mongodb", "name": "MongoDB", "category": "database", "subtype": "document", "provider": "mongodb",
+    "recordFields": [{"key": "cluster", "label": "MongoDB cluster", "type": "text"}],
     "brand": { "icon": "mongodb", "color": "#47A248" }, "configFields": ["cluster", "database"],
     "detect": { "packages": { "js": ["mongodb", "mongoose"], "py": ["pymongo", "motor"], "go": ["go.mongodb.org/mongo-driver"], "java": ["com.mongodb", "org.mongodb", "io.quarkus.mongodb", "org.springframework.data.mongodb"], "cs": ["MongoDB.Driver"], "rb": ["mongo", "mongoid"], "rs": ["mongodb"], "php": ["MongoDB", "mongodb/mongodb"], "ex": ["Mongo", "mongodb_driver"] },
       "envPatterns": ["MONGO"], "urlPatterns": ["^mongodb(\\+srv)?://"],

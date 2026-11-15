@@ -76,6 +76,7 @@ const INFRA_OPS: Record<string, string> = {
   delete: 'delete_infra_node',
   connect: 'connect_infra',
   contents: 'record_infra_contents',
+  record: 'edit_infra_record',
   require: 'record_infra_requirements',
   decide: 'decide_infra',
 }

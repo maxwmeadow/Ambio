@@ -284,6 +284,92 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('infrastructure properties lead with service details and open their source', async () => {
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    store.setState({
+      infraDetailsWorkspaceId: 'demo',
+      infraSidebarOpen: true,
+      infraNodes: [...state.infraNodes, {
+        id: 'dynamo', workspaceId: 'demo', name: 'Amazon DynamoDB', category: 'database', service: 'aws/dynamodb',
+        provider: 'aws', status: 'confirmed', detectedBy: { evidence: [{ signal: 'import', ref: 'boto3' }] },
+      }],
+      infraContents: [{
+        id: 'orders', workspaceId: 'demo', infraId: 'dynamo', kind: 'table', name: 'Orders', source: 'parser',
+        detail: { partitionKey: 'customerId (string)', sortKey: 'placedAt (number)' },
+        evidence: 'src/renderer/canvas/AmbioCanvas.tsx:3',
+      }],
+      infraRequirements: [{ id: 'env', infraId: 'dynamo', name: 'ORDERS_TABLE', kind: 'env', present: false }],
+      dependencies: [...state.dependencies, {
+        id: 'writes-orders', workspaceId: 'demo', dst: 'dynamo', dstType: 'infra', src: 'file_canvas', srcType: 'file',
+        dependencyType: 'WRITES', targetItem: 'Orders', status: 'confirmed',
+      }],
+    })
+  })
+  await page.locator('[data-infra-row="dynamo"]').click()
+  const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
+  await expect(panel.getByRole('heading', { name: 'DynamoDB tables' })).toBeVisible()
+  await expect(panel.getByText('customerId (string)', { exact: true })).toBeVisible()
+  await expect(panel.getByText('placedAt (number)', { exact: true })).toBeVisible()
+  await expect(panel.getByText('1 writer', { exact: true })).toBeVisible()
+  await expect(panel.getByText('ORDERS_TABLE', { exact: true })).toBeHidden()
+  await expect(panel.getByText('boto3', { exact: true })).toBeHidden()
+  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeHidden()
+  await panel.getByText('Code relationships', { exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeVisible()
+  await panel.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:3' }).click()
+  const editor = page.getByRole('dialog', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
+  await expect(editor.locator('.source-preview-line-highlighted')).toHaveCount(1)
+})
+
+test('a developer can confirm an agent infrastructure plan and inspect its history', async () => {
+  const fields = [{ key: 'platform.start', label: 'Start command', type: 'text', group: 'Type' }]
+  const plan = {
+    infraId: 'railway-record', field: 'platform.start', environment: 'staging', revision: 1, value: 'npm start',
+    state: 'planned', author: 'codex', source: 'agent', updatedAt: 1780000000000,
+  }
+  const entries = [plan]
+  const writes: unknown[] = []
+  await page.route(/\/api\/infra\/railway-record\/record\?/, async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const { items } = request.postDataJSON()
+      writes.push(...items)
+      entries.unshift({ ...plan, ...items[0], revision: 2, source: 'user', author: 'You' })
+      await route.fulfill({ json: { fields, entries: [entries[0]] } })
+      return
+    }
+    const history = new URL(request.url()).searchParams.has('history')
+    await route.fulfill({ json: { fields, entries: history ? entries : [entries[0]] } })
+  })
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    store.setState({
+      infraDetailsWorkspaceId: 'demo',
+      infraSidebarOpen: true,
+      infraNodes: [...state.infraNodes, {
+        id: 'railway-record', workspaceId: 'demo', name: 'Railway', category: 'platform', provider: 'railway',
+        service: 'railway/platform', status: 'confirmed',
+      }],
+    })
+  })
+  await page.locator('[data-infra-row="railway-record"]').click()
+  const record = page.getByRole('region', { name: 'Infrastructure record' })
+  await expect(record.getByText('staging, planned by codex')).toBeVisible()
+  await record.getByRole('button', { name: 'Edit Start command for staging' }).click()
+  await expect(record.getByRole('textbox', { name: 'Start command', exact: true })).toHaveValue('npm start')
+  await record.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
+  await record.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(record.getByText('staging, confirmed by you')).toBeVisible()
+  expect(writes).toEqual([{
+    field: 'platform.start', environment: 'staging', revision: 1, value: 'npm start', state: 'confirmed', evidence: '',
+  }])
+  await record.getByText('Record history', { exact: true }).click()
+  await expect(record.getByText('staging, planned by codex')).toBeVisible()
+})
+
 test('a host holding nothing stays in the sidebar until it is shown on the map', async () => {
   const before = await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore

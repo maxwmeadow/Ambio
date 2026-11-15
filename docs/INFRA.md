@@ -7,6 +7,8 @@
 
 ---
 
+For the current shared setup workflow, see [Infrastructure records](INFRA_RECORDS.md).
+
 ## Why this exists
 
 Code is only half of what a program does. The other half is what it talks to:
