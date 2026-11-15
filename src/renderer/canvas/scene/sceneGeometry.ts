@@ -74,7 +74,7 @@ export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[],
  * A remembered placement is dropped as soon as the node gains a persisted row
  * or moves to a different parent, so this only ever supplies the FIRST answer.
  */
-export interface GeneratedPlacement { parentId: string | null; x: number; y: number; /** Set by the first arrangement, so a repack keeps it. */ arranged?: boolean }
+export interface GeneratedPlacement { parentId: string | null; x: number; y: number; /** A host frame's settled or hand-placed position, which a repack keeps. */ arranged?: boolean }
 export interface PreparedFloorGeometry {
   descriptors: FloorSceneDescriptor[]
   siblingsByParent: Map<string | null, string[]>
@@ -981,7 +981,9 @@ export function* prepareFloorGeometrySteps(
         )
         x = spot.x
         y = spot.y
-        generatedPlacements.set(id, { parentId, x, y })
+        // A host that finds its place at its packed size keeps it: in review
+        // it is repacked on every pass and must not move when a neighbour does.
+        generatedPlacements.set(id, repacked.has(id) && infraById.has(id) ? { parentId, x, y, arranged: true } : { parentId, x, y })
       }
     } else if (candidate.arranged && infraById.has(id)) {
       arrangedHosts.push(id)

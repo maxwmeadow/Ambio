@@ -500,6 +500,12 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   // is the only surface that owns the workspace's real state.
   const isolatedScene = reviewMode || binMode
   const reviewEditableNodeIds = reviewScene?.editableNodeIds
+  // A host frame in review is moved like a system. It has no saved row, so
+  // where it is put is kept with this session's placements.
+  const reviewHostNodes = reviewScene?.hosting?.infraNodes
+  const reviewMovableNodeIds = useMemo(() => reviewEditableNodeIds && reviewHostNodes?.length
+    ? new Set([...reviewEditableNodeIds, ...reviewHostNodes.map(host => host.id)])
+    : reviewEditableNodeIds, [reviewEditableNodeIds, reviewHostNodes])
   const previewReviewLayouts = reviewScene?.onPreviewLayouts
   const saveReviewLayouts = reviewScene?.onSaveLayouts
   // Ignore live-only channels at the subscription boundary, not just after
@@ -2805,7 +2811,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       data: {
         ...n.data,
         omitConnectionHandles: true,
-        dragLocked: !(reviewLayoutReady && (reviewEditableNodeIds?.has(n.id) ?? false)),
+        dragLocked: !(reviewLayoutReady && (reviewMovableNodeIds?.has(n.id) ?? false)),
       },
     }))
     // A large first projection is about to be fitted to an overview. Starting
@@ -3964,12 +3970,17 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         ? sheetInfraIds
         : new Set(infraNodes.map(infra => infra.id)),
       floorLayouts: reviewScene ? floorLayouts : sheetId ? sheetEffectiveLayouts : graph.floorLayouts,
-      editableNodeIds: reviewEditableNodeIds ?? (sheetId ? activeNodeIds : undefined),
+      editableNodeIds: reviewMovableNodeIds ?? (sheetId ? activeNodeIds : undefined),
     })
 
     if (workspaceId && plan.updates.length > 0) {
       setIsTransitioningLayout(false)
       if (reviewMode && previewReviewLayouts && saveReviewLayouts) {
+        for (const update of plan.updates) {
+          if (update.nodeType === 'infra' && !update.parentNodeId) {
+            floorPlacementsRef.current.set(update.nodeId, { parentId: null, x: update.positionX, y: update.positionY, arranged: true })
+          }
+        }
         const withoutPersistenceFields = (layouts: FloorLayout[]) => layouts.map(({
           workspaceId: _workspaceId,
           updatedAt: _updatedAt,
@@ -4477,7 +4488,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
         <CanvasMiniMap />
-        {!isolatedScene && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
+        {(!isolatedScene || reviewMode) && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}

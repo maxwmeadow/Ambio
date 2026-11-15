@@ -267,8 +267,9 @@ layout over what is left at the top: each node counts toward its outermost
 host, and a host is sized from its packed contents. Review passes the indexed
 file dependencies renamed onto its own file nodes
 (`proposalLayoutDependencies`) for that layout alone. A host frame has no
-saved row in review, so where it settled is remembered for the session
-(`GeneratedPlacement.arranged`). Later arrivals use `placeIncoming`.
+saved row in review, so where it settled, was first placed, or was dragged to
+is remembered for the session (`GeneratedPlacement.arranged`) and survives
+the repack every review pass gives it. Later arrivals use `placeIncoming`.
 
 Mapping `session_status` compares saved file assignments with the workspace
 index and returns source totals and a page of missing paths with their roots.

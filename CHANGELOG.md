@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- In Mapping Review you can drag a host frame, and a host no longer shifts
+  when you move a system near it. The Depth fader and Fit are beside the
+  minimap there too.
 - Mapping Review is quieter: the step label, the key hints, the note beside
   Done Reviewing, the Host tags and the "add a subtitle" prompts are gone, and
   the list draws a line for each level a system sits inside.

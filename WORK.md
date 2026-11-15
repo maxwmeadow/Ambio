@@ -264,6 +264,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `review-host-position-persist` A host frame's position in Mapping Review lasts only for the session: proposal layouts accept `system` and `file` rows only (a CHECK on `architecture_proposal_layouts`), and Done Reviewing leaves host placement to the Floor's hosting pass. Saving host rows (and hosted systems under them) needs a schema change and finalize to write them. Also: systems inside a host are repacked every review pass, so they cannot be hand-arranged there. (2026-11-15)
 - ⬜ `canvas-e2e-main-failures` On main (9b517ad, Windows) four `canvas.spec.ts` tests fail: workbench source symbols, Delete on a sheet, the editor following definitions, and setup mapping live (its idle note reads "Nothing new for 498504 h", an unset timestamp). (2026-11-13)
 - ⬜ `gitworktree-linked-status-test` `TestMetadataWatcherIgnoresAStatusInALinkedWorktree` fails every run on Windows in the `Axiom-claude` worktree, also without the infra mapping changes: "a status in a linked worktree was taken for a Git metadata change". Start: `internal/gitworktree/metadata_test.go:53`. (2026-11-13)
 - ⬜ `setup-mapping-e2e-stale` `setup maps a codebase with an agent Ambio runs and follows it live` (tests/e2e/canvas.spec.ts) fails on main at its first Mapping activity assertion: it still expects the old activity wording ("is mapping the project", "get_architecture", "Read, src/app.ts") and the old step headings. Its review handoff assertions pass once those lines are skipped. (2026-11-15)
@@ -469,6 +470,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
 ## Done log
+
+- 2026-11-15 `review-host-drag` Review host frames were drag-locked (only proposal nodes were movable) and re-placed on every pass (they are repacked each time, which discarded the remembered spot), so a nearby move shifted them. They now drag, and their settled or dragged place is kept for the session. Review also shows the Canvas view controls. (`claude/thinking-markdown`)
 
 - 2026-11-15 `review-declutter` Mapping Review loses its step label, embedded key hints, footer note, Host tag, host explanation and in-list subtitle editing (subtitles come from the agent or the inspector); the list uses the shared Chevron and draws nesting guide lines. Keyboard triage still works. (`claude/thinking-markdown`)
 

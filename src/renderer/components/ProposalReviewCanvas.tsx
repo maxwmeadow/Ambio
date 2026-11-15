@@ -97,6 +97,7 @@ export function ProposalReviewCanvas({
   ) => {
     // Host frames are drawn from detection, not saved with the proposal.
     updates = updates.filter(update => update.nodeType !== 'infra')
+    if (updates.length === 0) return []
     const translated = updates.map((update): ProposalLayout | null => {
       const systemKey = systemKeyByNodeId.get(update.nodeId)
       const membership = membershipByNodeId.get(update.nodeId)
@@ -144,13 +145,15 @@ export function ProposalReviewCanvas({
   const onPreviewLayouts = useCallback((
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
   ) => {
-    previewLayouts(translateLayouts(updates))
+    const layouts = translateLayouts(updates)
+    if (layouts.length) previewLayouts(layouts)
   }, [previewLayouts, translateLayouts])
 
   const onSaveLayouts = useCallback(async (
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
   ) => {
-    await saveLayouts(translateLayouts(updates))
+    const layouts = translateLayouts(updates)
+    if (layouts.length) await saveLayouts(layouts)
   }, [saveLayouts, translateLayouts])
 
   const reviewScene = useMemo(() => ({

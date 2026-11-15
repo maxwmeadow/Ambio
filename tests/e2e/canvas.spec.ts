@@ -5663,6 +5663,27 @@ test('a mapping review shows systems inside the hosts the agent chose, and dropp
   await expect.poll(() => insideBox(container, railway)).toBe(true)
   await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === 'docker_api')).toBe(true)
 
+  // The depth and fit controls are beside the minimap here, as on the Floor.
+  const viewControls = page.locator('.ambio-review__canvas').getByRole('group', { name: 'Canvas view' })
+  await expect(viewControls.getByRole('button', { name: 'Fit view' })).toBeVisible()
+  // A host frame is moved like a system: dragging it moves the frame, not the camera.
+  await viewControls.getByRole('button', { name: 'Fit view' }).click()
+  const placed = () => railway.evaluate(node => (node as HTMLElement).style.transform)
+  await expect.poll(async () => (await railway.boundingBox())?.width ?? 0).toBeLessThan(700)
+  const frameAt = await placed()
+  const grip = await railway.boundingBox()
+  await page.mouse.move(grip!.x + 12, grip!.y + 12)
+  await page.mouse.down()
+  await page.mouse.move(grip!.x + 72, grip!.y + 52, { steps: 6 })
+  await page.mouse.move(grip!.x + 132, grip!.y + 92, { steps: 6 })
+  await page.mouse.up()
+  await expect.poll(placed).not.toBe(frameAt)
+  await expect.poll(() => insideBox(api, container)).toBe(true)
+  // Back to the system, at the zoom the list brings it to.
+  await panel.getByText('Railway', { exact: true }).click()
+  await panel.getByText('Order API', { exact: true }).click()
+  await expect.poll(async () => (await api.boundingBox())?.width ?? 0).toBeGreaterThan(120)
+
   // The reviewer takes the API out of every host: its host is cleared, and
   // with nothing left to hold, the frames go.
   const from = await api.boundingBox()

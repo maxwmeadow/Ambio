@@ -260,6 +260,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   and connected neighbours settle beside it. Review arranges by the indexed
   dependencies between the proposal's files and draws none of them. A host
   frame keeps that place while the review is open.
+- In review a host frame is dragged like a system and stays where it is put,
+  and it does not move when a system beside it does. Its place lasts for the
+  session; it is not saved with the proposal or carried to the Floor.
+- Review shows the Depth fader and Fit beside the minimap, as the Floor does.
 - The review list opens folded at the top level and draws the same tree:
   each host is a row holding the hosts it runs and the systems placed on it.
   Keeping a host confirms it with the hosts inside it and approves the pending

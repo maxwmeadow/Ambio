@@ -207,3 +207,23 @@ test('a first arrangement treats a host as the systems it runs', () => {
     assert.deepEqual([second.geometryById.get(host).x, second.geometryById.get(host).y], [first.geometryById.get(host).x, first.geometryById.get(host).y], `${host} keeps its place`)
   }
 })
+
+test('a host in a reopened review finds its place once and keeps it when a system moves', () => {
+  const node = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0 })
+  const row = (nodeId, positionX, positionY) => ({ nodeId, parentNodeId: null, positionX, positionY, width: 320, height: 220, scale: 1, interiorScale: 1 })
+  const hosts = [{ ...node('functions'), category: 'platform' }]
+  const parents = new Map([['api', 'functions']])
+  const systems = ['api', 'browser', 'docs'].map(id => node(id))
+  const placements = new Map()
+  // The review's saved rows: a hosted system is saved at the top level.
+  const saved = [row('api', 12, 35), row('browser', 0, 0), row('docs', 400, 0)]
+  const first = prepareFloorGeometry(systems, [], hosts, [], saved, placements, [], parents)
+  const moved = [row('api', 12, 35), row('browser', 900, 700), row('docs', 400, 0)]
+  const second = prepareFloorGeometry(systems, [], hosts, [], moved, placements, [], parents)
+  assert.deepEqual([second.geometryById.get('functions').x, second.geometryById.get('functions').y],
+    [first.geometryById.get('functions').x, first.geometryById.get('functions').y])
+  // Put somewhere by hand, it stays there.
+  placements.set('functions', { parentId: null, x: 1500, y: 40, arranged: true })
+  const third = prepareFloorGeometry(systems, [], hosts, [], moved, placements, [], parents)
+  assert.deepEqual([third.geometryById.get('functions').x, third.geometryById.get('functions').y], [1500, 40])
+})
