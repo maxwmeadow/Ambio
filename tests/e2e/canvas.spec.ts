@@ -284,6 +284,40 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('a drop on a closed system lands in it, not in a system folded away inside it', async () => {
+  const parentOf = (id: string) => page.evaluate(nodeId => {
+    const store = (window as any).__ambioGraphStore.getState()
+    const row = store.floorLayouts.find((layout: any) => layout.nodeId === nodeId)
+    return row ? row.parentNodeId : store.systems.find((system: any) => system.id === nodeId)?.parentId ?? null
+  }, id)
+  expect(await parentOf('sys_nodes')).toBe('sys_canvas')
+  expect(await parentOf('sys_daemon')).toBeNull()
+  const layoutsBefore = await page.evaluate(() => (window as any).__ambioGraphStore.getState().floorLayouts)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  const child = page.locator('.react-flow__node[data-id="sys_nodes"]')
+  // Where the folded-away system is, measured while it is shown.
+  await depth.press('ArrowDown')
+  await depth.press('ArrowDown')
+  await expect(child).toBeVisible()
+  const hiddenAt = (await child.boundingBox())!
+  await depth.press('ArrowUp')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+  await expect(child).toHaveCount(0)
+  const from = (await page.locator('.react-flow__node[data-id="sys_daemon"]').boundingBox())!
+  const to = { x: hiddenAt.x + hiddenAt.width / 2, y: hiddenAt.y + hiddenAt.height / 2 }
+  await page.mouse.move(from.x + 14, from.y + 14)
+  await page.mouse.down()
+  await page.mouse.move((from.x + to.x) / 2, (from.y + to.y) / 2, { steps: 8 })
+  await page.mouse.move(to.x, to.y, { steps: 8 })
+  await page.mouse.up()
+  await expect.poll(() => parentOf('sys_daemon')).toBe('sys_canvas')
+  // Put it back for the tests that follow.
+  await page.evaluate(floorLayouts => (window as any).__ambioGraphStore.setState({ floorLayouts }), layoutsBefore)
+  await expect.poll(() => parentOf('sys_daemon')).toBeNull()
+  await depth.press('Home')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+})
+
 test('steps through canvas nesting without moving the camera', async () => {
   const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
   const viewport = page.locator('.react-flow__viewport')

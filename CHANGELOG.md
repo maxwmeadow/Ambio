@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Dropping a note, file, system or host onto a closed system puts it in that
+  system. It used to fall through into a system folded away inside it.
 - The Documents reader no longer shows HTML comments, such as the markers
   Ambio keeps around its rules in AGENTS.md. Comments inside code still show.
 - In Mapping Review you can drag a host frame, and a host no longer shifts

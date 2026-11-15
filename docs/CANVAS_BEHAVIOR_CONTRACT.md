@@ -147,6 +147,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Cancellation never publishes a partial audit; edits invalidate the result.
   Semantic-index sorting yields in bounded chunks without changing stable depth
   order or reveal thresholds. Sheet-specific composition remains authoritative.
+- A drop lands in the smallest frame under the cursor that is semantically
+  shown. A system folded away inside a closed frame, by zoom or by the Depth
+  fader, is never a target: dropping on the closed frame puts the node in
+  it. This holds for notes, files, systems and hosting frames alike.
 - The detail budget has a 240-screen-pixel buffer and retains recent admissions
   for 450 ms, capped at about two buffered screenfuls, to absorb quick reversals.
   React Flow additionally culls offscreen components; retention no longer requires

@@ -120,6 +120,7 @@ import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { incomingHostingParents } from './hostingPlan'
+import { dropFrameAt, type DropFrame } from './dropTarget'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
@@ -3788,30 +3789,31 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       }
       return false
     }
-    const candidates = allNodes.filter(candidate => {
-      if (candidate.id === node.id || isInsideDraggedSubtree(candidate.id) || candidate.type !== 'system') return false
+    const frames = allNodes.flatMap((candidate): DropFrame[] => {
+      if (candidate.id === node.id || isInsideDraggedSubtree(candidate.id) || candidate.type !== 'system') return []
       if (reviewMode && files.some(file => file.id === node.id) &&
-          !reviewEditableNodeIds?.has(candidate.id)) return false
+          !reviewEditableNodeIds?.has(candidate.id)) return []
       // A live system IS a valid drop target on a sheet: nesting a planned
       // class into an existing system is the whole point of proposing one.
       // This used to exclude anything the sheet had no opinion about, which
       // made sense while the Floor was dimmed and inert beneath a sheet. The
       // Floor is fully interactive now, so the exclusion only blocked nesting.
       if (overlaySheetId && candidate.id.startsWith('planned:') &&
-          !activeNodeIds.has(candidate.id)) return false
+          !activeNodeIds.has(candidate.id)) return []
       const internal = getInternalNode(candidate.id)
-      if (!internal) return false
-      const absolute = internal.internals.positionAbsolute
-      const width = Number(candidate.measured?.width ?? candidate.style?.width ?? 0)
-      const height = Number(candidate.measured?.height ?? candidate.style?.height ?? 0)
-      return cursor.x >= absolute.x && cursor.x <= absolute.x + width &&
-        cursor.y >= absolute.y && cursor.y <= absolute.y + height
-    }).sort((a, b) => {
-      const area = (candidate: Node) => Number(candidate.measured?.width ?? candidate.style?.width ?? 0) * Number(candidate.measured?.height ?? candidate.style?.height ?? 0)
-      return area(a) - area(b)
+      if (!internal) return []
+      return [{
+        id: candidate.id,
+        ...internal.internals.positionAbsolute,
+        width: Number(candidate.measured?.width ?? candidate.style?.width ?? 0),
+        height: Number(candidate.measured?.height ?? candidate.style?.height ?? 0),
+        // Folded away inside a closed frame: still in the scene for Fit and
+        // navigation, but nothing the hand can be aiming at.
+        hidden: candidate.hidden === true || candidate.style?.opacity === 0,
+      }]
     })
     const previousTarget = dropTargetRef.current
-    const nextTarget = candidates[0]?.id ?? null
+    const nextTarget = dropFrameAt(frames, cursor)
     dropTargetRef.current = nextTarget
     if (previousTarget !== nextTarget) {
       updateInteractiveNodes(current => current.map(candidate => ({
