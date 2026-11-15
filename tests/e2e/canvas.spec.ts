@@ -1474,7 +1474,8 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   const proposalPanel = page.getByRole('complementary', { name: 'Proposed architecture' })
   await expect(proposalPanel).toBeVisible()
   await expect(proposalPanel.getByText('Living Canvas', { exact: true })).toBeVisible()
-  await expect(proposalPanel.getByText('Semantic Zoom', { exact: true })).toBeVisible()
+  // The list opens folded at the top level.
+  await expect(proposalPanel.getByText('Semantic Zoom', { exact: true })).toHaveCount(0)
   // Review uses the Floor's semantic zoom: the overview shows the proposed
   // system closed with its name, and its files stay unmounted until zoomed in.
   await expect(page.locator('.ambio-review__canvas .react-flow__node-system').filter({ hasText: 'Living Canvas' })).toBeVisible()
@@ -1509,6 +1510,7 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   expect(reviewScale.purpose).toBeGreaterThanOrEqual(14)
   expect(reviewScale.systemName).toBeGreaterThanOrEqual(15)
   expect(reviewScale.decisionHeight).toBeGreaterThanOrEqual(28)
+  await proposalPanel.getByRole('button', { name: 'Expand Living Canvas' }).click()
   await expect(proposalPanel.getByRole('button', { name: 'Approve Semantic Zoom' })).toBeVisible()
   await expect(proposalPanel.getByRole('button', { name: 'Send back Semantic Zoom' })).toBeVisible()
   await expect(proposalPanel.getByText('3 files in branch', { exact: true })).toBeVisible()
@@ -5555,4 +5557,154 @@ test('the Note tool draws a sized note or places the default on click, then hand
   expect(created[1].height).toBeUndefined()
   await expect(select).toHaveAttribute('aria-pressed', 'true')
   await page.unroute(/\/api\/annotations$/)
+})
+
+/** A mapping review whose API runs in a Docker container that Railway deploys. */
+async function openHostReview() {
+  const proposalBody = {
+    id: 'proposal-hosts',
+    workspaceId: 'demo',
+    currentRevision: 1,
+    createdAt: Date.now(),
+    round: {
+      rationale: 'Services by what runs them.',
+      evidenceSummary: '',
+      systems: [{
+        systemKey: 'api', name: 'Order API', description: 'Serves orders.', parentRefType: 'scope', parentRefId: null,
+        hostRefId: 'docker_api', depth: 0, decision: 'pending', fileCount: 1, affectedFileCount: 1,
+      }],
+      memberships: [{
+        id: 'member-api', fileId: 'file_canvas', rootId: 'root_demo', filePath: 'src/renderer/canvas/AmbioCanvas.tsx',
+        targetSystemKey: 'api', disposition: 'assign', rationale: '',
+      }],
+      layouts: [] as Array<Record<string, any>>,
+    },
+  }
+  const saves: Array<Array<Record<string, any>>> = []
+  const infraDecisions: Array<[string, string]> = []
+  const systemDecisions: Array<[string, string]> = []
+  await page.route(/\/api\/architecture-proposals\?workspace=demo/, route => route.fulfill({ json: [{ id: 'proposal-hosts' }] }))
+  await page.route(/\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/, route => route.fulfill({ json: proposalBody }))
+  await page.route(/\/api\/architecture-proposals\/proposal-hosts\/layouts/, async route => {
+    const { layouts } = route.request().postDataJSON() as { layouts: Array<Record<string, any>> }
+    saves.push(layouts)
+    proposalBody.round.layouts = [
+      ...proposalBody.round.layouts.filter(previous => !layouts.some(layout => layout.nodeType === previous.nodeType && layout.nodeKey === previous.nodeKey)),
+      ...layouts.map(({ hostRefId: _host, ...layout }) => layout),
+    ]
+    for (const layout of layouts) {
+      const system = proposalBody.round.systems.find(item => layout.nodeType === 'system' && item.systemKey === layout.nodeKey)
+      if (system && layout.hostRefId !== undefined) system.hostRefId = layout.hostRefId
+    }
+    await route.fulfill({ json: proposalBody })
+  })
+  await page.route(/\/api\/architecture-proposals\/proposal-hosts\/systems\/[^/]+\/decision/, async route => {
+    const key = decodeURIComponent(route.request().url().split('/systems/')[1].split('/')[0])
+    const { decision } = route.request().postDataJSON() as { decision: string }
+    systemDecisions.push([key, decision])
+    const system = proposalBody.round.systems.find(item => item.systemKey === key)
+    if (system) system.decision = decision
+    await route.fulfill({ json: proposalBody })
+  })
+  await page.route(/\/api\/infra\/(docker_api|railway)$/, async route => {
+    const { status, subtitle } = route.request().postDataJSON() as { status?: string; subtitle?: string }
+    infraDecisions.push([route.request().url().split('/api/infra/')[1], status ?? `subtitle: ${subtitle}`])
+    await route.fulfill({ json: { ok: true } })
+  })
+  const contents = [{ id: 'runs_api', workspaceId: 'demo', infraId: 'railway', kind: 'hosts', name: 'api via api', detail: { dir: 'api', via: 'docker/docker#api' }, source: 'parser' }]
+  await page.route(/\/api\/infra\?workspace=demo/, route => route.fulfill({ json: { contents, requirements: [], unresolved: [] } }))
+  const reviewUrl = new URL(page.url())
+  reviewUrl.searchParams.set('review', '1')
+  await page.goto(reviewUrl.toString())
+  await expect(page.getByRole('heading', { name: 'Review the architecture your agent found' })).toBeVisible()
+  await page.evaluate(() => {
+    const host = (id: string, name: string, service: string, instance?: string) => ({
+      id, workspaceId: 'demo', name, infraType: '', category: 'platform', provider: '', service, subtype: '',
+      status: 'proposed', detectedBy: instance ? { instance } : {}, positionX: 0, positionY: 0,
+    })
+    ;(window as any).__ambioGraphStore.setState({ infraNodes: [host('docker_api', 'API container', 'docker/docker', 'api'), host('railway', 'Railway', 'railway/railway')] })
+  })
+  const canvas = page.locator('.ambio-review__canvas')
+  const done = async () => {
+    for (const pattern of [/\/api\/architecture-proposals\?workspace=demo/, /\/api\/architecture-proposals\/proposal-hosts\?workspace=demo/,
+      /\/api\/architecture-proposals\/proposal-hosts\/layouts/, /\/api\/architecture-proposals\/proposal-hosts\/systems\/[^/]+\/decision/,
+      /\/api\/infra\/(docker_api|railway)$/, /\/api\/infra\?workspace=demo/]) await page.unroute(pattern)
+  }
+  return {
+    proposalBody, saves, infraDecisions, systemDecisions, done,
+    panel: page.getByRole('complementary', { name: 'Proposed architecture' }),
+    // Hosting frames are drawn exactly as systems are.
+    container: canvas.locator('.react-flow__node-system[data-id="docker_api"]'),
+    railway: canvas.locator('.react-flow__node-system[data-id="railway"]'),
+    api: canvas.locator('.react-flow__node-system[data-id="proposal:proposal-hosts:api"]'),
+  }
+}
+
+const insideBox = async (inner: Locator, outer: Locator) => {
+  const a = await inner.boundingBox()
+  const b = await outer.boundingBox()
+  return !!a && !!b && a.x >= b.x && a.y >= b.y && a.x + a.width <= b.x + b.width + 1 && a.y + a.height <= b.y + b.height + 1
+}
+
+test('a mapping review shows systems inside the hosts the agent chose, and dropping one out clears its host', async () => {
+  const { panel, container, railway, api, saves, done } = await openHostReview()
+  await expect(railway).toBeVisible()
+  // The list matches the canvas: Railway holds the container, which holds
+  // the API, all folded at first.
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"] .ambio-proposal__name').filter({ hasText: 'Railway' })).toBeVisible()
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"] .ambio-proposal__name').filter({ hasText: 'API container' })).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Expand Railway' }).click()
+  await panel.getByRole('button', { name: 'Expand API container' }).click()
+  // Choosing the system in the list brings the camera to it.
+  await panel.getByText('Order API', { exact: true }).click()
+  await expect(container).toBeVisible()
+  await expect(api).toBeVisible()
+  await expect.poll(() => insideBox(api, container)).toBe(true)
+  await expect.poll(() => insideBox(container, railway)).toBe(true)
+  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === 'docker_api')).toBe(true)
+
+  // The reviewer takes the API out of every host: its host is cleared, and
+  // with nothing left to hold, the frames go.
+  const from = await api.boundingBox()
+  const frame = await railway.boundingBox()
+  expect(from && frame).toBeTruthy()
+  await page.mouse.move(from!.x + 20, from!.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(frame!.x + frame!.width + 300, frame!.y + 40, { steps: 12 })
+  await page.mouse.up()
+  await expect.poll(() => saves.flat().some(layout => layout.nodeKey === 'api' && layout.hostRefId === '')).toBe(true)
+  await expect(container).toHaveCount(0)
+  await expect(railway).toHaveCount(0)
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"] .ambio-proposal__name').filter({ hasText: 'Railway' })).toHaveCount(0)
+  await done()
+})
+
+test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping one approves it', async () => {
+  const { panel, container, railway, api, infraDecisions, systemDecisions, done } = await openHostReview()
+  await expect(railway).toBeVisible()
+  await panel.getByRole('button', { name: 'Dismiss Railway' }).click()
+  await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed']])
+  // The container and its API stay; only the frame around them goes.
+  await expect(railway).toHaveCount(0)
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"] .ambio-proposal__name').filter({ hasText: 'Railway' })).toHaveCount(0)
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"] .ambio-proposal__name').filter({ hasText: 'API container' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Expand API container' }).click()
+  await panel.getByText('Order API', { exact: true }).click()
+  await expect.poll(() => insideBox(api, container)).toBe(true)
+
+  await panel.getByRole('button', { name: 'Keep API container' }).click()
+  await expect.poll(() => infraDecisions).toEqual([['railway', 'dismissed'], ['docker_api', 'confirmed']])
+  await expect.poll(() => systemDecisions).toEqual([['api', 'approved']])
+  await expect(panel.locator('.ambio-proposal__item[data-kind="host"]').getByText('✓ Kept')).toBeVisible()
+  await expect(panel.locator('.ambio-proposal__item[data-kind="system"]').getByText('✓ Approved')).toBeVisible()
+
+  // A host says which one it is in its subtitle, renamed in place; the frame
+  // on the canvas shows it under the name.
+  await panel.getByRole('button', { name: 'Rename API container' }).click()
+  await panel.getByRole('textbox', { name: 'Subtitle for API container' }).fill('Order service')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => infraDecisions.at(-1)).toEqual(['docker_api', 'subtitle: Order service'])
+  await expect(panel.getByRole('button', { name: 'Rename API container (Order service)' })).toHaveText('Order service')
+  await expect(container.locator('.ambio-node-subtitle').first()).toHaveText('Order service')
+  await done()
 })

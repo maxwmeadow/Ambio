@@ -319,6 +319,8 @@ export interface DbInfraNode {
   id: string
   workspaceId: string
   name: string
+  /** Which of several nodes of one service ("llm-manager" for a Docker container). */
+  subtitle?: string
   /** @deprecated superseded by category/provider/service */
   infraType: string
   category: InfraCategory

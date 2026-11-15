@@ -194,6 +194,13 @@
   color: #4b5652;
 }
 .ambio-infra-sidebar__text { display: flex; flex-direction: column; gap: 1px; min-width: 0; flex: 1; }
+/* Which of several nodes of one service: "llm-manager" after "Docker". */
+.ambio-infra-sidebar__subtitle {
+  margin-left: 6px;
+  color: var(--text-secondary);
+  font-weight: 400;
+}
+
 .ambio-infra-sidebar__name {
   overflow: hidden;
   font-size: 12px;

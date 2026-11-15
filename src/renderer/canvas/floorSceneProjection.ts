@@ -5,6 +5,7 @@ import type { DbFile, DbInfraNode, DbSystem, FloorNodeType } from '../../shared/
 import { frameContentInsets, type FrameGeometry } from './frameGeometry.ts'
 import { fitPresentationScale, minimumContainerSize } from './resizeGeometry.ts'
 import type { FileNodeData, InfraNodeData, SystemNodeData } from './sceneTypes'
+import { infraLabel } from '../../shared/infraLabel.ts'
 
 const BASE_FILE_WIDTH = 220
 const BASE_FILE_HEIGHT = 110
@@ -201,7 +202,7 @@ export function* projectFloorNodeSteps({
         id, type: 'system', parentId: parentId ?? undefined, position, style,
         initialWidth: style.width, initialHeight: style.height,
         data: {
-          id, name: infra.name, source: 'user', color, colorRgb: hexToRgb(color),
+          id, name: infra.name, subtitle: infra.subtitle || undefined, source: 'user', color, colorRgb: hexToRgb(color),
           description: null, agentNotes: null, depth,
           directChildCount: directChildCounts.get(id) ?? 0,
           currentZoom, isChild: !!parentId, childrenVisible: 0, nodeW: style.width,
@@ -224,7 +225,7 @@ export function* projectFloorNodeSteps({
       id, type: 'infra', parentId: parentId ?? undefined, position, style,
       initialWidth: style.width, initialHeight: style.height,
       data: {
-        id, label: infra.name, name: infra.name, infraType: infra.infraType,
+        id, label: infraLabel(infra), name: infraLabel(infra), infraType: infra.infraType,
         category: infra.category ?? 'api', provider: infra.provider ?? 'generic',
         service: infra.service ?? '', subtype: infra.subtype ?? '', status: infra.status ?? 'confirmed',
         depth, frameScale: geometry.scale, worldScale,

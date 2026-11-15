@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { incomingHostingParents, planHosting } from './hostingPlan.ts'
+import { incomingHostingParents, planHosting, reviewHosting, reviewRows } from './hostingPlan.ts'
 import { prepareFloorGeometry } from './scene/sceneGeometry.ts'
 
 const systems = [
@@ -109,4 +109,53 @@ test('Confirm All packs final host sizes together and leaves saved systems and n
         a.y + a.height <= b.y || b.y + b.height <= a.y, `${id} overlaps ${other}`)
     }
   }
+})
+
+test('a mapping review shows the hosts the agent chose, nested as on the Floor', () => {
+  const node = (id, service, instance, extra = {}) => ({
+    id, workspaceId: 'ws', name: id, infraType: '', category: 'platform', provider: '', service, subtype: '',
+    status: 'proposed', detectedBy: instance ? { instance } : {}, positionX: 0, positionY: 0, ...extra,
+  })
+  const nodes = [
+    node('docker_api', 'docker/docker', 'api'), node('railway', 'railway/railway'),
+    node('vercel', 'vercel/vercel'), node('gone', 'fly/platform', '', { status: 'dismissed' }),
+    node('pg', 'aws/rds', '', { category: 'database' }),
+  ]
+  const contents = [
+    { id: 'c1', workspaceId: 'ws', infraId: 'railway', kind: 'hosts', name: 'api via api', detail: { dir: 'api', via: 'docker/docker#api' }, source: 'parser' },
+    { id: 'c2', workspaceId: 'ws', infraId: 'vercel', kind: 'hosts', name: 'web', detail: { dir: 'web' }, source: 'parser' },
+  ]
+  const hosting = reviewHosting([
+    { nodeId: 'p:api', hostRefId: 'docker_api', topLevel: true, rejected: false },
+    { nodeId: 'p:routes', hostRefId: 'vercel', topLevel: false, rejected: false },
+    { nodeId: 'p:old', hostRefId: 'gone', topLevel: true, rejected: false },
+    { nodeId: 'p:no', hostRefId: 'vercel', topLevel: true, rejected: true },
+    { nodeId: 'p:db', hostRefId: 'pg', topLevel: true, rejected: false },
+  ], nodes, contents, 'ws')
+  assert.deepEqual(hosting.infraNodes.map(n => n.id).sort(), ['docker_api', 'railway'],
+    'the chosen host and the platform running it; no empty, dismissed or non-hosting frames')
+  assert.deepEqual(hosting.infraContents.map(c => c.id), ['c1'], 'only nesting comes along, never folder claims')
+  assert.deepEqual(hosting.dependencies.map(d => [d.src, d.dst]), [['p:api', 'docker_api']])
+
+  const parents = incomingHostingParents(hosting.infraNodes, hosting.infraContents,
+    [{ id: 'p:api', parentId: null }], [], hosting.dependencies, [])
+  assert.equal(parents.get('p:api'), 'docker_api')
+  assert.equal(parents.get('docker_api'), 'railway')
+})
+
+test('the review list starts folded and holds systems under their hosts', () => {
+  const host = (id, name) => ({ id, name, category: 'platform', status: 'proposed' })
+  const system = (systemKey, name, extra = {}) => ({ systemKey, name, parentRefType: 'scope', decision: 'pending', hostRefId: '', children: [], ...extra })
+  const routes = system('routes', 'Routes', { parentRefType: 'proposed_system', parentRefId: 'api' })
+  const api = system('api', 'API', { hostRefId: 'docker', children: [routes] })
+  const web = system('web', 'Web')
+  const sent = system('old', 'Old', { hostRefId: 'docker', decision: 'rejected' })
+  const hosting = { infraNodes: [host('docker', 'Docker'), host('railway', 'Railway')], outer: new Map([['docker', 'railway']]) }
+  const keys = expanded => reviewRows([api, web, sent], hosting, new Set(expanded)).map(row => `${'  '.repeat(row.depth)}${row.key}`)
+  assert.deepEqual(keys([]), ['host:railway', 'web', 'old'], 'folded: the outer host and what no host runs')
+  assert.deepEqual(keys(['host:railway', 'host:docker', 'api']),
+    ['host:railway', '  host:docker', '    api', '      routes', 'web', 'old'])
+  const rows = reviewRows([api, web, sent], hosting, new Set(['host:railway']))
+  assert.equal(rows.find(row => row.key === 'host:railway').childCount, 1)
+  assert.equal(rows.find(row => row.key === 'host:docker').childCount, 1, 'a sent-back system is not on its host')
 })

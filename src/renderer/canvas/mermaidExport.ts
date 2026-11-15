@@ -1,4 +1,5 @@
 import type { DbDependency, DbFile, DbInfraNode, DbSystem } from '../../shared/types'
+import { infraLabel } from '../../shared/infraLabel.ts'
 
 /**
  * The map as a Mermaid flowchart (WORK export-diagrams), for READMEs, PRs
@@ -45,7 +46,7 @@ export function mapAsMermaid(input: {
   }
   for (const id of children.get(null) ?? []) drawSystem(id, 1)
   for (const node of [...infra.values()].sort((a, b) => a.name.localeCompare(b.name))) {
-    lines.push(`  ${idFor(node.id, 'i')}[(${label(node.name)})]`)
+    lines.push(`  ${idFor(node.id, 'i')}[(${label(infraLabel(node))})]`)
   }
 
   // Who an endpoint belongs to on this diagram: its system, or itself.

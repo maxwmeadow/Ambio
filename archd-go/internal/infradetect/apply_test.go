@@ -85,3 +85,37 @@ func TestApplyReportsNewAndWithdrawnLinksAndKeepsDecisions(t *testing.T) {
 		t.Fatalf("nodes = %+v", nodes)
 	}
 }
+
+// Containers named before subtitles ("Docker / api") become "Docker" with the
+// instance under it; a container someone renamed keeps its name.
+func TestApplyMovesGeneratedInstanceNamesIntoSubtitles(t *testing.T) {
+	sqlDB := applyFixture(t)
+	for _, node := range []db.InfraNode{
+		{ID: "api", WorkspaceID: "ws", Name: "Docker / api", Category: "platform", Provider: "docker", Service: "docker/docker", Status: "confirmed", DetectedBy: []byte(`{"instance":"api"}`)},
+		{ID: "worker", WorkspaceID: "ws", Name: "Job runner", Category: "platform", Provider: "docker", Service: "docker/docker", Status: "confirmed", DetectedBy: []byte(`{"instance":"worker"}`)},
+	} {
+		node := node
+		if err := db.UpsertInfraNode(sqlDB, &node); err != nil {
+			t.Fatal(err)
+		}
+	}
+	container := func(instance string) Proposal {
+		return Proposal{Service: "docker/docker", Instance: instance, Name: "Docker", Subtitle: instance, Category: "platform", Provider: "docker"}
+	}
+	if _, err := Apply(sqlDB, "ws", "root", Result{Proposals: []Proposal{container("api"), container("worker"), container("web")}}); err != nil {
+		t.Fatal(err)
+	}
+	nodes, err := db.GetInfraNodes(sqlDB, "ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, node := range nodes {
+		got[node.Name+"|"+node.Subtitle] = node.ID
+	}
+	for _, want := range []string{"Docker|api", "Job runner|", "Docker|web"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("missing %q in %v", want, got)
+		}
+	}
+}

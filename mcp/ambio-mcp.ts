@@ -55,9 +55,9 @@ const activeWorkSessions = new Map<string, ActiveWorkSession>()
 const mappingAttemptId = process.env.AMBIO_MAPPING_ATTEMPT ?? ''
 let mappingCommitted = false
 const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems', 'update_work'])
-const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose'])
+const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose'])
 
-const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files']
+const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
 const DRAFT_SYSTEM_SHAPE = `Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
 
 // The systems of propose and add_chunk. An unknown key is refused by name, not
@@ -367,8 +367,8 @@ async function resolveModelRef(
   if (sysRows.length === 1) return { systemId: sysRows[0].id }
   if (sysRows.length > 1) throw new Error(`Ambiguous system name "${ref}" - pass the system ID`)
   const infraRows = await queryDb(workspaceId,
-    `SELECT id FROM infra_nodes WHERE workspace_id = ? AND (id = ? OR name = ? OR service = ?) LIMIT 2`,
-    [workspaceId, ref, norm, norm])
+    `SELECT id FROM infra_nodes WHERE workspace_id = ? AND (id = ? OR name = ? OR service = ? OR (subtitle != '' AND name || ' (' || subtitle || ')' = ?)) LIMIT 2`,
+    [workspaceId, ref, norm, norm, norm])
   if (infraRows.length === 1) return { infraId: infraRows[0].id }
   if (infraRows.length > 1) throw new Error(`Ambiguous infra ref "${ref}" - pass the node ID`)
   throw new Error(`No file, system, or infra node matches "${ref}"`)
@@ -701,19 +701,20 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_systems',
-    description: "Author the architecture map. Name systems by responsibility, not folder. For large maps use begin_session, add_chunk (stable chunkId), then commit_session; session_status resumes after a restart. A committed proposal awaits human review. Small maps may use propose.",
+    description: "Author the architecture map. Name systems by responsibility, not folder. For large maps use begin_session, add_chunk (stable chunkId), then commit_session; session_status resumes after a restart. Small maps may use propose.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', description: 'begin_session | add_chunk | commit_session | abort_session | session_status | propose | create | update | delete | assign | merge | bulk' },
+        op: { type: 'string', description: 'begin_session | add_chunk | label_host | commit_session | abort_session | session_status | propose | create | update | delete | assign | merge | bulk' },
         sessionId: { type: 'string', description: 'From begin_session' },
-        chunkId: { type: 'string', description: 'Stable unique key for an add_chunk retry' },
+        chunkId: { type: 'string' },
         systems: {
           type: 'array',
           items: { type: 'object' },
-          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[]}, no other keys',
+          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
         },
         rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
+        host: { type: 'string', description: 'label_host: host id, name its subtitle' },
         systemId: { type: 'string' },
         name: { type: 'string' },
         description: { type: 'string' },
@@ -737,6 +738,7 @@ const CORE_TOOLS = [
         id: { type: 'string' },
         service: { type: 'string', description: 'infra_catalog id or generic/<role>' },
         name: { type: 'string' },
+        subtitle: { type: 'string' },
         subtype: { type: 'string' },
         status: { type: 'string' },
         src: { type: 'string', description: 'file path or system id' },
@@ -1278,6 +1280,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         break
       }
 
+      case 'label_architecture_draft_host': {
+        if (!mappingAttemptId) throw new Error('label_host names a host while mapping. Otherwise use edit_infra {op:"update", id, subtitle}.')
+        const labelled = await mappingRequest('host-label', { host: args.host, subtitle: args.name ?? '' })
+        result = { hostLabels: labelled.hostLabels }
+        break
+      }
+
       case 'get_architecture_proposal_draft': {
         if (mappingAttemptId) {
           if (args.sessionId !== mappingAttemptId) throw new Error('This draft belongs to another mapping attempt.')
@@ -1429,6 +1438,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
                   ? 'proposed_system'
                   : system.parentSystemId ? 'live_system' : 'scope',
                 parentRefId: parentKeyOf(system) ?? system.parentSystemId ?? null,
+                hostRefId: system.host ?? '',
                 depth: depthOf(system),
               })),
               memberships,
@@ -2471,6 +2481,7 @@ Steps to execute:
           body: JSON.stringify({
             workspaceId: project.workspaceId,
             name: args.name,
+            subtitle: args.subtitle,
             service: args.service,
             subtype: args.subtype,
             status: args.status,

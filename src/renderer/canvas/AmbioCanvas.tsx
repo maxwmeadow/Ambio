@@ -58,7 +58,7 @@ import { CanvasViewControls } from './CanvasViewControls'
 import { OrthogonalEdge } from './edges/OrthogonalEdge'
 import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
-import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType } from '../../shared/types'
+import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType, InfraContent } from '../../shared/types'
 import { isCanvasSourceFile } from '../../shared/fileKinds'
 import { BINNED_FILE_MIME, CanvasBins } from '../components/CanvasBins'
 import { createLooseFileLookup, partitionCanvasFiles } from './binModel'
@@ -417,6 +417,12 @@ interface AmbioCanvasProps {
     onSelectNode: (nodeId: string | null) => void
     onPreviewLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => void
     onSaveLayouts: (layouts: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>) => Promise<void>
+    /** Hosting frames the proposal places systems in, laid out by the Floor's own hosting pass. */
+    hosting?: {
+      infraNodes: DbInfraNode[]
+      infraContents: InfraContent[]
+      dependencies: DbDependency[]
+    }
   }
   /**
    * The unsorted bin, rendered as a real canvas of real file nodes.
@@ -608,8 +614,9 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       && !(infraConfirmation?.workspaceId === currentProject?.id && infraConfirmation?.ids.has(node.id))),
     [liveInfraNodes, currentProject?.id, infraConfirmation],
   )
-  const infraNodes = isolatedScene ? emptyReviewLiveState.infraNodes : hostingInfraNodes
-  const dependencies = isolatedScene ? emptyReviewLiveState.dependencies : liveDependencies
+  const reviewHosting = reviewScene?.hosting
+  const infraNodes = reviewHosting?.infraNodes ?? (isolatedScene ? emptyReviewLiveState.infraNodes : hostingInfraNodes)
+  const dependencies = reviewHosting?.dependencies ?? (isolatedScene ? emptyReviewLiveState.dependencies : liveDependencies)
   const selectedNodeId = reviewScene?.selectedNodeId ?? liveSelectedNodeId
   const activeTrace = isolatedScene ? emptyReviewLiveState.activeTrace : liveActiveTrace
   const runtimeNodes = isolatedScene ? emptyReviewLiveState.runtimeNodes : liveRuntimeNodes
@@ -918,9 +925,13 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
 
   const infraContents = useGraphStore(s => s.infraContents)
   const hostingParents = useMemo(() => {
+    if (reviewHosting) {
+      return reviewHosting.infraNodes.length === 0 ? undefined
+        : incomingHostingParents(reviewHosting.infraNodes, reviewHosting.infraContents, systems, files, reviewHosting.dependencies, floorLayouts)
+    }
     if (isolatedScene || readOnly || !currentProject || !hostingEvidenceReady || infraNodes.length === 0) return undefined
     return incomingHostingParents(infraNodes, infraContents, systems, files, dependencies, floorLayouts)
-  }, [isolatedScene, readOnly, currentProject, hostingEvidenceReady, infraNodes, infraContents, systems, files, dependencies, floorLayouts])
+  }, [reviewHosting, isolatedScene, readOnly, currentProject, hostingEvidenceReady, infraNodes, infraContents, systems, files, dependencies, floorLayouts])
 
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {

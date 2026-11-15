@@ -34,7 +34,7 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
@@ -2367,6 +2367,18 @@ Call \`commit_session\` after the whole tree is submitted. If your
 session is interrupted, use \`session_status\` and resume with the same
 sessionId. A small map can still use \`op: "propose"\` in one call.
 
+**Hosting.** Hosting infrastructure (Railway, Vercel, Docker, Kubernetes and
+the like) works just like a system on the map: a frame that holds systems, and
+hosts nest, so Railway can hold Docker, which holds the services it runs.
+Ambio has already found them: \`get_architecture\` with scope "infra" lists
+each host, its id and the folders it runs. Set \`host\` (the id) on each
+top-level system that runs there, choosing the innermost host. Leave it off
+nested systems, which run where their parent does, and on code no host runs.
+Never make a system for a Dockerfile or deployment config itself. A host
+shows its kind ("Docker") with a subtitle saying which one it is; when the
+detected subtitle (a folder) says less than a few words could, name what it
+runs with \`edit_systems\` \`label_host\` (host id, and the subtitle as name).
+
 The human confirms, renames or rejects each system. Nothing reaches their map
 until they do.
 `
@@ -2449,6 +2461,14 @@ app.whenReady().then(() => {
     tray.on('double-click', revealWindow)
   }
   setupIPC()
+  // Agents launch whichever Ambio last wrote their `ambio` entry; point the
+  // ones that launch an Ambio server at this one, as Ambio tools already is.
+  if (!IS_E2E) {
+    const launch = mcpLaunchSpec()
+    for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
+      try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+    }
+  }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
   if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
     void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))

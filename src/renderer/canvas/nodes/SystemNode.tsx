@@ -266,7 +266,8 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     shellHeight: shellSize.h,
     depthTitlePx: DEPTH_TITLE_PX[depthIdx],
     titlePx,
-    title: name,
+    // The tab fits the subtitle that follows the name.
+    title: d.subtitle ? `${name}  ${d.subtitle}` : name,
     count: totalCount,
     frameStroke: isDropTarget ? 2.5 : 1,
   })
@@ -387,6 +388,9 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
       {d.renamedFrom && (
         <span className="ambio-renamed-from" style={{ fontSize: Math.max(10, bigTitleFont * 0.28) }}>was {d.renamedFrom}</span>
       )}
+      {d.subtitle && (
+        <span className="ambio-node-subtitle" style={{ fontSize: Math.max(10, bigTitleFont * 0.4) }}>{d.subtitle}</span>
+      )}
       {infraIdentityIcon(Math.max(16, bigTitleFont * 0.48))}
       {(totalCount > 0 || otherBranches.length > 0) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: bigTitleFont * 0.2 }}>
@@ -406,7 +410,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
       )}
       {isDeploymentBoundary && totalCount === 0 && (
         <span className="ambio-platform-hint" style={{ fontSize: Math.max(10, bigTitleFont * 0.28) }}>
-          Drop a system here to show it runs on {name}
+          Drop a system here to show it runs on {d.subtitle ? `${name} (${d.subtitle})` : name}
         </span>
       )}
     </div>
@@ -452,6 +456,11 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         textOverflow: 'ellipsis',
         pointerEvents: 'none',
       }} />
+      {d.subtitle && (
+        <span className="ambio-node-subtitle" style={{ fontSize: titleFont * 0.85, flexShrink: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+          {d.subtitle}
+        </span>
+      )}
       {source === 'agent' && (
         <span style={{
           fontSize: badgeFont * 0.85,

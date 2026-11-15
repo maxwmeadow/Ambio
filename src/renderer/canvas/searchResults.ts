@@ -1,4 +1,5 @@
 import type { DbFile, DbInfraNode, DbSystem } from '../../shared/types'
+import { infraLabel } from '../../shared/infraLabel.ts'
 
 /**
  * ⌘K results: everything Ambio keeps that a person might look for - systems,
@@ -146,7 +147,7 @@ function browseResults(
     .sort((a, b) => a.name.localeCompare(b.name))
     .slice(0, BROWSE_LIMITS.infra)
     .map((node): SearchResult => ({
-      kind: 'infra', id: node.id, nodeId: node.id, title: node.name,
+      kind: 'infra', id: node.id, nodeId: node.id, title: infraLabel(node),
       detail: [node.provider, node.category].filter(Boolean).join(', '),
     }))
   return [...browseSystems, ...browseInfra]
@@ -190,9 +191,9 @@ export function buildSearchResults(input: {
       kind: 'system', id: system.id, nodeId: system.id, title: system.name,
       detail: systemPath(system.parentId, systemsById) || 'Top level',
     }))
-  const infra = ranked(input.infraNodes, node => matchRank(node.name, needle), node => node.name, LIMITS.infra)
+  const infra = ranked(input.infraNodes, node => matchRank(infraLabel(node), needle), node => infraLabel(node), LIMITS.infra)
     .map((node): SearchResult => ({
-      kind: 'infra', id: node.id, nodeId: node.id, title: node.name,
+      kind: 'infra', id: node.id, nodeId: node.id, title: infraLabel(node),
       detail: [node.provider, node.category].filter(Boolean).join(', '),
     }))
   // A path fragment like "canvas/Ambio" matches the path; the name ranks first.

@@ -157,7 +157,7 @@ func liveNodeIdentity(r Reader, workspaceID, nodeID string) (nodeType, label str
 	err = r.QueryRow(`
 		SELECT 'file', f.rel_path FROM files f JOIN roots ro ON ro.id = f.root_id WHERE f.id = ? AND ro.workspace_id = ?
 		UNION ALL SELECT 'system', name FROM systems WHERE id = ? AND workspace_id = ?
-		UNION ALL SELECT 'infra', name FROM infra_nodes WHERE id = ? AND workspace_id = ?
+		UNION ALL SELECT 'infra', CASE WHEN subtitle != '' THEN name || ' (' || subtitle || ')' ELSE name END FROM infra_nodes WHERE id = ? AND workspace_id = ?
 		LIMIT 1`, nodeID, workspaceID, nodeID, workspaceID, nodeID, workspaceID).Scan(&nodeType, &label)
 	if err == sql.ErrNoRows {
 		return "", "", fmt.Errorf("%w: %s is not a live file, system or infrastructure node in this project", sql.ErrNoRows, nodeID)

@@ -296,6 +296,8 @@
 .react-flow__node[data-proposal="pending"] { outline: none; }
 .react-flow__node[data-proposal="rejected"] { opacity: .35; }
 .ambio-renamed-from { font-family: var(--font-mono); color: var(--text-secondary); text-decoration: line-through; text-decoration-color: #c98a1b; }
+/* A hosting frame's instance under its service name. */
+.ambio-node-subtitle { font-family: var(--font-mono); color: var(--text-secondary); white-space: nowrap; pointer-events: none; }
 /* The destination and mode sit inside the compose box, so they carry its
    gutter; the textarea below is ruled off as the place to type. */
 .ambio-inbox__delivery { display: grid; gap: 6px; padding: 10px 12px 0; }

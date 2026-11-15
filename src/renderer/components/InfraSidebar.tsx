@@ -3,6 +3,7 @@ import { useCanvasFitView } from '../canvas/useCanvasFitView'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePresence } from './ui/usePresence'
 import type { DbInfraNode } from '../../shared/types'
+import { infraLabel } from '../../shared/infraLabel'
 import { ServiceIcon } from './InfraPickerDialog'
 import { useGraphStore } from '../store/graphStore'
 import { useRegistryStore } from '../store/registryStore'
@@ -212,7 +213,10 @@ export function InfraSidebar() {
             )}
           </span>
           <span className="ambio-infra-sidebar__text">
-            <span className="ambio-infra-sidebar__name">{node.name}</span>
+            <span className="ambio-infra-sidebar__name">
+              {node.name}
+              {node.subtitle && <span className="ambio-infra-sidebar__subtitle">{node.subtitle}</span>}
+            </span>
             <span className="ambio-infra-sidebar__meta">
               {ROLE_LABEL[node.category] ?? node.category}
               {', '}
@@ -337,7 +341,7 @@ export function InfraSidebar() {
       </div>
       <footer className="ambio-infra-sidebar__footer">
         {selected
-          ? <>Showing what uses <strong>{selected.name}</strong>. Esc to clear.</>
+          ? <>Showing what uses <strong>{infraLabel(selected)}</strong>. Esc to clear.</>
           : touched.size > 0
             ? <>The selection uses {touched.size} of these.</>
             : 'Select one to see what uses it, or select a system to see what it uses.'}

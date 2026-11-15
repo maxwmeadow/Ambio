@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 )
 
 func TestMappingCredentialOnlyMapsItsProjectAndDiesAtCommit(t *testing.T) {
@@ -94,5 +95,54 @@ func TestMappingCredentialOnlyMapsItsProjectAndDiesAtCommit(t *testing.T) {
 	}
 	if w := request("desktop-secret", "POST", base+"/settle", map[string]any{"workspaceId": "ws"}); w.Code != 200 {
 		t.Fatal(w.Body.String())
+	}
+}
+
+// A mapping attempt waits for the project's index and detection pass, so the
+// agent never maps a half-read project or one with no hosts yet.
+func TestMappingAttemptWaitsForRootSync(t *testing.T) {
+	h := hub.New()
+	s := NewServer(t.TempDir(), h, ambioruntime.NewManager(h))
+	d, err := s.openDB("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.closeDB("ws") })
+	if err := db.UpsertWorkspace(d, db.Workspace{ID: "ws", Name: "mapping"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.UpsertRoot(d, db.Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir(), IsPrimary: true}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.RegisterRoutes(mux)
+	create := func() *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]any{"workspaceId": "ws"})
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/mapping-attempts", bytes.NewReader(raw)))
+		return w
+	}
+	s.mu.Lock()
+	s.rootSyncing["root"] = true
+	s.mu.Unlock()
+	previous := mappingSyncWait
+	mappingSyncWait = 150 * time.Millisecond
+	t.Cleanup(func() { mappingSyncWait = previous })
+	if w := create(); w.Code != 409 {
+		t.Fatalf("attempt started while the project was still being read: %d %s", w.Code, w.Body.String())
+	}
+	mappingSyncWait = 5 * time.Second
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		s.mu.Lock()
+		delete(s.rootSyncing, "root")
+		s.mu.Unlock()
+	}()
+	started := time.Now()
+	if w := create(); w.Code != 200 {
+		t.Fatal(w.Body.String())
+	}
+	if time.Since(started) < 150*time.Millisecond {
+		t.Fatal("attempt did not wait for the sync")
 	}
 }

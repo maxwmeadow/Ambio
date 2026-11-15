@@ -30,7 +30,7 @@ func TestEachDockerfileIsAContainerAndPlatformsNestThem(t *testing.T) {
 		t.Fatalf("one container per Dockerfile: %+v", containers)
 	}
 	for _, c := range containers {
-		if c.Name != "Docker / "+c.Instance || len(hostsOf(&c)) != 1 {
+		if c.Name != "Docker" || c.Subtitle != c.Instance || len(hostsOf(&c)) != 1 {
 			t.Errorf("a container is named for its folder and hosts it: %+v", c)
 		}
 	}
@@ -129,5 +129,21 @@ func TestKubernetesFindsLocalHelmModuleAndExplicitImageBuild(t *testing.T) {
 	if hosts["apps/calculation"]["dir"] != "apps/calculation" ||
 		hosts["worker"]["via"] != "docker/docker#worker" || len(hosts) != 2 {
 		t.Fatalf("expected the source module and its sibling image build: %+v", hosts)
+	}
+}
+
+// A container's subtitle says which one it is: the compose service that
+// builds it, else its folder, with any Dockerfile variant.
+func TestContainerSubtitles(t *testing.T) {
+	for _, c := range []struct{ service, folder, dockerfile, want string }{
+		{"rewards-frontend", "frontend", "Dockerfile", "rewards-frontend"},
+		{"", "handoff2/calculation-service", "Dockerfile", "calculation-service"},
+		{"", "backend", "Dockerfile.dev", "backend (dev)"},
+		{"", "llm-manager", "Dockerfile.jvm", "llm-manager"},
+		{"", "app", "Dockerfile", "app"},
+	} {
+		if got := containerSubtitle(c.service, c.folder, c.dockerfile); got != c.want {
+			t.Errorf("containerSubtitle(%q, %q, %q) = %q, want %q", c.service, c.folder, c.dockerfile, got, c.want)
+		}
 	}
 }

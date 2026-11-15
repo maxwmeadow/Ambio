@@ -557,8 +557,11 @@ func (d *detection) readComposeEnv() {
 // composeBuilds maps each Dockerfile a compose service builds to the folder
 // it builds from: Quarkus keeps src/main/docker/Dockerfile.jvm but builds
 // the backend folder.
-func (d *detection) composeBuilds() map[string]string {
+// composeBuilds maps each Dockerfile compose builds to its context, and to
+// the name of the first compose service that builds it.
+func (d *detection) composeBuilds() (map[string]string, map[string]string) {
 	out := map[string]string{}
+	names := map[string]string{}
 	for _, file := range d.composeFiles() {
 		base := path.Dir(file)
 		for _, svc := range parseCompose(d.in.Config[file]) {
@@ -568,10 +571,11 @@ func (d *detection) composeBuilds() map[string]string {
 			dockerfile, context := composeBuild(base, svc)
 			if _, known := out[dockerfile]; dockerfile != "" && !known {
 				out[dockerfile] = context
+				names[dockerfile] = svc.name
 			}
 		}
 	}
-	return out
+	return out, names
 }
 
 func composeBuild(base string, svc composeService) (dockerfile, context string) {

@@ -2,10 +2,10 @@ import { useCallback, useMemo } from 'react'
 import type { DbFile, DbSystem, FloorLayout } from '../../shared/types'
 import { AmbioCanvas } from '../canvas/AmbioCanvas'
 import { buildProposalPreviewModel } from '../canvas/proposalPreview'
+import { proposalSystemNodeId, useReviewHosting } from './useReviewHosting'
 import { useProposalStore, type ProposalLayout, type ProposalSummary } from '../store/architectureProposalStore'
 
-const systemNodeId = (proposalId: string, systemKey: string) =>
-  `proposal:${proposalId}:${systemKey}`
+const systemNodeId = proposalSystemNodeId
 
 const fileNodeId = (proposalId: string, membershipId: string) =>
   `proposal-file:${proposalId}:${membershipId}`
@@ -55,6 +55,12 @@ export function ProposalReviewCanvas({
       .map(([id]) => id),
   ]), [systemKeyByNodeId, membershipByNodeId, pendingKeys])
 
+  // Hosts work like systems: the review shows the frames the agent put
+  // systems in, and dropping a system into or out of one changes its host.
+  const hosting = useReviewHosting(proposal)
+  const hostIds = useMemo(() => new Set(hosting.infraNodes.map(node => node.id)), [hosting])
+  const hostOfSystem = useMemo(() => new Map(proposal.systems.map(system => [system.systemKey, system.hostRefId ?? ''])), [proposal.systems])
+
   const floorLayouts = useMemo(() => {
     const modelIds = new Set([
       ...model.systems.map(system => system.id),
@@ -76,23 +82,30 @@ export function ProposalReviewCanvas({
     selectSystem(
       systemKeyByNodeId.get(nodeId)
         ?? membershipByNodeId.get(nodeId)?.targetSystemKey
-        ?? null,
+        ?? (hostIds.has(nodeId) ? `host:${nodeId}` : null),
     )
-  }, [selectSystem, systemKeyByNodeId, membershipByNodeId])
+  }, [selectSystem, systemKeyByNodeId, membershipByNodeId, hostIds])
 
   const translateLayouts = useCallback((
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
   ) => {
+    // Host frames are drawn from detection, not saved with the proposal.
+    updates = updates.filter(update => update.nodeType !== 'infra')
     const translated = updates.map((update): ProposalLayout | null => {
       const systemKey = systemKeyByNodeId.get(update.nodeId)
       const membership = membershipByNodeId.get(update.nodeId)
       if (!systemKey && !membership) return null
+      const host = systemKey && update.parentNodeId && hostIds.has(update.parentNodeId) ? update.parentNodeId : null
       const proposedParent = update.parentNodeId
         ? systemKeyByNodeId.get(update.parentNodeId)
         : undefined
-      const isScope = !update.parentNodeId || (
+      const isScope = !update.parentNodeId || !!host || (
         proposal.parentScopeType === 'system' && update.parentNodeId === proposal.parentScopeId
       )
+      // Out of a host frame that was on screen means the reviewer took it out;
+      // a host not drawn yet (infra still loading) says nothing.
+      const currentHost = systemKey ? hostOfSystem.get(systemKey) ?? '' : ''
+      const hostRefId = host ?? (systemKey && isScope && currentHost && hostIds.has(currentHost) ? '' : undefined)
       const parentRefType: ProposalLayout['parentRefType'] = isScope
         ? 'scope'
         : proposedParent
@@ -112,6 +125,7 @@ export function ProposalReviewCanvas({
         height: update.height,
         scale: update.scale,
         interiorScale: update.interiorScale,
+        ...(hostRefId !== undefined ? { hostRefId } : {}),
       }
     })
     if (translated.some(layout => layout === null) ||
@@ -119,7 +133,7 @@ export function ProposalReviewCanvas({
       throw new Error('That gesture would modify an approved or live node.')
     }
     return translated as ProposalLayout[]
-  }, [systemKeyByNodeId, membershipByNodeId, proposal.parentScopeType, proposal.parentScopeId, editableNodeIds])
+  }, [systemKeyByNodeId, membershipByNodeId, proposal.parentScopeType, proposal.parentScopeId, editableNodeIds, hostIds, hostOfSystem])
 
   const onPreviewLayouts = useCallback((
     updates: Array<Omit<FloorLayout, 'workspaceId' | 'updatedAt'>>,
@@ -144,17 +158,20 @@ export function ProposalReviewCanvas({
     placedBinFileIds,
     floorLayouts,
     editableNodeIds,
+    // The review list keys a host row `host:<id>`.
     selectedNodeId: selectedSystemKey
-      ? systemNodeId(proposal.id, selectedSystemKey)
+      ? selectedSystemKey.startsWith('host:') ? selectedSystemKey.slice(5) : systemNodeId(proposal.id, selectedSystemKey)
       : null,
     focusNodeId: focusedSystemKey
-      ? systemNodeId(proposal.id, focusedSystemKey)
+      ? focusedSystemKey.startsWith('host:') ? focusedSystemKey.slice(5) : systemNodeId(proposal.id, focusedSystemKey)
       : null,
     focusToken,
     onSelectNode,
     onPreviewLayouts,
     onSaveLayouts,
-  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts])
+    // No hosts: the scene keeps its stable empty infra, so saves don't re-plan it.
+    hosting: hosting.infraNodes.length > 0 ? hosting : undefined,
+  }), [proposal.id, proposal.workspaceId, model, indexedFiles, placedBinFileIds, floorLayouts, editableNodeIds, selectedSystemKey, focusedSystemKey, focusToken, onSelectNode, onPreviewLayouts, onSaveLayouts, hosting])
 
   return <AmbioCanvas reviewScene={reviewScene} />
 }

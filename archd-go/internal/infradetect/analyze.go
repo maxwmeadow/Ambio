@@ -108,8 +108,11 @@ type Proposal struct {
 	Service string
 	// Instance tells apart several nodes of one service: each Dockerfile is its
 	// own container ("api", "worker"). Empty for one-per-project services.
-	Instance        string
-	Name            string
+	Instance string
+	Name     string
+	// Subtitle tells instances apart on screen ("llm-manager"); the name
+	// stays the service's ("Docker").
+	Subtitle        string
 	Category        string
 	Provider        string
 	Subtype         string
@@ -215,6 +218,9 @@ type detection struct {
 	resourceIdx  *resourceIndex
 	declared     map[string]bool // service|file pairs an IaC file already declared
 	urlsByFile   map[string][]URLRef
+	// Package lookups repeat for every file importing the package: memoized.
+	packageServices map[string][]registry.Service
+	sdkServiceCache map[string][]registry.Service
 }
 
 type undecidedUse struct {
@@ -266,7 +272,7 @@ func (d *detection) instance(service registry.Service, instance string) *Proposa
 	if p, ok := d.proposals[key]; ok {
 		return p
 	}
-	p := &Proposal{Service: service.ID, Instance: instance, Name: service.Name + " / " + instance,
+	p := &Proposal{Service: service.ID, Instance: instance, Name: service.Name, Subtitle: instance,
 		Category: service.Category, Provider: service.Provider, Subtype: service.Subtype}
 	d.proposals[key] = p
 	return p
@@ -288,6 +294,19 @@ func (d *detection) proposal(service registry.Service) *Proposal {
 // Database") answers only when no named service claims the package: faiss
 // says what the role is, not who provides it.
 func (d *detection) servicesForPackage(family, pkg string) []registry.Service {
+	key := family + "|" + pkg
+	if cached, ok := d.packageServices[key]; ok {
+		return cached
+	}
+	if d.packageServices == nil {
+		d.packageServices = map[string][]registry.Service{}
+	}
+	found := d.lookupPackageServices(family, pkg)
+	d.packageServices[key] = found
+	return found
+}
+
+func (d *detection) lookupPackageServices(family, pkg string) []registry.Service {
 	var named, generic []registry.Service
 	for _, s := range d.in.Registry.All() {
 		if s.Detect == nil || !packageListed(s.Detect.Packages[family], family, pkg) {
@@ -308,12 +327,20 @@ func (d *detection) servicesForPackage(family, pkg string) []registry.Service {
 // sdkServices lists the services an umbrella package can reach (boto3 →
 // every AWS service it has a client for). Loading it says nothing on its own.
 func (d *detection) sdkServices(family, pkg string) []registry.Service {
+	key := family + "|" + pkg
+	if cached, ok := d.sdkServiceCache[key]; ok {
+		return cached
+	}
 	var out []registry.Service
 	for _, s := range d.in.Registry.All() {
 		if s.Detect != nil && packageListed(s.Detect.SDKs[family], family, pkg) {
 			out = append(out, s)
 		}
 	}
+	if d.sdkServiceCache == nil {
+		d.sdkServiceCache = map[string][]registry.Service{}
+	}
+	d.sdkServiceCache[key] = out
 	return out
 }
 

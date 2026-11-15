@@ -7,6 +7,21 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Docker containers are named "Docker", with which one shown underneath
+  ("llm-manager", or the Compose service that builds it) instead of
+  "Docker / llm-manager". The mapping agent can give a container a clearer
+  subtitle, and you can rename it in Review or the inspector.
+- Agents always use the Ambio that is running. Opening Ambio updates where
+  each agent finds it, so a moved or second install no longer leaves agents
+  on another copy's tools.
+- Mapping waits for Ambio to finish reading the project, including its
+  infrastructure, so the agent sees where the code runs. It places services
+  on their hosts (Railway, Vercel, Docker...), Review shows them inside those
+  frames, and dropping a system in or out of a host changes where it runs.
+  The first Floor opens with the reviewed hosts already holding their systems.
+- Mapping Review opens with its list folded at the top level. Hosts appear in
+  the list holding their systems: keep a host to approve it with what it
+  runs, or dismiss it and its systems stay on the map without it.
 - The home screen scrolls when your recent projects do not fit the window, a
   project's actions menu opens upward near the bottom of the window, and
   opening it no longer shifts the screen.

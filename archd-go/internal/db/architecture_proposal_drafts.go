@@ -21,6 +21,9 @@ type DraftSystem struct {
 	ParentKey   string   `json:"parentKey"`
 	RootID      string   `json:"rootId"`
 	Files       []string `json:"files"`
+	// Host names the hosting infra node (Railway, Docker, ...) a top-level
+	// system runs on, by id or name.
+	Host string `json:"host,omitempty"`
 }
 
 // DraftSystems is a chunk's systems as an agent sent them. They decode
@@ -35,7 +38,7 @@ func (systems *DraftSystems) UnmarshalJSON(raw []byte) error {
 	decoder.DisallowUnknownFields()
 	var decoded []DraftSystem
 	if err := decoder.Decode(&decoded); err != nil {
-		return fmt.Errorf("systems: %s; each system takes systemKey, name, description, parentKey, rootId and files", strings.TrimPrefix(err.Error(), "json: "))
+		return fmt.Errorf("systems: %s; each system takes systemKey, name, description, parentKey, rootId, files and host", strings.TrimPrefix(err.Error(), "json: "))
 	}
 	*systems = decoded
 	return nil
@@ -460,7 +463,7 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 		if system.ParentKey != "" {
 			parentType = "proposed_system"
 		}
-		round.Systems = append(round.Systems, ArchitectureProposalSystem{SystemKey: system.SystemKey, Name: system.Name, Description: system.Description, ParentRefType: parentType, ParentRefID: system.ParentKey, Depth: depth})
+		round.Systems = append(round.Systems, ArchitectureProposalSystem{SystemKey: system.SystemKey, Name: system.Name, Description: system.Description, ParentRefType: parentType, ParentRefID: system.ParentKey, HostRefID: system.Host, Depth: depth})
 		for _, file := range system.Files {
 			round.Memberships = append(round.Memberships, ArchitectureProposalMembership{RootID: system.RootID, FilePath: file, TargetSystemKey: system.SystemKey, Disposition: "assign"})
 		}
@@ -505,6 +508,9 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 		return nil, err
 	}
 	if err := sealMappingAttemptTx(tx, workspaceID, id, proposal.ID); err != nil {
+		return nil, err
+	}
+	if err := applyDraftHostLabelsTx(tx, id, workspaceID); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {

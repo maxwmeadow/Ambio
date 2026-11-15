@@ -1,6 +1,24 @@
 # Infrastructure-aware project mapping
 
-Proposed implementation, 2026-11-13. Tracked as `infra-before-mapping` in [WORK.md](../WORK.md).
+Proposed implementation, 2026-11-13. Slices 1 to 4 were built on 2026-11-13 in a
+simpler form (see *As built*); slice 5 is `infra-hosting-both-ways` in
+[WORK.md](../WORK.md).
+
+## As built
+
+- The attempt does not record a detection generation. Creating it waits for
+  the workspace's root sync, which runs detection before the snapshot, and
+  Finish Review re-checks each host.
+- Placements are a `host` on top-level draft systems, by id or name, kept as
+  `host_ref_id` on the proposed system. Nested systems run where their parent
+  does.
+- Review draws the chosen hosts and the platforms running them as frames.
+  Dropping a system into or out of a frame changes its host. It has no
+  separate confirm or dismiss for hosts: a host holding an approved system is
+  confirmed with the platforms that run it, and the rest stay proposed in the
+  infrastructure sidebar.
+- Finish Review records the deployment, and the Floor's existing hosting pass
+  places the system. Folder-based claims apply on the Floor but not in review.
 
 ## Outcome
 

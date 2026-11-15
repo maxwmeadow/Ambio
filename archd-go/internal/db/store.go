@@ -121,19 +121,22 @@ type Dependency struct {
 }
 
 type InfraNode struct {
-	ID          string          `json:"id"`
-	WorkspaceID string          `json:"workspaceId"`
-	Name        string          `json:"name"`
-	InfraType   string          `json:"infraType"` // DEPRECATED - superseded by Category/Provider/Service
-	Category    string          `json:"category"`  // 'database'|'cache'|'queue'|... (registry.Categories)
-	Provider    string          `json:"provider"`  // 'aws'|'openai'|'generic'|...
-	Service     string          `json:"service"`   // registry id 'aws/rds'; '' = unassigned generic
-	Subtype     string          `json:"subtype"`   // category-specific ('sql'|'document'|'kv'|...)
-	Status      string          `json:"status"`    // 'proposed'|'confirmed'|'dismissed'
-	DetectedBy  json.RawMessage `json:"detectedBy,omitempty"`
-	Config      json.RawMessage `json:"config,omitempty"`
-	PositionX   float64         `json:"positionX"`
-	PositionY   float64         `json:"positionY"`
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	Name        string `json:"name"`
+	// Subtitle tells apart several nodes of one service: the Docker
+	// container "llm-manager". Empty when the name says enough.
+	Subtitle   string          `json:"subtitle"`
+	InfraType  string          `json:"infraType"` // DEPRECATED - superseded by Category/Provider/Service
+	Category   string          `json:"category"`  // 'database'|'cache'|'queue'|... (registry.Categories)
+	Provider   string          `json:"provider"`  // 'aws'|'openai'|'generic'|...
+	Service    string          `json:"service"`   // registry id 'aws/rds'; '' = unassigned generic
+	Subtype    string          `json:"subtype"`   // category-specific ('sql'|'document'|'kv'|...)
+	Status     string          `json:"status"`    // 'proposed'|'confirmed'|'dismissed'
+	DetectedBy json.RawMessage `json:"detectedBy,omitempty"`
+	Config     json.RawMessage `json:"config,omitempty"`
+	PositionX  float64         `json:"positionX"`
+	PositionY  float64         `json:"positionY"`
 	// Implementations: what fills the role in each environment,
 	// [{environment, kind: in-process|local-service|emulator|vendor, ref, evidence}].
 	Implementations json.RawMessage `json:"implementations,omitempty"`
@@ -1297,7 +1300,7 @@ func DeleteDependenciesByFile(db *sql.DB, fileID string) error {
 // ─── Infra ────────────────────────────────────────────────────────────────────
 
 const infraCols = `id, workspace_id, name, infra_type, category, provider, service,
-       subtype, status, detected_by, config, position_x, position_y, implementations, policies`
+       subtype, status, detected_by, config, position_x, position_y, implementations, policies, subtitle`
 
 func scanInfraNode(row interface{ Scan(...any) error }) (InfraNode, error) {
 	var n InfraNode
@@ -1305,7 +1308,7 @@ func scanInfraNode(row interface{ Scan(...any) error }) (InfraNode, error) {
 	err := row.Scan(
 		&n.ID, &n.WorkspaceID, &n.Name, &n.InfraType, &n.Category, &n.Provider,
 		&n.Service, &n.Subtype, &n.Status, &detected, &config, &n.PositionX, &n.PositionY,
-		&implementations, &policies)
+		&implementations, &policies, &n.Subtitle)
 	if implementations.Valid {
 		n.Implementations = json.RawMessage(implementations.String)
 	}
@@ -1339,10 +1342,10 @@ func UpsertInfraNode(db *sql.DB, n *InfraNode) error {
 	_, err := db.Exec(`
 		INSERT INTO infra_nodes
 			(id, workspace_id, name, infra_type, category, provider, service,
-			 subtype, status, detected_by, config, position_x, position_y, implementations, policies)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 subtype, status, detected_by, config, position_x, position_y, implementations, policies, subtitle)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
-			name=excluded.name, infra_type=excluded.infra_type,
+			name=excluded.name, subtitle=excluded.subtitle, infra_type=excluded.infra_type,
 			category=excluded.category, provider=excluded.provider,
 			service=excluded.service, subtype=excluded.subtype,
 			status=excluded.status, detected_by=excluded.detected_by,
@@ -1350,7 +1353,7 @@ func UpsertInfraNode(db *sql.DB, n *InfraNode) error {
 			implementations=excluded.implementations, policies=excluded.policies`,
 		n.ID, n.WorkspaceID, n.Name, n.InfraType, n.Category, n.Provider, n.Service,
 		n.Subtype, n.Status, nullableJSON(n.DetectedBy), nullableJSON(n.Config), n.PositionX, n.PositionY,
-		nullableJSON(n.Implementations), nullableJSON(n.Policies))
+		nullableJSON(n.Implementations), nullableJSON(n.Policies), n.Subtitle)
 	return err
 }
 

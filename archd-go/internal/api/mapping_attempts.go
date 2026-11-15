@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -14,12 +15,34 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"ambio.local/archd/internal/db"
 	"github.com/google/uuid"
 )
 
 type mappingContextKey struct{}
+
+// mappingSyncWait bounds how long a new mapping attempt waits for the
+// workspace's index and detection pass to finish.
+var mappingSyncWait = 2 * time.Minute
+
+// waitForWorkspaceSync reports whether no root of the workspace is syncing,
+// waiting up to max for running syncs to finish.
+func (s *Server) waitForWorkspaceSync(ctx context.Context, sqlDB *sql.DB, workspaceID string, max time.Duration) bool {
+	deadline := time.Now().Add(max)
+	for s.workspaceSyncing(sqlDB, workspaceID) {
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(100 * time.Millisecond):
+		}
+	}
+	return true
+}
 
 func mappingSecret() (string, string, error) {
 	var raw [32]byte
@@ -76,7 +99,7 @@ func (s *Server) RequireAPIToken(token string, next http.Handler) http.Handler {
 		if r.Method == http.MethodGet {
 			allowed = r.URL.Path == base || r.URL.Path == base+"/draft" || r.URL.Path == "/api/registry/services" || r.URL.Path == "/api/agent/workspace" || r.URL.Path == "/api/symbols/search" || r.URL.Path == "/api/function-body" || r.URL.Path == "/api/data-flow" || r.URL.Path == "/api/call-path" || r.URL.Path == "/api/infra" || (strings.HasPrefix(r.URL.Path, "/api/files/") && strings.HasSuffix(r.URL.Path, "/symbols"))
 		} else if r.Method == http.MethodPost {
-			allowed = r.URL.Path == base+"/begin" || r.URL.Path == base+"/chunks" || r.URL.Path == base+"/reset" || r.URL.Path == base+"/submit" || r.URL.Path == base+"/note" || r.URL.Path == "/api/query" || r.URL.Path == "/api/agent/presence" || r.URL.Path == "/api/agent/activity" || r.URL.Path == "/api/agent/action" || r.URL.Path == "/api/call-trace"
+			allowed = r.URL.Path == base+"/begin" || r.URL.Path == base+"/chunks" || r.URL.Path == base+"/reset" || r.URL.Path == base+"/submit" || r.URL.Path == base+"/note" || r.URL.Path == base+"/host-label" || r.URL.Path == "/api/query" || r.URL.Path == "/api/agent/presence" || r.URL.Path == "/api/agent/activity" || r.URL.Path == "/api/agent/action" || r.URL.Path == "/api/call-trace"
 		}
 		if !allowed {
 			jsonError(w, "Mapping may only inspect this project, save mapping notes and submit its architecture. Other actions are unavailable.", http.StatusForbidden)
@@ -149,6 +172,13 @@ func (s *Server) handleMappingAttempts(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
+	// The agent maps against what indexing and infrastructure detection found:
+	// a project still being read would show it half the files and no hosts.
+	// Both run in the root sync, which takes seconds, so the request waits.
+	if !s.waitForWorkspaceSync(r.Context(), sqlDB, input.WorkspaceID, mappingSyncWait) {
+		jsonError(w, "the project is still being read; try again in a moment", 409)
+		return
+	}
 	secret, hash, err := mappingSecret()
 	if err != nil {
 		jsonError(w, err.Error(), 500)
@@ -180,6 +210,8 @@ func (s *Server) handleMappingAttempt(w http.ResponseWriter, r *http.Request) {
 		Systems     db.DraftSystems `json:"systems"`
 		Note        string          `json:"note"`
 		Rationale   string          `json:"rationale"`
+		Host        string          `json:"host"`
+		Subtitle    string          `json:"subtitle"`
 	}
 	input.WorkspaceID = r.URL.Query().Get("workspace")
 	if r.Method == http.MethodPost {
@@ -290,6 +322,13 @@ func (s *Server) handleMappingAttempt(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			jsonOK(w, draft)
+			return
+		}
+	case "host-label":
+		labels, e := db.LabelMappingDraftHost(sqlDB, input.WorkspaceID, id, input.Host, input.Subtitle)
+		err = e
+		if err == nil {
+			jsonOK(w, map[string]any{"hostLabels": labels})
 			return
 		}
 	case "submit":

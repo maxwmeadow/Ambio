@@ -245,6 +245,22 @@ and notes) so an agent can redraw before submitting. Draft systems decode
 strictly (`db.DraftSystems`): an unknown key is refused with the chunk, not
 dropped into a system that owns nothing.
 
+A mapping starts only after the workspace's root sync (indexing, then
+infrastructure detection) finishes: `POST /api/mapping-attempts` waits up to
+two minutes for it. A top-level draft or proposed system may name a `host`, a
+platform infra node by id or name, stored as `host_ref_id` (nested systems
+drop it). Review shows those hosts, and the platforms running them through
+`via`, as frames around the systems (`reviewHosting` in `hostingPlan.ts`), and
+a drop into or out of one sends `hostRefId` with the system's review layout.
+The review list builds the same tree (`reviewRows`), with host rows keyed
+`host:<id>`; keeping or dismissing a host sets its infra status straight away
+(`decideHost`), and keeping one also approves the pending systems it holds.
+Finish Review confirms each host holding an approved system, and the platforms
+that run it, and records `DEPLOYS_TO` with evidence `mapping:review`; the
+Floor's hosting pass then places the system in the new host. Once the frame
+holds it, hosting reconciliation rewrites the evidence to `canvas:hosted`, so
+the canvas owns the fact from then on.
+
 Mapping `session_status` compares saved file assignments with the workspace
 index and returns source totals and a page of missing paths with their roots.
 The mapping brief tells the agent to reconcile those paths before submission.
@@ -1145,6 +1161,19 @@ GitHub workflows) against a 212-service registry; results are proposals until
 confirmed. A generic role's entry matches only packages no named service
 claims, and folds into the one named service of its role when there is one.
 
+Several nodes of one service share its name and differ by `subtitle`
+(`infra_nodes.subtitle`): each Docker container is "Docker" with the compose
+service that builds it, else its folder, with any Dockerfile variant
+("backend (dev)"). The instance stays the node's key, so renaming never
+breaks a dismissal; `Apply` moves names stored before subtitles ("Docker /
+api") into the subtitle once and keeps names a person chose. One-line text
+(search, Review Changes, agents' `get_architecture`) reads "Docker
+(llm-manager)" through `src/shared/infraLabel.ts`; frames, the sidebar and
+the review list show the subtitle beside the name. People edit it in the
+inspector or the review list, agents with `edit_infra` update, and a mapping
+agent with `edit_systems` `label_host`, kept on the draft (`host_labels`) and
+applied at submission to hosts still awaiting review.
+
 Hosting evidence uses `hosts` items with a source directory or file and an
 optional Docker instance (`via`). `hostingPlan.ts` chooses visual parents for
 unplaced confirmed hosts from those paths and explicit deployment edges. The
@@ -1250,6 +1279,12 @@ works there, expands `${VAR}` from Ambio's environment, follows each server's
 tool list changes, and watches `tools.json` for hand edits. It serves the
 combined list on a loopback port with a bearer token, refusing requests that
 carry an `Origin`; the port and token are in `~/.ambio/tools-gateway.json`.
+
+On startup `refreshAmbioEntry` points every `ambio` JSON or TOML entry that
+launches an Ambio MCP server (`ambio-mcp.ts`/`.mjs`) at the running build,
+keeping the arguments after the script and the entry's other fields. An entry
+someone pointed at another command is left alone. Without it, whichever build
+last installed Ambio kept serving its tools to every agent.
 
 Agents reach it through `mcp/ambio-tools.ts` (bundled as
 `out/mcp/ambio-tools.mjs`), a separate `ambio-tools` entry so agents can tell
