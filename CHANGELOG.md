@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The Documents reader no longer shows HTML comments, such as the markers
+  Ambio keeps around its rules in AGENTS.md. Comments inside code still show.
 - In Mapping Review you can drag a host frame, and a host no longer shifts
   when you move a system near it. The Depth fader and Fit are beside the
   minimap there too.

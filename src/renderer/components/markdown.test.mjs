@@ -116,3 +116,37 @@ test('an empty document produces no blocks and does not hang', () => {
   assert.deepEqual(parseMarkdown(''), [])
   assert.deepEqual(parseMarkdown('\n\n   \n'), [])
 })
+
+test('an HTML comment is left out, and the text around it stays', () => {
+  const blocks = parseMarkdown([
+    '# Rules',
+    '<!-- ambio:draw-first:v1 sha256=abc -->',
+    '## Draw first',
+    'Read the code.',
+    '<!-- /ambio:draw-first -->',
+    '',
+    '<!--',
+    'a note to maintainers',
+    '',
+    'over a blank line',
+    '--> and then prose',
+    '',
+    'Before <!-- aside --> after.',
+  ].join('\n'))
+  assert.deepEqual(blocks.map(block => block.kind), ['heading', 'heading', 'paragraph', 'paragraph', 'paragraph'])
+  assert.equal(text(blocks[2].children), 'Read the code.')
+  assert.equal(text(blocks[3].children), ' and then prose')
+  assert.equal(text(blocks[4].children), 'Before  after.')
+  assert.deepEqual(parseMarkdown('<!-- only a comment -->'), [])
+  assert.deepEqual(parseMarkdown('text\n<!-- trailing -->').map(block => text(block.children)), ['text'])
+})
+
+test('a comment inside code, or one that never closes, is text', () => {
+  const fenced = parseMarkdown('```html\n<!-- kept -->\n```')
+  assert.deepEqual(fenced, [{ kind: 'codeblock', language: 'html', value: '<!-- kept -->' }])
+  assert.deepEqual(parseInline('use `<!-- x -->` here'), [
+    { kind: 'text', value: 'use ' }, { kind: 'code', value: '<!-- x -->' }, { kind: 'text', value: ' here' },
+  ])
+  const open = parseMarkdown('<!-- never closed\n\nStill here.')
+  assert.deepEqual(open.map(block => text(block.children)), ['<!-- never closed', 'Still here.'])
+})

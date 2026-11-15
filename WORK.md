@@ -471,6 +471,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-15 `documents-hide-comments` The Documents reader's parser (`markdown.ts`, also What's New) leaves out HTML comments, over any number of lines; a comment in a code fence or code span, or one never closed, stays as text. (`claude/markdown-comments`)
+
 - 2026-11-15 `review-host-drag` Review host frames were drag-locked (only proposal nodes were movable) and re-placed on every pass (they are repacked each time, which discarded the remembered spot), so a nearby move shifted them. They now drag, and their settled or dragged place is kept for the session. Review also shows the Canvas view controls. (`claude/thinking-markdown`)
 
 - 2026-11-15 `review-declutter` Mapping Review loses its step label, embedded key hints, footer note, Host tag, host explanation and in-list subtitle editing (subtitles come from the agent or the inspector); the list uses the shared Chevron and draws nesting guide lines. Keyboard triage still works. (`claude/thinking-markdown`)

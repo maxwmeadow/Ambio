@@ -10,6 +10,10 @@
  * It covers what technical documentation actually uses. Anything unrecognised
  * degrades to its literal text rather than disappearing, because a reader that
  * silently drops content is worse than one that renders it plainly.
+ *
+ * The one thing it leaves out on purpose is an HTML comment: the author wrote
+ * it not to be read (Ambio's own markers around its agent rules are comments).
+ * A comment inside code is text, and one that never closes stays visible.
  */
 
 export interface MdText { kind: 'text'; value: string }
@@ -35,7 +39,8 @@ const RULE = /^\s{0,3}([-*_])(?:\s*\1){2,}\s*$/
 const BULLET = /^\s{0,3}[-*+]\s+(.*)$/
 const ORDERED = /^\s{0,3}\d+[.)]\s+(.*)$/
 const QUOTE = /^\s{0,3}>\s?(.*)$/
-const TABLE_DIVIDER = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
+const COMMENT_OPEN = /^\s{0,3}<!--/
+const TABLE_DIVIDER =/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
 
 function splitRow(line: string): string[] {
   return line.replace(/^\s*\|/, '').replace(/\|\s*$/, '').split('|').map(cell => cell.trim())
@@ -69,6 +74,25 @@ export function parseMarkdown(source: string): MdBlock[] {
       }
       blocks.push({ kind: 'codeblock', language: fence[2] ?? '', value: body.join('\n') })
       continue
+    }
+
+    // A comment that opens a line is skipped to where it closes, however many
+    // lines and blank lines it runs over. Text after the close is read on.
+    if (COMMENT_OPEN.test(line)) {
+      let last = index
+      let close = line.indexOf('-->', line.indexOf('<!--') + 4)
+      while (close < 0 && last + 1 < lines.length) {
+        last += 1
+        close = lines[last].indexOf('-->')
+      }
+      if (close >= 0) {
+        const after = lines[last].slice(close + 3)
+        if (after.trim()) {
+          lines[last] = after
+          index = last
+        } else index = last + 1
+        continue
+      }
     }
 
     if (RULE.test(line)) {
@@ -148,6 +172,7 @@ export function parseMarkdown(source: string): MdBlock[] {
       !HEADING.test(lines[index]) &&
       !FENCE.test(lines[index]) &&
       !RULE.test(lines[index]) &&
+      !(paragraph.length > 0 && COMMENT_OPEN.test(lines[index])) &&
       !QUOTE.test(lines[index]) &&
       !BULLET.test(lines[index]) &&
       !ORDERED.test(lines[index])
@@ -156,7 +181,9 @@ export function parseMarkdown(source: string): MdBlock[] {
       index += 1
     }
     if (paragraph.length > 0) {
-      blocks.push({ kind: 'paragraph', children: parseInline(paragraph.join('\n')) })
+      const children = parseInline(paragraph.join('\n'))
+      // A paragraph that was only a comment leaves nothing to show.
+      if (children.some(child => child.kind !== 'text' || child.value.trim())) blocks.push({ kind: 'paragraph', children })
     } else {
       // Nothing matched and nothing consumed: emit the line literally rather
       // than looping forever on it.
@@ -192,6 +219,12 @@ export function parseInline(source: string): MdInline[] {
       flush()
       out.push({ kind: 'code', value: code[2].trim() })
       index += code[0].length
+      continue
+    }
+
+    const comment = /^<!--[\s\S]*?-->/.exec(rest)
+    if (comment) {
+      index += comment[0].length
       continue
     }
 
