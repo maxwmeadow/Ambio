@@ -78,6 +78,7 @@ let syncRequests: unknown[] = []
 // staging and committing change them like Git would.
 let changes: Array<{ path: string; staged?: string; unstaged?: string; untracked?: boolean }> = []
 let commitRequests: unknown[] = []
+let createRequests: Array<{ relPath: string; systemId: string }> = []
 const CHANGES = () => [
   { path: 'src/renderer/canvas/AmbioCanvas.tsx', unstaged: 'M' },
   { path: 'notes/plan.md', unstaged: 'U', untracked: true },
@@ -89,6 +90,7 @@ async function launch(checkouts: unknown) {
   syncRequests = []
   changes = CHANGES()
   commitRequests = []
+  createRequests = []
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   e2eHome = mkdtempSync(join(tmpdir(), 'ambio-e2e-home-'))
   mkdirSync(join(e2eHome, 'AppData', 'Roaming'), { recursive: true })
@@ -115,6 +117,16 @@ async function launch(checkouts: unknown) {
     for (const path of ['/api/checkouts/finish', '/api/checkouts/switch', '/api/checkouts/branches/delete']) {
       if (url.includes(path)) runRequests.push({ path, body: route.request().postDataJSON() })
     }
+    // Creating a file answers with the file as the map would hold it.
+    if (route.request().method() === 'POST' && url.endsWith('/api/files')) {
+      const request = route.request().postDataJSON()
+      createRequests.push(request)
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
+        id: `file_new_${createRequests.length}`, rootId: 'root_demo', path: `/code/ambio/${request.relPath}`, relPath: request.relPath,
+        language: 'typescript', systemId: request.systemId || null, lineCount: 0, churnScore: 0, activityScore: 0,
+      }) })
+      return
+    }
     if (url.includes('/api/checkouts/stage')) {
       const { paths, stage } = route.request().postDataJSON()
       changes = changes.map(change => !paths.includes(change.path) ? change : stage
@@ -130,7 +142,7 @@ async function launch(checkouts: unknown) {
       return
     }
     const body = url.includes('/api/checkouts/focus') ? { ok: true }
-      : url.includes('/api/checkouts/changes?') ? { branch: 'main', files: changes }
+      : url.includes('/api/checkouts/changes?') ? { branch: 'main', files: changes, ...(url.includes('ignored=1') ? { ignored: ['src/renderer/store/'] } : {}) }
       : url.includes('/api/checkouts/stage') ? { files: route.request().postDataJSON().paths.length }
       : url.includes('/api/checkouts/sync') ? { action: route.request().postDataJSON().action, branch: 'main' }
       : url.includes('/api/checkouts/finish') ? { action: route.request().postDataJSON().action, into: 'main', files: 3 }
@@ -142,6 +154,9 @@ async function launch(checkouts: unknown) {
         { name: 'codex/retry-checkout', rootId: 'root_agent' },
       ] }
       : url.includes('/api/checkouts/review?') ? REVIEW
+      // A file made in the editor is empty and has never been committed.
+      : /\/api\/files\/file_new_\d+\/source\?/.test(url) ? { fileId: url.split('/api/files/')[1].split('/')[0], relPath: '', language: 'typescript', lineCount: 0, content: '', hash: 'empty', editable: true }
+      : /\/api\/files\/file_new_\d+\/committed\?/.test(url) ? { repository: true, tracked: false, content: '', authors: [] }
       : url.includes('/api/checkouts?') ? checkouts
       : url.includes('/api/canvas/history') ? { messages: [], nextCursor: '', availableCount: 0 }
       : []
@@ -530,4 +545,80 @@ test('changed files are listed, staged and committed from the branch menu', asyn
   await expect(popover).toContainText('Committed 1 file to main as c0ffee1.')
   await expect(staged).toHaveCount(0)
   await expect(popover.getByRole('textbox', { name: 'Commit message' })).toHaveValue('')
+})
+
+test('the editor explorer marks changed and ignored files, and the systems and folders holding them', async () => {
+  await launch(PARALLEL)
+  await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
+  const explorer = page.locator('.source-preview-dialog').getByRole('complementary', { name: 'Editor explorer' })
+  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+    .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
+
+  // A system carries the most pressing change inside it, here over an ignored file.
+  const system = row('Systems', 'Canvas Renderer')
+  await expect(system).toHaveAttribute('data-git', 'modified')
+  await expect(system).toHaveAttribute('title', 'Canvas Renderer, Contains modified files')
+  await system.click()
+  const file = row('Systems', 'AmbioCanvas.tsx')
+  await expect(file).toHaveAttribute('data-git', 'modified')
+  await expect(file.getByRole('img', { name: 'Modified' })).toHaveText('M')
+  await expect(row('Systems', 'graphStore.ts')).toHaveAttribute('data-git', 'ignored')
+
+  await explorer.getByRole('tab', { name: 'Files' }).click()
+  for (const folder of ['src', 'renderer']) {
+    await expect(row('Files', folder)).toHaveAttribute('data-git', 'modified')
+    await row('Files', folder).click()
+  }
+  await expect(row('Files', 'canvas')).toHaveAttribute('data-git', 'modified')
+  // A folder is ignored only when everything in it is.
+  await expect(row('Files', 'store')).toHaveAttribute('data-git', 'ignored')
+  await row('Files', 'canvas').click()
+  await expect(row('Files', 'AmbioCanvas.tsx')).toHaveAttribute('data-git', 'modified')
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'editor-explorer-git.png') })
+})
+
+test('a file is created from a system or beside another file, in the folder that system lives in', async () => {
+  await launch(PARALLEL)
+  await page.locator('.ambio-toolbar').getByRole('button', { name: 'Code', exact: true }).click()
+  const dialog = page.locator('.source-preview-dialog')
+  const explorer = dialog.getByRole('complementary', { name: 'Editor explorer' })
+  const row = (panel: string, label: string) => explorer.getByRole('tabpanel', { name: panel })
+    .locator('.source-explorer__row').filter({ has: page.getByText(label, { exact: true }) })
+  const name = explorer.getByRole('textbox', { name: 'New file name' })
+
+  // From a system: the name is all that is asked; the folder is where the system's files are.
+  await row('Systems', 'Canvas Renderer').click({ button: 'right' })
+  await dialog.getByRole('menuitem', { name: 'New File', exact: true }).click()
+  await expect(name).toBeFocused()
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'editor-explorer-new-file.png') })
+  // A file the explorer could not show is refused before anything is asked of archd.
+  await name.fill('logo.png')
+  await name.press('Enter')
+  await expect(explorer.getByRole('alert')).toContainText('would not appear here')
+  await name.fill('RetryBanner.tsx')
+  await name.press('Enter')
+  await expect.poll(() => createRequests).toHaveLength(1)
+  expect(createRequests[0]).toMatchObject({ workspaceId: 'demo', systemId: 'sys_canvas', actor: { kind: 'human' } })
+  await expect(name).toHaveCount(0)
+  await expect(row('Systems', 'RetryBanner.tsx')).toHaveAttribute('aria-current', 'true')
+
+  // Beside a file, in the Files view: the same folder and the same system, nothing to choose.
+  await explorer.getByRole('tab', { name: 'Files' }).click()
+  for (const folder of ['src', 'renderer', 'canvas']) {
+    if (await row('Files', folder).getAttribute('aria-expanded') !== 'true') await row('Files', folder).click()
+  }
+  await row('Files', 'AmbioCanvas.tsx').click({ button: 'right' })
+  await dialog.getByRole('menuitem', { name: 'New File Beside This', exact: true }).click()
+  await name.fill('hooks/useRetry.ts')
+  await name.press('Enter')
+  await expect.poll(() => createRequests).toHaveLength(2)
+  expect(createRequests[1]).toMatchObject({ relPath: 'src/renderer/canvas/hooks/useRetry.ts', systemId: 'sys_canvas' })
+  await expect(row('Files', 'useRetry.ts')).toBeVisible()
+
+  // Escape gives up without creating anything.
+  await row('Files', 'canvas').click({ button: 'right' })
+  await dialog.getByRole('menuitem', { name: 'New File', exact: true }).click()
+  await name.press('Escape')
+  await expect(name).toHaveCount(0)
+  expect(createRequests).toHaveLength(2)
 })

@@ -162,6 +162,23 @@
 .ambio-infra-sidebar__group--found .ambio-infra-sidebar__row { padding-left: 8px; }
 
 .ambio-infra-sidebar__item { position: relative; }
+/* A quiet action at the end of a row, on its second line: it reads as part of
+   the row and never adds a line to the list. */
+.ambio-infra-sidebar__show {
+  position: absolute;
+  right: 14px;
+  bottom: 9px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--text-muted, #66766f);
+  cursor: pointer;
+  font: inherit;
+  font-size: 11px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.ambio-infra-sidebar__show:hover { color: var(--accent, #2f6a5d); }
 .ambio-infra-sidebar__row {
   display: flex;
   align-items: center;

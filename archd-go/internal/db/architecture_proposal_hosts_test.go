@@ -30,11 +30,23 @@ func TestMappingPlacesSystemsOnHosts(t *testing.T) {
 		{ID: "docker", WorkspaceID: "ws", Name: "Docker", Category: "platform", Provider: "docker", Service: "docker/docker", Status: "proposed"},
 		{ID: "vercel", WorkspaceID: "ws", Name: "Vercel", Category: "platform", Provider: "vercel", Service: "vercel/vercel", Status: "proposed"},
 		{ID: "pg", WorkspaceID: "ws", Name: "PostgreSQL", Category: "database", Provider: "generic", Status: "proposed"},
+		{ID: "gateway", WorkspaceID: "ws", Name: "Amazon API Gateway", Category: "platform", Subtype: "gateway", Provider: "aws", Service: "aws/api-gateway", Status: "proposed"},
 	} {
 		node := node
 		if err := UpsertInfraNode(database, &node); err != nil {
 			t.Fatal(err)
 		}
+	}
+	// A gateway routes to a host and runs nothing: it is refused, and not offered.
+	gatewayDraft, err := BeginArchitectureProposalDraft(database, "ws", "Map onto a gateway")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := AddArchitectureProposalDraftChunk(database, gatewayDraft.ID, "ws", "bad", []DraftSystem{{SystemKey: "api", Name: "API", Files: []string{"api/main.go"}, Host: "gateway"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := CommitArchitectureProposalDraft(database, gatewayDraft.ID, "ws"); err == nil || !strings.Contains(err.Error(), "Docker (docker)") || strings.Contains(err.Error(), "API Gateway (") {
+		t.Fatalf("a gateway accepted or offered as a host: %v", err)
 	}
 	// Railway deploys the api folder through the Docker container.
 	if err := UpsertInfraContent(database, &InfraContent{WorkspaceID: "ws", InfraID: "railway", Kind: "hosts", Name: "api via docker", Detail: []byte(`{"dir":"api","via":"docker/docker"}`), Source: "parser"}); err != nil {

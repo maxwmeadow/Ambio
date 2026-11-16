@@ -116,7 +116,10 @@ export function infraSummary(input: SummaryInput): string {
       if (key === 'USES') usesOnly++
     }
     if (edges.length === 0) lines.push('  No file is connected to it yet.')
-    const recordable = (input.edgeKinds?.[node.category] ?? []).filter(kind => kind !== 'IMPLEMENTS' && kind !== 'USES')
+    // A gateway shares the platform role but runs nothing: it is not a place to put systems.
+    const gateway = node.category === 'platform' && node.subtype === 'gateway'
+    if (gateway) lines.push('  Routes requests to the code behind it. Not a host: nothing runs on it, so never set it as a system\'s host.')
+    const recordable = gateway ? [] : (input.edgeKinds?.[node.category] ?? []).filter(kind => kind !== 'IMPLEMENTS' && kind !== 'USES')
     if (recordable.length > 0) lines.push(`  Record as: ${recordable.join(', ')}`)
     const items = input.contents.filter(item => item.infraId === node.id)
     const itemKinds = [...new Set(items.map(item => item.kind))]

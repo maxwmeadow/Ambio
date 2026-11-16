@@ -15,6 +15,7 @@ import (
 // Floor's checkout:
 //
 //	GET  /api/checkouts/changes?workspace=   every changed file, staged or not
+//	     &ignored=1 adds "ignored": the paths .gitignore leaves out
 //	POST /api/checkouts/stage   {workspaceId, paths, stage}   stage or unstage
 //	POST /api/checkouts/discard {workspaceId, paths}          drop unstaged changes
 //	POST /api/checkouts/commit  {workspaceId, message, all}   commit
@@ -35,7 +36,15 @@ func (s *Server) handleCheckoutChanges(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	jsonOK(w, map[string]any{"branch": focused.Branch, "files": changes})
+	result := map[string]any{"branch": focused.Branch, "files": changes}
+	// The editor's explorer dims what .gitignore leaves out; the commit list
+	// never asks.
+	if r.URL.Query().Get("ignored") == "1" {
+		if ignored, err := gitworktree.ReadIgnored(focused.Path); err == nil {
+			result["ignored"] = ignored
+		}
+	}
+	jsonOK(w, result)
 }
 
 func (s *Server) handleStageChanges(w http.ResponseWriter, r *http.Request) {

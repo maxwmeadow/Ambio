@@ -2374,6 +2374,11 @@ Ambio has already found them: \`get_architecture\` with scope "infra" lists
 each host, its id and the folders it runs. Set \`host\` (the id) on each
 top-level system that runs there, choosing the innermost host. Leave it off
 nested systems, which run where their parent does, and on code no host runs.
+A host is where code runs. A gateway or load balancer in front of it (API
+Gateway) only routes requests: it is listed as a gateway, is not a host, and
+the systems behind it go on what runs them (Lambda). A CDN is a host only for
+a static site it serves, such as a built frontend; put that system on it even
+when no folder is listed for it, and nothing on a CDN that only fronts an API.
 Never make a system for a Dockerfile or deployment config itself. A host
 shows its kind ("Docker") with a subtitle saying which one it is; when the
 detected subtitle (a folder) says less than a few words could, name what it

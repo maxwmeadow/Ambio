@@ -8,7 +8,7 @@ import { ServiceIcon } from './InfraPickerDialog'
 import { useGraphStore } from '../store/graphStore'
 import { useRegistryStore } from '../store/registryStore'
 import { CATEGORY_GLYPHS } from '../canvas/nodes/infraIcons'
-import { ROLE_LABEL, fileName, readDetectedBy, unresolvedText } from '../canvas/infraRoles'
+import { fileName, holdsSystems, readDetectedBy, roleLabel, unresolvedText } from '../canvas/infraRoles'
 import { infraLinks } from '../canvas/infraLinks'
 import { CreateInfraDialog } from './CreateInfraDialog'
 import { currentPlatform, useCommandHandlers } from '../app/commands'
@@ -69,14 +69,16 @@ export function InfraSidebar() {
   const hostingCounts = useMemo(() => {
     const sources = new Map<string, number>()
     const children = new Map<string, number>()
+    const routes = new Map<string, number>()
     for (const item of contents) {
       if (item.kind === 'hosts') sources.set(item.infraId, (sources.get(item.infraId) ?? 0) + 1)
+      if (item.kind === 'route') routes.set(item.infraId, (routes.get(item.infraId) ?? 0) + 1)
     }
     for (const row of floorLayouts) {
       if (!row.parentNodeId || row.parentNodeType !== 'infra' || row.nodeType === 'note') continue
       children.set(row.parentNodeId, (children.get(row.parentNodeId) ?? 0) + 1)
     }
-    return { sources, children }
+    return { sources, children, routes }
   }, [contents, floorLayouts])
 
   // Distinct files that use each item, and what looks wrong in its contract.
@@ -139,7 +141,7 @@ export function InfraSidebar() {
     setSelectedInfra(node.id)
     setInspectedNode(node.id)
     // Hosting is on the canvas as well: bring its frame into view.
-    if (node.category === 'platform' && node.status !== 'proposed') {
+    if (holdsSystems(node) && node.status !== 'proposed') {
       void fitView({ nodes: [{ id: node.id }], padding: 0.3, duration: 500, maxZoom: 1 })
     }
   }
@@ -187,13 +189,14 @@ export function InfraSidebar() {
       ? `${users} file${users === 1 ? '' : 's'}`
       : implementers > 0 ? 'implemented, not used yet' : 'nothing connected'
     const sources = hostingCounts.sources.get(node.id) ?? 0
+    const routes = hostingCounts.routes.get(node.id) ?? 0
     const children = hostingCounts.children.get(node.id) ?? 0
     const hosting = proposal
       ? sources > 0 ? `${sources} source path${sources === 1 ? '' : 's'}` : users > 0 ? usage : 'source unknown'
       : children > 0 ? `${children} hosted item${children === 1 ? '' : 's'}`
         : shownHostIds.has(node.id) ? 'empty on the map' : 'not on the map'
     // A host holding nothing is left off the map until someone asks for it.
-    const offMap = !proposal && node.category === 'platform' && children === 0 && !shownHostIds.has(node.id)
+    const offMap = !proposal && holdsSystems(node) && children === 0 && !shownHostIds.has(node.id)
     const detected = proposal ? readDetectedBy(node.detectedBy) : null
     const vendor = (node.implementations ?? []).find(impl => impl.kind === 'vendor')
     const foundIn = proposal ? vendor?.ref ?? detected?.evidence?.[0]?.ref : undefined
@@ -223,9 +226,9 @@ export function InfraSidebar() {
               {node.subtitle && <span className="ambio-infra-sidebar__subtitle">{node.subtitle}</span>}
             </span>
             <span className="ambio-infra-sidebar__meta">
-              {ROLE_LABEL[node.category] ?? node.category}
+              {roleLabel(node)}
               {', '}
-              {node.category === 'platform' ? hosting : usage}
+              {holdsSystems(node) ? hosting : routes > 0 ? `${routes} route${routes === 1 ? '' : 's'}` : usage}
             </span>
             {foundIn && <span className="ambio-infra-sidebar__found">found in {fileName(foundIn.replace(/:\d+$/, ''))}</span>}
           </span>
@@ -234,9 +237,8 @@ export function InfraSidebar() {
           )}
         </button>
         {offMap && (
-          <div className="ambio-infra-sidebar__decide">
-            <button type="button" title="Draw this host on the map, so systems can be dropped into it" onClick={() => showHostOnMap(node.id)}>Show on map</button>
-          </div>
+          <button type="button" className="ambio-infra-sidebar__show" aria-label={`Show ${node.name} on map`}
+            title="Draw this host on the map, so systems can be dropped into it" onClick={() => showHostOnMap(node.id)}>Show</button>
         )}
         {proposal && (
           <div className="ambio-infra-sidebar__decide">
@@ -285,12 +287,14 @@ export function InfraSidebar() {
     )
   }
 
+  // A gateway routes to a host and holds nothing: it sits with the services.
+  const groupRole = (node: DbInfraNode) => node.category === 'platform' && !holdsSystems(node) ? 'api' : node.category
   const groups = GROUPS.map(group => ({
     ...group,
-    nodes: confirmed.filter(node => group.roles.includes(node.category))
+    nodes: confirmed.filter(node => group.roles.includes(groupRole(node)))
       .sort((a, b) => (facts.users.get(b.id)?.size ?? 0) - (facts.users.get(a.id)?.size ?? 0) || a.name.localeCompare(b.name)),
   })).filter(group => group.nodes.length > 0)
-  const other = confirmed.filter(node => !GROUPS.some(group => group.roles.includes(node.category)))
+  const other = confirmed.filter(node => !GROUPS.some(group => group.roles.includes(groupRole(node))))
   if (other.length > 0) groups.push({ label: 'Other', roles: [], nodes: other })
   const selected = selectedInfraId ? listed.find(node => node.id === selectedInfraId) : undefined
 

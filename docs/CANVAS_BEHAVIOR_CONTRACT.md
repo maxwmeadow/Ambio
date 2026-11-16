@@ -444,6 +444,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   sidebar as "not on the map"; Show on map there draws it for the session so
   systems can be dropped into it. Its saved row is kept either way, so an
   emptied host does not collect systems again and returns to its old place.
+- A gateway (API Gateway, subtype `gateway`) is never a frame, on the Floor
+  or in review. The sidebar lists it under Services as a Gateway with its
+  route count, and a mapping cannot place a system on it.
 - Selecting a sidebar row draws its relationships onto the canvas: lines to
   visible boxes, outlines, a label on each box, and edge markers for boxes out
   of view. Selecting a system or file while the sidebar is open lights the rows

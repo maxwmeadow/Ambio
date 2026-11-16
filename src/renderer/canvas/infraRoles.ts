@@ -3,6 +3,19 @@
  * so a role reads the same wherever it appears (docs/INFRA.md "Roles").
  */
 
+/**
+ * Whether a piece of infrastructure holds the code it runs, and so is a frame
+ * on the map: Lambda, a container, Vercel. A gateway is the same role in the
+ * registry but only routes requests to a host; nothing runs on it, so it is
+ * listed with the services and never drawn as a frame.
+ */
+export const holdsSystems = (node: { category: string; subtype?: string | null }) =>
+  node.category === 'platform' && node.subtype !== 'gateway'
+
+/** The role as a person reads it: a gateway is a gateway, not hosting. */
+export const roleLabel = (node: { category: string; subtype?: string | null }) =>
+  node.category === 'platform' && node.subtype === 'gateway' ? 'Gateway' : ROLE_LABEL[node.category] ?? node.category
+
 export const ROLE_LABEL: Record<string, string> = {
   database: 'Database',
   cache: 'Cache',

@@ -1,6 +1,7 @@
-import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
+import { apiCreateFile } from '../canvas/arcdApi'
 import { openFileCode } from '../canvas/openFileCode'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
@@ -8,11 +9,15 @@ import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../sto
 import { sourceTabId, useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { usePanelStore } from '../store/panelStore'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
+import { folderSystem, systemFolders } from './explorerNewFile'
+import { ExplorerNewFileRow, type NewFileDraft } from './ExplorerNewFileRow'
 import { copyText, openInExternalEditor, revealLabel } from './fileActions'
+import { branchStatuses, GIT_STATUS_LETTERS, GIT_STATUS_NAMES } from './gitFileStatus'
 import { canvasReference, codeReference } from './inboxModel'
 import { InboxIcon } from './InboxIcon'
 import { noteTitle } from './NoteMarkdown'
 import { Chevron } from './ui/Chevron'
+import { useGitFileStatuses } from './useGitFileStatuses'
 
 type Entry = { id: string; label: string; parent: string | null } & (
   | { kind: 'system'; sheetId?: string }
@@ -149,6 +154,14 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     return { filesTree: tree, fileParents }
   }, [files, projectId, workspaceId])
 
+  // A file carries its own Git status; a system or folder carries the most pressing one inside it.
+  const gitFiles = useGitFileStatuses(workspaceId)
+  const gitFile = useCallback((file: DbFile) => gitFiles.get(file.relPath.replace(/\\/g, '/')), [gitFiles])
+  const gitBranches = useMemo(() => {
+    const leaf = (entry: Entry) => entry.kind === 'file' ? gitFile(entry.file) ?? null : undefined
+    return { systems: branchStatuses(systemsTree, leaf), files: branchStatuses(filesTree, leaf) }
+  }, [gitFile, systemsTree, filesTree])
+
   // Start near the first opened item. After that, expansion belongs to the explorer.
   const [expanded, setExpanded] = useState<Record<View, Set<string>>>(() => ({
     systems: ancestorsOf(parents, activeId), files: new Set(),
@@ -189,6 +202,33 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     })
   }
 
+  // A file being named. Its row sits inside the branch it was started from.
+  const [draft, setDraft] = useState<NewFileDraft | null>(null)
+  const [created, setCreated] = useState<{ panel: View; id: string } | null>(null)
+  const startFile = (panel: View, parent: string | null, folders: string[], systemId: string | null) => {
+    if (parent) setBranches(panel, [parent], true)
+    setRevealed(null)
+    setDraft({ panel, parent, folders, systemId })
+  }
+  const createFile = async (relPath: string) => {
+    if (!draft) return
+    const file = await apiCreateFile(workspaceId, relPath, draft.systemId)
+    // archd announces the file as well; whichever arrives first puts it in the trees.
+    useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: file })
+    setDraft(null)
+    openFile(file)
+    setCreated({ panel: draft.panel, id: file.id })
+  }
+  // Once the new file is in the tree, open the way to it and put focus on its row.
+  useEffect(() => {
+    if (!created) return
+    const ancestry = created.panel === 'files' ? fileParents : parents
+    if (!ancestry.has(created.id)) return
+    setBranches(created.panel, ancestorsOf(ancestry, created.id), true)
+    setRevealed(created)
+    setCreated(null)
+  }, [created, parents, fileParents])
+
   const revealFile = (file: DbFile, panel: View) => {
     setBranches(panel, ancestorsOf(panel === 'files' ? fileParents : parents, file.id), true)
     setView(panel)
@@ -223,6 +263,8 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
       const target = panel === 'systems' ? 'files' : 'systems'
       return [
         { label: 'Open', run: () => openFile(file) },
+        { label: 'New File Beside This', run: () => startFile(panel, entry.parent,
+          [file.relPath.replace(/\\/g, '/').split('/').slice(0, -1).join('/')], file.systemId) },
         { label: `Show in ${VIEWS[target]}`, run: () => revealFile(file, target) },
         ...(canShowFileOnMap(file.id) ? [
           { label: 'Show on Map', run: () => void mapTarget(file.id, false) },
@@ -264,6 +306,11 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
       { label: 'Collapse All', run: () => setBranches(panel, branches, false) },
     )
     if (entry.kind === 'group') return entries
+    if (entry.kind === 'folder') {
+      entries.unshift({ label: 'New File', run: () => startFile(panel, entry.id, [entry.relPath], folderSystem(files, entry.relPath)) })
+    } else if (!entry.sheetId) {
+      entries.unshift({ label: 'New File', run: () => startFile(panel, entry.id, systemFolders(files, systems, entry.id), entry.id) })
+    }
     if (entries.length) entries.push('separator')
     if (entry.kind === 'folder') {
       const { path, relPath } = entry
@@ -297,18 +344,27 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
   const renderEntries = (tree: Tree, panel: View, parent: string | null, depth: number) => (
     <ul className="source-explorer__list" data-nested={depth > 0 || undefined}
       style={{ '--source-explorer-indent': `${depth * 16}px` } as CSSProperties}>
+      {draft?.panel === panel && draft.parent === parent && <li>
+        <ExplorerNewFileRow key={`${parent}:${draft.folders[0]}`} draft={draft} onCreate={createFile} onCancel={() => setDraft(null)} />
+      </li>}
       {(tree.get(parent) ?? []).map(entry => {
         const branch = entry.kind !== 'file' && entry.kind !== 'note'
         const expandable = branch && tree.has(entry.id)
-        const open = expandable && expanded[panel].has(entry.id)
+        const drafting = draft?.panel === panel && draft.parent === entry.id
+        const open = (expandable && expanded[panel].has(entry.id)) || drafting
         const selected = entry.id === activeId
         const located = revealed?.panel === panel && revealed.id === entry.id
-        const title = entry.kind === 'file' ? entry.file.relPath
-          : entry.kind === 'note' && entry.sheetName ? `${entry.label} (${entry.sheetName})` : entry.label
+        const git = entry.kind === 'file' ? gitFile(entry.file)
+          : branch ? gitBranches[panel].get(entry.id) : undefined
+        const gitName = git && (branch && git !== 'ignored' ? `Contains ${GIT_STATUS_NAMES[git].toLowerCase()} files` : GIT_STATUS_NAMES[git])
+        const title = (entry.kind === 'file' ? entry.file.relPath
+          : entry.kind === 'note' && entry.sheetName ? `${entry.label} (${entry.sheetName})` : entry.label)
+          + (gitName ? `, ${gitName}` : '')
         const document = entry.id === DOCUMENTS || (entry.kind === 'file' && isDocumentationFile(entry.file))
         const icon = document ? 'sheet' : entryIcons[entry.kind]
         return <li key={entry.id}>
           <button type="button" className="source-explorer__row" data-kind={entry.kind} data-revealed={located || undefined}
+            data-git={git}
             id={`${id}-row-${panel}-${entry.id}`}
             ref={selected && panel === 'systems' ? activeRow : undefined}
             title={title} aria-current={selected ? 'true' : undefined}
@@ -333,6 +389,8 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
             <span className="source-explorer__twisty">{expandable && <Chevron size={10} expanded={open} />}</span>
             <InboxIcon size={14} name={icon} />
             <span className="source-explorer__label">{entry.label}</span>
+            {git && git !== 'ignored' && <span className="source-explorer__git" data-contains={branch || undefined}
+              role="img" aria-label={gitName}>{branch ? '' : GIT_STATUS_LETTERS[git]}</span>}
           </button>
           {open && renderEntries(tree, panel, entry.id, depth + 1)}
         </li>

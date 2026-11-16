@@ -49,3 +49,19 @@ func TestSafePathRefusesOptionsAndPathsOutsideTheFolder(t *testing.T) {
 		}
 	}
 }
+
+func TestReadIgnoredListsIgnoredFilesAndWholeFolders(t *testing.T) {
+	dir := t.TempDir()
+	runGit(t, dir, "init", "-b", "main")
+	writeGitFile(t, dir, ".gitignore", "build/\n*.log\n")
+	writeGitFile(t, dir, "app/main.go", "package app\n")
+	writeGitFile(t, dir, "app/debug.log", "noise\n")
+	writeGitFile(t, dir, "build/out/bundle.js", "x\n")
+	ignored, err := ReadIgnored(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ignored, " "); got != "app/debug.log build/" {
+		t.Fatalf("ignored = %q", got)
+	}
+}
