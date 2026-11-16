@@ -1,10 +1,12 @@
 [
   { "id": "ros/ros2", "name": "ROS 2", "category": "queue", "subtype": "pubsub", "provider": "ros",
+    "recordFields": [{"key": "distribution", "label": "ROS distribution", "type": "text"}, {"key": "middleware", "label": "Middleware implementation", "type": "text"}, {"key": "domain", "label": "Domain ID", "type": "text"}, {"key": "launch", "label": "Launch files", "type": "list"}, {"key": "packages", "label": "Packages", "type": "list"}], "itemFields": {"topic": [{"key": "messageType", "label": "Message type", "type": "text"}, {"key": "qos", "label": "Quality of service", "type": "text"}, {"key": "rate", "label": "Publish rate", "type": "text"}, {"key": "nodes", "label": "Publishing and subscribing nodes", "type": "list"}]}, "itemNames": {"topic": {"kind": "topic", "title": "Topics", "item": "topic"}},
     "brand": { "icon": "ros", "color": "#22314E", "darkColor": "#8FA7D6" }, "configFields": ["distro", "domainId", "topics"],
     "detect": { "packages": { "py": ["rclpy", "rospy", "launch_ros"], "js": ["rclnodejs", "roslib", "@foxglove/roslibjs", "ros2-web-bridge"], "java": ["org.ros2", "org.ros"], "rs": ["rclrs", "r2r"], "cs": ["ROS2"] },
       "envPatterns": ["ROS_DOMAIN_ID", "ROS_DISTRO", "ROS_LOCALHOST_ONLY", "ROS_AUTOMATIC_DISCOVERY", "RMW_", "FASTRTPS_", "FASTDDS_", "CYCLONEDDS_"],
       "urlPatterns": ["^wss?://[^/]*:9090"] } },
   { "id": "foxglove/foxglove", "name": "Foxglove", "category": "observability", "provider": "foxglove",
+    "recordFields": [{"key": "organization", "label": "Organization", "type": "text"}, {"key": "project", "label": "Project", "type": "text"}, {"key": "devices", "label": "Devices", "type": "list"}, {"key": "layouts", "label": "Layouts", "type": "list"}, {"key": "recordings", "label": "How recordings are uploaded", "type": "text"}],
     "brand": { "icon": "", "color": "#6F3BE8" }, "configFields": ["bridge"],
     "detect": { "packages": { "js": ["@foxglove/ws-protocol", "@foxglove/schemas", "@foxglove/sdk", "@lichtblick/suite"], "py": ["foxglove_websocket", "foxglove-websocket", "foxglove", "foxglove-sdk"], "rs": ["foxglove"] },
       "envPatterns": ["FOXGLOVE_"], "urlPatterns": ["^wss?://[^/]*:8765", "app\\.foxglove\\.dev"] } }

@@ -193,10 +193,11 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 Plan and phases: [docs/INFRA.md](docs/INFRA.md).
 
-- ⬜ `infra-record-sheets` **Carry records on planned infrastructure and frozen work orders.** Preserve the authored fields and history when binding a planned resource to a live node. Both people and agents can fill a draft. See [Infrastructure records](docs/INFRA_RECORDS.md).
-- ❓ `infra-record-enrichment` **Decide when to surface prefilled properties.** Review the initial mapping experience, ongoing detection and a deliberate enrichment pass with Max. Decide which typed values can be backed by automatic evidence and where differences with a plan should appear.
-- ⬜ `infra-record-connections` **Link deployment variables to resources and reuse provider context.** A Railway variable can reference the MongoDB node without exposing a connection value. Resources in the same provider account or project can share its context.
-- ⬜ `infra-record-profile-coverage` **Audit provider-specific fields and setup journeys.** Test hosting, storage, auth and model providers across real projects, plus SQL, document, vector and time-series databases. Add richer item-level schemas and show material differences in Review Changes.
+- ⬜ `infra-record-sheets` **Carry profiles on planned infrastructure and frozen work orders.** Preserve the authored items, settings and history when binding a planned resource to a live node. See [Infrastructure profiles](docs/INFRA_RECORDS.md).
+- ❓ `infra-record-enrichment` **Decide when an agent fills a profile.** It is instructed to when it adds or learns about infrastructure. Nothing asks for it at first mapping, and the panel has no "fill this in" request. Decide both with Max.
+- ⬜ `infra-record-connections` **Link host variables to the resources they point at, and share provider context.** A variable's "Points to" is text; it should reference the infrastructure node. Resources in one provider account each record the account.
+- ⬜ `infra-record-schema-detection` **Detect full schemas.** SQL detection records column names without types, keys or indexes, so a table's profile needs a person or agent to complete it.
+- ⬜ `infra-record-profile-review` **Review the profile fields on real projects.** The type, provider and service fields were written from knowledge of each service and six lookups. Check hosting, storage, auth and model providers against real setups and trim or add.
 
 - ⬜ `infra-contracts-demo` **A local demo that checks contracts:** a small app with a database and a queue shows roles, contracts, implementations and evidence; changing the schema or a producer exposes the gap.
 - ⬜ `infra-l4-rest` **Remaining contracts:** SDK methods, webhooks, and the rest of L4.
@@ -476,6 +477,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
 ## Done log
+
+- 2026-11-16 `infra-profiles` Replaced the free-text record with layered profiles: every category and subtype defines the items it holds and its settings, 14 providers add what they ask of everything on them, and 194 of 212 catalog services add their own. People, agents and detection write the same items, merged per attribute with authorship. Properties restyled with the inspector's own parts. (`codex/infrastructure-properties`)
 
 - 2026-11-15 `infra-properties-style` Restyled Infrastructure Properties with compact resource rows, expandable source details, a quieter record action, and grouped supporting sections. (`codex/infrastructure-properties`)
 

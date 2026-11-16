@@ -453,12 +453,19 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Systems carry no infrastructure chips.
 - A contract gap (a topic published with no consumer, or the reverse) marks
   the sidebar row and heads the inspector.
-- Infrastructure Properties leads with compact resource rows. A row shows up
-  to three values from its primary property and any known reader or writer
-  counts. Expand the row for the full properties, source and code links.
-  The editable record follows the resource list. Code relationships, setup,
-  detection evidence and resource settings start collapsed. Indexed evidence
-  opens the source at its recorded line.
+- Infrastructure Properties uses the inspector's own parts: section bars,
+  property tables, fields and links. It shows the resource's profile in
+  order: a section for each kind of item its type holds, then Settings,
+  Provider and About, then More. A section bar carries the item count and an
+  Add control. A row shows up to three values from its first recorded
+  attribute and any known reader or writer counts; open it for every
+  attribute, who wrote each, its source and code links, and Edit. Recorded
+  settings show their value, environment, state and author. Settings nobody
+  has recorded are tags under "Not recorded", folded when there are more
+  than six. Code relationships, setup, detection evidence, resource settings
+  and the history of settings start collapsed under More. Indexed evidence
+  opens the source at its recorded line. Detected items show before the
+  profile has loaded.
 - Adding a resource through the Infrastructure catalog selects it and opens
   Properties, including when it is a host with nothing running on it yet.
 - Fit, zoom and Tidy Layout are View-menu and keyboard commands. The canvas

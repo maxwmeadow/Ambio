@@ -7,10 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Infrastructure Properties now has a shared record. Plan and confirm settings
-  for each environment, attach source references, and see what you and your
-  agent changed. Compact resource rows show key fields and usage at a glance.
-  Expand a row for the full details and source links.
+- Every piece of infrastructure now has a profile that you and your agent
+  fill together: a database's tables and schema, a host's services and the
+  variables to set, a queue's topics. Each type has its own, and providers add
+  what is particular to them, such as an Azure tenant or a DynamoDB partition
+  key. Plan a resource before it exists, see who wrote each detail, and keep
+  what you wrote when the code changes.
 
 - A hosting platform with nothing on it is no longer drawn as an empty frame
   after Confirm All. It stays in the Infrastructure sidebar as "not on the

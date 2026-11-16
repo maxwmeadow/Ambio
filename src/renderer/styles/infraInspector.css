@@ -1,75 +1,113 @@
-.ambio-detail-panel[data-infrastructure] {
-  --infra-rule: #d5d8cf;
-  --infra-surface: #faf8f1;
-  --infra-hover: #e9ede4;
-  --infra-muted: #59655f;
-}
+/*
+ * Infrastructure properties. The panel uses the inspector's own parts (section
+ * bars, property tables, inputs, links: global.css) and adds only what a
+ * profile needs beyond them: a bar that carries a count and an Add control,
+ * rows that open, and the tags for what is not recorded yet.
+ */
 
-.ambio-detail-panel[data-infrastructure] .ambio-detail-panel__body {
-  background: var(--inspector-paper);
-}
-
-.ambio-detail-panel[data-infrastructure] .ambio-detail-panel__identity {
-  padding: 16px 14px 14px;
-  border-bottom-color: var(--infra-rule);
-  box-shadow: none;
-}
-
-.ambio-infra-inspector {
-  display: grid;
-  gap: 16px;
-  padding: 14px 14px 20px;
-  min-width: 0;
-}
-
-.ambio-infra-inspector__section-heading {
+.ambio-infra-inspector__proposal {
   display: flex;
-  gap: 8px;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  min-height: 24px;
-  margin: 0 0 6px;
+  gap: 6px;
+  padding: 10px 12px;
+  border-bottom: 1px solid #afb5b1;
+  color: var(--inspector-muted);
+  font-size: 10px;
 }
 
-.ambio-infra-inspector__section-heading h3 {
-  margin: 0;
-  color: var(--inspector-ink);
-  font: 650 13px/1.25 var(--font-ui);
+.ambio-infra-inspector > .ambio-inspector-error { margin: 8px 12px; }
+
+/* A section bar, as .ambio-inspector-section > h3, with room on the right. */
+.ambio-infra-bar {
+  min-height: 27px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px 0 10px;
+  border-top: 1px solid #f5f5f1;
+  border-bottom: 1px solid #9ca39f;
+  background: #cdd0cc;
+  color: #35403d;
 }
 
-.ambio-infra-inspector__count {
-  padding-right: 2px;
-  color: var(--infra-muted);
-  font: 10px/1 var(--font-mono);
-}
-
-.ambio-infra-inspector__rows,
-.ambio-infra-inspector__support {
+.ambio-infra-bar h3 {
+  flex: 1;
   min-width: 0;
-  overflow: hidden;
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-infra-bar__count {
+  color: #59645f;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.ambio-infra-bar__add {
+  height: 19px;
+  padding: 0 7px;
+  border: 1px solid #7e8984;
+  background: linear-gradient(#f8f6ef, #dddcd5);
+  box-shadow: inset 1px 1px #fff, inset -1px -1px #babeb9;
+  color: #315e58;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ambio-infra-bar__add:hover {
+  border-color: var(--inspector-accent-dark);
+  background: #edf2ec;
+  color: #204f48;
+}
+
+.ambio-infra-bar__add:focus-visible,
+.ambio-infra-missing button:focus-visible,
+.ambio-infra-inspector summary:focus-visible {
+  outline: 2px solid var(--inspector-accent);
+  outline-offset: -2px;
+}
+
+.ambio-infra-section__body {
+  display: grid;
+  gap: 8px;
+  padding: 10px 12px 12px;
+}
+
+.ambio-infra-empty {
+  margin: 0;
+  color: var(--inspector-muted);
+  font-size: 10px;
+}
+
+/* Items: one bordered table, a row per table, bucket or variable. */
+.ambio-infra-items {
+  min-width: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid var(--infra-rule);
-  border-radius: 5px;
-  background: var(--infra-surface);
+  border: 1px solid #b1b7b3;
+  background: #efede6;
   list-style: none;
 }
 
-.ambio-infra-inspector__rows > li + li,
-.ambio-infra-inspector__support > details + details {
-  border-top: 1px solid var(--infra-rule);
-}
-
-.ambio-infra-inspector__rows > li,
-.ambio-infra-inspector__support > details {
-  min-width: 0;
-}
+.ambio-infra-items > li { min-width: 0; }
+.ambio-infra-items > li + li { border-top: 1px solid #c8cbc7; }
 
 .ambio-infra-item > summary,
 .ambio-infra-item__static {
-  min-height: 34px;
+  min-height: 29px;
   box-sizing: border-box;
-  padding: 8px 9px;
+  padding: 6px 8px;
 }
 
 .ambio-infra-item > summary {
@@ -78,257 +116,240 @@
 }
 
 .ambio-infra-item > summary .ambio-chevron {
-  margin-top: 1px;
-  color: var(--infra-muted);
+  margin-top: 2px;
+  color: #606b67;
 }
 
-.ambio-infra-item__static { padding-left: 26px; }
+.ambio-infra-item__static { padding-left: 23px; }
+
+.ambio-infra-item > summary:hover,
+.ambio-infra-item[open] > summary { background: #e3e2dc; }
 
 .ambio-infra-item__summary {
   display: grid;
   flex: 1;
   min-width: 0;
-  gap: 3px;
+  gap: 2px;
 }
 
 .ambio-infra-item__identity,
 .ambio-infra-item__preview {
   display: flex;
-  align-items: baseline;
   flex-wrap: wrap;
+  align-items: baseline;
   gap: 2px 7px;
   min-width: 0;
 }
 
-.ambio-infra-item__identity {
-  justify-content: space-between;
-  color: var(--inspector-ink);
-  line-height: 1.35;
-}
+.ambio-infra-item__identity { justify-content: space-between; }
 
 .ambio-infra-item__identity > code {
-  font: 600 11px/1.35 var(--font-mono);
+  color: #25332f;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
   overflow-wrap: anywhere;
 }
 
 .ambio-infra-item__usage,
 .ambio-infra-item__preview {
-  color: var(--infra-muted);
-  font: 400 10px/1.4 var(--font-ui);
+  color: #606b67;
+  font-size: 9px;
+  line-height: 1.4;
 }
 
 .ambio-infra-item__preview > code {
-  color: var(--inspector-ink);
-  font: 10px/1.4 var(--font-mono);
+  color: #25332f;
+  font-family: var(--font-mono);
+  font-size: 9px;
   overflow-wrap: anywhere;
-}
-
-.ambio-infra-item[open] > summary {
-  background: var(--infra-hover);
 }
 
 .ambio-infra-item[open] .ambio-infra-item__preview { display: none; }
 
-.ambio-infra-item > summary:hover,
-.ambio-inspector-disclosure > summary:hover {
-  background: var(--infra-hover);
-}
-
-.ambio-infra-inspector summary:focus-visible,
-.ambio-infra-record__add:focus-visible,
-.ambio-infra-record__form :is(input, textarea, select):focus-visible {
-  outline: 2px solid var(--inspector-accent);
-  outline-offset: -2px;
-}
-
 .ambio-infra-item__details {
   display: grid;
-  gap: 10px;
-  padding: 10px 10px 12px 26px;
-  font: 11px/1.45 var(--font-ui);
-}
-
-.ambio-infra-item__facts {
-  display: grid;
-  gap: 5px;
-  margin: 0;
-}
-
-.ambio-infra-item__facts > div {
-  display: grid;
-  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 8px;
+  padding: 8px;
+  border-top: 1px solid #c8cbc7;
+  background: #f5f2e9;
 }
 
-.ambio-infra-item__facts dt,
-.ambio-infra-item__source > span {
-  color: var(--infra-muted);
-  overflow-wrap: anywhere;
-}
-
-.ambio-infra-item__facts dd {
+/* A property table whose values may wrap: .ambio-inspector-property, relaxed. */
+.ambio-infra-facts {
   margin: 0;
+  border: 1px solid #b1b7b3;
+  background: #efede6;
+}
+
+.ambio-infra-facts > div {
+  min-height: 27px;
+  display: grid;
+  grid-template-columns: 88px minmax(0, 1fr);
+  border-bottom: 1px solid #c8cbc7;
+  font-size: 9px;
+}
+
+.ambio-infra-facts > div:last-child { border-bottom: 0; }
+
+.ambio-infra-facts dt {
+  padding: 6px 7px;
+  border-right: 1px solid #c2c6c2;
+  background: #e3e2dc;
+  color: #606b67;
   overflow-wrap: anywhere;
 }
 
-.ambio-infra-item__values {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 7px;
+.ambio-infra-facts dd {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 8px;
+  color: #25332f;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.ambio-infra-facts ul {
   margin: 0;
   padding: 0;
   list-style: none;
-  font-size: 10px;
 }
+
+.ambio-infra-facts__by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 2px 8px;
+  margin-top: 3px;
+  color: #6b736e;
+  font-family: var(--font-ui);
+  font-size: 8.5px;
+  font-weight: 400;
+  white-space: normal;
+}
+
+.ambio-infra-inspector .ambio-inspector-link { font-size: 9px; }
 
 .ambio-infra-item__source {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.ambio-infra-item__source code { font-size: 10px; }
+.ambio-infra-item__source > span,
+.ambio-infra-item__links h4,
+.ambio-infra-missing > summary {
+  margin: 0;
+  color: #4f5b57;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 
 .ambio-infra-item__links {
   display: grid;
   gap: 8px;
 }
 
-.ambio-infra-item__links h4 {
-  margin: 0 0 3px;
-  color: var(--infra-muted);
-  font: 600 10px/1.4 var(--font-ui);
+.ambio-infra-item__links h4 { margin-bottom: 3px; }
+
+/* Adding and editing: the inspector's fields, in a bordered well. */
+.ambio-infra-form {
+  padding: 10px 10px 0;
+  border: 1px solid #b1b7b3;
+  background: #efede6;
 }
 
-.ambio-infra-inspector .ambio-inspector-list:not(.ambio-inspector-list--gaps) {
-  border-color: var(--infra-rule);
-  border-radius: 3px;
-  background: var(--infra-surface);
+.ambio-infra-form .ambio-inspector-field { margin-bottom: 10px; }
+
+.ambio-infra-form .ambio-inspector-decide {
+  align-items: center;
+  margin-bottom: 10px;
 }
 
-.ambio-inspector-disclosure > summary {
-  min-height: 31px;
-  padding: 0 9px;
-  color: var(--inspector-ink);
-  font: 500 11px/1.3 var(--font-ui);
+.ambio-infra-form .ambio-inspector-error { margin: 0 0 10px; }
+
+/* What the type and provider say is worth knowing and nobody has written. */
+.ambio-infra-missing > summary {
+  min-height: 19px;
+  gap: 5px;
 }
 
-.ambio-inspector-disclosure > summary .ambio-chevron {
-  color: var(--infra-muted);
-}
+.ambio-infra-missing > summary .ambio-chevron { color: #606b67; }
 
-.ambio-inspector-disclosure > :is(.ambio-inspector-section, .ambio-inspector-list) {
-  margin: 0 9px 9px;
-}
-
-.ambio-infra-inspector__support .ambio-inspector-section > h3,
-.ambio-infra-inspector > .ambio-inspector-section > h3 {
-  display: block;
-  height: auto;
-  padding: 4px 0;
-  border: 0;
-  background: transparent;
-  color: var(--infra-muted);
-  font: 600 10px/1.4 var(--font-ui);
-  text-transform: none;
-  letter-spacing: normal;
-}
-
-.ambio-infra-inspector .ambio-inspector-section__body { padding: 0; }
-
-.ambio-infra-inspector__proposal {
+.ambio-infra-missing > div {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  color: var(--infra-muted);
-  font: 11px/1.4 var(--font-ui);
+  gap: 4px;
+  margin-top: 5px;
 }
 
-.ambio-infra-inspector__settings {
-  display: grid;
-  gap: 8px;
-  padding: 2px 10px 10px;
-  font-size: 11px;
-}
-
-.ambio-infra-record {
-  display: grid;
-  gap: 6px;
-}
-
-.ambio-infra-record > .ambio-infra-inspector__section-heading { margin-bottom: 0; }
-
-.ambio-infra-record__add {
-  display: inline-flex;
-  gap: 5px;
-  align-items: center;
-  justify-content: center;
-  min-height: 24px;
-  padding: 2px 7px;
-  border: 1px solid #cbd8ce;
-  border-radius: 4px;
-  background: #edf1e8;
-  color: var(--inspector-accent-dark);
-  font: 600 10px/1.2 var(--font-ui);
+.ambio-infra-missing button {
+  min-height: 19px;
+  padding: 2px 6px;
+  border: 1px solid #9da49f;
+  background: #e3e2dc;
+  color: #33403c;
+  font-size: 9px;
+  text-align: left;
   cursor: pointer;
 }
 
-.ambio-infra-record__add span { font-size: 13px; }
-.ambio-infra-record__add:hover { background: #dce9de; }
-
-.ambio-infra-record__entries > li {
-  display: grid;
-  gap: 3px;
-  padding: 8px 10px;
-  font-size: 11px;
+.ambio-infra-missing button::before {
+  content: '+ ';
+  color: #315e58;
+  font-weight: 700;
 }
 
-.ambio-infra-record__header {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
+.ambio-infra-missing button:hover {
+  border-color: var(--inspector-accent-dark);
+  background: #edf2ec;
+}
+
+/* Supporting detail folds away under one table of disclosures. */
+.ambio-infra-more {
+  border: 1px solid #b1b7b3;
+  background: #efede6;
+}
+
+.ambio-infra-more > details + details { border-top: 1px solid #c8cbc7; }
+
+.ambio-infra-more > details > summary {
+  min-height: 29px;
+  padding: 0 8px;
+  color: #33403c;
+  font-size: 10px;
+}
+
+.ambio-infra-more > details > summary:hover,
+.ambio-infra-more > details[open] > summary { background: #e3e2dc; }
+
+.ambio-infra-more > details > summary .ambio-chevron { color: #606b67; }
+
+.ambio-infra-more__body {
+  display: grid;
   gap: 8px;
+  padding: 8px;
+  border-top: 1px solid #c8cbc7;
+  background: #f5f2e9;
 }
 
-.ambio-infra-record__value {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.ambio-infra-more__body h4 {
+  margin: 0 0 3px;
+  color: #4f5b57;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
-.ambio-infra-record__byline { color: var(--infra-muted); font-size: 10px; }
-
-.ambio-infra-record > .ambio-inspector-disclosure {
-  border: 1px solid var(--infra-rule);
-  border-radius: 5px;
-  background: var(--infra-surface);
-}
-
-.ambio-infra-record__form {
-  display: grid;
-  gap: 8px;
-  padding: 10px;
-  border: 1px solid var(--infra-rule);
-  border-radius: 5px;
-  background: var(--infra-surface);
-  font: 11px/1.35 var(--font-ui);
-}
-
-.ambio-infra-record__form > label {
-  display: grid;
-  gap: 3px;
-}
-
-.ambio-infra-record__form :is(input, textarea, select) {
-  min-width: 0;
-  padding: 5px 6px;
-  border: 1px solid var(--infra-rule);
-  border-radius: 3px;
-  background: var(--inspector-paper);
-  color: var(--inspector-ink);
-  font: inherit;
-}
-
-.ambio-infra-record__form textarea { resize: vertical; }
+.ambio-infra-more__body .ambio-inspector-field { margin: 0; }

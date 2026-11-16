@@ -78,14 +78,15 @@ func (s *Server) handleInfraRecord(w http.ResponseWriter, r *http.Request, infra
 		jsonError(w, "infrastructure resource not found", 404)
 		return
 	}
-	fields := s.currentRegistry().InfraRecordFields(node.Category, node.Subtype, node.Provider, node.Service)
+	profile := s.currentRegistry().InfraProfile(node.Category, node.Subtype, node.Provider, node.Service)
+	fields := profile.Fields
 	if r.Method == http.MethodGet {
 		entries, err := db.GetInfraRecordEntries(database, workspaceID, infraID, r.URL.Query().Get("history") == "1")
 		if err != nil {
 			jsonError(w, err.Error(), 500)
 			return
 		}
-		jsonOK(w, map[string]any{"fields": fields, "entries": entries})
+		jsonOK(w, map[string]any{"sections": profile.Sections, "fields": fields, "entries": entries})
 		return
 	}
 	byKey := map[string]registry.RecordField{}
@@ -149,5 +150,33 @@ func (s *Server) handleInfraRecord(w http.ResponseWriter, r *http.Request, infra
 		return
 	}
 	s.broadcastPatch("infra:record", map[string]string{"workspaceId": workspaceID, "infraId": infraID})
-	jsonOK(w, map[string]any{"fields": fields, "entries": saved})
+	jsonOK(w, map[string]any{"sections": profile.Sections, "fields": fields, "entries": saved})
+}
+
+// validateItemDetail checks the attributes a profile defines for this kind of
+// item. Other keys pass: detection and agents record facts a profile does not
+// name, and a null clears an attribute.
+func validateItemDetail(profile registry.Profile, kind string, detail json.RawMessage) error {
+	if len(detail) == 0 || bytes.Equal(detail, []byte("null")) {
+		return nil
+	}
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(detail, &values); err != nil {
+		return fmt.Errorf("detail must be an object of attributes")
+	}
+	for _, section := range profile.Sections {
+		if section.Kind != kind {
+			continue
+		}
+		for _, field := range section.Fields {
+			value, ok := values[field.Key]
+			if !ok || bytes.Equal(value, []byte("null")) {
+				continue
+			}
+			if err := validateRecordValue(field, value); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -118,9 +118,14 @@ type Service struct {
 	Brand        Brand                `json:"brand"`
 	ConfigFields []string             `json:"configFields,omitempty"`
 	RecordFields []ServiceRecordField `json:"recordFields,omitempty"`
-	Capabilities []string             `json:"capabilities,omitempty"`
-	Detect       *Detect              `json:"detect,omitempty"`
-	Layer        string               `json:"layer,omitempty"` // resolved provenance: 'embedded'|'user'|'workspace'
+	// ItemFields adds attributes to the items of one kind: a DynamoDB table
+	// has a partition key, which other document databases' collections lack.
+	ItemFields map[string][]ServiceRecordField `json:"itemFields,omitempty"`
+	// ItemNames renames a section of the type's profile, keyed by its kind.
+	ItemNames    map[string]ItemName `json:"itemNames,omitempty"`
+	Capabilities []string            `json:"capabilities,omitempty"`
+	Detect       *Detect             `json:"detect,omitempty"`
+	Layer        string              `json:"layer,omitempty"` // resolved provenance: 'embedded'|'user'|'workspace'
 }
 
 // EdgeKinds returns the legal dependency_type values for this service's category.
@@ -149,17 +154,28 @@ func Validate(s Service) error {
 	if s.Provider == "" {
 		return fmt.Errorf("service %s: provider is required", s.ID)
 	}
-	keys := map[string]bool{}
-	for _, field := range s.RecordFields {
-		if field.Key == "" || strings.ContainsAny(field.Key, " .\t\r\n/") || strings.TrimSpace(field.Label) == "" || keys[field.Key] {
-			return fmt.Errorf("service %s: invalid or repeated record field %q", s.ID, field.Key)
+	check := func(fields []ServiceRecordField) error {
+		keys := map[string]bool{}
+		for _, field := range fields {
+			if field.Key == "" || strings.ContainsAny(field.Key, " .\t\r\n/_") || strings.TrimSpace(field.Label) == "" || keys[field.Key] {
+				return fmt.Errorf("service %s: invalid or repeated record field %q", s.ID, field.Key)
+			}
+			switch field.Type {
+			case "text", "list", "env", "integer", "boolean":
+			default:
+				return fmt.Errorf("service %s: unsupported record field type %q", s.ID, field.Type)
+			}
+			keys[field.Key] = true
 		}
-		switch field.Type {
-		case "text", "list", "env", "integer", "boolean":
-		default:
-			return fmt.Errorf("service %s: unsupported record field type %q", s.ID, field.Type)
+		return nil
+	}
+	if err := check(s.RecordFields); err != nil {
+		return err
+	}
+	for _, fields := range s.ItemFields {
+		if err := check(fields); err != nil {
+			return err
 		}
-		keys[field.Key] = true
 	}
 	return nil
 }

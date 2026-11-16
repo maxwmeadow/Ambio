@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -447,6 +448,7 @@ func (s *Server) handleInfraContents(w http.ResponseWriter, r *http.Request, inf
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
 		Source      string `json:"source"`
+		Actor       string `json:"actor"` // the agent's name, for who wrote an attribute
 		Items       []struct {
 			Kind     string          `json:"kind"`
 			Name     string          `json:"name"`
@@ -463,18 +465,33 @@ func (s *Server) handleInfraContents(w http.ResponseWriter, r *http.Request, inf
 		jsonError(w, err.Error(), 404)
 		return
 	}
-	if n, err := db.GetInfraNode(sqlDB, infraID); err != nil || n == nil {
+	node, err := db.GetInfraNode(sqlDB, infraID)
+	if err != nil || node == nil {
 		jsonError(w, "infra node not found", 404)
 		return
+	}
+	profile := s.currentRegistry().InfraProfile(node.Category, node.Subtype, node.Provider, node.Service)
+	author := strings.TrimSpace(body.Actor)
+	if body.Source == "user" {
+		author = "you"
 	}
 	saved := make([]db.InfraContent, 0, len(body.Items))
 	for _, item := range body.Items {
 		if !db.ContentKinds[item.Kind] || strings.TrimSpace(item.Name) == "" {
-			jsonError(w, fmt.Sprintf("item %q: kind must be one of table, collection, topic, key_pattern, bucket, index, method, webhook, model, prompt, flag, schedule, channel, route, event, function, user_pool, and name is required", item.Name), 400)
+			kinds := make([]string, 0, len(db.ContentKinds))
+			for kind := range db.ContentKinds {
+				kinds = append(kinds, kind)
+			}
+			sort.Strings(kinds)
+			jsonError(w, fmt.Sprintf("item %q: kind must be one of %s, and name is required", item.Name, strings.Join(kinds, ", ")), 400)
+			return
+		}
+		if err := validateItemDetail(profile, item.Kind, item.Detail); err != nil {
+			jsonError(w, fmt.Sprintf("item %q: %s", item.Name, err.Error()), 400)
 			return
 		}
 		c := db.InfraContent{WorkspaceID: body.WorkspaceID, InfraID: infraID, Kind: item.Kind,
-			Name: strings.TrimSpace(item.Name), Detail: item.Detail, Evidence: item.Evidence, Source: body.Source}
+			Name: strings.TrimSpace(item.Name), Detail: item.Detail, Evidence: item.Evidence, Source: body.Source, Author: author}
 		if err := db.UpsertInfraContent(sqlDB, &c); err != nil {
 			jsonError(w, err.Error(), 500)
 			return

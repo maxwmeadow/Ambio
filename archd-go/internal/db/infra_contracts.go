@@ -14,7 +14,14 @@ var ContentKinds = map[string]bool{
 	"bucket": true, "index": true, "method": true, "webhook": true,
 	"model": true, "prompt": true, "flag": true, "schedule": true,
 	"channel": true, "route": true, "event": true, "function": true, "user_pool": true,
+	// What a profile lists beyond what code touches (registry.InfraProfile).
+	"service": true, "variable": true, "domain": true, "client": true, "role": true,
+	"signal": true, "alert": true, "template": true, "secret": true,
 }
+
+// AuthoredKey is the detail key that maps each attribute a person or agent
+// wrote to who wrote it. An attribute absent from it came from detection.
+const AuthoredKey = "_by"
 
 // InfraContent is one item of an infra node's contract.
 type InfraContent struct {
@@ -26,27 +33,105 @@ type InfraContent struct {
 	Detail      json.RawMessage `json:"detail,omitempty"`
 	Evidence    *string         `json:"evidence,omitempty"`
 	Source      string          `json:"source"`
+	// Author names who is writing, for AuthoredKey. Defaults to Source.
+	Author string `json:"-"`
 }
 
-// UpsertInfraContent records one contents item. A parser re-detecting an item
-// never overwrites what an agent or person wrote about it.
-func UpsertInfraContent(db *sql.DB, c *InfraContent) error {
-	if c.ID == "" {
-		c.ID = uuid.New().String()
+// mergeDetail combines what is stored about an item with what is being
+// written. Detection replaces what detection found and leaves authored
+// attributes alone. A person or agent changes only the attributes they send;
+// sending null clears one.
+func mergeDetail(existing, incoming json.RawMessage, source, author string) json.RawMessage {
+	if len(incoming) == 0 || string(incoming) == "null" {
+		return existing
 	}
+	var next map[string]any
+	if json.Unmarshal(incoming, &next) != nil || next == nil {
+		return incoming
+	}
+	var current map[string]any
+	_ = json.Unmarshal(existing, &current)
+	authored, _ := current[AuthoredKey].(map[string]any)
+	if authored == nil {
+		authored = map[string]any{}
+	}
+	delete(next, AuthoredKey)
+	result := next
+	if source == "parser" {
+		for key := range authored {
+			if value, ok := current[key]; ok {
+				result[key] = value
+			}
+		}
+	} else {
+		result = map[string]any{}
+		for key, value := range current {
+			result[key] = value
+		}
+		for key, value := range next {
+			if value == nil {
+				delete(result, key)
+				delete(authored, key)
+				continue
+			}
+			result[key] = value
+			authored[key] = author
+		}
+	}
+	delete(result, AuthoredKey)
+	if len(authored) > 0 {
+		result[AuthoredKey] = authored
+	}
+	merged, err := json.Marshal(result)
+	if err != nil {
+		return existing
+	}
+	return merged
+}
+
+// UpsertInfraContent records one contents item. Detection, agents and people
+// write the same item; see mergeDetail for who wins on each attribute.
+func UpsertInfraContent(db *sql.DB, c *InfraContent) error {
 	if c.Source == "" {
 		c.Source = "agent"
 	}
-	_, err := db.Exec(`
-		INSERT INTO infra_contents (id, workspace_id, infra_id, kind, name, detail, evidence, source)
-		VALUES (?,?,?,?,?,?,?,?)
-		ON CONFLICT(infra_id, kind, name) DO UPDATE SET
-			detail = CASE WHEN excluded.source = 'parser' AND source <> 'parser' THEN detail
-				ELSE COALESCE(excluded.detail, detail) END,
-			evidence = COALESCE(excluded.evidence, evidence),
-			source = CASE WHEN excluded.source = 'parser' THEN source ELSE excluded.source END`,
-		c.ID, c.WorkspaceID, c.InfraID, c.Kind, c.Name, nullableJSON(c.Detail), c.Evidence, c.Source)
-	return err
+	if c.Author == "" || c.Source == "parser" {
+		c.Author = c.Source
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var id, source string
+	var detail sql.NullString
+	err = tx.QueryRow(`SELECT id, detail, source FROM infra_contents WHERE infra_id = ? AND kind = ? AND name = ?`,
+		c.InfraID, c.Kind, c.Name).Scan(&id, &detail, &source)
+	switch {
+	case err == sql.ErrNoRows:
+		if c.ID == "" {
+			c.ID = uuid.New().String()
+		}
+		c.Detail = mergeDetail(nil, c.Detail, c.Source, c.Author)
+		_, err = tx.Exec(`INSERT INTO infra_contents (id, workspace_id, infra_id, kind, name, detail, evidence, source)
+			VALUES (?,?,?,?,?,?,?,?)`, c.ID, c.WorkspaceID, c.InfraID, c.Kind, c.Name, nullableJSON(c.Detail), c.Evidence, c.Source)
+	case err != nil:
+		return err
+	default:
+		c.ID = id
+		c.Detail = mergeDetail(json.RawMessage(detail.String), c.Detail, c.Source, c.Author)
+		// An item a person or agent has written stays theirs when detection
+		// finds it again. c keeps saying who wrote this time.
+		if c.Source != "parser" {
+			source = c.Source
+		}
+		_, err = tx.Exec(`UPDATE infra_contents SET detail = ?, evidence = COALESCE(?, evidence), source = ? WHERE id = ?`,
+			nullableJSON(c.Detail), c.Evidence, source, id)
+	}
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func GetInfraContents(db Reader, workspaceID string) ([]InfraContent, error) {

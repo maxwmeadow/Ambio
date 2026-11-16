@@ -331,25 +331,41 @@ test('infrastructure properties lead with service details and open their source'
   await expect(editor.locator('.source-preview-line-highlighted')).toHaveCount(1)
 })
 
-test('a developer can confirm an agent infrastructure plan and inspect its history', async () => {
-  const fields = [{ key: 'platform.start', label: 'Start command', type: 'text', group: 'Type' }]
+test('a host an agent planned shows what to set up, and a developer corrects and confirms it', async () => {
+  const sections = [{
+    kind: 'variable', title: 'Variables to set', item: 'variable', fields: [
+      { key: 'purpose', label: 'What it is for', type: 'text', layer: 'type' },
+      { key: 'pointsTo', label: 'Points to', type: 'text', layer: 'type' },
+      { key: 'secret', label: 'Secret', type: 'boolean', layer: 'type' },
+    ],
+  }]
+  const fields = [
+    { key: 'platform.deploys', label: 'What triggers a deploy', type: 'text', group: 'Settings', layer: 'type' },
+    { key: 'platform.region', label: 'Region', type: 'text', group: 'Settings', layer: 'type' },
+    { key: 'railway/platform.project', label: 'Railway project', type: 'text', group: 'Provider', layer: 'service' },
+  ]
   const plan = {
-    infraId: 'railway-record', field: 'platform.start', environment: 'staging', revision: 1, value: 'npm start',
+    infraId: 'railway-record', field: 'platform.deploys', environment: 'staging', revision: 1, value: 'Push to main',
     state: 'planned', author: 'codex', source: 'agent', updatedAt: 1780000000000,
   }
   const entries = [plan]
-  const writes: unknown[] = []
+  const settingWrites: unknown[] = []
+  const itemWrites: unknown[] = []
   await page.route(/\/api\/infra\/railway-record\/record\?/, async route => {
     const request = route.request()
     if (request.method() === 'POST') {
       const { items } = request.postDataJSON()
-      writes.push(...items)
+      settingWrites.push(...items)
       entries.unshift({ ...plan, ...items[0], revision: 2, source: 'user', author: 'You' })
-      await route.fulfill({ json: { fields, entries: [entries[0]] } })
+      await route.fulfill({ json: { sections, fields, entries: [entries[0]] } })
       return
     }
     const history = new URL(request.url()).searchParams.has('history')
-    await route.fulfill({ json: { fields, entries: history ? entries : [entries[0]] } })
+    await route.fulfill({ json: { sections, fields, entries: history ? entries : [entries[0]] } })
+  })
+  await page.route(/\/api\/infra\/railway-record\/contents$/, async route => {
+    itemWrites.push(route.request().postDataJSON())
+    await route.fulfill({ json: { items: [] } })
   })
   await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore
@@ -361,21 +377,45 @@ test('a developer can confirm an agent infrastructure plan and inspect its histo
         id: 'railway-record', workspaceId: 'demo', name: 'Railway', category: 'platform', provider: 'railway',
         service: 'railway/platform', status: 'confirmed',
       }],
+      infraContents: [{
+        id: 'mongo-uri', workspaceId: 'demo', infraId: 'railway-record', kind: 'variable', name: 'MONGODB_URI', source: 'agent',
+        detail: { purpose: 'Connects the API to its database', pointsTo: 'MongoDB', _by: { purpose: 'codex', pointsTo: 'codex' } },
+      }],
     })
   })
   await page.locator('[data-infra-row="railway-record"]').click()
-  const record = page.getByRole('region', { name: 'Infrastructure record' })
-  await expect(record.getByText('staging, planned by codex')).toBeVisible()
-  await record.getByRole('button', { name: 'Edit Start command for staging' }).click()
-  await expect(record.getByRole('textbox', { name: 'Start command', exact: true })).toHaveValue('npm start')
-  await record.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
-  await record.getByRole('button', { name: 'Save', exact: true }).click()
-  await expect(record.getByText('staging, confirmed by you')).toBeVisible()
-  expect(writes).toEqual([{
-    field: 'platform.start', environment: 'staging', revision: 1, value: 'npm start', state: 'confirmed', evidence: '',
+  const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
+
+  // What every host has: the variables to set, filled by the agent.
+  const variables = panel.getByRole('region', { name: 'Variables to set' })
+  await variables.locator('summary').getByText('MONGODB_URI', { exact: true }).click()
+  await expect(variables.locator('dd').filter({ hasText: 'Connects the API to its database' })).toContainText('by codex')
+  await variables.getByRole('button', { name: 'Edit MONGODB_URI' }).click()
+  await variables.getByRole('combobox', { name: 'Secret', exact: true }).selectOption('Yes')
+  await variables.getByRole('textbox', { name: 'Points to', exact: true }).fill('')
+  await variables.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => itemWrites).toEqual([{
+    workspaceId: 'demo', source: 'user',
+    items: [{ kind: 'variable', name: 'MONGODB_URI', detail: { pointsTo: null, secret: true } }],
   }])
-  await record.getByText('Record history', { exact: true }).click()
-  await expect(record.getByText('staging, planned by codex')).toBeVisible()
+
+  // The type's settings: the agent's plan, and what nobody has written yet.
+  const settings = panel.getByRole('region', { name: 'Settings', exact: true })
+  await expect(settings.getByText('staging, planned by codex')).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Record Region' })).toBeVisible()
+  await settings.getByRole('button', { name: 'Edit What triggers a deploy for staging' }).click()
+  await expect(settings.getByRole('textbox', { name: 'What triggers a deploy', exact: true })).toHaveValue('Push to main')
+  await settings.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
+  await settings.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(settings.getByText('staging, confirmed by you')).toBeVisible()
+  expect(settingWrites).toEqual([{
+    field: 'platform.deploys', environment: 'staging', revision: 1, value: 'Push to main', state: 'confirmed',
+  }])
+
+  // What the provider adds on top of the type.
+  await expect(panel.getByRole('region', { name: 'Provider', exact: true }).getByRole('button', { name: 'Record Railway project' })).toBeVisible()
+  await panel.getByText('History of settings', { exact: true }).click()
+  await expect(panel.getByText('staging, planned by codex')).toBeVisible()
 })
 
 test('a host holding nothing stays in the sidebar until it is shown on the map', async () => {

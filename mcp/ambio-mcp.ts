@@ -441,7 +441,9 @@ When you are asked to find the cause of a bug, a wrong value, a crash, a flaky t
 
 Keep reading and searching files the way you normally do. What you do through \`investigation\` appears on the person's map next to the code it concerns, and anything they say back to you arrives in your tool results.
 
-The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code. Use edit_infra op "record" with a node id to read its typed setup fields and revisions. Write items with field, environment, revision (0 for new fields), value, state (planned or confirmed), and optional evidence. Use names or references for secrets.`
+The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code.
+
+Every infrastructure node has a profile: what is worth knowing about any resource of its type (a SQL database's tables and columns, a host's services and the variables to set on it), plus what its provider adds. The person reads and fills the same profile, so it is where the two of you keep a shared understanding of the project's infrastructure, including infrastructure that is planned and not set up yet. \`edit_infra\` op "record" with a node id returns the profile: its sections, its settings, and what is already written and by whom. When you add infrastructure, or learn or change something about it, fill in what you know: items with op "contents" (items: [{kind, name, detail: {attribute: value}}]; only the attributes you send change, and null clears one), settings with op "record" (items: [{field, value, revision, state: "planned"|"confirmed", environment?}]; revision 0 for a new value). Read what the person wrote before changing it. Record the names of variables and secrets, never their values.`
 
 const server = new Server(
   { name: 'ambio', version: '0.3.0' },
@@ -2564,6 +2566,17 @@ Steps to execute:
         })
         if (!res.ok) throw new Error(`infrastructure record failed: ${await res.text()}`)
         result = await res.json()
+        if (args.items == null) {
+          // The profile says what could be known; the items say what is.
+          const listing = await fetch(`${API_BASE}/api/infra?workspace=${encodeURIComponent(project.workspaceId)}`)
+          const contents = listing.ok ? ((await listing.json()) as { contents?: Array<Record<string, unknown>> | null }).contents ?? [] : []
+          result = {
+            ...(result as Record<string, unknown>),
+            items: contents.filter(item => item.infraId === args.id)
+              .map(({ kind, name, detail, evidence, source }) => ({ kind, name, detail, evidence, source })),
+            write: 'Items: edit_infra {op:"contents", id, items:[{kind, name, detail:{attribute: value}}]}. Settings: edit_infra {op:"record", id, items:[{field, value, revision, state}]}. In an item, detail._by names who wrote each attribute; the rest came from the code.',
+          }
+        }
         break
       }
 
@@ -2576,6 +2589,7 @@ Steps to execute:
           body: JSON.stringify({
             workspaceId: project.workspaceId,
             source: 'agent',
+            actor: agentHostId === 'unknown' ? 'Agent' : agentHostId,
             items: items.map(item => ({
               kind: item.kind,
               name: item.name,

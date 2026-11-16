@@ -98,8 +98,25 @@ func TestAParserNeverOverwritesWhatTheAgentWroteAboutAnItem(t *testing.T) {
 	if err != nil || len(contents) != 1 {
 		t.Fatalf("one item, got %+v %v", contents, err)
 	}
-	if string(contents[0].Detail) != `{"note":"holds expire after 15 minutes"}` || contents[0].Source != "agent" {
-		t.Errorf("the agent's detail and authorship stay: %+v", contents[0])
+	// Detection adds what it found beside what the agent wrote, and the item
+	// stays the agent's.
+	want := `{"_by":{"note":"agent"},"columns":["id"],"note":"holds expire after 15 minutes"}`
+	if string(contents[0].Detail) != want || contents[0].Source != "agent" {
+		t.Errorf("the agent's detail and authorship stay: %s %s", contents[0].Detail, contents[0].Source)
+	}
+	// An attribute the agent wrote is not detection's to replace.
+	corrected := &InfraContent{WorkspaceID: "ws", InfraID: node.ID, Kind: "table", Name: "bookings",
+		Detail: json.RawMessage(`{"columns":["id uuid","slip_id uuid"]}`), Source: "agent"}
+	if err := UpsertInfraContent(database, corrected); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpsertInfraContent(database, parser); err != nil {
+		t.Fatal(err)
+	}
+	contents, _ = GetInfraContents(database, "ws")
+	want = `{"_by":{"columns":"agent","note":"agent"},"columns":["id uuid","slip_id uuid"],"note":"holds expire after 15 minutes"}`
+	if string(contents[0].Detail) != want {
+		t.Errorf("detection replaced an authored attribute: %s", contents[0].Detail)
 	}
 	if contents[0].Evidence == nil || *contents[0].Evidence != evidence {
 		t.Errorf("the parser still contributes evidence: %+v", contents[0].Evidence)

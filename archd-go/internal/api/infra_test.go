@@ -147,7 +147,7 @@ func TestAnInProcessRoleIsRecordedWithItsContractAndUsers(t *testing.T) {
 func TestInfrastructureRecordKeepsEnvironmentAndPriorEdits(t *testing.T) {
 	server := infraServer(t)
 	code, created := call(t, server.handleInfra, "POST", "/api/infra", map[string]any{
-		"workspaceId": "ws", "service": "railway/platform",
+		"workspaceId": "ws", "service": "mongodb/mongodb",
 	})
 	if code != 200 {
 		t.Fatalf("create: %d %v", code, created)
@@ -161,7 +161,7 @@ func TestInfrastructureRecordKeepsEnvironmentAndPriorEdits(t *testing.T) {
 	for _, item := range initial["fields"].([]any) {
 		fields[item.(map[string]any)["key"].(string)] = true
 	}
-	for _, key := range []string{"platform.start", "resource.env", "railway/platform.project"} {
+	for _, key := range []string{"database.migrations", "database.connection", "mongodb/mongodb.cluster"} {
 		if !fields[key] {
 			t.Errorf("record is missing %s", key)
 		}
@@ -172,28 +172,28 @@ func TestInfrastructureRecordKeepsEnvironmentAndPriorEdits(t *testing.T) {
 			"actor": actor, "items": []map[string]any{{"environment": environment, "field": field, "revision": revision, "state": state, "value": value}},
 		})
 	}
-	if code, out := edit("codex", "staging", "platform.start", "planned", 0, "npm start"); code != 200 {
+	if code, out := edit("codex", "staging", "database.migrations", "planned", 0, "npm start"); code != 200 {
 		t.Fatalf("agent plan: %d %v", code, out)
 	}
-	if code, out := edit("", "production", "platform.start", "planned", 0, "npm run serve"); code != 200 {
+	if code, out := edit("", "production", "database.migrations", "planned", 0, "npm run serve"); code != 200 {
 		t.Fatalf("production plan: %d %v", code, out)
 	}
-	if code, out := edit("", "staging", "platform.start", "confirmed", 1, "npm start"); code != 200 {
+	if code, out := edit("", "staging", "database.migrations", "confirmed", 1, "npm start"); code != 200 {
 		t.Fatalf("confirmation: %d %v", code, out)
 	}
-	if code, out := edit("codex", "staging", "platform.start", "planned", 1, "npm run old"); code != 409 {
+	if code, out := edit("codex", "staging", "database.migrations", "planned", 1, "npm run old"); code != 409 {
 		t.Fatalf("stale change: %d %v", code, out)
 	}
 	code, out := call(t, server.handleInfraByID, "POST", url, map[string]any{
 		"actor": "codex", "items": []map[string]any{
-			{"environment": "staging", "field": "resource.env", "revision": 0, "state": "planned", "value": []string{"MONGODB_URI"}},
-			{"environment": "staging", "field": "platform.start", "revision": 1, "state": "planned", "value": "stale"},
+			{"environment": "staging", "field": "database.connection", "revision": 0, "state": "planned", "value": []string{"MONGODB_URI"}},
+			{"environment": "staging", "field": "database.migrations", "revision": 1, "state": "planned", "value": "stale"},
 		},
 	})
 	if code != 409 {
 		t.Fatalf("stale batch: %d %v", code, out)
 	}
-	if code, out := edit("", "staging", "resource.env", "confirmed", 0, []string{"MONGODB_URI=secret"}); code != 400 {
+	if code, out := edit("", "staging", "database.connection", "confirmed", 0, []string{"MONGODB_URI=secret"}); code != 400 {
 		t.Fatalf("env values must be names: %d %v", code, out)
 	}
 	_, listing := call(t, server.handleInfra, "GET", "/api/infra?workspace=ws", nil)
@@ -209,10 +209,10 @@ func TestInfrastructureRecordKeepsEnvironmentAndPriorEdits(t *testing.T) {
 	if prior["state"] != "planned" || prior["author"] != "codex" {
 		t.Errorf("prior plan lost its author: %v", prior)
 	}
-	if code, out := edit("", "staging", "platform.start", "removed", 2, nil); code != 200 {
+	if code, out := edit("", "staging", "database.migrations", "removed", 2, nil); code != 200 {
 		t.Fatalf("remove: %d %v", code, out)
 	}
-	if code, out := edit("codex", "staging", "platform.start", "planned", 3, "npm run start"); code != 200 {
+	if code, out := edit("codex", "staging", "database.migrations", "planned", 3, "npm run start"); code != 200 {
 		t.Fatalf("restore plan: %d %v", code, out)
 	}
 }

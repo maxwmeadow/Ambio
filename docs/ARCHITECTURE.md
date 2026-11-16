@@ -1216,16 +1216,21 @@ annotations and consul-template files become contents and requirements of kind
 `secret` (`Apply` keeps the kind; requirements name instances as
 `service#instance`).
 
-**Infrastructure records** (`internal/db/infra_records.go`,
-`internal/registry/infra_records.go`): the registry selects typed fields by
-role, subtype, provider and service. `GET/POST /api/infra/:id/record` reads
-the catalog and appends environment-scoped changes, attributed to the person
-or agent. Each field write supplies its expected revision. One stale write
-rolls back the batch. Removals preserve history. The inspector refreshes
-from `infra:record` patches, and agents use `edit_infra` op `record` and
-`get_architecture` scope `infra`. Detection continues supplying separate
-contents and edges. The setup workflow and remaining work are described in
-[Infrastructure records](INFRA_RECORDS.md).
+**Infrastructure profiles** (`internal/registry/infra_profile.go`): what is
+worth recording about a resource, composed from what every resource shares,
+its category, its subtype, its provider and its catalog entry
+(`recordFields`, `itemFields`, `itemNames`). A profile has sections and
+settings. A section's items are `infra_contents` rows, the ones detection
+writes; `detail._by` names who wrote each attribute, and `mergeDetail`
+(`internal/db/infra_contracts.go`) lets a person or agent change only what
+they send while detection replaces only what detection found. Settings are
+`infra_record_entries` rows (`internal/db/infra_records.go`): scoped to an
+environment, attributed, with history, and refused when written against a
+stale revision. `GET/POST /api/infra/:id/record` serves the profile and
+settings; `POST /api/infra/:id/contents` validates item attributes against
+it. The inspector (`InfraProfile.tsx`, `InfraContents.tsx`) and agents
+(`edit_infra` ops `record` and `contents`) read and write the same rows. See
+[Infrastructure profiles](INFRA_RECORDS.md).
 
 **Investigations and runtime** (`internal/runtime`, `adapters/`): hypothesis
 runs record watched functions in-process with each language's own toolchain:

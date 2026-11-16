@@ -20,8 +20,7 @@ import { archdApi } from '../archdEndpoint.ts'
 import { useCheckoutStore } from '../store/checkoutStore'
 
 import { DisclosureSummary } from './ui/Chevron'
-import { InfraContents } from './InfraContents'
-import { InfraRecordPanel } from './InfraRecordPanel'
+import { InfraProfile } from './InfraProfile'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import '../styles/infraInspector.css'
 
@@ -800,18 +799,17 @@ function InfraDetail({
           </Section>
         )}
 
-        <InfraContents items={items} service={infra.service} dependencies={touching} nameOf={nameOf} onOpen={onOpen} evidence={evidence} />
-
-        <InfraRecordPanel infra={infra} workspaceId={workspaceId} evidence={evidence} />
-
-        <div className="ambio-infra-inspector__support">
+        <InfraProfile infra={infra} workspaceId={workspaceId} items={items} dependencies={touching}
+          nameOf={nameOf} onOpen={onOpen} evidence={evidence}>
           {kinds.length > 0 && (
-            <details className="ambio-inspector-disclosure">
+            <details>
               <DisclosureSummary>Code relationships</DisclosureSummary>
+              <div className="ambio-infra-more__body">
               {kinds.map(kind => {
                 const rows = [...(byKind.get(kind)?.values() ?? [])]
                 return (
-                  <Section key={kind} title={`${RELATIONSHIP_LABEL[kind] ?? kind} (${rows.length})`}>
+                  <div key={kind}>
+                    <h4>{`${RELATIONSHIP_LABEL[kind] ?? kind} (${rows.length})`}</h4>
                     <ul className="ambio-inspector-list">
                       {rows.map(({ dep, items: touched, proposed }) => (
                         <li key={dep.id}>
@@ -821,17 +819,20 @@ function InfraDetail({
                         </li>
                       ))}
                     </ul>
-                  </Section>
+                  </div>
                 )
               })}
+              </div>
             </details>
           )}
 
           {(implementations.length > 0 || needs.length > 0) && (
-            <details className="ambio-inspector-disclosure">
+            <details>
               <DisclosureSummary>Setup and requirements</DisclosureSummary>
+              <div className="ambio-infra-more__body">
               {implementations.length > 0 && (
-                <Section title="How it runs">
+                <div>
+                  <h4>How it runs</h4>
                   <ul className="ambio-inspector-list">
                     {implementations.map((impl, index) => {
                       const fileId = impl.kind === 'in-process' || impl.kind === 'vendor'
@@ -847,11 +848,12 @@ function InfraDetail({
                       )
                     })}
                   </ul>
-                </Section>
+                </div>
               )}
 
               {needs.length > 0 && (
-                <Section title="Needs to run">
+                <div>
+                  <h4>Needs to run</h4>
                   <ul className="ambio-inspector-list">
                     {needs.map(req => (
                       <li key={req.id} title={req.evidence ?? undefined}>
@@ -862,35 +864,38 @@ function InfraDetail({
                       </li>
                     ))}
                   </ul>
-                </Section>
+                </div>
               )}
+              </div>
             </details>
           )}
 
           {(detected.evidence?.length ?? 0) > 0 && (
-            <details className="ambio-inspector-disclosure">
+            <details>
               <DisclosureSummary>Detection evidence</DisclosureSummary>
-              <ul className="ambio-inspector-list ambio-inspector-list--quiet">
-                {detected.evidence!.map((entry, index) => (
-                  <li key={`${entry.ref}-${index}`}>
-                    <span className="ambio-inspector-list__kind">{entry.signal}</span>
-                    {evidence(entry.ref)}
-                    {entry.detail && <span>{entry.detail}</span>}
-                  </li>
-                ))}
-              </ul>
+              <div className="ambio-infra-more__body">
+                <ul className="ambio-inspector-list ambio-inspector-list--quiet">
+                  {detected.evidence!.map((entry, index) => (
+                    <li key={`${entry.ref}-${index}`}>
+                      <span className="ambio-inspector-list__kind">{entry.signal}</span>
+                      {evidence(entry.ref)}
+                      {entry.detail && <span>{entry.detail}</span>}
+                    </li>
+                  ))}
+                </ul>
+              </div>
             </details>
           )}
-          <details className="ambio-inspector-disclosure">
+          <details>
             <DisclosureSummary>Resource settings</DisclosureSummary>
-            <div className="ambio-infra-inspector__settings">
-              {infra.subtype && <dl className="ambio-infra-item__facts">
+            <div className="ambio-infra-more__body">
+              {infra.subtype && <dl className="ambio-infra-facts">
                 <div><dt>Subtype</dt><dd>{infra.subtype}</dd></div>
               </dl>}
               <InspectorText label="Subtitle" value={infra.subtitle ?? ''} onCommit={subtitle => void saveSubtitle(subtitle)} />
             </div>
           </details>
-        </div>
+        </InfraProfile>
       </div>
     </>
   )

@@ -7,7 +7,7 @@
 
 ---
 
-For the current shared setup workflow, see [Infrastructure records](INFRA_RECORDS.md).
+What is recorded about each resource, by people, agents and detection: [Infrastructure profiles](INFRA_RECORDS.md).
 
 ## Why this exists
 

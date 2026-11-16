@@ -1,4 +1,4 @@
-import { infraRecordValueText, type InfraRecordEntry } from '../src/shared/infraRecord.ts'
+import { INFRA_AUTHORED_KEY, infraAttributeValues, infraRecordValueText, type InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { infraLabel } from '../src/shared/infraLabel.ts'
 import { infraContentTitle, infraItemDetails } from '../src/shared/infraProperties.ts'
 
@@ -124,7 +124,14 @@ export function infraSummary(input: SummaryInput): string {
       lines.push(`  ${summaryContentTitle(kind)}: ${list(items.filter(item => item.kind === kind).map(item =>
         typeof item.detail?.cron === 'string' ? `${item.name} (${item.detail.cron})` : item.name), 12)}`)
       for (const item of items.filter(item => item.kind === kind).slice(0, 12)) {
-        const properties = infraItemDetails(node.service, item).filter(row => row.label !== 'Expression')
+        // What a person or agent wrote about the item, then what detection found.
+        const by = item.detail?.[INFRA_AUTHORED_KEY]
+        const authors = by && typeof by === 'object' ? by as Record<string, unknown> : {}
+        const properties = [
+          ...Object.keys(authors).map(key => ({ label: `${key} [by ${String(authors[key])}]`, values: infraAttributeValues(item.detail?.[key]) }))
+            .filter(row => row.values.length > 0),
+          ...infraItemDetails(node.service, item, new Set(Object.keys(authors))).filter(row => row.label !== 'Expression'),
+        ]
         if (properties.length === 0) continue
         const values = properties.map(row => `${row.label}: ${list(row.values, 12)}`).join('; ')
         lines.push(`    ${item.name} — ${values}${item.evidence ? ` (${item.evidence})` : ''}`)
@@ -155,6 +162,7 @@ export function infraSummary(input: SummaryInput): string {
   const next: string[] = []
   if (proposed > 0) next.push('confirm or dismiss proposals once you have read the code: edit_infra {op:"decide", id, status}')
   if (usesOnly > 0) next.push('when you know how a file uses a node, record it: edit_infra {op:"connect", id, src, kind:"WRITES", item:"bookings"}')
+  if (nodes.length > 0) next.push('to see everything a resource\'s profile asks for and what the person wrote in it: edit_infra {op:"record", id}')
   if (next.length > 0) {
     lines.push('')
     lines.push(`Next: ${next.join('; ')}.`)

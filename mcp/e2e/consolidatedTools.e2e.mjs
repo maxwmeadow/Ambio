@@ -321,9 +321,18 @@ test('agent setup plans are visible in infrastructure reads', async () => {
   const id = created.payload.id
   const record = await client.callTool('edit_infra', { op: 'record', id })
   assert.equal(record.isError, false, record.text)
-  assert.ok(record.payload.fields.some(field => field.key === 'database.document.collections'))
+  const collections = record.payload.sections.find(section => section.kind === 'collection')
+  assert.ok(collections?.fields.some(field => field.key === 'indexes'), 'a document database lists collections with their indexes')
   assert.ok(record.payload.fields.some(field => field.key === 'mongodb/mongodb.cluster'))
-  const edit = { field: 'database.document.collections', environment: 'staging', revision: 0, value: ['orders'], state: 'planned' }
+  const planned = await client.callTool('edit_infra', {
+    op: 'contents', id, items: [{ kind: 'collection', name: 'orders', detail: { fields: ['customerId', 'total'], indexes: ['customerId'] } }],
+  })
+  assert.equal(planned.isError, false, planned.text)
+  const filled = await client.callTool('edit_infra', { op: 'record', id })
+  const orders = filled.payload.items.find(item => item.name === 'orders')
+  assert.deepEqual(orders.detail.indexes, ['customerId'])
+  assert.ok(orders.detail._by.indexes, 'the profile says who wrote an attribute')
+  const edit = { field: 'database.migrations', environment: 'staging', revision: 0, value: 'Indexes are created at startup', state: 'planned' }
   const saved = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
   assert.equal(saved.isError, false, saved.text)
   assert.equal(saved.payload.entries[0].source, 'agent')
@@ -332,7 +341,7 @@ test('agent setup plans are visible in infrastructure reads', async () => {
   assert.match(stale.text, /record changed/)
   const result = await client.callTool('get_architecture', { scope: 'infra' })
   assert.equal(result.isError, false, result.text)
-  assert.match(result.text, /database.document.collections \(staging\): orders \[planned by/)
+  assert.match(result.text, /database.migrations \(staging\): Indexes are created at startup \[planned by/)
 })
 
 test('the work session lifecycle runs through two tools', async () => {

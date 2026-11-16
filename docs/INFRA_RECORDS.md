@@ -1,88 +1,98 @@
-# Infrastructure records
+# Infrastructure profiles
 
-An infrastructure record keeps the setup and decisions that a developer and an
-agent need to work on a dependency together. A record belongs to an existing
-Ambio infrastructure node. A developer can add a resource from Infrastructure,
-or an agent can create it with `edit_infra`, before setting up the provider.
-People and agents can read the same properties, plan them for an environment,
-confirm what they set up and see earlier revisions.
+A profile is what is worth knowing about one piece of infrastructure while
+developing: what a database holds, what a host runs and which variables it
+needs, what a queue carries. A developer and an agent read and fill the same
+profile, and detection adds what it finds in the code. A profile describes
+what the project plans and understands. It does not claim to know what is
+deployed.
 
-## Properties and provenance
+A resource can have a profile before it exists at the provider. Add it from
+Infrastructure, or have an agent create it with `edit_infra`, then fill in the
+plan and use it to do the setup.
 
-The server selects fields from the registry by project, role, subtype,
-provider and service. The renderer and agent receive the same field keys and
-types. A property has a workspace-wide value or a value scoped to a named
-environment. An environment-specific value can coexist with the general one.
-Values are free text, lists, names of environment variables, positive whole
-numbers or booleans. Environment variable properties accept names by themselves.
+## Layers
 
-| Profile | Questions it answers |
-|---|---|
-| Project | What is this for, who owns it, how is it set up, and what remains open? |
-| Database | Which database and which data contracts does the project rely on? SQL uses schemas and constraints. Document databases use collections and validators. Key-value stores use lookup keys and expiry. Vector stores use namespaces, embedding model and dimensions. Time-series stores use measurements and retention. |
-| Cache | What are the key patterns, when do they expire, and what invalidates them? |
-| Object, file and block storage | Which buckets, shares or volumes are used, where do objects or mounts go, and what is kept? |
-| Messaging and real-time | Which queues, subscriptions or channels exist? What do messages contain and how do they get delivered or replayed? |
-| Search | What is indexed, what is the document shape, and how is the index refreshed? |
-| Model services | Which models or deployments run, where are prompts and tools defined, and what is the fallback? |
-| Auth and external APIs | Which clients, scopes, callbacks, operations or webhooks make up the integration? |
-| Hosting | What is deployed, where is its source, and how is it built, launched and checked? |
-| Observability and email | Where do signals or messages go, and where do the project and provider handle incidents or delivery failures? |
-| Jobs and feature flags | When does code run, which conditions or variants affect it, and where is the handler or evaluation? |
-| Secrets | What names or paths are referenced, and who manages access and rotation? |
+A profile is composed, so that every service gets a useful one without being
+written by hand.
 
-Provider fields extend those profiles. Embedded, user and workspace service
-definitions use the same optional `recordFields` catalog entries. Each entry
-specifies a key, label and type. Shared Azure fields include tenant,
-subscription, resource group and region. Azure App Service adds app, plan and
-slot. Railway adds its project, service and root directory. MongoDB adds a
-cluster to the database profile. Extend a profile when the property changes a
-setup, deployment or debugging decision and its provenance can be presented.
+| Layer | What it holds | Example | Where it is defined |
+|---|---|---|---|
+| Every resource | What it is for, owner, environments, where to manage it, setup steps, open questions | | `resourceSettings` in `internal/registry/infra_profile.go` |
+| Type | What every resource of a category shares | Every host has services, functions, variables to set and domains | `typeProfiles` |
+| Narrower type | What a subtype adds | Every SQL database has tables with columns, keys and indexes | `subtypeProfiles`, keyed `category/subtype` |
+| Provider | What a provider asks of everything on it | Azure tenant, subscription and resource group; Cloudflare binding name | `providerSettings` |
+| Service | What one service alone has | A DynamoDB table's partition key; Railway's restart policy | `recordFields`, `itemFields` and `itemNames` on the catalog entry (`internal/registry/services/*.json`) |
 
-A planned or confirmed property is a statement by its author. Confirmation
-records the author's account of what was set up or decided for that scope.
-Existing detection continues collecting source
-evidence independently, so a finding in code can coexist with the plan.
-Detection exposes local SQL declarations and selected AWS contracts with
-evidence. Use names or references for credentials and secrets.
+Add to the lowest layer that is true for everything in it. A field belongs in
+a profile when it changes a setup, deployment or debugging decision.
 
-## First setup journey
+A user or workspace service definition can carry the same three catalog keys.
+`itemNames` renames a section for a service that calls the same thing
+differently: DynamoDB is a document database whose collections are tables.
 
-1. Add Railway and MongoDB from Infrastructure. Give the records the project
-   roles they represent. Agents can create the same resources with
-   `edit_infra`.
-2. Record the deployment source, startup command and required variable names
-   for Railway. Record the database, collections, models, indexes and setup
-   steps for MongoDB. Put provider-side questions on the affected resources.
-3. Prepare the repository. Attach a file or reference to the associated
-   property. Existing source detection can also update the detected contracts.
-4. Complete the provider setup and confirm the scoped properties. Later,
-   open Record history or request the history through `edit_infra` to see
-   previous intent and who changed it.
+## Sections and settings
 
-## Agent access
+A profile has two kinds of content.
 
-Read a resource with `edit_infra {op:"record", id}`. The reply gives the
-applicable field definitions and latest revisions. Write an item with the
-field key, environment, revision, value, state and optional evidence.
-A new property starts at revision 0. To clear a value, send its current
-revision and state `removed`. Set `history: true` on a read to retrieve every
-revision. `get_architecture` scope `infra` includes the current values next
-to source evidence and code relationships.
+**Sections** list items of one kind: the tables of a database, the variables
+of a host. Each item has a name and typed attributes. Items are rows of
+`infra_contents`, the same rows detection writes, so a detected table and a
+planned table are one thing. An item's `detail` holds its attributes, and
+`detail._by` maps each attribute a person or agent wrote to who wrote it.
+An attribute absent from `_by` came from the code.
 
-## Next design decisions
+Writes merge by attribute (`mergeDetail` in `internal/db/infra_contracts.go`):
 
-- **First mapping and enrichment.** Decide when to show the properties Ambio
-  can prefill and when to ask for context. Initial proposals, ordinary
-  detection after source changes and on-demand enrichment are distinct entry
-  points. The current detector keeps its existing schedule.
-- **Sheets and work orders.** Carry these records on planned infrastructure,
-  freeze the relevant fields with a dispatched order, and carry the user's and
-  agent's decisions forward when the plan is matched with an existing node.
-- **Relationships between resources.** Let a requirement such as
-  `MONGODB_URI` point from a deployment to the database it uses without
-  storing the value. Share provider account or project context across nodes.
-- **Provider coverage.** Inventory the current catalog by capability, refine
-  field shapes for the real setups people use, and test project-specific
-  defaults and conflicts. Expose actionable differences between a plan and
-  what source declares in Review Changes.
+- A person or agent changes only the attributes they send. Null clears one.
+- Detection replaces what detection found and leaves authored attributes
+  alone.
+- An item a person or agent has written stays when detection stops finding it.
+
+**Settings** are single values about the resource as a whole. They are rows of
+`infra_record_entries`: scoped to all environments or one named environment,
+marked planned or confirmed, attributed, and kept with their history. A write
+supplies the revision it read; a stale write is refused so one author cannot
+silently overwrite the other.
+
+Values are text, a list, environment variable names, a positive whole number
+or a boolean. Record the names of variables and secrets, never their values.
+
+## In the app
+
+Infrastructure Properties shows the profile in order: the type's sections,
+then Settings (type), Provider (provider and service) and About (every
+resource). Rows open to show attributes and who wrote each. Settings nobody
+has recorded appear as tags under "Not recorded"; the list folds when it is
+long. The panel is specified in
+[the canvas contract](CANVAS_BEHAVIOR_CONTRACT.md).
+
+## For agents
+
+- `edit_infra {op:"record", id}` returns the profile: `sections`, `fields`
+  (settings), `entries` (recorded settings) and `items` (what is recorded in
+  each section, with `detail._by`). Add `history: true` for every revision.
+- `edit_infra {op:"contents", id, items:[{kind, name, detail:{attribute: value}}]}`
+  writes items.
+- `edit_infra {op:"record", id, items:[{field, value, revision, state, environment?}]}`
+  writes settings. Revision 0 is a new value; state `removed` clears one.
+- `get_architecture` scope `infra` lists recorded settings and authored item
+  attributes beside the code relationships.
+
+The MCP instructions tell an agent to fill the profile when it adds
+infrastructure or learns something about it, and to read what the person wrote
+before changing it.
+
+## Open
+
+- **When an agent fills a profile.** It is instructed to, but nothing asks for
+  it at first mapping or offers "fill this in" from the panel. Needs a
+  decision (`infra-record-enrichment` in WORK.md).
+- **Variables that point at resources.** A host variable's "Points to" is
+  text. It should link to the infrastructure node it refers to.
+- **Full schemas from detection.** SQL detection records column names without
+  types.
+- **Sheets and work orders.** Planned infrastructure on a sheet does not carry
+  a profile yet.
+- **Shared provider context.** Two resources in one AWS account each record
+  the account.

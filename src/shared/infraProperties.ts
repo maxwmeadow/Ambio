@@ -24,22 +24,27 @@ export function infraContentTitle(kind: string): string {
   return INFRA_CONTENT_TITLE[kind] ?? `${kind.replaceAll('_', ' ')}s`
 }
 
-/** A bounded set of known properties shared by Properties and agent reads. */
-export function infraItemDetails(service: string | undefined, { kind, detail }: InfraItem): Array<{ label: string; values: string[] }> {
+/**
+ * What detection is known to record about an item, labelled for reading.
+ * `skip` names attributes the resource's profile already shows.
+ */
+export function infraItemDetails(
+  service: string | undefined, { kind, detail }: InfraItem, skip?: ReadonlySet<string>,
+): Array<{ label: string; values: string[] }> {
   if (!detail) return []
   const rows: Array<{ label: string; values: string[] }> = []
   const text = (key: string, label: string) => {
-    const value = detail[key]
+    const value = skip?.has(key) ? undefined : detail[key]
     if (typeof value === 'string' && value) rows.push({ label, values: [value] })
   }
   const list = (key: string, label: string) => {
-    const value = detail[key]
+    const value = skip?.has(key) ? undefined : detail[key]
     if (!Array.isArray(value)) return
     const values = value.filter((entry): entry is string => typeof entry === 'string' && !!entry)
     if (values.length > 0) rows.push({ label, values })
   }
   const toggle = (key: string, label: string) => {
-    const value = detail[key]
+    const value = skip?.has(key) ? undefined : detail[key]
     if (typeof value === 'boolean') rows.push({ label, values: [value ? 'Enabled' : 'Disabled'] })
   }
 
