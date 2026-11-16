@@ -6,7 +6,7 @@ import { COMMANDS, formatAccelerator, type CommandId } from '../../shared/appMen
 import { TOUR_STOPS, fillShortcuts, type TourIllustration } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
 import { useTutorialStore } from '../store/tutorialStore'
-import { showExampleSheet, type UndoDemo } from './tourDemos'
+import { showDemo, type UndoDemo } from './tourDemos'
 
 const CARD_WIDTH = 340
 const GAP = 14
@@ -90,15 +90,45 @@ export function TourCard() {
     return () => emitCommand(reveal)
   }, [open, stop])
 
-  // Put this stop's example on screen, and take it away when the person
-  // moves on or closes the tour, even if it is still being made.
+  // Put this stop's real panel or example on screen, and take it away when
+  // the person moves on or closes the tour, even if it is still opening.
+  // Whatever opened may take focus; the card takes it back.
   useEffect(() => {
-    if (!open || stop.demo !== 'example-sheet') return
+    if (!open || !stop.demo) return
     let undo: UndoDemo | null = null
     let left = false
-    void showExampleSheet().then(cleanup => { if (left) void cleanup(); else undo = cleanup }).catch(() => {})
+    void showDemo(stop.demo).then(cleanup => {
+      if (left) { void cleanup(); return }
+      undo = cleanup
+      requestAnimationFrame(() => card.current?.focus())
+    }).catch(() => {})
     return () => { left = true; void undo?.() }
   }, [open, stop])
+
+  // While the tour is open it is the only thing that answers. The blocker
+  // takes every click and scroll; keys reach only the card, so a shortcut or
+  // a stray key cannot open something underneath the tour.
+  useEffect(() => {
+    if (!open) return
+    const guard = (event: KeyboardEvent) => {
+      const inCard = !!card.current && event.target instanceof Node && card.current.contains(event.target)
+      if (event.key === 'Escape') {
+        event.preventDefault(); event.stopPropagation(); close()
+        return
+      }
+      const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+      if (inCard && plain && ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Shift'].includes(event.key)) return
+      event.preventDefault(); event.stopPropagation()
+      // Focus wandered (something underneath took it): page from here anyway.
+      if (!inCard && plain && (event.key === 'ArrowRight' || event.key === 'ArrowLeft')) {
+        const { stop: at, go: move } = useTutorialStore.getState()
+        move(at + (event.key === 'ArrowRight' ? 1 : -1))
+      }
+      if (!inCard) card.current?.focus()
+    }
+    window.addEventListener('keydown', guard, true)
+    return () => window.removeEventListener('keydown', guard, true)
+  }, [open, close])
 
   // Moving on (or closing) fades the last spotlight out where it was.
   useLayoutEffect(() => {
@@ -149,12 +179,19 @@ export function TourCard() {
     <>
       {leavingSpot}
       <Spotlight key={`spot:${stop.id}`} box={target} />
+      <div
+        className="ambio-tour__blocker"
+        aria-hidden="true"
+        onPointerDown={event => { event.preventDefault(); card.current?.focus() }}
+        onWheel={event => event.stopPropagation()}
+        onContextMenu={event => event.preventDefault()}
+      />
       <section
         key={`card:${stop.id}`}
         ref={card}
         className="ambio-tour"
         role="dialog"
-        aria-modal="false"
+        aria-modal="true"
         aria-label="Getting started"
         tabIndex={-1}
         style={{ left: position.left, top: position.top, width: Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2) }}

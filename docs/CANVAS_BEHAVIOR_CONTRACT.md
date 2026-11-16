@@ -1086,13 +1086,20 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   whole canvas and put the card in its lower-left corner, off the map, the
   minimap and the bins. Moving between stops fades the spotlight and card out
   and in; nothing slides. With the control absent (no sheet open, no Git) the whole app
-  dims and the card sits over the canvas. The dimming never takes the pointer.
+  dims and the card sits over the canvas.
   The card is dark graphite so it never reads as another paper node. A stop may show a hidden panel, and puts it back
   when the person moves on or closes the tour.
 - A stop shows the real thing rather than describing it, without asking the
-  person to act: Drawing a plan opens an example sheet (one planned system)
-  when no sheet is open, and deletes it when the person moves on or closes the
-  tour. An example left behind by a quit is removed the next time it is made.
+  person to act, and puts the app back when the person moves on or closes the
+  tour: Drawing a plan and Reviewing proposals open an example sheet (a planned
+  system; a pending agent proposal under To review) and delete it, restoring
+  the sheets that were showing; the agent, infrastructure, saved
+  investigations and code editor stops open that panel and close it again.
+  An example sheet left behind by a quit is removed the next time one is made.
+- While the tour is open nothing else answers: a transparent layer takes every
+  click, scroll and right-click, and keys reach only the card (Escape closes
+  the tour from anywhere). An agent's first-use guide waits until the tour
+  closes, so nothing opens underneath it. (Max, 2026-11-16.)
 - The tour is offered once per person, in a welcome modal the first time a
   project with a finished mapping review reaches the Floor: Take the tour,
   Not now, Escape or a click outside. It is never a lane notice, which was too

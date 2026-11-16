@@ -179,6 +179,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
             ref={menuRef}
             tabIndex={-1}
             className="ambio-investigations-menu"
+            data-tutorial-target="investigations-menu"
             id="ambio-investigations-menu"
             role="dialog"
             aria-label="Saved investigations"

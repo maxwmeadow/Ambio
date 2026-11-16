@@ -119,7 +119,8 @@ test.beforeEach(async () => {
       : url.includes('/api/sheets/sheet_new?')
       ? { sheet: newSheet, elements: [], annotations: [], planned: [], plannedEdges: [] }
       : method === 'POST' && url.includes('/api/sheets/sheet_new/planned')
-      ? { ...route.request().postDataJSON(), sheetId: 'sheet_new', status: 'planned', createdAt: 3, updatedAt: 3 }
+      ? { id: 'planned_new', ...route.request().postDataJSON(), sheetId: 'sheet_new', status: 'planned',
+          approvalStatus: route.request().postDataJSON().createdBy === 'agent' ? 'pending' : 'approved', createdAt: 3, updatedAt: 3 }
       : url.includes('/api/sheets/sheet_new/layouts/batch')
       ? { revision: 2, layouts: [] }
       : url.includes('/api/investigation/list?')
@@ -5845,21 +5846,40 @@ test('the Getting Started tour pages freely, points at real controls and resumes
     if (request.method() === 'DELETE' && /\/api\/sheets\/[^/?]+\?/.test(request.url())) deletedSheets.push(request.url().split('/api/sheets/')[1].split('?')[0])
   })
   const stencils = page.getByLabel('Sheet stencils')
+  const opened: Record<string, Locator> = {
+    draw: stencils,
+    agent: page.locator('[data-tutorial-target="agent-panel"]'),
+    proposals: page.getByRole('region', { name: 'Agent proposals to review' }),
+    infrastructure: page.getByRole('complementary', { name: 'Infrastructure' }),
+    investigations: page.getByRole('dialog', { name: 'Saved investigations' }),
+    tools: page.getByRole('dialog', { name: 'Code editor' }),
+  }
 
   // Every stop is reachable with Next alone; nothing waits for an action.
   for (let index = 1; index < TOUR_STOPS.length; index++) {
     await tour.getByRole('button', { name: 'Next' }).click()
     await expect(title).toHaveText(TOUR_STOPS[index].title)
     await expect(tour).not.toContainText('{')
-    if (TOUR_STOPS[index].id === 'draw') {
-      await expect(stencils).toBeVisible()
-      await expect(page.getByText('Billing', { exact: true }).first()).toBeVisible()
+    // Each of these stops opens the real thing, and closes it when the tour moves on.
+    const shown = opened[TOUR_STOPS[index].id]
+    if (shown) {
+      await expect(shown).toBeVisible()
       await page.waitForTimeout(300)
-      await page.screenshot({ path: 'test-results/tour-example-sheet.png' })
+      await page.screenshot({ path: `test-results/tour-${TOUR_STOPS[index].id}.png` })
     }
-    if (TOUR_STOPS[index - 1].id === 'draw') {
-      await expect.poll(() => deletedSheets).toContain('sheet_new')
-      await expect(stencils).toHaveCount(0)
+    const previous = TOUR_STOPS[index - 1].id
+    if (opened[previous]) await expect(opened[previous]).toHaveCount(0)
+    if (previous === 'draw' || previous === 'proposals') {
+      await expect.poll(() => deletedSheets.filter(id => id === 'sheet_new').length).toBe(previous === 'draw' ? 1 : 2)
+    }
+
+    // Nothing underneath answers while the tour is open: not the toolbar, not the map.
+    if (TOUR_STOPS[index].id === 'find') {
+      await page.mouse.click(900, 58)
+      await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
+      await page.keyboard.press('ControlOrMeta+K')
+      await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
+      await expect(title).toHaveText(TOUR_STOPS[index].title)
     }
   }
   await expect(tour.getByRole('button', { name: 'Done' })).toBeVisible()
@@ -5896,4 +5916,8 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   await expect(title).toHaveText(TOUR_STOPS[0].title)
   await tour.getByRole('button', { name: 'Close the tour' }).click()
   await expect(tour).toHaveCount(0)
+
+  // With the tour closed the same click reaches the app again.
+  await page.mouse.click(900, 58)
+  await expect(page.getByRole('dialog', { name: 'Search the map' })).toBeVisible()
 })

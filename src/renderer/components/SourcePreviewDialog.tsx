@@ -91,7 +91,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
         // Delete and Backspace belong to the focused editor, even in preview mode.
         if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
       }}>
-      <section className="source-preview-dialog" role="dialog" aria-modal="true" aria-label={label}>
+      <section className="source-preview-dialog" role="dialog" aria-modal="true" aria-label={label} data-tutorial-target="code-editor">
         <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
           layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />
         <div className="source-preview-workspace">

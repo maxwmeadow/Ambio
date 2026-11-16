@@ -301,7 +301,7 @@ export function InfraSidebar() {
 
   return (
     <>
-    <aside className="ambio-infra-sidebar" aria-label="Infrastructure" data-closing={presence.closing || undefined}>
+    <aside className="ambio-infra-sidebar" aria-label="Infrastructure" data-tutorial-target="infra-sidebar" data-closing={presence.closing || undefined}>
       <header className="ambio-infra-sidebar__header">
         <div>
           <h2>Infrastructure</h2>

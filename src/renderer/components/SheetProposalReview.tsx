@@ -178,7 +178,7 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
   </div>
   const inspected = groups.find(group => group.key === inspecting)
   return <>
-    <section ref={root} className="ambio-sheet-rail__review" data-exiting={closing || undefined} aria-hidden={closing || undefined} aria-label="Agent proposals to review">
+    <section ref={root} className="ambio-sheet-rail__review" data-tutorial-target="proposal-review" data-exiting={closing || undefined} aria-hidden={closing || undefined} aria-label="Agent proposals to review">
       <div className="ambio-sheet-rail__section-label ambio-sheet-rail__review-heading">
         <span>To review</span>
         <span className="ambio-sheet-rail__review-count" aria-label={`${groups.length} ${groups.length === 1 ? 'change' : 'changes'} to review`}>{groups.length}</span>

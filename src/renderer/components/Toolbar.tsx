@@ -104,8 +104,14 @@ export function Toolbar({
   useEffect(() => {
     void window.ambio?.setTitleBarHeight?.(34)
     const openDispatch = () => setSidebar('agent')
+    // The Getting Started tour opens the panel to show it, then closes it again.
+    const closeDispatch = () => setSidebar(current => current === 'agent' ? null : current)
     window.addEventListener('ambio:open-agent-dispatch', openDispatch)
-    return () => window.removeEventListener('ambio:open-agent-dispatch', openDispatch)
+    window.addEventListener('ambio:close-agent-dispatch', closeDispatch)
+    return () => {
+      window.removeEventListener('ambio:open-agent-dispatch', openDispatch)
+      window.removeEventListener('ambio:close-agent-dispatch', closeDispatch)
+    }
   }, [])
 
   return (
@@ -231,6 +237,7 @@ export function Toolbar({
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
       <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-closing={sidebarPresence.closing || undefined}
+        data-tutorial-target={shownSidebar === 'agent' && !sidebarPresence.closing ? 'agent-panel' : undefined}
         aria-hidden={sidebarPresence.closing || undefined} ref={element => { if (element) element.inert = sidebarPresence.closing || !sidebarPresence.mounted }}>
         <SendToAgentDialog key={workspaceId} isOpen={shownSidebar === 'agent'} onClose={() => setSidebar(null)} onManageConnections={onManageAgentConnections} onResize={resizeSidebar} />
         {terminalMounted && <Suspense fallback={null}><TerminalPanel key={`terminal:${workspaceId}`} workspaceId={workspaceId} open={shownSidebar === 'terminal'} width={sidebarWidth} onResize={resizeSidebar} onClose={() => setSidebar(null)} /></Suspense>}

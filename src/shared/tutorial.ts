@@ -7,6 +7,18 @@ import type { CommandId } from './appMenu'
 /** A small picture drawn inside the card for parts a fresh project cannot show yet. */
 export type TourIllustration = 'review' | 'compare'
 
+/**
+ * Something the tour opens or makes for a stop, and closes or removes when the
+ * person moves on, so the stop shows the real thing (renderer/components/tourDemos.ts).
+ */
+export type TourDemo =
+  | 'example-sheet'
+  | 'proposal-sheet'
+  | 'agent-panel'
+  | 'infrastructure'
+  | 'code-editor'
+  | 'investigations'
+
 export interface TourStop {
   id: string
   title: string
@@ -26,11 +38,7 @@ export interface TourStop {
    */
   reveal?: CommandId
   illustration?: TourIllustration
-  /**
-   * Something the tour puts on screen for this stop and removes when the
-   * person moves on: an example sheet, so drawing is shown, not described.
-   */
-  demo?: 'example-sheet'
+  demo?: TourDemo
 }
 
 export const TOUR_STOPS: readonly TourStop[] = [
@@ -95,20 +103,21 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'agent',
     title: 'Working with your agent',
     body: [
-      'Message agent is a conversation with a coding agent about this project. Ask gets an answer and changes nothing; Propose has the agent draw its plan on a sheet first; Build has it do the work.',
+      'This is Message agent: a conversation with a coding agent about this project. Ask gets an answer and changes nothing; Propose has the agent draw its plan on a sheet first; Build has it do the work.',
       'You can hand it a sheet you drew, and choose the agent and model at the bottom of the message box.',
     ],
-    targets: ['message-agent'],
+    targets: ['agent-panel', 'message-agent'],
+    demo: 'agent-panel',
   },
   {
     id: 'proposals',
     title: 'Reviewing what an agent proposes',
     body: [
-      'When an agent proposes new systems, moves, renames or connections, each one waits under To review on its sheet.',
-      'Confirm what you agree with and reject the rest. Nothing an agent proposes is built until you have said yes.',
+      'On this example sheet an agent has proposed a new system, Payments. Whatever an agent proposes (systems, moves, renames, connections) waits here under To review.',
+      'Approve what you agree with and reject the rest. Nothing an agent proposes is built until you have said yes. The tour removes this example when you move on.',
     ],
-    targets: ['sheet-rail'],
-    illustration: 'review',
+    targets: ['proposal-review', 'canvas'],
+    demo: 'proposal-sheet',
   },
   {
     id: 'compare',
@@ -133,10 +142,11 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'infrastructure',
     title: 'Infrastructure',
     body: [
-      'The infrastructure sidebar lists the databases, queues and outside services your code uses, found from the code and its configuration.',
-      'Open it ({view.infrastructure}) to confirm what was found or add what was missed.',
+      'This sidebar lists the databases, queues and outside services your code uses, found from the code and its configuration.',
+      'Confirm what was found or add what was missed. The tab on the canvas edge, or {view.infrastructure}, opens and closes it.',
     ],
-    targets: ['infrastructure'],
+    targets: ['infra-sidebar', 'infrastructure'],
+    demo: 'infrastructure',
   },
   {
     id: 'branches',
@@ -152,18 +162,20 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'Investigations',
     body: [
       'An investigation records your program while it runs, so you or an agent can debug from what actually happened instead of guessing.',
-      'Start and stop a recording here; saved investigations can be replayed on the map step by step.',
+      'Saved investigations are listed here, and each can be replayed on the map step by step. Investigations on the toolbar opens this list.',
     ],
-    targets: ['investigations'],
+    targets: ['investigations-menu', 'investigations'],
+    demo: 'investigations',
   },
   {
     id: 'tools',
     title: 'Code and terminal',
     body: [
-      'Code opens an editor with a file explorer and Git status for the whole project. Terminal ({view.terminal}) opens a shell beside the map.',
-      'Documents ({view.documents}) reads the project\'s Markdown files without leaving Ambio.',
+      'This is the code editor, with a file explorer and Git status for the whole project. Code on the toolbar opens it.',
+      'Terminal ({view.terminal}) opens a shell beside the map, and Documents ({view.documents}) reads the project\'s Markdown files.',
     ],
-    targets: ['code'],
+    targets: ['code-editor', 'code'],
+    demo: 'code-editor',
   },
   {
     id: 'notes',

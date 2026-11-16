@@ -2,15 +2,18 @@
    back behind a spotlight on the part being explained, and the card is dark
    graphite so it never reads as one more paper node on the canvas. */
 
+/* Layers: above the code editor (10000) and the investigations list (10001),
+   which the tour opens, and below the welcome (10010) and the app menus. */
 .ambio-tour {
   position: fixed;
-  z-index: 1500;
+  z-index: 10004;
   display: flex;
   flex-direction: column;
   gap: 12px;
   padding: 16px 18px 12px;
-  border: 1px solid #5f6d68;
-  border-top: 3px solid #5fa596;
+  /* Teal all round, so the card stands out on the dark editor as well as the paper map. */
+  border: 2px solid #5fa596;
+  border-top-width: 4px;
   background: #26302d;
   color: #dfe7e3;
   box-shadow: 0 14px 44px rgba(6, 10, 9, 0.5);
@@ -115,7 +118,7 @@
    It never takes the pointer, so the app stays usable during the tour. */
 .ambio-tour__highlight {
   position: fixed;
-  z-index: 1499;
+  z-index: 10002;
   border: 2px solid #5fa596;
   box-shadow: 0 0 0 200vmax rgba(14, 19, 17, 0.58);
   pointer-events: none;
@@ -126,10 +129,20 @@
 .ambio-tour__dim {
   position: fixed;
   inset: 0;
-  z-index: 1499;
+  z-index: 10002;
   background: rgba(14, 19, 17, 0.58);
   pointer-events: none;
   animation: ambio-tour-fade-in 0.22s ease-out both;
+}
+
+/* While the tour is open nothing else answers: the spotlight shows, it does
+   not invite clicks. Transparent, so the dimming underneath is what is seen. */
+.ambio-tour__blocker {
+  position: fixed;
+  inset: 0;
+  z-index: 10003;
+  background: transparent;
+  cursor: default;
 }
 
 /* Moving between stops fades one spotlight out as the next fades in; nothing slides. */

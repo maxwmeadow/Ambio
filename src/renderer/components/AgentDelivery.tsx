@@ -6,6 +6,7 @@ import { InboxIcon } from './InboxIcon'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
 import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
+import { useTutorialStore } from '../store/tutorialStore'
 
 export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?: string) {
   const [hosts, setHosts] = useState<DeliveryHost[]>([])
@@ -212,7 +213,8 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, watchers
   // Once up, it stays until confirmed: choosing a level inside it must not close it.
   const [introduced, setIntroduced] = useState<string | null>(null)
   useEffect(() => { if (needsIntroduction) setIntroduced(hostId) }, [needsIntroduction, hostId])
-  const introduce = needsIntroduction || introduced === hostId
+  const touring = useTutorialStore(s => s.open)
+  const introduce = !touring && (needsIntroduction || introduced === hostId)
   // One control in the message box's row: the agent, its model and thinking level.
   return <div className="ambio-inbox__agent-picker">
     <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading}
