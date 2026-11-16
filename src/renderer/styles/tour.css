@@ -1,5 +1,6 @@
-/* Getting Started tour (components/TourCard.tsx). Paper card in the same
-   material as the infrastructure sidebar: flat, square, hairline border. */
+/* Getting Started tour (components/TourCard.tsx). The rest of the app fades
+   back behind a spotlight on the part being explained, and the card is dark
+   graphite so it never reads as one more paper node on the canvas. */
 
 .ambio-tour {
   position: fixed;
@@ -7,13 +8,16 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 14px 16px 12px;
-  border: 1px solid #737d78;
-  background: #e8e6df;
-  color: #28332f;
+  padding: 16px 18px 12px;
+  border: 1px solid #5f6d68;
+  border-top: 3px solid #5fa596;
+  background: #26302d;
+  color: #dfe7e3;
+  box-shadow: 0 14px 44px rgba(6, 10, 9, 0.5);
   font: 13px/1.55 var(--font-ui);
   outline: none;
   transition: left 0.2s ease-out, top 0.2s ease-out;
+  animation: ambio-tour-in 0.18s ease-out both;
 }
 
 .ambio-tour__header {
@@ -25,19 +29,19 @@
 
 .ambio-tour__title {
   margin: 0;
-  font: 600 15px/1.3 var(--font-ui);
-  color: #1f2a26;
+  font: 600 16px/1.3 var(--font-ui);
+  color: #ffffff;
 }
 
 .ambio-tour__close {
   width: 22px;
   height: 22px;
   margin: -3px -6px 0 0;
-  color: #5d6863;
+  color: #9fb0a9;
   font-size: 18px;
   line-height: 1;
 }
-.ambio-tour__close:hover { color: #1f2a26; }
+.ambio-tour__close:hover { color: #ffffff; }
 
 .ambio-tour__body p { margin: 0; }
 .ambio-tour__body p + p { margin-top: 8px; }
@@ -48,15 +52,15 @@
   gap: 4px;
   margin-bottom: 10px;
   padding: 8px 10px;
-  border: 1px solid #b7bdb8;
-  background: #f4f2ec;
+  border: 1px solid #4a5652;
+  background: #1d2523;
   font: 11px/1.4 var(--font-mono);
 }
-.ambio-tour__picture-label { color: #5d6863; }
+.ambio-tour__picture-label { color: #9fb0a9; }
 .ambio-tour__picture-row { display: flex; justify-content: space-between; gap: 12px; }
-.ambio-tour__marks { color: #2f5f56; letter-spacing: 0.3em; }
-.ambio-tour__state[data-state='built'] { color: #2f6b4a; }
-.ambio-tour__state[data-state='differs'] { color: #8a6826; }
+.ambio-tour__marks { color: #7cc2b3; letter-spacing: 0.3em; }
+.ambio-tour__state[data-state='built'] { color: #7cc79a; }
+.ambio-tour__state[data-state='differs'] { color: #e2b552; }
 
 .ambio-tour__contents {
   margin: 0;
@@ -69,10 +73,10 @@
   width: 100%;
   padding: 3px 6px;
   text-align: left;
-  color: #28332f;
+  color: #dfe7e3;
 }
-.ambio-tour__contents button:hover { background: #dcd9d0; }
-.ambio-tour__contents button[aria-current='step'] { color: #2f5f56; font-weight: 600; }
+.ambio-tour__contents button:hover { background: #33403c; }
+.ambio-tour__contents button[aria-current='step'] { color: #7cc2b3; font-weight: 600; }
 
 .ambio-tour__footer {
   display: flex;
@@ -80,44 +84,58 @@
   justify-content: space-between;
   gap: 12px;
   padding-top: 10px;
-  border-top: 1px solid #c6cac5;
+  border-top: 1px solid #3c4844;
 }
 
 .ambio-tour__position {
-  color: #5d6863;
+  color: #9fb0a9;
   font: 11px/1 var(--font-mono);
 }
-.ambio-tour__position:hover { color: #1f2a26; text-decoration: underline; }
+.ambio-tour__position:hover { color: #ffffff; text-decoration: underline; }
 
 .ambio-tour__nav { display: flex; gap: 6px; }
 
 .ambio-tour__button {
   min-width: 64px;
   padding: 5px 12px;
-  border: 1px solid #8a948f;
-  background: #f7f6f1;
-  color: #1f2a26;
+  border: 1px solid #5f6d68;
+  background: transparent;
+  color: #dfe7e3;
   font-size: 12.5px;
 }
-.ambio-tour__button:hover:not(:disabled) { border-color: #2f5f56; }
-.ambio-tour__button:disabled { opacity: 0.45; cursor: default; }
+.ambio-tour__button:hover:not(:disabled) { border-color: #9fb0a9; }
+.ambio-tour__button:disabled { opacity: 0.35; cursor: default; }
 .ambio-tour__button--primary {
-  border-color: #2f5f56;
-  background: #2f5f56;
-  color: #f7f6f1;
+  border-color: #3d8a7b;
+  background: #3d8a7b;
+  color: #ffffff;
 }
-.ambio-tour__button--primary:hover:not(:disabled) { background: #3d7a71; }
+.ambio-tour__button--primary:hover:not(:disabled) { background: #4a9d8c; }
 
+/* The spotlight: one ring whose huge shadow dims everything outside it.
+   It never takes the pointer, so the app stays usable during the tour. */
 .ambio-tour__highlight {
   position: fixed;
   z-index: 1499;
-  border: 2px solid #2f5f56;
+  border: 2px solid #5fa596;
+  box-shadow: 0 0 0 200vmax rgba(14, 19, 17, 0.58);
   pointer-events: none;
-  transition: left 0.2s ease-out, top 0.2s ease-out, width 0.2s ease-out, height 0.2s ease-out;
+  transition: left 0.25s ease-out, top 0.25s ease-out, width 0.25s ease-out, height 0.25s ease-out;
+}
+.ambio-tour__highlight[data-large] { border-color: transparent; }
+
+.ambio-tour__dim {
+  position: fixed;
+  inset: 0;
+  z-index: 1499;
+  background: rgba(14, 19, 17, 0.58);
+  pointer-events: none;
 }
 
+@keyframes ambio-tour-in { from { opacity: 0; transform: translateY(4px); } }
+
 @media (prefers-reduced-motion: reduce) {
-  .ambio-tour, .ambio-tour__highlight { transition: none; }
+  .ambio-tour, .ambio-tour__highlight { transition: none; animation: none; }
 }
 
 /* The one-time welcome (components/TourWelcome.tsx): a modal, so the offer

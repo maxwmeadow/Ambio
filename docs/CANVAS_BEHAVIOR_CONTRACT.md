@@ -1081,9 +1081,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The Getting Started tour explains each major part of Ambio and never asks
   the person to do anything: Next, Back, Escape, arrow keys and a contents list
   move freely between stops, and no stop waits for an action. (Max, 2026-11-16.)
-- A stop points at the real control it describes with a ring and places its
-  card beside it; with the control absent (no sheet open, no Git) the card sits
-  over the canvas unanchored. A stop may show a hidden panel, and puts it back
+- A stop spotlights the real control it describes: everything else in the
+  window dims, and the card sits beside it. Stops about the map spotlight the
+  whole canvas. With the control absent (no sheet open, no Git) the whole app
+  dims and the card sits over the canvas. The dimming never takes the pointer.
+  The card is dark graphite so it never reads as another paper node. A stop may show a hidden panel, and puts it back
   when the person moves on or closes the tour.
 - The tour is offered once per person, in a welcome modal the first time a
   project with a finished mapping review reaches the Floor: Take the tour,

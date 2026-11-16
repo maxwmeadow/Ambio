@@ -36,6 +36,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'This is the Floor: a live map of your code. Boxes are systems, the parts your project is made of, and inside them are the files that belong to each one.',
       'It updates as the code changes. When you or an agent adds or edits a file, you see it arrive here.',
     ],
+    targets: ['canvas'],
   },
   {
     id: 'zoom',
@@ -44,6 +45,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Zoom into a system to open it and see its files; zoom further to see the functions and classes inside each file. Double-click a file to read its code.',
       'The depth control beside the minimap sets how many levels of nesting are shown at once.',
     ],
+    targets: ['canvas'],
   },
   {
     id: 'find',
@@ -61,6 +63,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Systems are how Ambio reads your code, so you can change them freely: rename a system in place, drag a file into another system, or drop one system inside another to nest it.',
       'None of this touches your code. Each change can be undone, and it shows up in Review Changes so your agents see it too.',
     ],
+    targets: ['canvas'],
   },
   {
     id: 'sheets',
@@ -107,6 +110,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'When an agent builds a sheet, Ambio compares the code that arrived with what was drawn, element by element.',
       'Planned elements turn real as matching code appears, and anything that differs from the plan is listed, so you review the shape of the change instead of a long diff.',
     ],
+    targets: ['canvas'],
     illustration: 'compare',
   },
   {

@@ -100,13 +100,16 @@ export function TourCard() {
 
   return (
     <>
-      {target && (
+      {/* Everything but the part being explained fades back; with nothing
+          to point at, the whole app does, so the card is what you see. */}
+      {target ? (
         <div
           className="ambio-tour__highlight"
           aria-hidden="true"
+          data-large={target.width * target.height > window.innerWidth * window.innerHeight * 0.4 || undefined}
           style={{ left: target.left - 4, top: target.top - 4, width: target.width + 8, height: target.height + 8 }}
         />
-      )}
+      ) : <div className="ambio-tour__dim" aria-hidden="true" />}
       <section
         ref={card}
         className="ambio-tour"
