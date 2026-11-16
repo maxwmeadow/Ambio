@@ -245,3 +245,18 @@ test('the Floor draws a host only when it holds something or was asked for', asy
   // A host that only runs an empty host is empty too.
   assert.deepEqual([...hostsOnMap(hosts, [row('docker', 'railway', 'infra')], undefined, live, none)], [])
 })
+
+test('a gateway is never a host frame, in review or on the Floor', async () => {
+  const { holdsSystems, roleLabel } = await import('./infraRoles.ts')
+  assert.equal(holdsSystems({ category: 'platform', subtype: 'gateway' }), false)
+  assert.equal(holdsSystems({ category: 'platform', subtype: 'cdn' }), true)
+  assert.equal(holdsSystems({ category: 'platform' }), true)
+  assert.equal(holdsSystems({ category: 'database' }), false)
+  assert.equal(roleLabel({ category: 'platform', subtype: 'gateway' }), 'Gateway')
+  assert.equal(roleLabel({ category: 'platform' }), 'Hosting')
+  const host = (id, subtype = '') => ({ id, workspaceId: 'ws', name: id, infraType: '', category: 'platform', provider: '', service: id, subtype, status: 'confirmed', detectedBy: {}, positionX: 0, positionY: 0 })
+  const shown = reviewHosting(
+    [{ nodeId: 'a', hostRefId: 'gw', topLevel: true, rejected: false }, { nodeId: 'b', hostRefId: 'fn', topLevel: true, rejected: false }],
+    [host('gw', 'gateway'), host('fn')], [], 'ws')
+  assert.deepEqual(shown.infraNodes.map(node => node.id), ['fn'])
+})

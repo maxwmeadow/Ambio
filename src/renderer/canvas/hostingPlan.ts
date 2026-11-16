@@ -1,5 +1,5 @@
 import type { DbDependency, DbFile, DbInfraNode, DbSystem, FloorLayout, InfraContent } from '../../shared/types'
-import { readDetectedBy } from './infraRoles.ts'
+import { holdsSystems, readDetectedBy } from './infraRoles.ts'
 
 export interface HostingPlatform {
   id: string
@@ -221,7 +221,7 @@ export function reviewHosting(
   systems: ReadonlyArray<{ nodeId: string; hostRefId?: string | null; topLevel: boolean; rejected: boolean }>,
   nodes: readonly DbInfraNode[], contents: readonly InfraContent[], workspaceId: string,
 ): { infraNodes: DbInfraNode[]; infraContents: InfraContent[]; dependencies: DbDependency[]; outer: Map<string, string> } {
-  const hosts = new Map(nodes.filter(node => node.category === 'platform' && node.status !== 'dismissed').map(node => [node.id, node]))
+  const hosts = new Map(nodes.filter(node => holdsSystems(node) && node.status !== 'dismissed').map(node => [node.id, node]))
   const placed = systems.filter(system => system.topLevel && !system.rejected && system.hostRefId && hosts.has(system.hostRefId))
   const keyOf = (node: DbInfraNode) => {
     const instance = readDetectedBy(node.detectedBy).instance

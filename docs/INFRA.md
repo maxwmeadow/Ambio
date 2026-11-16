@@ -94,7 +94,7 @@ implementation.
 | `llm` | CALLS | models, prompt templates, exposed tools | where prompts live, which feature uses which model | the exact prompt and response of a run; token cost before running |
 | `api` | CALLS, HANDLES_WEBHOOK | methods used, webhooks handled | the integration surface; webhook handlers as entry points | failure simulation ("card declined"); requests and statuses in a run |
 | `auth` | AUTHENTICATES_VIA, PROTECTS | provider, protected routes, middleware | which handlers are not behind auth | follows the existing auth pattern when adding an endpoint |
-| `platform` | DEPLOYS_TO, RUNS_ON | entry points, run and build commands, ports, env var set; CDN and static hosting are a subtype | what runs where, and how to start each piece locally | learns how to run the app or the tests for an investigation |
+| `platform` | DEPLOYS_TO, RUNS_ON | entry points, run and build commands, ports, env var set; CDN and static hosting are a subtype; a `gateway` subtype routes to a host and is never one | what runs where, and how to start each piece locally | learns how to run the app or the tests for an investigation |
 | `observability` | REPORTS_TO, CAPTURES | analytics event names, error-capture points | the event catalogue: who emits `checkout_completed` | knows an exception was captured and swallowed rather than thrown |
 | `email` | SENDS_VIA | templates and their triggers | which flows send which mail | the would-be emails of a run ("this run sent 82") |
 | `scheduler` | SCHEDULED_BY | schedules (cron expressions, repeat intervals) and their jobs | what runs with no caller, and when | explains entry points the call graph cannot reach |

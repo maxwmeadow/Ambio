@@ -264,7 +264,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
-- ❓ `gateway-cdn-not-hosts` API Gateway and CloudFront are detected as hosting platforms (roles gateway, cdn), but no code runs on a gateway. Decide: keep "hosting" for where code runs (Lambda, containers, static hosting) and list gateways, CDNs and load balancers as sidebar services that route to a host. Related: CloudFront gets no hosting evidence from a CDK `BucketDeployment` of the frontend build, and the mapping brief only explains hosts with Railway, Vercel and Docker, so the agent guesses (two Team Amazon runs on 2026-11-15 disagreed on CloudFront).
+- ⬜ `cdn-static-hosting-evidence` CloudFront gets no hosting evidence from a CDK `BucketDeployment` (or `aws s3 sync` of a build folder) feeding a distribution, so the agent places the frontend on it from the brief alone. Record a `hosts` content for the built folder's source module. (2026-11-15)
 - ⬜ `review-host-position-persist` A host frame's position in Mapping Review lasts only for the session: proposal layouts accept `system` and `file` rows only (a CHECK on `architecture_proposal_layouts`), and Done Reviewing leaves host placement to the Floor's hosting pass. Saving host rows (and hosted systems under them) needs a schema change and finalize to write them. Also: systems inside a host are repacked every review pass, so they cannot be hand-arranged there. (2026-11-15)
 - ⬜ `canvas-e2e-main-failures` On main (9b517ad, Windows) four `canvas.spec.ts` tests fail: workbench source symbols, Delete on a sheet, the editor following definitions, and setup mapping live (its idle note reads "Nothing new for 498504 h", an unset timestamp). (2026-11-13)
 - ⬜ `gitworktree-linked-status-test` `TestMetadataWatcherIgnoresAStatusInALinkedWorktree` fails every run on Windows in the `Axiom-claude` worktree, also without the infra mapping changes: "a status in a linked worktree was taken for a Git metadata change". Start: `internal/gitworktree/metadata_test.go:53`. (2026-11-13)
@@ -471,6 +471,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
 ## Done log
+
+- 2026-11-15 `gateway-not-host` A gateway (`platform` / `gateway`) is routing, not hosting (DECISIONS 2026-11-15): never a frame on the Floor or in review (`holdsSystems`), listed under Services as a Gateway with its routes, refused as a mapping host by archd, marked "Not a host" in the agent's infra listing, and explained in the mapping brief with the CDN-for-static-sites rule. Sidebar Show on map became a quiet Show link. (`claude/gateway-not-host`)
 
 - 2026-11-15 `hide-empty-hosts` The Floor draws a confirmed host only while it holds something (`hostsOnMap` in `hostingPlan.ts`); an empty one waits in the sidebar with Show on map (session only). Found when a Team Amazon mapping left CloudFront and API Gateway unused and Confirm All drew both empty. (`claude/hide-empty-hosts`)
 

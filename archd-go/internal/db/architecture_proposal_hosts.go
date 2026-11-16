@@ -21,6 +21,8 @@ const MappingHostingEvidence = "mapping:review"
 // and stores its id. An agent may name the host instead of giving its id. A
 // nested system runs wherever its parent does, so only top-level systems keep
 // a host.
+// A host is a platform that runs code. A gateway shares the role and routes
+// requests to one; nothing can be placed on it.
 func resolveProposalHosts(tx *sql.Tx, workspaceID string, systems []ArchitectureProposalSystem) error {
 	var hosts []struct{ id, name string }
 	loaded := false
@@ -32,7 +34,7 @@ func resolveProposalHosts(tx *sql.Tx, workspaceID string, systems []Architecture
 			continue
 		}
 		if !loaded {
-			rows, err := tx.Query(`SELECT id,name FROM infra_nodes WHERE workspace_id=? AND category='platform' AND status!='dismissed' ORDER BY name`, workspaceID)
+			rows, err := tx.Query(`SELECT id,name FROM infra_nodes WHERE workspace_id=? AND category='platform' AND subtype!='gateway' AND status!='dismissed' ORDER BY name`, workspaceID)
 			if err != nil {
 				return err
 			}
@@ -94,7 +96,7 @@ func recordProposalHostsTx(tx *sql.Tx, workspaceID string, systems []Architectur
 			continue
 		}
 		var status string
-		err := tx.QueryRow(`SELECT status FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform'`, system.HostRefID, workspaceID).Scan(&status)
+		err := tx.QueryRow(`SELECT status FROM infra_nodes WHERE id=? AND workspace_id=? AND category='platform' AND subtype!='gateway'`, system.HostRefID, workspaceID).Scan(&status)
 		if err == sql.ErrNoRows || status == "dismissed" {
 			continue
 		}

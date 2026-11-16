@@ -296,7 +296,8 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
     const daemon = state.floorLayouts.find((row: any) => row.nodeId === 'sys_daemon')
     store.setState({
       infraDetailsWorkspaceId: state.currentProject.id,
-      infraNodes: [...state.infraNodes, host('host_full', 'Functions host', 'aws/lambda'), host('host_empty', 'Edge host', 'aws/cloudfront')],
+      infraNodes: [...state.infraNodes, host('host_full', 'Functions host', 'aws/lambda'), host('host_empty', 'Edge host', 'aws/cloudfront'),
+        { ...host('host_gateway', 'Request router', 'aws/api-gateway'), subtype: 'gateway' }],
       // The daemon system runs on one host; nothing runs on the other.
       floorLayouts: [
         ...state.floorLayouts.filter((row: any) => row.nodeId !== 'sys_daemon'),
@@ -315,8 +316,14 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await expect(empty).toHaveCount(0)
   const row = sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Edge host' })
   await expect(row).toContainText('not on the map')
+  // A gateway routes requests and holds nothing: it is a service, never a frame.
+  const gatewayRow = sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Request router' })
+  await expect(gatewayRow).toContainText('Gateway, nothing connected')
+  await expect(gatewayRow.getByRole('button', { name: /^Show / })).toHaveCount(0)
+  await expect(page.locator('.react-flow__node[data-id="host_gateway"]')).toHaveCount(0)
+  await sidebar.screenshot({ path: 'test-results/infra-sidebar-hosts.png' })
   await expect(sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Functions host' })).toContainText('1 hosted item')
-  await row.getByRole('button', { name: 'Show on map' }).click()
+  await row.getByRole('button', { name: 'Show Edge host on map' }).click()
   await expect(row).toContainText('empty on the map')
   await expect(empty).toBeVisible()
   // Put the fixture back for the tests that follow.

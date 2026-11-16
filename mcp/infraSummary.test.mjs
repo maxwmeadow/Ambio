@@ -64,3 +64,20 @@ test('contract gaps are offered to an agent that starts debugging', () => {
   assert.equal(typo.length, 1, 'a typo is one gap, not two')
   assert.deepEqual(infraGaps({ ...input, nodes: [] }), [], 'gaps on unknown or dismissed nodes are not mentioned')
 })
+
+test('a gateway is listed as routing, never as a place to put systems', () => {
+  const text = infraSummary({
+    ...input,
+    nodes: [
+      { id: 'gw', name: 'Amazon API Gateway', category: 'platform', subtype: 'gateway', service: 'aws/api-gateway', status: 'proposed' },
+      { id: 'fn', name: 'AWS Lambda', category: 'platform', service: 'aws/lambda', status: 'proposed' },
+    ],
+    edges: [], contents: [], requirements: [], unresolved: [],
+    edgeKinds: { platform: ['DEPLOYS_TO', 'RUNS_ON'] },
+  })
+  const gateway = text.split('\n\n').find(block => block.includes('API Gateway'))
+  const lambda = text.split('\n\n').find(block => block.includes('AWS Lambda'))
+  assert.match(gateway, /Not a host/)
+  assert.doesNotMatch(gateway, /Record as/)
+  assert.match(lambda, /Record as: DEPLOYS_TO, RUNS_ON/)
+})

@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- API Gateway is no longer treated as hosting. It is listed with your services
+  as a gateway, never drawn as an empty frame, and mapping places the code
+  behind it on what runs it, such as Lambda. A built frontend served by a CDN
+  is placed on that CDN.
 - A hosting platform with nothing on it is no longer drawn as an empty frame
   after Confirm All. It stays in the Infrastructure sidebar as "not on the
   map", with Show on map for when you want to drop systems into it.

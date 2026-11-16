@@ -120,6 +120,7 @@ import { LivingFlowOverlay } from './LivingFlowOverlay'
 import { RunTraceOverlay } from './RunTraceOverlay'
 import { InfraSidebarLinks } from './InfraSidebarLinks'
 import { hostsOnMap, incomingHostingParents } from './hostingPlan'
+import { holdsSystems } from './infraRoles'
 import { dropFrameAt, type DropFrame } from './dropTarget'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
@@ -619,7 +620,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const infraDetailsWorkspaceId = useGraphStore(s => s.infraDetailsWorkspaceId)
   const hostingEvidenceReady = !currentProject || infraDetailsWorkspaceId === currentProject.id
   const confirmedHosts = useMemo(
-    () => liveInfraNodes.filter(node => (node.status ?? 'confirmed') === 'confirmed' && node.category === 'platform'
+    () => liveInfraNodes.filter(node => (node.status ?? 'confirmed') === 'confirmed' && holdsSystems(node)
       && !(infraConfirmation?.workspaceId === currentProject?.id && infraConfirmation?.ids.has(node.id))),
     [liveInfraNodes, currentProject?.id, infraConfirmation],
   )
