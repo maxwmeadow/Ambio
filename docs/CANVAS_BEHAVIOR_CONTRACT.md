@@ -1085,9 +1085,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   card beside it; with the control absent (no sheet open, no Git) the card sits
   over the canvas unanchored. A stop may show a hidden panel, and puts it back
   when the person moves on or closes the tour.
-- The tour is offered once per person, as an invitation the first time a
-  project with a finished mapping review reaches the Floor, and never opens by
-  itself. Help → Getting Started reopens it where it was left, or from the start
+- The tour is offered once per person, in a welcome modal the first time a
+  project with a finished mapping review reaches the Floor: Take the tour,
+  Not now, Escape or a click outside. It is never a lane notice, which was too
+  easy to miss (Max, 2026-11-16), and the tour itself never opens by itself. Help → Getting Started reopens it where it was left, or from the start
   once it was finished.
 - The launcher Command Deck derives recent-project signals from each durable
   project database: unreviewed claims, unexplained work, drift, active agents,

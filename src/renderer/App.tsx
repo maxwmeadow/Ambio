@@ -18,6 +18,7 @@ import { ArchitectureProposalPanel } from './components/ArchitectureProposalPane
 import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
 import { TourCard } from './components/TourCard'
+import { TourWelcome } from './components/TourWelcome'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
 import { HomeScreen } from './screens/HomeScreen'
@@ -379,12 +380,7 @@ export default function App() {
   // the Floor after a mapping review, and never opens by itself.
   useEffect(() => {
     if (E2E_MODE || !currentProject?.reviewCompletedAt || reviewActive) return
-    const tour = useTutorialStore.getState()
-    if (tour.offered) return
-    tour.markOffered()
-    raiseInvitation('tour-offer', 'New to Ambio?',
-      'A short tour explains each part. Page through at your own pace, or open it later from Help, Getting Started.',
-      [{ label: 'Take the tour', primary: true, run: () => { resolveInterruption('tour-offer'); useTutorialStore.getState().start(0) } }])
+    useTutorialStore.getState().offerWelcome()
   }, [currentProject, reviewActive])
 
   // Command shortcuts live in GlobalCommands; Escape still closes search.
@@ -1103,6 +1099,7 @@ export default function App() {
           <ReplayBar />
 
           <TourCard />
+          <TourWelcome />
 
           </div>
         </div>

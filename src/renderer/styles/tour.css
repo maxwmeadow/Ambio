@@ -119,3 +119,84 @@
 @media (prefers-reduced-motion: reduce) {
   .ambio-tour, .ambio-tour__highlight { transition: none; }
 }
+
+/* The one-time welcome (components/TourWelcome.tsx): a modal, so the offer
+   is seen; same paper as the tour card, primary action centred. */
+.ambio-welcome-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10010;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--dialog-scrim);
+  animation: ambio-welcome-scrim 0.2s ease-out both;
+}
+
+.ambio-welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: min(480px, 100%);
+  padding: 28px 36px 22px;
+  border: 1px solid #737d78;
+  border-top: 3px solid #2f5f56;
+  background: #e8e6df;
+  color: #28332f;
+  text-align: center;
+  font: 14px/1.6 var(--font-ui);
+  animation: ambio-welcome-in 0.28s ease-out both;
+}
+
+.ambio-welcome__sketch { width: 100%; max-width: 320px; margin-bottom: 18px; }
+.ambio-welcome__edges path { fill: none; stroke: #7f8984; stroke-width: 1.5; }
+.ambio-welcome__system { fill: #d6d3ca; stroke: #5d6863; stroke-width: 1.5; }
+.ambio-welcome__planned {
+  fill: #e1ece8;
+  stroke: #2f5f56;
+  stroke-width: 1.5;
+  stroke-dasharray: 5 4;
+  animation: ambio-welcome-plan 1.6s ease-in-out 0.3s both;
+}
+.ambio-welcome__labels text {
+  fill: #28332f;
+  font: 600 11px var(--font-mono);
+  text-anchor: middle;
+}
+
+.ambio-welcome__title {
+  margin: 0 0 10px;
+  font: 600 22px/1.25 var(--font-ui);
+  color: #1f2a26;
+}
+
+.ambio-welcome__body { margin: 0 0 22px; max-width: 380px; }
+
+.ambio-welcome__primary {
+  min-width: 180px;
+  padding: 10px 22px;
+  border: 1px solid #2f5f56;
+  background: #2f5f56;
+  color: #f7f6f1;
+  font: 600 14px/1 var(--font-ui);
+}
+.ambio-welcome__primary:hover { background: #3d7a71; }
+.ambio-welcome__primary:focus-visible { outline: 2px solid #2f5f56; outline-offset: 3px; }
+
+.ambio-welcome__secondary {
+  margin-top: 10px;
+  padding: 4px 10px;
+  color: #4b5752;
+  font-size: 13px;
+}
+.ambio-welcome__secondary:hover { color: #1f2a26; text-decoration: underline; }
+
+.ambio-welcome__hint { margin: 12px 0 0; color: #6b7570; font-size: 12px; }
+
+@keyframes ambio-welcome-scrim { from { opacity: 0; } }
+@keyframes ambio-welcome-in { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ambio-welcome-plan { from { opacity: 0; transform: translateY(6px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-welcome-backdrop, .ambio-welcome, .ambio-welcome__planned { animation: none; }
+}
