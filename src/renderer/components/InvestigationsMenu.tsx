@@ -168,7 +168,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
   return (
     <>
       {trigger && (
-        <span ref={anchorRef} className="ambio-investigations-anchor">
+        <span ref={anchorRef} className="ambio-investigations-anchor" data-tutorial-target="investigations">
           <ChromeButtonTrigger open={open} />
         </span>
       )}

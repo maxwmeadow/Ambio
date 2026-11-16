@@ -17,7 +17,7 @@ import { DeltaPanel } from './components/DeltaPanel'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
 import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
-import { OnboardingGuide } from './components/OnboardingGuide'
+import { TourCard } from './components/TourCard'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
 import { HomeScreen } from './screens/HomeScreen'
@@ -30,7 +30,8 @@ import {
 } from './projectLocalState'
 
 import { useGraphStore, connectToArchd, scheduleInfraDetails } from './store/graphStore'
-import { useOnboardingStore } from './store/onboardingStore'
+import { useTutorialStore } from './store/tutorialStore'
+import { TOUR_STOPS } from '../shared/tutorial'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
 import { useUpdateStatus } from './useUpdateStatus'
 import { emitCommand, useCommandHandlers, useOpenRecent } from './app/commands'
@@ -172,7 +173,6 @@ export default function App() {
     detailPanel: usePanelStore(s => s.detailPanel),
   }
   const [explorerOpen, setExplorerOpen] = useState(false)
-  const caseOpen = useGraphStore(state => state.caseFile !== null || state.replay !== null)
   // Shared with the canvas documents bin, so both entry points open one browser.
   const documentsOpen = useGraphStore(state => state.documentsOpen)
   const setDocumentsOpen = useGraphStore(state => state.setDocumentsOpen)
@@ -190,7 +190,6 @@ export default function App() {
   // A project created through New Project is deliberately an empty folder, so
   // it must never be diagnosed as misconfigured for being empty.
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null)
-  const enterOnboardingProject = useOnboardingStore(s => s.enterProject)
 
   const { files: graphFiles, systems: graphSystems, isIndexing: graphIndexing } =
     useGraphStore(useShallow(s => ({
@@ -376,11 +375,17 @@ export default function App() {
     }
   }, [currentProject?.id])
 
-  // Load this project's onboarding progress before anything renders against it,
-  // so opening the guide resumes where the user left off.
+  // The Getting Started tour is offered once, the first time someone reaches
+  // the Floor after a mapping review, and never opens by itself.
   useEffect(() => {
-    if (currentProject) enterOnboardingProject(currentProject.id)
-  }, [currentProject, enterOnboardingProject])
+    if (E2E_MODE || !currentProject?.reviewCompletedAt || reviewActive) return
+    const tour = useTutorialStore.getState()
+    if (tour.offered) return
+    tour.markOffered()
+    raiseInvitation('tour-offer', 'New to Ambio?',
+      'A short tour explains each part. Page through at your own pace, or open it later from Help, Getting Started.',
+      [{ label: 'Take the tour', primary: true, run: () => { resolveInterruption('tour-offer'); useTutorialStore.getState().start(0) } }])
+  }, [currentProject, reviewActive])
 
   // Command shortcuts live in GlobalCommands; Escape still closes search.
   useEffect(() => {
@@ -788,7 +793,11 @@ export default function App() {
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
-    'help.guide': () => { useOnboardingStore.getState().reveal() },
+    'help.tour': () => {
+      // Resume where it was left, unless it was finished: then start over.
+      const { stop, start } = useTutorialStore.getState()
+      start(stop === TOUR_STOPS.length - 1 ? 0 : stop)
+    },
     'project.clearRecent': () => {
       void window.ambio?.clearRecentProjects()
         .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
@@ -1093,9 +1102,7 @@ export default function App() {
           {/* Investigation Capture replay controls */}
           <ReplayBar />
 
-          {/* Setup tips wait while a case is open or replaying - in a trial
-              the first one sat on top of the replay transport. */}
-          {!E2E_MODE && !caseOpen && <OnboardingGuide projectId={currentProject.id} />}
+          <TourCard />
 
           </div>
         </div>

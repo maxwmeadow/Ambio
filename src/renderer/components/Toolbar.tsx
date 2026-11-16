@@ -138,7 +138,7 @@ export function Toolbar({
 
           <div className="ambio-command-separator" />
 
-          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Canvas tool" data-onboarding-target="dispatch">
+          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Canvas tool">
             <ChromeButton
               onClick={() => { setSelectionMode(false); setPlacingNote(false) }}
               label="Select"
@@ -180,6 +180,7 @@ export function Toolbar({
             <ChromeButton
               onClick={() => emitCommand('view.reviewChanges')}
               label="Review Changes"
+              tutorialTarget="review-changes"
               active={reviewingChanges}
               ariaExpanded={reviewingChanges}
             >
@@ -188,7 +189,7 @@ export function Toolbar({
               </svg>
             </ChromeButton>
             <InvestigationsMenu workspaceId={workspaceId} trigger />
-            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label}
+            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} tutorialTarget="code"
               active={codeOpen} ariaExpanded={codeOpen} ariaHasPopup="dialog">
               <InboxIcon name="code" size={14} />
             </ChromeButton>
@@ -196,7 +197,7 @@ export function Toolbar({
         </div>
 
         <div className="ambio-command-group ambio-command-group--search">
-          <ChromeButton onClick={onSearch} label="Search" visualLabel="Search the project…" shortcut="Ctrl+K">
+          <ChromeButton onClick={onSearch} label="Search" visualLabel="Search the project…" tutorialTarget="search" shortcut="Ctrl+K">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
             </svg>
@@ -213,6 +214,7 @@ export function Toolbar({
               onClick={() => setSidebar(current => current === 'agent' ? null : 'agent')}
               label={queuedMsgs > 0 ? `Message agent (${queuedMsgs} need attention)` : 'Message agent'}
               visualLabel="Message agent"
+              tutorialTarget="message-agent"
               active={agentMsgOpen || queuedMsgs > 0}
               ariaExpanded={agentMsgOpen}
             >

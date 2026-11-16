@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { skipAgentGuides } from './agentGuides'
+import { TOUR_STOPS } from '../../src/shared/tutorial'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
@@ -5809,4 +5810,61 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   // A row inside a host carries a line for each level it sits in.
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"] .ambio-proposal__guide')).toHaveCount(1)
   await done()
+})
+
+test('the Getting Started tour pages freely, points at real controls and resumes where it was left', async () => {
+  const openTour = async () => {
+    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Getting Started', exact: true }).click()
+  }
+  const tour = page.getByRole('dialog', { name: 'Getting started' })
+  const title = tour.getByRole('heading')
+  const highlight = page.locator('.ambio-tour__highlight')
+
+  // It never opens by itself in a test run, and only Help opens it.
+  await expect(tour).toHaveCount(0)
+  await openTour()
+  await expect(title).toHaveText(TOUR_STOPS[0].title)
+  await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled()
+  await expect(tour).toContainText(`1 of ${TOUR_STOPS.length}`)
+
+  // Every stop is reachable with Next alone; nothing waits for an action.
+  for (let index = 1; index < TOUR_STOPS.length; index++) {
+    await tour.getByRole('button', { name: 'Next' }).click()
+    await expect(title).toHaveText(TOUR_STOPS[index].title)
+    await expect(tour).not.toContainText('{')
+  }
+  await expect(tour.getByRole('button', { name: 'Done' })).toBeVisible()
+
+  // The contents jump anywhere; a stop about a toolbar control points at it.
+  await tour.getByRole('button', { name: `${TOUR_STOPS.length} of ${TOUR_STOPS.length}` }).click()
+  await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: 'Finding things' }).click()
+  await expect(title).toHaveText('Finding things')
+  await expect(highlight).toBeVisible()
+  const search = await page.locator('[data-tutorial-target="search"]').boundingBox()
+  // The ring slides from the last stop's target, so wait for it to settle.
+  await expect.poll(async () => {
+    const ring = await highlight.boundingBox()
+    return Boolean(ring && search && Math.abs(ring.x + 4 - search.x) < 2 && Math.abs(ring.y + 4 - search.y) < 2)
+  }).toBe(true)
+  await page.screenshot({ path: 'test-results/tour-search.png' })
+
+  // Arrow keys page, Escape closes, and Help resumes at the same stop.
+  await tour.press('ArrowRight')
+  await expect(title).toHaveText(TOUR_STOPS[3].title)
+  await tour.press('Escape')
+  await expect(tour).toHaveCount(0)
+  await expect(highlight).toHaveCount(0)
+  await openTour()
+  await expect(title).toHaveText(TOUR_STOPS[3].title)
+
+  // Finishing starts it over next time.
+  await tour.getByRole('button', { name: `4 of ${TOUR_STOPS.length}` }).click()
+  await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: TOUR_STOPS.at(-1)!.title }).click()
+  await tour.getByRole('button', { name: 'Done' }).click()
+  await expect(tour).toHaveCount(0)
+  await openTour()
+  await expect(title).toHaveText(TOUR_STOPS[0].title)
+  await tour.getByRole('button', { name: 'Close the tour' }).click()
+  await expect(tour).toHaveCount(0)
 })

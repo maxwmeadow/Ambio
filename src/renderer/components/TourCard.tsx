@@ -1,0 +1,180 @@
+// The Getting Started tour. One card that points at the real control a stop
+// is about and explains it. The person pages through freely: nothing waits
+// for them to do anything, and closing at any stop leaves the app as it was.
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { COMMANDS, formatAccelerator, type CommandId } from '../../shared/appMenu'
+import { TOUR_STOPS, fillShortcuts, type TourIllustration } from '../../shared/tutorial'
+import { currentPlatform, emitCommand } from '../app/commands'
+import { useTutorialStore } from '../store/tutorialStore'
+
+const CARD_WIDTH = 340
+const GAP = 14
+const MARGIN = 12
+
+interface Box { left: number; top: number; width: number; height: number }
+
+function findTarget(targets: readonly string[] | undefined): HTMLElement | null {
+  for (const target of targets ?? []) {
+    for (const element of document.querySelectorAll<HTMLElement>(`[data-tutorial-target="${target}"]`)) {
+      const rect = element.getBoundingClientRect()
+      if (rect.width > 0 && rect.height > 0) return element
+    }
+  }
+  return null
+}
+
+function sameBox(a: Box | null, b: Box | null) {
+  return a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
+}
+
+/** Beside the target where the card fits (below, above, right, left); otherwise over the canvas. */
+function placeCard(target: Box | null, height: number): { left: number; top: number } {
+  const width = Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2)
+  const clampX = (x: number) => Math.min(Math.max(x, MARGIN), window.innerWidth - width - MARGIN)
+  const clampY = (y: number) => Math.min(Math.max(y, MARGIN), window.innerHeight - height - MARGIN)
+  if (!target) return { left: clampX((window.innerWidth - width) / 2), top: clampY(window.innerHeight * 0.28) }
+  const centreX = target.left + target.width / 2 - width / 2
+  const centreY = target.top + target.height / 2 - height / 2
+  if (target.top + target.height + GAP + height <= window.innerHeight - MARGIN) {
+    return { left: clampX(centreX), top: target.top + target.height + GAP }
+  }
+  if (target.top - GAP - height >= MARGIN) return { left: clampX(centreX), top: target.top - GAP - height }
+  if (target.left + target.width + GAP + width <= window.innerWidth - MARGIN) {
+    return { left: target.left + target.width + GAP, top: clampY(centreY) }
+  }
+  if (target.left - GAP - width >= MARGIN) return { left: target.left - GAP - width, top: clampY(centreY) }
+  return { left: clampX(centreX), top: clampY(centreY) }
+}
+
+function shortcut(id: CommandId) {
+  const accelerator = COMMANDS[id]?.accelerator
+  return accelerator ? formatAccelerator(accelerator, currentPlatform()) : undefined
+}
+
+export function TourCard() {
+  const open = useTutorialStore(s => s.open)
+  const index = useTutorialStore(s => s.stop)
+  const go = useTutorialStore(s => s.go)
+  const close = useTutorialStore(s => s.close)
+  const stop = TOUR_STOPS[index]
+  const card = useRef<HTMLElement>(null)
+  const [target, setTarget] = useState<Box | null>(null)
+  const [height, setHeight] = useState(220)
+  const [contents, setContents] = useState(false)
+
+  // Show what this stop is about when it is hidden, and put it back on the
+  // way out, so paging through or closing leaves the app as it was.
+  useEffect(() => {
+    if (!open || !stop.reveal || findTarget(stop.targets)) return
+    const reveal = stop.reveal
+    emitCommand(reveal)
+    return () => emitCommand(reveal)
+  }, [open, stop])
+
+  // Targets move, open and close (sidebars animate, panels are toggled), so
+  // keep following the one on screen while the tour is open.
+  useEffect(() => {
+    if (!open) return
+    const measure = () => {
+      const rect = findTarget(stop.targets)?.getBoundingClientRect()
+      const next = rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+      setTarget(current => sameBox(current, next) ? current : next)
+    }
+    measure()
+    const timer = setInterval(measure, 200)
+    window.addEventListener('resize', measure)
+    return () => { clearInterval(timer); window.removeEventListener('resize', measure) }
+  }, [open, stop])
+
+  useLayoutEffect(() => {
+    if (open && card.current) setHeight(card.current.offsetHeight)
+  })
+
+  useEffect(() => { if (open) card.current?.focus() }, [open])
+  useEffect(() => setContents(false), [index])
+
+  if (!open) return null
+
+  const last = index === TOUR_STOPS.length - 1
+  const position = placeCard(target, height)
+
+  return (
+    <>
+      {target && (
+        <div
+          className="ambio-tour__highlight"
+          aria-hidden="true"
+          style={{ left: target.left - 4, top: target.top - 4, width: target.width + 8, height: target.height + 8 }}
+        />
+      )}
+      <section
+        ref={card}
+        className="ambio-tour"
+        role="dialog"
+        aria-modal="false"
+        aria-label="Getting started"
+        tabIndex={-1}
+        style={{ left: position.left, top: position.top, width: Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2) }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.stopPropagation(); close() }
+          else if (event.key === 'ArrowRight' && !last) go(index + 1)
+          else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
+        }}
+      >
+        <header className="ambio-tour__header">
+          <h2 className="ambio-tour__title">{stop.title}</h2>
+          <button type="button" className="ambio-tour__close" onClick={close} aria-label="Close the tour" title="Close the tour">×</button>
+        </header>
+
+        {contents ? (
+          <ol className="ambio-tour__contents" aria-label="Tour contents">
+            {TOUR_STOPS.map((item, at) => (
+              <li key={item.id}>
+                <button type="button" aria-current={at === index ? 'step' : undefined} onClick={() => go(at)}>
+                  {item.title}
+                </button>
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <div className="ambio-tour__body">
+            {stop.illustration && <Illustration kind={stop.illustration} />}
+            {stop.body.map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+          </div>
+        )}
+
+        <footer className="ambio-tour__footer">
+          <button type="button" className="ambio-tour__position" aria-expanded={contents} onClick={() => setContents(value => !value)}>
+            {contents ? 'Back to this part' : `${index + 1} of ${TOUR_STOPS.length}`}
+          </button>
+          <div className="ambio-tour__nav">
+            <button type="button" className="ambio-tour__button" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
+            {last
+              ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" onClick={() => { go(0); close() }}>Done</button>
+              : <button type="button" className="ambio-tour__button ambio-tour__button--primary" onClick={() => go(index + 1)}>Next</button>}
+          </div>
+        </footer>
+      </section>
+    </>
+  )
+}
+
+/** A small picture of a surface a new project has nothing to show in yet. */
+function Illustration({ kind }: { kind: TourIllustration }) {
+  if (kind === 'review') {
+    return (
+      <div className="ambio-tour__picture" aria-hidden="true">
+        <span className="ambio-tour__picture-label">To review</span>
+        <span className="ambio-tour__picture-row"><span>New system Billing</span><span className="ambio-tour__marks">✓ ✕</span></span>
+        <span className="ambio-tour__picture-row"><span>Move invoice.ts to Billing</span><span className="ambio-tour__marks">✓ ✕</span></span>
+      </div>
+    )
+  }
+  return (
+    <div className="ambio-tour__picture" aria-hidden="true">
+      <span className="ambio-tour__picture-row"><span>Billing</span><span className="ambio-tour__state" data-state="built">Built</span></span>
+      <span className="ambio-tour__picture-row"><span>invoice.ts</span><span className="ambio-tour__state" data-state="built">Built</span></span>
+      <span className="ambio-tour__picture-row"><span>Billing uses Email</span><span className="ambio-tour__state" data-state="differs">Differs</span></span>
+    </div>
+  )
+}

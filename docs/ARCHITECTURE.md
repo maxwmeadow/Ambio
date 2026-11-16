@@ -61,7 +61,10 @@ full name on hover. There is no permanent status footer or idle
 indexing label. On the Floor, its name appears only in the left rail, with no
 duplicate toolbar label or reserved space. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
-draft recovery, and Help → Setup Guide for the opt-in legacy tutorial.
+draft recovery, and Help → Getting Started for the tour (`shared/tutorial.ts`
+holds its stops; `components/TourCard.tsx` points at elements marked
+`data-tutorial-target`; `store/tutorialStore.ts` remembers per person whether
+it was offered and where it was left).
 `panelStore` remembers only
 the Sheet Rail and Detail Panel; older saved footer preferences are ignored.
 

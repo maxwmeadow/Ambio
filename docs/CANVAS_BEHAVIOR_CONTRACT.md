@@ -1078,12 +1078,17 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   it never substitutes sample data or calls the baseline a change.
 - Mapping Review shows how many indexed source files the proposal covers.
   Source omitted from the proposal is visible in Review's Unsorted bin.
-- The guide advances from Sheet creation to drawing to dispatch only when each
-  persisted state exists, and completes only when that exact planned node is
-  realized or flattened.
-- The legacy guide opens only from Help → Setup Guide. Project entry and
-  relaunch leave it hidden while preserving its saved progress. Hiding the
-  guide does not mark onboarding complete.
+- The Getting Started tour explains each major part of Ambio and never asks
+  the person to do anything: Next, Back, Escape, arrow keys and a contents list
+  move freely between stops, and no stop waits for an action. (Max, 2026-11-16.)
+- A stop points at the real control it describes with a ring and places its
+  card beside it; with the control absent (no sheet open, no Git) the card sits
+  over the canvas unanchored. A stop may show a hidden panel, and puts it back
+  when the person moves on or closes the tour.
+- The tour is offered once per person, as an invitation the first time a
+  project with a finished mapping review reaches the Floor, and never opens by
+  itself. Help → Getting Started reopens it where it was left, or from the start
+  once it was finished.
 - The launcher Command Deck derives recent-project signals from each durable
   project database: unreviewed claims, unexplained work, drift, active agents,
   open plans, and pending proposals.

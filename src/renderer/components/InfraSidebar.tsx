@@ -262,6 +262,7 @@ export function InfraSidebar() {
       key={`tab-${pulse}`}
       type="button"
       className="ambio-infra-sidebar-tab"
+      data-tutorial-target="infrastructure"
       data-open={open || undefined}
       data-arriving={pulse > 0 || undefined}
       onClick={() => setOpen(!open)}

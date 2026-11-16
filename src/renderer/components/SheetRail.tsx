@@ -382,7 +382,7 @@ export function SheetRail() {
   ].filter(Boolean).join(' ')
 
   return (
-    <aside className="ambio-sheet-rail" aria-label="Drawings">
+    <aside className="ambio-sheet-rail" aria-label="Drawings" data-tutorial-target="sheet-rail">
       <header className="ambio-sheet-rail__titlebar">
         <span>Drawings</span>
         <span className="ambio-sheet-rail__title-meta" aria-label={`${activeSheets.length} overlay sheets`}>

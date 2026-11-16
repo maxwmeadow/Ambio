@@ -71,7 +71,7 @@ export function AppMenuBar() {
 
   return (
     <>
-      <div className="ambio-menubar" ref={bar} role="menubar" aria-label="Application menu">
+      <div className="ambio-menubar" ref={bar} role="menubar" aria-label="Application menu" data-tutorial-target="menubar">
         {sections.map(item => (
           <button
             key={item.id}

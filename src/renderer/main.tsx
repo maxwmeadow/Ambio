@@ -15,6 +15,7 @@ import '@fontsource/jetbrains-mono/600.css'
 import '@fontsource/jetbrains-mono/700.css'
 import 'katex/dist/katex.min.css'
 import './styles/global.css'
+import './styles/tour.css'
 // Per-track stylesheets. Loading them here keeps two long-running worktrees
 // out of global.css, which is the one file guaranteed to conflict.
 import './styles/agents.css'

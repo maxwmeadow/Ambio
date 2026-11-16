@@ -79,7 +79,7 @@ export function CanvasBins({
   const showUnclassified = !readOnly || unclassified.length > 0
 
   return (
-    <div className="ambio-bins" data-drag-active={dragActive || undefined}>
+    <div className="ambio-bins" data-drag-active={dragActive || undefined} data-tutorial-target="bins">
       {/* FloatingWindow portals itself out of the Floor's DOM tree - see the
           note there for why that is load-bearing rather than cosmetic. */}
       {openBin === 'unclassified' && workspaceId && (

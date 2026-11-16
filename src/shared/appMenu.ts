@@ -74,7 +74,7 @@ export type CommandId =
   | 'agent.guidedSetup'
   | 'help.shortcuts'
   | 'help.whatsNew'
-  | 'help.guide'
+  | 'help.tour'
   | 'help.docs'
   | 'help.reportBug'
   | 'help.feedback'
@@ -162,7 +162,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
   'help.shortcuts': { id: 'help.shortcuts', label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/' },
   'help.whatsNew': { id: 'help.whatsNew', label: "What's New" },
-  'help.guide': { id: 'help.guide', label: 'Setup Guide', needsProject: true },
+  'help.tour': { id: 'help.tour', label: 'Getting Started', needsProject: true },
   'help.docs': { id: 'help.docs', label: 'Documentation' },
   'help.reportBug': { id: 'help.reportBug', label: 'Report a Bug…' },
   'help.feedback': { id: 'help.feedback', label: 'Send Feedback…' },
@@ -296,7 +296,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'help', label: 'Help', entries: [
-      command('help.shortcuts'), command('help.guide'), command('help.docs'), command('help.whatsNew'), separator,
+      command('help.shortcuts'), command('help.tour'), command('help.docs'), command('help.whatsNew'), separator,
       command('help.feedback'), command('help.reportBug'), command('help.copyDiagnostics'), command('help.openLogs'), separator,
       command('help.privacy'), command('help.license'), command('help.acknowledgements'),
       ...(mac ? [] : [separator, command('app.checkUpdates'), command('app.about')]),
