@@ -6,6 +6,7 @@ import { COMMANDS, formatAccelerator, type CommandId } from '../../shared/appMen
 import { TOUR_STOPS, fillShortcuts, type TourIllustration } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
 import { useTutorialStore } from '../store/tutorialStore'
+import { showExampleSheet, type UndoDemo } from './tourDemos'
 
 const CARD_WIDTH = 340
 const GAP = 14
@@ -87,6 +88,16 @@ export function TourCard() {
     const reveal = stop.reveal
     emitCommand(reveal)
     return () => emitCommand(reveal)
+  }, [open, stop])
+
+  // Put this stop's example on screen, and take it away when the person
+  // moves on or closes the tour, even if it is still being made.
+  useEffect(() => {
+    if (!open || stop.demo !== 'example-sheet') return
+    let undo: UndoDemo | null = null
+    let left = false
+    void showExampleSheet().then(cleanup => { if (left) void cleanup(); else undo = cleanup }).catch(() => {})
+    return () => { left = true; void undo?.() }
   }, [open, stop])
 
   // Moving on (or closing) fades the last spotlight out where it was.

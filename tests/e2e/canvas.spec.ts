@@ -5839,11 +5839,28 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled()
   await expect(tour).toContainText(`1 of ${TOUR_STOPS.length}`)
 
+  // Drawing is shown on an example sheet the tour makes and removes itself.
+  const deletedSheets: string[] = []
+  page.on('request', request => {
+    if (request.method() === 'DELETE' && /\/api\/sheets\/[^/?]+\?/.test(request.url())) deletedSheets.push(request.url().split('/api/sheets/')[1].split('?')[0])
+  })
+  const stencils = page.getByLabel('Sheet stencils')
+
   // Every stop is reachable with Next alone; nothing waits for an action.
   for (let index = 1; index < TOUR_STOPS.length; index++) {
     await tour.getByRole('button', { name: 'Next' }).click()
     await expect(title).toHaveText(TOUR_STOPS[index].title)
     await expect(tour).not.toContainText('{')
+    if (TOUR_STOPS[index].id === 'draw') {
+      await expect(stencils).toBeVisible()
+      await expect(page.getByText('Billing', { exact: true }).first()).toBeVisible()
+      await page.waitForTimeout(300)
+      await page.screenshot({ path: 'test-results/tour-example-sheet.png' })
+    }
+    if (TOUR_STOPS[index - 1].id === 'draw') {
+      await expect.poll(() => deletedSheets).toContain('sheet_new')
+      await expect(stencils).toHaveCount(0)
+    }
   }
   await expect(tour.getByRole('button', { name: 'Done' })).toBeVisible()
 

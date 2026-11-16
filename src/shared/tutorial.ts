@@ -26,6 +26,11 @@ export interface TourStop {
    */
   reveal?: CommandId
   illustration?: TourIllustration
+  /**
+   * Something the tour puts on screen for this stop and removes when the
+   * person moves on: an example sheet, so drawing is shown, not described.
+   */
+  demo?: 'example-sheet'
 }
 
 export const TOUR_STOPS: readonly TourStop[] = [
@@ -79,10 +84,12 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'draw',
     title: 'Drawing a plan',
     body: [
-      'On a sheet, drag systems, files and other elements from the stencils onto the canvas, and connect them to say what should use what.',
-      'Anything you draw is marked as planned until code exists for it.',
+      'This example sheet holds one planned system, Billing. On a sheet, drag systems, files and services from the stencils at the top left onto the canvas, and connect them to say what should use what.',
+      'Anything drawn is planned until code exists for it. The tour removes this example when you move on.',
     ],
-    targets: ['stencils', 'sheet-rail'],
+    // The whole sheet, so the stencils and the drawing are both in the light.
+    targets: ['canvas'],
+    demo: 'example-sheet',
   },
   {
     id: 'agent',
