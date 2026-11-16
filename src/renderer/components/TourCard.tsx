@@ -14,15 +14,30 @@ const MARGIN = 12
 
 interface Box { left: number; top: number; width: number; height: number }
 
-function findTarget(targets: readonly string[] | undefined): HTMLElement | null {
+/** The first of a stop's targets on screen, with the name it was found by. */
+function findTarget(targets: readonly string[] | undefined): { name: string; box: Box } | null {
   for (const target of targets ?? []) {
     for (const element of document.querySelectorAll<HTMLElement>(`[data-tutorial-target="${target}"]`)) {
       const rect = element.getBoundingClientRect()
-      if (rect.width > 0 && rect.height > 0) return element
+      if (rect.width > 0 && rect.height > 0) {
+        return { name: target, box: { left: rect.left, top: rect.top, width: rect.width, height: rect.height } }
+      }
     }
   }
   return null
 }
+
+/**
+ * What the spotlight is on. The key is the target's name ('none' for the
+ * whole app dimmed): two stops about the same thing share it, so moving
+ * between them changes the words on the card and nothing else.
+ */
+/** ready: measured on screen. Before that it is a placeholder, never faded out. */
+interface Spot { key: string; box: Box | null; ready: boolean }
+const NO_SPOT: Spot = { key: 'none', box: null, ready: false }
+
+/** How long a stop that opens something waits for it before lighting the fallback. */
+const OPEN_WAIT_MS = 700
 
 function sameBox(a: Box | null, b: Box | null) {
   return a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
@@ -74,12 +89,12 @@ export function TourCard() {
   const dimmed = useTutorialStore(s => s.open || s.welcome)
   const stop = TOUR_STOPS[index]
   const card = useRef<HTMLElement>(null)
-  const [target, setTarget] = useState<Box | null>(null)
+  const [spot, setSpot] = useState<Spot>(NO_SPOT)
   const [height, setHeight] = useState(220)
   const [contents, setContents] = useState(false)
-  // The spotlight of the stop being left, fading out while the next fades in.
-  const [leaving, setLeaving] = useState<{ id: string; box: Box | null } | null>(null)
-  const shown = useRef<{ id: string; box: Box | null } | null>(null)
+  // The spotlight being left, fading out while the next fades in.
+  const [leaving, setLeaving] = useState<Spot | null>(null)
+  const shown = useRef<Spot | null>(null)
 
   // Show what this stop is about when it is hidden, and put it back on the
   // way out, so paging through or closing leaves the app as it was.
@@ -130,30 +145,38 @@ export function TourCard() {
     return () => window.removeEventListener('keydown', guard, true)
   }, [open, close])
 
-  // Moving on (or closing) fades the last spotlight out where it was.
+  // When the spotlight moves to something else (or the tour closes), the old
+  // one fades out where it was. Staying on the same thing changes nothing.
   useLayoutEffect(() => {
     const before = shown.current
-    if (!before || (open && before.id === stop.id)) return
+    if (!before?.ready || (open && before.key === spot.key)) return
     setLeaving(before)
     const timer = setTimeout(() => setLeaving(null), 220)
     return () => clearTimeout(timer)
-  }, [open, stop.id])
-  useEffect(() => { shown.current = open ? { id: stop.id, box: target } : null })
+  }, [open, spot.key])
+  useEffect(() => { shown.current = open && spot.ready ? spot : null })
 
-  // Targets move, open and close (sidebars animate, panels are toggled), so
-  // keep following the one on screen while the tour is open. Measured before
-  // paint, so a new stop never shows its spotlight at the last stop's place.
+  // Follow the target every frame while the tour is open: panels slide in,
+  // sidebars resize, and a spotlight that lags behind them looks broken.
+  // Measured before paint, so a stop never flashes at the last stop's place.
   useLayoutEffect(() => {
-    if (!open) return
+    if (!open) { setSpot(NO_SPOT); return }
+    const started = performance.now()
+    const primary = stop.targets?.[0]
+    const opens = !!(stop.demo || stop.reveal)
+    let frame = 0
     const measure = () => {
-      const rect = findTarget(stop.targets)?.getBoundingClientRect()
-      const next = rect ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
-      setTarget(current => sameBox(current, next) ? current : next)
+      const found = findTarget(stop.targets)
+      // A stop that opens its panel keeps the last spotlight for a moment
+      // rather than lighting the button and then jumping to the panel.
+      if (opens && found?.name !== primary && performance.now() - started < OPEN_WAIT_MS) return
+      const next: Spot = found ? { key: found.name, box: found.box, ready: true } : { ...NO_SPOT, ready: true }
+      setSpot(current => current.ready && current.key === next.key && sameBox(current.box, next.box) ? current : next)
     }
+    const loop = () => { measure(); frame = requestAnimationFrame(loop) }
     measure()
-    const timer = setInterval(measure, 200)
-    window.addEventListener('resize', measure)
-    return () => { clearInterval(timer); window.removeEventListener('resize', measure) }
+    frame = requestAnimationFrame(loop)
+    return () => cancelAnimationFrame(frame)
   }, [open, stop])
 
   useLayoutEffect(() => {
@@ -169,16 +192,16 @@ export function TourCard() {
   }, [dimmed])
   useEffect(() => setContents(false), [index])
 
-  const leavingSpot = leaving && <Spotlight key={`leaving:${leaving.id}`} box={leaving.box} leaving />
+  const leavingSpot = leaving && <Spotlight key={`leaving:${leaving.key}`} box={leaving.box} leaving />
   if (!open) return leavingSpot || null
 
   const last = index === TOUR_STOPS.length - 1
-  const position = placeCard(target, height)
+  const position = placeCard(spot.box, height)
 
   return (
     <>
       {leavingSpot}
-      <Spotlight key={`spot:${stop.id}`} box={target} />
+      <Spotlight key={`spot:${spot.key}`} box={spot.box} />
       <div
         className="ambio-tour__blocker"
         aria-hidden="true"
@@ -187,7 +210,8 @@ export function TourCard() {
         onContextMenu={event => event.preventDefault()}
       />
       <section
-        key={`card:${stop.id}`}
+        // Redrawn, and so faded in, only when it moves to something else.
+        key={`card:${spot.key}`}
         ref={card}
         className="ambio-tour"
         role="dialog"

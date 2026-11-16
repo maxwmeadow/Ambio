@@ -5840,6 +5840,27 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled()
   await expect(tour).toContainText(`1 of ${TOUR_STOPS.length}`)
 
+  // Two stops about the same thing (the canvas) keep the same spotlight and
+  // card: only the words change, nothing fades out and back in.
+  await expect(highlight).toBeVisible()
+  const ring = await highlight.elementHandle()
+  const sameCard = await tour.elementHandle()
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await expect(title).toHaveText(TOUR_STOPS[1].title)
+  for (let frame = 0; frame < 10; frame++) {
+    expect(await page.locator('[data-leaving]').count()).toBe(0)
+    await page.waitForTimeout(25)
+  }
+  expect(await ring!.evaluate(element => element.isConnected)).toBe(true)
+  expect(await sameCard!.evaluate(element => element.isConnected)).toBe(true)
+  // Moving to something else does fade.
+  await tour.getByRole('button', { name: 'Next' }).click()
+  await expect(title).toHaveText(TOUR_STOPS[2].title)
+  expect(await ring!.evaluate(element => element.isConnected)).toBe(false)
+  await tour.getByRole('button', { name: 'Back' }).click()
+  await tour.getByRole('button', { name: 'Back' }).click()
+  await expect(title).toHaveText(TOUR_STOPS[0].title)
+
   // Drawing is shown on an example sheet the tour makes and removes itself.
   const deletedSheets: string[] = []
   page.on('request', request => {

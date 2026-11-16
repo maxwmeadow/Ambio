@@ -1084,8 +1084,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - A stop spotlights the real control it describes: everything else in the
   window dims, and the card sits beside it. Stops about the map spotlight the
   whole canvas and put the card in its lower-left corner, off the map, the
-  minimap and the bins. Moving between stops fades the spotlight and card out
-  and in; nothing slides. With the control absent (no sheet open, no Git) the whole app
+  minimap and the bins. When the next stop is about something else, the
+  spotlight and card fade out and in; nothing slides. When it is about the same
+  thing, only the words change. A stop that opens a panel keeps the last
+  spotlight until the panel is there, and the spotlight follows a panel as it
+  slides in. With the control absent (no sheet open, no Git) the whole app
   dims and the card sits over the canvas.
   The card is dark graphite so it never reads as another paper node. A stop may show a hidden panel, and puts it back
   when the person moves on or closes the tour.
