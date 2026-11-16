@@ -477,6 +477,7 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/architecture/changes", s.handleArchitectureChanges)
 	mux.HandleFunc("/api/systems", s.handleSystems)
 	mux.HandleFunc("/api/systems/", s.handleSystemByID)
+	mux.HandleFunc("/api/files", s.handleCreateFile)
 	mux.HandleFunc("/api/files/", s.handleFileByID)
 	mux.HandleFunc("/api/infra", s.handleInfra)
 	mux.HandleFunc("/api/infra/connect", s.handleInfraConnect)

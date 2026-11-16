@@ -1,5 +1,6 @@
 import type {
   AgentAction,
+  DbFile,
   DbSystem,
   DeltaSummary,
   FloorLayout,
@@ -135,8 +136,15 @@ export interface CheckoutChange {
   conflicted?: boolean
 }
 
-export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string): Promise<{ branch: string; files: CheckoutChange[] }> {
-  const res = await fetch(`${archdWsHttp()}/api/checkouts/changes?${checkoutQuery(workspaceId, repository)}`, { signal })
+export async function apiListChanges(workspaceId: string, signal?: AbortSignal, repository?: string, ignored?: boolean): Promise<{
+  branch: string
+  files: CheckoutChange[]
+  /** Asked for with `ignored`: what .gitignore leaves out; a whole folder ends in "/". */
+  ignored?: string[]
+}> {
+  const query = checkoutQuery(workspaceId, repository)
+  if (ignored) query.set('ignored', '1')
+  const res = await fetch(`${archdWsHttp()}/api/checkouts/changes?${query}`, { signal })
   if (!res.ok) throw new Error(await res.text() || `Unable to list changes (${res.status})`)
   return res.json()
 }
@@ -322,6 +330,26 @@ export async function apiUndoArchitecture(workspaceId: string, eventIds: number[
     try { message = (JSON.parse(message) as { error?: string }).error ?? message } catch { /* plain text */ }
     throw new Error(message.replace(/^changed since: /, ''))
   }
+}
+
+/**
+ * Make an empty file in the Floor's checkout, at a path relative to the
+ * project folder, and put it in a system (null leaves it unsorted). Rejects
+ * with archd's own explanation.
+ */
+export async function apiCreateFile(workspaceId: string, relPath: string, systemId: string | null): Promise<DbFile> {
+  const res = await fetch(`${archdWsHttp()}/api/files`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId, relPath, systemId: systemId ?? '', actor: { kind: 'human' } }),
+  })
+  if (!res.ok) {
+    const detail = await res.text()
+    let message = detail
+    try { message = (JSON.parse(detail) as { error?: string }).error || detail } catch { /* plain text */ }
+    throw new Error(message || `Unable to create ${relPath} (${res.status})`)
+  }
+  return res.json()
 }
 
 export async function apiAssignFile(fileId: string, systemId: string | null, workspaceId: string): Promise<void> {

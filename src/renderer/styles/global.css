@@ -445,6 +445,69 @@ a { color: var(--accent); text-decoration: none; }
   white-space: nowrap;
 }
 
+/* Git status: the name takes the colour, a file adds its letter and a system
+   or folder a dot for what is inside it. */
+.source-explorer__row[data-git='modified'] { --source-explorer-git: #e2c08d; }
+.source-explorer__row:is([data-git='added'], [data-git='untracked']) { --source-explorer-git: #86cf9c; }
+.source-explorer__row[data-git='renamed'] { --source-explorer-git: #8dbfe6; }
+.source-explorer__row[data-git='conflicted'] { --source-explorer-git: #f0938a; }
+.source-explorer__row[data-git='ignored'] { --source-explorer-git: #7f8c86; }
+.source-explorer__row[data-git] .source-explorer__label { color: var(--source-explorer-git); }
+.source-explorer__row[data-git='ignored'] svg { opacity: 0.55; }
+.source-explorer__git {
+  flex-shrink: 0;
+  margin-inline-start: auto;
+  padding-inline-start: 6px;
+  color: var(--source-explorer-git);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+}
+.source-explorer__git[data-contains]::before {
+  content: '';
+  display: block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.8;
+}
+
+/* A file being named: the row is the name box, with its folder under it in Systems. */
+.source-explorer__draft-name {
+  flex: 1;
+  min-width: 0;
+  padding: 1px 5px;
+  border: 1px solid #5f8f80;
+  border-radius: 3px;
+  background: #18211e;
+  color: #fffdf5;
+  font: inherit;
+}
+.source-explorer__draft-name:focus-visible { outline: 1px solid #9bc8b9; outline-offset: 0; }
+.source-explorer__draft-where,
+.source-explorer__draft-error {
+  margin: 0;
+  padding: 0 8px 4px calc(44px + var(--source-explorer-indent));
+  color: #a9b4af;
+  font-size: 11px;
+}
+.source-explorer__draft-where span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.source-explorer__draft-where select {
+  max-width: 100%;
+  border: 1px solid #3d4f48;
+  border-radius: 3px;
+  background: #18211e;
+  color: inherit;
+  font: inherit;
+}
+.source-explorer__draft-error { color: #f0938a; }
+
 .source-explorer__empty { margin: 8px 10px; color: #a9b4af; font-size: 12px; }
 
 .source-preview-header {

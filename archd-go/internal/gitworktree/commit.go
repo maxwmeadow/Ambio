@@ -45,6 +45,22 @@ func ReadChanges(dir string) ([]Change, error) {
 	return parseChanges(output, strings.TrimSpace(string(prefixOutput))), nil
 }
 
+// ReadIgnored lists what .gitignore leaves out of the checkout's folder,
+// relative to it. A folder ignored as a whole is one entry ending in "/".
+func ReadIgnored(dir string) ([]string, error) {
+	output, err := gitOutput(dir, "ls-files", "--others", "--ignored", "--exclude-standard", "--directory", "-z")
+	if err != nil {
+		return nil, err
+	}
+	ignored := []string{}
+	for _, raw := range bytes.Split(output, []byte{0}) {
+		if len(raw) > 0 {
+			ignored = append(ignored, string(raw))
+		}
+	}
+	return ignored, nil
+}
+
 // parseChanges reads `git status --porcelain=v2 -z`, whose paths are relative
 // to the repository; prefix is the checkout folder's place in it.
 func parseChanges(output []byte, prefix string) []Change {
