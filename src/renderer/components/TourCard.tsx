@@ -56,6 +56,8 @@ export function TourCard() {
   const index = useTutorialStore(s => s.stop)
   const go = useTutorialStore(s => s.go)
   const close = useTutorialStore(s => s.close)
+  // The tour and its welcome both dim the window, native controls included.
+  const dimmed = useTutorialStore(s => s.open || s.welcome)
   const stop = TOUR_STOPS[index]
   const card = useRef<HTMLElement>(null)
   const [target, setTarget] = useState<Box | null>(null)
@@ -91,6 +93,11 @@ export function TourCard() {
   })
 
   useEffect(() => { if (open) card.current?.focus() }, [open])
+  useEffect(() => {
+    if (!dimmed) return
+    void window.ambio?.setTitleBarDimmed?.(true)
+    return () => { void window.ambio?.setTitleBarDimmed?.(false) }
+  }, [dimmed])
   useEffect(() => setContents(false), [index])
 
   if (!open) return null

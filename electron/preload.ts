@@ -186,6 +186,8 @@ contextBridge.exposeInMainWorld('ambio', {
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:is-maximized'),
   setTitleBarHeight: (height: number): Promise<void> =>
     ipcRenderer.invoke('window:set-title-bar-height', height),
+  setTitleBarDimmed: (dimmed: boolean): Promise<void> =>
+    ipcRenderer.invoke('window:set-title-bar-dimmed', dimmed),
   onMaximizedChange: (callback: (maximized: boolean) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, max: boolean) => callback(max)
     ipcRenderer.on('window:maximized-change', handler)
@@ -481,6 +483,7 @@ declare global {
       close: () => Promise<void>
       isMaximized: () => Promise<boolean>
       setTitleBarHeight: (height: number) => Promise<void>
+      setTitleBarDimmed: (dimmed: boolean) => Promise<void>
       onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
       onArchdStatus: (callback: (status: ArchdStatus) => void) => () => void
       archdPortsSync: () => { api: number; ws: number; runtime: number }

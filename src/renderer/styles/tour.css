@@ -147,7 +147,8 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: var(--dialog-scrim);
+  /* The tour's own dimming, so the native window controls can match it. */
+  background: rgba(14, 19, 17, 0.58);
   animation: ambio-welcome-scrim 0.2s ease-out both;
 }
 

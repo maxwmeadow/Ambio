@@ -2269,20 +2269,32 @@ function setupIPC(): void {
     return mainWindow?.isMaximized() ?? false
   })
 
-  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
-    if (mainWindow && !mainWindow.isDestroyed() && process.platform === 'win32') {
-      try {
-        // Reserve the bottom 2px for the title bar's underline (highlight + border)
-        // so the native caption overlay does not paint over them on Windows.
-        mainWindow.setTitleBarOverlay({
-          color: '#26332f',
-          symbolColor: '#f2f1eb',
-          height: Math.max(0, height - 2),
-        })
-      } catch {
-        // Ignore if unsupported
-      }
+  // Windows draws the window controls itself, outside the page, so a dimmed
+  // page (the Getting Started tour) has to dim them here to match.
+  let titleBarHeight = 32
+  let titleBarDimmed = false
+  const applyTitleBarOverlay = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return
+    try {
+      mainWindow.setTitleBarOverlay(titleBarDimmed
+        // #26332f and #f2f1eb under the tour's rgba(14, 19, 17, 0.58).
+        ? { color: '#18201e', symbolColor: '#6e706d', height: titleBarHeight }
+        : { color: '#26332f', symbolColor: '#f2f1eb', height: titleBarHeight })
+    } catch {
+      // Ignore if unsupported
     }
+  }
+
+  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
+    // Reserve the bottom 2px for the title bar's underline (highlight + border)
+    // so the native caption overlay does not paint over them on Windows.
+    titleBarHeight = Math.max(0, height - 2)
+    applyTitleBarOverlay()
+  })
+
+  ipcMain.handle('window:set-title-bar-dimmed', (_event, dimmed: boolean) => {
+    titleBarDimmed = dimmed === true
+    applyTitleBarOverlay()
   })
 }
 

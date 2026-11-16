@@ -5821,10 +5821,20 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   const title = tour.getByRole('heading')
   const highlight = page.locator('.ambio-tour__highlight')
 
+  // Windows draws the window controls itself; record the colour it is given.
+  await app.evaluate(({ BrowserWindow }) => {
+    const window = BrowserWindow.getAllWindows()[0] as any
+    const set = window.setTitleBarOverlay.bind(window)
+    ;(globalThis as any).overlayColors = []
+    window.setTitleBarOverlay = (options: { color?: string }) => { (globalThis as any).overlayColors.push(options.color); return set(options) }
+  })
+  const overlayColor = () => app.evaluate(() => ((globalThis as any).overlayColors as string[]).at(-1))
+
   // It never opens by itself in a test run, and only Help opens it.
   await expect(tour).toHaveCount(0)
   await openTour()
   await expect(title).toHaveText(TOUR_STOPS[0].title)
+  if (process.platform === 'win32') await expect.poll(overlayColor).toBe('#18201e')
   await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled()
   await expect(tour).toContainText(`1 of ${TOUR_STOPS.length}`)
 
@@ -5855,6 +5865,7 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   await tour.press('Escape')
   await expect(tour).toHaveCount(0)
   await expect(highlight).toHaveCount(0)
+  if (process.platform === 'win32') await expect.poll(overlayColor).toBe('#26332f')
   await openTour()
   await expect(title).toHaveText(TOUR_STOPS[3].title)
 
