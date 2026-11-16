@@ -5819,7 +5819,8 @@ test('the Getting Started tour pages freely, points at real controls and resumes
   }
   const tour = page.getByRole('dialog', { name: 'Getting started' })
   const title = tour.getByRole('heading')
-  const highlight = page.locator('.ambio-tour__highlight')
+  // The stop being left fades out beside the new one for a moment; follow the new one.
+  const highlight = page.locator('.ambio-tour__highlight:not([data-leaving])')
 
   // Windows draws the window controls itself; record the colour it is given.
   await app.evaluate(({ BrowserWindow }) => {

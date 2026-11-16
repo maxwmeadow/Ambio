@@ -27,12 +27,25 @@ function sameBox(a: Box | null, b: Box | null) {
   return a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
 }
 
-/** Beside the target where the card fits (below, above, right, left); otherwise over the canvas. */
+/** A target this big (the canvas) is shown by keeping the card off it, not beside it. */
+function isLarge(target: Box) {
+  return target.width * target.height > window.innerWidth * window.innerHeight * 0.4
+}
+
+/**
+ * Beside the target where the card fits (below, above, right, left). Inside a
+ * large target, in its lower-left corner: clear of the minimap (top right),
+ * the bins (bottom right) and most of the map. With nothing to point at, centred.
+ */
 function placeCard(target: Box | null, height: number): { left: number; top: number } {
   const width = Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2)
   const clampX = (x: number) => Math.min(Math.max(x, MARGIN), window.innerWidth - width - MARGIN)
   const clampY = (y: number) => Math.min(Math.max(y, MARGIN), window.innerHeight - height - MARGIN)
   if (!target) return { left: clampX((window.innerWidth - width) / 2), top: clampY(window.innerHeight * 0.28) }
+  if (isLarge(target)) {
+    // 48px in: past the infrastructure tab on the canvas's left edge.
+    return { left: clampX(target.left + 48), top: clampY(target.top + target.height - height - 24) }
+  }
   const centreX = target.left + target.width / 2 - width / 2
   const centreY = target.top + target.height / 2 - height / 2
   if (target.top + target.height + GAP + height <= window.innerHeight - MARGIN) {
@@ -63,6 +76,9 @@ export function TourCard() {
   const [target, setTarget] = useState<Box | null>(null)
   const [height, setHeight] = useState(220)
   const [contents, setContents] = useState(false)
+  // The spotlight of the stop being left, fading out while the next fades in.
+  const [leaving, setLeaving] = useState<{ id: string; box: Box | null } | null>(null)
+  const shown = useRef<{ id: string; box: Box | null } | null>(null)
 
   // Show what this stop is about when it is hidden, and put it back on the
   // way out, so paging through or closing leaves the app as it was.
@@ -73,9 +89,20 @@ export function TourCard() {
     return () => emitCommand(reveal)
   }, [open, stop])
 
+  // Moving on (or closing) fades the last spotlight out where it was.
+  useLayoutEffect(() => {
+    const before = shown.current
+    if (!before || (open && before.id === stop.id)) return
+    setLeaving(before)
+    const timer = setTimeout(() => setLeaving(null), 220)
+    return () => clearTimeout(timer)
+  }, [open, stop.id])
+  useEffect(() => { shown.current = open ? { id: stop.id, box: target } : null })
+
   // Targets move, open and close (sidebars animate, panels are toggled), so
-  // keep following the one on screen while the tour is open.
-  useEffect(() => {
+  // keep following the one on screen while the tour is open. Measured before
+  // paint, so a new stop never shows its spotlight at the last stop's place.
+  useLayoutEffect(() => {
     if (!open) return
     const measure = () => {
       const rect = findTarget(stop.targets)?.getBoundingClientRect()
@@ -92,7 +119,8 @@ export function TourCard() {
     if (open && card.current) setHeight(card.current.offsetHeight)
   })
 
-  useEffect(() => { if (open) card.current?.focus() }, [open])
+  // The card is redrawn for each stop (so it fades in), which loses focus.
+  useEffect(() => { if (open) card.current?.focus() }, [open, index])
   useEffect(() => {
     if (!dimmed) return
     void window.ambio?.setTitleBarDimmed?.(true)
@@ -100,24 +128,18 @@ export function TourCard() {
   }, [dimmed])
   useEffect(() => setContents(false), [index])
 
-  if (!open) return null
+  const leavingSpot = leaving && <Spotlight key={`leaving:${leaving.id}`} box={leaving.box} leaving />
+  if (!open) return leavingSpot || null
 
   const last = index === TOUR_STOPS.length - 1
   const position = placeCard(target, height)
 
   return (
     <>
-      {/* Everything but the part being explained fades back; with nothing
-          to point at, the whole app does, so the card is what you see. */}
-      {target ? (
-        <div
-          className="ambio-tour__highlight"
-          aria-hidden="true"
-          data-large={target.width * target.height > window.innerWidth * window.innerHeight * 0.4 || undefined}
-          style={{ left: target.left - 4, top: target.top - 4, width: target.width + 8, height: target.height + 8 }}
-        />
-      ) : <div className="ambio-tour__dim" aria-hidden="true" />}
+      {leavingSpot}
+      <Spotlight key={`spot:${stop.id}`} box={target} />
       <section
+        key={`card:${stop.id}`}
         ref={card}
         className="ambio-tour"
         role="dialog"
@@ -166,6 +188,23 @@ export function TourCard() {
         </footer>
       </section>
     </>
+  )
+}
+
+/**
+ * Everything but the part being explained dims; with nothing to point at, the
+ * whole app does, so the card is what you see. Fades in and out, never slides.
+ */
+function Spotlight({ box, leaving = false }: { box: Box | null; leaving?: boolean }) {
+  if (!box) return <div className="ambio-tour__dim" aria-hidden="true" data-leaving={leaving || undefined} />
+  return (
+    <div
+      className="ambio-tour__highlight"
+      aria-hidden="true"
+      data-large={isLarge(box) || undefined}
+      data-leaving={leaving || undefined}
+      style={{ left: box.left - 4, top: box.top - 4, width: box.width + 8, height: box.height + 8 }}
+    />
   )
 }
 

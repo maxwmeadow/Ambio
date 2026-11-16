@@ -16,8 +16,7 @@
   box-shadow: 0 14px 44px rgba(6, 10, 9, 0.5);
   font: 13px/1.55 var(--font-ui);
   outline: none;
-  transition: left 0.2s ease-out, top 0.2s ease-out;
-  animation: ambio-tour-in 0.18s ease-out both;
+  animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 
 .ambio-tour__header {
@@ -120,7 +119,7 @@
   border: 2px solid #5fa596;
   box-shadow: 0 0 0 200vmax rgba(14, 19, 17, 0.58);
   pointer-events: none;
-  transition: left 0.25s ease-out, top 0.25s ease-out, width 0.25s ease-out, height 0.25s ease-out;
+  animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 .ambio-tour__highlight[data-large] { border-color: transparent; }
 
@@ -130,12 +129,19 @@
   z-index: 1499;
   background: rgba(14, 19, 17, 0.58);
   pointer-events: none;
+  animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 
-@keyframes ambio-tour-in { from { opacity: 0; transform: translateY(4px); } }
+/* Moving between stops fades one spotlight out as the next fades in; nothing slides. */
+.ambio-tour__highlight[data-leaving],
+.ambio-tour__dim[data-leaving] { animation: ambio-tour-fade-out 0.22s ease-in both; }
+
+@keyframes ambio-tour-fade-in { from { opacity: 0; } }
+@keyframes ambio-tour-fade-out { to { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambio-tour, .ambio-tour__highlight { transition: none; animation: none; }
+  .ambio-tour, .ambio-tour__highlight, .ambio-tour__dim { animation: none; }
+  .ambio-tour__highlight[data-leaving], .ambio-tour__dim[data-leaving] { display: none; }
 }
 
 /* The one-time welcome (components/TourWelcome.tsx): a modal, so the offer
