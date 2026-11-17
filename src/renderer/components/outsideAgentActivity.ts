@@ -54,7 +54,6 @@ export function actionWorkItem(action: AgentAction): WorkItem {
     status: failed ? 'failed' : 'completed',
     ...(input ? { input } : {}),
     ...(failed ? { output: action.error || output || '' } : output ? { output } : {}),
-    ...(action.targets.length ? { targets: action.targets } : {}),
   }
 }
 

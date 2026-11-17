@@ -2,7 +2,7 @@ import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
 import type { ChatPart } from '../../shared/agentChat'
-import { completedFileStep, type AgentFileStep, type AgentFileTarget } from '../../shared/agentFileActivity'
+import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentMessageContent } from './AgentMessageContent'
 import { InboxIcon } from './InboxIcon'
 import { inputSummary, isGenericTool, projectPath, statusLabel, STEP_VERBS, stepsSummary, toolActivityLabel, toolRow, toolWords } from './agentActivity'
@@ -27,20 +27,12 @@ export interface WorkItem {
   input?: string
   output?: string
   diff?: string
-  /** Map nodes the step touched, when known, so it can show them. */
-  targets?: string[]
   fileTargets?: AgentFileTarget[]
   runId?: string
   /** Still being written; the caret follows it. */
   live?: boolean
 }
 
-/**
- * How a step shows the map nodes it touched. Provided where there is a map
- * (the agent panel); without it, as in setup, steps offer no map link.
- */
-export const StepTargetsContext = createContext<((nodeIds: string[]) => void) | null>(null)
-export const StepFilesContext = createContext<{ lookup: (path: string) => string | undefined; show: (id: string) => void } | null>(null)
 export const FileStepFocusContext = createContext<Pick<AgentFileStep, 'itemId' | 'runId'> | null>(null)
 const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'runId'> | null) =>
   !!focus && item.key === focus.itemId && item.runId === focus.runId
@@ -191,14 +183,7 @@ function ToolLine({ item, rootPath }: { item: WorkItem; rootPath?: string }) {
   const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
   const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
     : status === 'running' || status === 'waiting' ? status : ''
-  const showTargets = useContext(StepTargetsContext)
-  const fileContext = useContext(StepFilesContext)
-  const targets = showTargets && item.targets?.length ? item.targets : undefined
-  const fileLinks = fileContext && (completedFileStep(item.status) || status === 'running') && !failed ? (item.fileTargets ?? []).flatMap(target => {
-    const id = fileContext.lookup(target.path)
-    return id ? [{ id, path: target.path }] : []
-  }) : []
-  const more = !!(item.input || item.output || item.diff || targets || fileLinks.length)
+  const more = !!(item.input || item.output || item.diff)
   const line = <>
     <span className="ambio-turn__verb" data-badge={fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase()}>{verb}</span>
     <span className="ambio-turn__what">
@@ -217,12 +202,6 @@ function ToolLine({ item, rootPath }: { item: WorkItem; rootPath?: string }) {
       {item.input && <section><h4>Asked</h4><pre>{item.input}</pre></section>}
       {item.diff && <section><h4>Changes</h4><pre>{item.diff}</pre></section>}
       {item.output && <section><h4>{failed ? 'Error' : 'Answer'}</h4><pre>{item.output}</pre></section>}
-      {targets && <button type="button" className="ambio-turn__show-targets" onClick={() => showTargets!(targets)}>
-        Show on map{targets.length > 1 ? ` (${targets.length})` : ''}
-      </button>}
-      {fileLinks.map(({ id, path }) => <button key={id} type="button" className="ambio-turn__show-targets" onClick={() => fileContext!.show(id)} title={path}>
-        {fileLinks.length > 1 ? `Show ${path.split(/[\\/]/).at(-1)} on map` : 'Show on map'}
-      </button>)}
     </div>}
   </div>
 }

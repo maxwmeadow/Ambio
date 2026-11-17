@@ -487,7 +487,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `sheet-zoom-linux-e2e` The sheet zoom scenario in `tests/e2e/canvas-performance.spec.ts` never mounted a Flow node in three attempts in [Linux CI run 43161046298](https://github.com/maxwmeadow/Ambio/actions/runs/43161046298). Recheck on current main. (2026-11-17, CI timings)
 
+- ⬜ `outside-agent-fixture-chat-banner` The recorded external activity desktop fixture shows a chat:list “Open this project before starting a conversation” banner while its mocked history renders. Give the fixture a matching chat project. (2026-11-17, reasoning buttons)
+
 ## Done log
+
+- 2026-11-17 `reasoning-map-buttons` Removed Show on map buttons from reasoning and tool details for Ambio chat, connected clients and recorded external activity. (`main`)
 
 - 2026-11-16 `infra-profiles` Replaced the free-text record with layered profiles: every category and subtype defines the items it holds and its settings, 14 providers add what they ask of everything on them, and 194 of 212 catalog services add their own. People, agents and detection write the same items, merged per attribute with authorship. Properties restyled with the inspector's own parts. (`codex/infrastructure-properties`)
 

@@ -54,7 +54,6 @@ test('a recorded call reads as an Ambio step that opens to what it was asked and
   assert.equal(item.kind, 'tool')
   assert.equal(item.input, '{ "op": "assign" }')
   assert.equal(item.output, '{ "ok": true }')
-  assert.deepEqual(item.targets, ['s1'])
   const failed = actionWorkItem(action(8, 'codex', 1, { status: 'error', error: 'no such system', detail: 'not json' }))
   assert.equal(failed.status, 'failed')
   assert.equal(failed.output, 'no such system')

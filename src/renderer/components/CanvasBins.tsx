@@ -44,19 +44,7 @@ export function CanvasBins({
   readOnly = false,
 }: CanvasBinsProps) {
   const [openBin, setOpenBin] = useState<'unclassified' | null>(null)
-  const [focusFile, setFocusFile] = useState<{ id: string }>()
   const sorted = useMemo(() => sortForBin(unclassified), [unclassified])
-  useEffect(() => {
-    if (readOnly || !sorted.length) return
-    const show = (event: Event) => {
-      const id: string = (event as CustomEvent<string>).detail
-      if (!sorted.some(file => file.id === id)) return
-      event.preventDefault()
-      setFocusFile({ id }); setOpenBin('unclassified')
-    }
-    window.addEventListener('ambio:show-unsorted-file', show)
-    return () => window.removeEventListener('ambio:show-unsorted-file', show)
-  }, [sorted, readOnly])
 
   // A file that lands unsorted no longer materialises on the Floor, so the
   // arrival is announced here instead - on the thing it actually landed in.
@@ -98,7 +86,6 @@ export function CanvasBins({
         <BinCanvasWindow
           workspaceId={workspaceId}
           files={sorted}
-          focusFile={focusFile}
           onClose={() => setOpenBin(null)}
         />
       )}

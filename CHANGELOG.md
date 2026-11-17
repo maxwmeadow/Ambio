@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agent reasoning and tool details show inputs, outputs and changes without
+  Show on map buttons.
+
 - Every piece of infrastructure now has a profile that you and your agent
   fill together: a database's tables and schema, a host's services and the
   variables to set, a queue's topics. Each type has its own, and providers add

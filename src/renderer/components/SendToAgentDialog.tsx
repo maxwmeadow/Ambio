@@ -1,6 +1,6 @@
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { canvasScene } from '../canvas/scene/canonicalScene'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
@@ -13,8 +13,7 @@ import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { WorkOrderReview } from './WorkOrderReview'
 import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery } from './AgentDelivery'
-import { AgentRunTurn, FileStepFocusContext, StepFilesContext, StepTargetsContext } from './AgentTurn'
-import { indexedAgentFile } from '../canvas/agentFileActivity'
+import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
@@ -142,10 +141,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const { getNode } = useReactFlow()
   const flowStore = useStoreApi()
   const showOnMap = useShowOnMap(true, { duration: 300, maxZoom: 1.2, padding: .5 })
-  const showFile = useCallback((id: string) => {
-    if (window.dispatchEvent(new CustomEvent('ambio:show-unsorted-file', { detail: id, cancelable: true }))) showOnMap(id)
-  }, [showOnMap])
-  const fileContext = useMemo(() => ({ lookup: (path: string) => indexedAgentFile(graph.files, path)?.id, show: showFile }), [graph.files, showFile])
   const commandHost = delivery.hosts.find(host => host.id === delivery.hostId && host.route === 'run')
   useEffect(() => {
     setAgentCommands([])
@@ -178,7 +173,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const outside = useMemo(() => outsideActivity(agentActions, runWindows, turnSessionIds)
     .filter(group => clock - group.lastAt < 2 * 60 * 60_000).slice(0, 3), [agentActions, runWindows, turnSessionIds, clock])
   const sessionGoals = useMemo(() => new Map(workSessions.map(session => [session.id, session.goal])), [workSessions])
-  const showTargets = (nodeIds: string[]) => { if (nodeIds[0]) showOnMap(nodeIds[0]) }
   // Ambio's own agent is one kind of conversation here; the open one is
   // passed in once the list says which conversations are its.
   const [chatActiveId, setChatActiveId] = useState<string | null>(null)
@@ -553,8 +547,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     </header>
     {(error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
     <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
-    <StepFilesContext.Provider value={fileContext}>
-    <StepTargetsContext.Provider value={showTargets}>
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
         {!chatCurrent && sheet.next && <button className="ambio-inbox__earlier" type="button" disabled={loadingEarlier} onClick={() => {
@@ -606,8 +598,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
-    </StepTargetsContext.Provider>
-    </StepFilesContext.Provider>
     </FileStepFocusContext.Provider>
     {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId: delivery.hostId, agent: delivery.hosts.find(host => host.id === delivery.hostId)?.label } : {})}
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}

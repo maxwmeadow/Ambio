@@ -1170,10 +1170,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   live canvas events and says Reading while the tool runs. Failure clears the
   running mark, and a completed read without a start pings on arrival. New
   reads refresh one mark per visible target. Expiry never clears a newer signal.
-- The activity mark opens its step. A file step can reveal its file,
-  including a file in the Unsorted bin. Untargeted command status belongs in
-  the conversation. Activity never moves the camera on its own. Reopening a
-  conversation does not replay its effects.
+- The activity mark opens its step. Reasoning and tool details show their
+  inputs, outputs and changes without Show on map buttons. Untargeted command
+  status belongs in the conversation. Activity never moves the camera on its
+  own. Reopening a conversation does not replay its effects.
 - An active write can mark its target as Editing. Observed edits and additions
   use the indexer's animation and label, including changes made by tools
   outside Ambio. A change label opens the agent step when Ambio has a match.

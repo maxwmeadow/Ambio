@@ -232,8 +232,8 @@ last event). A turn an outside agent took before 2026-11-16, from a handoff or
 while watching, gets its work sessions' calls as its steps; outside work in no conversation
 is grouped by agent, work session and pauses over 15 minutes, and the last
 two hours of it sit as one line each at the top of the panel
-(`OutsideAgents.tsx`). A step with map targets offers Show on map. This
-replaced the Agent Log panel (DECISIONS 2026-11-11).
+(`OutsideAgents.tsx`). Steps expand to their inputs, outputs and changes.
+This replaced the Agent Log panel (DECISIONS 2026-11-11).
 
 Native file tools in Ambio chat and agents Ambio runs also supply structured
 `AgentFileTarget` records. The chat harness's live tool-part updates and

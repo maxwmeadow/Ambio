@@ -185,8 +185,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     await step.getByRole('button', { expanded: false }).click()
     await expect(step).toContainText('"assigned": 2')
     await page.screenshot({ path: 'test-results/outside-agents.png' })
-    await step.getByRole('button', { name: 'Show on map' }).click()
-    await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('sys_canvas')
+    await expect(panel.getByRole('button', { name: /Show .*on map/ })).toHaveCount(0)
 
     // The old log is gone from the menus.
     expect(await page.evaluate(() => document.body.innerText.includes('Agent Log'))).toBe(false)
