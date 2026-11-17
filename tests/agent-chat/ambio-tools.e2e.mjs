@@ -53,7 +53,9 @@ test('Ambio chat offers the MCP servers added in Ambio, in every mode, and asks 
     project: id => ({ id, rootPath: root, name: 'Fixture' }),
     mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }),
     tools: () => ({ command: process.execPath, args: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', path.join(ROOT, 'mcp', 'ambio-tools.ts')] }),
-    assertExternalIdle: () => {}, workOrder: async () => 'Fixture work order.',
+    assertExternalIdle: () => {},
+    // A Build's prompt is its request, which carries what the person wrote.
+    workOrder: async () => 'Fixture work order: echo-tool-turn build',
   })
   t.after(async () => {
     await manager.close(); await gateway.stop(); model.closeAllConnections(); model.close()

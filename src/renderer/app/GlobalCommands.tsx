@@ -223,7 +223,6 @@ function CommandPalette({ projectOpen, platform, onClose }: {
           placeholder="Type a command…"
           aria-label="Command"
           aria-controls="ambio-palette-results"
-          spellCheck={false}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }

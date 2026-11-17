@@ -269,6 +269,8 @@ test('an ACP tool call and its updates are one item with its output, diff and ex
     { sessionUpdate: 'tool_call', toolCallId: 'edit', title: 'File a.txt', kind: 'edit', status: 'in_progress', locations: [{ path: 'a.txt' }] },
     { sessionUpdate: 'tool_call_update', toolCallId: 'edit', title: 'File /C:/project/a.txt', status: 'completed', content: [{ type: 'diff', path: 'a.txt', oldText: 'one\ntwo\n', newText: 'one\n2\n' }] },
     { sessionUpdate: 'tool_call_update', toolCallId: 'edit', status: 'completed' },
+    { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read files', kind: 'read', status: 'in_progress', locations: [{ path: 'a.txt' }, { path: 'b.txt' }] },
+    { sessionUpdate: 'tool_call_update', toolCallId: 'read', status: 'completed' },
   ])
   await client.run()
   const run = events.filter(event => event.id === 'run'), edit = events.filter(event => event.id === 'edit')
@@ -276,6 +278,8 @@ test('an ACP tool call and its updates are one item with its output, diff and ex
   // A later update without content keeps the diff, and the label the call started with.
   assert.equal(edit.at(-1).text, 'Edit · a.txt')
   assert.equal(edit.at(-1).diff, '--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+2')
+  assert.deepEqual(edit.at(-1).fileTargets, [{ path: 'a.txt', operation: 'write' }])
+  assert.deepEqual(events.findLast(event => event.id === 'read').fileTargets, [{ path: 'a.txt', operation: 'read' }, { path: 'b.txt', operation: 'read' }])
   assert.ok(!events.some(event => 'content' in event || 'toolCallId' in event))
   assert.deepEqual(usages.at(-1), { inputTokens: 100, cachedInputTokens: 40, outputTokens: 7, reasoningOutputTokens: 3, totalTokens: 107 })
 })

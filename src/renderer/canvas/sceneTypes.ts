@@ -1,6 +1,7 @@
 import type { DbSystem } from '../../shared/types'
 import type { PlannedNodeKind, PlannedNodeMetadata } from '../store/sheetStore'
 import type { NodeResizeParams } from './resizeGeometry'
+import type { AgentFileMark } from './agentAttentionProjection'
 
 // Transient choreography intent stamped onto a node so it runs a one-shot
 // animation when the live map changes: `enter` = just materialized from a
@@ -47,6 +48,7 @@ export interface AgentPresence {
 }
 
 export interface SystemNodeData {
+  agentFileMark?: AgentFileMark
   /** Review has no endpoints; disabled Floor/sheet endpoints still mount. */
   omitConnectionHandles?: boolean
   sheetChange?: SheetChange
@@ -119,6 +121,7 @@ export interface SystemNodeData {
 }
 
 export interface FileNodeData {
+  agentFileMark?: AgentFileMark
   proposedDescription?: string
   omitConnectionHandles?: boolean
   sheetChange?: SheetChange

@@ -46,6 +46,29 @@ test('long runs retain every event and compact growing snapshots without losing 
   assert.ok(fs.statSync(path.join(directory, `${run.key}.events.jsonl`)).size < 4 * 1024 * 1024)
 })
 
+test('connected drivers publish each tool phase once, scoped to the actual checkout', async t => {
+  const root = fs.realpathSync(fixture(t))
+  const steps = []
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn, async () => {}, step => steps.push(step))
+  const read = { id: 'read', kind: 'tool', text: 'Read two paths', status: 'completed', fileTargets: [{ path: 'src/a.ts', operation: 'read' }, { path: '../outside.ts', operation: 'read' }] }
+  const fail = { ...read, id: 'fail', status: 'failed' }
+  const started = { ...read, status: 'inProgress' }
+  const command = { id: 'shell', kind: 'tool', text: 'Run a check', status: 'inProgress' }
+  const messages = [command, { ...command, status: 'completed' }, { ...fail, status: 'inProgress' }, fail, started, started, read, read]
+  const code = `process.stdin.resume(); process.stdin.on('end', () => { for (const item of ${JSON.stringify(messages)}) console.log(JSON.stringify(item)) })`
+  const run = await runner.start(input(root, { args: ['-e', code], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
+  await state(runner, 'ws', 'completed', run.key)
+  const targets = [{ path: path.join(root, 'src', 'a.ts'), operation: 'read' }]
+  assert.deepEqual(steps.map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
+    { itemId: 'fail', runId: run.key, targets, phase: 'running' },
+    { itemId: 'fail', runId: run.key, targets, phase: 'failed' },
+    { itemId: 'read', runId: run.key, targets, phase: 'running' },
+    { itemId: 'read', runId: run.key, targets, phase: undefined },
+  ])
+  assert.deepEqual(runner.events('ws', run.key).find(event => event.id === 'read').fileTargets, targets)
+  assert.equal(runner.events('ws', run.key).find(event => event.id === 'shell').status, 'completed')
+})
+
 test('Antigravity mapping continues its live session and draft after a refused edit', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn)

@@ -5,7 +5,7 @@
  * files and folders stay where they are; pasted text and images that have no
  * file of their own are saved by Ambio (electron/attachments.ts) first.
  *
- * Agents receive them through get_inbox: a path to read, and pasted text in
+ * Agents receive them in their turn's prompt: a path to read, and pasted text in
  * full. Every agent can read a path, so this works with all of them; sending
  * images natively to agents that take them is a later step.
  */

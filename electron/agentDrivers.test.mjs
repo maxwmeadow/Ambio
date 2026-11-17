@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
-import { DeliveryRunner, chatDeepLink, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
+import { DeliveryRunner, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
 import { agentDriver, codexSandbox, thoughts, turnMode } from './agentDrivers.ts'
 
 const mcp = { command: 'C:\\Ambio Install\\archd.exe', args: ['mcp-run', 'runtime', 'entry'] }
@@ -71,29 +71,27 @@ test('agents Ambio runs get every permission they offer; a question or a proposa
 
 test('every destination the picker can show explains how to use it', async () => {
   const { DESTINATION_GUIDE } = await import('../src/shared/agentDelivery.ts')
-  const { buildHosts } = await import('./agentInstallers.ts')
-  for (const id of [...buildHosts().map(host => host.id), 'cursor-cli', 'devin-cli', 'antigravity-cli', '@watching', '']) {
-    assert.ok(DESTINATION_GUIDE[id]?.how.length && DESTINATION_GUIDE[id].can.length && DESTINATION_GUIDE[id].need.length, `no guide for ${id || 'manual'}`)
+  const { CLI_CLIENTS, CHAT_DELIVERY } = await import('../src/shared/agentDelivery.ts')
+  // Only agents Ambio runs, and Ambio chat, are offered (DECISIONS 2026-11-16).
+  for (const id of [...CLI_CLIENTS.map(client => client.id), CHAT_DELIVERY]) {
+    assert.ok(DESTINATION_GUIDE[id]?.how.length && DESTINATION_GUIDE[id].can.length && DESTINATION_GUIDE[id].need.length, `no guide for ${id}`)
   }
+  for (const id of ['copilot', 'cursor', 'claude-desktop', '@watching', '']) assert.equal(DESTINATION_GUIDE[id], undefined, id)
 })
 
 test('readiness is said in each kind of agent’s own terms', async () => {
-  const { deliveryReadiness, WATCHING_DELIVERY } = await import('../src/shared/agentDelivery.ts')
+  const { deliveryReadiness } = await import('../src/shared/agentDelivery.ts')
   const hosts = [
     { id: 'claude-code', label: 'Claude Code', route: 'run', available: true, detail: '' },
     { id: 'codex', label: 'Codex', route: 'run', available: false, detail: '' },
     { id: 'copilot', label: 'VS Code', route: 'open', available: true, detail: '' },
   ]
-  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, installedIds: [], watchers: 0, watchingHosts: [], ...extra })
+  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, installedIds: [], ...extra })
   // A started agent needs nothing open, and no MCP connection, to be ready.
   assert.equal(ready('claude-code').tone, 'ready')
   assert.deepEqual([ready('codex').tone, ready('codex').fix], ['blocked', 'agents'])
-  // An agent in another app needs Ambio added, then reads as ready once attached.
-  assert.equal(ready('copilot').tone, 'blocked')
-  assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'attention')
-  assert.equal(ready('copilot', { installedIds: ['copilot'], watchingHosts: ['copilot'] }).tone, 'ready')
-  assert.equal(ready(WATCHING_DELIVERY).tone, 'attention')
-  assert.equal(ready(WATCHING_DELIVERY, { watchers: 2 }).tone, 'ready')
+  // An agent in another app is asked in that app; nothing here sends to it.
+  assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'blocked')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: false } }).tone, 'ready')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'agents')
   for (const result of [ready('claude-code'), ready('copilot'), ready('', { chat: { service: 'OpenAI', keyMissing: false } })]) assert.doesNotMatch(result.text, /MCP/)
@@ -154,10 +152,10 @@ test('Claude Code tool calls become one item each, completed by their result (2.
   assert.equal(edited.diff, '--- notes.txt\n+++ notes.txt\n@@ -1,2 +1,2 @@\n alpha\n-beta\n+gamma')
   // Reads report how they went, not the file; a refused tool is an error with its reason.
   use({ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'a.ts' } })
-  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed' })
+  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed', fileTargets: [{ path: 'a.ts', operation: 'read' }] })
   use({ type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'b.ts', content: 'x' } })
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'w1', is_error: true, content: 'Permission denied by the user' })[0],
-    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user' })
+    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user', fileTargets: [{ path: 'b.ts', operation: 'write' }] })
   // A subagent's tool is still marked as its; a result for an unknown call adds nothing.
   assert.equal(use({ type: 'tool_use', id: 's1', name: 'Grep', input: { pattern: 'x' } }, 'parent').text, 'Subagent · Grep · x')
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'nobody', content: 'x' }), [])
@@ -238,7 +236,7 @@ test('each host\'s output is read for its session and for what the agent is doin
   const codex = agentDriver('codex')
   assert.equal(codex.read(JSON.stringify({ type: 'thread.started', thread_id: 't1' })).sessionId, 't1')
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Done.' } })).events, [{ kind: 'text', text: 'Done.' }])
-  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...' }])
+  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...', status: 'inProgress' }])
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'ambio', tool: 'get_inbox' } })).events, [{ kind: 'tool', text: 'Ambio · get_inbox' }])
   assert.equal(codex.read(JSON.stringify({ type: 'turn.failed', error: { message: 'quota' } })).events[0].text, 'quota')
 
@@ -246,22 +244,6 @@ test('each host\'s output is read for its session and for what the agent is doin
   const cursor = agentDriver('cursor-cli')
   assert.deepEqual(cursor.read(JSON.stringify({ type: 'tool_call', subtype: 'started', session_id: 'c1', tool_call: { readToolCall: { args: { path: 'a.ts' } } } })),
     { sessionId: 'c1', events: [{ kind: 'tool', text: 'read · a.ts' }] })
-})
-
-test('VS Code and Cursor are opened with the handoff in their chat; other editors have no such link', () => {
-  const prompt = 'Check Ambio work order 42 for "Shop & Co" (C:\\shop). Call get_inbox #1 + more'
-  const code = chatDeepLink('copilot', prompt, 'ask')
-  assert.ok(code.startsWith('vscode://GitHub.Copilot-Chat/chat?mode=ask&prompt='))
-  assert.equal(decodeURIComponent(code.split('prompt=')[1]), prompt)
-  assert.ok(chatDeepLink('copilot', prompt, 'build').includes('mode=agent'))
-  const cursor = chatDeepLink('cursor', prompt)
-  assert.ok(cursor.startsWith('cursor://anysphere.cursor-deeplink/prompt?text='))
-  // Cursor cuts a link at a raw "&" and turns "+" into a space; neither survives unencoded.
-  assert.ok(!/[&+ #]/.test(cursor.split('text=')[1]))
-  assert.equal(decodeURIComponent(cursor.split('text=')[1]), prompt)
-  // Past Cursor's limit the clipboard is used instead of a link it would reject.
-  assert.equal(chatDeepLink('cursor', 'x'.repeat(9000)), undefined)
-  for (const host of ['windsurf', 'zed', 'jetbrains', 'claude-desktop', 'antigravity']) assert.equal(chatDeepLink(host, prompt), undefined)
 })
 
 test('Antigravity\'s own CLI runs in print mode with every permission granted, and continues its conversation', t => {

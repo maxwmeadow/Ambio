@@ -44,7 +44,7 @@ boundaries after a build, or during first-run review, is the bidirectional
 thesis, not a risk to be gated. `edit_systems` carries the longest description
 in the surface for exactly that reason.
 
-## Core profile - 15 tools
+## Core profile - 13 tools
 
 | Tool | Absorbs |
 |---|---|
@@ -56,10 +56,8 @@ in the surface for exactly that reason.
 | `edit_systems` | propose, begin_session, add_chunk, commit_session, abort_session, session_status, create, update, delete, assign, merge, bulk |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
 | `edit_sheet` | list, get, create, add, move, rename, remove, restore, annotate, notes, edit_note, delete_note, connect, compare, bind, apply_nesting, resolve, reopen, export, import |
-| `get_inbox` | Atomic instruction claim/renewal with the conversation's earlier turns, or paginated context via `messageHandle` and `contextOffset`; nonblocking unless `watch: true` (a session the user asked to watch waits up to 45s for an open request) |
 | `get_build_plan` | `get_build_spec`, `get_plan_status` |
 | `plan_element` | - |
-| `reply_to_canvas` | Transactional final reply via `messageHandle`, with safe identical retries |
 | `start_work` | - |
 | `update_work` | `note_work`, `finish_work` (via `done`) |
 | `investigation` | start, hypothesis, run, verdict, note, conclude, stop, case, list, get - see INVESTIGATIONS.md |
@@ -84,8 +82,10 @@ Submitting an incomplete map records partial coverage and closes the attempt.
 
 ## Debug profile - 1 tool, off by default
 
-The inbox lifecycle, workspace binding, local authentication, and migration
-contract are documented in [INBOX_PROTOCOL.md](INBOX_PROTOCOL.md).
+There is no inbox tool (DECISIONS 2026-11-16): an agent Ambio runs is given its
+request in its prompt and Ambio records its answer, and an agent in another app
+is asked in that app. How a turn is held and answered, workspace binding and
+local authentication are documented in [INBOX_PROTOCOL.md](INBOX_PROTOCOL.md).
 Structural sheet implementation and archival are documented in [SHEET_WORKFLOW.md](SHEET_WORKFLOW.md).
 
 Set `AMBIO_MCP_PROFILE=debug` to advertise:

@@ -39,11 +39,13 @@ test('each harness invocation is described by its actual syntax', () => {
   assert.equal(commandKind('Use the ambio-map skill'), 'instruction')
 })
 
-test('connection check names the exact project and avoids claiming work', () => {
+test('connection check names the exact project and changes nothing', () => {
   const prompt = connectionCheckPrompt({ id: 'workspace-42', name: 'Draft', rootPath: '/tmp/draft' })
-  assert.match(prompt, /get_inbox with verifyOnly true and expectedWorkspaceId "workspace-42"/)
-  assert.match(prompt, /Do not claim or work on any request/)
+  assert.match(prompt, /get_architecture with scope "overview"/)
+  assert.match(prompt, /"Draft"/)
+  assert.match(prompt, /Do not change anything/)
   assert.match(prompt, /\/tmp\/draft/)
+  assert.doesNotMatch(prompt, /get_inbox/)
 })
 
 test('agents are listed installed first, then found on this computer, then the rest', async () => {

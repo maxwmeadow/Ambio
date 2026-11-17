@@ -8,6 +8,7 @@ import { attachedImagesNote, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type CommandCall } from '../src/shared/agentCommands.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
+import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agentFileTargets.ts'
 
 /**
  * How Ambio drives each agent CLI for one turn of a conversation.
@@ -19,7 +20,7 @@ import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
  * a host name.
  *
  * Continuing a session is an optimisation. The conversation itself is kept by
- * Ambio and handed to whichever agent claims the turn (get_inbox), so a host
+ * Ambio and put in the prompt of a turn that does not continue one, so a host
  * that cannot resume, or a resume that fails, loses nothing but the agent's
  * own working memory.
  */
@@ -237,7 +238,7 @@ function toolTarget(input: unknown): string {
 // replaces it with how it went, a command's output and exit code, and an
 // edit's diff. Claude 2.1.198 reports a failed command as an error result
 // beginning "Exit code N" and an edit's change as `tool_use_result.structuredPatch`.
-const claudeTools = new Map<string, { text: string; name: string; diff?: string; input?: string }>()
+const claudeTools = new Map<string, Pick<DeliveryEvent, 'text' | 'diff' | 'input' | 'fileTargets'> & { name: string }>()
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
@@ -277,8 +278,9 @@ function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'>
   const input = claudeInput(name, block.input)
   if (typeof block.id !== 'string') return { kind: 'tool', text, ...(input ? { input } : {}) }
   if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
-  claudeTools.set(block.id, { text, name, ...(diff ? { diff } : {}), ...(input ? { input } : {}) })
-  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...(diff ? { diff } : {}), ...(input ? { input } : {}) }
+  const files = nativeFileTargets(name, block.input)
+  claudeTools.set(block.id, { text, name, ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) })
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) }
 }
 
 function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | undefined {
@@ -297,6 +299,7 @@ function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | 
   return {
     // A failed call stays a step, marked failed, beside the calls around it.
     id: `claude:${block.tool_use_id}`, kind: 'tool', text: known.text, status: failed ? 'failed' : 'completed',
+    ...(known.fileTargets ? { fileTargets: known.fileTargets } : {}),
     ...(known.input ? { input: known.input } : {}),
     ...(command && content.trim() ? { output: keep(content.replace(/^Exit code \d+\n?/, ''), 16000) } : {}),
     ...(!command && failed && content.trim() ? { output: keep(content, 4000) } : {}),
@@ -348,7 +351,7 @@ function claudePermissions(turn: DriverTurn): string[] {
   const mode = turn.mapping ? 'bypassPermissions'
     : turn.access === 'ask' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
   const asks = !turn.mapping && (mode !== 'bypassPermissions' || !!turn.messageId)
-  // Ambio's own tools are how the turn is claimed and answered; they never ask.
+  // Ambio's own tools only read and record the work; they never ask.
   return ['--permission-mode', mode, ...(asks ? ['--permission-prompt-tool', 'mcp__ambio__approve_action', '--allowedTools', 'mcp__ambio'] : [])]
 }
 
@@ -460,6 +463,7 @@ export function thinkingEvents(text: unknown): DriverOutput['events'] {
 
 /** Cursor streams thinking in pieces; each session's is said whole when it completes. */
 const cursorThinking = new Map<string, string>()
+const antigravityFileSteps = new Map<string, Omit<DeliveryEvent, 'at'>>()
 
 const codex: AgentDriver = {
   resumable: true,
@@ -535,9 +539,14 @@ const codex: AgentDriver = {
     const finished = message.type === 'item.completed'
     if (item.type === 'agent_message' && finished && item.text?.trim()) return { events: [{ kind: 'text', text: prose(item.text) }] }
     if (item.type === 'reasoning' && finished && item.text?.trim()) return { events: thinkingEvents(item.text) }
-    if (item.type === 'command_execution' && !finished) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}` }] }
+    if (item.type === 'command_execution') {
+      const files = commandReadTargets(item.command_actions ?? item.parsed_cmd)
+      if (!finished || item.id || files.length) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}`,
+        ...(item.id ? { id: item.id } : {}), status: !finished ? 'inProgress' : item.exit_code === 0 ? 'completed' : 'failed',
+        ...(files.length ? { fileTargets: files } : {}) }] }
+    }
     if (item.type === 'mcp_tool_call' && !finished) return { events: [{ kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server ?? 'MCP'} · ${item.tool ?? 'tool'}` }] }
-    if (item.type === 'file_change' && finished && Array.isArray(item.changes)) return { events: [{ kind: 'tool', text: `Edit · ${clip(item.changes.map((change: any) => change?.path).filter(Boolean).join(', '), 1000)}` }] }
+    if (item.type === 'file_change' && finished && Array.isArray(item.changes)) return { events: [{ kind: 'tool', text: `Edit · ${clip(item.changes.map((change: any) => change?.path).filter(Boolean).join(', '), 1000)}`, ...(item.status ? { status: item.status } : {}), fileTargets: patchFileTargets(item.changes) }] }
     return NOTHING
   },
   // In code mode a script that only works on data in memory prints nothing on
@@ -619,10 +628,16 @@ const cursorCli: AgentDriver = {
       cursorThinking.delete(key)
       return { sessionId, events: thinkingEvents(text) }
     }
-    if (message.type === 'tool_call' && message.subtype === 'started') {
+    if (message.type === 'tool_call' && ['started', 'completed'].includes(message.subtype)) {
       const call = message.tool_call ?? {}
       const name = Object.keys(call)[0] ?? 'tool'
-      return { sessionId, events: [{ kind: 'tool', text: [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ') }] }
+      const text = [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ')
+      const id = typeof message.call_id === 'string' ? `cursor:${message.call_id}` : undefined
+      const files = nativeFileTargets(name, call[name]?.args)
+      if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
+      const result = call[name]?.result
+      if (!files.length || !result || (result.success === undefined && !result.error)) return { sessionId, events: [] }
+      return { sessionId, events: [{ kind: 'tool', text, id, status: result.error || result.success === false ? 'failed' : 'completed', fileTargets: files }] }
     }
     if (message.type === 'result' && message.is_error) return { sessionId, events: [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] }
     return { sessionId, events: [] }
@@ -693,7 +708,15 @@ const antigravityCli: AgentDriver = {
     // A step is reported once, when it begins (or when nothing says it has a state).
     const beginning = !state || /^active$|start|pending|running/i.test(state)
     if (kind === 'tool') {
-      if (!beginning) return { sessionId, events: [] }
+      const stepId = sessionId && Number.isInteger(payload.step_index) ? `agy:${sessionId}:${payload.step_index}` : undefined
+      if (!beginning) {
+        const started = stepId ? antigravityFileSteps.get(stepId) : undefined
+        if (!started || !stepId) return { sessionId, events: [] }
+        antigravityFileSteps.delete(stepId)
+        const failed = !!payload.error || !!payload.tool_info?.error || /fail|error|cancel|reject/i.test(state)
+        const status = failed ? 'failed' : /^(done|completed|success)$/i.test(state) ? 'completed' : undefined
+        return { sessionId, events: status ? [{ ...started, status }] : [] }
+      }
       let name = String(payload.tool_name ?? payload.tool_info?.name ?? payload.tool?.name ?? payload.name ?? 'tool')
       const parameters = payload.tool_info?.parameters ?? payload.tool?.args ?? payload.args ?? payload.input
       let target = ''
@@ -711,7 +734,14 @@ const antigravityCli: AgentDriver = {
           : typeof parameters.command === 'string' ? clip(parameters.command, 1000) : ''
         target = command || toolTarget(parameters)
       }
-      return { sessionId, events: [{ kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }] }
+      const event: Omit<DeliveryEvent, 'at'> = { kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }
+      const files = nativeFileTargets(name, parameters)
+      if (stepId && files.length) {
+        if (antigravityFileSteps.size >= 500) antigravityFileSteps.delete(antigravityFileSteps.keys().next().value!)
+        event.id = stepId; event.status = 'inProgress'; event.fileTargets = files
+        antigravityFileSteps.set(stepId, event)
+      }
+      return { sessionId, events: [event] }
     }
     // agy 1.4 reports only how many thinking tokens a step used; a build that
     // sends the thinking itself is shown like the other agents'.

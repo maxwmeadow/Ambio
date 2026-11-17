@@ -13,6 +13,8 @@ import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, type CodexAppServerTurn } from './codexAppServer.ts'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { scopedFileTargets } from './agentFileTargets.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -191,24 +193,6 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
   return { command: file, args: [] }
 }
 
-/**
- * A link that opens an editor's own chat with the handoff already in it, for
- * the editors that document one. Nothing else can put words into an editor's
- * chat from outside; with this the user does not have to paste.
- *
- * VS Code: the Copilot Chat extension's chat link ("Ask in VS Code").
- * Cursor: its prompt deeplink, which fills the chat and waits for the user to
- * send. Cursor rejects links over 8,000 characters, so a longer one is left
- * to the clipboard.
- */
-export function chatDeepLink(hostId: string, prompt: string, mode: TurnMode = 'build'): string | undefined {
-  const text = encodeURIComponent(prompt)
-  const link = hostId === 'copilot' ? `vscode://GitHub.Copilot-Chat/chat?mode=${mode === 'ask' ? 'ask' : 'agent'}&prompt=${text}`
-    : hostId === 'cursor' ? `cursor://anysphere.cursor-deeplink/prompt?text=${text}`
-      : undefined
-  return link && link.length <= 8000 ? link : undefined
-}
-
 /** How one turn is started in a host: its arguments, stdin and session. */
 export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher } = {}): DriverPlan {
   const driver = agentDriver(hostId)
@@ -243,6 +227,9 @@ export interface RunInput {
   thinking?: string
   muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
   mapping?: MappingBinding
+  /** Called once the turn is over, with how it ended and what the agent said:
+   *  Ambio records the answer for the agent (DECISIONS 2026-11-16). */
+  ended?: (run: DeliveryRun, events: DeliveryEvent[]) => Promise<void> | void
 }
 
 /** How long a streaming host is given to end its own turn on Stop. */
@@ -272,7 +259,7 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
 }
 
 /** Launch receipts are written before spawn. A retry after a crash never silently
- * executes the same request again. MCP claims still fence replies across hosts. */
+ * executes the same request again. Ambio's claim on the request fences its reply. */
 export class DeliveryRunner {
   private live = new Map<string, { child: ChildProcess; run: DeliveryRun }>()
   private acp = new Map<string, AcpClient | MuseClient>()
@@ -288,10 +275,13 @@ export class DeliveryRunner {
   private terminating = new Map<string, Promise<void>>()
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
-  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions) {
+  private onFileStep?: (step: AgentFileStep) => void
+  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
+    onFileStep?: (step: AgentFileStep) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
+    this.onFileStep = onFileStep
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -556,12 +546,27 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
+      const reportedFileSteps = new Map<string, string>()
       const report = (event: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
         reported++
         if (event.kind !== 'error') spoke = true
-        const line = `${JSON.stringify({ at: Date.now(), ...event })}\n`
+        const at = Date.now()
+        const targets = scopedFileTargets(rootPath, event.fileTargets)
+        const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined
+        const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
+        const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        if (itemId && phase) {
+          const previous = reportedFileSteps.get(itemId)
+          const signature = JSON.stringify([phase, targets])
+          if (signature !== previous && (previous || (phase !== 'failed' && targets.length))) {
+            reportedFileSteps.set(itemId, signature)
+            this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
+              itemId, runId: run.key, at, targets,
+              ...(phase === 'completed' ? {} : { phase }) })
+          }
+        }
         eventBytes += Buffer.byteLength(line)
         // Deltas replace activity items; do not retain an ever-growing series of full snapshots.
         if (eventBytes > compactAt) {
@@ -689,7 +694,7 @@ export class DeliveryRunner {
         else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; this.save(run) }
       })
       child.once('spawn', async () => {
-        run.pid = child.pid; run.state = 'running'; run.detail = 'Agent launched. Waiting for its claim and reply.'; this.save(run)
+        run.pid = child.pid; run.state = 'running'; run.detail = 'Agent working.'; this.save(run)
         if (input.mapping && child.pid) {
           run.processIdentity = await processStartIdentity(child.pid)
           if (!this.live.has(key)) { settle(); return }
@@ -778,11 +783,11 @@ export class DeliveryRunner {
         }
         if (run.state === 'launch-failed') return
         if (run.state === 'stopping') {
-          run.state = 'stopped'; run.detail = 'Agent process stopped. Edits already made are kept; this does not cancel the work order.'
+          run.state = 'stopped'; run.detail = 'Agent stopped. Edits already made are kept.'
         } else if (codex) {
           run.canSteer = false
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
-          run.detail = acpStopReason === 'completed' ? 'Codex finished its turn. Its canvas reply determines whether the result is ready for review.'
+          run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
         } else if (attempt.resumed && code !== 0 && !spoke && input.fresh) {
           // The session could not be continued (expired, removed, or made by
@@ -813,19 +818,23 @@ export class DeliveryRunner {
           // process ended says nothing; how the turn ended does.
           const done = acpStopReason === 'end_turn'
           run.state = done ? 'completed' : 'failed'
-          run.detail = done ? 'Agent finished its turn. Its canvas reply determines whether the result is ready for review.'
+          run.detail = done ? 'Agent finished its turn.'
             : acpError ? `The agent could not run this turn: ${acpError}`
-              : acpStopReason ? `The agent stopped early (${acpStopReason}). The work order remains in the inbox.`
-                : `Agent exited ${signal ?? code} before finishing the turn. Check its output; the work order remains in the inbox.`
+              : acpStopReason ? `The agent stopped early (${acpStopReason}). Send the message again to retry.`
+                : `Agent exited ${signal ?? code} before finishing the turn. Check its output, then send again.`
         } else {
           // A host can exit cleanly having been stopped from doing anything;
           // when it said so and nothing else, that is a failed turn.
           const blocked = code === 0 && !spoke && reported > 0
           run.state = code === 0 && !blocked ? 'completed' : 'failed'
-          run.detail = blocked ? 'The agent could not do this turn. See the message under it; the work order remains in the inbox.'
-            : code === 0 ? 'Agent process finished. Its canvas reply determines whether the result is ready for review.' : `Agent exited ${signal ?? code}. Check its output; the work order remains in the inbox.`
+          run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
+            : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
         }
         this.save(run)
+        if (input.ended) {
+          try { await input.ended({ ...run }, this.events(run.workspaceId, key)) }
+          catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
+        }
         } finally {
           resolveFinished()
           if (this.finished.get(key) === finished) this.finished.delete(key)

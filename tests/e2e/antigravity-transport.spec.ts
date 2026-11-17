@@ -30,6 +30,11 @@ test('Antigravity uses its reported model route, asks permission and finishes st
       runtime.agyOrders = {}; runtime.agyPermission = null
       runtime.fetch = async (input: string, init?: RequestInit) => {
         const url = new URL(String(input))
+        // Ambio holds the turn for the agent and records its answer (DECISIONS 2026-11-16).
+        const held = url.pathname === '/api/canvas/claim' ? runtime.agyOrders[JSON.parse(String(init?.body)).messageId] : undefined
+        if (url.pathname === '/api/canvas/claim') return new Response(JSON.stringify(held ? { messages: [{ ...held, leaseToken: 'held' }] } : { error: 'not found' }), { status: held ? 200 : 409 })
+        if (url.pathname === '/api/canvas/context') return new Response(JSON.stringify({ text: '', nextOffset: -1 }))
+        if (url.pathname === '/api/canvas/reply' || url.pathname === '/api/canvas/release') return new Response('{}')
         if (url.pathname === '/api/agent/permission') {
           const body = JSON.parse(String(init?.body))
           runtime.agyPermission = { ...body, id: 'permission-1', askedAt: Date.now(), expiresAt: Date.now() + 110000 }

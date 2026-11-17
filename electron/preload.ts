@@ -3,9 +3,10 @@ import type { MapBackup, ProjectConfig, TrashedProject, WsMessage } from '../src
 import type { AppSettings } from '../src/shared/appSettings'
 import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
-import type { CommandId, SystemRole } from '../src/shared/appMenu'
+import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
 import type { ClientUsage } from '../src/shared/agentUsage'
@@ -49,6 +50,11 @@ contextBridge.exposeInMainWorld('ambio', {
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
   chatSnapshot: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:snapshot', id),
   cachedChat: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:cached', id),
+  onAgentFileStep: (callback: (step: AgentFileStep) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, step: AgentFileStep) => callback(step)
+    ipcRenderer.on('agent:file-step', listener)
+    return () => ipcRenderer.removeListener('agent:file-step', listener)
+  },
   sendChat: (input: ChatSendInput): Promise<void> => ipcRenderer.invoke('chat:send', input),
   stopChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:stop', id),
   approveChat: (id: string, requestId: string, allow: boolean): Promise<void> => ipcRenderer.invoke('chat:approve', id, requestId, allow),
@@ -272,6 +278,12 @@ contextBridge.exposeInMainWorld('ambio', {
   // Menus and commands
   setMenuState: (state: { projectOpen: boolean }): Promise<void> => ipcRenderer.invoke('menu:state', state),
   runMenuRole: (role: SystemRole): Promise<void> => ipcRenderer.invoke('menu:role', role),
+  onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, menu: NativeTextFieldMenu) => callback(menu)
+    ipcRenderer.on('text-menu:open', handler)
+    return () => { ipcRenderer.removeListener('text-menu:open', handler) }
+  },
+  applySpelling: (id: number, suggestion?: string): Promise<void> => ipcRenderer.invoke('text-menu:spelling', id, suggestion),
   developerMenuEnabled: (): Promise<boolean> => ipcRenderer.invoke('menu:developer'),
   onMenuCommand: (callback: (id: CommandId) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, id: CommandId) => callback(id)
@@ -420,6 +432,7 @@ declare global {
       chatConversations: (workspaceId: string, mappingAttemptId?: string) => Promise<ChatConversation[]>
       createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => Promise<ChatConversation>
       chatSnapshot: (id: string) => Promise<ChatSnapshot>
+      onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
       sendChat: (input: ChatSendInput) => Promise<void>
       stopChat: (id: string) => Promise<void>
@@ -521,6 +534,8 @@ declare global {
       notify: (notice: { title: string; body: string; tag: string; workspaceId?: string; threadId?: string }) => Promise<boolean>
       setMenuState: (state: { projectOpen: boolean }) => Promise<void>
       runMenuRole: (role: SystemRole) => Promise<void>
+      onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => () => void
+      applySpelling: (id: number, suggestion?: string) => Promise<void>
       developerMenuEnabled: () => Promise<boolean>
       onOpenConversation: (callback: (target: { workspaceId: string; threadId: string }) => void) => () => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void

@@ -196,7 +196,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
         {(working || turn.replies.some(reply => reply.parts.length)) && (items => {
           // Its closing text is the answer; everything before it is the work that led there.
           const answer = !working && items.at(-1)?.kind === 'text' ? items.at(-1)!.text : undefined
-          return <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} working={working} items={items} answer={answer !== undefined ? { text: answer } : undefined} />
+          return <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} working={working} items={items} rootPath={snapshot.conversation.rootPath} answer={answer !== undefined ? { text: answer } : undefined} />
         })(chatWorkItems(turn.replies.flatMap(reply => reply.parts)))}
         {order && <>
           <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>

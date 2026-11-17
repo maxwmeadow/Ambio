@@ -71,7 +71,7 @@ export function DialogActions({ children, inset = false }: DialogActionsProps) {
 
 type DialogButtonProps = PropsWithChildren<{
   type: 'button' | 'submit'
-  variant: 'secondary' | 'primary' | 'agent'
+  variant: 'secondary' | 'primary' | 'agent' | 'danger'
   disabled?: boolean
   disabledOpacity?: number
   onClick?: () => void

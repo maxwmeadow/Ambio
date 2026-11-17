@@ -9,6 +9,7 @@ import { connectionHandleProps } from './connectionChrome'
 import { folderTabFromChrome, folderTopAnchorX } from '../folderAnchors'
 import { AmbioNodeResizer } from './AmbioNodeResizer'
 import { AgentPresenceBadge } from './AgentPresenceBadge'
+import { AgentFileActivityBadge, AgentFileActivityOutline, agentChangeLabelProps, agentChangeStep } from './AgentFileActivityBadge'
 import { DEPTH_TITLE_PX } from '../frameGeometry'
 import { revealCrossfade } from '../semanticZoom'
 import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
@@ -253,6 +254,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     w: typeof width === 'number' && Number.isFinite(width) && width > 0 ? width : 200,
     h: typeof height === 'number' && Number.isFinite(height) && height > 0 ? height : 120,
   }
+  const activitySize = `${shellSize.w} ${shellSize.h}`
   // Mirror NodeShell's folder proportions (the sheet-layer look): slim tab
   // with the tiny SYSTEM label, title full-width below. CONSTRAINT: the whole
   // chrome (tab + title band) must fit inside the grid's reserved gap - the
@@ -509,6 +511,8 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     : `M 1 ${shellSize.h - 1} L 1 1 L ${tabW} 1 L ${tabW + tabSlant} ${tabH} ` +
       `L ${shellSize.w - 1} ${tabH} L ${shellSize.w - 1} ${shellSize.h - 1} Z`
   const surfacedFx = d.fx?.kind.startsWith('surface-') ? d.fx : null
+  const surfacedStep = agentChangeStep(d.agentFileMark, surfacedFx?.key)
+  const SurfacedLabel = surfacedStep ? 'button' : 'div'
   const surfacedColor = surfacedFx?.kind === 'surface-add'
     ? '#2fa35d'
     : surfacedFx?.kind === 'surface-remove'
@@ -532,6 +536,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     <div style={{ width: '100%', height: '100%', position: 'relative', userSelect: 'none', cursor: 'grab' }}>
       <SheetChangeBadge change={d.sheetChange} width={shellSize.w} />
       <AgentPresenceBadge presence={d.agentPresence} scale={Math.max(0.8, Math.min(1.2, presentationScale))} />
+      <AgentFileActivityBadge mark={d.agentFileMark} size={activitySize} showFileName />
       <BranchArrivalsRail arrivals={arrivals} />
       {/* Shell plane: the silhouette and contents ride preview translate,
           reveal scale, and blur. Interaction chrome (resizer, connection
@@ -627,6 +632,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
             </g>
           )
         })()}
+        <AgentFileActivityOutline mark={d.agentFileMark} path={shellPath} size={activitySize} />
       </svg>
       <GridOverlay d={d} />
       {header}
@@ -653,6 +659,9 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         const summary = kinds.size === 1
           ? `${[...kinds][0]}, ${windows.length} files`
           : `${windows.length} files changed`
+        const summaryStep = summarise && windows.some(window => window.key === d.agentFileMark?.key)
+          ? agentChangeStep(d.agentFileMark, d.agentFileMark?.key)
+          : undefined
         const closing = livingWindowsClosing ? ' ambio-living-inspection-layer--closing' : ''
         return (
           <>
@@ -718,56 +727,61 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
                 of the centred identity and the tab band. The outlines above
                 mark where; this says what. */}
             <div
-              className={`ambio-living-window-rail${closing ? ' ambio-living-window-rail--closing' : ''}`}
+              className={`ambio-living-window-rail ambio-activity-tag${closing ? ' ambio-living-window-rail--closing' : ''}`}
+              data-ambio-activity-size={activitySize}
               style={{
                 right: Math.max(10, 12 * presentationScale),
                 bottom: Math.max(8, 10 * presentationScale),
               }}
             >
-              {(summarise ? [{ ...windows[0], originId: 'summary', label: undefined }] : windows).map(window => (
-                <div
+              {(summarise ? [{ ...windows[0], originId: 'summary', label: undefined }] : windows).map(window => {
+                const step = summarise ? summaryStep : agentChangeStep(d.agentFileMark, window.key)
+                const ChangeLabel = step ? 'button' : 'div'
+                const label = summarise ? summary : livingActivityLabel(window.kind)
+                return <ChangeLabel
                   key={`label-${window.originId}-${window.key}`}
-                  className="ambio-living-window-label"
+                  className={`ambio-living-window-label${step ? ' ambio-agent-step-link nodrag nopan' : ''}`}
                   data-living-window-label={window.originId}
                   style={{ '--living-label-color': livingActivityColor(window.kind) } as React.CSSProperties}
+                  {...agentChangeLabelProps(step, label)}
                 >
                   <span className="ambio-living-window-label__dot" />
                   <span className="ambio-living-window-label__verb">
-                    {summarise ? summary : livingActivityLabel(window.kind)}
+                    {label}
                   </span>
                   {!summarise && window.label && (
                     <span className="ambio-living-window-label__name">{window.label}</span>
                   )}
-                </div>
-              ))}
+                </ChangeLabel>
+              })}
             </div>
           </>
         )
       })()}
       {surfacedFx && (
-        <div
+        <SurfacedLabel
           key={`surface-fx-${surfacedFx.key}`}
-          className="ambio-surface-activity-peek ambio-surface-activity-pill"
+          className={`ambio-surface-activity-peek ambio-surface-activity-pill ambio-activity-tag${surfacedStep ? ' ambio-agent-step-link nodrag nopan' : ''}`}
+          data-ambio-activity-size={activitySize}
+          {...agentChangeLabelProps(surfacedStep, surfacedVerb)}
           style={{
             position: 'absolute',
             right: Math.max(10, 12 * presentationScale),
             bottom: Math.max(8, 10 * presentationScale),
             zIndex: 35,
-            pointerEvents: 'none',
-            maxWidth: '65%',
-            minWidth: Math.min(shellSize.w * 0.32, 160 * presentationScale),
+            pointerEvents: surfacedStep ? 'auto' : 'none',
+            maxWidth: 'min(65%, var(--ambio-activity-label-width, 100%))',
             border: `1px solid ${surfacedColor}55`,
             borderLeft: `3px solid ${surfacedColor}`,
             background: 'var(--bg-raised)',
             borderRadius: 4,
             boxShadow: `0 4px 14px rgba(0, 0, 0, 0.22), 0 0 10px ${surfacedColor}33`,
             color: 'var(--text-primary)',
-            padding: `${Math.max(4, titleFont * 0.24)}px ${Math.max(8, titleFont * 0.42)}px`,
             fontFamily: 'var(--font-mono)',
             animation: 'ambioSurfaceActivityPill 1.4s cubic-bezier(0.16, 1, 0.3, 1) both',
           }}
         >
-          <div style={{
+          <span style={{
             display: 'flex',
             alignItems: 'center',
             gap: 6,
@@ -780,23 +794,23 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
               background: surfacedColor,
               boxShadow: `0 0 6px ${surfacedColor}`,
             }} />
-            <span style={{
+            <span className="ambio-activity-tag__verb" style={{
               color: surfacedColor,
-              fontSize: Math.max(7.5, titleFont * 0.52),
+              fontSize: 10,
               fontWeight: 800,
               letterSpacing: '0.08em',
               textTransform: 'uppercase',
             }}>{surfacedVerb}</span>
-          </div>
-          <div style={{
+          </span>
+          <span className="ambio-activity-tag__context" style={{
             overflow: 'hidden',
             marginTop: 2,
-            fontSize: Math.max(8.5, titleFont * 0.65),
+            fontSize: 11,
             fontWeight: 700,
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
-          }}>{surfacedIdentity}{surfacedOverflow}</div>
-        </div>
+          }}>{surfacedIdentity}{surfacedOverflow}</span>
+        </SurfacedLabel>
       )}
       {selected && (
         <AmbioNodeResizer nodeId={d.id} presentationScale={presentationScale} nodeWidth={width} nodeHeight={height} isVisible={selected}

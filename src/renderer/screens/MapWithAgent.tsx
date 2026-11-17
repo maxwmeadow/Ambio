@@ -397,7 +397,7 @@ export function MappingActivity({
               )}
               <button type="button" className="ambio-connect__secondary" disabled={!!action} onClick={chooseAgain}>Choose again</button>
               {state === 'failed' && !run.attemptId && systemsCount > 0 && (
-                <button type="button" className="ambio-choose__quiet" disabled={drafts.discarding} onClick={() => { void drafts.discard() }}>
+                <button type="button" className="ambio-choose__quiet" onClick={drafts.discard}>
                   Discard partial map ({systemsCount} {systemsCount === 1 ? 'system' : 'systems'})
                 </button>
               )}
@@ -407,6 +407,7 @@ export function MappingActivity({
       </footer>
       {explanation && state !== 'done' && <p className="ambio-map-activity__detail" role={stopped ? 'alert' : 'status'}>{cleanErrorMessage(explanation)}</p>}
       {actionError && <p className="ambio-inbox__error" role="alert">{actionError}</p>}
+      {drafts.discardDialog}
     </section>
   )
 }

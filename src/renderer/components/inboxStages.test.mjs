@@ -14,8 +14,8 @@ test('every work order lands in one stage, matching what the inbox says about it
     { status: 'cancelled' },
   ]
   assert.deepEqual(orders.map(order => workOrderStage(order, now)),
-    ['waiting', 'working', 'waiting', 'waiting', 'review', 'accepted', 'cancelled'])
-  assert.deepEqual(workOrderStageCounts(orders, now), { waiting: 3, working: 1, review: 1, accepted: 1, answered: 0, cancelled: 1 })
+    ['waiting', 'working', 'waiting', 'waiting', 'answered', 'accepted', 'cancelled'])
+  assert.deepEqual(workOrderStageCounts(orders, now), { waiting: 3, working: 1, accepted: 1, answered: 1, cancelled: 1 })
 })
 
 test('a question and a proposal carry their contract; a build is the order as written', async () => {
@@ -49,22 +49,13 @@ test('requests that share a thread are one conversation, newest conversation fir
   assert.equal(threads[0].stage, 'waiting')
   // A request with no thread is a conversation of one.
   assert.equal(threads[1].turns.length, 1)
-  assert.equal(threads[1].stage, 'review')
+  assert.equal(threads[1].stage, 'answered')
 })
 
 test('the conversation menu counts conversations by where each stands', async () => {
   const { conversationStageCounts } = await import('./inboxModel.ts')
-  assert.deepEqual(conversationStageCounts([{ stage: 'review' }, { stage: 'review' }, { stage: 'working' }]),
-    { waiting: 0, working: 1, review: 2, accepted: 0, answered: 0, cancelled: 0 })
-})
-
-test('a handoff for a chat Ambio cannot start asks it to stay attached; a plain one does not', async () => {
-  const { workOrderHandoff, STAY_ATTACHED } = await import('../../shared/workOrderHandoff.ts')
-  const plain = workOrderHandoff('Shop', 'ws', '/shop', 'order-1')
-  const attached = workOrderHandoff('Shop', 'ws', '/shop', 'order-1', { stayAttached: true })
-  assert.ok(!plain.includes('watch: true'))
-  assert.equal(attached, `${plain} ${STAY_ATTACHED}`)
-  assert.match(attached, /get_inbox with watch: true/)
+  assert.deepEqual(conversationStageCounts([{ stage: 'answered' }, { stage: 'accepted' }, { stage: 'working' }]),
+    { waiting: 0, working: 1, accepted: 1, answered: 1, cancelled: 0 })
 })
 
 test('a mapping turn reads as its title, not its brief', async () => {
@@ -75,15 +66,13 @@ test('a mapping turn reads as its title, not its brief', async () => {
   assert.equal(requestText('Why is checkout slow?'), 'Why is checkout slow?')
 })
 
-test('only a build waits for review; an answered question or proposal is done', async () => {
-  const { workOrderStage, inboxStatus, workOrderNote } = await import('./inboxModel.ts')
+test('answered turns are complete in every mode, including builds with changes', async () => {
+  const { workOrderStage, inboxStatus } = await import('./inboxModel.ts')
   const answered = { status: 'answered' }
   assert.equal(workOrderStage({ ...answered, mode: 'ask' }), 'answered')
   assert.equal(workOrderStage({ ...answered, mode: 'propose' }), 'answered')
-  assert.equal(workOrderStage({ ...answered, mode: 'build' }), 'review')
-  // A turn from before modes is read from its contract.
-  assert.equal(workOrderStage({ ...answered, note: workOrderNote('ask', 'Why?') }), 'answered')
-  assert.equal(workOrderStage({ ...answered, note: 'Add a queue' }), 'review')
+  const built = { ...answered, mode: 'build', changes: [{ kind: 'file.created' }] }
+  assert.equal(workOrderStage(built), 'answered')
   assert.equal(inboxStatus({ ...answered, mode: 'ask' }), 'Answered')
-  assert.equal(inboxStatus({ ...answered, mode: 'build' }), 'Ready for review')
+  assert.equal(inboxStatus(built), 'Answered')
 })

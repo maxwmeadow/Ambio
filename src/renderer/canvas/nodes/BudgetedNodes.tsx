@@ -88,7 +88,7 @@ function budgeted(Component: React.ComponentType<NodeProps>) {
     const { tier, promote } = useNodeRenderTier(props.id)
     const d = props.data
     // Active visual signals and gesture chrome retain their full fidelity.
-    const immediate = props.selected || props.dragging || d.fx || d.agentReading || (d.agentPresence as unknown[] | undefined)?.length ||
+    const immediate = props.selected || props.dragging || d.fx || d.agentFileMark || (d.agentPresence as unknown[] | undefined)?.length ||
       d.runtime || (d.livingWindows as unknown[] | undefined)?.length || d.deltaMark || d.isDropTarget || d.relationshipFocus
     const full = Boolean(immediate || tier === 2 || (props.type !== 'file' && tier >= 1))
     React.useEffect(() => {

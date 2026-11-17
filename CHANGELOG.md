@@ -14,6 +14,23 @@ in the app as "What's New" after updating, so write it for users.
   key. Plan a resource before it exists, see who wrote each detail, and keep
   what you wrote when the code changes.
 
+- Agents Ambio runs start on your request straight away. Claude Code, Codex,
+  Antigravity, Copilot, Devin, Grok, Muse, Cursor and Ambio chat are given your
+  message, attachments, sheet and the conversation so far, with no work-order
+  ID to look up first, and their answer is what they write. This saves a few
+  steps and tokens on every turn, and no more invented "checks" under Details.
+- Agents in other apps, such as Claude Desktop, Cursor or VS Code, are asked in
+  those apps. They keep Ambio's tools, and the map updates beside them as they
+  work. Message agent no longer copies handoffs or sends to watching sessions.
+- Deleting a sheet or discarding an unfinished architecture draft opens an
+  Ambio confirmation dialog with Cancel focused first.
+- Text boxes, including Message agent, check spelling as you type. Right-click
+  for corrections and editing actions in Ambio's own menu style.
+- The Floor pings as Ambio chat and connected agents read files, including
+  files inside collapsed systems. Read pulses trace the node's outline in
+  blueprint ink. Activity labels shrink to a dot, then an outline, as their
+  target gets smaller. Click a label or dot to open the conversation step.
+  Disk changes animate where they happen.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN
@@ -55,7 +72,8 @@ in the app as "What's New" after updating, so write it for users.
   runs, or dismiss it and its systems stay on the map without it.
 - The home screen scrolls when your recent projects do not fit the window, a
   project's actions menu opens upward near the bottom of the window, and
-  opening it no longer shifts the screen.
+  searching projects keeps the screen steady without layout shift when the
+  list empties.
 - When an agent finishes mapping, setup unrolls a blueprint of the map and
   stamps it, with how many systems were proposed, who mapped them and how long
   it took, right above the button that opens the review.
@@ -79,6 +97,9 @@ in the app as "What's New" after updating, so write it for users.
   repository into a folder you choose and take you straight to project setup.
   The clone dialog shows when downloading starts and displays Git’s percentage
   when available.
+- Build replies complete automatically. Message Agent counts unread replies,
+  and View changes opens available code edits and map changes when you want
+  to inspect them. Checks-only replies keep their details in the conversation.
 - Type /usage to see how much of your agent's plan limits you have used and when
   they reset, or /usage-all for every installed agent at once: Claude Code, Codex and Antigravity read directly, Devin and Cursor
   from their own /usage, and where Copilot, Grok and Muse show theirs. A limit

@@ -58,7 +58,7 @@ export function ConversationMenu({ entries, currentId, project, disabled, onOpen
             onClick={() => { onOpen(entry.id); setOpen(false); setActions(null) }} title={entry.title}>
             <strong>{entry.title}</strong>
             <time title={new Date(entry.lastAt).toLocaleString()}>{new Date(entry.lastAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
-            {(entry.unread || entry.stage === 'review' || entry.active) && <small data-attention={entry.unread || entry.stage === 'review' || undefined}>{entry.unread && <span>New reply</span>}{entry.stage === 'review' && <span>Needs review</span>}{entry.active && <span>{entry.detail || 'Working'}</span>}</small>}
+            {(entry.unread || entry.active) && <small data-attention={entry.unread || undefined}>{entry.unread && <span>New reply</span>}{entry.active && <span>{entry.detail || 'Working'}</span>}</small>}
           </button>
           <details className="ambio-inbox__conversation-actions" open={actions === entry.id}><summary aria-label={`Actions for ${entry.title}`} onClick={event => { event.preventDefault(); setActions(actions === entry.id ? null : entry.id) }}>⋯</summary>
             <button type="button" disabled={disabled || busy} onClick={() => { setTitle(entry.title); setEditing(entry.id); setDeleting(null); setActions(null) }}>Rename</button>

@@ -1,4 +1,5 @@
 import type { AgentAction, AgentActionKind } from '../../shared/types.ts'
+import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
 /**
  * Who is allowed to animate what.
@@ -8,8 +9,8 @@ import type { AgentAction, AgentActionKind } from '../../shared/types.ts'
  *   1. The SEMANTIC stream - `graph:patch`, `call:trace`, `data:flow`,
  *      `runtime:*`, `planned:upserted`. This is consequence: something in the
  *      model actually changed, or a real path was resolved.
- *   2. The ACTION stream - `agent:action`. This is activity: what an agent did,
- *      including reads that change nothing.
+ *   2. Agent actions and native tool updates describe work in progress and
+ *      completed actions, including reads.
  *
  * They overlap almost completely. An agent calling `edit_systems` produces an
  * action AND a `system:upserted` patch. `get_call_path` produces an action AND
@@ -61,6 +62,13 @@ export interface AgentAttention {
   tool: string
   summary: string
   key: number
+  step?: AgentFileStep
+  pulseKey?: number
+  operation?: 'read' | 'write'
+}
+
+export function sameLiveStep(a: AgentFileStep | undefined, b: AgentFileStep): boolean {
+  return !!a && a.itemId === b.itemId && a.runId === b.runId && a.threadId === b.threadId
 }
 
 /**

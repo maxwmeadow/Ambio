@@ -51,7 +51,7 @@ export function ExplorerNewFileRow({ draft, onCreate, onCancel }: {
     <div className="source-explorer__row" data-kind="file">
       <span className="source-explorer__twisty" />
       <InboxIcon size={14} name="code" />
-      <input className="source-explorer__draft-name" aria-label="New file name" autoFocus spellCheck={false}
+      <input className="source-explorer__draft-name" aria-label="New file name" autoFocus
         placeholder="name.ext" value={name} readOnly={busy}
         onChange={event => { setName(event.target.value); setError(null) }}
         onKeyDown={event => {

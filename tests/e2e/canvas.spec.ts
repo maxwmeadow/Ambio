@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { skipAgentGuides } from './agentGuides'
+import { skipAgentGuides, agentMenu } from './agentGuides'
+import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
@@ -86,13 +87,20 @@ async function revealFileNode(nodeId: string) {
   return node
 }
 
-test.beforeEach(async () => {
+// Tests that send a message need an agent Ambio runs (DECISIONS 2026-11-16).
+const SENDS_A_MESSAGE = new Set([
+  'a map change the code disagrees with offers the work order that makes it match',
+  'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
+  'asking a question tells the agent not to change anything',
+])
+
+test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
   app = await electron.launch({
     args: ['.'],
-    env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
+    env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
   page = await app.firstWindow()
   await skipAgentGuides(page)
@@ -635,6 +643,77 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   await expect.poll(() => page.evaluate(canvasComponentCounts)).toMatchObject({ canonicalNodes: 7000, minimapWrappers: 0 })
   await expect.poll(async () => (await page.evaluate(canvasComponentCounts)).flowNodes).toBeLessThanOrEqual(21)
   await expect(viewport).toHaveAttribute('style', camera!)
+})
+
+test('fits file activity to screen size at depth three', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  const target = snapshot.files[12]
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await expect(depth).toHaveAttribute('max', '3')
+  await depth.press('End')
+  await expect(depth).toHaveValue('3')
+  await page.keyboard.press('ControlOrMeta+K')
+  await page.getByRole('textbox', { name: 'Search the map' }).fill('module-12.ts')
+  await page.getByRole('option').first().click()
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+
+  const file = page.locator(`.react-flow__node[data-id="${target.id}"]`)
+  const badge = file.locator('.ambio-agent-file-badge')
+  const viewport = page.locator('.react-flow__viewport')
+  const zoom = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
+  const measure = async () => (await file.boundingBox())!.width
+  const read = (itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'activity-scale-test', at: Date.now(), itemId, phase: 'running', targets: [{ path, operation: 'read' }],
+  }), { path: target.path, itemId })
+  const nudge = async (key: '+' | '-') => {
+    const before = await zoom()
+    await page.keyboard.press(key === '+' ? 'ControlOrMeta+=' : 'ControlOrMeta+-')
+    await expect.poll(zoom).not.toBe(before)
+    await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  }
+
+  await expect(file).toBeVisible()
+  for (let attempt = 0; await measure() < 165 && attempt < 12; attempt++) await nudge('+')
+  await read('close')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'full')
+  await expect(badge).toBeVisible()
+  const fullBadge = (await badge.boundingBox())!
+  expect(fullBadge.width).toBeLessThan(110)
+  expect(fullBadge.height).toBeLessThan(26)
+  await page.screenshot({ path: testInfo.outputPath('file-activity-close.png') })
+
+  for (let attempt = 0; await measure() >= 152 && attempt < 12; attempt++) await nudge('-')
+  await read('medium')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'compact')
+  await expect(badge).toBeVisible()
+  await expect(badge.locator('.ambio-living-window-label__verb')).toBeHidden()
+  expect((await badge.boundingBox())!.width).toBeLessThan(18)
+  await page.screenshot({ path: testInfo.outputPath('file-activity-compact.png') })
+
+  for (let attempt = 0; await measure() >= 72 && attempt < 12; attempt++) await nudge('-')
+  await read('overview')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'outline')
+  await expect(badge).toBeHidden()
+  await expect(file.locator('.ambio-agent-file-outline')).toHaveCSS('stroke-width', '1px')
+  await page.screenshot({ path: testInfo.outputPath('file-activity-level-three.png') })
+
+  const bounds = (await file.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  for (let attempt = 0; attempt < 35; attempt++) await page.mouse.wheel(0, 100)
+  await expect.poll(zoom).toBeCloseTo(0.02, 3)
+  await read('min-zoom')
+  await expect(badge).toBeHidden()
+  await expect(file.locator('.ambio-agent-file-outline')).toBeAttached()
+  expect(await measure()).toBeLessThan(10)
+  await expect(depth).toHaveValue('3')
+
+  await page.evaluate(id => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'file:deleted', payload: { id } }), target.id)
+  const change = file.locator('.ambio-living-file-telemetry__badge')
+  await expect(change).toHaveAttribute('data-ambio-activity-detail', 'outline')
+  await expect(change).toBeHidden()
+  await expect(file.locator('.ambio-living-file-telemetry__border')).toHaveCSS('box-shadow', 'none')
 })
 
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
@@ -1488,12 +1567,12 @@ test('uses two-step agent setup for blank projects without changing codebase set
   const openCanvas = page.getByRole('button', { name: /Open canvas/ })
   await expect(openCanvas).toBeDisabled()
   await page.getByRole('button', { name: 'Copy check' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('verifyOnly true')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('get_architecture')
   const checkPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
-  expect(checkPrompt).toContain('verifyOnly true')
-  expect(checkPrompt).toContain('expectedWorkspaceId "demo"')
+  expect(checkPrompt).toContain('"Ambio Canvas Fixture"')
+  expect(checkPrompt).toContain('Do not change anything')
   agentVerified = true
-  await expect(page.getByText('Inbox access verified')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText('Ambio access verified')).toBeVisible({ timeout: 5_000 })
   await expect(openCanvas).toBeEnabled()
   await openCanvas.click()
   await expect(page.locator('button button')).toHaveCount(0)
@@ -2411,13 +2490,23 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
 test('sheet rows expand independently, toggle extra layers and expose contextual actions', async () => {
   const draft = { id: 'sheet_second', workspaceId: 'demo', name: 'Offline Scene Replay with a readable two line title', purpose: '', kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 1, updatedAt: 1 }
   let deleted = false
+  let deleteAttempts = 0
   await page.route(/\/api\/sheets\/sheet_second(?:\?|$)/, async route => {
     const method = route.request().method()
     if (method === 'PUT') {
       draft.name = route.request().postDataJSON().name; draft.revision++
       await route.fulfill({ json: draft }); return
     }
-    if (method === 'DELETE') { deleted = true; await route.fulfill({ json: { ok: true } }); return }
+    if (method === 'DELETE') {
+      deleteAttempts++
+      if (deleteAttempts === 1) {
+        await route.fulfill({ status: 500, body: 'Could not delete the sheet. Try again.' })
+        return
+      }
+      deleted = true
+      await route.fulfill({ json: { ok: true } })
+      return
+    }
     await route.fulfill({ json: { sheet: draft, planned: [], plannedEdges: [], elements: [], annotations: [], layouts: [], removals: [] } })
   })
   await page.evaluate(sheet => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'sheet:upserted', payload: sheet }), draft)
@@ -2456,10 +2545,26 @@ test('sheet rows expand independently, toggle extra layers and expose contextual
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toBeVisible()
   await expect(rail.getByRole('group', { name: 'Contents of Offline Replay', exact: true })).toBeVisible()
   await expect(runtime).toHaveAttribute('aria-current', 'page')
-  await rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true }).click()
+  const actions = rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true })
+  await actions.click()
   menu = page.getByRole('menu', { name: 'Actions for Offline Replay', exact: true })
-  page.once('dialog', dialog => dialog.accept())
-  await menu.getByRole('menuitem', { name: 'Delete sheet…' }).click()
+  const deleteItem = menu.getByRole('menuitem', { name: 'Delete sheet…' })
+  await deleteItem.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete sheet?' })
+  await expect(dialog).toHaveAccessibleDescription('Offline Replay and its contents will be permanently deleted.')
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(actions).toBeFocused()
+  expect(deleteAttempts).toBe(0)
+
+  await actions.click()
+  await deleteItem.click()
+  const confirmDelete = dialog.getByRole('button', { name: 'Delete sheet', exact: true })
+  await confirmDelete.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Could not delete the sheet. Try again.')
+  await expect(confirmDelete).toBeEnabled()
+  await confirmDelete.click()
   await expect.poll(() => deleted).toBe(true)
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toHaveCount(0)
   await expect(runtime).toHaveAttribute('aria-current', 'page')
@@ -2615,10 +2720,9 @@ test('uses the shared workbench dialog system without dropping form behavior', a
   await selectionActions.getByRole('button', { name: 'Message agent', exact: true }).click()
   const agentDialog = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(agentDialog.getByRole('textbox', { name: 'Instruction for your agent' })).toBeVisible()
-  // Addressed inbox routing: a send creates a work order the user hands to a
-  // chat of their choosing, instead of asking any agent to drain the queue.
+  // Only an agent Ambio runs takes a message; with none found, there is nothing to send to.
   await expect(agentDialog).toContainText('Talk to your agent')
-  await expect(agentDialog.getByRole('button', { name: 'Send to inbox' })).toBeDisabled()
+  await expect(agentDialog.getByRole('button', { name: 'Choose an agent', exact: true })).toBeDisabled()
   await page.screenshot({path:'test-results/inbox-empty.png'})
   await agentDialog.getByRole('button', { name: 'Close agent inbox' }).click()
   await expect(agentDialog).toHaveCount(0)
@@ -4281,11 +4385,15 @@ test('an old architecture draft explains recovery and can be discarded', async (
   const title = page.getByText('An architecture draft is unfinished', { exact: true })
   await expect(title).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open chat', exact: true })).toBeVisible()
-  page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Your code and current map will be kept.')
-    await dialog.accept()
-  })
-  await page.getByRole('button', { name: 'Discard draft', exact: true }).click()
+  const discard = page.getByRole('status').getByRole('button', { name: 'Discard draft', exact: true })
+  await discard.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Discard this unfinished architecture draft?' })
+  await expect(dialog).toHaveAccessibleDescription('Your code and current map will be kept.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBeUndefined()
+  await discard.click()
+  await dialog.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await expect.poll(() => discarded).toEqual({ workspaceId: 'demo' })
   await expect(title).toHaveCount(0)
 })
@@ -4419,6 +4527,7 @@ test('a map change the code disagrees with offers the work order that makes it m
   await page.getByRole('menuitem', { name: /^Take Out of / }).click()
   await expect(page.getByText('the rest of Shared is in src/shared/')).toBeVisible()
   await page.getByRole('button', { name: 'Make the Code Match…' }).click()
+  await agentMenu(page.getByRole('complementary', { name: 'Agent inbox' })).choose('claude-code')
   const instruction = page.locator('textarea').first()
   await expect(instruction).toBeVisible()
   await expect(instruction).toHaveValue(/make the code match it\.[\s\S]*Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared\/AmbioCanvas\.tsx/)
@@ -4455,7 +4564,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
     sheetContext: '', buildSpec: '', status, createdAt: 5, deliveredTo: null, answerAnnotationId: null, ...extra,
   })
   const messages = [
-    turn('old', 'Split the payments module', 'answered', { reply: { agent: 'Codex', body: 'Done.', createdAt: 6 } }),
+    turn('old', 'Add 2 and 3', 'answered', { mode: 'build', reply: { agent: 'Codex', body: 'The sum is 5.', createdAt: 6, result: { checks: [{ command: 'Add 2 and 3', outcome: '5' }] } } }),
     turn('q1', 'Where is retry handled?', 'answered', { threadId: 'q1', mode: 'ask', createdAt: 10, reply: { agent: 'Codex', body: 'In the queue worker.', createdAt: 11 } }),
     turn('q2', 'Add a retry queue', 'queued', { threadId: 'q1', mode: 'build', createdAt: 12 }),
   ]
@@ -4478,14 +4587,15 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
   await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Ask', 'Build'])
-  await expect(inbox).not.toContainText('Split the payments module')
+  await expect(inbox).not.toContainText('Add 2 and 3')
 
-  // A turn still waiting holds the message box; Stop withdraws it, and a follow-up continues the conversation.
-  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeDisabled()
-  await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
-  await expect.poll(() => cancelled).toBe('q2')
+  // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
+  await agentMenu(inbox).choose('claude-code')
+  await expect(inbox.locator('.ambio-inbox__turn-status')).toContainText('No agent has taken this turn.')
+  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeEnabled()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Now add a test for it')
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+  await expect.poll(() => cancelled).toBe('q2')
   await expect.poll(() => sent?.threadId).toBe('q1')
 
   // The other conversation is in the menu, with where it stands; the title
@@ -4494,7 +4604,8 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await inbox.getByRole('button', { name: /^Conversation:/ }).click()
   const menu = inbox.getByRole('menu', { name: 'Conversations' })
   await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
-  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('Needs review')
+  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('New reply')
+  await expect(menu).not.toContainText('Needs review')
   await menu.getByText('Filter conversations', { exact: true }).click()
   const stages = menu.getByRole('group', { name: 'Show conversations' })
   // The stage filters sit in one row of chips, and the open title stays readable.
@@ -4503,15 +4614,20 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
-  // With its waiting build stopped, this conversation's latest turn is an answered
-  // question: answered, not waiting for review. Only the other conversation's build is.
-  await expect(stages.getByRole('button', { name: 'Answered 1' })).toBeVisible()
-  await stages.getByRole('button', { name: 'To review 1' }).click()
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(1)
+  await expect(stages.getByRole('button', { name: /To review/ })).toHaveCount(0)
+  await stages.getByRole('button', { name: 'Answered 2' }).click()
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
   await stages.getByRole('button', { name: 'All 2' }).click()
   await menu.getByRole('menuitemradio').nth(1).click()
-  await expect(inbox).toContainText('Split the payments module')
+  await expect(inbox).toContainText('The sum is 5.')
   await expect(inbox).not.toContainText('Add a retry queue')
+  await expect(inbox.getByRole('button', { name: /^Conversation:/ })).not.toContainText('new reply')
+  await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
+  await expect(inbox).not.toContainText('Ready for review')
+  await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+  await inbox.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(inbox.getByText('Checks', { exact: true })).toBeVisible()
+  await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
 
   // A new conversation starts empty and sends without a thread to continue.
   await inbox.getByRole('button', { name: 'New conversation' }).click()
@@ -4592,6 +4708,7 @@ test('asking a question tells the agent not to change anything', async () => {
   })
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  await agentMenu(inbox).choose('claude-code')
   await inbox.getByRole('button', { name: /^Request type:/ }).click()
   await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Why does checkout call the MCP server?')
@@ -5063,7 +5180,6 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await card.getByRole('button',{name:'Reply in chat'}).click()
   const inbox=page.getByRole('complementary',{name:'Agent inbox'})
   const input=inbox.getByRole('textbox',{name:'Instruction for your agent'})
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
   await expect(input).toBeEnabled()
   await expect(inbox.getByLabel('Investigation reply target')).toContainText('Helios sensor reconnect')
   await input.fill('Check whether the first listener survives unmount.')
@@ -5102,8 +5218,8 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await expect(inbox.getByRole('button',{name:'Send to investigation'})).toBeDisabled()
   expect(requests).toHaveLength(2)
   await inbox.getByRole('button',{name:'Return to conversation'}).click()
-  await expect(input).toBeDisabled() // the ordinary conversation is still running
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
+  // The ordinary conversation's open turn has no agent working on it, so the message box is free again.
+  await expect(input).toBeEnabled()
 })
 
 

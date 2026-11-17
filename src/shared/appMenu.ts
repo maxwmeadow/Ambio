@@ -196,6 +196,24 @@ export interface MenuSection {
 
 export type MenuPlatform = 'darwin' | 'win32' | 'linux'
 
+export const TEXT_EDIT_ACTIONS = {
+  undo: COMMANDS['edit.undo'],
+  redo: COMMANDS['edit.redo'],
+  cut: { label: 'Cut', accelerator: 'CmdOrCtrl+X' },
+  copy: { label: 'Copy', accelerator: 'CmdOrCtrl+C' },
+  paste: { label: 'Paste', accelerator: 'CmdOrCtrl+V' },
+  selectAll: { label: 'Select All', accelerator: 'CmdOrCtrl+A' },
+}
+
+export type TextEditAction = keyof typeof TEXT_EDIT_ACTIONS
+
+export interface NativeTextFieldMenu {
+  x: number
+  y: number
+  enabled: Record<TextEditAction, boolean>
+  spelling?: { id: number; suggestions: string[] }
+}
+
 const command = (id: CommandId): MenuEntry => ({ kind: 'command', id })
 const role = (value: SystemRole, label: string, accelerator?: string): MenuEntry =>
   ({ kind: 'role', role: value, label, accelerator })
@@ -234,8 +252,8 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
   sections.push({
     id: 'edit', label: 'Edit', entries: [
       command('edit.undo'), command('edit.redo'), separator,
-      role('cut', 'Cut', 'CmdOrCtrl+X'), role('copy', 'Copy', 'CmdOrCtrl+C'), role('paste', 'Paste', 'CmdOrCtrl+V'),
-      role('selectAll', 'Select All', 'CmdOrCtrl+A'),
+      ...(['cut', 'copy', 'paste', 'selectAll'] as const).map(action =>
+        role(action, TEXT_EDIT_ACTIONS[action].label, TEXT_EDIT_ACTIONS[action].accelerator)),
     ],
   })
 

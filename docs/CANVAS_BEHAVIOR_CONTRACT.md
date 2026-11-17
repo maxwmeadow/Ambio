@@ -19,6 +19,11 @@ connection for a new Antigravity conversation; existing conversations retain
 their connection. Tool output and diffs can be expanded without changing the
 canvas selection or camera. (Approved joint Antigravity approach, 2026-11-04.)
 
+An answered turn is complete in every mode. The Message Agent badge counts
+unread conversations and clears when their replies are read. Changes and sent
+plans are available to inspect from the turn. Checks alone stay in Details.
+Sheet proposal decisions use the sheet's review controls.
+
 This document records behavior that exists and is intentionally tuned today.
 Refactors may change ownership, module boundaries, and implementation details,
 but must not change these observable results unless a later product decision
@@ -378,8 +383,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   The hidden file card is not popped out over the collapsed system, and the
   system keeps its centered identity while the window is open. Three or more
   windows share one rail summary (`ADDED · 5 files`).
-- Activity labels and badges are counter-scaled against the zoom so they are
-  never smaller on screen than their natural size.
+- File activity labels stay screen-sized while they fit the visible target.
+  Smaller targets show a dot, then only the outline or change pulse. The
+  budget comes from the target's screen size, including when the Depth slider
+  reveals small files at overview zoom.
 - Dimmed systems render at opacity `0.3`.
 - A system another checkout of the project is also changing (a branch
   collision, `GET /api/checkouts`) carries a branch mark with the number of
@@ -559,6 +566,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Box selection uses partial intersection while selection mode is active.
 - Editable text, symbol rows, buttons, and scroll regions do not begin node
   drags or pane pans.
+- Right-clicking an editable text field on the canvas opens the text editing
+  menu. Opening it keeps focus in the field so an inline rename only commits
+  when the user actually leaves the field or submits it.
 - Double-clicking a live file (any shape, including class cards) selects it
   and opens the whole file in the code editor at the top, with no lines
   highlighted. Its Properties open from the right-click menu (Properties;
@@ -729,6 +739,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   keyboard-focus menu and the same right-click/Shift-F10 menu provide Rename,
   Discuss or implement, and Delete. Connections visibility lives inside the
   expanded active sheet. Approval confirms a plan; implementation is separate.
+- Delete sheet opens a modal that names the sheet. Cancel has initial focus,
+  and Escape or Cancel closes the dialog and returns focus to the sheet
+  actions. Only choosing Delete sheet submits the deletion.
 - Planned file headers use their declared filename and the normal language
   icon. Cards and Properties share a single filename, language and description
   model, including path-derived languages and legacy descriptions stored in
@@ -1151,10 +1164,20 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   already exist for its consequence? If yes it must not animate from the
   action stream. `agentActionVisual.ts` encodes this per kind and names the
   owning stream, so the rule is executable rather than remembered.
-- A failed action never lights a node. The agent looked and got nothing;
-  showing it as read would be a lie.
-- Repeated reads of one node deepen a single signal. Attention never stacks
-  into overlapping glows, and expiry never clears a node a newer signal owns.
+- Ambio chat and agents Ambio runs share native file attention. When a read
+  starts, a blueprint-blue pulse follows the silhouette of its indexed file
+  or nearest visible system. The mark uses the same drafting label as other
+  live canvas events and says Reading while the tool runs. Failure clears the
+  running mark, and a completed read without a start pings on arrival. New
+  reads refresh one mark per visible target. Expiry never clears a newer signal.
+- The activity mark opens its step. A file step can reveal its file,
+  including a file in the Unsorted bin. Untargeted command status belongs in
+  the conversation. Activity never moves the camera on its own. Reopening a
+  conversation does not replay its effects.
+- An active write can mark its target as Editing. Observed edits and additions
+  use the indexer's animation and label, including changes made by tools
+  outside Ambio. A change label opens the agent step when Ambio has a match.
+  External native reads are outside this channel.
 
 ### The log
 

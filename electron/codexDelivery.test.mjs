@@ -6,7 +6,6 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import test from 'node:test'
 import { DeliveryRunner } from './agentDelivery.ts'
-import { workOrderHandoff } from '../src/shared/workOrderHandoff.ts'
 
 const peer = fileURLToPath(new URL('../tests/e2e/fixtures/codex-app-server.cjs', import.meta.url))
 const wait = async (runner, key, condition) => {
@@ -87,13 +86,4 @@ test('native long runs retain more than a thousand activity items in persisted h
   assert.equal(history.filter(event => event.id?.startsWith('codex:step-')).length, 4500)
   assert.ok(history.some(event => event.text === 'History item 0'))
   assert.ok(history.some(event => event.text === 'History item 4499'))
-})
-
-test('a worktree handoff distinguishes shared project identity from the checkout to edit', () => {
-  const project = path.resolve('project'), checkout = path.resolve('agent-checkout')
-  const prompt = workOrderHandoff('Fixture', 'workspace', project, 'request', { checkoutPath: checkout })
-  assert.ok(prompt.includes(`project "Fixture" (${project})`))
-  assert.ok(prompt.includes(`Git worktree at ${checkout}`))
-  assert.ok(prompt.includes('get_inbox reports that shared project root, which is expected'))
-  assert.ok(prompt.includes('expectedWorkspaceId "workspace"'))
 })

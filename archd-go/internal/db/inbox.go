@@ -563,6 +563,29 @@ func ReviewInbox(d *sql.DB, workspace, id, reviewID, decision, note string, now 
 	return ReadInboxItem(d, id, now)
 }
 
+// ReleaseInbox gives up a claim its holder can no longer answer: a turn Ambio
+// ran for an agent that stopped or failed without an answer. The request stays
+// open, so the person can send it again at once instead of waiting for the
+// lease to expire. Only the claim's own token releases it.
+func ReleaseInbox(d *sql.DB, workspace, id, token string) error {
+	if token == "" {
+		return ErrInboxConflict
+	}
+	result, err := d.Exec(`DELETE FROM canvas_claims WHERE message_id=? AND token=?
+ AND EXISTS (SELECT 1 FROM canvas_outbox m WHERE m.id=? AND m.workspace_id=? AND m.status IN ('queued','delivered'))`, id, token, id, workspace)
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrInboxConflict
+	}
+	return nil
+}
+
 func CancelInbox(d *sql.DB, workspace, id string) error {
 	result, err := d.Exec(`UPDATE canvas_outbox SET status='cancelled' WHERE id=? AND workspace_id=? AND status IN ('queued','delivered','cancelled')`, id, workspace)
 	if err != nil {

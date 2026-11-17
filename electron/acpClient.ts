@@ -4,6 +4,7 @@ import { prose, thinkingEvents, type TurnMode } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
+import { fileTargets, nativeFileTargets } from './agentFileTargets.ts'
 
 /**
  * One turn of a conversation with an agent that speaks the Agent Client
@@ -375,10 +376,18 @@ export class AcpClient {
     const detail = acpToolDetail(update.content, update.rawOutput)
     const status = this.turn.mapping && kind === 'execute' && update.status === 'completed' && /^Command failed to run:/m.test(detail.output ?? '')
       ? 'failed' : update.status
+    const operation = kind === 'read' ? 'read' : kind === 'edit' ? 'write' : kind === 'delete' ? 'delete' : undefined
+    const paths = [
+      ...(Array.isArray(update.locations) ? update.locations.map((entry: any) => entry?.path) : []),
+      ...(Array.isArray(update.content) ? update.content.filter((entry: any) => entry?.type === 'diff').map((entry: any) => entry.path) : []),
+    ]
+    const locations = fileTargets(operation, paths)
+    const files = locations.length ? locations : nativeFileTargets(kind ?? '', update.rawInput)
     // A failed call stays a step, marked failed, beside the calls around it.
     const event: Omit<DeliveryEvent, 'at'> = {
       ...prior, ...(id ? { id } : {}), kind: 'tool', text: label, ...(input ? { input } : {}),
       ...(typeof status === 'string' ? { status } : {}), ...detail,
+      ...(files.length ? { fileTargets: [...new Map([...(prior?.fileTargets ?? []), ...files].map(file => [file.path, file])).values()] } : {}),
     }
     if (id) this.tools.set(id, event)
     this.turn.onEvent(event)

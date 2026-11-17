@@ -5,7 +5,10 @@ import { startHarness, harnessFetch as fetch } from './mcpHarness.mjs'
 test('native chat starts its first Build thread and retains subsequent work orders and reviews', { timeout: 90000 }, async t => {
   const harness = await startHarness()
   t.after(() => harness.stop())
-  const { apiBase, workspaceId, client } = harness
+  const { apiBase, workspaceId } = harness
+  // Ambio holds each Build for the chat and records its answer (DECISIONS 2026-11-16).
+  const post = async (path, data) => (await fetch(`${apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json()
+  const hold = id => post('claim', { workspaceId, connectionId: `ambio-chat:ses_nativeBuildSmoke:${id}`, agent: 'ambio-chat', messageId: id })
   const threadId = 'chat:ses_nativeBuildSmoke'
   const send = (id, extra = {}) => fetch(`${apiBase}/api/canvas/send`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -18,11 +21,10 @@ test('native chat starts its first Build thread and retains subsequent work orde
   assert.equal(retried.status, 200, await retried.clone().text())
   assert.equal((await retried.json()).createdAt, original.createdAt)
 
-  const claimed = await client.callTool('get_inbox', { messageId: original.id, expectedWorkspaceId: workspaceId })
-  assert.equal(claimed.isError, false, claimed.text)
-  assert.equal(claimed.payload.messages[0].threadId, threadId)
-  const reply = await client.callTool('reply_to_canvas', { messageHandle: claimed.payload.messages[0].messageHandle, body: 'First native build completed.' })
-  assert.equal(reply.isError, false, reply.text)
+  const claimed = await hold(original.id)
+  assert.equal(claimed.messages[0].threadId, threadId)
+  const reply = await post('reply', { workspaceId, msgId: original.id, leaseToken: claimed.messages[0].leaseToken, body: 'First native build completed.' })
+  assert.equal(reply.message?.status, 'answered', JSON.stringify(reply))
   const reviewed = await fetch(`${apiBase}/api/canvas/review`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspaceId, msgId: original.id, reviewId: 'native-build-review', decision: 'accepted' }),
@@ -31,11 +33,10 @@ test('native chat starts its first Build thread and retains subsequent work orde
 
   const second = await send('native-build-follow-up')
   assert.equal(second.status, 200, await second.clone().text())
-  const followup = await client.callTool('get_inbox', { messageId: 'native-build-follow-up', expectedWorkspaceId: workspaceId })
-  assert.equal(followup.isError, false, followup.text)
-  assert.equal(followup.payload.messages[0].threadId, threadId)
-  assert.equal(followup.payload.messages[0].conversation[0].reply, 'First native build completed.')
-  assert.equal(followup.payload.messages[0].conversation[0].review, 'accepted')
+  const followup = await hold('native-build-follow-up')
+  assert.equal(followup.messages[0].threadId, threadId)
+  assert.equal(followup.messages[0].conversation[0].reply, 'First native build completed.')
+  assert.equal(followup.messages[0].conversation[0].review, 'accepted')
 
   // The native exception does not let ordinary unknown threads, open requests,
   // or non-Build messages invent a conversation they are supposed to continue.

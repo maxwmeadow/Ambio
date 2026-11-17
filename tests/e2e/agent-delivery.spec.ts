@@ -66,10 +66,21 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
           const runtime = globalThis as any
           runtime.deliveryOrders ??= {}
           runtime.deliveryOrders[order.id] = order
-          runtime.fetch = async (input: string) => {
+          // Ambio holds each turn for the agent it runs and records its answer (DECISIONS 2026-11-16).
+          runtime.deliveryReplies ??= {}; runtime.deliveryReleased ??= []
+          runtime.fetch = async (input: string, init?: RequestInit) => {
             const url = new URL(String(input))
+            const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
+            const sent = init?.body ? JSON.parse(String(init.body)) : {}
+            if (url.pathname === '/api/canvas/claim') {
+              const held = runtime.deliveryOrders[sent.messageId]
+              return held ? json({ messages: [{ ...held, leaseToken: `held:${held.id}` }] }) : json({ error: 'not found' }, 409)
+            }
+            if (url.pathname === '/api/canvas/context') return json({ text: '', nextOffset: -1 })
+            if (url.pathname === '/api/canvas/reply') { runtime.deliveryReplies[sent.msgId] = sent.body; return json({ message: {} }) }
+            if (url.pathname === '/api/canvas/release') { runtime.deliveryReleased.push(sent.msgId); return json({}) }
             const found = runtime.deliveryOrders[url.searchParams.get('messageId') ?? '']
-            return new Response(JSON.stringify(found ?? { error: 'not found' }), { status: found ? 200 : 404 })
+            return json(found ?? { error: 'not found' }, found ? 200 : 404)
           }
         }, body)
       }
@@ -78,7 +89,12 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         const order = orders.find(item => item.id === msgId)
         if (order) order.status = 'cancelled'
       }
-      if (url.pathname === '/api/canvas/history') body = { messages: [...orders].reverse(), nextCursor: '', availableCount: orders.length }
+      if (url.pathname === '/api/canvas/history') {
+        // What Ambio recorded for a turn reaches the conversation, as archd would return it.
+        const replies: Record<string, string> = await app.evaluate(() => (globalThis as any).deliveryReplies ?? {})
+        for (const order of orders) if (replies[order.id] && !order.reply) Object.assign(order, { status: 'answered', reply: { agent: 'agent', body: replies[order.id], createdAt: Date.now() } })
+        body = { messages: [...orders].reverse(), nextCursor: '', availableCount: orders.length }
+      }
       if (url.pathname === '/api/agent/presence') body = { connected: false, connections: [] }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
@@ -88,11 +104,13 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     // The first time an agent is chosen, its guide stands in front of everything until confirmed.
     const intro = page.getByRole('dialog', { name: /^Before you use / })
     const confirm = () => intro.getByRole('button', { name: 'Got it' }).click()
-    await expect(intro).toBeVisible()
+    // With nothing chosen before, the first agent Ambio can run is offered, and introduced with what it may do.
+    await expect(intro).toHaveAccessibleName('Before you use Claude Code CLI')
+    await intro.getByRole('radio', { name: /^Auto/ }).check()
     await confirm()
-    // The agent menu lists every destination, in Ambio's own menu.
+    // The agent menu lists Ambio chat and every agent Ambio runs, in Ambio's own menu.
     await destination.open()
-    await expect(destination.items()).toHaveCount(APP_CLIENTS.length + CLI_CLIENTS.length + 2)
+    await expect(destination.items()).toHaveCount(CLI_CLIENTS.length + 1)
     await page.screenshot({ path: 'test-results/agent-menu.png' })
     await destination.close()
     await destination.choose('codex')
@@ -207,7 +225,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
       // so the same turn then runs in print mode. Wait for the run that got the prompt.
       // A prompt is text, or text and images where the agent takes images.
       const promptText = (prompt: unknown) => typeof prompt === 'string' ? prompt : Array.isArray(prompt) ? String(prompt.find((block: any) => block?.type === 'text')?.text ?? '') : String(prompt)
-      await expect.poll(() => { try { return promptText(JSON.parse(fs.readFileSync(captured, 'utf8')).prompt) } catch { return '' } }).toContain(orders.at(-1).id)
+      await expect.poll(() => { try { return promptText(JSON.parse(fs.readFileSync(captured, 'utf8')).prompt) } catch { return '' } }).toContain(`Handle only the ${host} fixture.`)
       const actual = JSON.parse(fs.readFileSync(captured, 'utf8'))
       if (host === 'claude-code') {
         expect(actual.prompt.map((block: any) => block.type)).toEqual(['text', 'image'])
@@ -231,21 +249,28 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         expect(actual.args[actual.args.indexOf('--permission-mode') + 1]).toBe('default')
         expect(actual.args[actual.args.indexOf('--permission-prompt-tool') + 1]).toBe('mcp__ambio__approve_action')
       }
-      expect(actual.prompt).toContain(orders.at(-1).id)
-      expect(actual.prompt).toContain('expectedWorkspaceId "demo"')
-      // The stand-in exits without replying: the turn says so in one line, and the next message replaces it.
-      await expect(inbox.locator('.ambio-inbox__turn-status').last()).toContainText(host === 'copilot-cli' ? `${label} stopped without an answer.` : `${label} finished without replying.`)
-      await expect(inbox.locator('.ambio-turn').last().getByRole('button', { name: 'Try again' })).toBeVisible()
+      // The agent is given the request itself: no work-order ID to look up, nothing to claim or reply through.
+      expect(actual.prompt).toContain(`Handle only the ${host} fixture.`)
+      for (const word of ['get_inbox', 'reply_to_canvas', 'expectedWorkspaceId', orders.at(-1).id]) expect(actual.prompt).not.toContain(word)
+      // When the run ends, what the agent last wrote is its answer; with nothing written the turn is let go.
+      const id = orders.at(-1).id
+      await expect.poll(() => app.evaluate((_, id) => !!(globalThis as any).deliveryReplies[id] || (globalThis as any).deliveryReleased.includes(id), id), { timeout: 20000 }).toBe(true)
+      const answer: string | undefined = await app.evaluate((_, id) => (globalThis as any).deliveryReplies[id], id)
+      if (answer) await expect(inbox.locator('.ambio-turn').last()).toContainText(answer.slice(0, 40))
+      else {
+        await expect(inbox.locator('.ambio-inbox__turn-status').last()).toContainText(host === 'copilot-cli' ? `${label} stopped without an answer.` : `${label} finished without replying.`)
+        await expect(inbox.locator('.ambio-turn').last().getByRole('button', { name: 'Try again' })).toBeVisible()
+      }
     }
-    // The nonzero process exit leaves one saved work order, with output and handoff.
+    // The nonzero process exit leaves one saved turn, with its output.
     expect(orders).toHaveLength(5)
     // A conversation under way still lists Ambio chat; choosing it would start a new conversation.
     await destination.open()
     await expect(destination.menu.getByRole('group', { name: 'Built into Ambio' })).toBeVisible()
     await destination.close()
     // Earlier turns whose runs ended unanswered were withdrawn when the next message went.
-    await expect(inbox.locator('.ambio-inbox__turn-status[data-state="stopped"]')).toHaveText(['Cancelled', 'Cancelled', 'Cancelled', 'Cancelled'])
-    await expect(inbox.getByRole('button', { name: 'Show output' })).toHaveCount(1)
+    const unanswered = orders.slice(0, -1).filter(order => order.status !== 'answered').length
+    await expect(inbox.locator('.ambio-inbox__turn-status[data-state="stopped"]')).toHaveCount(unanswered)
     const firstMessageId = orders.at(-1).id
     const modifiedAt = fs.statSync(path.join(root, 'captured-copilot-cli.json')).mtimeMs
     await page.evaluate(messageId => window.ambio.deliverWorkOrder({ workspaceId: 'demo', messageId, hostId: 'copilot-cli' }), firstMessageId)
@@ -289,16 +314,13 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await fold.locator('summary').click()
     await expect(fold.getByRole('list', { name: 'What the agent is doing' })).toContainText('Heard: Also check the tests.')
     await answered.screenshot({ path: 'test-results/turn-answered-open.png' })
-    if (process.platform !== 'win32') {
-      await destination.choose('zed')
-      await confirm()
-      await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Discuss this in Zed.')
-      await inbox.locator('form').getByRole('button', { name: 'Copy + open Zed Editor' }).click()
-      await expect.poll(() => fs.existsSync(path.join(root, 'editor-opened.json'))).toBe(true)
-      expect(JSON.parse(fs.readFileSync(path.join(root, 'editor-opened.json'), 'utf8'))).toEqual([root])
-      expect(await app.evaluate(({ clipboard }) => clipboard.readText())).toContain(orders.at(-1).id)
-      await expect(inbox.getByRole('status').filter({ hasText: 'work has not started yet' })).toBeVisible()
-    }
+    // An agent in another app is asked there: Message agent offers none, and refuses one sent anyway.
+    await destination.open()
+    await expect(destination.menu.locator('[data-value="zed"]')).toHaveCount(0)
+    await destination.close()
+    await app.evaluate(() => { (globalThis as any).deliveryOrders['to-zed'] = { id: 'to-zed', workspaceId: 'demo', deliveryMode: 'addressed', status: 'queued', note: 'Discuss this in Zed.' } })
+    const refused = await page.evaluate(() => window.ambio.deliverWorkOrder({ workspaceId: 'demo', messageId: 'to-zed', hostId: 'zed' }).then(() => '', (error: Error) => error.message))
+    expect(refused).toMatch(/runs in its own app/)
     await page.screenshot({ path: 'test-results/agent-delivery.png' })
     // The panel widens from its left edge, and keeps that width.
     const before = (await inbox.boundingBox())!

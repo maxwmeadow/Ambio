@@ -45,6 +45,7 @@ export interface ChatConversation {
 }
 export interface ChatPart {
   id: string
+  fileTargets?: import('./agentFileActivity').AgentFileTarget[]
   /** reasoning: the model's own reasoning, where its service returns it. */
   kind: 'text' | 'tool' | 'reasoning'
   text: string

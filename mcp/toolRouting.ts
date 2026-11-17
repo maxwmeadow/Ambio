@@ -216,13 +216,6 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
       return { tool, args: compact(rest) }
     }
 
-    case 'get_inbox': {
-      // Waiting is only ever asked for by name (watch): a plain check, a
-      // claim by ID and a context read all return at once.
-      const watch = args.watch === true && !args.messageId && !args.messageHandle && !args.verifyOnly
-      return { tool: watch ? 'await_canvas' : 'get_canvas_updates', args: compact({ messageId: args.messageId, expectedWorkspaceId: args.expectedWorkspaceId, verifyOnly: args.verifyOnly, messageHandle: args.messageHandle, contextOffset: args.contextOffset, watch: watch ? true : undefined }) }
-    }
-
     case 'get_build_plan': {
       if (args.id) return { tool: 'get_plan_status', args: { id: args.id } }
       return { tool: 'get_build_spec', args: compact({ sheet: args.sheet }) }
@@ -267,7 +260,6 @@ export function coveredLegacyTools(): string[] {
     ...Object.values(INVESTIGATION_OPS),
     'get_function_body', 'get_symbols_for_files',
     'get_call_path', 'get_call_graph_for_files',
-    'await_canvas', 'get_canvas_updates',
     'get_build_spec', 'get_plan_status',
     'note_work', 'finish_work',
   ]
@@ -283,7 +275,6 @@ export const STANDALONE_TOOLS = [
   'search_symbols',
   'get_data_flow',
   'plan_element',
-  'reply_to_canvas',
   'start_work',
 ] as const
 

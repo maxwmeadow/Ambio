@@ -40,7 +40,8 @@ test('a started run is offered the permission tool beside the usual surface', as
   const response = await client.request('tools/list', {})
   const names = response.result.tools.map(tool => tool.name)
   assert.ok(names.includes('approve_action'), names.join(', '))
-  assert.ok(names.includes('get_inbox'))
+  assert.ok(names.includes('get_architecture'))
+  assert.equal(names.includes('get_inbox'), false)
 })
 
 test('the question waits for the user, lands on the turn, and the host gets its answer as JSON', async () => {

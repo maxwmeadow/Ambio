@@ -565,7 +565,7 @@
   color: #713c35;
 }
 
-/* ── Canvas right-click menu ──────────────────────────────────────────────── */
+/* ── Right-click menus ───────────────────────────────────────────────────── */
 
 .ambio-context-menu {
   position: fixed;
@@ -590,6 +590,19 @@
   text-align: left;
 }
 
+.ambio-context-menu[popover] {
+  inset: auto;
+  margin: 0;
+}
+
+.ambio-context-menu__announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 .ambio-context-menu button:disabled {
   color: #9a9e96;
   cursor: default;
@@ -609,7 +622,8 @@
 }
 
 .ambio-context-menu button:not(:disabled):hover,
-.ambio-context-menu button:focus-visible {
+.ambio-context-menu button:focus-visible,
+.ambio-context-menu button[data-active='true'] {
   background: #dcd9ce;
   outline: none;
 }

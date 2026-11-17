@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { applyAgentAttention, surfaceAgentAttention } from './agentAttentionProjection.ts'
+import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection.ts'
+import { linkedFileChanges, indexedAgentFile } from './agentFileActivity.ts'
+import { resolve } from 'node:path'
 
 function signal(targets, key, summary = 'read something') {
   return { targets, key, summary, tool: 'get_node' }
@@ -10,7 +12,8 @@ test('attention is a projection that leaves untouched nodes identical', () => {
   const nodes = [{ id: 'f1', data: { label: 'a' } }, { id: 'f2', data: {} }]
   const out = applyAgentAttention(nodes, { f1: signal(['f1'], 1) })
 
-  assert.equal(out[0].data.agentReading, true)
+  assert.equal(out[0].data.agentFileMark.operation, 'read')
+  assert.equal(out[0].data.agentFileMark.key, 1)
   assert.equal(out[0].data.label, 'a', 'existing node data survives')
   assert.equal(out[1], nodes[1], 'unrelated nodes keep identity')
 })
@@ -54,4 +57,20 @@ test('many hidden files under one container read as one glow', () => {
 test('surfacing nothing returns the same object', () => {
   const attention = {}
   assert.equal(surfaceAgentAttention([], attention), attention)
+})
+
+test('a reported add joins one observed change in its own checkout and uses its existing effect', () => {
+  const path = resolve('worktree', 'src', 'example.ts')
+  const other = resolve('another-worktree', 'src', 'example.ts')
+  const step = { workspaceId: 'project', threadId: 'conversation', itemId: 'write', at: 10, targets: [{ path, operation: 'write' }] }
+  const change = { key: 8, fileId: 'f1', path, label: 'src/example.ts', operation: 'add', at: 9 }
+  const external = { ...change, key: 9, fileId: 'f2', path: other }
+  const rows = linkedFileChanges([step], [change, external])
+  assert.deepEqual(rows, [{ change, step }])
+  assert.equal(indexedAgentFile([{ path, id: 'f1' }], other), undefined)
+  const nodes = [{ id: 'f1', position: { x: 0, y: 0 }, data: {} }]
+  assert.deepEqual(surfaceAgentFileWrites(nodes, rows, { f1: { key: 8 } }), { f1: { operation: 'add', key: 8, step } })
+  assert.deepEqual(surfaceAgentFileWrites(nodes, rows, { f1: { key: 10 } }), {})
+  const ambiguous = linkedFileChanges([step, { ...step, itemId: 'parallel' }], [change])
+  assert.deepEqual(ambiguous, [])
 })

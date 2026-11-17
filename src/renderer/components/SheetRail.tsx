@@ -16,6 +16,7 @@ import { SheetChangeDetails } from './SheetChangeDetails'
 import { SheetProposalReview } from './SheetProposalReview'
 import { plannedFilename } from '../canvas/plannedFileIdentity'
 import { useShowOnMap } from '../canvas/useShowOnMap'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 /** Each sheet owns its navigation, including approved content. Expanding does
  * not change the active editing target or the visible overlay layers. */
@@ -171,6 +172,7 @@ function SheetEntry({ sheet, workspaceId }: { sheet: Sheet; workspaceId: string 
   const visible = useSheetStore(state => state.visibleSheetIds.includes(sheet.id))
   const [expanded, setExpanded] = useState(false)
   const [renaming, setRenaming] = useState(false)
+  const [confirmingDelete, setConfirmingDelete] = useState(false)
   const [name, setName] = useState(sheet.name)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -235,8 +237,16 @@ function SheetEntry({ sheet, workspaceId }: { sheet: Sheet; workspaceId: string 
     }}>
       <button type="button" role="menuitem" onClick={() => { closeMenu(); setName(sheet.name); setError(''); setRenaming(true) }}>{SHEET_ACTIONS.rename}</button>
       <button type="button" role="menuitem" onClick={() => { closeMenu(); window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { sheetId: sheet.id } })) }}>{SHEET_ACTIONS.discuss}</button>
-      <button type="button" role="menuitem" className="ambio-sheet-menu__delete" onClick={() => { closeMenu(); if (confirm(`Delete sheet "${sheet.name}"?`)) void useSheetStore.getState().deleteSheet(workspaceId, sheet.id).catch(error => setError(String(error))) }}>{SHEET_ACTIONS.delete}</button>
+      <button type="button" role="menuitem" className="ambio-sheet-menu__delete" onClick={() => { closeMenu(); setConfirmingDelete(true) }}>{SHEET_ACTIONS.delete}</button>
     </div>
+    {confirmingDelete && <ConfirmDialog
+      title="Delete sheet?"
+      confirmLabel="Delete sheet"
+      onClose={() => setConfirmingDelete(false)}
+      onConfirm={() => useSheetStore.getState().deleteSheet(workspaceId, sheet.id)}
+    >
+      <strong>{sheet.name}</strong> and its contents will be permanently deleted.
+    </ConfirmDialog>}
     {renaming && <form className="ambio-sheet-rail__rename" onSubmit={event => void rename(event)}>
       <input autoFocus aria-label="Sheet name" value={name} disabled={saving} onChange={event => setName(event.target.value)} onFocus={event => event.target.select()} onKeyDown={event => { event.stopPropagation(); if (event.key === 'Escape' && !saving) { setRenaming(false); titleButton.current?.focus() } }} />
       <button type="submit" disabled={saving || !name.trim()}>Save</button><button type="button" disabled={saving} onClick={() => { setRenaming(false); titleButton.current?.focus() }}>Cancel</button>
@@ -450,7 +460,6 @@ export function SheetRail() {
               aria-label="New sheet name"
               value={newName}
               disabled={submitting}
-              spellCheck={false}
               aria-invalid={createError ? true : undefined}
               onChange={event => {
                 setNewName(event.target.value)

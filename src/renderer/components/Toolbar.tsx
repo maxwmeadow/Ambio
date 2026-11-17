@@ -211,7 +211,7 @@ export function Toolbar({
             </ChromeButton>
             <ChromeButton
               onClick={() => setSidebar(current => current === 'agent' ? null : 'agent')}
-              label={queuedMsgs > 0 ? `Message agent (${queuedMsgs} need attention)` : 'Message agent'}
+              label={queuedMsgs > 0 ? `Message agent (${queuedMsgs} ${queuedMsgs === 1 ? 'unread conversation' : 'unread conversations'})` : 'Message agent'}
               visualLabel="Message agent"
               active={agentMsgOpen || queuedMsgs > 0}
               ariaExpanded={agentMsgOpen}
