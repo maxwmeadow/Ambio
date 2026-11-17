@@ -233,6 +233,23 @@ two hours of it sit as one line each at the top of the panel
 (`OutsideAgents.tsx`). A step with map targets offers Show on map. This
 replaced the Agent Log panel (DECISIONS 2026-11-11).
 
+Native file tools in Ambio chat and agents Ambio runs also supply structured
+`AgentFileTarget` records. The chat harness's live tool-part updates and
+the delivery runner publish `AgentFileStep` over Electron IPC while the
+conversation is closed. They retain the same targets in saved tool steps.
+Drivers extract paths from tool arguments, locations, patches or structured
+read actions, including [Muse session tool items](https://meta-models.github.io/muse-code-sdk/1.4/generated/msp/types/item/).
+A transport that sends only text has no read target. Electron
+scopes targets to the actual checkout. The renderer matches indexed absolute
+paths, so the same relative path in another checkout cannot light the Floor.
+Live reads project onto the file or its visible system with a keyed pulse.
+`canvasZoomChrome` budgets the activity chrome against each target's screen
+size. A label keeps its screen size for as long as there is room, then leaves
+space for a compact dot or the pulse alone.
+Active writes show their target when known. A file patch can link to a conversation
+step when there is one compatible, nearby reported write for that path and
+one corresponding change. The indexer alone animates changes.
+
 `internal/db/mapping_attempts.go` owns the attempt lifecycle (schema v11): one
 unfinished attempt per workspace, bound to one draft and optional addressed
 request. Draft commit runs in one immediate transaction with proposal creation,

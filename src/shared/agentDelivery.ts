@@ -139,6 +139,7 @@ export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chun
 
 /** One thing a running agent said or did, as the host reported it. */
 export interface DeliveryEvent {
+  fileTargets?: import('./agentFileActivity').AgentFileTarget[]
   /** Stable provider item identity; later snapshots replace the earlier activity. */
   id?: string
   status?: string

@@ -35,7 +35,7 @@ const INSETS: Record<ShellShape, { top: number; right: number; bottom: number; l
   note:     { top: 0,  right: 0,  bottom: 0,  left: 0 },   // dog-ear lives in a corner
 }
 
-function shellPath(shape: ShellShape, w: number, h: number): string {
+export function shellPath(shape: ShellShape, w: number, h: number): string {
   switch (shape) {
     case 'classbox': {
       // The class silhouette: chamfered top corners - the compartment box
@@ -89,7 +89,7 @@ export const CARD_SHADOW = 'drop-shadow(3px 3px 0 rgba(86,91,85,0.38))'
 
 export function ShapeBackdrop({
   shape, stroke, strokeWidth = 1, dashed, fill = 'var(--bg-surface)',
-  stock = 'paper', headBand, headBandOpacity = 1, width, height,
+  stock = 'paper', headBand, headBandOpacity = 1, width, height, children,
 }: {
   shape: ShellShape
   stroke: string
@@ -105,6 +105,7 @@ export function ShapeBackdrop({
   headBandOpacity?: number
   width?: number
   height?: number
+  children?: React.ReactNode
 }) {
   const clipId = React.useId()
   const ref = useRef<SVGSVGElement>(null)
@@ -201,6 +202,7 @@ export function ShapeBackdrop({
         <path ref={rimRef} d={cylinderRimPath(initialW)} fill="none" stroke={stroke} strokeWidth={strokeWidth}
           strokeDasharray={dashed ? '6 4' : undefined} style={{ transition: 'stroke 0.2s ease' }} />
       )}
+      {children}
     </svg>
   )
 }

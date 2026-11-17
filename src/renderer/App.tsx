@@ -839,6 +839,7 @@ export default function App() {
     await routeProjectBySourceBoundaryState(config)
   }
   useEffect(() => window.ambio?.onOpenConversation?.(requested => useConversationPreferences.setState({ requested })), [])
+  useEffect(() => window.ambio?.onAgentFileStep?.(step => useGraphStore.getState().applyAgentFileStep(step)), [])
   useEffect(() => window.ambio?.onOpenRequest?.(() => {
     void window.ambio.takeOpenRequest().then(config => { if (config) void openRequested.current(config) })
   }), [])

@@ -6,6 +6,7 @@ import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatu
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
 import type { ClientUsage } from '../src/shared/agentUsage'
@@ -49,6 +50,11 @@ contextBridge.exposeInMainWorld('ambio', {
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
   chatSnapshot: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:snapshot', id),
   cachedChat: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:cached', id),
+  onAgentFileStep: (callback: (step: AgentFileStep) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, step: AgentFileStep) => callback(step)
+    ipcRenderer.on('agent:file-step', listener)
+    return () => ipcRenderer.removeListener('agent:file-step', listener)
+  },
   sendChat: (input: ChatSendInput): Promise<void> => ipcRenderer.invoke('chat:send', input),
   stopChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:stop', id),
   approveChat: (id: string, requestId: string, allow: boolean): Promise<void> => ipcRenderer.invoke('chat:approve', id, requestId, allow),
@@ -426,6 +432,7 @@ declare global {
       chatConversations: (workspaceId: string, mappingAttemptId?: string) => Promise<ChatConversation[]>
       createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => Promise<ChatConversation>
       chatSnapshot: (id: string) => Promise<ChatSnapshot>
+      onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
       sendChat: (input: ChatSendInput) => Promise<void>
       stopChat: (id: string) => Promise<void>

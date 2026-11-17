@@ -1,3 +1,5 @@
+import type { AgentFileTarget } from '../../shared/agentFileActivity'
+
 /**
  * How an agent's activity row reads, the same for every agent and every place
  * that shows one (a conversation's turn, setup's mapping log). Agents name
@@ -129,12 +131,13 @@ export function statusLabel(status: string): string {
 const plural = (count: number, one: string, many: string) => count === 1 ? one : many.replace('#', String(count))
 
 /** A run of steps in a few words, the way a person would sum it up: "Thought, ran 3 commands and read 2 files". */
-export function stepsSummary(items: Array<{ kind: string; text: string; status?: string }>): string {
+export function stepsSummary(items: Array<{ kind: string; text: string; status?: string; fileTargets?: AgentFileTarget[] }>): string {
   const counts = new Map<string, number>()
   let thought = false
   for (const item of items) {
     if (item.kind === 'thinking') { thought = true; continue }
-    const badge = toolRow(item.text).badge
+    const operation = item.fileTargets?.[0]?.operation
+    const badge = operation ? operation === 'read' ? 'Read' : 'Edit' : toolRow(item.text).badge
     counts.set(badge, (counts.get(badge) ?? 0) + 1)
   }
   const parts = [

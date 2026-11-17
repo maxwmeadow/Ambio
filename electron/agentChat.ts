@@ -11,6 +11,8 @@ import type { ChatProviders } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
 import { mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { nativeFileTargets, patchFileTargets, scopedFileTargets } from './agentFileTargets.ts'
 
 type Json = Record<string, any>
 const MONITOR_INTERVAL = 1000
@@ -18,7 +20,7 @@ const STALL_AFTER = 30000
 // OpenCode caps a response at 32k whatever the model allows; a lower limit
 // cuts off long file writes in Build.
 const CHAT_OUTPUT_TOKENS = 32000
-interface Runtime { ending?: boolean; mappingAttemptId?: string; process: ChildProcess; url: string; authorization: string; workspaceId: string; fingerprint: string; events: AbortController; liveText: Map<string, { sessionID: string; messageID: string; text: string }> }
+interface Runtime { ending?: boolean; mappingAttemptId?: string; process: ChildProcess; url: string; authorization: string; workspaceId: string; fingerprint: string; events: AbortController; fileSteps: Map<string, string>; liveText: Map<string, { sessionID: string; messageID: string; text: string }> }
 interface RuntimeReceipt { mappingAttemptId?: string; pid: number; stamp: string | null; rootPath: string; binary: string }
 
 async function availablePort(): Promise<number> {
@@ -60,6 +62,7 @@ export interface ChatManagerOptions {
   assertExternalIdle: (root: string) => void
   workOrder: (project: ChatProject, id: string) => Promise<string>
   mappingCredentials?: (workspaceId: string, id: string) => Promise<MappingBinding>
+  onFileStep?: (step: AgentFileStep) => void
 }
 
 // Ambio tools that only read the map. OpenCode names MCP tools <server>_<tool>.
@@ -84,14 +87,23 @@ export function chatAgentConfig(mode: ChatMode, mapping = false): Json {
   }
 }
 
-export function normalizeChatMessages(messages: Json[]): ChatMessage[] {
+function chatFileTargets(part: Json, root: string) {
+  const files = part.tool === 'apply_patch' ? part.state?.metadata?.files : undefined
+  const patches = Array.isArray(files) ? patchFileTargets(files.map(file => ({ path: file?.filePath ?? file?.path, kind: file?.type }))) : []
+  return scopedFileTargets(root, patches.length ? patches : nativeFileTargets(String(part.tool ?? ''), part.state?.input))
+}
+
+export function normalizeChatMessages(messages: Json[], root?: string): ChatMessage[] {
   return messages.filter(item => ['user', 'assistant'].includes(item.info?.role)).map(item => ({
     id: item.info.id, role: item.info.role,
     ...(item.info.role === 'user' && CHAT_MODES.includes(String(item.info.agent).replace(/^ambio-/, '') as ChatMode) ? { mode: String(item.info.agent).replace(/^ambio-/, '') as ChatMode } : {}),
     parts: (item.parts ?? []).flatMap((part: Json) => {
       if (part.type === 'text' && !part.ignored && !part.synthetic) return [{ id: part.id, kind: 'text', text: String(part.text ?? '') }]
       if (part.type === 'reasoning' && String(part.text ?? '').trim()) return [{ id: part.id, kind: 'reasoning', text: String(part.text) }]
-      if (part.type === 'tool') return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: [part.state?.title, part.state?.input ? JSON.stringify(part.state.input, null, 2) : '', part.state?.output, part.state?.error].filter(Boolean).join('\n').slice(0, 60000) }]
+      if (part.type === 'tool') {
+        const files = root ? chatFileTargets(part, root) : []
+        return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: [part.state?.title, part.state?.input ? JSON.stringify(part.state.input, null, 2) : '', part.state?.output, part.state?.error].filter(Boolean).join('\n').slice(0, 60000), ...(files.length ? { fileTargets: files } : {}) }]
+      }
       return []
     }),
   }))
@@ -266,7 +278,7 @@ export class AgentChat {
     const port = await availablePort()
     const child = spawn(this.options.binary, ['serve', '--hostname', '127.0.0.1', '--port', String(port)], { cwd: project.rootPath, env, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'] })
     if (child.pid) fs.writeFileSync(join(data, 'process.json'), JSON.stringify({ mappingAttemptId, pid: child.pid, stamp: processStamp(child.pid), rootPath: fs.realpathSync(project.rootPath), binary: this.options.binary }), { mode: 0o600 })
-    const runtime: Runtime = { mappingAttemptId, process: child, url: '', authorization: `Basic ${Buffer.from(`ambio:${env.OPENCODE_SERVER_PASSWORD}`).toString('base64')}`, workspaceId, fingerprint, events: new AbortController(), liveText: new Map() }
+    const runtime: Runtime = { mappingAttemptId, process: child, url: '', authorization: `Basic ${Buffer.from(`ambio:${env.OPENCODE_SERVER_PASSWORD}`).toString('base64')}`, workspaceId, fingerprint, events: new AbortController(), fileSteps: new Map(), liveText: new Map() }
     this.pendingRuntimes.add(runtime)
     await new Promise<void>((resolveReady, reject) => {
       let output = ''; let settled = false
@@ -332,6 +344,19 @@ export class AgentChat {
             if (event.type === 'message.part.updated' && properties?.part?.type === 'text' && !properties.part.synthetic && !properties.part.ignored) {
               const part = properties.part
               runtime.liveText.set(part.id, { sessionID: part.sessionID, messageID: part.messageID, text: part.text ?? '' })
+            } else if (event.type === 'message.part.updated' && properties?.part?.type === 'tool') {
+              const part = properties.part
+              const conversation = this.conversations.find(item => item.id === part.sessionID && item.workspaceId === runtime.workspaceId)
+              const phase = liveFileStepPhase(part.state?.status)
+              if (!conversation || typeof part.id !== 'string' || !phase) continue
+              const targets = chatFileTargets(part, conversation.rootPath)
+              const previous = runtime.fileSteps.get(part.id)
+              const signature = JSON.stringify([phase, targets])
+              if (signature === previous || (!previous && (phase === 'failed' || !targets.length))) continue
+              runtime.fileSteps.set(part.id, signature)
+              if (runtime.fileSteps.size > 2000) runtime.fileSteps.delete(runtime.fileSteps.keys().next().value!)
+              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets,
+                ...(phase === 'completed' ? {} : { phase }) })
             } else if (event.type === 'message.part.delta' && properties?.field === 'text') {
               const part = runtime.liveText.get(properties.partID) ?? { sessionID: properties.sessionID, messageID: properties.messageID, text: '' }
               part.text += properties.delta; runtime.liveText.set(properties.partID, part)
@@ -399,7 +424,7 @@ export class AgentChat {
           if (runtime && runtime.mappingAttemptId !== attempt.id) throw new Error('This mapping session no longer owns the active runtime.')
           if (runtime) {
             // Preserve the final tool result before disposing the finite runtime.
-            try { const messages = await this.call(runtime, `/session/${id}/message`); this.history.set(id, normalizeChatMessages(messages)); this.writeJson(this.historyFile(id), this.history.get(id)) } catch { /* cached history remains */ }
+            try { const messages = await this.call(runtime, `/session/${id}/message`); this.history.set(id, normalizeChatMessages(messages, conversation.rootPath)); this.writeJson(this.historyFile(id), this.history.get(id)) } catch { /* cached history remains */ }
             await this.stopRuntime(runtime)
           } else if (this.receipt(conversation.workspaceId)) {
             await this.stop(id)
@@ -414,7 +439,7 @@ export class AgentChat {
     }
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
     const [messages, permissions, questions, status] = await Promise.all([this.call(runtime, `/session/${id}/message`), this.call(runtime, '/permission'), this.call(runtime, '/question'), this.call(runtime, '/session/status')])
-    const normalized = normalizeChatMessages(messages)
+    const normalized = normalizeChatMessages(messages, conversation.rootPath)
     for (const [partId, streamed] of runtime.liveText) {
       if (streamed.sessionID !== id) continue
       let message = normalized.find(item => item.id === streamed.messageID)

@@ -91,7 +91,7 @@ const PROJECTS_FILE = join(CONFIG_DIR, 'projects.json')
 const SETTINGS_FILE = join(CONFIG_DIR, 'settings.json')
 const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
-const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'))
+const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep)
 let agentChat: AgentChat | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
@@ -130,6 +130,10 @@ process.on('unhandledRejection', reason => console.error('[main] unhandled rejec
 let mainWindow: BrowserWindow | null = null
 let spellingMenuId = 0
 let spellingMenu: { id: number; word: string; suggestions: string[] } | undefined
+function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
+  const contents = mainWindow?.webContents
+  if (contents && !contents.isDestroyed()) contents.send('agent:file-step', step)
+}
 const terminals = new Terminals()
 let terminalGeneration = 0
 let archdProcess: ChildProcess | null = null
@@ -1044,6 +1048,7 @@ function setupIPC(): void {
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
+    onFileStep: sendAgentFileStep,
     mappingCredentials: async (workspaceId, id) => {
       const response = await archdJson(`/api/mapping-attempts/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ workspaceId }) })
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)

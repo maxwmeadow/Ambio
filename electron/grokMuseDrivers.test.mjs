@@ -125,6 +125,8 @@ lines.on('line', line => {
   send({method:'item/completed',params:{sessionId:'another-session',item:{itemId:'foreign',kind:'agentMessage',text:'Ignore this'}}})
   send({method:'item/started',params:{sessionId,item:{itemId:'t',turnId,kind:'toolCall',toolName:'ambio.get_inbox'}}})
   send({method:'item/completed',params:{sessionId,item:{itemId:'t',turnId,kind:'toolCall',toolName:'ambio.get_inbox'}}})
+  send({method:'item/started',params:{sessionId,item:{itemId:'r',turnId,kind:'toolCall',tool:'read_file',args:JSON.stringify({path:'app.ts'}),status:'inProgress'}}})
+  send({method:'item/completed',params:{sessionId,item:{itemId:'r',turnId,kind:'toolCall',tool:'read_file',status:'completed'}}})
   send({method:'item/started',params:{sessionId,item:{itemId:'a',turnId,kind:'agentMessage',text:''}}})
   send({method:'item/delta',params:{sessionId,itemId:'a',delta:'Done.'}})
   send({method:'item/completed',params:{sessionId,item:{itemId:'a',turnId,kind:'agentMessage',text:'Done.'}}})
@@ -147,7 +149,9 @@ for (const resume of [undefined, 'known', 'gone']) {
     assert.equal(run.state, 'completed', run.detail)
     assert.equal(run.resumed, resume === 'known')
     assert.equal(runner.session('ws', 'thread', 'muse'), run.sessionId)
-    assert.deepEqual(runner.events('ws', run.key).map(event => [event.kind,event.text]), [['tool','ambio.get_inbox'],['text','Done.']])
+    const events = runner.events('ws', run.key)
+    assert.deepEqual(events.map(event => [event.kind,event.text]), [['tool','ambio.get_inbox'],['tool','read_file'],['text','Done.']])
+    assert.deepEqual(events.find(event => event.id === 'muse:r').fileTargets, [{ path: path.join(fs.realpathSync(root), 'app.ts'), operation: 'read' }])
     const requests = fs.readFileSync(path.join(root,'requests.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
     const start = requests.find(request => request.method === 'session/start')
     if (start) assert.equal(start.params.modelId, 'muse-model')
@@ -183,7 +187,7 @@ test('Muse uses the acknowledged turn ID even when events precede the ack', asyn
   const runner = new DeliveryRunner(path.join(root, 'runs'), (command, args, options) => testSpawn(command, args, { ...options, env: { ...options.env, ACK_LATE: '1' } }))
   const run = await settled(runner, (await runner.start(museTurn(root))).key)
   assert.equal(run.state, 'completed', run.detail)
-  assert.deepEqual(runner.events('ws', run.key).map(event => event.text), ['ambio.get_inbox', 'Done.'])
+  assert.deepEqual(runner.events('ws', run.key).map(event => event.text), ['ambio.get_inbox', 'read_file', 'Done.'])
 })
 
 function grokTurn(root, mode = 'build') {

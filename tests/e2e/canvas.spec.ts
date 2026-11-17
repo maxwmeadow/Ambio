@@ -503,6 +503,77 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   await expect(viewport).toHaveAttribute('style', camera!)
 })
 
+test('fits file activity to screen size at depth three', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  const target = snapshot.files[12]
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await expect(depth).toHaveAttribute('max', '3')
+  await depth.press('End')
+  await expect(depth).toHaveValue('3')
+  await page.keyboard.press('ControlOrMeta+K')
+  await page.getByRole('textbox', { name: 'Search the map' }).fill('module-12.ts')
+  await page.getByRole('option').first().click()
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+
+  const file = page.locator(`.react-flow__node[data-id="${target.id}"]`)
+  const badge = file.locator('.ambio-agent-file-badge')
+  const viewport = page.locator('.react-flow__viewport')
+  const zoom = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
+  const measure = async () => (await file.boundingBox())!.width
+  const read = (itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'activity-scale-test', at: Date.now(), itemId, phase: 'running', targets: [{ path, operation: 'read' }],
+  }), { path: target.path, itemId })
+  const nudge = async (key: '+' | '-') => {
+    const before = await zoom()
+    await page.keyboard.press(key === '+' ? 'ControlOrMeta+=' : 'ControlOrMeta+-')
+    await expect.poll(zoom).not.toBe(before)
+    await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  }
+
+  await expect(file).toBeVisible()
+  for (let attempt = 0; await measure() < 165 && attempt < 12; attempt++) await nudge('+')
+  await read('close')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'full')
+  await expect(badge).toBeVisible()
+  const fullBadge = (await badge.boundingBox())!
+  expect(fullBadge.width).toBeLessThan(110)
+  expect(fullBadge.height).toBeLessThan(26)
+  await page.screenshot({ path: testInfo.outputPath('file-activity-close.png') })
+
+  for (let attempt = 0; await measure() >= 152 && attempt < 12; attempt++) await nudge('-')
+  await read('medium')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'compact')
+  await expect(badge).toBeVisible()
+  await expect(badge.locator('.ambio-living-window-label__verb')).toBeHidden()
+  expect((await badge.boundingBox())!.width).toBeLessThan(18)
+  await page.screenshot({ path: testInfo.outputPath('file-activity-compact.png') })
+
+  for (let attempt = 0; await measure() >= 72 && attempt < 12; attempt++) await nudge('-')
+  await read('overview')
+  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'outline')
+  await expect(badge).toBeHidden()
+  await expect(file.locator('.ambio-agent-file-outline')).toHaveCSS('stroke-width', '1px')
+  await page.screenshot({ path: testInfo.outputPath('file-activity-level-three.png') })
+
+  const bounds = (await file.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  for (let attempt = 0; attempt < 35; attempt++) await page.mouse.wheel(0, 100)
+  await expect.poll(zoom).toBeCloseTo(0.02, 3)
+  await read('min-zoom')
+  await expect(badge).toBeHidden()
+  await expect(file.locator('.ambio-agent-file-outline')).toBeAttached()
+  expect(await measure()).toBeLessThan(10)
+  await expect(depth).toHaveValue('3')
+
+  await page.evaluate(id => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'file:deleted', payload: { id } }), target.id)
+  const change = file.locator('.ambio-living-file-telemetry__badge')
+  await expect(change).toHaveAttribute('data-ambio-activity-detail', 'outline')
+  await expect(change).toBeHidden()
+  await expect(file.locator('.ambio-living-file-telemetry__border')).toHaveCSS('box-shadow', 'none')
+})
+
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
   const canvas = page.locator('[data-ambio-canvas]').first()
   const viewport = canvas.locator('.react-flow__viewport')

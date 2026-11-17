@@ -13,6 +13,8 @@ import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, type CodexAppServerTurn } from './codexAppServer.ts'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { scopedFileTargets } from './agentFileTargets.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -288,10 +290,13 @@ export class DeliveryRunner {
   private terminating = new Map<string, Promise<void>>()
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
-  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions) {
+  private onFileStep?: (step: AgentFileStep) => void
+  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
+    onFileStep?: (step: AgentFileStep) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
+    this.onFileStep = onFileStep
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -556,12 +561,27 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
+      const reportedFileSteps = new Map<string, string>()
       const report = (event: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
         reported++
         if (event.kind !== 'error') spoke = true
-        const line = `${JSON.stringify({ at: Date.now(), ...event })}\n`
+        const at = Date.now()
+        const targets = scopedFileTargets(rootPath, event.fileTargets)
+        const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined
+        const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
+        const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        if (itemId && phase) {
+          const previous = reportedFileSteps.get(itemId)
+          const signature = JSON.stringify([phase, targets])
+          if (signature !== previous && (previous || (phase !== 'failed' && targets.length))) {
+            reportedFileSteps.set(itemId, signature)
+            this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
+              itemId, runId: run.key, at, targets,
+              ...(phase === 'completed' ? {} : { phase }) })
+          }
+        }
         eventBytes += Buffer.byteLength(line)
         // Deltas replace activity items; do not retain an ever-growing series of full snapshots.
         if (eventBytes > compactAt) {

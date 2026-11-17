@@ -44,14 +44,19 @@ import {
   agentAttentionFor,
   expireAttention,
   mergeAttention,
+  sameLiveStep,
   type AgentAttention,
 } from '../canvas/agentActionVisual.ts'
+import { indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
+import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
 // How long a read keeps a node lit. Long enough to notice an agent sweeping
 // through a region, short enough that the map is not permanently glowing.
 const AGENT_ATTENTION_MS = 2600
+const AGENT_RUNNING_ATTENTION_MS = 15000
 // Recent actions kept in memory for the visual log; archd holds the full log.
 const AGENT_LOG_WINDOW = 300
+const FILE_ACTIVITY_WINDOW = 100
 
 import { handleSheetPatch, refreshInbox, useSheetStore } from './sheetStore.ts'
 import type { NodeFx } from '../canvas/sceneTypes'
@@ -279,6 +284,9 @@ interface GraphState {
   // visual this stream owns; see agentActionVisual.ts for why.
   agentActions: AgentAction[]
   agentAttention: Record<string, AgentAttention>
+  agentFileSteps: AgentFileStep[]
+  observedFileChanges: ObservedFileChange[]
+  applyAgentFileStep: (step: AgentFileStep) => void
   applyAgentAction: (action: AgentAction) => void
   clearAgentAttention: (key: number) => void
   loadAgentActions: () => Promise<void>
@@ -543,12 +551,42 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   activeWorkSessions: [],
   agentActions: [],
   agentAttention: {},
+  agentFileSteps: [],
+  observedFileChanges: [],
+  applyAgentFileStep: step => set(state => {
+    if (state.currentProject?.id !== step.workspaceId || state.replay) return state
+    const running = step.phase === 'running'
+    const failed = step.phase === 'failed'
+    const key = nextFxKey()
+    const agentAttention = { ...state.agentAttention }
+    for (const [id, signal] of Object.entries(agentAttention)) {
+      if (sameLiveStep(signal.step, step)) delete agentAttention[id]
+    }
+    let markedFile = false
+    if (!failed) for (const target of step.targets) {
+      if (target.operation !== 'read' && !running) continue
+      const file = indexedAgentFile(state.files, target.path)
+      if (!file || (!running && agentAttention[file.id]?.step?.phase === 'running')) continue
+      const prior = state.agentAttention[file.id]
+      const operation = target.operation === 'read' ? 'read' : 'write'
+      agentAttention[file.id] = {
+        key, targets: [file.id], step, operation, tool: operation,
+        summary: operation === 'read' ? file.relPath : `Changing ${file.relPath}`,
+        pulseKey: sameLiveStep(prior?.step, step) ? prior.pulseKey ?? prior.key : key,
+      }
+      markedFile = true
+    }
+    if (markedFile) window.setTimeout(() => get().clearAgentAttention(key), running ? AGENT_RUNNING_ATTENTION_MS : AGENT_ATTENTION_MS)
+    const write = !step.phase && step.targets.some(target => target.operation !== 'read')
+    return { agentAttention,
+      agentFileSteps: write ? [step, ...state.agentFileSteps].slice(0, FILE_ACTIVITY_WINDOW) : state.agentFileSteps }
+  }),
   applyAgentAction: (action) => set(state => {
-    const attention = agentAttentionFor(action, action.id)
+    const attention = agentAttentionFor(action, nextFxKey())
     if (attention) {
       // Attention is transient: it says "the agent is looking here NOW".
       window.setTimeout(
-        () => useGraphStore.getState().clearAgentAttention(action.id),
+        () => useGraphStore.getState().clearAgentAttention(attention.key),
         AGENT_ATTENTION_MS,
       )
     }
@@ -559,7 +597,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   }),
   clearAgentAttention: (key) => set(state => {
     const remaining = expireAttention(state.agentAttention, key)
-    return remaining === state.agentAttention ? {} : { agentAttention: remaining }
+    return remaining === state.agentAttention ? state : { agentAttention: remaining }
   }),
   loadAgentActions: async () => {
     const workspaceId = get().currentProject?.id
@@ -941,6 +979,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       pendingFileDeletions: {},
       delta: null,
       activeWorkSessions: [],
+      agentAttention: {},
+      agentFileSteps: [],
+      observedFileChanges: [],
       deltaReviewing: false,
       deltaClaimId: null,
       deltaDeferredUntil: 0,
@@ -1135,6 +1176,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const fxKind = editNodeFxKind(exists, wrapped && payload.animate)
           const traceId = wrapped ? payload.traceId : undefined
           if (!fxKind) return { files }
+          const key = nextFxKey()
+          const observedFileChanges = !state.replay && wrapped && payload.animate
+            ? [{ key, fileId: file.id, path: file.path, operation: payload.change === 'created' ? 'add' as const : 'edit' as const, at: Date.now() }, ...state.observedFileChanges].slice(0, FILE_ACTIVITY_WINDOW)
+            : state.observedFileChanges
           // A file nobody has placed does not appear on the Floor - it lands in
           // the unsorted bin. Playing the arrival on a node the canvas is not
           // drawing spends the signal on nothing, so the bin gets it instead.
@@ -1143,12 +1188,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // "Nobody placed it" includes a clusterer's guess: a system_id that
           // points at a withheld inferred system is not a place on the canvas.
           if (fxKind === 'enter' && !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository')) {
-            return { files, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
+            return { files, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
           }
-          const key = nextFxKey()
           scheduleFxExpiry(file.id, key)
           return {
             files,
+            observedFileChanges,
             nodeFx: {
               ...state.nodeFx,
               [file.id]: {
@@ -1161,10 +1206,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         }
         case 'file:deleted': {
           const { id, traceId } = patch.payload as FileDeletePatch
-          if (!state.files.some(file => file.id === id)) return state
+          const file = state.files.find(file => file.id === id)
+          if (!file) return state
           const key = nextFxKey()
           scheduleFileDeletion(id, key)
           return {
+            observedFileChanges: state.replay ? state.observedFileChanges : [{ key, fileId: file.id, path: file.path, operation: 'delete' as const, at: Date.now() }, ...state.observedFileChanges].slice(0, FILE_ACTIVITY_WINDOW),
             nodeFx: { ...state.nodeFx, [id]: { kind: 'exit', key, traceId } },
             pendingFileDeletions: { ...state.pendingFileDeletions, [id]: key },
           }

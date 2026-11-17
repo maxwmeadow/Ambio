@@ -470,9 +470,18 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `editor-rename-metadata` **Refresh open-tab paths and language after an on-disk rename with an unchanged hash.** The source watcher currently returns before adopting the new path. (2026-11-11)
 
+- ⬜ `copilot-print-file-events` **Qualify file activity in Copilot's print fallback.** ACP feeds the shared activity path. Check whether Copilot's documented JSONL print mode supplies file targets and outcomes and which installed versions can use it. The current text fallback supplies no native read targets. (2026-11-15, canvas file activity)
+- ⬜ `unsorted-worker-startup-flake` In the grouped Ambio chat desktop test, opening Unsorted after a new file showed “Canvas worker stopped. Retry preparation.” The same build passed on an isolated rerun. (2026-11-16, canvas activity styling)
+
 ## Done log
 
+- 2026-11-16 `canvas-activity-at-scale` Live labels stay screen-sized. Level 3 and overview zoom reduce file and system activity to a dot or an outline based on on-screen dimensions. (`main`)
+
 - 2026-11-16 `text-field-menus` Text fields use local spellcheck and Ambio's shared right-click menu for corrections and edit actions, including the Message agent composer and inline renames. (`main`)
+
+- 2026-11-16 `canvas-live-agent-pings` Reads trace the real file or system outline in blueprint ink and use the shared drafting label. Confirmed writes link from their existing change labels. Removed the recent file activity dropdown and the untargeted command status box. (`main`)
+
+- 2026-11-15 `agent-activity-on-canvas` Ambio chat and connected drivers share checkout-scoped file steps, live read marks and links between the Floor and the exact conversation step. Recent file activity shows indexed changes, including disk-only changes with unknown authors. The indexer still animates each change once. (`main`)
 
 - 2026-11-15 `gateway-not-host` A gateway (`platform` / `gateway`) is routing, not hosting (DECISIONS 2026-11-15): never a frame on the Floor or in review (`holdsSystems`), listed under Services as a Gateway with its routes, refused as a mapping host by archd, marked "Not a host" in the agent's infra listing, and explained in the mapping brief with the CDN-for-static-sites rule. Sidebar Show on map became a quiet Show link. (`claude/gateway-not-host`)
 

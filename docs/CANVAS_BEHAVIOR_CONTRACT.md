@@ -378,8 +378,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   The hidden file card is not popped out over the collapsed system, and the
   system keeps its centered identity while the window is open. Three or more
   windows share one rail summary (`ADDED · 5 files`).
-- Activity labels and badges are counter-scaled against the zoom so they are
-  never smaller on screen than their natural size.
+- File activity labels stay screen-sized while they fit the visible target.
+  Smaller targets show a dot, then only the outline or change pulse. The
+  budget comes from the target's screen size, including when the Depth slider
+  reveals small files at overview zoom.
 - Dimmed systems render at opacity `0.3`.
 - A system another checkout of the project is also changing (a branch
   collision, `GET /api/checkouts`) carries a branch mark with the number of
@@ -1139,10 +1141,20 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   already exist for its consequence? If yes it must not animate from the
   action stream. `agentActionVisual.ts` encodes this per kind and names the
   owning stream, so the rule is executable rather than remembered.
-- A failed action never lights a node. The agent looked and got nothing;
-  showing it as read would be a lie.
-- Repeated reads of one node deepen a single signal. Attention never stacks
-  into overlapping glows, and expiry never clears a node a newer signal owns.
+- Ambio chat and agents Ambio runs share native file attention. When a read
+  starts, a blueprint-blue pulse follows the silhouette of its indexed file
+  or nearest visible system. The mark uses the same drafting label as other
+  live canvas events and says Reading while the tool runs. Failure clears the
+  running mark, and a completed read without a start pings on arrival. New
+  reads refresh one mark per visible target. Expiry never clears a newer signal.
+- The activity mark opens its step. A file step can reveal its file,
+  including a file in the Unsorted bin. Untargeted command status belongs in
+  the conversation. Activity never moves the camera on its own. Reopening a
+  conversation does not replay its effects.
+- An active write can mark its target as Editing. Observed edits and additions
+  use the indexer's animation and label, including changes made by tools
+  outside Ambio. A change label opens the agent step when Ambio has a match.
+  External native reads are outside this channel.
 
 ### The log
 

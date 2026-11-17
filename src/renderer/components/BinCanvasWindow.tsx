@@ -1,7 +1,9 @@
 import { ReactFlowProvider } from '@xyflow/react'
+import { useEffect } from 'react'
 import type { DbFile } from '../../shared/types'
 import { AmbioCanvas } from '../canvas/AmbioCanvas'
 import { FloatingWindow } from './FloatingWindow'
+import { useFlyToNode } from '../canvas/useShowOnMap'
 
 /**
  * The unsorted bin as a real canvas, in a window you can move and resize.
@@ -15,10 +17,22 @@ import { FloatingWindow } from './FloatingWindow'
 interface BinCanvasWindowProps {
   workspaceId: string
   files: readonly DbFile[]
+  focusFile?: { id: string }
   onClose: () => void
 }
 
-export function BinCanvasWindow({ workspaceId, files, onClose }: BinCanvasWindowProps) {
+function BinFileFocus({ target }: { target?: { id: string } }) {
+  const fly = useFlyToNode({ duration: 300, maxZoom: 1.2 })
+  useEffect(() => {
+    if (!target) return
+    let active = true
+    fly(target.id, () => active)
+    return () => { active = false }
+  }, [fly, target])
+  return null
+}
+
+export function BinCanvasWindow({ workspaceId, files, focusFile, onClose }: BinCanvasWindowProps) {
   return (
     <FloatingWindow
       className="ambio-bin-window"
@@ -37,6 +51,7 @@ export function BinCanvasWindow({ workspaceId, files, onClose }: BinCanvasWindow
       ) : (
         <ReactFlowProvider>
           <AmbioCanvas binScene={{ workspaceId, files }} />
+          <BinFileFocus target={focusFile} />
         </ReactFlowProvider>
       )}
     </FloatingWindow>

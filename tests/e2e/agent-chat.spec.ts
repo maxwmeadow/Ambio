@@ -16,9 +16,16 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     expect(req.headers.authorization).toBe('Bearer fixture-ui-key')
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'fixture-model' }] })); return }
     const chunks: Buffer[] = []; for await (const chunk of req) chunks.push(chunk)
-    requests.push(JSON.parse(Buffer.concat(chunks).toString()))
+    const request = JSON.parse(Buffer.concat(chunks).toString())
+    requests.push(request)
     res.writeHead(200, { 'content-type': 'text/event-stream' })
-    const emit = (content: string, finish: string | null = null) => res.write(`data: ${JSON.stringify({ id: 'ui-test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta: { content }, finish_reason: finish }] })}\n\n`)
+    const delta = (value: object, finish: string | null = null) => res.write(`data: ${JSON.stringify({ id: 'ui-test', object: 'chat.completion.chunk', created: 1, model: 'fixture-model', choices: [{ index: 0, delta: value, finish_reason: finish }] })}\n\n`)
+    const emit = (content: string, finish: string | null = null) => delta({ content }, finish)
+    const last = request.messages?.filter((message: { role: string }) => message.role === 'user').at(-1)
+    if (JSON.stringify(last)?.includes('Explain this architecture.') && !request.messages?.some((message: { role: string }) => message.role === 'tool')) {
+      delta({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_app_read', type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath: path.join(root, 'app.ts') }) } }] })
+      delta({}, 'tool_calls'); res.end('data: [DONE]\n\n'); return
+    }
     emit('Your UI depends on ')
     const timer = setTimeout(() => { emit('Storage.'); emit('', 'stop'); res.end('data: [DONE]\n\n') }, 1500)
     res.on('close', () => clearTimeout(timer))
@@ -73,10 +80,34 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
     const composer = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     const messages = inbox.getByLabel('Messages')
+    await page.evaluate(filePath => {
+      const store = (window as unknown as { __ambioGraphStore: typeof import('../../src/renderer/store/graphStore').useGraphStore }).__ambioGraphStore.getState()
+      const file = store.files.find(entry => entry.systemId && store.systems.some(system => system.id === entry.systemId))!
+      store.applyDbPatch({ type: 'file:updated', payload: { ...file, path: filePath, relPath: 'app.ts' } })
+    }, path.join(fs.realpathSync(root), 'app.ts'))
     await composer.fill('Explain this architecture.')
     await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
+    await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
+    const readMark = page.getByRole('button', { name: 'Read, show agent step' })
+    await expect(readMark).toBeVisible({ timeout: 30000 })
+    await readMark.click()
+    await expect(inbox.getByRole('button', { name: 'Show on map', exact: true })).toBeVisible()
     await expect(messages).toContainText('Your UI depends on', { timeout: 30000 })
     await expect(messages).toContainText('Your UI depends on Storage.')
+    await expect(inbox.getByText('Recent file activity', { exact: true })).toHaveCount(0)
+    await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
+    await page.evaluate(filePath => {
+      const store = (window as unknown as { __ambioGraphStore: typeof import('../../src/renderer/store/graphStore').useGraphStore }).__ambioGraphStore.getState()
+      const file = { ...store.files[0], id: 'disk-only-add', path: filePath, relPath: 'disk-only.ts', systemId: null }
+      store.applyDbPatch({ type: 'file:updated', payload: { file, change: 'created', animate: true } })
+    }, path.join(fs.realpathSync(root), 'disk-only.ts'))
+    const unsorted = page.getByRole('button', { name: 'Unsorted files' })
+    await expect(unsorted).toHaveAttribute('data-arriving', 'true')
+    await unsorted.click()
+    const bin = page.locator('[data-bin-window]')
+    await expect(bin.locator('.react-flow__node[data-id="disk-only-add"]')).toBeAttached()
+    await bin.getByRole('button', { name: /Close/ }).click()
+    await page.getByRole('button', { name: /^Message agent/ }).click()
     // The conversation keeps its agent: the control's Agent row names it instead of listing agents.
     const setup = agentSetup(inbox)
     await setup.open()

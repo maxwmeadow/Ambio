@@ -1,6 +1,6 @@
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { canvasScene } from '../canvas/scene/canonicalScene'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
@@ -13,7 +13,9 @@ import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { WorkOrderReview } from './WorkOrderReview'
 import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery } from './AgentDelivery'
-import { AgentRunTurn, StepTargetsContext } from './AgentTurn'
+import { AgentRunTurn, FileStepFocusContext, StepFilesContext, StepTargetsContext } from './AgentTurn'
+import { indexedAgentFile } from '../canvas/agentFileActivity'
+import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
@@ -85,8 +87,13 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The conversation on screen: undefined follows the most recent one, null is
   // a new conversation that has no turn yet.
   const [threadId, setThreadId] = useState<string | null | undefined>(undefined)
+  const [fileStep, setFileStep] = useState<AgentFileStep | null>(null)
   useEffect(() => {
-    if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) { setCaseTarget(null); setThreadId(requestedConversation.threadId); useConversationPreferences.setState({ requested: null }) }
+    if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) {
+      setCaseTarget(null); setThreadId(requestedConversation.threadId); setFileStep(requestedConversation.step ? { ...requestedConversation.step } : null)
+      if (requestedConversation.step) nearBottom.current = false
+      useConversationPreferences.setState({ requested: null })
+    }
   }, [isOpen, graph.workspaceId, requestedConversation])
   const [mode, setMode] = useState<WorkOrderMode>('build')
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -135,6 +142,10 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const { getNode } = useReactFlow()
   const flowStore = useStoreApi()
   const showOnMap = useShowOnMap(true, { duration: 300, maxZoom: 1.2, padding: .5 })
+  const showFile = useCallback((id: string) => {
+    if (window.dispatchEvent(new CustomEvent('ambio:show-unsorted-file', { detail: id, cancelable: true }))) showOnMap(id)
+  }, [showOnMap])
+  const fileContext = useMemo(() => ({ lookup: (path: string) => indexedAgentFile(graph.files, path)?.id, show: showFile }), [graph.files, showFile])
   const commandHost = delivery.hosts.find(host => host.id === delivery.hostId && host.route === 'run')
   useEffect(() => {
     setAgentCommands([])
@@ -303,7 +314,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     else setUnseen(true)
   }, [isOpen, messageVersion, chatVersion, workVersion, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
   // Opening another conversation starts at its latest turn.
-  useLayoutEffect(() => { latest() }, [currentThreadId])
+  useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId) latest() }, [currentThreadId])
   useLayoutEffect(() => {
     const el = textarea.current
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
@@ -543,6 +554,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       <button type="button" className="ambio-inbox__icon" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
     </header>
     {(error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
+    <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
+    <StepFilesContext.Provider value={fileContext}>
     <StepTargetsContext.Provider value={showTargets}>
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
@@ -592,6 +605,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
     </StepTargetsContext.Provider>
+    </StepFilesContext.Provider>
+    </FileStepFocusContext.Provider>
     {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId: delivery.hostId, agent: delivery.hosts.find(host => host.id === delivery.hostId)?.label } : {})}
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}

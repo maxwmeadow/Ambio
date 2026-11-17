@@ -113,7 +113,8 @@ import { absoluteRects, withFacingHandles } from './folderAnchors'
 import { plannedFilename, renamePlannedFile, plannedFileProperties, plannedFileSymbols, plannedDescription } from './plannedFileIdentity'
 import { createSheetRelationshipRouter, sheetRelationshipBounds, type SheetRelationshipRoute } from './edges/sheetRelationshipGeometry'
 import { applyDeltaMarks, buildDeltaReview, claimFocusTargets } from './deltaReview'
-import { applyAgentAttention, surfaceAgentAttention } from './agentAttentionProjection'
+import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection'
+import { linkedFileChanges } from './agentFileActivity'
 import { useSheetPhase } from './sheetPhase'
 import { stampAgentPresence } from './agentPresence'
 import { LivingFlowOverlay } from './LivingFlowOverlay'
@@ -522,6 +523,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     relationshipFx: [] as GraphState['relationshipFx'],
     activeWorkSessions: [] as GraphState['activeWorkSessions'],
     agentAttention: {} as GraphState['agentAttention'],
+    agentFileSteps: [] as GraphState['agentFileSteps'],
+    observedFileChanges: [] as GraphState['observedFileChanges'],
   }), [])
   const {
     systems: liveSystems, files: liveFiles, infraNodes: liveInfraNodes,
@@ -531,9 +534,11 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     dataFlow: liveDataFlow, nodeFx: liveNodeFx, relationshipFx: liveRelationshipFx,
     delta: liveDelta, activeWorkSessions: liveActiveWorkSessions,
     deltaReviewing: liveDeltaReviewing, deltaClaimId: liveDeltaClaimId,
-    agentAttention: liveAgentAttention, isIndexing: liveIsIndexing,
+    agentAttention: liveAgentAttention, agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
   } = useGraphStore(useShallow(s => ({
-    agentAttention:  isolatedScene ? emptyReviewLiveState.agentAttention : s.agentAttention,
+    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : s.agentAttention,
+    agentFileSteps: isolatedScene ? emptyReviewLiveState.agentFileSteps : s.agentFileSteps,
+    observedFileChanges: isolatedScene ? emptyReviewLiveState.observedFileChanges : s.observedFileChanges,
     delta:           isolatedScene ? null : s.delta,
     activeWorkSessions: isolatedScene ? emptyReviewLiveState.activeWorkSessions : s.activeWorkSessions,
     deltaReviewing:  isolatedScene ? false : s.deltaReviewing,
@@ -652,7 +657,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const activeWorkSessions = isolatedScene ? emptyReviewLiveState.activeWorkSessions : liveActiveWorkSessions
   const deltaReviewing = isolatedScene ? false : liveDeltaReviewing
   const deltaClaimId = isolatedScene ? null : liveDeltaClaimId
-  const agentAttention = isolatedScene ? emptyReviewLiveState.agentAttention : liveAgentAttention
+  const agentAttention = liveAgentAttention
   const isIndexing = isolatedScene ? false : liveIsIndexing
 
   const { setLiveSelectedNode, setInspectedNode, setInfraPickerNode, setSelectionMode } = useGraphStore(
@@ -1657,9 +1662,11 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     () => surfaceAgentAttention(reviewDisplayNodes, agentAttention, livingVisibilityOptions),
     [reviewDisplayNodes, agentAttention, livingVisibilityOptions],
   )
+  const linkedChanges = useMemo(() => linkedFileChanges(agentFileSteps, observedFileChanges), [agentFileSteps, observedFileChanges])
   const attentionNodes = useMemo(
-    () => applyAgentAttention(reviewDisplayNodes, surfacedAttention),
-    [reviewDisplayNodes, surfacedAttention],
+    () => applyAgentAttention(reviewDisplayNodes, surfacedAttention,
+      surfaceAgentFileWrites(reviewDisplayNodes, linkedChanges, nodeFx, livingVisibilityOptions)),
+    [reviewDisplayNodes, surfacedAttention, linkedChanges, nodeFx, livingVisibilityOptions],
   )
   // Selecting a claim is explicit navigation, so it frames immediately rather
   // than deferring to the idle-aware growth fit.

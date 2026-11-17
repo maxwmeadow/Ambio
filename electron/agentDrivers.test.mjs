@@ -154,10 +154,10 @@ test('Claude Code tool calls become one item each, completed by their result (2.
   assert.equal(edited.diff, '--- notes.txt\n+++ notes.txt\n@@ -1,2 +1,2 @@\n alpha\n-beta\n+gamma')
   // Reads report how they went, not the file; a refused tool is an error with its reason.
   use({ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'a.ts' } })
-  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed' })
+  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed', fileTargets: [{ path: 'a.ts', operation: 'read' }] })
   use({ type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'b.ts', content: 'x' } })
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'w1', is_error: true, content: 'Permission denied by the user' })[0],
-    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user' })
+    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user', fileTargets: [{ path: 'b.ts', operation: 'write' }] })
   // A subagent's tool is still marked as its; a result for an unknown call adds nothing.
   assert.equal(use({ type: 'tool_use', id: 's1', name: 'Grep', input: { pattern: 'x' } }, 'parent').text, 'Subagent · Grep · x')
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'nobody', content: 'x' }), [])
@@ -238,7 +238,7 @@ test('each host\'s output is read for its session and for what the agent is doin
   const codex = agentDriver('codex')
   assert.equal(codex.read(JSON.stringify({ type: 'thread.started', thread_id: 't1' })).sessionId, 't1')
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Done.' } })).events, [{ kind: 'text', text: 'Done.' }])
-  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...' }])
+  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...', status: 'inProgress' }])
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'ambio', tool: 'get_inbox' } })).events, [{ kind: 'tool', text: 'Ambio · get_inbox' }])
   assert.equal(codex.read(JSON.stringify({ type: 'turn.failed', error: { message: 'quota' } })).events[0].text, 'quota')
 
