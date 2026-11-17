@@ -287,6 +287,11 @@
   line-height: 1.65;
 }
 
+.ambio-connect__step-copy--single-line {
+  max-width: none;
+  white-space: nowrap;
+}
+
 .ambio-connect__agents,
 .ambio-connect__families {
   display: grid;

@@ -435,11 +435,10 @@ export function ConnectAgentScreen({
 
             {activeStep === 2 && !blankProject && (
               <div className="ambio-connect__step-panel">
-                <p className="ambio-connect__step-kicker">Step 2 of 3</p>
                 {mappingRun ? (
                   <>
                     <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
-                    <p className="ambio-connect__step-copy">Review opens after the complete map is submitted and the agent session has stopped.</p>
+                    <p className="ambio-connect__step-copy ambio-connect__step-copy--single-line">Review opens after the complete map is submitted and the agent session has stopped.</p>
                     <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
                     {mappingWarning && <p className="ambio-map-activity__detail" role="status">{mappingWarning}</p>}
                   </>
@@ -467,7 +466,7 @@ export function ConnectAgentScreen({
               <div className="ambio-connect__step-panel">
                 <p className="ambio-connect__step-kicker">Step 3 of 3</p>
                 <h2>{mappingRun ? `Project mapping with ${mappingLabel}` : 'Start mapping in step 1'}</h2>
-                <p className="ambio-connect__step-copy">
+                <p className={`ambio-connect__step-copy${mappingRun ? ' ambio-connect__step-copy--single-line' : ''}`}>
                   {mappingRun
                     ? 'Review opens after the complete map is submitted and the agent session has stopped.'
                     : 'Choose an agent in step 1 to create a complete map.'}
@@ -482,16 +481,12 @@ export function ConnectAgentScreen({
 
         {!blankProject && (
           <footer className="ambio-connect__footer">
-            {activeStep > 1 ? (
+            {activeStep > 2 ? (
               <button
                 type="button"
                 className="ambio-connect__secondary ambio-connect__footer-back"
                 onClick={() => {
-                  if (activeStep === 2) {
-                    setActiveStep(1)
-                  } else {
-                    setActiveStep((activeStep - 1) as SetupStep)
-                  }
+                  setActiveStep((activeStep - 1) as SetupStep)
                 }}
               >
                 Back
