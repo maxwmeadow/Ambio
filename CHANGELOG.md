@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Deleting a sheet or discarding an unfinished architecture draft opens an
+  Ambio confirmation dialog with Cancel focused first.
 - Text boxes, including Message agent, check spelling as you type. Right-click
   for corrections and editing actions in Ambio's own menu style.
 - The Floor pings as Ambio chat and connected agents read files, including

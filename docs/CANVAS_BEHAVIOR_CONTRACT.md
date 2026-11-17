@@ -719,6 +719,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   keyboard-focus menu and the same right-click/Shift-F10 menu provide Rename,
   Discuss or implement, and Delete. Connections visibility lives inside the
   expanded active sheet. Approval confirms a plan; implementation is separate.
+- Delete sheet opens a modal that names the sheet. Cancel has initial focus,
+  and Escape or Cancel closes the dialog and returns focus to the sheet
+  actions. Only choosing Delete sheet submits the deletion.
 - Planned file headers use their declared filename and the normal language
   icon. Cards and Properties share a single filename, language and description
   model, including path-derived languages and legacy descriptions stored in

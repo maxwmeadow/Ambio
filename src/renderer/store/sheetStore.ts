@@ -543,7 +543,9 @@ export const useSheetStore = create<SheetState>((set, get) => ({
     void refreshInbox(workspaceId)
     const request = ++fetchSheetsRequest
     try {
-      const res = await fetch(`${archdApi()}/api/sheets?workspace=${encodeURIComponent(workspaceId)}`)
+      const res = await fetch(`${archdApi()}/api/sheets?workspace=${encodeURIComponent(workspaceId)}`, {
+        signal: AbortSignal.timeout(15000),
+      })
       if (!res.ok || request !== fetchSheetsRequest) return
       const sheets = (await res.json()) ?? []
       if (request !== fetchSheetsRequest) return
@@ -1028,7 +1030,10 @@ export const useSheetStore = create<SheetState>((set, get) => ({
 
   deleteSheet: async (workspaceId, sheetId) => {
     try {
-      const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
+      const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(workspaceId)}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(15000),
+      })
       if (!res.ok) throw new Error(await res.text())
       set(s => {
         const layersById = { ...s.layersById }

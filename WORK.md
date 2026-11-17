@@ -473,7 +473,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `copilot-print-file-events` **Qualify file activity in Copilot's print fallback.** ACP feeds the shared activity path. Check whether Copilot's documented JSONL print mode supplies file targets and outcomes and which installed versions can use it. The current text fallback supplies no native read targets. (2026-11-15, canvas file activity)
 - ⬜ `unsorted-worker-startup-flake` In the grouped Ambio chat desktop test, opening Unsorted after a new file showed “Canvas worker stopped. Retry preparation.” The same build passed on an isolated rerun. (2026-11-16, canvas activity styling)
 
+- ⬜ `native-message-box-audit` Electron uses OS message boxes for opening an unfamiliar folder from an external link, restoring a map backup, replacing an imported map, and deleting all Ambio data. Review presentation with the main-process confirmation boundaries in mind. (2026-11-17, popup styling audit)
+
 ## Done log
+
+- 2026-11-17 `themed-confirmations` Sheet deletion and architecture draft discard use Ambio's styled confirmation, with Cancel focused first and failed requests retriable in the dialog. Audited remaining native UI. (`main`)
 
 - 2026-11-16 `canvas-activity-at-scale` Live labels stay screen-sized. Level 3 and overview zoom reduce file and system activity to a dot or an outline based on on-screen dimensions. (`main`)
 

@@ -1370,6 +1370,11 @@ and validation limits are in [testing/AGENTS_DRAW_FIRST.md](testing/AGENTS_DRAW_
 
 ## Renderer
 
+Sheet deletion and architecture draft discard share `components/ui/ConfirmDialog.tsx`.
+It uses the workbench dialog styles and the browser's modal top layer for
+background inertness and focus restoration. Each caller supplies its own
+operation, and failures stay in the dialog so the person can retry.
+
 Text fields use Chromium's local spelling and edit history. The Electron
 main process sends context-menu suggestions and edit availability through
 preload. `components/TextFieldMenu.tsx` matches the request to the renderer's

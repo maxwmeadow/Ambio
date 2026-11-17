@@ -4121,8 +4121,17 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   text-shadow: 0 1px 0 #634719;
 }
 
-.ambio-open-codebase {
-  --ambio-dialog-width: 464px;
+.ambio-dialog-button--danger {
+  border-color: #7a3028;
+  background: linear-gradient(180deg, #aa4b44 0%, #7e2d27 100%);
+  color: #fffdf6;
+  text-shadow: 0 1px 0 #60231f;
+}
+
+.ambio-open-codebase { --ambio-dialog-width: 464px; }
+.ambio-confirm-dialog { --ambio-dialog-width: 400px; }
+
+:is(.ambio-open-codebase, .ambio-confirm-dialog) {
   position: fixed;
   inset: 0;
   margin: auto;
@@ -4133,9 +4142,20 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   overflow-wrap: anywhere;
 }
 
-.ambio-open-codebase::backdrop {
+:is(.ambio-open-codebase, .ambio-confirm-dialog)::backdrop {
   background: rgba(18, 23, 21, 0.66);
   backdrop-filter: blur(1.5px);
+}
+
+.ambio-confirm-dialog__description {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ambio-confirm-dialog .ambio-dialog-button:focus-visible {
+  outline: 2px solid #2d6d65;
+  outline-offset: 2px;
 }
 
 .ambio-open-codebase__choice {

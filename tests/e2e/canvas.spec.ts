@@ -2348,13 +2348,23 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
 test('sheet rows expand independently, toggle extra layers and expose contextual actions', async () => {
   const draft = { id: 'sheet_second', workspaceId: 'demo', name: 'Offline Scene Replay with a readable two line title', purpose: '', kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 1, updatedAt: 1 }
   let deleted = false
+  let deleteAttempts = 0
   await page.route(/\/api\/sheets\/sheet_second(?:\?|$)/, async route => {
     const method = route.request().method()
     if (method === 'PUT') {
       draft.name = route.request().postDataJSON().name; draft.revision++
       await route.fulfill({ json: draft }); return
     }
-    if (method === 'DELETE') { deleted = true; await route.fulfill({ json: { ok: true } }); return }
+    if (method === 'DELETE') {
+      deleteAttempts++
+      if (deleteAttempts === 1) {
+        await route.fulfill({ status: 500, body: 'Could not delete the sheet. Try again.' })
+        return
+      }
+      deleted = true
+      await route.fulfill({ json: { ok: true } })
+      return
+    }
     await route.fulfill({ json: { sheet: draft, planned: [], plannedEdges: [], elements: [], annotations: [], layouts: [], removals: [] } })
   })
   await page.evaluate(sheet => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'sheet:upserted', payload: sheet }), draft)
@@ -2393,10 +2403,26 @@ test('sheet rows expand independently, toggle extra layers and expose contextual
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toBeVisible()
   await expect(rail.getByRole('group', { name: 'Contents of Offline Replay', exact: true })).toBeVisible()
   await expect(runtime).toHaveAttribute('aria-current', 'page')
-  await rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true }).click()
+  const actions = rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true })
+  await actions.click()
   menu = page.getByRole('menu', { name: 'Actions for Offline Replay', exact: true })
-  page.once('dialog', dialog => dialog.accept())
-  await menu.getByRole('menuitem', { name: 'Delete sheet…' }).click()
+  const deleteItem = menu.getByRole('menuitem', { name: 'Delete sheet…' })
+  await deleteItem.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete sheet?' })
+  await expect(dialog).toHaveAccessibleDescription('Offline Replay and its contents will be permanently deleted.')
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(actions).toBeFocused()
+  expect(deleteAttempts).toBe(0)
+
+  await actions.click()
+  await deleteItem.click()
+  const confirmDelete = dialog.getByRole('button', { name: 'Delete sheet', exact: true })
+  await confirmDelete.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Could not delete the sheet. Try again.')
+  await expect(confirmDelete).toBeEnabled()
+  await confirmDelete.click()
   await expect.poll(() => deleted).toBe(true)
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toHaveCount(0)
   await expect(runtime).toHaveAttribute('aria-current', 'page')
@@ -4218,11 +4244,15 @@ test('an old architecture draft explains recovery and can be discarded', async (
   const title = page.getByText('An architecture draft is unfinished', { exact: true })
   await expect(title).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open chat', exact: true })).toBeVisible()
-  page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Your code and current map will be kept.')
-    await dialog.accept()
-  })
-  await page.getByRole('button', { name: 'Discard draft', exact: true }).click()
+  const discard = page.getByRole('status').getByRole('button', { name: 'Discard draft', exact: true })
+  await discard.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Discard this unfinished architecture draft?' })
+  await expect(dialog).toHaveAccessibleDescription('Your code and current map will be kept.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBeUndefined()
+  await discard.click()
+  await dialog.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await expect.poll(() => discarded).toEqual({ workspaceId: 'demo' })
   await expect(title).toHaveCount(0)
 })
