@@ -3,7 +3,7 @@ import type { MapBackup, ProjectConfig, TrashedProject, WsMessage } from '../src
 import type { AppSettings } from '../src/shared/appSettings'
 import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
-import type { CommandId, SystemRole } from '../src/shared/appMenu'
+import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { Attachment } from '../src/shared/attachments'
@@ -272,6 +272,12 @@ contextBridge.exposeInMainWorld('ambio', {
   // Menus and commands
   setMenuState: (state: { projectOpen: boolean }): Promise<void> => ipcRenderer.invoke('menu:state', state),
   runMenuRole: (role: SystemRole): Promise<void> => ipcRenderer.invoke('menu:role', role),
+  onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, menu: NativeTextFieldMenu) => callback(menu)
+    ipcRenderer.on('text-menu:open', handler)
+    return () => { ipcRenderer.removeListener('text-menu:open', handler) }
+  },
+  applySpelling: (id: number, suggestion?: string): Promise<void> => ipcRenderer.invoke('text-menu:spelling', id, suggestion),
   developerMenuEnabled: (): Promise<boolean> => ipcRenderer.invoke('menu:developer'),
   onMenuCommand: (callback: (id: CommandId) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, id: CommandId) => callback(id)
@@ -521,6 +527,8 @@ declare global {
       notify: (notice: { title: string; body: string; tag: string; workspaceId?: string; threadId?: string }) => Promise<boolean>
       setMenuState: (state: { projectOpen: boolean }) => Promise<void>
       runMenuRole: (role: SystemRole) => Promise<void>
+      onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => () => void
+      applySpelling: (id: number, suggestion?: string) => Promise<void>
       developerMenuEnabled: () => Promise<boolean>
       onOpenConversation: (callback: (target: { workspaceId: string; threadId: string }) => void) => () => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void

@@ -140,7 +140,6 @@ function ImportDialog({ workspaceId, onClose }: { workspaceId: string; onClose: 
             placeholder={PLACEHOLDER}
             className="ambio-dialog-input ambio-sheet-markdown__input"
             rows={14}
-            spellCheck={false}
             autoFocus
           />
         </DialogField>

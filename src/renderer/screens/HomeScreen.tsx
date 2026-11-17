@@ -465,7 +465,6 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                   onBlur={() => setIsSearchFocused(false)}
                   placeholder="Search projects…"
                   aria-label="Search all projects"
-                  spellCheck={false}
                 />
                 {searchQuery ? (
                   <button
@@ -812,7 +811,6 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                 onChange={event => { setNewName(event.target.value); setCreateError(null) }}
                 onKeyDown={event => { if (event.key === 'Enter' && canCreate) void confirmCreate() }}
                 placeholder="e.g. pose-engine"
-                spellCheck={false}
               />
             </label>
 

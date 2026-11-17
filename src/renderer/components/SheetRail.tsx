@@ -450,7 +450,6 @@ export function SheetRail() {
               aria-label="New sheet name"
               value={newName}
               disabled={submitting}
-              spellCheck={false}
               aria-invalid={createError ? true : undefined}
               onChange={event => {
                 setNewName(event.target.value)

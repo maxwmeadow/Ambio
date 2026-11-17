@@ -432,7 +432,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                 <label className="ambio-branches__find">
                   <GitIcon name="search" size={15} />
                   <input autoFocus value={query} placeholder="Find or create a branch" aria-label="Find or create a branch"
-                    spellCheck={false} onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
+                    onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
                 </label>
                 {branchList.create && (
                   <button type="button" className="ambio-branches__create" disabled={busy !== null} onClick={() => void createBranch(branchList.create!)}>

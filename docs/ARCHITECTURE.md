@@ -1353,6 +1353,13 @@ and validation limits are in [testing/AGENTS_DRAW_FIRST.md](testing/AGENTS_DRAW_
 
 ## Renderer
 
+Text fields use Chromium's local spelling and edit history. The Electron
+main process sends context-menu suggestions and edit availability through
+preload. `components/TextFieldMenu.tsx` matches the request to the renderer's
+text field and uses the shared `ContextMenu`, keeping the field focused while
+the menu is open. Native editing commands preserve the field's input and paste
+events, including attachment handling in the Message agent composer.
+
 The Floor and proposed-architecture review share `canvas/AmbioCanvas.tsx`.
 Camera updates change the viewport without rebuilding the layout. Review nodes
 are already fully visible, so camera movement does not restamp their controlled

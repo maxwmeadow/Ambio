@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Text boxes, including Message agent, check spelling as you type. Right-click
+  for corrections and editing actions in Ambio's own menu style.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN

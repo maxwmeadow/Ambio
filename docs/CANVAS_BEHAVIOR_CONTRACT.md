@@ -544,6 +544,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Box selection uses partial intersection while selection mode is active.
 - Editable text, symbol rows, buttons, and scroll regions do not begin node
   drags or pane pans.
+- Right-clicking an editable text field on the canvas opens the text editing
+  menu. Opening it keeps focus in the field so an inline rename only commits
+  when the user actually leaves the field or submits it.
 - Double-clicking a live file (any shape, including class cards) selects it
   and opens the whole file in the code editor at the top, with no lines
   highlighted. Its Properties open from the right-click menu (Properties;

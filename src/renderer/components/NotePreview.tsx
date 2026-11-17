@@ -65,7 +65,7 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
     <div className={`note-preview__body${editing ? ' note-preview__body--editing' : ''}`}>
       {editing && <label className="note-preview__source">
         <span>Markdown</span>
-        <textarea ref={textarea} aria-label="Note Markdown" value={text.body} maxLength={100000} spellCheck={false} readOnly={text.deleted}
+        <textarea ref={textarea} aria-label="Note Markdown" value={text.body} maxLength={100000} readOnly={text.deleted}
           placeholder={'# Heading\n\nWrite a note or paste a fenced code block…'}
           onChange={event => editor.change(event.target.value)}
           onBlur={() => { if (!editor.getSnapshot().error && editor.getSnapshot().dirty) void editor.flush() }}

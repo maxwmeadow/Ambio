@@ -24,7 +24,7 @@ import { installCliLauncher } from './cliLauncher'
 import { changelogSection, shouldShowWhatsNew } from './whatsNew'
 import { applyApplicationMenu, runMenuRole, type MenuState } from './appMenu'
 import { clampZoom, normalizeSettings, patchSettings, UI_ZOOM_STEP, type AppSettings } from '../src/shared/appSettings'
-import type { SystemRole } from '../src/shared/appMenu'
+import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
@@ -128,6 +128,8 @@ process.on('uncaughtException', error => console.error('[main] uncaught exceptio
 process.on('unhandledRejection', reason => console.error('[main] unhandled rejection:', reason))
 
 let mainWindow: BrowserWindow | null = null
+let spellingMenuId = 0
+let spellingMenu: { id: number; word: string; suggestions: string[] } | undefined
 const terminals = new Terminals()
 let terminalGeneration = 0
 let archdProcess: ChildProcess | null = null
@@ -818,6 +820,7 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: true,
       // The renderer shows content from the user's repositories (documents,
       // source, agent messages). If any of it ever became script, the OS
       // sandbox keeps it away from the machine.
@@ -831,6 +834,29 @@ function createWindow(): void {
     // with showInactive() below because Chromium will not consider screenshots
     // geometrically stable while a BrowserWindow remains fully hidden.
     skipTaskbar: IS_E2E,
+  })
+
+  const contents = mainWindow.webContents
+  contents.on('context-menu', (_event, params) => {
+    spellingMenu = undefined
+    if (params.frame !== contents.mainFrame) return
+    if (!/^(text-area|input-(text|search|password|email|url|telephone|number))$/.test(params.formControlType)) return
+    const flags = params.editFlags
+    const zoom = contents.getZoomFactor()
+    const menu: NativeTextFieldMenu = {
+      x: params.x / zoom, y: params.y / zoom,
+      enabled: {
+        undo: flags.canUndo, redo: flags.canRedo, cut: flags.canCut,
+        copy: flags.canCopy, paste: flags.canPaste, selectAll: flags.canSelectAll,
+      },
+    }
+    if (params.isEditable && params.misspelledWord) {
+      const id = ++spellingMenuId
+      const suggestions = params.dictionarySuggestions.slice(0, 5)
+      spellingMenu = { id, word: params.misspelledWord, suggestions }
+      menu.spelling = { id, suggestions }
+    }
+    contents.send('text-menu:open', menu)
   })
 
   if (!IS_E2E) {
@@ -2195,6 +2221,14 @@ function setupIPC(): void {
     refreshApplicationMenu()
   })
   ipcMain.handle('menu:role', (_event, role: SystemRole) => runMenuRole(mainWindow, role, menuState.developer))
+  ipcMain.handle('text-menu:spelling', (event, id: number, suggestion?: string) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return
+    if (!spellingMenu || spellingMenu.id !== id) return
+    const { word, suggestions } = spellingMenu
+    spellingMenu = undefined
+    if (suggestion === undefined) event.sender.session.addWordToSpellCheckerDictionary(word)
+    else if (suggestions.includes(suggestion)) event.sender.replaceMisspelling(suggestion)
+  })
   ipcMain.handle('menu:developer', () => menuState.developer)
 
   // Where archd is listening, read synchronously once at renderer start and

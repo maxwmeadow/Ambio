@@ -472,6 +472,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-16 `text-field-menus` Text fields use local spellcheck and Ambio's shared right-click menu for corrections and edit actions, including the Message agent composer and inline renames. (`main`)
+
 - 2026-11-15 `gateway-not-host` A gateway (`platform` / `gateway`) is routing, not hosting (DECISIONS 2026-11-15): never a frame on the Floor or in review (`holdsSystems`), listed under Services as a Gateway with its routes, refused as a mapping host by archd, marked "Not a host" in the agent's infra listing, and explained in the mapping brief with the CDN-for-static-sites rule. Sidebar Show on map became a quiet Show link. (`claude/gateway-not-host`)
 
 - 2026-11-15 `hide-empty-hosts` The Floor draws a confirmed host only while it holds something (`hostsOnMap` in `hostingPlan.ts`); an empty one waits in the sidebar with Show on map (session only). Found when a Team Amazon mapping left CloudFront and API Gateway unused and Confirm All drew both empty. (`claude/hide-empty-hosts`)

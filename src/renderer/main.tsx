@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom/client'
 import App from './App'
 import { GlobalCommands } from './app/GlobalCommands'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { TextFieldMenu } from './components/TextFieldMenu'
 // Bundled rather than fetched from Google Fonts: nothing leaves the machine
 // just to draw the interface, and the app looks right offline.
 import '@fontsource/ibm-plex-sans/400.css'
@@ -51,6 +52,7 @@ if (!root) {
       <ErrorBoundary>
         <App />
         <GlobalCommands />
+        <TextFieldMenu />
       </ErrorBoundary>
     </React.StrictMode>
   )
