@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, workOrderHandoff, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, needsReview, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, needsReview, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { InboxSheetPicker } from './InboxSheetPicker'
@@ -20,7 +20,7 @@ import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentAct
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
-import { CHAT_DELIVERY, WATCHING_DELIVERY, deliveryReadiness, type AgentAccess, type ModelOption } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, deliveryReadiness, type AgentAccess, type ModelOption } from '../../shared/agentDelivery'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { useAgentAccess } from './AgentAccess'
@@ -280,7 +280,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const chatProvider = chat.providers.find(item => item.id === (chatCurrent?.providerId ?? chatProviderId))
   const toChat = !!chatCurrent || (!current && !!chatProvider)
   // The model menu offers what the agent this message goes to can use.
-  const runHost = !toChat && deliveryHost?.route === 'run' && !delivery.watchingHosts.includes(deliveryHost.id) ? deliveryHost : undefined
+  const runHost = !toChat && deliveryHost?.route === 'run' ? deliveryHost : undefined
   const conversationRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === runHost?.id).sort((a, b) => b.startedAt - a.startedAt)[0]
   const conversationTransport = conversationRun ? conversationRun.transport ?? 'print' : undefined
   const codexRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === 'codex').sort((a, b) => a.startedAt - b.startedAt)[0]
@@ -472,8 +472,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       requestAnimationFrame(() => textarea.current?.focus())
       return
     }
+    // Ambio sends a message to an agent it runs; there is no other way for it to be answered.
+    if (!retry.current && !runHost) { setError('Choose an agent to send to.'); return }
     sendLock.current = true; setSending(true); setError(null); setPickerOpen(false)
-    for (const stale of shown) if ((stale.status === 'queued' || stale.status === 'delivered') && latestRun(stale.id) && !runWorking(latestRun(stale.id))) await cancelInboxMessage(graph.workspaceId, stale.id).catch(() => {})
+    // An earlier turn that no agent is working on any more is closed before the next one.
+    for (const stale of shown) if ((stale.status === 'queued' || stale.status === 'delivered') && !runWorking(latestRun(stale.id))) await cancelInboxMessage(graph.workspaceId, stale.id).catch(() => {})
     if (!retry.current) {
       const id = crypto.randomUUID()
       const review = runHost?.id === 'codex' && selectedCodexTransport === 'app-server' && note.trim() === '/review'
@@ -486,16 +489,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     try { localStorage.setItem(pendingKey, JSON.stringify(retry.current)) } catch { /* in-memory retries still work */ }
     try {
       const pending = retry.current
-      // A session the user told to watch takes the turn in its own chat: any
-      // watching session, or the one belonging to the chosen host.
-      const watchingHost = pending.hostId && delivery.watchingHosts.includes(pending.hostId) ? pending.hostId : undefined
-      const watching = pending.hostId === WATCHING_DELIVERY || !!watchingHost
-      await sheet.send(graph.workspaceId, pending.note, pending.selection, pending.sheetId, pending.id, pending.codeFitFileIds, { threadId: pending.threadId, mode: pending.mode, open: watching, targetHost: watchingHost })
-      if (watchingHost) delivery.setNotice(`Sent to the watching ${delivery.hosts.find(host => host.id === watchingHost)?.label ?? 'agent'} session.`)
+      await sheet.send(graph.workspaceId, pending.note, pending.selection, pending.sheetId, pending.id, pending.codeFitFileIds, { threadId: pending.threadId, mode: pending.mode })
       setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); retry.current = undefined; nearBottom.current = true
       setThreadId(pending.threadId ?? pending.id)
       try { localStorage.removeItem(pendingKey) } catch { /* already acknowledged */ }
-      if (pending.hostId && !watching) await delivery.deliver(pending.id, pending.hostId, pending.model, pending.where, { thinking: pending.thinking, access: pending.access, codexTransport: pending.codexTransport, codexReview: pending.codexReview, ...(pending.command ? { command: pending.command } : {}) })
+      if (pending.hostId) await delivery.deliver(pending.id, pending.hostId, pending.model, pending.where, { thinking: pending.thinking, access: pending.access, codexTransport: pending.codexTransport, codexReview: pending.codexReview, ...(pending.command ? { command: pending.command } : {}) })
     } catch (err) {
       const status = (err as { status?: number }).status
       if (status && status >= 400 && status < 500) {
@@ -510,11 +508,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const openTurn = [...shown].reverse().find(message => message.status === 'queued' || message.status === 'delivered')
   const openRun = openTurn ? latestRun(openTurn.id) : undefined
   // A send still waiting to be confirmed is that same turn, and stays editable for its retry.
-  const inProgress = toChat ? chat.running : !retry.current && !!openTurn && (runWorking(openRun) || !openRun)
+  const inProgress = toChat ? chat.running : !retry.current && !!openTurn && runWorking(openRun)
   const steering = !caseTarget && !toChat && inProgress && openRun?.state === 'running' && !!openRun.canSteer
   const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
   const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
-  const sendLabel = caseTarget ? 'Send to investigation' : steering ? 'Send correction' : toChat ? 'Send to Ambio chat' : deliveryAction(deliveryHost, delivery.hostId, delivery.watchingHosts)
+  const sendLabel = caseTarget ? 'Send to investigation' : steering ? 'Send correction' : toChat ? 'Send to Ambio chat' : deliveryAction(deliveryHost, delivery.hostId)
   const workingLabel = toChat ? 'Ambio chat' : openRun ? delivery.hosts.find(host => host.id === openRun.hostId)?.label ?? 'The agent' : ''
   const workplace = conversationWorkplace(shown.map(message => latestRun(message.id)), graph.rootPath, checkouts)
   const stopTurn = async () => {
@@ -581,10 +579,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
             if (message.reply || (run && unanswered)) return <AgentRunTurn run={run} hosts={delivery.hosts} events={run ? delivery.events[run.key] : undefined} reply={message.reply}
               onCopy={message.reply ? () => copy(message.reply!.body, message.id) : undefined} copied={copied === message.id}
               onRetry={run && !runWorking(run) ? () => { void delivery.deliver(message.id, run.hostId, agentModel.value || undefined, 'here', run.hostId === runHost?.id ? { thinking: agentModel.thinking, access: agentAccess.value, ...(commandCall(turnRequest(message).text, agentCommands) ? { command: commandCall(turnRequest(message).text, agentCommands)! } : {}) } : undefined) } : undefined} />
-            // Nothing Ambio started: the turn waits for an agent outside it, which takes the handoff.
-            return unanswered && <div className="ambio-inbox__turn-status" data-state="waiting" role="status">
-              <p><span className="ambio-inbox__turn-pulse" aria-hidden="true" />{inboxStatus(message)}.</p>
-              <div className="ambio-inbox__turn-actions"><button type="button" className="ambio-inbox__turn-action" onClick={() => copy(workOrderHandoff(graph.name ?? 'this project', graph.workspaceId, graph.rootPath, message.id), `handoff:${message.id}`)}><InboxIcon name={copied === `handoff:${message.id}` ? 'check' : 'copy'} size={12} />{copied === `handoff:${message.id}` ? 'Copied' : 'Copy handoff'}</button></div>
+            // No run here: held for an agent elsewhere (another window), or taken by none, when the chosen agent can take it now.
+            const held = message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > Date.now()
+            return unanswered && <div className="ambio-inbox__turn-status" data-state={held ? 'waiting' : 'ended'} role="status">
+              <p>{held ? `${inboxStatus(message)}.` : message.review?.decision === 'reopened' ? 'Changes requested.' : 'No agent has taken this turn.'}</p>
+              {runHost && !held && <div className="ambio-inbox__turn-actions"><button type="button" className="ambio-inbox__turn-action" disabled={!!delivery.busy} onClick={() => { void delivery.deliver(message.id, runHost.id, agentModel.value || undefined, 'here', { thinking: agentModel.thinking, access: agentAccess.value }) }}>Start {runHost.label}</button></div>}
             </div>
           })(latestRun(message.id))}
           {permissions.filter(request => request.messageId === message.id).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
@@ -611,7 +610,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
-      {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds, watchers: delivery.watchers, watchingHosts: delivery.watchingHosts,
+      {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
         chat: toChat ? { service: chatProvider?.name ?? 'this service', auth: chatProvider?.auth, keyMissing: !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl) } : undefined }))}
       {!caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
       <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined}
@@ -676,7 +675,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={retry.current?.hostId ?? (delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) && !chatProvider ? '' : delivery.hostId)} installedIds={delivery.installedIds} watchers={delivery.watchers} watchingHosts={delivery.watchingHosts} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress} rootPath={graph.rootPath} onManageConnections={onManageConnections}
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={retry.current?.hostId ?? (delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) && !chatProvider ? '' : delivery.hostId)} installedIds={delivery.installedIds} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress} rootPath={graph.rootPath} onManageConnections={onManageConnections}
           chatServices={chat.providers.map(provider => ({ id: provider.id, label: chatAgentLabel(provider, provider.model) }))}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}

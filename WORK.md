@@ -264,6 +264,9 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `no-inbox-presence-watch` archd still accepts and reports `watchingForMs` / `watchingUntil` on agent presence, and `canvas_outbox.target_host` / `delivery_mode='open'` remain for stored turns. Nothing sets them since the inbox was retired (DECISIONS 2026-11-16); remove them with a schema bump once old data needs no reading. (2026-11-16, no-inbox)
+- ⬜ `canvas-geometry-e2e-main` On main (2727535, Windows) `reviews the proposed system hierarchy` (canvas.spec.ts:1384, node sizes 306.677x210.841 instead of 320x220), both `sheet-authoring.spec.mjs` tests and both `sheet-drop-release.spec.mjs` tests (timeout in `canvasViewportSettled`) fail. Found while checking `no-inbox`; not caused by it. (2026-11-16)
+- ⬜ `no-inbox-observed-checks` Build review shows recorded diffs and map changes but no commands. Show the commands the run actually ran (tool events with an exit code) as checks Ambio observed, so a Build's review has evidence again without agent self-reports (`verify-beyond-structure`). (2026-11-16, no-inbox)
 - ⬜ `cdn-static-hosting-evidence` CloudFront gets no hosting evidence from a CDK `BucketDeployment` (or `aws s3 sync` of a build folder) feeding a distribution, so the agent places the frontend on it from the brief alone. Record a `hosts` content for the built folder's source module. (2026-11-15)
 - ⬜ `review-host-position-persist` A host frame's position in Mapping Review lasts only for the session: proposal layouts accept `system` and `file` rows only (a CHECK on `architecture_proposal_layouts`), and Done Reviewing leaves host placement to the Floor's hosting pass. Saving host rows (and hosted systems under them) needs a schema change and finalize to write them. Also: systems inside a host are repacked every review pass, so they cannot be hand-arranged there. (2026-11-15)
 - ⬜ `canvas-e2e-main-failures` On main (9b517ad, Windows) four `canvas.spec.ts` tests fail: workbench source symbols, Delete on a sheet, the editor following definitions, and setup mapping live (its idle note reads "Nothing new for 498504 h", an unset timestamp). (2026-11-13)
@@ -476,6 +479,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `native-message-box-audit` Electron uses OS message boxes for opening an unfamiliar folder from an external link, restoring a map backup, replacing an imported map, and deleting all Ambio data. Review presentation with the main-process confirmation boundaries in mind. (2026-11-17, popup styling audit)
 
 ## Done log
+
+- 2026-11-16 `no-inbox` Agents Ambio runs get the request directly (DECISIONS 2026-11-16): Ambio holds the turn (claim, renewal, release via the new `/api/canvas/release`), gives the request, attachments, sheet and, for a fresh session, the conversation in the prompt (`electron/directTurn.ts`), and records the run's last text as the reply; Ambio chat Builds the same. `get_inbox`, `reply_to_canvas`, the `review-canvas` prompt, watching, handoffs, editor deep links and the `ambio-inbox` skill are gone; Message agent lists only agents Ambio runs. Checks: tsc, unit tests, Go vet/tests, MCP e2e, Ambio chat harness, full Playwright suite (remaining failures are on main too: `canvas-e2e-main-failures`, `canvas-geometry-e2e-main`). Live host tests updated but not run. (`claude/direct-turns`)
 
 - 2026-11-17 `themed-confirmations` Sheet deletion and architecture draft discard use Ambio's styled confirmation, with Cancel focused first and failed requests retriable in the dialog. Audited remaining native UI. (`main`)
 

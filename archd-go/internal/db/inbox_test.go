@@ -305,3 +305,24 @@ func TestDeleteInboxConversationKeepsOtherThreadsAndArchitecture(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestInboxReleaseFreesOnlyTheHoldersClaim(t *testing.T) {
+	d, m := inboxFixture(t)
+	claimed, err := ClaimInboxByID(d, "ws", "run", "codex", m.ID, 1000)
+	if err != nil || len(claimed) != 1 {
+		t.Fatalf("claim: %v %+v", err, claimed)
+	}
+	if err := ReleaseInbox(d, "ws", m.ID, "someone-else"); !errors.Is(err, ErrInboxConflict) {
+		t.Fatalf("a stranger released the claim: %v", err)
+	}
+	if err := ReleaseInbox(d, "ws", m.ID, claimed[0].LeaseToken); err != nil {
+		t.Fatal(err)
+	}
+	item, err := ReadInboxItem(d, m.ID, 1000)
+	if err != nil || item.LeaseExpiresAt != 0 || (item.Status != "queued" && item.Status != "delivered") {
+		t.Fatalf("released request is not open again: %+v %v", item, err)
+	}
+	if again, err := ClaimInboxByID(d, "ws", "another-run", "claude-code", m.ID, 1001); err != nil || len(again) != 1 {
+		t.Fatalf("released request could not be claimed again: %v", err)
+	}
+}

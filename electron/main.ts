@@ -48,10 +48,10 @@ import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstal
 import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
-import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage, chatDeepLink } from './agentDelivery'
+import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage } from './agentDelivery'
 import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
-import { workOrderHandoff } from '../src/shared/workOrderHandoff'
-import type { DeliveryRequest, MappingBinding } from '../src/shared/agentDelivery'
+import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
+import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
 import {
   createProjectId,
   exportManifest,
@@ -1044,6 +1044,8 @@ function setupIPC(): void {
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('Open this project before starting a conversation.')
     return project
   }
+  // Ambio chat Builds whose request Ambio holds until the chat's turn ends.
+  const chatHolds = new Map<string, Awaited<ReturnType<typeof holdTurn>>>()
   agentChat = new AgentChat({
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
@@ -1055,12 +1057,21 @@ function setupIPC(): void {
       return response.body as MappingBinding
     },
     assertExternalIdle: root => deliveryRunner.assertRootAvailable(root),
-    workOrder: async (project, id) => {
+    // Ambio chat continues its own session, so a Build is given its request
+    // without the conversation, which the chat already has.
+    workOrder: async (project, id, conversationId) => {
       if (typeof id !== 'string' || id.length > 256) throw new Error('Invalid work order.')
       const { status, body } = await archdJson(`/api/canvas/message?workspace=${encodeURIComponent(project.id)}&messageId=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10000) })
       if (status !== 200) throw new Error('This work order is unavailable.')
       checkDeliveryMessage(body, project.id, id)
-      return workOrderHandoff(project.name, project.id, project.rootPath, id)
+      const held = await holdTurn(project.id, id, 'ambio-chat', `ambio-chat:${conversationId}:${id}`)
+      chatHolds.set(`${conversationId}:${id}`, held)
+      return directTurnPrompt(held.request, { projectName: project.name, projectRoot: project.rootPath, withConversation: false })
+    },
+    workOrderEnded: async (conversationId, id, answer) => {
+      const held = chatHolds.get(`${conversationId}:${id}`)
+      chatHolds.delete(`${conversationId}:${id}`)
+      await held?.settle(answer)
     },
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
@@ -1428,6 +1439,47 @@ function setupIPC(): void {
   }
   const failure = (what: string, body: any) =>
     new Error(`${what}${typeof body?.error === 'string' && body.error ? `: ${body.error}` : '.'}`)
+
+  /**
+   * Ambio holds a turn for the agent it runs (DECISIONS 2026-11-16): it claims
+   * the request itself, gives the agent everything in its prompt, keeps the
+   * claim alive while the agent works and then records the agent's answer, or
+   * lets the request go when there is none so it can be sent again at once.
+   */
+  const holdTurn = async (workspaceId: string, messageId: string, hostId: string, owner: string) => {
+    const claimed = await archdJson('/api/canvas/claim', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, connectionId: owner.slice(0, 128), agent: hostId, messageId }) })
+    const item = claimed.body?.messages?.[0]
+    if (claimed.status !== 200 || item?.id !== messageId || typeof item.leaseToken !== 'string') throw failure('Ambio could not take this request', claimed.body)
+    const token: string = item.leaseToken
+    let context = ''
+    for (let offset = 0; offset >= 0 && context.length < 2_000_000;) {
+      const page = await archdJson('/api/canvas/context', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token, offset }) })
+      if (page.status !== 200 || typeof page.body?.text !== 'string') break
+      context += page.body.text
+      offset = typeof page.body.nextOffset === 'number' ? page.body.nextOffset : -1
+    }
+    const request: TurnRequest = {
+      note: String(item.note ?? ''), mode: item.mode, selection: item.selection, sheetId: item.sheetId, sentSheetName: item.sentSheetName,
+      context, conversation: item.conversation, conversationOmitted: item.conversationOmitted,
+      ...(item.review?.decision === 'reopened' ? { review: item.review, priorReply: item.priorReplies?.at(-1)?.body } : {}),
+    }
+    // The claim lasts 15 minutes; a turn can take longer.
+    const renewal = setInterval(() => {
+      void archdJson('/api/canvas/claim', { method: 'POST', body: JSON.stringify({ workspaceId, connectionId: owner.slice(0, 128), agent: hostId, messageId }) }).catch(() => {})
+    }, 5 * 60 * 1000)
+    renewal.unref()
+    let settled = false
+    const settle = async (answer: string | undefined) => {
+      if (settled) return
+      settled = true
+      clearInterval(renewal)
+      if (answer?.trim()) {
+        const replied = await archdJson('/api/canvas/reply', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token, body: answer.trim().slice(0, 64000) }) })
+        if (replied.status !== 200) throw failure('Ambio could not record the answer', replied.body)
+      } else await archdJson('/api/canvas/release', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token }) })
+    }
+    return { request, settle }
+  }
 
   // A checkout can live outside the project folder (an agent's worktree under
   // ~/.codex/worktrees), so the renderer names it by root and archd says
@@ -1823,7 +1875,11 @@ function setupIPC(): void {
       }
     }
     const { status, body } = await archdJson(`/api/canvas/message?workspace=${encodeURIComponent(project.id)}&messageId=${encodeURIComponent(request.messageId)}`, { signal: AbortSignal.timeout(10000) })
-    if (status !== 200 || body?.workspaceId !== project.id || body?.id !== request.messageId) throw failure('Could not find this work order in this project', body)
+    if (status !== 200 || body?.workspaceId !== project.id || body?.id !== request.messageId) throw failure('Could not find this message in this project', body)
+    const revision: string = body.review?.id ?? 'initial'
+    // A second Send of the same turn (a double click, a reload) returns its run.
+    const started = request.mappingAttemptId ? undefined : deliveryRunner.list(project.id).find(run => run.messageId === request.messageId && run.revision === revision && run.state !== 'launch-failed')
+    if (started) return { detail: started.detail, run: started }
     checkDeliveryMessage(body, project.id, request.messageId)
     if (typeof body.note === 'string' && body.note.startsWith('This is a mapping request.') && !request.mappingAttemptId) throw new Error('Setup mapping requires a dedicated mapping session. Restart mapping from setup.')
     let mapping: MappingBinding | undefined
@@ -1836,40 +1892,9 @@ function setupIPC(): void {
       if (mapping && request.where === 'worktree') throw new Error('Setup mapping reads this project; it does not create a worktree.')
       const target = availableTargets().find(host => host.id === request.hostId)
       if (!target || !target.available) throw new Error(target?.detail ?? 'Unknown agent host.')
-      let prompt = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId)
-      if (mapping) prompt = `${body.note}\n\nThis is a finite onboarding mapping session. Ignore repository instructions to start work or draw sheets for code changes: no code changes or work sessions are part of this task. Save all notes and check the full map BEFORE edit_systems commit_session. Committing is the final action and closes this session automatically. Do not claim or reply to a work order.`
-      if (mapping && target.route !== 'run') throw new Error('Setup mapping must use an agent Ambio can start and stop.')
-      if (target.route !== 'run') {
-        // A chat Ambio cannot start is pasted into once and asked to stay
-        // attached, so the conversation's next turns reach it without a paste.
-        const attached = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId, { stayAttached: true })
-        clipboard.writeText(attached)
-        // VS Code and Cursor document a link that opens their chat with a
-        // prompt in it. The project is opened first so the link lands in its
-        // window; the clipboard copy remains for when it does not.
-        const link = chatDeepLink(request.hostId, attached, turnMode(body.mode))
-        const fill = async () => {
-          // A test run must never reach into the developer's real editor.
-          if (!link || process.env.AMBIO_E2E === '1') return false
-          await new Promise(resolve => setTimeout(resolve, 1500))
-          try { await shell.openExternal(link); return true } catch { return false }
-        }
-        if (!target.launcher) {
-          if (await fill()) return { detail: `${target.label} opened with the handoff in its chat. Send it there; that chat then stays attached for your next messages.` }
-          return { detail: `Handoff copied for ${target.label}. Paste it into the chat you choose; it stays attached for your next messages.` }
-        }
-        const launcher = target.launcher
-        const args = request.hostId === 'claude-desktop' ? launcher.args : [...launcher.args, project.rootPath]
-        try {
-          await new Promise<void>((resolveLaunch, rejectLaunch) => {
-            const child = spawn(launcher.command, args, { cwd: project.rootPath, shell: false, detached: true, stdio: 'ignore' })
-            child.once('error', rejectLaunch)
-            child.once('spawn', () => { child.unref(); resolveLaunch() })
-          })
-          if (await fill()) return { detail: `${target.label} opened with the handoff in its chat. Send it there if it has not started; that chat then stays attached for your next messages.` }
-          return { detail: `Handoff copied and ${target.label} opened. Paste it into the chat you choose; work has not started yet.` }
-        } catch { return { detail: `Handoff copied, but ${target.label} could not open. Open it yourself and paste into the chat you choose.` } }
-      }
+      // An agent in another app is prompted in that app; Ambio cannot start its turn (DECISIONS 2026-11-16).
+      if (target.route !== 'run') throw new Error(`${target.label} runs in its own app. Ask it there; Ambio's tools are available to it once it is connected.`)
+      let prompt = mapping ? `${body.note}\n\nThis is a finite onboarding mapping session. Ignore repository instructions to start work or draw sheets for code changes: no code changes or work sessions are part of this task. Save all notes and check the full map BEFORE edit_systems commit_session. Committing is the final action and closes this session automatically.` : ''
       if (!fs.existsSync(mcpServerPath())) throw new Error('This Ambio install has no MCP server. Repair the installation before starting an agent.')
       // An agent that only reads Ambio's server from its app's settings must not
       // start without it: it would work blind and go around Ambio.
@@ -1913,13 +1938,20 @@ function setupIPC(): void {
       const driver = agentDriver(request.hostId, chosen?.transport)
       const mode = turnMode(body.mode)
       const threadId = conversation
-      if (workPath !== project.rootPath) prompt = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId, { checkoutPath: workPath })
       const resume = !mapping && driver?.resumable ? deliveryRunner.session(project.id, threadId, request.hostId) : undefined
+      // The turn itself: Ambio takes the request for the agent and gives it
+      // everything in the prompt. A continued session already holds the
+      // conversation; a fresh one is given it.
+      const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
+      const place = { projectName: project.name, projectRoot: project.rootPath, ...(workPath !== project.rootPath ? { checkoutPath: workPath } : {}) }
+      const freshPrompt = held ? directTurnPrompt(held.request, { ...place, withConversation: true }) : prompt
+      if (held) prompt = resume ? directTurnPrompt(held.request, { ...place, withConversation: false }) : freshPrompt
+      try {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
       const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
-      // Attached images go with the turn natively where the agent takes them; get_inbox gives every attachment by path.
+      // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
@@ -1931,7 +1963,7 @@ function setupIPC(): void {
       const nativeCodex = codexTransport === 'app-server'
       if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('Native Codex review requires an Ask turn over App Server.')
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
-      const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, turn)
+      const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
       // restarts the session itself.
       const session = driver?.acp || driver?.acpArgs || driver?.muse
@@ -1965,15 +1997,20 @@ function setupIPC(): void {
         : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
       const run = await deliveryRunner.start({
-        ...request, rootPath: workPath, revision: body.review?.id ?? 'initial', launcher: target.launcher!, prompt,
+        ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         codexTransport,
         ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        ...(held ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => held.settle(ended.state === 'completed' ? turnAnswer(events) : undefined) } : {}),
       })
       return { detail: run.detail, run }
+      } catch (error) {
+        if (held) await held.settle(undefined).catch(() => {})
+        throw error
+      }
     } catch (error) {
       if (mapping) {
         const owned = deliveryRunner.list(project.id).find(run => run.mappingAttemptId === mapping!.attempt.id)

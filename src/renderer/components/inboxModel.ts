@@ -1,7 +1,6 @@
 export function canvasReference(type: string, id: string, label: string): string {
   return `ambio://${type}/${encodeURIComponent(id)}?label=${encodeURIComponent(label)}`
 }
-export { workOrderHandoff } from '../../shared/workOrderHandoff.ts'
 /**
  * A reference's parts. Read with a pattern, not URL: the Chromium in
  * Electron 31 gives a custom scheme like ambio:// no host ("ambio://file/x"
@@ -53,7 +52,7 @@ export function inboxStatus(message: { status: string; agent?: string; delivered
   if (message.status === 'cancelled') return 'Cancelled'
   if (message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > now) return `Picked up by ${message.agent || 'agent'}`
   if (message.review?.decision === 'reopened') return 'Changes requested, waiting for agent'
-  return message.leaseExpiresAt ? 'Available again, previous claim expired' : 'Waiting for an agent'
+  return 'Not started'
 }
 
 /**
@@ -128,7 +127,7 @@ export function workOrderNote(mode: WorkOrderMode, note: string): string {
  * asks for a sheet; a mapping writes a proposed map with edit_systems, which
  * the user reviews, so it says that instead.
  */
-export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with update_work(note) BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not call start_work, reply_to_canvas, finish work, read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
+export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with update_work(note) BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not call start_work, finish work, read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
 
 /**
  * Asks a mapping agent to narrate as it goes. Some agents (Codex in code mode)

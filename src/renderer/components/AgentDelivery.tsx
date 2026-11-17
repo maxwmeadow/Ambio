@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CHAT_DELIVERY, DESTINATION_GUIDE, WATCHING_DELIVERY, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, DESTINATION_GUIDE, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
 import { InboxIcon } from './InboxIcon'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
@@ -26,10 +26,6 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
   const [events, setEvents] = useState<Record<string, DeliveryEvent[]>>({})
   const seen = useRef<Record<string, DeliveryEvent[]>>({})
   const [notice, setNotice] = useState('')
-  // Sessions the user told to watch Ambio, waiting on the inbox right now,
-  // by the host each belongs to.
-  const [watchingHosts, setWatchingHosts] = useState<string[]>([])
-  const watchers = watchingHosts.length
   const [busy, setBusy] = useState('')
   // Whether a new conversation's Build gets a worktree of its own
   // (GIT_AND_PROJECT_SHAPES stage 4), remembered per project; registered in
@@ -59,28 +55,18 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     const live = fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       .then(response => response.ok ? response.json() as Promise<{ connections?: Array<{ hostId: string }> }> : {})
       .then(body => (body as { connections?: Array<{ hostId: string }> }).connections?.map(item => item.hostId) ?? [], () => [] as string[])
-    const watching = () => fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
-      .then(response => response.ok ? response.json() as Promise<{ connections?: Array<{ hostId: string; watchingUntil?: number }> }> : {})
-      .then(body => ((body as { connections?: Array<{ hostId: string; watchingUntil?: number }> }).connections ?? []).filter(item => (item.watchingUntil ?? 0) > Date.now()).map(item => item.hostId), () => [] as string[])
     // Codex's levels can arrive after the first read; until then the list is
     // read again with each poll (each read looks for every agent's CLI).
     let hostsPending = true
     void window.ambio.listDeliveryHosts().then(async items => {
       hostsPending = items.some(item => item.accessPending)
-      const [installedNow, configuredNow, liveNow, watchingNow] = await Promise.all([installed, configured, live, watching()])
+      const [installedNow, configuredNow, liveNow] = await Promise.all([installed, configured, live])
       if (!active) return
       setHosts(items)
       setInstalledIds([...new Set([...liveNow, ...installedNow])])
       setConfiguredIds(configuredNow)
-      setWatchingHosts(watchingNow)
-      if (!chosen.current) {
-        const remembered = rememberedDeliveryHost(workspaceId)
-        // A session that is watching right now is where the conversation was
-        // last happening; go back to it.
-        setHostIdState(remembered === WATCHING_DELIVERY && watchingNow.length > 0 ? WATCHING_DELIVERY
-          : chooseDeliveryHost({ hosts: items, remembered: remembered === WATCHING_DELIVERY ? null : remembered, liveIds: liveNow, installedIds: installedNow }))
-      }
-    }, () => { if (active) setNotice('Agent destinations unavailable. You can still save and copy a handoff.') })
+      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: installedNow }))
+    }, () => { if (active) setNotice('Agents are unavailable right now. Try again in a moment.') })
     // A run in progress is followed closely; otherwise the list is only kept current.
     let timer: ReturnType<typeof setTimeout> | undefined
     const refresh = async () => {
@@ -90,8 +76,8 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
           const hostsNow = await window.ambio.listDeliveryHosts()
           hostsPending = hostsNow.some(item => item.accessPending)
           // The first read sets the agents together with the one to start on;
-          // setting them here first would show "Copy the handoff myself" (and
-          // its introduction) for a moment before that choice lands.
+          // setting them here first would show no agent (and its introduction)
+          // for a moment before that choice lands.
           if (active) setHosts(current => current.length === 0 || JSON.stringify(current) === JSON.stringify(hostsNow) ? current : hostsNow)
         }
         const items = await window.ambio.listDeliveryRuns(workspaceId)
@@ -109,8 +95,6 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
           if (!known || JSON.stringify(known) !== JSON.stringify(fresh) || !working) { seen.current = { ...seen.current, [run.key]: next }; setEvents(seen.current) }
         }
       } catch { if (active) setNotice('Agent run status unavailable. Check the host before sending again.') }
-      const watchingNow = await watching()
-      if (active) setWatchingHosts(current => current.length === watchingNow.length && current.every((host, index) => host === watchingNow[index]) ? current : watchingNow)
       if (active) timer = setTimeout(() => { void refresh() }, live ? 1000 : 3000)
     }
     void refresh()
@@ -127,7 +111,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       setNotice(result.run ? '' : result.detail)
       if (result.run) setRuns(items => [...items.filter(item => item.key !== result.run!.key), result.run!])
     } catch (error) {
-      if (workspace.current === workspaceId) setNotice(`Work order saved; delivery did not start. ${error instanceof Error ? error.message : String(error)}`)
+      if (workspace.current === workspaceId) setNotice(`Message saved; the agent did not start. ${error instanceof Error ? error.message : String(error)}`)
     } finally { lock.current = false; setBusy('') }
   }
   const stop = async (run: DeliveryRun) => {
@@ -136,19 +120,16 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       if (workspace.current === workspaceId) setRuns(await window.ambio.listDeliveryRuns(workspaceId))
     } catch (error) { if (workspace.current === workspaceId) setNotice(String(error)) }
   }
-  return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, watchers, watchingHosts, notice, setNotice, busy, deliver, stop, where, setWhere }
+  return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, notice, setNotice, busy, deliver, stop, where, setWhere }
 }
 
-export function deliveryAction(host?: DeliveryHost, hostId = '', watchingHosts: string[] = []): string {
+export function deliveryAction(host?: DeliveryHost, hostId = ''): string {
   if (hostId.startsWith(CHAT_DELIVERY)) return 'Send to Ambio chat'
-  if (hostId === WATCHING_DELIVERY) return 'Send to watching session'
-  if (host && watchingHosts.includes(host.id)) return `Send to the watching ${host.label} session`
-  if (!host) return 'Send to inbox'
-  return host.route === 'run' ? `Start ${host.label}` : host.route === 'open' ? `Copy + open ${host.label}` : `Copy for ${host.label}`
+  return host ? `Start ${host.label}` : 'Choose an agent'
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, installedIds, watchers = 0, watchingHosts = [], onChange, disabled, rootPath, onManageConnections, chatServices, onSetUpChat, onNewConversation, fixed, access, model, modelDisabled }: {
-  hosts: DeliveryHost[]; hostId: string; installedIds: string[]; watchers?: number; watchingHosts?: string[]; onChange: (value: string) => void; disabled: boolean; rootPath: string
+export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange, disabled, rootPath, onManageConnections, chatServices, onSetUpChat, onNewConversation, fixed, access, model, modelDisabled }: {
+  hosts: DeliveryHost[]; hostId: string; installedIds: string[]; onChange: (value: string) => void; disabled: boolean; rootPath: string
   onManageConnections?: () => void
   /** Ambio chat's model services; undefined hides Ambio chat. */
   chatServices?: { id: string; label: string }[]
@@ -167,24 +148,22 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, watchers
   // The agent whose guide was opened from the menu's info button or the fixed agent's name.
   const [reading, setReading] = useState<string | null>(null)
   const isChat = (value: string) => value.startsWith(CHAT_DELIVERY)
-  const guideOf = (value: string) => fixed?.guideId ?? (isChat(value) ? CHAT_DELIVERY : value === WATCHING_DELIVERY || watchingHosts.includes(value) ? WATCHING_DELIVERY : value)
+  const guideOf = (value: string) => fixed?.guideId ?? (isChat(value) ? CHAT_DELIVERY : value)
   const nameOf = (value: string) => fixed?.label ?? (isChat(value) ? chatServices?.find(service => `${CHAT_DELIVERY}:${service.id}` === value)?.label ?? 'Ambio chat'
-    : value === WATCHING_DELIVERY ? 'Session watching Ambio' : hosts.find(item => item.id === value)?.label ?? 'Copy the handoff myself')
-  // Only an agent Ambio starts itself runs at a level Ambio sets; a watching session keeps its app's own.
+    : hosts.find(item => item.id === value)?.label ?? 'No agent chosen')
+  // An agent Ambio starts runs at a level Ambio sets.
   const accessHostOf = (value: string) => {
     const host = hosts.find(item => item.id === value)
-    return !fixed && host?.route === 'run' && !watchingHosts.includes(host.id) && host.access?.length ? host : undefined
+    return !fixed && host?.route === 'run' && host.access?.length ? host : undefined
   }
   const choose = (value: string) => {
     if (value === CHAT_DELIVERY) { onSetUpChat?.(); return }
     if (isChat(value)) onNewConversation?.()
     onChange(value)
   }
-  // A host with a session watching gets the message in that session.
-  const state = (item: DeliveryHost) => watchingHosts.includes(item.id) ? 'Attached' : item.route !== 'run' && !installedIds.includes(item.id) ? 'Ambio not added' : undefined
-  const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, detail: state(item), disabled: !item.available })
+  const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, disabled: !item.available })
+  // Agents in other apps are asked in those apps (DECISIONS 2026-11-16); only agents Ambio runs are listed.
   const started = hosts.filter(item => item.route === 'run' && item.available)
-  const inApps = hosts.filter(item => item.route !== 'run')
   const missing = hosts.filter(item => item.route === 'run' && !item.available)
   // The picker, the guides it opens and the first-use introduction are one
   // choice: changing any of them changes the destination.
@@ -193,14 +172,8 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, watchers
       ? chatServices.map(service => ({ value: `${CHAT_DELIVERY}:${service.id}`, label: service.label, ...(onNewConversation ? { detail: 'Starts a new conversation' } : {}) }))
       : [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: 'Set up a model service first' }] }] : []),
     { label: 'Ambio runs it for you', items: started.map(choice) },
-    { label: 'Opens in your app', items: inApps.map(choice) },
     { label: 'Not found on this computer', items: missing.map(choice) },
-    // A session told to watch keeps its own conversation; offered while one is waiting, or when it was the choice.
-    { items: [
-      ...((watchers > 0 || hostId === WATCHING_DELIVERY) ? [{ value: WATCHING_DELIVERY, label: 'Session watching Ambio', detail: watchers > 1 ? `${watchers} sessions` : watchers === 1 ? undefined : 'None right now' }] : []),
-      { value: '', label: 'Copy the handoff myself' },
-    ] },
-  ].map(group => ({ ...group, items: group.items.map(item => ({ ...item, info: !!DESTINATION_GUIDE[guideOf(item.value)] })) }))
+  ].filter(group => group.items.length > 0).map(group => ({ ...group, items: group.items.map(item => ({ ...item, info: !!DESTINATION_GUIDE[guideOf(item.value)] })) }))
   const fixedField = fixed && <p className="ambio-inbox__delivery-fixed">{fixed.label}<small>Start a new conversation to use another agent.</small></p>
   const guidePicker = (value: string, onPick: (value: string) => void) => fixedField
     || <AgentMenu label="Agent to read about" value={value} groups={groups} variant="field" onChange={onPick} />

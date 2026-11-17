@@ -21,7 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { startHarness, harnessFetch as fetch } from './mcpHarness.mjs'
 import { DeliveryRunner, deliveryPlan, findDeliveryCli } from '../../electron/agentDelivery.ts'
 import { agentDriver, mcpEnvironment } from '../../electron/agentDrivers.ts'
-import { workOrderHandoff } from '../../src/shared/workOrderHandoff.ts'
+import { heldTurn } from './heldTurn.mjs'
 
 const host = process.env.AMBIO_LIVE_CONVERSATION_HOST
 const driver = host ? agentDriver(host) : undefined
@@ -110,14 +110,16 @@ test(`a real ${host ?? 'host'} holds a conversation through Ambio`, { skip: !dri
       body: JSON.stringify({ id, workspaceId: harness.workspaceId, deliveryMode: 'addressed', threadId: 'live-ask', mode, note }),
     })
     assert.equal(sent.status, 200, await sent.text())
-    const prompt = workOrderHandoff('harness', harness.workspaceId, harness.projectDir, id)
     const resume = driver.resumable ? runner.session(harness.workspaceId, 'live-ask', host) : undefined
+    // Ambio holds the turn and gives the agent the request; a continued session already has the conversation.
+    const held = await heldTurn(fetch, harness.apiBase, harness.workspaceId, id, host, { projectName: 'harness', projectRoot: harness.projectDir })
+    const prompt = held.prompt(!resume)
     // Codex starts MCP servers with only the environment it is given, so the
     // harness's address goes into the server's config (a running Ambio needs
     // none: the server finds it by its default port and token file).
     const harnessEnv = host === 'codex' ? Object.entries(binding).flatMap(([name, value]) => ['-c', `mcp_servers.ambio.env.${name}=${JSON.stringify(value)}`]) : []
     const withHarness = args => harnessEnv.length && args.at(-1) === '-' ? [...args.slice(0, -1), ...harnessEnv, '-'] : [...args, ...harnessEnv]
-    const print = () => { const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode, messageId: id, cwd: harness.projectDir, model: model || undefined, access }); return { ...plan, args: withHarness(plan.args) } }
+    const print = () => { const plan = deliveryPlan(host, mcp, harness.workspaceId, held.prompt(true), { mode, messageId: id, cwd: harness.projectDir, model: model || undefined, access }); return { ...plan, args: withHarness(plan.args) } }
     const session = driver.acp || driver.acpArgs || driver.muse
     const acp = session ? {
       resume,
@@ -130,7 +132,7 @@ test(`a real ${host ?? 'host'} holds a conversation through Ambio`, { skip: !dri
     const plan = nativeCodex ? { args: withHarness(driver.appServerArgs({ hostId: host, mcp, workspaceId: harness.workspaceId, prompt, mode, messageId: id, cwd: harness.projectDir, model: model || undefined, access })) }
       : driver.acpArgs ? { args: driver.acpArgs({ hostId: host, mcp, workspaceId: harness.workspaceId, prompt, mode, messageId: id, cwd: harness.projectDir, model: model || undefined, access }) } : session ? deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode, messageId: id, cwd: harness.projectDir, model: model || undefined, access }) : (() => { const made = deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode, resume, messageId: id, cwd: harness.projectDir, model: model || undefined, access }); return { ...made, args: withHarness(made.args) } })()
     const started = await runner.start({
-      workspaceId: harness.workspaceId, messageId: id, hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt,
+      workspaceId: harness.workspaceId, messageId: id, hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt, ended: held.ended,
       args: plan.args, stdin: plan.stdin, threadId: 'live-ask', mode, driver, sessionId: resume ?? plan.sessionId, resumed: !!resume,
       ...(nativeCodex ? { codex: { resume, model: model || undefined }, codexTransport: 'app-server' } : {}),
       ...(acp ? driver.muse ? { muse: { ...acp, model: model || undefined } } : { acp } : {}), ...(nativeCodex || driver.acp || driver.muse ? {} : { fresh: print }),
@@ -142,10 +144,12 @@ test(`a real ${host ?? 'host'} holds a conversation through Ambio`, { skip: !dri
       await new Promise(resolve => setTimeout(resolve, 1000))
     }
     const events = runner.events(harness.workspaceId, started.key)
+    // The answer is recorded as the run closes.
+    for (let waited = 0; waited < 40 && (await history(id))?.status !== 'answered'; waited++) await new Promise(resolve => setTimeout(resolve, 250))
     const message = await history(id)
     const output = () => `${run?.state}: ${run?.detail}\nevents: ${JSON.stringify(events.map(event => event.text))}\nlog tail: ${fs.readFileSync(run.logPath, 'utf8').slice(-2500)}`
     assert.equal(run?.state, 'completed', output())
-    assert.equal(message?.status, 'answered', `the agent never replied through Ambio.\n${output()}`)
+    assert.equal(message?.status, 'answered', `the agent wrote no answer.\n${output()}`)
     if (host === 'grok' || host === 'muse') {
       const presence = await (await fetch(`${harness.apiBase}/api/agent/presence?workspace=${encodeURIComponent(harness.workspaceId)}`)).json()
       assert.ok(presence.connections.some(connection => connection.hostId === host && connection.lastToolAt > 0), `missing ${host} attribution`)
@@ -183,9 +187,10 @@ test(`a real ${host ?? 'host'} holds a conversation through Ambio`, { skip: !dri
   if (host === 'antigravity-cli') {
     const sent = await fetch(`${harness.apiBase}/api/canvas/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'live-build', workspaceId: harness.workspaceId, deliveryMode: 'addressed', threadId: 'live-ask', mode: 'build', note: 'Run the shell command `node -e "console.log(6*7)"` and reply with exactly what it prints.' }) })
     assert.equal(sent.status, 200)
-    const prompt = workOrderHandoff('harness', harness.workspaceId, harness.projectDir, 'live-build')
+    const built = await heldTurn(fetch, harness.apiBase, harness.workspaceId, 'live-build', host, { projectName: 'harness', projectRoot: harness.projectDir })
+    const prompt = built.prompt(true)
     const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode: 'build', messageId: 'live-build', cwd: harness.projectDir })
-    const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'live-build', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt, args: plan.args, stdin: plan.stdin, threadId: 'live-ask', mode: 'build', driver })
+    const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'live-build', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt, ended: built.ended, args: plan.args, stdin: plan.stdin, threadId: 'live-ask', mode: 'build', driver })
     let run
     for (let waited = 0; waited < 420 && !['completed', 'failed'].includes(run?.state); waited++) {
       await new Promise(resolve => setTimeout(resolve, 1000))

@@ -1,5 +1,6 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { skipAgentGuides } from './agentGuides'
+import { skipAgentGuides, agentMenu } from './agentGuides'
+import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
@@ -86,13 +87,20 @@ async function revealFileNode(nodeId: string) {
   return node
 }
 
-test.beforeEach(async () => {
+// Tests that send a message need an agent Ambio runs (DECISIONS 2026-11-16).
+const SENDS_A_MESSAGE = new Set([
+  'a map change the code disagrees with offers the work order that makes it match',
+  'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
+  'asking a question tells the agent not to change anything',
+])
+
+test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
   app = await electron.launch({
     args: ['.'],
-    env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
+    env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
   page = await app.firstWindow()
   await skipAgentGuides(page)
@@ -1425,12 +1433,12 @@ test('uses two-step agent setup for blank projects without changing codebase set
   const openCanvas = page.getByRole('button', { name: /Open canvas/ })
   await expect(openCanvas).toBeDisabled()
   await page.getByRole('button', { name: 'Copy check' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('verifyOnly true')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('get_architecture')
   const checkPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
-  expect(checkPrompt).toContain('verifyOnly true')
-  expect(checkPrompt).toContain('expectedWorkspaceId "demo"')
+  expect(checkPrompt).toContain('"Ambio Canvas Fixture"')
+  expect(checkPrompt).toContain('Do not change anything')
   agentVerified = true
-  await expect(page.getByText('Inbox access verified')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText('Ambio access verified')).toBeVisible({ timeout: 5_000 })
   await expect(openCanvas).toBeEnabled()
   await openCanvas.click()
   await expect(page.locator('button button')).toHaveCount(0)
@@ -2578,10 +2586,9 @@ test('uses the shared workbench dialog system without dropping form behavior', a
   await selectionActions.getByRole('button', { name: 'Message agent', exact: true }).click()
   const agentDialog = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(agentDialog.getByRole('textbox', { name: 'Instruction for your agent' })).toBeVisible()
-  // Addressed inbox routing: a send creates a work order the user hands to a
-  // chat of their choosing, instead of asking any agent to drain the queue.
+  // Only an agent Ambio runs takes a message; with none found, there is nothing to send to.
   await expect(agentDialog).toContainText('Talk to your agent')
-  await expect(agentDialog.getByRole('button', { name: 'Send to inbox' })).toBeDisabled()
+  await expect(agentDialog.getByRole('button', { name: 'Choose an agent', exact: true })).toBeDisabled()
   await page.screenshot({path:'test-results/inbox-empty.png'})
   await agentDialog.getByRole('button', { name: 'Close agent inbox' }).click()
   await expect(agentDialog).toHaveCount(0)
@@ -4386,6 +4393,7 @@ test('a map change the code disagrees with offers the work order that makes it m
   await page.getByRole('menuitem', { name: /^Take Out of / }).click()
   await expect(page.getByText('the rest of Shared is in src/shared/')).toBeVisible()
   await page.getByRole('button', { name: 'Make the Code Match…' }).click()
+  await agentMenu(page.getByRole('complementary', { name: 'Agent inbox' })).choose('claude-code')
   const instruction = page.locator('textarea').first()
   await expect(instruction).toBeVisible()
   await expect(instruction).toHaveValue(/make the code match it\.[\s\S]*Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared\/AmbioCanvas\.tsx/)
@@ -4447,12 +4455,13 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Ask', 'Build'])
   await expect(inbox).not.toContainText('Split the payments module')
 
-  // A turn still waiting holds the message box; Stop withdraws it, and a follow-up continues the conversation.
-  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeDisabled()
-  await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
-  await expect.poll(() => cancelled).toBe('q2')
+  // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
+  await agentMenu(inbox).choose('claude-code')
+  await expect(inbox.locator('.ambio-inbox__turn-status')).toContainText('No agent has taken this turn.')
+  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeEnabled()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Now add a test for it')
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+  await expect.poll(() => cancelled).toBe('q2')
   await expect.poll(() => sent?.threadId).toBe('q1')
 
   // The other conversation is in the menu, with where it stands; the title
@@ -4559,6 +4568,7 @@ test('asking a question tells the agent not to change anything', async () => {
   })
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  await agentMenu(inbox).choose('claude-code')
   await inbox.getByRole('button', { name: /^Request type:/ }).click()
   await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Why does checkout call the MCP server?')
@@ -5030,7 +5040,6 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await card.getByRole('button',{name:'Reply in chat'}).click()
   const inbox=page.getByRole('complementary',{name:'Agent inbox'})
   const input=inbox.getByRole('textbox',{name:'Instruction for your agent'})
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
   await expect(input).toBeEnabled()
   await expect(inbox.getByLabel('Investigation reply target')).toContainText('Helios sensor reconnect')
   await input.fill('Check whether the first listener survives unmount.')
@@ -5069,8 +5078,8 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await expect(inbox.getByRole('button',{name:'Send to investigation'})).toBeDisabled()
   expect(requests).toHaveLength(2)
   await inbox.getByRole('button',{name:'Return to conversation'}).click()
-  await expect(input).toBeDisabled() // the ordinary conversation is still running
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
+  // The ordinary conversation's open turn has no agent working on it, so the message box is free again.
+  await expect(input).toBeEnabled()
 })
 
 

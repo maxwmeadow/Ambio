@@ -58,15 +58,6 @@ test('the conversation menu counts conversations by where each stands', async ()
     { waiting: 0, working: 1, review: 2, accepted: 0, answered: 0, cancelled: 0 })
 })
 
-test('a handoff for a chat Ambio cannot start asks it to stay attached; a plain one does not', async () => {
-  const { workOrderHandoff, STAY_ATTACHED } = await import('../../shared/workOrderHandoff.ts')
-  const plain = workOrderHandoff('Shop', 'ws', '/shop', 'order-1')
-  const attached = workOrderHandoff('Shop', 'ws', '/shop', 'order-1', { stayAttached: true })
-  assert.ok(!plain.includes('watch: true'))
-  assert.equal(attached, `${plain} ${STAY_ATTACHED}`)
-  assert.match(attached, /get_inbox with watch: true/)
-})
-
 test('a mapping turn reads as its title, not its brief', async () => {
   const { turnRequest, requestText, MAPPING_CONTRACT, MAPPING_TITLE } = await import('./inboxModel.ts')
   const note = `${MAPPING_CONTRACT}\n\n# Ambio - map this codebase's architecture\n...`

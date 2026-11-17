@@ -8,8 +8,6 @@ test('draw-first guidance reaches every MCP client and a real sheet keeps propos
     const { client, workspaceId, apiBase } = harness
     assert.match(harness.initialization.instructions, /draw structural changes before code/)
     assert.match(harness.initialization.instructions, /Bug fixes, tests, documentation/)
-    const prompt = await client.request('prompts/get', { name: 'review-canvas' })
-    assert.match(prompt.result.messages[0].content.text, /draw structural changes before code/)
     const files = harness.snapshot.files
     const contextFile = files.find(file => file.relPath === 'api/handlers.py')
     const created = await client.callTool('edit_sheet', { op: 'create', name: 'CSV export boundary', purpose: 'API calls a new export service', members: [contextFile.id] })

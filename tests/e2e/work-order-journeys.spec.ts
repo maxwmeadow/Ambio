@@ -1,11 +1,12 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
-import { skipAgentGuides } from './agentGuides'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 
 type Order = Record<string, any>
 
 async function openMockProject(fixture: 'commerce' | 'service' | 'operations', height = 900) {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_FIXTURE: fixture } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_FIXTURE: fixture, ...standInAgentEnv() } })
   const page = await app.firstWindow()
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1280, height })
@@ -87,10 +88,11 @@ test('Harbor Checkout: sheet request, linked work, structural match, submission 
     await inbox.getByRole('dialog', { name: 'Attach context' }).getByRole('option', { name: /Checkout flow/ }).click()
     await expect(inbox.locator('.ambio-inbox__attachment')).toContainText('Checkout flow')
     await instruction.fill('Implement the checkout sheet and verify payment retry.')
-    await inbox.getByRole('button', { name: 'Send to inbox' }).click()
+    await agentMenu(inbox).choose('claude-code')
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(1)
     expect(orders[0].sheetId).toBe(sheet!.id)
-    await expect(inbox.getByRole('button', { name: 'Copy handoff' })).toBeVisible()
+    await expect(inbox.getByRole('button', { name: 'Copy handoff' })).toHaveCount(0)
     await expect(inbox.getByText('1 structural difference', { exact: true })).toBeVisible()
     orders[0].status = 'delivered'; orders[0].agent = 'Codex'; orders[0].leaseExpiresAt = Date.now() + 60000
     orders[0].sessions = [{ id: 'commerce-session', agent: 'Codex', goal: 'Implement checkout flow', notes: [{ ts: Date.now(), text: 'Moved payment retry into Checkout.' }], startedAt: Date.now(), endedAt: 0 }]
@@ -131,7 +133,8 @@ test('Northstar API: selected systems, failed check, feedback, second attempt an
     await expect(page.locator('.ambio-selection-actions')).toBeHidden()
     await expect(inbox.locator('.ambio-inbox__compose .ambio-inbox__chip')).toHaveCount(2)
     await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Add a timeout response to the selected API system.')
-    await inbox.getByRole('button', { name: 'Send to inbox' }).click()
+    await agentMenu(inbox).choose('claude-code')
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(1)
     expect(JSON.parse(orders[0].selection)).toHaveLength(2)
     orders[0].status = 'answered'
@@ -143,7 +146,7 @@ test('Northstar API: selected systems, failed check, feedback, second attempt an
     await inbox.getByRole('button', { name: 'Request changes' }).click()
     await inbox.getByLabel('What needs to change?').fill('Fix the integration check before I accept this.')
     await inbox.getByRole('button', { name: 'Reopen work order' }).click()
-    await expect(inbox.getByText('Changes requested, waiting for agent')).toBeVisible()
+    await expect(inbox.locator('.ambio-inbox__turn-status')).toContainText('Changes requested.')
     orders[0].status = 'delivered'; orders[0].agent = 'Codex'; orders[0].leaseExpiresAt = Date.now() + 60000
     orders[0].sessions.push({ id: 'api-2', agent: 'Codex', goal: 'Fix integration check', notes: [{ ts: Date.now(), text: 'Reproduced the failure.' }], startedAt: Date.now(), endedAt: 0 })
     await expect(inbox.getByRole('region', { name: 'Work progress: Fix integration check' })).toBeVisible({ timeout: 12000 })
@@ -166,7 +169,8 @@ test('Relay Operations: project question without files, then cancellation of a s
     await expect(page.locator('.react-flow__node-system').getByText('Incident Console', { exact: true }).first()).toBeVisible()
     const inbox = await openInbox(page)
     await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Explain the current incident route. Do not edit code.')
-    await inbox.getByRole('button', { name: 'Send to inbox' }).click()
+    await agentMenu(inbox).choose('claude-code')
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(1)
     expect(JSON.parse(orders[0].selection)).toEqual([])
     expect(orders[0].sheetId).toBeNull()
@@ -176,10 +180,14 @@ test('Relay Operations: project question without files, then cancellation of a s
     await expect(inbox.getByText('Agent report')).toHaveCount(0)
     await inbox.getByRole('button', { name: 'Accept result' }).click()
     await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Investigate the old job queue.')
-    await inbox.getByRole('button', { name: 'Send to inbox' }).click()
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(2)
-    // While it waits, the message box offers Stop in place of Send.
-    await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
+    // No agent took it here; the next message closes it instead of leaving it open.
+    await expect(inbox.locator('.ambio-inbox__turn-status').last()).toContainText('No agent has taken this turn.')
+    await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Then summarise the queue.')
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
+    await expect.poll(() => orders.length).toBe(3)
+    await expect.poll(() => orders[1].status).toBe('cancelled')
     await expect(inbox.getByText('Cancelled', { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: 'test-results/work-order-operations.png' })
   } finally { await mock.app.close() }

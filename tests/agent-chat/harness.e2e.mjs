@@ -52,7 +52,12 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   const profile = providers.save({ kind: 'compatible', name: 'Fixture service', baseUrl, model: 'fixture-model', apiKey: 'fixture-provider-key' })
   assert.deepEqual((await providers.test({ ...profile, apiKey: '' })).models, ['fixture-model'])
   let manager
-  const makeManager = () => new AgentChat({ directory: path.join(directory, 'chat'), binary, providers, proxy: new ChatProviderProxy(providers), project: id => ({ id, rootPath: root, name: 'Fixture' }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }), assertExternalIdle: () => {}, workOrder: async () => 'Implement the requested small fixture change.', onFileStep: step => fileSteps.push(step) })
+  const makeManager = () => new AgentChat({ directory: path.join(directory, 'chat'), binary, providers, proxy: new ChatProviderProxy(providers), project: id => ({ id, rootPath: root, name: 'Fixture' }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }), assertExternalIdle: () => {},
+    // Ambio holds a Build for the chat: the request is the prompt, and the turn's end is reported (DECISIONS 2026-11-16).
+    workOrder: async (_project, id) => `Implement the requested small fixture change for ${id}: approval-turn`,
+    workOrderEnded: async (conversationId, id, answer) => { ended.push({ conversationId, id, answer }) },
+    onFileStep: step => fileSteps.push(step) })
+  const ended = []
   manager = makeManager()
   t.after(async () => { await manager.close(); model.closeAllConnections(); model.close(); await sleep(100); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) })
   const conversation = await manager.create('fixture', profile.id)
@@ -108,6 +113,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   await manager.approve(build.id, approval.approvals[0].id, false)
   await until(manager, build.id, value => value.conversation.state === 'idle')
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'original')
+  assert.ok(ended.some(item => item.conversationId === build.id && item.id === 'fixture-work-order'), 'the ended Build is reported')
   const allowed = await manager.create('fixture', profile.id)
   await manager.send({ conversationId: allowed.id, text: 'approval-turn', mode: 'build', workOrderId: 'fixture-work-order' })
   const allowedRequest = await until(manager, allowed.id, value => value.approvals.length)
@@ -116,6 +122,8 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'modified')
   assert.equal(fileSteps.some(step => step.threadId === build.id && step.phase === undefined), false, 'A denied write never completes')
   assert.deepEqual(fileSteps.find(step => step.threadId === allowed.id && step.phase === undefined)?.targets, [{ path: path.join(root, 'hello.txt'), operation: 'write' }])
+  const answered = ended.find(item => item.conversationId === allowed.id)
+  assert.ok(answered?.answer, `the completed Build is answered with what the agent wrote: ${JSON.stringify(ended)}`)
   await manager.send({ conversationId: conversation.id, text: 'slow-turn', mode: 'ask' })
   await until(manager, conversation.id, value => JSON.stringify(value.messages).includes('Starting a long response'))
   await manager.stop(conversation.id)

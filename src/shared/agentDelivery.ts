@@ -211,23 +211,16 @@ export interface MappingAttempt {
 /** Launcher memory only; never stored in browser state or launch receipts. */
 export interface MappingBinding { attempt: MappingAttempt; token: string }
 
-/** The dropdown value for "save the request and copy the handoff myself". */
-export const MANUAL_DELIVERY = ''
-
-/**
- * The dropdown value for "a session that is watching Ambio": the request is
- * left open for the session the user told to watch, which picks it up with
- * its own conversation intact.
- */
-export const WATCHING_DELIVERY = '@watching'
+/** The picker value while no agent is chosen: nothing can be sent. */
+export const NO_DELIVERY = ''
 
 /**
  * Where a new request goes before the user says otherwise: where they sent
- * the last one in this project, else an agent that is connected to Ambio
- * right now, else one Ambio is installed in, else by hand.
+ * the last one in this project, else an agent Ambio runs that is connected to
+ * Ambio right now, else one Ambio is installed in, else the first one found.
+ * Only agents Ambio runs take a message (DECISIONS 2026-11-16).
  *
- * remembered is null when the user has never chosen here, and MANUAL_DELIVERY
- * when by hand was their choice.
+ * remembered is null when the user has never chosen here.
  */
 export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }: {
   hosts: DeliveryHost[]
@@ -235,13 +228,13 @@ export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }:
   liveIds: string[]
   installedIds: string[]
 }): string {
-  const usable = (id: string) => hosts.some(host => host.id === id && host.available)
-  if (remembered === MANUAL_DELIVERY) return MANUAL_DELIVERY
+  const runnable = hosts.filter(host => host.route === 'run' && host.available)
+  const usable = (id: string) => runnable.some(host => host.id === id)
   if (remembered?.startsWith(`${CHAT_DELIVERY}:`)) return remembered
   if (remembered && usable(remembered)) return remembered
   const live = liveIds.find(usable)
   if (live) return live
-  return hosts.find(host => host.available && installedIds.includes(host.id))?.id ?? MANUAL_DELIVERY
+  return (runnable.find(host => installedIds.includes(host.id)) ?? runnable[0])?.id ?? NO_DELIVERY
 }
 
 /** The picker value for a conversation with Ambio's own chat agent. */
@@ -270,20 +263,6 @@ const STARTED = (name: string, extra = 'It remembers the conversation from one m
   'What it says and does streams into the conversation as it works; its answer follows, with the work folded above it.',
   `Keep replying in the same conversation. ${extra}`,
 ]
-
-const PASTED = (name: string): DestinationGuide => ({
-  need: [`Ambio added to ${name} once, from Settings \u2192 Agents.`, `${name} open while you work.`],
-  how: [
-    `Send, then paste the copied handoff into a chat in ${name}.`,
-    'That chat stays connected: your next messages here go to it without pasting again.',
-    'Keep that chat open while you work.',
-  ],
-  can: [
-    `Whatever ${name}’s agent can do, with your architecture map as context.`,
-    'Its replies come back to this conversation.',
-    `Anything it needs permission for is asked in ${name}.`,
-  ],
-})
 
 export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   grok: {
@@ -365,57 +344,6 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
       FULL_ACCESS,
     ],
   },
-  copilot: {
-    need: ['VS Code with GitHub Copilot, and Ambio added to it once, from Settings \u2192 Agents.', 'VS Code open while you work.'],
-    how: [
-      'Send. VS Code opens with your message already in Copilot Chat; press send there.',
-      'The first time, VS Code asks whether to open Ambio’s link. Allow it.',
-      'That chat stays connected: your next messages here go straight to it.',
-    ],
-    can: [
-      'Everything Copilot Chat can do in VS Code, with your architecture map as context.',
-      'Its replies come back to this conversation.',
-      'Anything it needs permission for is asked in VS Code.',
-    ],
-  },
-  cursor: {
-    need: ['Ambio added to Cursor once, from Settings \u2192 Agents.', 'Cursor open while you work.'],
-    how: [
-      'Send. Cursor opens with your message already in its chat; press send there.',
-      'That chat stays connected: your next messages here go straight to it.',
-    ],
-    can: [
-      'Everything Cursor’s agent can do, with your architecture map as context.',
-      'Its replies come back to this conversation.',
-      'Anything it needs permission for is asked in Cursor.',
-    ],
-  },
-  'claude-desktop': PASTED('Claude Desktop'),
-  windsurf: PASTED('Windsurf'),
-  antigravity: PASTED('Antigravity'),
-  jetbrains: PASTED('your JetBrains IDE'),
-  zed: PASTED('Zed'),
-  [WATCHING_DELIVERY]: {
-    need: ['An agent chat that has Ambio, open and told to watch Ambio.'],
-    how: [
-      'In any agent chat that has Ambio, say “watch Ambio”.',
-      'Choose Session watching Ambio here and send. Your message lands in that chat.',
-      'It answers there, and the reply shows here too.',
-    ],
-    can: [
-      'Keeps everything already said in that chat.',
-      'Whatever that agent can do; permissions are asked in its own app.',
-    ],
-  },
-  [MANUAL_DELIVERY]: {
-    need: ['Any agent chat that has Ambio.'],
-    how: [
-      'Send saves your message to this conversation.',
-      'Press Copy handoff on it and paste that into any agent chat that has Ambio.',
-      'The reply comes back here.',
-    ],
-    can: ['Works with any agent that has Ambio installed, including ones not listed here.'],
-  },
 }
 
 export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
@@ -423,9 +351,8 @@ export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fi
 
 /**
  * Whether the chosen agent can take a message right now, in that agent's own
- * terms: a model service for Ambio chat, the CLI for one Ambio starts, Ambio
- * added and a chat attached for one in another app. Connection details belong
- * to Settings, not here.
+ * terms: a model service for Ambio chat, the CLI for one Ambio starts.
+ * Connection details belong to Settings, not here.
  */
 /**
  * Agents Ambio runs whose CLI has no way to be handed Ambio's MCP server for a
@@ -440,31 +367,23 @@ export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string;
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
 }
 
-export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds = installedIds, watchers, watchingHosts, chat }: {
+export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds = installedIds, chat }: {
   /** Apps whose settings name Ambio's server. A CLI that reads its tools from
    * one needs only that, not the app's skills or this project's rule files,
    * which is what starting the run checks too (electron/main.ts). */
-  hostId: string; hosts: DeliveryHost[]; installedIds: string[]; configuredIds?: string[]; watchers: number; watchingHosts: string[]
+  hostId: string; hosts: DeliveryHost[]; installedIds: string[]; configuredIds?: string[]
   chat?: { service: string; keyMissing: boolean; auth?: 'chatgpt' }
 }): DeliveryReadinessResult {
   if (chat) return chat.keyMissing
     ? { tone: 'blocked', text: chat.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Settings → Agents.' : `The API key for ${chat.service} is missing. Add it again in Settings \u2192 Agents.`, fix: 'agents' }
     : { tone: 'ready', text: `Runs inside Ambio with ${chat.service}. Nothing else needs to be open.` }
-  if (hostId === WATCHING_DELIVERY) return watchers > 0
-    ? { tone: 'ready', text: `${watchers === 1 ? 'A chat is' : `${watchers} chats are`} watching Ambio and will get your message.` }
-    : { tone: 'attention', text: 'No chat is watching Ambio right now. In your agent chat, say \u201cwatch Ambio\u201d.' }
-  const host = hosts.find(item => item.id === hostId)
-  if (!host) return { tone: 'neutral', text: 'Send saves your message. Copy its handoff into any agent chat that has Ambio.' }
+  const host = hosts.find(item => item.id === hostId && item.route === 'run')
+  if (!host) return { tone: 'blocked', text: 'Choose an agent. Set up Ambio chat or an agent Ambio can run in Settings \u2192 Agents.', fix: 'agents' }
   const needs = RUN_NEEDS_INSTALL[host.id]
   if (host.route === 'run' && host.available && needs && !configuredIds.includes(needs.installer)) {
     return { tone: 'blocked', text: `${host.label} can only use Ambio\u2019s tools once Ambio is added to ${needs.app}. Add it in Settings \u2192 Agents, then send.`, fix: 'agents' }
   }
-  if (host.route === 'run') return host.available
+  return host.available
     ? { tone: 'ready', text: `Ambio starts ${host.label} in this project when you send. Nothing else needs to be open.` }
     : { tone: 'blocked', text: `${host.label} was not found on this computer.`, fix: 'agents' }
-  if (watchingHosts.includes(host.id)) return { tone: 'ready', text: `Your ${host.label} chat is attached. Messages go straight to it.` }
-  if (!installedIds.includes(host.id)) return { tone: 'blocked', text: `Ambio has not been added to ${host.label} yet.`, fix: 'agents' }
-  return { tone: 'attention', text: host.route === 'open'
-    ? `Send opens ${host.label} with your message. That chat then stays attached.`
-    : `Send copies a handoff to paste into ${host.label}. That chat then stays attached.` }
 }

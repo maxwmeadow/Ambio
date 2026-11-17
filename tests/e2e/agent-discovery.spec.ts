@@ -143,7 +143,12 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     expect(target?.executableOverride).toBe(script)
     // Start the default App Server route through the remembered executable.
     await app.evaluate(() => {
-      ;(globalThis as any).fetch = async () => new Response(JSON.stringify({ id: 'discovery-order', workspaceId: 'demo', deliveryMode: 'addressed', status: 'queued', mode: 'ask' }))
+      const order = { id: 'discovery-order', workspaceId: 'demo', deliveryMode: 'addressed', status: 'queued', mode: 'ask', note: 'Explain the discovery fixture.' }
+      // Ambio holds the turn for the agent it runs (DECISIONS 2026-11-16).
+      ;(globalThis as any).fetch = async (input: string) => {
+        const url = new URL(String(input))
+        return new Response(JSON.stringify(url.pathname === '/api/canvas/claim' ? { messages: [{ ...order, leaseToken: 'held' }] } : url.pathname === '/api/canvas/context' ? { text: '', nextOffset: -1 } : order))
+      }
     })
     await page.evaluate(() => window.ambio.deliverWorkOrder({ workspaceId: 'demo', messageId: 'discovery-order', hostId: 'codex' }))
     const capture = path.join(root, 'captured-codex.json')
@@ -151,7 +156,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     const delivered = JSON.parse(fs.readFileSync(capture, 'utf8'))
     expect(delivered.args).toContain('app-server')
     expect(delivered.workspace).toBe('demo')
-    expect(delivered.prompt).toContain('discovery-order')
+    expect(delivered.prompt).toContain('Explain the discovery fixture.')
     await page.screenshot({ path: 'test-results/agent-discovery-located.png' })
 
     await app.close()

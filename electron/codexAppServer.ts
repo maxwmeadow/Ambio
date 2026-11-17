@@ -182,7 +182,7 @@ export class CodexAppServer {
       const status = await this.startTurn('review/start', { threadId: this.threadId, delivery: 'inline', target: { type: 'uncommittedChanges' } })
       if (status !== 'completed') return { stopReason: status, resumed: !!this.turn.resume }
     }
-    const text = this.turn.prompt + (this.turn.review ? `\n\nCodex's native review has finished. Use the following review as evidence, claim this Ambio request and return the review through Ambio's normal reply workflow. Do not change files.\n\n${this.reviewText || 'The reviewer returned no written findings.'}` : '')
+    const text = this.turn.prompt + (this.turn.review ? `\n\nCodex's native review has finished. Use the following review as evidence and give the findings as your answer. Do not change files.\n\n${this.reviewText || 'The reviewer returned no written findings.'}` : '')
     const images = this.turn.images ?? []
     // A called skill is named in the text ($name) and sent beside it, as Codex documents.
     const skill = this.turn.skill?.path ? this.turn.skill : undefined

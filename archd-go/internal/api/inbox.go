@@ -293,6 +293,39 @@ func (s *Server) handleInboxContext(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOK(w, map[string]any{"text": string(content[body.Offset:end]), "nextOffset": next, "totalCharacters": len(content)})
 }
+// handleInboxRelease lets the holder of a claim give it up (db.ReleaseInbox).
+func (s *Server) handleInboxRelease(w http.ResponseWriter, r *http.Request) {
+	if r.Method != "POST" {
+		http.NotFound(w, r)
+		return
+	}
+	var body struct {
+		WorkspaceID string `json:"workspaceId"`
+		MsgID       string `json:"msgId"`
+		LeaseToken  string `json:"leaseToken"`
+	}
+	if !decodeInbox(w, r, &body) {
+		return
+	}
+	d, err := s.dbFor(body.WorkspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), 404)
+		return
+	}
+	if err = db.ReleaseInbox(d, body.WorkspaceID, body.MsgID, body.LeaseToken); err != nil {
+		inboxError(w, err)
+		return
+	}
+	item, err := db.ReadInboxItem(d, body.MsgID, time.Now().UnixMilli())
+	if err != nil {
+		inboxError(w, err)
+		return
+	}
+	s.publishInbox(*item)
+	item.LeaseToken = ""
+	jsonOK(w, item)
+}
+
 func (s *Server) handleInboxCancel(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		http.NotFound(w, r)

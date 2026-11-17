@@ -30,6 +30,11 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
       runtime.codexOrders = {}
       runtime.fetch = async (input: string, init?: RequestInit) => {
         const url = new URL(String(input))
+        // Ambio holds the turn for the agent and records its answer (DECISIONS 2026-11-16).
+        const held = url.pathname === '/api/canvas/claim' ? runtime.codexOrders[JSON.parse(String(init?.body)).messageId] : undefined
+        if (url.pathname === '/api/canvas/claim') return new Response(JSON.stringify(held ? { messages: [{ ...held, leaseToken: 'held' }] } : { error: 'not found' }), { status: held ? 200 : 409 })
+        if (url.pathname === '/api/canvas/context') return new Response(JSON.stringify({ text: '', nextOffset: -1 }))
+        if (url.pathname === '/api/canvas/reply' || url.pathname === '/api/canvas/release') return new Response('{}')
         if (url.pathname === '/api/agent/permission' && init?.method === 'POST') {
           runtime.codexPermission = JSON.parse(String(init.body))
           return new Promise(resolve => { runtime.codexDecide = (answer: object) => resolve(new Response(JSON.stringify(answer))) })

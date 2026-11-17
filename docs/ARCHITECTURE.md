@@ -124,7 +124,7 @@ saved transcript/index and/or an idle work-order thread through
 stopped. Replies, claims and review events cascade with the thread; sheets,
 code, work-session attribution and the structural journal remain.
 
-The shared agent workflow and work-order handoff carry one response guideline:
+The shared agent workflow and every turn's prompt carry one response guideline:
 use names and artifact links, ordinary architectural language, and concise
 results. `AgentMessageContent` turns known system/sheet references into map links
 and keeps internal identifiers out of prose while preserving code blocks.
@@ -165,7 +165,7 @@ Grok Build runs `grok --sandbox <profile> agent --no-leader [--model …] stdio`
 through `acpClient.ts`. Its advertised authentication method uses the CLI's
 existing account (bounded handshake); each session receives explicit Ambio
 host and workspace identity. Only Claude Code’s permission-hook MCP receives
-`AMBIO_RUN_MESSAGE_ID`; ordinary protocols carry their request in the handoff.
+`AMBIO_RUN_MESSAGE_ID`; ordinary protocols carry their request in the prompt.
 A mapping turn is the exception on every host: it carries the id as its request
 binding, with the attempt's scoped credential, and gets no permission hook
 (`mcpEnvironment` in `agentDrivers.ts`).
@@ -226,8 +226,8 @@ recording. An agent Ambio runs already shows these calls in its own turn, so
 Message agent shows the record only where no Ambio run does
 (`components/outsideAgentActivity.ts`): a call belongs to an Ambio run when
 the same agent had a run at work then (from its start to a minute after its
-last event). A turn an outside agent took, from a handoff or while watching,
-gets its work sessions' calls as its steps; outside work in no conversation
+last event). A turn an outside agent took before 2026-11-16, from a handoff or
+while watching, gets its work sessions' calls as its steps; outside work in no conversation
 is grouped by agent, work session and pauses over 15 minutes, and the last
 two hours of it sit as one line each at the top of the panel
 (`OutsideAgents.tsx`). A step with map targets offers Show on map. This
@@ -345,9 +345,11 @@ current when no panel is watching, and skips any the panel just fetched;
 history and `conversations.json` are rewritten only when they change. Each
 model service has a context window (`chatContextWindow`, provider defaults in
 `CHAT_PROVIDER_DEFAULTS`) that the harness compacts against. Ask pre-allows
-Ambio's read-only MCP tools; Build also pre-allows the work-order protocol
-(`get_inbox`, `start_work`, `update_work`, `reply_to_canvas`) and asks for
-everything else that changes code or the map.
+Ambio's read-only MCP tools; Build also pre-allows `start_work` and
+`update_work` and asks for everything else that changes code or the map. A
+Build's request is held by Ambio (`workOrder` in `electron/main.ts`) and given
+as the chat's prompt; when the chat's turn ends its last assistant text is the
+answer (`workOrderEnded`), and a stopped or failed turn releases the request.
 
 `npm run test:chat` drives the actual bundled harness against a controlled model
 service and MCP server, including denied/allowed edits and restart recovery.
@@ -854,20 +856,28 @@ a filter such as System is active. Its disclosure controls use the same
 `Chevron` and `DisclosureSummary` as the sheet rail and agent work views.
 
 **Work orders** (`internal/api/inbox.go`, `sheet_work.go`): send freezes the
-sheet, build spec and comparison in one transaction → an agent claims by ID
-(15-minute lease) → builds → `reply_to_canvas` → structural re-comparison →
-you accept or request changes. Agent-reported results are labelled unverified.
+sheet, build spec and comparison in one transaction → Ambio holds the turn for
+the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
+15-minute lease, renewed every five minutes) → the agent is given the request,
+attachments, sheet and (for a fresh session) the conversation in its prompt
+(`electron/directTurn.ts`) → when the run completes, its last text is recorded as
+the reply (`/api/canvas/reply`); a run that stops or fails without one releases
+the claim (`/api/canvas/release`) → structural re-comparison → you accept or
+request changes from what Ambio recorded. There is no inbox tool (DECISIONS
+2026-11-16); results agents reported before then stay labelled unverified.
 
 **Delivery** (`electron/agentDelivery.ts`, `AgentDelivery.tsx`): the send panel
-lists every installer host. Claude Code, Codex, Copilot CLI, Antigravity CLI,
+lists only agents Ambio runs, and Ambio chat. Claude Code, Codex, Copilot CLI, Antigravity CLI,
 Grok Build, Muse Code (and, experimentally, Cursor and Devin) start fresh local runs after the request
-is durably saved; editor/desktop hosts copy the handoff and
-open the project/app when a launcher is available. The main process verifies the
-registered project, current request state and claim before launching, supplies
+is durably saved; agents in editor and desktop apps are asked in those apps and
+refused by `agent:deliver`. A second Send of a turn that already has a run
+returns that run. The main process verifies the
+registered project and current request state, holds the turn, supplies
 workspace-bound MCP config, and records launch receipts/output under
 `~/.ambio/delivery/`. Receipts prevent duplicate execution across retries/reloads;
 review revisions permit another run. One managed run edits a root at a time.
-Launch status is distinct from MCP claim and reply status. Runs edit the existing
+The runner's `ended` hook hands the finished run and its events back so Ambio
+can record the answer or release the turn. Runs edit the existing
 graph root unless a first Build asks for its own worktree (see the checkouts section
 above), can be stopped in the inbox, and are asked to stop when Ambio quits.
 See INBOX_PROTOCOL's host table and recovery limits.
@@ -916,8 +926,9 @@ a request is a turn in a thread (`canvas_outbox.thread_id`, `mode`).
 Built-in conversations use `chat:<native session ID>` for their Build work
 orders; `db.EnqueueCanvasMessage` allows an addressed Build to start that
 reserved thread because earlier Ask/Propose turns live in Electron.
-The claim response hands the agent the thread's earlier turns (`db.InboxConversation`),
-so context does not depend on the host. `electron/agentDrivers.ts` holds one
+The claim Ambio makes for a turn returns the thread's earlier turns
+(`db.InboxConversation`); a turn that starts a fresh host session is given them
+in its prompt, so context does not depend on the host. `electron/agentDrivers.ts` holds one
 driver per started host: how to start a turn, continue the host's session,
 apply the turn's mode as permissions, and read its output. The runner stores
 host sessions per conversation and a run's activity events; `acpClient.ts`
@@ -956,9 +967,7 @@ in the agent's guide or Settings → Agents; nothing is preselected, and the
 composer sends nothing while `useAgentAccess` reports `needsChoice`);
 `claudePermissions` maps them to Claude's permission modes and its prompt
 tool, and native Codex maps Ask me to `on-request` with the human reviewer,
-qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A session told to watch
-waits on `get_inbox({watch: true})` and is offered as a destination; a turn
-can be left for the watching session of one host (`target_host`). A started
+qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A started
 agent's permission questions wait in archd (`api/agent_permission.go`, in
 memory) and are answered in the panel (`store/agentPermissionStore.ts`).
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
@@ -992,8 +1001,8 @@ Max approved these Windows profiles on 2026-11-05, superseding the earlier
 every-mode full-access rule; the original decision remains in the dated record.
 The server must confirm the effective sandbox and reviewer before the prompt. Approval callbacks wait on the existing permission desk
 and are aborted when their owning request/turn ends. Native review runs inline,
-then passes its findings into a normal Ambio handoff turn so claiming and replies
-keep the existing work-order contract. Models come from native `model/list`,
+then passes its findings into the same turn, whose answer Ambio records as for
+any other run. Models come from native `model/list`,
 with the CLI cache available when discovery fails; usage is explicitly a thread
 total, rather than mislabelling the last inference as a complete turn.
 Codex activity keeps stable item identities for streamed updates, bounded command
@@ -1009,8 +1018,8 @@ renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambi
 disclosure (with usage and the run's output) above the answer. Within the stream the agent's messages
 lead and each run of thinking and tool calls between them is one `stepsSummary` line that opens to
 every step. Drivers keep prose whole (`prose()` in `agentDrivers.ts`, a 64,000-character runaway guard)
-and clip only one-line tool labels, at 1,000 characters. Worktree handoffs distinguish the shared project root
-reported by MCP from the checkout in which the agent must edit.
+and clip only one-line tool labels, at 1,000 characters. A turn in a worktree is told the checkout to edit
+and the project it belongs to.
 Driver events are `text`, `tool`, `error` and `thinking`; the turn shows the
 latest few while it works. Thinking comes from Claude Code's `thinking` blocks
 (when the model fills them), Codex's reasoning summaries
@@ -1176,8 +1185,8 @@ into the text: it dispatches `ambio:open-agent-dispatch` with
 selection as chips (persisted with the draft). A range is an ordinary file
 reference with a `lines` parameter (`codeReference` in `inboxModel.ts`:
 `ambio://file/<id>?label=path:12-20&lines=12-20`), so archd's selection
-validation, retries and history need nothing new; `get_inbox` targets add
-`lines`, and Ambio chat's hidden context carries the reference as written.
+validation, retries and history need nothing new; a turn's prompt names the
+lines, and Ambio chat's hidden context carries the reference as written.
 References are parsed with a pattern, not `URL`: Electron 31's Chromium gives
 custom schemes no host.
 
@@ -1277,11 +1286,11 @@ The optional ID keeps existing clients and older saved recordings compatible.
 
 ## MCP surface
 
-Fifteen tools by default (`get_architecture`, `search_symbols`, `get_symbols`,
+Thirteen tools by default (`get_architecture`, `search_symbols`, `get_symbols`,
 `trace_calls`, `get_data_flow`, `edit_systems`, `edit_infra`, `edit_sheet`,
-`get_inbox`, `get_build_plan`, `plan_element`, `reply_to_canvas`,
-`start_work`, `update_work`, `investigation`), `debug_runtime` in the debug
-profile, and five prompts (`review-canvas`, `name-architecture`, and the
+`get_build_plan`, `plan_element`, `start_work`, `update_work`,
+`investigation`), `debug_runtime` in the debug
+profile, and four prompts (`name-architecture`, and the
 loop prompts `propose`, `implement`, `review` in `mcp/prompts.ts`). About 80
 legacy tool names still route but are not advertised. Budget and merge rules:
 [MCP_SURFACE.md](MCP_SURFACE.md). Installers for ten agent hosts live in
@@ -1351,7 +1360,7 @@ model fewer tools (Cursor, Windsurf). Antigravity's print mode refuses MCP calls
 it cannot ask about; Ambio does not allow `mcp(ambio-tools/*)` for the person.
 
 Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
-installed mapping/inbox/build skills and MCP connection/prompt instructions.
+installed mapping and build skills and MCP connection/prompt instructions.
 `electron/agentRules.ts` adds host-specific project rules with hashed managed
 blocks; inspection detects missing/edited rules and uninstall keeps authored
 text and rules still shared by another configured host. `edit_sheet(connect)`

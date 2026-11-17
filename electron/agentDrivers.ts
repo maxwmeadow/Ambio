@@ -20,7 +20,7 @@ import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agent
  * a host name.
  *
  * Continuing a session is an optimisation. The conversation itself is kept by
- * Ambio and handed to whichever agent claims the turn (get_inbox), so a host
+ * Ambio and put in the prompt of a turn that does not continue one, so a host
  * that cannot resume, or a resume that fails, loses nothing but the agent's
  * own working memory.
  */
@@ -351,7 +351,7 @@ function claudePermissions(turn: DriverTurn): string[] {
   const mode = turn.mapping ? 'bypassPermissions'
     : turn.access === 'ask' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
   const asks = !turn.mapping && (mode !== 'bypassPermissions' || !!turn.messageId)
-  // Ambio's own tools are how the turn is claimed and answered; they never ask.
+  // Ambio's own tools only read and record the work; they never ask.
   return ['--permission-mode', mode, ...(asks ? ['--permission-prompt-tool', 'mcp__ambio__approve_action', '--allowedTools', 'mcp__ambio'] : [])]
 }
 

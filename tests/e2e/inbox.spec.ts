@@ -1,12 +1,13 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { skipAgentGuides } from './agentGuides'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 test('canvas inbox attaches selection, retries a lost response, and restores the reply after reload', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -59,8 +60,9 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await expect(panel).toBeVisible()
     await expect(panel.locator('.ambio-inbox__compose .ambio-inbox__chip')).toHaveCount(2)
     const textbox = panel.getByRole('textbox', { name: 'Instruction for your agent' })
+    await agentMenu(panel).choose('claude-code')
     await textbox.fill('Explain how these systems communicate.')
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(panel.getByRole('alert')).toBeVisible()
     await expect(textbox).toHaveValue('Explain how these systems communicate.')
     // Reload with an uncertain send: retain its original ID and attachments.
@@ -68,16 +70,16 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await expect(textbox).toHaveValue('Explain how these systems communicate.')
     await expect(panel.locator('.ambio-inbox__compose .ambio-inbox__chip')).toHaveCount(2)
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(textbox).toHaveValue('')
-    // Readiness is said for the chosen destination, never as MCP status.
-    // Readiness is said only when something needs the user; copying a handoff needs nothing.
+    // Readiness is said only when something needs the user; a found agent needs nothing.
     await expect(panel.getByRole('region', { name: 'Agent readiness' })).toHaveCount(0)
-    // One line says where the turn stands; the message box waits with a Stop in place of Send.
-    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Waiting for an agent.')
-    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    await expect(textbox).toBeDisabled()
+    // This request lives only in the stand-in archd, so the agent cannot start on it:
+    // the turn says no agent took it and offers to start the chosen one. There is no handoff to copy.
+    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('No agent has taken this turn.')
+    await expect(panel.locator('.ambio-inbox__turn-status').getByRole('button', { name: START_STAND_IN })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toHaveCount(0)
+    await expect(textbox).toBeEnabled()
     await expect(panel.locator('.ambio-inbox__work-order')).toHaveCount(0)
     expect(sends).toHaveLength(2)
     expect(sends[0].id).toBe(sends[1].id)
@@ -103,9 +105,9 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await panel.getByRole('button', { name: 'Request changes' }).click()
     await panel.getByLabel('What needs to change?').fill('Include the timeout path.')
     await panel.getByRole('button', { name: 'Reopen work order' }).click()
-    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Changes requested, waiting for agent.')
+    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Changes requested.')
     await expect(panel.getByText('Include the timeout path.')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toBeVisible()
+    await expect(panel.locator('.ambio-inbox__turn-status').getByRole('button', { name: START_STAND_IN })).toBeVisible()
     messages[0].status = 'answered'
     messages[0].reply = { body: 'The timeout path also uses the project API.', agent: 'Test agent', createdAt: Date.now() }
     await expect(panel.getByText('The timeout path also uses the project API.')).toBeVisible({ timeout: 10000 })
@@ -123,7 +125,7 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await page.getByRole('button', { name: 'Message agent', exact: true }).click()
     await expect(panel.locator('.ambio-inbox__attachment')).toContainText('Sheet unavailable')
     await panel.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Another task')
-    await panel.getByRole('button', { name: 'Send to inbox' }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(panel.getByRole('alert')).toContainText('no longer available')
     expect(sends).toHaveLength(2)
     await panel.getByRole('button', { name: 'Remove attached sheet' }).click()
@@ -250,7 +252,7 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-attach-appdata-'))
   const picked = path.join(appData, 'design-notes.md')
   fs.writeFileSync(picked, '# Notes')
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     // Kept files go to a scratch folder, not the real app data.
     await app.evaluate(({ app }, folder) => app.setPath('userData', folder), appData)
@@ -334,7 +336,8 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
     expect(await panel.locator('.ambio-inbox__attachments').evaluate(row => getComputedStyle(row).overflowX)).toBe('auto')
 
     // Sent, they travel as path references; the pasted text and image are files Ambio kept.
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await agentMenu(panel).choose('claude-code')
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => sends.length).toBe(1)
     const refs: string[] = JSON.parse(sends[0].selection)
     const paths = refs.filter(ref => ref.startsWith('ambio://path/')).map(ref => decodeURIComponent(/^ambio:\/\/path\/([^?]*)/.exec(ref)![1]))

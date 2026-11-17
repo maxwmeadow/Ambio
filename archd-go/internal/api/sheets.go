@@ -82,6 +82,7 @@ func (s *Server) registerSheetRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/canvas/claim", s.handleInboxClaim)
 	mux.HandleFunc("/api/canvas/context", s.handleInboxContext)
 	mux.HandleFunc("/api/canvas/cancel", s.handleInboxCancel)
+	mux.HandleFunc("/api/canvas/release", s.handleInboxRelease)
 	mux.HandleFunc("/api/canvas/review", s.handleInboxReview)
 }
 

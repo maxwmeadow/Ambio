@@ -52,7 +52,8 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
     const destination = agentMenu(inbox)
     const intro = page.getByRole('dialog', { name: /^Before you use / })
-    await intro.getByRole('button', { name: 'Got it' }).click()
+    // With no agent Ambio can run and no model service, nothing is chosen, so there is nothing to introduce.
+    await expect(intro).toHaveCount(0)
     await destination.open()
     await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chatSet up a model service first'])
     // Ambio chat is one more agent to pick; with no service it opens setup.

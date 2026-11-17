@@ -389,7 +389,7 @@ export function ConnectAgentScreen({
                       {selectedHost?.modalityLabel || selectedHost?.label} called Ambio from this project. The inbox connection is verified.
                     </p>
                     <div className="ambio-connect__waiting-line" data-state="connected" aria-live="polite">
-                      <span aria-hidden="true" /> Inbox access verified
+                      <span aria-hidden="true" /> Ambio access verified
                     </div>
                   </>
                 ) : selectedOnline ? (

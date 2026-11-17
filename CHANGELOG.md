@@ -7,6 +7,14 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents Ambio runs start on your request straight away. Claude Code, Codex,
+  Antigravity, Copilot, Devin, Grok, Muse, Cursor and Ambio chat are given your
+  message, attachments, sheet and the conversation so far, with no work-order
+  ID to look up first, and their answer is what they write. This saves a few
+  steps and tokens on every turn, and no more invented "checks" under Details.
+- Agents in other apps, such as Claude Desktop, Cursor or VS Code, are asked in
+  those apps. They keep Ambio's tools, and the map updates beside them as they
+  work. Message agent no longer copies handoffs or sends to watching sessions.
 - Deleting a sheet or discarding an unfinished architecture draft opens an
   Ambio confirmation dialog with Cancel focused first.
 - Text boxes, including Message agent, check spelling as you type. Right-click

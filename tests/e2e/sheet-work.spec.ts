@@ -1,5 +1,6 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { skipAgentGuides } from './agentGuides'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 
 test('work-order review distinguishes the sent sheet from a later revision', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
@@ -66,7 +67,7 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
 
 test('sheet attachment follows live differences, survives Floor navigation, and archives/restores', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -125,7 +126,8 @@ test('sheet attachment follows live differences, survives Floor navigation, and 
     await expect(rail.getByRole('button',{name:/The Floor/})).toHaveAttribute('aria-current','page')
     await expect(attachment).toContainText(sheet.name)
     await instruction.fill('Implement this sheet and resolve it when the structure matches.')
-    await panel.getByRole('button',{name:'Send to inbox',exact:true}).click()
+    await agentMenu(panel).choose('claude-code')
+    await panel.locator('form').getByRole('button',{name:START_STAND_IN}).click()
     await expect.poll(() => sent.length).toBe(1)
     expect(sent[0].sheetId).toBe(sheet.id)
     equivalent = true

@@ -10,7 +10,7 @@ import test from 'node:test'
 import { startHarness, harnessFetch } from './mcpHarness.mjs'
 import { DeliveryRunner, findDeliveryCli } from '../../electron/agentDelivery.ts'
 import { agentDriver } from '../../electron/agentDrivers.ts'
-import { workOrderHandoff } from '../../src/shared/workOrderHandoff.ts'
+import { heldTurn } from './heldTurn.mjs'
 
 test('authenticated native Codex coding, correction, approval, Stop, worktree resume and review', { skip: process.env.AMBIO_LIVE_CODEX_NATIVE !== '1', timeout: 900000 }, async () => {
   const saved = { ...process.env }
@@ -54,13 +54,16 @@ test('authenticated native Codex coding, correction, approval, Stop, worktree re
       const response = await harnessFetch(`${harness.apiBase}/api/canvas/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id, workspaceId: harness.workspaceId, threadId: 'native-code', deliveryMode: 'addressed', mode, note }) })
       assert.equal(response.status, 200, await response.text())
       const resume = runner.session(harness.workspaceId, 'native-code', 'codex')
-      const prompt = workOrderHandoff('native fixture', harness.workspaceId, harness.projectDir, id, { checkoutPath: checkout })
+      const held = await heldTurn(harnessFetch, harness.apiBase, harness.workspaceId, id, 'codex', { projectName: 'native fixture', projectRoot: harness.projectDir, checkoutPath: checkout })
+      const prompt = held.prompt(!resume)
       const args = driver.appServerArgs({ hostId: 'codex', workspaceId: harness.workspaceId, mcp, prompt, cwd: checkout, mode, messageId: id, model })
       args.push(...Object.entries(binding).flatMap(([name, value]) => ['-c', `mcp_servers.ambio.env.${name}=${JSON.stringify(value)}`]))
-      return runner.start({ workspaceId: harness.workspaceId, messageId: id, hostId: 'codex', rootPath: checkout, revision: 'initial', launcher, args, prompt, driver, mode, threadId: 'native-code', resumed: !!resume, sessionId: resume, codexTransport: 'app-server', codex: { resume, model, approval: 'on-request', review } })
+      return runner.start({ workspaceId: harness.workspaceId, messageId: id, hostId: 'codex', rootPath: checkout, revision: 'initial', launcher, args, prompt, ended: held.ended, driver, mode, threadId: 'native-code', resumed: !!resume, sessionId: resume, codexTransport: 'app-server', codex: { resume, model, approval: 'on-request', review } })
     }
     const finished = async run => {
       const current = await wait(run, run => run.state === 'completed')
+      // The answer is recorded as the run closes.
+      await new Promise(resolve => setTimeout(resolve, 1000))
       const response = await harnessFetch(`${harness.apiBase}/api/canvas/message?workspace=${harness.workspaceId}&messageId=${run.messageId}`)
       const message = await response.json()
       assert.equal(message.status, 'answered', `${JSON.stringify(message)}\n${JSON.stringify(runner.events(harness.workspaceId, run.key))}\nApprovals: ${JSON.stringify(asked)}`)
