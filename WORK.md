@@ -468,6 +468,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `editor-line-attribution` **Say which agent changed each line, not each file.** The journal records file saves, so the editor can only name who changed a file since its commit, and labels a file both people and agents changed as mixed. Recording each save's diff hunks (or a pre-save snapshot) with its session would let the margin name the author per line. (2026-11-03)
 - ⬜ `editor-margin-notes` **More of Ambio's notes in the editor margin.** Investigation findings on the lines they concern and the owning system per symbol, as gutter markers and widgets beside the change marks. (2026-11-03)
 - ❓ `editor-language-servers` **Completions, error checking and go-to-definition in the editor.** Needs language servers (archd could host them) or `@valtown/codemirror-ts` for TypeScript only. Separate decision from the editor choice. (2026-11-03)
+- ❓ `hosting-deploys-decision` **Reword DECISIONS 2026-11-15 "Hosting is where code runs" to "Hosting is what deploys or serves the code".** Max's PersonalWebsite mapping put only the static server on Railway, because the browser runs the React code; Railway builds and serves all of it. Max approved the change in chat (2026-11-17) and the mapping brief now says it (`claude/hosting-deploys`); the DECISIONS row still has the old wording. Recommendation: replace the row's first sentence, keep the gateway and CDN rules, and note that frontend code goes on the host that builds and serves it. (2026-11-17)
 - ⬜ `chat-symbol-prose` **Symbols named without backticks stay plain text.** Chat symbol chips come only from inline code; "evaluate_scene() hardcodes it" in prose is not looked up. Worth it only for clearly code-shaped prose (`name()`, `snake_case`), since every candidate costs an archd lookup. (2026-11-03)
 - ⬜ `symbol-container-index` **Symbols do not record their enclosing class.** Chat resolves `Scene.update` by line-range containment against a class named `Scene`; nested and partial classes, extension methods and Go receivers (`func (s *Scene) update`) are not covered. A parent column on `symbols` would make this exact for chat, search and agents. (2026-11-03)
 - ⬜ `agent-citation-guidance` **Ask agents to cite code as `path/from/root.ext:line`.** The renderer reads every common style, but one requested form in `agentWorkflow.ts` guidance would make chips more reliable for clients that write bare prose. Changes installed guidance text. (2026-11-03)
@@ -489,7 +490,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `outside-agent-fixture-chat-banner` The recorded external activity desktop fixture shows a chat:list “Open this project before starting a conversation” banner while its mocked history renders. Give the fixture a matching chat project. (2026-11-17, reasoning buttons)
 
+- ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
+
 ## Done log
+
+- 2026-11-17 `hosting-deploys` Agents place every shipping top-level system on the host that deploys it, not only the server: the mapping brief says a host holds what it builds, runs or serves (frontend included); the infra summary calls a root deploy "the whole repository" instead of `app`; `session_status` lists `unhosted` top-level systems a host's folders cover; a chunk resend may change only `host`. Found on Max's PersonalWebsite, where Railway held only Static Site Server. (`claude/hosting-deploys`)
 
 - 2026-11-17 `reasoning-map-buttons` Removed Show on map buttons from reasoning and tool details for Ambio chat, connected clients and recorded external activity. (`main`)
 

@@ -94,3 +94,14 @@ test('a gateway is listed as routing, never as a place to put systems', () => {
   assert.doesNotMatch(gateway, /Record as/)
   assert.match(lambda, /Record as: DEPLOYS_TO, RUNS_ON/)
 })
+
+test('a host that deploys the project root says the whole repository, not a folder named app', () => {
+  const text = infraSummary({ ...input,
+    nodes: [{ id: 'rw', name: 'Railway', category: 'platform', service: 'railway/platform', status: 'proposed' }],
+    edges: [], requirements: [], unresolved: [],
+    contents: [
+      { infraId: 'rw', kind: 'hosts', name: 'app', detail: { dir: '.', config: 'railway.json' } },
+      { infraId: 'rw', kind: 'hosts', name: 'api', detail: { dir: 'api', config: 'api/railway.json' } },
+    ] })
+  assert.match(text, /Deploys the folders: the whole repository, api/)
+})

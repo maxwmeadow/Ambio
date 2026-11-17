@@ -2447,14 +2447,21 @@ sessionId. A small map can still use \`op: "propose"\` in one call.
 the like) works just like a system on the map: a frame that holds systems, and
 hosts nest, so Railway can hold Docker, which holds the services it runs.
 Ambio has already found them: \`get_architecture\` with scope "infra" lists
-each host, its id and the folders it runs. Set \`host\` (the id) on each
-top-level system that runs there, choosing the innermost host. Leave it off
-nested systems, which run where their parent does, and on code no host runs.
-A host is where code runs. A gateway or load balancer in front of it (API
-Gateway) only routes requests: it is listed as a gateway, is not a host, and
-the systems behind it go on what runs them (Lambda). A CDN is a host only for
-a static site it serves, such as a built frontend; put that system on it even
-when no folder is listed for it, and nothing on a CDN that only fronts an API.
+each host, its id and the folders it deploys. A host holds the code it
+deploys: what it builds, runs or serves. Set \`host\` (the id) on every
+top-level system whose code it deploys, choosing the innermost host. Frontend
+code belongs on the host that builds and serves it, even though it runs in
+the browser. When a host deploys the whole repository, every top-level system
+that ships goes on it, not just the server or entry point. Leave \`host\` off
+nested systems, which go where their parent does, and off code that never
+ships (tests, CI, local scripts). A gateway or load balancer in front of a
+host (API Gateway) only routes requests: it is listed as a gateway, is not a
+host, and the systems behind it go on what runs them (Lambda). A CDN is a host
+only for a static site it serves, such as a built frontend; put that system on
+it even when no folder is listed for it, and nothing on a CDN that only fronts
+an API. \`session_status\` lists under \`unhosted\` each top-level system
+whose files sit in a host's folders but that has no host: set it before you
+commit, or leave it off only for code that host never ships.
 Never make a system for a Dockerfile or deployment config itself. A host
 shows its kind ("Docker") with a subtitle saying which one it is; when the
 detected subtitle (a folder) says less than a few words could, name what it

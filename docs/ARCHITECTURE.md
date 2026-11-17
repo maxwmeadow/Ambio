@@ -268,7 +268,12 @@ A mapping starts only after the workspace's root sync (indexing, then
 infrastructure detection) finishes: `POST /api/mapping-attempts` waits up to
 two minutes for it. A top-level draft or proposed system may name a `host`, a
 platform infra node by id or name, stored as `host_ref_id` (nested systems
-drop it). Review shows those hosts, and the platforms running them through
+drop it). A host holds what it deploys: what it builds, runs or serves.
+A status read of an open draft lists `unhosted`: each top-level system without
+a host whose files mostly sit in a host's `hosts` folders (the Floor's 60% rule,
+innermost host first), and a resend of a chunk under its chunkId may change
+`host` and nothing else, so the agent can place them before it commits
+(`db.draftUnhostedSystems`). Review shows those hosts, and the platforms running them through
 `via`, as frames around the systems (`reviewHosting` in `hostingPlan.ts`), and
 a drop into or out of one sends `hostRefId` with the system's review layout.
 The review list builds the same tree (`reviewRows`), with host rows keyed

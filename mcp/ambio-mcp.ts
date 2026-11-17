@@ -87,6 +87,17 @@ async function mappingRequest(op: string, body?: Record<string, unknown>, query?
   return response.json()
 }
 
+type UnhostedSystem = { systemKey: string; name: string; host: string; hostId: string }
+
+/** Top-level systems a host deploys by folder that the draft left without one. */
+function unhostedFields(unhosted?: UnhostedSystem[]) {
+  if (!unhosted?.length) return {}
+  return {
+    unhosted,
+    hostingNote: `${unhosted.length} top-level system(s) sit in folders a host deploys but have no host: ${unhosted.map(system => `${system.name} (${system.host})`).join(', ')}. Set host on each with add_chunk under the same chunkId, unless that host never ships its code.`,
+  }
+}
+
 function mappingSubmissionResult(proposal: { id: string; round?: { systems?: unknown[]; coverage?: string } }) {
   return {
     status: 'submitted',
@@ -1220,20 +1231,22 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
             sessionId: draft.sessionId, workspaceId: draft.workspaceId, rationale: draft.rationale,
             status: draft.status, proposalId: draft.proposalId, chunkCount: draft.chunkCount,
             chunkIds: draft.chunkIds, systems: draft.systems, updatedAt: draft.updatedAt,
+            ...unhostedFields(draft.unhosted),
           } : {
             sourceCoverage: draft.sourceCoverage,
             status: draft.status, sessionId: draft.sessionId, chunks: draft.chunkCount, chunkIds: draft.chunkIds,
             systems: draft.systems.map((system: { systemKey: string; name: string; files?: string[] }) => ({
               systemKey: system.systemKey, name: system.name, files: system.files?.length ?? 0,
             })),
+            ...unhostedFields(draft.unhosted),
           }
           break
         }
         if (!args.sessionId) throw new Error('session_status requires sessionId.')
         const response = await fetch(`${API_BASE}/api/architecture-proposal-drafts/${encodeURIComponent(args.sessionId)}?workspace=${encodeURIComponent(project.workspaceId)}`)
         if (!response.ok) throw new Error(`Could not read proposal session: ${await response.text()}`)
-        const draft = await response.json() as { sessionId: string; status: string; proposalId?: string; chunkCount: number; chunkIds: string[]; systems: Array<{ systemKey: string; name: string; files?: string[] }> }
-        result = { sessionId: draft.sessionId, status: draft.status, proposalId: draft.proposalId, chunks: draft.chunkCount, chunkIds: draft.chunkIds, systems: draft.systems.map(system => ({ systemKey: system.systemKey, name: system.name, files: system.files?.length ?? 0 })) }
+        const draft = await response.json() as { sessionId: string; status: string; proposalId?: string; chunkCount: number; chunkIds: string[]; systems: Array<{ systemKey: string; name: string; files?: string[] }>; unhosted?: UnhostedSystem[] }
+        result = { sessionId: draft.sessionId, status: draft.status, proposalId: draft.proposalId, chunks: draft.chunkCount, chunkIds: draft.chunkIds, systems: draft.systems.map(system => ({ systemKey: system.systemKey, name: system.name, files: system.files?.length ?? 0 })), ...unhostedFields(draft.unhosted) }
         break
       }
 

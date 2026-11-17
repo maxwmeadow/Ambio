@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Mapping puts your whole app on the host that deploys it. When Railway
+  or a similar host builds and serves the project, every part it ships now
+  goes inside it, frontend included, not just the server.
+
 - Agent reasoning and tool details show inputs, outputs and changes without
   Show on map buttons.
 

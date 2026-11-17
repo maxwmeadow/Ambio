@@ -59,8 +59,17 @@ function list(names: string[], max = 8): string {
   return unique.length > max ? `${unique.slice(0, max).join(', ')} (+${unique.length - max} more)` : unique.join(', ')
 }
 
-const summaryContentTitle = (kind: string) => kind === 'hosts' ? 'Runs the folders'
+const summaryContentTitle = (kind: string) => kind === 'hosts' ? 'Deploys the folders'
   : kind === 'secret' ? 'Secrets read (names only)' : infraContentTitle(kind)
+
+/** A host deploying the project root is stored under the folder label "app";
+ * an agent reads that as one folder, not as everything. */
+function summaryContentName(item: SummaryInput['contents'][number]): string {
+  if (item.kind !== 'hosts' || item.detail?.file) return item.name
+  const dir = item.detail?.dir
+  if (dir !== '.' && dir !== '') return item.name
+  return typeof item.detail?.via === 'string' ? `the whole repository via ${item.detail.via.replace(/^docker\/docker#/, '')}` : 'the whole repository'
+}
 
 function asStrings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string') : []
@@ -125,7 +134,7 @@ export function infraSummary(input: SummaryInput): string {
     const itemKinds = [...new Set(items.map(item => item.kind))]
     for (const kind of itemKinds) {
       lines.push(`  ${summaryContentTitle(kind)}: ${list(items.filter(item => item.kind === kind).map(item =>
-        typeof item.detail?.cron === 'string' ? `${item.name} (${item.detail.cron})` : item.name), 12)}`)
+        typeof item.detail?.cron === 'string' ? `${item.name} (${item.detail.cron})` : summaryContentName(item)), 12)}`)
       for (const item of items.filter(item => item.kind === kind).slice(0, 12)) {
         // What a person or agent wrote about the item, then what detection found.
         const by = item.detail?.[INFRA_AUTHORED_KEY]
