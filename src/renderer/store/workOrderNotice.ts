@@ -35,7 +35,7 @@ export function workOrderNotice(previous: CanvasMessage | undefined, next: Canva
     const firstLine = next.reply.body.split('\n').find(line => line.trim())?.trim() ?? ''
     return {
       title: `${agentName(next)} replied to ${orderName(next, title)}`,
-      body: firstLine.length > BODY_LIMIT ? `${firstLine.slice(0, BODY_LIMIT - 1)}…` : (firstLine || 'Open Ambio to review it.'),
+      body: firstLine.length > BODY_LIMIT ? `${firstLine.slice(0, BODY_LIMIT - 1)}…` : (firstLine || 'Open Ambio to read the reply.'),
       tag,
     }
   }

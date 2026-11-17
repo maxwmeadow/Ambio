@@ -106,9 +106,9 @@ test('Harbor Checkout: sheet request, linked work, structural match, submission 
     orders[0].status = 'answered'; orders[0].sessions[0].endedAt = Date.now(); orders[0].sessions[0].summary = 'Checkout flow implemented.'
     orders[0].reply = { body: 'Checkout flow is implemented and the sheet is resolved.', agent: 'Codex', createdAt: Date.now(), result: { changedFiles: ['src/checkout/retry.ts'], checks: [{ command: 'npm test -- checkout', outcome: 'passed' }], remaining: [] } }
     orders[0].changes = [{ kind: 'file.updated', subjectLabel: 'retry.ts', count: 1, at: Date.now() }]
-    await expect(inbox.getByRole('button', { name: /Review result/ })).toBeVisible({ timeout: 12000 })
+    await expect(inbox.getByRole('button', { name: 'View changes' })).toBeVisible({ timeout: 12000 })
     await page.screenshot({ path: 'test-results/work-order-commerce-ready.png' })
-    await inbox.getByRole('button', { name: /Review result/ }).click()
+    await inbox.getByRole('button', { name: 'View changes' }).click()
     await expect(inbox.getByRole('button', { name: 'Accept result' })).toBeVisible({ timeout: 12000 })
     await expect(inbox.getByText('Sent structure matches the live architecture')).toBeVisible()
     await expect(inbox.getByText('Map changes')).toBeVisible()
@@ -140,8 +140,8 @@ test('Northstar API: selected systems, failed check, feedback, second attempt an
     orders[0].status = 'answered'
     orders[0].sessions = [{ id: 'api-1', agent: 'Claude Code', goal: 'Add timeout response', notes: [], startedAt: Date.now(), endedAt: Date.now(), summary: 'Response added; one check failed.' }]
     orders[0].reply = { body: 'Added the timeout response. The integration check still fails.', agent: 'Claude Code', createdAt: Date.now(), result: { changedFiles: ['api/timeout.ts'], checks: [{ command: 'npm run test:integration', outcome: 'failed' }], remaining: ['Fix integration check'] } }
-    await expect(inbox.getByRole('button', { name: /Review result/ })).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: /Review result/ }).click()
+    await expect(inbox.getByRole('button', { name: 'View changes' })).toBeVisible({ timeout: 12000 })
+    await inbox.getByRole('button', { name: 'View changes' }).click()
     await expect(inbox.getByText(/npm run test:integration.*failed/)).toBeVisible({ timeout: 12000 })
     await inbox.getByRole('button', { name: 'Request changes' }).click()
     await inbox.getByLabel('What needs to change?').fill('Fix the integration check before I accept this.')
@@ -152,7 +152,7 @@ test('Northstar API: selected systems, failed check, feedback, second attempt an
     await expect(inbox.getByRole('region', { name: 'Work progress: Fix integration check' })).toBeVisible({ timeout: 12000 })
     orders[0].status = 'answered'; orders[0].sessions[1].endedAt = Date.now(); orders[0].reply = { body: 'The timeout response and integration check now pass.', agent: 'Codex', createdAt: Date.now(), result: { checks: [{ command: 'npm run test:integration', outcome: 'passed' }] } }
     await expect(inbox.getByText('The timeout response and integration check now pass.')).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: /Review result/ }).click()
+    await inbox.getByRole('button', { name: 'View changes' }).click()
     await expect(inbox.getByText('Earlier submissions')).toBeVisible()
     await page.screenshot({ path: 'test-results/work-order-service-review.png' })
     await inbox.getByRole('button', { name: 'Accept result' }).click()
@@ -176,9 +176,8 @@ test('Relay Operations: project question without files, then cancellation of a s
     expect(orders[0].sheetId).toBeNull()
     orders[0].status = 'answered'; orders[0].reply = { body: 'The incident route goes through the API and SQLite audit store.', agent: 'Codex', createdAt: Date.now() }
     await expect(inbox.getByText('The incident route goes through the API and SQLite audit store.')).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: /Review result/ }).click()
-    await expect(inbox.getByText('Agent report')).toHaveCount(0)
-    await inbox.getByRole('button', { name: 'Accept result' }).click()
+    await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
     await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Investigate the old job queue.')
     await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(2)

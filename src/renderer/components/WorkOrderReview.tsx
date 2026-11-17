@@ -7,6 +7,8 @@ import { SheetComparison } from './SheetComparison'
 import { AgentMessageContent } from './AgentMessageContent'
 import { SentSheetSnapshot } from './SentSheetSnapshot'
 import { SentPlanComparison } from './SentPlanComparison'
+import type { DeliveryEvent } from '../../shared/agentDelivery'
+import { turnRequest } from './inboxModel'
 
 function ReportedResult({ reply }: { reply: WorkOrderReply }) {
   const result = reply.result
@@ -20,7 +22,7 @@ function ReportedResult({ reply }: { reply: WorkOrderReply }) {
   </div>
 }
 
-export function WorkOrderReview({ message, workspaceId, currentSheet }: { message: CanvasMessage; workspaceId: string; currentSheet?: Sheet }) {
+export function WorkOrderReview({ message, workspaceId, currentSheet, events }: { message: CanvasMessage; workspaceId: string; currentSheet?: Sheet; events?: DeliveryEvent[] }) {
   const [expanded, setExpanded] = useState(message.status !== 'answered' && message.review?.decision === 'reopened')
   const [reopening, setReopening] = useState(false)
   const [compareOpen, setCompareOpen] = useState(false)
@@ -33,6 +35,15 @@ export function WorkOrderReview({ message, workspaceId, currentSheet }: { messag
     else if (message.review?.decision === 'reopened') setExpanded(true)
   }, [message.review?.id, message.status])
   const accepted = message.status === 'answered' && message.review?.decision === 'accepted'
+  const result = message.reply?.result
+  const turnDiff = events?.findLast(event => event.id?.startsWith('diff:') && event.diff?.trim())
+  const patches = turnDiff ? [turnDiff] : (events?.filter(event => event.kind === 'tool' && event.status === 'completed' && event.diff?.trim()) ?? [])
+  const hasChanges = !!(message.changes?.length || patches.length || result?.commit || result?.changedFiles?.length)
+  const hasPlan = !!message.sheetId && turnRequest(message).mode === 'build'
+  const hasFeedback = message.review?.decision === 'reopened'
+  const canReview = message.status === 'answered' && !!message.reply && !accepted && (hasChanges || hasPlan || !!message.codeChecks?.length || hasFeedback)
+  const hasDetails = hasChanges || !!(message.sessions?.length || message.sheetId || message.priorReplies?.length || result?.checks?.length || result?.remaining?.length || message.review) || canReview
+  const showChanges = message.status === 'answered' && (hasChanges || hasPlan || hasFeedback)
   const sentRevision = message.sentSheetRevision ?? 0
   const sheetChanged = !!currentSheet && sentRevision > 0 && currentSheet.revision !== sentRevision
   const decide = async (decision: 'accepted' | 'reopened') => {
@@ -46,13 +57,15 @@ export function WorkOrderReview({ message, workspaceId, currentSheet }: { messag
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save review. Retry the same decision.') }
     finally { setBusy(false) }
   }
-  const hasDetails = !!(message.sessions?.length || message.changes?.length || message.reply?.result || message.sheetId || message.priorReplies?.length || message.review?.decision === 'reopened' || message.status === 'answered' && !accepted && message.reply)
   if (!hasDetails) return null
   return <section className="ambio-inbox__review" aria-label={`Work order details ${message.id}`}>
     <button type="button" className="ambio-inbox__review-toggle" aria-expanded={expanded} onClick={() => { if (!expanded && message.status === 'answered' && currentSheet) setCompareOpen(true); setExpanded(!expanded) }}>
-      <span><Chevron expanded={expanded} /> {message.status === 'answered' && !accepted ? 'Review result' : 'Details'}</span><span>{message.sessions?.length ? `${message.sessions.length} work ${message.sessions.length === 1 ? 'session' : 'sessions'}` : message.reply?.result ? 'Agent report' : message.sheetId ? 'Sheet' : ''}</span>
+      <span><Chevron expanded={expanded} /> {showChanges ? 'View changes' : 'Details'}</span>
     </button>
     {expanded && <div className="ambio-inbox__review-body">
+      {!!message.changes?.length && <div className="ambio-inbox__review-changes"><div className="ambio-inbox__evidence-label">Map changes <span>from this work</span></div><ul>{message.changes.map((change, index) => <li key={`${change.at}:${index}`}><MapChange change={change} /></li>)}</ul></div>}
+      {patches.length > 0 && <details className="ambio-turn__tool-detail"><DisclosureSummary>Recorded code changes</DisclosureSummary>{patches.map((patch, index) => <pre key={patch.id ?? index}>{patch.diff}</pre>)}</details>}
+      <RunBranchReview sessions={message.sessions} />
       {message.sheetId && <div className="ambio-inbox__sent-sheet" data-changed={sheetChanged || undefined}>
         <strong>Sheet sent to agent</strong>
         <span>{message.sentSheetName || currentSheet?.name || 'Attached sheet'}{sentRevision > 0 ? `, revision ${sentRevision}` : ''}</span>
@@ -61,22 +74,20 @@ export function WorkOrderReview({ message, workspaceId, currentSheet }: { messag
         <SentSheetSnapshot workspaceId={workspaceId} messageId={message.id} />
       </div>}
       {message.sheetId && <SentPlanComparison workspaceId={workspaceId} messageId={message.id} />}
-      {message.status === 'answered' && message.reply && !accepted && <div className="ambio-inbox__review-actions">
-        <button type="button" disabled={busy} onClick={() => { void decide('accepted') }}>Accept result</button>
-        <button type="button" disabled={busy} onClick={() => setReopening(!reopening)}>Request changes</button>
-        {reopening && <div className="ambio-inbox__review-reopen"><label htmlFor={`review-feedback-${message.id}`}>What needs to change?</label><textarea id={`review-feedback-${message.id}`} value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} rows={3} /><button type="button" disabled={busy || !feedback.trim()} onClick={() => { void decide('reopened') }}>Reopen work order</button></div>}
-      </div>}
-      <RunBranchReview sessions={message.sessions} />
       {!!message.sessions?.length && <div className="ambio-inbox__review-sessions"><strong>Work sessions</strong><ul>{message.sessions.map(session => <li key={session.id}>
         <span className="ambio-inbox__session-goal">{session.goal || 'Untitled work'}</span>
         <span className="ambio-inbox__session-meta">{[session.agent || 'Agent', session.branch ? `on ${session.branch}` : '', session.endedAt ? 'finished' : 'still working'].filter(Boolean).join(', ')}</span>
         {session.notes.length > 0 && <ol>{session.notes.map((entry, index) => <li key={`${entry.ts}:${index}`}>{entry.text}</li>)}</ol>}{session.summary && <p>{session.summary}</p>}</li>)}</ul></div>}
-      {!!message.changes?.length && <div className="ambio-inbox__review-changes"><div className="ambio-inbox__evidence-label">Map changes <span>from this work</span></div><ul>{message.changes.map((change, index) => <li key={`${change.at}:${index}`}><MapChange change={change} /></li>)}</ul></div>}
       {message.reply && <ReportedResult reply={message.reply} />}
       {message.sheetId && currentSheet && <div className="ambio-inbox__review-sheet"><div className="ambio-inbox__evidence-label">Current sheet structure <span>live canvas</span></div><button type="button" className="ambio-inbox__review-compare" onClick={() => setCompareOpen(!compareOpen)}>{compareOpen ? 'Hide comparison' : 'Compare current sheet'}</button>{compareOpen && <SheetComparison workspaceId={workspaceId} sheetId={message.sheetId} />}</div>}
       {!!message.priorReplies?.length && <div className="ambio-inbox__review-prior"><strong>Earlier submissions</strong>{message.priorReplies.map((reply, index) => <details key={`${reply.createdAt}:${index}`}><DisclosureSummary>{reply.agent}, {new Date(reply.createdAt).toLocaleString()}</DisclosureSummary><AgentMessageContent text={reply.body} /><ReportedResult reply={reply} /></details>)}</div>}
       {(message.reviews?.length ?? 0) > 1 && <div className="ambio-inbox__review-history"><strong>Earlier reviews</strong><ol>{message.reviews!.slice(0, -1).map(review => <li key={review.id}>{review.decision === 'accepted' ? 'Accepted' : 'Changes requested'}, {new Date(review.createdAt).toLocaleString()}{review.note && <p>{review.note}</p>}</li>)}</ol></div>}
       {message.review?.decision === 'reopened' && <div className="ambio-inbox__review-feedback"><strong>{message.status === 'answered' ? 'Previous feedback' : 'Changes requested'}</strong><p>{message.review.note}</p></div>}
+      {canReview && <div className="ambio-inbox__review-actions">
+        <button type="button" disabled={busy} onClick={() => { void decide('accepted') }}>Accept result</button>
+        <button type="button" disabled={busy} onClick={() => setReopening(!reopening)}>Request changes</button>
+        {reopening && <div className="ambio-inbox__review-reopen"><label htmlFor={`review-feedback-${message.id}`}>What needs to change?</label><textarea id={`review-feedback-${message.id}`} value={feedback} onChange={event => setFeedback(event.target.value)} maxLength={4000} rows={3} /><button type="button" disabled={busy || !feedback.trim()} onClick={() => { void decide('reopened') }}>Reopen work order</button></div>}
+      </div>}
       {accepted && <p className="ambio-inbox__review-accepted">Accepted by you, {new Date(message.review!.createdAt).toLocaleString()}</p>}
       {error && <p role="alert" className="ambio-inbox__review-error">{error}</p>}
     </div>}
@@ -104,6 +115,8 @@ export function mapChangeWords(change: { kind: string; subjectLabel: string; obj
     case 'system.merged': return { lead: 'Merged', subject, rest: object ? `into ${object}` : '' }
     case 'system.ungrouped': return { lead: 'Ungrouped', subject, rest: '' }
     case 'system.deleted': case 'system.removed': return { lead: 'Removed system', subject, rest: '' }
+    case 'edge.added': return { lead: '', subject: file, rest: object ? `now depends on ${fileName(object)}` : 'gained a dependency' }
+    case 'edge.removed': return { lead: '', subject: file, rest: object ? `no longer depends on ${fileName(object)}` : 'lost a dependency' }
     case 'infra.linked': return { lead: 'Linked', subject, rest: object ? `to ${object}` : '' }
     case 'infra.unlinked': return { lead: 'Unlinked', subject, rest: object ? `from ${object}` : '' }
   }
@@ -112,7 +125,7 @@ export function mapChangeWords(change: { kind: string; subjectLabel: string; obj
 
 function MapChange({ change }: { change: { kind: string; subjectLabel: string; objectLabel?: string; count: number } }) {
   const words = mapChangeWords(change)
-  return <span title={change.subjectLabel}>{words.lead} <strong>{words.subject}</strong>{words.rest ? ` ${words.rest}` : ''}{change.count > 1 ? `, ${change.count} times` : ''}</span>
+  return <span title={change.subjectLabel}>{words.lead && `${words.lead} `}<strong>{words.subject}</strong>{words.rest ? ` ${words.rest}` : ''}{change.count > 1 ? `, ${change.count} times` : ''}</span>
 }
 
 /**

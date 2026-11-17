@@ -19,6 +19,11 @@ connection for a new Antigravity conversation; existing conversations retain
 their connection. Tool output and diffs can be expanded without changing the
 canvas selection or camera. (Approved joint Antigravity approach, 2026-11-04.)
 
+An answered turn is complete in every mode. The Message Agent badge counts
+unread conversations and clears when their replies are read. Changes and sent
+plans are available to inspect from the turn. Checks alone stay in Details.
+Sheet proposal decisions use the sheet's review controls.
+
 This document records behavior that exists and is intentionally tuned today.
 Refactors may change ownership, module boundaries, and implementation details,
 but must not change these observable results unless a later product decision

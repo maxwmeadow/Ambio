@@ -38,17 +38,8 @@ export function referenceLines(reference: string): { start: number; end: number 
 export function messageReferences(selection: string): string[] {
   try { const refs = JSON.parse(selection); return Array.isArray(refs) ? refs.filter(ref => typeof ref === 'string') : [] } catch { return [] }
 }
-/**
- * Only a build changes anything, so only a build's answer waits for review; an
- * answered question or proposal is done. A turn sent before turns carried a
- * mode is read from its contract.
- */
-export function needsReview(message: { mode?: string; note?: string }): boolean {
-  return (message.mode ?? (message.note !== undefined ? turnRequest({ note: message.note }).mode : 'build')) === 'build'
-}
-
-export function inboxStatus(message: { status: string; agent?: string; deliveredTo?: string | null; leaseExpiresAt?: number; review?: { decision: string }; mode?: string; note?: string }, now = Date.now()): string {
-  if (message.status === 'answered') return !needsReview(message) ? 'Answered' : message.review?.decision === 'accepted' ? 'Accepted' : 'Ready for review'
+export function inboxStatus(message: { status: string; agent?: string; deliveredTo?: string | null; leaseExpiresAt?: number; review?: { decision: string } }, now = Date.now()): string {
+  if (message.status === 'answered') return message.review?.decision === 'accepted' ? 'Accepted' : 'Answered'
   if (message.status === 'cancelled') return 'Cancelled'
   if (message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > now) return `Picked up by ${message.agent || 'agent'}`
   if (message.review?.decision === 'reopened') return 'Changes requested, waiting for agent'
@@ -59,26 +50,25 @@ export function inboxStatus(message: { status: string; agent?: string; delivered
  * Where a work order stands, for the inbox's stage filter: one bucket per
  * order, matching what inboxStatus says about it.
  */
-export type WorkOrderStage = 'waiting' | 'working' | 'review' | 'accepted' | 'answered' | 'cancelled'
+export type WorkOrderStage = 'waiting' | 'working' | 'accepted' | 'answered' | 'cancelled'
 
 export const WORK_ORDER_STAGES: Array<{ stage: WorkOrderStage; label: string }> = [
   { stage: 'waiting', label: 'Waiting' },
   { stage: 'working', label: 'Working' },
-  { stage: 'review', label: 'To review' },
   { stage: 'accepted', label: 'Accepted' },
   { stage: 'answered', label: 'Answered' },
   { stage: 'cancelled', label: 'Cancelled' },
 ]
 
-export function workOrderStage(message: { status: string; leaseExpiresAt?: number; review?: { decision: string }; mode?: string; note?: string }, now = Date.now()): WorkOrderStage {
-  if (message.status === 'answered') return !needsReview(message) ? 'answered' : message.review?.decision === 'accepted' ? 'accepted' : 'review'
+export function workOrderStage(message: { status: string; leaseExpiresAt?: number; review?: { decision: string } }, now = Date.now()): WorkOrderStage {
+  if (message.status === 'answered') return message.review?.decision === 'accepted' ? 'accepted' : 'answered'
   if (message.status === 'cancelled') return 'cancelled'
   if (message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > now) return 'working'
   return 'waiting'
 }
 
 export function workOrderStageCounts(messages: Array<Parameters<typeof workOrderStage>[0]>, now = Date.now()): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, review: 0, accepted: 0, answered: 0, cancelled: 0 }
+  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
   for (const message of messages) counts[workOrderStage(message, now)]++
   return counts
 }
@@ -194,7 +184,7 @@ export function conversations<T extends ConversationTurn>(messages: T[], now = D
 
 /** How many conversations stand at each stage, for the overview in the conversation menu. */
 export function conversationStageCounts(threads: Array<{ stage: WorkOrderStage }>): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, review: 0, accepted: 0, answered: 0, cancelled: 0 }
+  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
   for (const thread of threads) counts[thread.stage]++
   return counts
 }

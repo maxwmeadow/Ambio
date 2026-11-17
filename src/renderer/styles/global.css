@@ -4722,6 +4722,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   height: 100vh;
   overflow-x: hidden;
   overflow-y: auto;
+  scrollbar-gutter: stable;
   color: var(--launcher-ink);
   background-color: var(--launcher-board);
   background-image:

@@ -65,7 +65,8 @@ in the app as "What's New" after updating, so write it for users.
   runs, or dismiss it and its systems stay on the map without it.
 - The home screen scrolls when your recent projects do not fit the window, a
   project's actions menu opens upward near the bottom of the window, and
-  opening it no longer shifts the screen.
+  searching projects keeps the screen steady without layout shift when the
+  list empties.
 - When an agent finishes mapping, setup unrolls a blueprint of the map and
   stamps it, with how many systems were proposed, who mapped them and how long
   it took, right above the button that opens the review.
@@ -89,6 +90,9 @@ in the app as "What's New" after updating, so write it for users.
   repository into a folder you choose and take you straight to project setup.
   The clone dialog shows when downloading starts and displays Git’s percentage
   when available.
+- Build replies complete automatically. Message Agent counts unread replies,
+  and View changes opens available code edits and map changes when you want
+  to inspect them. Checks-only replies keep their details in the conversation.
 - Type /usage to see how much of your agent's plan limits you have used and when
   they reset, or /usage-all for every installed agent at once: Claude Code, Codex and Antigravity read directly, Devin and Cursor
   from their own /usage, and where Copilot, Grok and Muse show theirs. A limit

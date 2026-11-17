@@ -4430,7 +4430,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
     sheetContext: '', buildSpec: '', status, createdAt: 5, deliveredTo: null, answerAnnotationId: null, ...extra,
   })
   const messages = [
-    turn('old', 'Split the payments module', 'answered', { reply: { agent: 'Codex', body: 'Done.', createdAt: 6 } }),
+    turn('old', 'Add 2 and 3', 'answered', { mode: 'build', reply: { agent: 'Codex', body: 'The sum is 5.', createdAt: 6, result: { checks: [{ command: 'Add 2 and 3', outcome: '5' }] } } }),
     turn('q1', 'Where is retry handled?', 'answered', { threadId: 'q1', mode: 'ask', createdAt: 10, reply: { agent: 'Codex', body: 'In the queue worker.', createdAt: 11 } }),
     turn('q2', 'Add a retry queue', 'queued', { threadId: 'q1', mode: 'build', createdAt: 12 }),
   ]
@@ -4453,7 +4453,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
   await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Ask', 'Build'])
-  await expect(inbox).not.toContainText('Split the payments module')
+  await expect(inbox).not.toContainText('Add 2 and 3')
 
   // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
   await agentMenu(inbox).choose('claude-code')
@@ -4470,7 +4470,8 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await inbox.getByRole('button', { name: /^Conversation:/ }).click()
   const menu = inbox.getByRole('menu', { name: 'Conversations' })
   await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
-  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('Needs review')
+  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('New reply')
+  await expect(menu).not.toContainText('Needs review')
   await menu.getByText('Filter conversations', { exact: true }).click()
   const stages = menu.getByRole('group', { name: 'Show conversations' })
   // The stage filters sit in one row of chips, and the open title stays readable.
@@ -4479,15 +4480,20 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
-  // With its waiting build stopped, this conversation's latest turn is an answered
-  // question: answered, not waiting for review. Only the other conversation's build is.
-  await expect(stages.getByRole('button', { name: 'Answered 1' })).toBeVisible()
-  await stages.getByRole('button', { name: 'To review 1' }).click()
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(1)
+  await expect(stages.getByRole('button', { name: /To review/ })).toHaveCount(0)
+  await stages.getByRole('button', { name: 'Answered 2' }).click()
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
   await stages.getByRole('button', { name: 'All 2' }).click()
   await menu.getByRole('menuitemradio').nth(1).click()
-  await expect(inbox).toContainText('Split the payments module')
+  await expect(inbox).toContainText('The sum is 5.')
   await expect(inbox).not.toContainText('Add a retry queue')
+  await expect(inbox.getByRole('button', { name: /^Conversation:/ })).not.toContainText('new reply')
+  await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
+  await expect(inbox).not.toContainText('Ready for review')
+  await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+  await inbox.getByRole('button', { name: 'Details', exact: true }).click()
+  await expect(inbox.getByText('Checks', { exact: true })).toBeVisible()
+  await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
 
   // A new conversation starts empty and sends without a thread to continue.
   await inbox.getByRole('button', { name: 'New conversation' }).click()

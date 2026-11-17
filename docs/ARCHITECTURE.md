@@ -114,8 +114,10 @@ Reusable tasks, server lifecycle and agent terminal controls remain tracked in
 
 Conversation presentation (`store/conversationPreferences.ts`) stores custom
 names and read watermarks per workspace/thread in renderer local storage.
-Unread replies and build decisions drive the toolbar's attention count;
-queued work alone is not an unread notification. Notification clicks carry the
+Unread replies drive the toolbar badge. `inboxModel.ts` treats any answered turn
+as complete. `WorkOrderReview` offers optional inspection of attributed journal
+entries, recorded delivery patches, agent reports and sent-plan comparisons.
+Accepting or reopening a submission remains an explicit action. Notification clicks carry the
 workspace and thread through preload, opening the project and exact conversation.
 Native chat lists refresh from saved metadata while the panel is closed, without
 starting the harness. Rename is presentation only; deletion removes the native

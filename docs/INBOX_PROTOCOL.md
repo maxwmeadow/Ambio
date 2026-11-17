@@ -345,19 +345,20 @@ model behavior, or every OS launcher installation.
 
 ## Work-order review
 
-`reply_to_canvas` submits the agent's answer for user review. Its optional `result`
+`reply_to_canvas` records the agent's answer and completes the turn. Its optional `result`
 lists a commit, changed files, checks with outcomes, and remaining gaps. These are
 **agent-reported claims**, not independently verified test results. The work-order
 details show linked sessions and the current live sheet comparison separately;
 the comparison is an Ambio structural check of the current graph, not proof of
 runtime behavior or the graph at the moment of submission.
 
-The user can **Accept result** or **Request changes** with feedback. Acceptance is a
+The user can inspect recorded changes and sent plans and optionally **Accept
+result** or **Request changes** with feedback. Acceptance is a
 durable review event. Requesting changes archives the previous submission, ends
 any open work sessions for that order, clears its claim, and queues the same order
 for another explicit handoff. The next claimant receives the latest review feedback;
 prior submissions and their reported results remain visible in history. A later
-submission is again ready for review. Review calls carry a client-generated review
+submission completes the reopened turn. Review calls carry a client-generated review
 ID so retries do not duplicate a decision. Acceptance does not merge code or prove
 every requirement. Reopening does not stop an external agent already editing files.
 

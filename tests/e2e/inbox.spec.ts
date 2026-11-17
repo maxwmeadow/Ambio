@@ -96,7 +96,8 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     messages[0].changes = [{ kind: 'file.updated', subjectLabel: 'project-api.ts', count: 1, at: Date.now() }]
     await expect(panel.getByText('They communicate through the project API.')).toBeVisible({ timeout: 10000 })
     await expect(panel.locator('.ambio-inbox__prose .katex-html')).toHaveCount(2)
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
+    await panel.getByRole('button', { name: 'View changes' }).click()
     await expect(panel.getByText('Explained the API boundary.')).toBeVisible()
     await expect(panel.getByText('Map changes')).toBeVisible()
     await expect(panel.locator('.ambio-inbox__review-changes li')).toHaveText('Changed project-api.ts')
@@ -111,7 +112,7 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     messages[0].status = 'answered'
     messages[0].reply = { body: 'The timeout path also uses the project API.', agent: 'Test agent', createdAt: Date.now() }
     await expect(panel.getByText('The timeout path also uses the project API.')).toBeVisible({ timeout: 10000 })
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await panel.getByRole('button', { name: 'View changes' }).click()
     await panel.getByRole('button', { name: 'Accept result' }).click()
     await expect(panel.getByText('Accepted', { exact: true }).first()).toBeVisible()
     await page.reload()

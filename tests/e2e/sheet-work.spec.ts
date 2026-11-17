@@ -17,6 +17,18 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
       status: 'answered', deliveredTo: 'codex', answerAnnotationId: null, createdAt: Date.now(),
       reply: { body: 'Ready for review.', agent: 'codex', createdAt: Date.now() },
     }
+    await app.evaluate(({ ipcMain }, order) => {
+      ipcMain.removeHandler('agent:delivery-runs')
+      ipcMain.handle('agent:delivery-runs', () => [{
+        key: 'checkout-run', messageId: order.id, workspaceId: order.workspaceId, hostId: 'codex', state: 'completed',
+        startedAt: order.createdAt, rootPath: process.cwd(), logPath: '',
+      }])
+      ipcMain.removeHandler('agent:delivery-events')
+      ipcMain.handle('agent:delivery-events', () => [
+        { id: 'edit-1', kind: 'tool', status: 'completed', text: 'Edit checkout.ts', diff: '-draft\n+first edit', at: order.createdAt },
+        { id: 'diff:checkout', kind: 'tool', text: 'Changes in this turn', diff: '+++ b/checkout.ts\n+export const checkout = true', at: order.createdAt },
+      ])
+    }, message)
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
       const url = new URL(route.request().url())
       let body: unknown = []
@@ -40,7 +52,11 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const panel = page.getByRole('complementary', { name: 'Agent inbox' })
     await expect(panel.getByText('Checkout original, sent r4')).toBeVisible()
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await panel.getByRole('button', { name: 'View changes' }).click()
+    const details = panel.getByRole('region', { name: `Work order details ${message.id}` })
+    await details.getByText('Recorded code changes', { exact: true }).click()
+    await expect(details.getByText('+export const checkout = true', { exact: false })).toBeVisible()
+    await expect(details).not.toContainText('+first edit')
     await expect(panel.getByText('Checkout original, revision 4')).toBeVisible()
     await expect(panel.getByText(/Current sheet is revision 5/)).toBeVisible()
     await expect(panel.getByText('Current sheet structure')).toBeVisible()
@@ -57,7 +73,7 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     sheetAvailable = false
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await panel.getByRole('button', { name: 'View changes' }).click()
     await expect(panel.getByText('The current sheet is unavailable. The agent received its frozen context when this order was sent.')).toBeVisible()
     await panel.getByRole('button', { name: 'View sent plan' }).click()
     await expect(panel.getByText('Build the original checkout service.')).toBeVisible()

@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, needsReview, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { InboxSheetPicker } from './InboxSheetPicker'
@@ -253,7 +253,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     ...chat.conversations.map(conversation => {
       const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
-      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: ['working', 'waiting'].includes(conversation.state) ? 'Working' : stage === 'review' ? 'Needs review' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
+      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
   ].map(entry => {
     const preference = preferences[conversationKey(graph.workspaceId, entry.id)]
@@ -261,7 +261,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }).sort((a, b) => b.lastAt - a.lastAt)
   // An unconfirmed send stays in the conversation it was written in.
   const currentThreadId = retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
-  const attention = entries.filter(entry => entry.unread || entry.stage === 'review').length
+  const attention = entries.filter(entry => entry.unread).length
   useEffect(() => { useConversationPreferences.getState().setAttention(graph.workspaceId, attention) }, [graph.workspaceId, attention])
   const currentEntry = entries.find(entry => entry.id === currentThreadId)
   const readReply = () => { if (currentEntry?.replyAt) updatePreference(graph.workspaceId, currentEntry.id, { readAt: currentEntry.replyAt }) }
@@ -564,11 +564,14 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
         <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />
         {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={chatAgentLabel(chatProvider, chatCurrent.model)} />}
         {shown.length === 0 && !chat.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
-        {shown.map(message => <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU<span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{WORK_ORDER_MODES.find(item => item.mode === turnRequest(message).mode)?.label}</span>{message.status === 'answered' && needsReview(message) && <span className="ambio-inbox__turn-state" data-state={message.review?.decision === 'accepted' ? 'accepted' : 'review'}>{inboxStatus(message)}</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+        {shown.map(message => {
+          const run = latestRun(message.id)
+          const events = run ? delivery.events[run.key] : undefined
+          return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
+          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU<span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{WORK_ORDER_MODES.find(item => item.mode === turnRequest(message).mode)?.label}</span>{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>
-          {(run => {
+          {(() => {
             const unanswered = message.status === 'queued' || message.status === 'delivered'
             // An agent outside Ambio that took this turn: its Ambio calls are its steps.
             const outsideSteps = run ? [] : turnActions(agentActions, (message.sessions ?? []).map(session => session.id))
@@ -576,7 +579,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
               actions={outsideSteps} hosts={delivery.hosts} working={unanswered && !!message.sessions?.some(session => !session.endedAt)}
               answer={message.reply ? { text: message.reply.body, onCopy: () => copy(message.reply!.body, message.id), copied: copied === message.id } : undefined} />
             // The agent's turn, from its first step to its answer, in one card.
-            if (message.reply || (run && unanswered)) return <AgentRunTurn run={run} hosts={delivery.hosts} events={run ? delivery.events[run.key] : undefined} reply={message.reply}
+            if (message.reply || (run && unanswered)) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply}
               onCopy={message.reply ? () => copy(message.reply!.body, message.id) : undefined} copied={copied === message.id}
               onRetry={run && !runWorking(run) ? () => { void delivery.deliver(message.id, run.hostId, agentModel.value || undefined, 'here', run.hostId === runHost?.id ? { thinking: agentModel.thinking, access: agentAccess.value, ...(commandCall(turnRequest(message).text, agentCommands) ? { command: commandCall(turnRequest(message).text, agentCommands)! } : {}) } : undefined) } : undefined} />
             // No run here: held for an agent elsewhere (another window), or taken by none, when the chosen agent can take it now.
@@ -585,15 +588,15 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
               <p>{held ? `${inboxStatus(message)}.` : message.review?.decision === 'reopened' ? 'Changes requested.' : 'No agent has taken this turn.'}</p>
               {runHost && !held && <div className="ambio-inbox__turn-actions"><button type="button" className="ambio-inbox__turn-action" disabled={!!delivery.busy} onClick={() => { void delivery.deliver(message.id, runHost.id, agentModel.value || undefined, 'here', { thinking: agentModel.thinking, access: agentAccess.value }) }}>Start {runHost.label}</button></div>}
             </div>
-          })(latestRun(message.id))}
+          })()}
           {permissions.filter(request => request.messageId === message.id).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
-          {message.status !== 'answered' && !latestRun(message.id) && !turnActions(agentActions, (message.sessions ?? []).map(session => session.id)).length && message.sessions?.filter(session => !session.endedAt).slice(-1).map(session => <section key={session.id} className="ambio-inbox__progress" aria-label={`Work progress: ${session.goal}`}><strong>{session.agent || 'Agent'}, {session.goal}</strong>{session.notes.length > 0 && <p>{session.notes.at(-1)?.text}</p>}</section>)}
+          {message.status !== 'answered' && !run && !turnActions(agentActions, (message.sessions ?? []).map(session => session.id)).length && message.sessions?.filter(session => !session.endedAt).slice(-1).map(session => <section key={session.id} className="ambio-inbox__progress" aria-label={`Work progress: ${session.goal}`}><strong>{session.agent || 'Agent'}, {session.goal}</strong>{session.notes.length > 0 && <p>{session.notes.at(-1)?.text}</p>}</section>)}
           {message.status === 'answered' && !message.reply && <p className="ambio-inbox__notice">This older reply is no longer available.</p>}
           {message.status === 'cancelled' && <p className="ambio-inbox__turn-status" data-state="stopped">Cancelled</p>}
-          {/* Only a build changed anything; a question or a proposal has nothing to accept here. */}
-          {needsReview(message) && message.codeChecks && message.codeChecks.length > 0 && <WorkOrderCodeChecks checks={message.codeChecks} />}
-          {needsReview(message) && <WorkOrderReview message={message} workspaceId={graph.workspaceId} currentSheet={sheet.sheets.find(item => item.id === message.sheetId)} />}
-        </article>)}
+          {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
+          <WorkOrderReview message={message} workspaceId={graph.workspaceId} currentSheet={sheet.sheets.find(item => item.id === message.sheetId)}
+            events={run && (message.review?.decision !== 'reopened' || run.startedAt >= message.review.createdAt) ? events : undefined} />
+        </article>})}
         {caseTarget && caseFile?.id === caseTarget.id && caseFile.messages.map(message => <article key={message.id} className="ambio-inbox__case-message" aria-label="Investigation message">
           <small>You, Investigation</small><p>{message.text}</p>
           <small role="status">{message.deliveredAt ? 'Delivered to the investigating agent' : caseFile.status === 'live' ? 'Queued for the agent’s next investigation step' : 'Investigation ended before delivery'}</small>
