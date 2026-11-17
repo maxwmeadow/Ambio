@@ -244,7 +244,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   reveal; a node scrolled into view or remounted later has none. Closing is
   immediate: the contents unmount, the tab title fades out over `120ms` and the
   name returns over `240ms`. Reduced motion skips the node entrance.
-- A node being dragged or directly interacted with is forced fully visible.
+- A node being dragged or directly interacted with is forced fully visible. It
+  is not opened: a container zoomed out to its centred title keeps that title
+  while it is dragged. Navigation to a node (search, links) opens its ancestors.
 - The mapping review canvas has the same semantic zoom as the Floor (changed
   2026-10-27; it used to reveal every system and file at once): systems start
   closed with their name, and open as you zoom in.

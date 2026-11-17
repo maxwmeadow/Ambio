@@ -156,8 +156,19 @@ test('makeFullyVisible overrides temporary semantic-zoom hiding', () => {
   assert.equal(visible.style.pointerEvents, 'all')
   assert.equal(visible.data.selfScale, 1)
   assert.equal(visible.data.selfBlur, 0)
-  assert.equal(visible.data.childrenVisible, 1)
   assert.equal(makeFullyVisible(visible), visible)
+  assert.equal(makeFullyVisible(hidden, { open: true }).data.childrenVisible, 1)
+})
+
+test('dragging a zoomed-out container keeps its centred title', () => {
+  // Below the reveal threshold the container shows its centred identity;
+  // forcing it visible for the drag must not open it to the tab-band title.
+  const folded = applyZoomVisibility([node('system', REVEAL_CONTAINER_PX, REVEAL_CONTAINER_PX)], 0.5)[0]
+  assert.equal(folded.data.childrenVisible, 0)
+  const dragged = makeFullyVisible(folded)
+  assert.equal(dragged.data.childrenVisible, 0)
+  assert.equal(dragged.hidden, false)
+  assert.equal(dragged.style.pointerEvents, 'all')
 })
 
 test('only a node a pass brings out of hiding is stamped for an entrance', () => {

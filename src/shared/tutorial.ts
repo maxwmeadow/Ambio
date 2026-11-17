@@ -101,7 +101,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'The command palette ({view.commandPalette}) reaches every command in Ambio by name.',
     ],
     targets: ['search'],
-    opens: ['search', 'dialog'],
+    // A result opens in the code editor; the tour waits until it is closed.
+    opens: ['search', 'dialog', 'code-editor'],
     shortcuts: ['view.search', 'view.commandPalette'],
   },
   {

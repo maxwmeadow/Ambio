@@ -101,8 +101,19 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(tour).toHaveCount(0)
     await search.getByRole('combobox').or(search.locator('input')).first().fill('placeOrder')
     await expect(search).toContainText('placeOrder')
+    // Opening a result shows it in the editor with the tour out of the way,
+    // and the same stop comes back when the editor closes.
+    // The function itself, found once symbol search answers (conversations that
+    // mention it come first).
+    const fn = search.getByRole('option').filter({ hasText: 'orderService' }).filter({ hasNotText: 'AGENT' }).first()
+    await expect(fn).toBeVisible()
+    await fn.click()
+    const result = page.locator('[data-tutorial-target="code-editor"]')
+    await expect(result).toBeVisible()
+    await expect(result).toContainText('placeOrder')
+    await expect(tour).toHaveCount(0)
     await page.keyboard.press('Escape')
-    await expect(search).toHaveCount(0)
+    await expect(result).toBeHidden()
     await at('find')
 
     // ── The stops that open the real thing ───────────────────────────────
