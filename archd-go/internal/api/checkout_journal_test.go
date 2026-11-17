@@ -120,6 +120,7 @@ func codeEvents(events []db.StructuralEvent) []db.StructuralEvent {
 }
 
 func TestBranchSwitchRoundTripIsNotJournaledAsCode(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -169,6 +170,7 @@ func TestBranchSwitchRoundTripIsNotJournaledAsCode(t *testing.T) {
 }
 
 func TestBranchSwitchedWhileClosedIsNotCaughtUpAsCode(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	dataDir := t.TempDir()
 	first := openCheckoutServer(t, dataDir, repo)
@@ -194,6 +196,8 @@ func TestBranchSwitchedWhileClosedIsNotCaughtUpAsCode(t *testing.T) {
 }
 
 func TestCodeAroundGitIsStillJournaled(t *testing.T) {
+	// This test commits before the watcher's debounce. Keep it serial so
+	// concurrent Git processes don't delay the commit past that window.
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -261,6 +265,7 @@ func newMonorepo(t *testing.T) string {
 // next open its map moves onto the package: the package's files keep their
 // identity, systems and history; the rest of the repository leaves quietly.
 func TestAPackageIndexedWholeMovesOntoItsFolder(t *testing.T) {
+	t.Parallel()
 	repo := newMonorepo(t)
 	dataDir := t.TempDir()
 	whole := openCheckoutServer(t, dataDir, repo)
@@ -359,6 +364,7 @@ func TestOpeningAMonorepoPackageIndexesOnlyThatPackage(t *testing.T) {
 }
 
 func TestGitInitInAnOpenFolderStartsBranchTracking(t *testing.T) {
+	t.Parallel()
 	folder := t.TempDir()
 	writeCheckoutFile(t, folder, "main.go", "package main\n\nfunc main() {}\n")
 	server := openCheckoutServer(t, t.TempDir(), folder)
@@ -379,6 +385,7 @@ func TestGitInitInAnOpenFolderStartsBranchTracking(t *testing.T) {
 }
 
 func TestABranchSwitchInsideOneOfSeveralRepositoriesIsNotCode(t *testing.T) {
+	t.Parallel()
 	parent := t.TempDir()
 	web := filepath.Join(parent, "web")
 	api := filepath.Join(parent, "api")
@@ -430,6 +437,7 @@ func TestABranchSwitchInsideOneOfSeveralRepositoriesIsNotCode(t *testing.T) {
 }
 
 func TestNestedRepositorySourceControlTargetsOneCheckout(t *testing.T) {
+	t.Parallel()
 	parent, data := t.TempDir(), t.TempDir()
 	for _, folder := range []string{"web", "services/api"} {
 		repo := filepath.Join(parent, filepath.FromSlash(folder))
@@ -536,6 +544,7 @@ func TestNestedRepositorySourceControlTargetsOneCheckout(t *testing.T) {
 // the two definitions. Neither the files Git wrote nor that new edge are
 // anybody's code; only the switch row is journaled.
 func TestALargeBranchSwitchJournalsNoCodeEvenWhereResolutionShifts(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	runWorktreeGit(t, repo, "init", "-b", "main")
 	runWorktreeGit(t, repo, "config", "user.email", "ambio-test@example.com")
@@ -586,6 +595,7 @@ func TestALargeBranchSwitchJournalsNoCodeEvenWhereResolutionShifts(t *testing.T)
 // showed hundreds of changes by you, and saved that half map as a snapshot
 // for every later comparison. While a root syncs, no snapshot is taken.
 func TestDeltaTakesNoSnapshotWhileTheMapSyncs(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -631,6 +641,7 @@ func TestDeltaTakesNoSnapshotWhileTheMapSyncs(t *testing.T) {
 // unreviewed work goes with it: it was left under the old name, and Review
 // Changes on the renamed branch showed nothing.
 func TestRenamingTheBranchKeepsItsUnreviewedWork(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })

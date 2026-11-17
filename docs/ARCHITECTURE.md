@@ -1656,14 +1656,35 @@ shows it, gated by the `workOrderNotifications` setting).
 
 ## Tests and CI
 
+- `npm run typecheck` - TypeScript with incremental state in `node_modules/.cache`.
 - `npm run test:renderer` - node unit tests for renderer, shared, Electron,
   MCP, adapters and scripts.
-- `cd archd-go && go test ./...` - daemon tests (runtime and clustering
-  quality are thinly covered).
-- `npm run test:mcp` - MCP end-to-end against a real archd. **Not in CI.**
-- `npm run test:e2e` - Playwright journeys in Electron. **Not in CI.**
-- CI (`.github/workflows/ci.yml`) runs Go vet and tests, the license check,
-  the unit suite, the typecheck and the build on Linux, macOS and Windows.
+- `npm run test:archd` - CGO daemon tests through the platform toolchain wrapper.
+- `npm run test:mcp` and `npm run test:chat` - integration tests against a real
+  archd and the bundled chat harness. CI reuses built outputs via the `:built`
+  scripts.
+- `npm run test:e2e` - Playwright journeys in Electron.
+
+CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
+daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
+Windows. Linux runs the Go tests with the race detector and the live debuggers.
+macOS and Windows each exercise the native terminal and clipboard. Linux builds
+the app and daemon once for MCP, chat and the four Playwright shards.
+
+Every push to `main` and manual run checks everything. A renderer-only or
+Playwright-only PR still runs the app suites with a real daemon build and skips
+the standalone Go suite. A Go test-only PR runs the daemon suite. Changes to
+`WORK.md`, this file and the canvas contract can accompany either case, and PRs
+limited to those three files run only the scope check. Other paths, mixed
+scopes and unresolved diffs run everything. New PR commits cancel superseded
+runs for that PR.
+
+CI discovers Playwright tests on the tested commit and balances the shards using
+`tests/e2e/timings.json`. New or renamed tests use the median duration until they
+have a measurement. Each shard keeps one Playwright worker. To update the seed,
+download the four `playwright-results-*` artifacts from one representative main
+run and pass their JSON reports to `node scripts/playwright-shards.mjs --record
+<report1.json> <report2.json> <report3.json> <report4.json>`.
 
 ## Known limits
 

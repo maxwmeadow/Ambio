@@ -380,7 +380,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 - ⬜ `coverage-gaps` Raise the lowest Go coverage: `internal/runtime` (.NET and Java tracing need netcoredbg and java-debug in CI), `internal/api` (49%); see `npm run coverage:archd`. (Done: watcher 16% → 77%, infradetect 32% → 59%, runtime 17% → 40%+ with live delve, gdb and rdbg tests.) (2026-10-01)
 - ⬜ `sheet-authoring-timing` **"sheet authoring" fails intermittently** at the last mouse drag (a new root file dragged by its header into the system; the sheet layout never gets the system as parent). It fails at many commits since before today's work, about 1 in 4 runs, so it is not a regression. Waiting for the dragged node to stop animating before grabbing it (now in the test) brought it to about 1 in 10; the remaining cause is not found. Next: open a failing trace (`test-results/…/trace.zip`) and see where the pointer lands at mouse-up (another planned node inside the frame?). (2026-10-01)
-- ⬜ `commit-linux-baseline` After the first CI run of the `e2e` job, download `playwright-results` and commit `tests/e2e/__screenshots__/canvas.spec.ts/linux/` so the Floor baseline is compared on Linux too. (2026-10-01, ci-e2e)
+- ⬜ `commit-linux-baseline` Download the `playwright-results-*` artifact containing the Linux Floor baseline and commit `tests/e2e/__screenshots__/canvas.spec.ts/linux/` so Linux compares against a checked-in image. (2026-10-01, ci-e2e)
 
 - ⬜ `rename-on-the-floor-from-sheet` **Let a confirmed sheet rename be applied without a build.** A system rename changes meaning, not code, so a confirmed rename could be applied to the Floor from the review list instead of waiting for an agent to call `edit_systems update` (compare reports it as a `rename` difference until then). Decide whether renames need a build at all. (2026-10-20, sheet renames)
 - ⬜ `sheet-proposals-pre-v6` **Sheets drawn before schema 6 show no pending moves or relationships.** Their moves and relationships were stored before review state existed and read as confirmed (`approval_status` ''/approved). Fine for test projects; if real users have agent-drawn sheets from before, consider marking agent-added elements whose parent differs from the Floor as pending. (2026-10-20, sheet review)
@@ -479,7 +479,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `native-message-box-audit` Electron uses OS message boxes for opening an unfamiliar folder from an external link, restoring a map backup, replacing an imported map, and deleting all Ambio data. Review presentation with the main-process confirmation boundaries in mind. (2026-11-17, popup styling audit)
 
+- ⬜ `sheet-zoom-linux-e2e` The sheet zoom scenario in `tests/e2e/canvas-performance.spec.ts` never mounted a Flow node in three attempts in [Linux CI run 43161046298](https://github.com/maxwmeadow/Ambio/actions/runs/43161046298). Recheck on current main. (2026-11-17, CI timings)
+
 ## Done log
+
+- 2026-11-17 `faster-ci-tests` Split CI's independent checks, cancel superseded PR runs, and skip unrelated suites for narrow diffs. Linux reuses the app and daemon build for MCP, chat and four Playwright shards balanced from run 43161046298. Cached TypeScript checks and ran slow isolated Go checkout tests concurrently (Windows API package 151s → 82s). (`codex/faster-ci-tests`)
 
 - 2026-11-16 `no-inbox` Agents Ambio runs get the request directly (DECISIONS 2026-11-16): Ambio holds the turn (claim, renewal, release via the new `/api/canvas/release`), gives the request, attachments, sheet and, for a fresh session, the conversation in the prompt (`electron/directTurn.ts`), and records the run's last text as the reply; Ambio chat Builds the same. `get_inbox`, `reply_to_canvas`, the `review-canvas` prompt, watching, handoffs, editor deep links and the `ambio-inbox` skill are gone; Message agent lists only agents Ambio runs. Checks: tsc, unit tests, Go vet/tests, MCP e2e, Ambio chat harness, full Playwright suite (remaining failures are on main too: `canvas-e2e-main-failures`, `canvas-geometry-e2e-main`). Live host tests updated but not run. (`claude/direct-turns`)
 

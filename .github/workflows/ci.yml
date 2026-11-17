@@ -6,156 +6,258 @@ on:
   pull_request:
   workflow_dispatch:
 
-# archd is a CGO binary and does not cross-compile cleanly, so every
-# platform has to build and test on its own runner.
-jobs:
-  build:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+# Superseded PR commits need no results. Keep the full checks on main pushes
+# and manual runs, even if a newer commit arrives while they are running.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Select CI suites
+    runs-on: ubuntu-latest
+    outputs:
+      daemon: ${{ steps.scope.outputs.daemon }}
+      app: ${{ steps.scope.outputs.app }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - id: scope
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: node scripts/ci-scope.mjs
 
+  typecheck:
+    name: Typecheck and licenses
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
+      - run: npm ci
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+      - uses: actions/cache@v5
+        with:
+          path: node_modules/.cache/ambio.tsbuildinfo
+          key: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-${{ github.sha }}
+          restore-keys: tsc-${{ hashFiles('package-lock.json', 'tsconfig.json') }}-
+      # Electron/Vite strips types during the build.
+      - run: npm run typecheck
+      - run: node scripts/third-party-notices.mjs --check
 
+  daemon:
+    name: archd (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.daemon == 'true'
+    runs-on: ${{ matrix.os }}
+    env:
+      CGO_ENABLED: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
       - uses: actions/setup-go@v6
         with:
-          # go.mod's `go 1.22` is the minimum language version, not the
-          # toolchain. Resolving it gave CI go1.22.12, whose internal linker
-          # omits LC_UUID and current macOS refuses to load its test binaries.
-          # Build with the toolchain development uses.
+          # go.mod records the minimum language version. Its older toolchain
+          # emits test binaries that current macOS rejects (missing LC_UUID).
           go-version: '1.27.x'
           cache-dependency-path: archd-go/go.sum
-
-      # archd is CGO (mattn/go-sqlite3, go-tree-sitter), so every host needs a
-      # C compiler. Linux and macOS runners ship one; on Windows the runner
-      # image includes MSYS2 at C:\msys64 and only needs mingw64 on PATH.
       - name: Put mingw64 on PATH
         if: runner.os == 'Windows'
         run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
-
-      - run: npm ci
-
-      - name: Build archd
-        run: npm run build:archd
-
-      # The installer promises nothing else to set up: archd.exe may import
-      # only DLLs that ship with Windows, not MSYS2's MinGW runtime.
-      - name: Check archd.exe needs only system DLLs
-        if: runner.os == 'Windows'
-        run: node scripts/check-archd-imports.mjs
-
-      - name: Vet archd
-        run: npm run vet:archd
-
-      - name: gofmt
+      - name: Check Go formatting
         if: runner.os == 'Linux'
         run: |
           unformatted="$(gofmt -l archd-go)"
           if [ -n "$unformatted" ]; then echo "Run gofmt -w on:"; echo "$unformatted"; exit 1; fi
-
-      # Go and C++ tracing are tested against a real delve and gdb
-      # (runtime/*_live_test.go skip without them). Linux is enough to keep the
-      # integrations honest.
+      - name: Vet archd
+        working-directory: archd-go
+        run: go vet ./...
+      # Exercise Go and C++ tracing with the real debuggers on Linux.
       - name: Install delve and gdb
         if: runner.os == 'Linux'
         run: |
           go install github.com/go-delve/delve/cmd/dlv@latest
           sudo apt-get install -y gdb
-
-      - name: Test archd
-        run: npm run test:archd
-
-      # The race detector found a real ordering bug once; Linux is enough to
-      # keep it honest without tripling the slowest step on every OS.
       - name: Test archd with the race detector
         if: runner.os == 'Linux'
         working-directory: archd-go
         run: go test -race ./...
-
-      # Ambio is AGPL-3.0: every shipped dependency must be compatible.
-      - name: Check third-party licenses
-        if: runner.os == 'Linux'
-        run: node scripts/third-party-notices.mjs --check
-
-      - name: Test renderer, MCP, and Electron units
-        run: npm run test:renderer
-
-      - name: Test integrated agent with the real harness
-        run: npm run test:chat
-
-      # Vite strips types rather than checking them, so nothing in the build
-      # would have caught a type error. One sat in main unnoticed until now.
-      - name: Typecheck
-        run: npx tsc --noEmit -p tsconfig.json
-
-      - name: Build Electron bundles
-        run: npm run build
-
-      # Linux runs this with the full UI suite below. Exercise the platform PTY
-      # and clipboard on the other hosts too, rather than only simulating them.
-      - name: Test integrated terminal
+      - name: Test archd
         if: runner.os != 'Linux'
-        run: npx playwright test tests/e2e/terminal.spec.ts
+        working-directory: archd-go
+        run: go test ./...
 
-  # The canvas is covered by Playwright and the agent surface by the MCP
-  # end-to-end suite; both drive real processes (Electron, archd, the MCP
-  # server), so they run once, on Linux, under a virtual display.
-  e2e:
-    name: end-to-end (ubuntu-latest)
-    runs-on: ubuntu-latest
+  units:
+    name: JS units (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
     steps:
       - uses: actions/checkout@v5
-
       - uses: actions/setup-node@v5
         with:
           node-version-file: .nvmrc
           cache: npm
+      - run: npm ci
+      - run: npm run test:renderer
 
+  native:
+    name: App build and smoke tests (${{ matrix.os }})
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
       - uses: actions/setup-go@v6
         with:
           go-version: '1.27.x'
-          cache-dependency-path: archd-go/go.sum
-
+          cache-dependency-path: |
+            archd-go/go.sum
+            scripts/archd.sh
+      - name: Put mingw64 on PATH
+        if: runner.os == 'Windows'
+        run: echo "C:\msys64\mingw64\bin" >> $env:GITHUB_PATH
       - run: npm ci
+      - run: npm run build:archd
+      # A clean Windows install needs to start archd without MinGW DLLs.
+      - name: Check archd.exe needs only system DLLs
+        if: runner.os == 'Windows'
+        run: node scripts/check-archd-imports.mjs
+      - run: npm run build
+      - name: Test integrated agent with the real harness
+        run: npm run test:chat:built
+      - name: Test integrated terminal
+        run: npx playwright test tests/e2e/terminal.spec.ts
 
-      # Builds archd and the runtime adapters, then drives the real MCP server
-      # against a real daemon over stdio.
-      - name: MCP end to end
-        run: npm run test:mcp
+  linux-build:
+    name: App build (Linux)
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          # Keep the daemon's test and race objects in a separate cache.
+          cache-dependency-path: |
+            archd-go/go.sum
+            scripts/archd.sh
+      - run: npm ci
+      - run: npm run build:archd
+      - run: npm run build
+      - run: node scripts/playwright-shards.mjs 4 playwright-shards
+      # Preserve the archd executable bit. Consumers already have the large
+      # chat agent binary from npm ci, so they can copy it into out locally.
+      - run: tar --exclude=out/agent -cf "$RUNNER_TEMP/linux-build.tar" archd-go/archd out playwright-shards
+      - uses: actions/upload-artifact@v5
+        with:
+          name: linux-build
+          path: ${{ runner.temp }}/linux-build.tar
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+          compression-level: 1
 
-      - name: Install a virtual display
-        run: sudo apt-get update && sudo apt-get install -y xvfb
+  integration:
+    name: MCP and chat end to end (Linux)
+    needs: linux-build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      # MCP's runtime integration tests use the Go toolchain.
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.27.x'
+          cache-dependency-path: mcp/e2e/investigationRun.e2e.mjs
+      - run: npm ci
+      - uses: actions/download-artifact@v6
+        with:
+          name: linux-build
+          path: ${{ runner.temp }}
+      - run: tar -xf "$RUNNER_TEMP/linux-build.tar"
+      - run: npm run build:agent
+      - run: npm run test:mcp:built
+      - run: npm run test:chat:built
 
-      - name: Build Electron bundles
-        run: npm run build
+  playwright:
+    name: Playwright (Linux, ${{ matrix.shard }}/4)
+    needs: linux-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - uses: actions/download-artifact@v6
+        with:
+          name: linux-build
+          path: ${{ runner.temp }}
+      - run: tar -xf "$RUNNER_TEMP/linux-build.tar"
+      - run: npm run build:agent
 
-      # Screenshot baselines are per platform, and Playwright fails a test
-      # whose baseline it has to write. Until a Linux baseline is committed,
-      # write it here first (uploaded below, to review and commit), then run
-      # the suite against it.
+      # The hosted Ubuntu image provides Xvfb. Until the Linux baseline is
+      # committed, generate it on the shard that needs it and upload it below.
       - name: Write a missing Linux screenshot baseline
+        env:
+          SHARD: ${{ matrix.shard }}
         run: |
-          if [ ! -f tests/e2e/__screenshots__/canvas.spec.ts/linux/floor-baseline.png ]; then
-            xvfb-run -a npx playwright test tests/e2e/canvas.spec.ts -g "deterministic Floor baseline" --update-snapshots=missing || true
+          baseline=tests/e2e/__screenshots__/canvas.spec.ts/linux/floor-baseline.png
+          if [[ ! -f "$baseline" ]] && grep -Fq 'renders the deterministic Floor baseline' "playwright-shards/shard-$SHARD.txt"; then
+            xvfb-run -a npx playwright test tests/e2e/canvas.spec.ts -g 'deterministic Floor baseline' --update-snapshots=missing --retries=0 || true
+            test -f "$baseline"
           fi
-
-      - name: Playwright
-        run: xvfb-run -a npx playwright test
-
+      - name: Run Playwright shard
+        env:
+          SHARD: ${{ matrix.shard }}
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/playwright-${{ matrix.shard }}.json
+        run: xvfb-run -a npx playwright test --forbid-only --test-list "playwright-shards/shard-$SHARD.txt" --reporter=list,json
       - name: Upload Playwright results
         if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: playwright-results
+          name: playwright-results-${{ matrix.shard }}
+          overwrite: true
           path: |
+            ${{ runner.temp }}/playwright-${{ matrix.shard }}.json
             test-results/
             tests/e2e/__screenshots__/**/linux/
           if-no-files-found: ignore
