@@ -26,8 +26,22 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await page.setViewportSize({ width: 1400, height: 900 })
 
     // ── The welcome ──────────────────────────────────────────────────────
+    // Straight from the startup splash into Harbor: the launcher never shows,
+    // and the splash says what it is setting up while it does.
     const welcome = page.getByRole('dialog', { name: 'Welcome to Ambio' })
-    await expect(welcome).toBeVisible({ timeout: 90_000 })
+    const launcher = page.getByText('Open Codebase', { exact: true })
+    const settingUp = page.getByText('Getting your first look ready', { exact: true })
+    let sawLauncher = false
+    let sawSettingUp = false
+    const deadline = Date.now() + 90_000
+    while (!(await welcome.isVisible().catch(() => false)) && Date.now() < deadline) {
+      if (await launcher.isVisible().catch(() => false)) sawLauncher = true
+      if (await settingUp.first().isVisible().catch(() => false)) sawSettingUp = true
+      await page.waitForTimeout(50)
+    }
+    await expect(welcome).toBeVisible()
+    expect(sawLauncher, 'the launcher flashed before Harbor opened').toBe(false)
+    expect(sawSettingUp, 'the splash never said it was setting up Harbor').toBe(true)
     await expect(page.getByLabel('Current project')).toContainText('Harbor')
     await page.screenshot({ path: 'test-results/tutorial-welcome.png' })
     await welcome.getByRole('button', { name: 'Take the tour' }).click()

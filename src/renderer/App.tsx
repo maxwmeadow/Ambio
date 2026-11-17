@@ -19,6 +19,7 @@ import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
 import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
+import { FirstRunCurtain } from './components/FirstRunCurtain'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
 import { HomeScreen } from './screens/HomeScreen'
@@ -188,6 +189,10 @@ export default function App() {
   // Gates the launcher until the resume decision is known, so a resuming
   // launch never flashes the project list on its way into the workbench.
   const [resumeChecked, setResumeChecked] = useState(E2E_MODE)
+  // The very first launch (the tour never offered) goes from the startup
+  // splash straight into Harbor: the splash holds while Harbor is set up
+  // ('pending'), then covers the workbench until its map has drawn.
+  const [firstRun, setFirstRun] = useState<'pending' | null>(() => (E2E_MODE || useTutorialStore.getState().offered ? null : 'pending'))
   // A project created through New Project is deliberately an empty folder, so
   // it must never be diagnosed as misconfigured for being empty.
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null)
@@ -680,25 +685,17 @@ export default function App() {
   // The Getting Started tour runs in the tutorial project (Harbor), which the
   // main process installs on first use, so it never touches the person's own
   // code or map. Opening it from another project closes that project first.
-  const openTutorial = useCallback(async ({ fresh = false, then }: { fresh?: boolean; then: 'welcome' | 'tour' }) => {
+  const openTutorial = useCallback(async ({ fresh = false, then }: { fresh?: boolean; then: 'welcome' | 'tour' }): Promise<boolean> => {
     try {
-      const { project, installed } = await window.ambio.openTutorial(fresh)
+      const { project } = await window.ambio.openTutorial(fresh)
       await openProject(project)
-      // The map ships without a Floor layout; lay it out once, as Tidy would,
-      // when the map has drawn. Presentation only: nothing is recorded.
-      if (installed) {
-        const drawn = Date.now() + 15000
-        const tidy = () => {
-          if (document.querySelector('.react-flow__node')) setTimeout(() => emitCommand('map.tidy'), 300)
-          else if (Date.now() < drawn) setTimeout(tidy, 200)
-        }
-        tidy()
-      }
       const tour = useTutorialStore.getState()
       if (then === 'welcome') tour.showWelcome()
       else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop)
+      return true
     } catch (error) {
       raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
+      return false
     }
   }, [openProject])
 
@@ -751,10 +748,18 @@ export default function App() {
 
   // The very first time Ambio opens, it opens the tutorial project and
   // offers the tour, before anyone has to choose a folder or an agent.
+  // Decided once, when startup has settled: a launch that resumed a project
+  // is not a first launch, and the tutorial never springs open later.
+  const firstRunDecided = useRef(false)
   useEffect(() => {
-    if (E2E_MODE || !resumeChecked || currentProject || useTutorialStore.getState().offered) return
-    useTutorialStore.getState().markOffered()
-    void openTutorial({ then: 'welcome' })
+    if (E2E_MODE || !resumeChecked || firstRunDecided.current) return
+    firstRunDecided.current = true
+    const tour = useTutorialStore.getState()
+    const first = !tour.offered && !currentProject
+    tour.markOffered()
+    if (!first) { setFirstRun(null); return }
+    // On failure the launcher shows, with the reason in the lane.
+    void openTutorial({ then: 'welcome' }).then(opened => { if (!opened) setFirstRun(null) })
   }, [resumeChecked, currentProject, openTutorial])
 
   // Finishing or closing the tour leaves the tutorial project for the
@@ -972,8 +977,10 @@ export default function App() {
   }
 
   // Keep the splash in index.html visible while we decide whether to resume.
-  if (!currentProject && !resumeChecked) {
-    return <div className="ambio-resume-hold" hidden />
+  if (!currentProject && (!resumeChecked || firstRun)) {
+    // The startup splash (index.html) stays up; on a first launch it says
+    // what it is doing.
+    return <div className={firstRun ? 'ambio-resume-hold ambio-firstrun-hold' : 'ambio-resume-hold'} hidden />
   }
 
   // Home screen when no project is open
@@ -1137,6 +1144,7 @@ export default function App() {
 
           {currentProject.id === TUTORIAL_PROJECT_ID && <TourCard />}
           {currentProject.id === TUTORIAL_PROJECT_ID && <TourWelcome onSkip={() => { void closeProject() }} />}
+          {firstRun && <FirstRunCurtain onDone={() => setFirstRun(null)} />}
 
           </div>
         </div>

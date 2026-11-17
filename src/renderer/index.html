@@ -25,6 +25,18 @@
     .ambio-boot__track::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; background: #2f6a5d; animation: ambio-boot 1.2s ease-in-out infinite; }
     @keyframes ambio-boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
     @media (prefers-reduced-motion: reduce) { .ambio-boot__track::after { animation: none; width: 100%; opacity: .5; } }
+    /* First launch: the splash says what it is doing while Harbor, the
+       tutorial project, is set up, and a copy of it (FirstRunCurtain.tsx)
+       covers the workbench until Harbor's map has drawn. */
+    .ambio-boot__welcome { display: none; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; text-align: center; animation: ambio-boot-words .4s ease-out both; }
+    .ambio-boot__welcome strong { font-size: 15px; font-weight: 600; color: #26332f; }
+    .ambio-boot__welcome span { font-size: 13px; color: #5d6863; }
+    #root:has(> .ambio-firstrun-hold) + .ambio-boot .ambio-boot__welcome,
+    .ambio-firstrun-curtain .ambio-boot__welcome { display: flex; }
+    .ambio-firstrun-curtain { display: flex; z-index: 10050; transition: opacity .32s ease-out; }
+    .ambio-firstrun-curtain[data-leaving] { opacity: 0; pointer-events: none; }
+    @keyframes ambio-boot-words { from { opacity: 0; } }
+    @media (prefers-reduced-motion: reduce) { .ambio-boot__welcome { animation: none; } .ambio-firstrun-curtain { transition: none; } }
   </style>
 </head>
 <body>
@@ -34,6 +46,10 @@
     <div class="ambio-boot__body">
       <img src="./assets/branding/wordmark.svg" alt="Ambio" />
       <div class="ambio-boot__track"></div>
+      <div class="ambio-boot__welcome">
+        <strong>Getting your first look ready</strong>
+        <span>Setting up Harbor, a small sample project with its map already made.</span>
+      </div>
     </div>
   </div>
   <script type="module" src="./main.tsx"></script>

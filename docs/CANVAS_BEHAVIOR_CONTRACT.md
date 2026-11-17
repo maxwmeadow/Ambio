@@ -1079,9 +1079,12 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Mapping Review shows how many indexed source files the proposal covers.
   Source omitted from the proposal is visible in Review's Unsorted bin.
 - The Getting Started tour runs in the tutorial project, Harbor, never in the
-  person's own project. The very first launch (the tour never offered) opens
-  Harbor and a welcome modal: Take the tour, or Skip, which goes to the
-  launcher. It is never a lane notice, which was too easy to miss. Help →
+  person's own project. The very first launch (the tour never offered, and no
+  project resumed) goes from the startup splash straight into Harbor: the
+  splash stays up while Harbor is set up and says so, covers the workbench
+  until Harbor's map has drawn, then fades to Harbor with a welcome modal:
+  Take the tour, or Skip, which goes to the launcher. The launcher never
+  shows in between. It is never a lane notice, which was too easy to miss. Help →
   Getting Started opens Harbor and the tour from anywhere, where it was left
   or from the start once finished; Start Tutorial Over reinstalls Harbor.
   Finishing or closing the tour leaves Harbor for the launcher, and opening
