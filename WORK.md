@@ -49,6 +49,8 @@ it or saying why in the Done log.
 
 ## Now
 
+- 🚧 `code-workspace` **Make Code a full workspace beside the existing agent/terminal sidebar.** Keep project/Git and sidebar controls in the shared toolbar; replace canvas controls with Map/Code, open tabs and file search in Code view, and replace Drawings with the existing explorer. Preserve editor drafts, map position and sidebar sessions across switches. **Done when:** code fills the workspace, both sidebar routes work unchanged, tabs/search/overflow work and focused UI checks pass. (🚧 Codex, codex/code-workspace, 2026-11-17; requested by Max.)
+
 
 
 
