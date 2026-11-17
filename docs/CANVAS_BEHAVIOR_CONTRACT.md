@@ -1078,36 +1078,39 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   it never substitutes sample data or calls the baseline a change.
 - Mapping Review shows how many indexed source files the proposal covers.
   Source omitted from the proposal is visible in Review's Unsorted bin.
-- The Getting Started tour explains each major part of Ambio and never asks
-  the person to do anything: Next, Back, Escape, arrow keys and a contents list
-  move freely between stops, and no stop waits for an action. (Max, 2026-11-16.)
-- A stop spotlights the real control it describes: everything else in the
-  window dims, and the card sits beside it. Stops about the map spotlight the
-  whole canvas and put the card in its lower-left corner, off the map, the
-  minimap and the bins. When the next stop is about something else, the
-  spotlight and card fade out and in; nothing slides. When it is about the same
-  thing, only the words change. A stop that opens a panel keeps the last
+- The Getting Started tour runs in the tutorial project, Harbor, never in the
+  person's own project. The very first launch (the tour never offered) opens
+  Harbor and a welcome modal: Take the tour, or Skip, which goes to the
+  launcher. It is never a lane notice, which was too easy to miss. Help →
+  Getting Started opens Harbor and the tour from anywhere, where it was left
+  or from the start once finished; Start Tutorial Over reinstalls Harbor.
+  Finishing or closing the tour leaves Harbor for the launcher, and opening
+  another project ends it. (Max, 2026-11-16.)
+- Each stop spotlights one part of Ambio and lets the person use it: the
+  spotlit area is live (pan, zoom and the depth slider on the map, Search,
+  the sheet rail, a stencil, Approve). Everything else is dimmed and held: a
+  veil with holes takes clicks, scrolls and right-clicks outside them, and
+  keys reach only the card, what is live, and the shortcuts the stop names.
+  No stop waits for an action; Next, Back, arrow keys and a contents list
+  move freely.
+- A window opened from the spotlight that the stop allows (the code editor
+  from a double-clicked file, search, a dialog, an investigation replay)
+  steps the tour aside until it is closed, then the same stop returns. A menu
+  or side panel opened from it (a context menu, Properties, branches) is lit
+  and live beside the spotlight. Escape goes to a field being typed in or an
+  open menu; otherwise it closes the tour. An agent's first-use guide waits
+  until the tour closes.
+- A stop opens what it is about from Harbor's own content (a sheet, the agent
+  conversation or work order, Review Changes, a sidebar, the editor, saved
+  investigations) and puts the app back when the person moves on.
+- The card sits beside its target; for the map, at the window's lower-left
+  edge, mostly over the dimmed sheet rail. It is dark graphite with a teal
+  outline so it never reads as another node. Moving to a stop about something
+  else fades the spotlight and card out and in, never slides; a stop about the
+  same thing changes only the words. A stop that opens a panel keeps the last
   spotlight until the panel is there, and the spotlight follows a panel as it
-  slides in. With the control absent (no sheet open, no Git) the whole app
-  dims and the card sits over the canvas.
-  The card is dark graphite so it never reads as another paper node. A stop may show a hidden panel, and puts it back
-  when the person moves on or closes the tour.
-- A stop shows the real thing rather than describing it, without asking the
-  person to act, and puts the app back when the person moves on or closes the
-  tour: Drawing a plan and Reviewing proposals open an example sheet (a planned
-  system; a pending agent proposal under To review) and delete it, restoring
-  the sheets that were showing; the agent, infrastructure, saved
-  investigations and code editor stops open that panel and close it again.
-  An example sheet left behind by a quit is removed the next time one is made.
-- While the tour is open nothing else answers: a transparent layer takes every
-  click, scroll and right-click, and keys reach only the card (Escape closes
-  the tour from anywhere). An agent's first-use guide waits until the tour
-  closes, so nothing opens underneath it. (Max, 2026-11-16.)
-- The tour is offered once per person, in a welcome modal the first time a
-  project with a finished mapping review reaches the Floor: Take the tour,
-  Not now, Escape or a click outside. It is never a lane notice, which was too
-  easy to miss (Max, 2026-11-16), and the tour itself never opens by itself. Help → Getting Started reopens it where it was left, or from the start
-  once it was finished.
+  slides in. With nothing to point at (Harbor is not a Git project) the whole
+  app dims. The native window controls dim with it.
 - The launcher Command Deck derives recent-project signals from each durable
   project database: unreviewed claims, unexplained work, drift, active agents,
   open plans, and pending proposals.

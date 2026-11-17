@@ -7,11 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- A new Getting Started tour explains each part of Ambio: the Floor, sheets,
-  your agent, reviewing proposals and changes, infrastructure, branches,
-  investigations and more. Page through it at your own pace; it points at each
-  control and never asks you to do anything. A welcome offers it once after
-  your first mapping review, and it is always in Help. It replaces the old setup guide.
+- The first time you open Ambio, it opens Harbor, a small sample project with
+  its map already made, and offers a Getting Started tour. Each stop explains
+  one part of Ambio (the map, sheets, your agent, reviewing proposals and
+  changes, infrastructure, investigations and more) and lets you try it right
+  there, without touching your own code. Page through at your own pace; it is
+  always in Help, and Start Tutorial Over resets Harbor. It replaces the old
+  setup guide.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN

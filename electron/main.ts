@@ -28,6 +28,7 @@ import type { SystemRole } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
+import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
 import { dirname, join } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
@@ -1553,6 +1554,31 @@ function setupIPC(): void {
     if (existing) updateRegistryProject(id, () => next)
     else upsertRecentProject(next)
     return refreshProjectDiskState(next)
+  })
+
+  // The Getting Started tutorial project (electron/tutorialProject.ts): opened,
+  // and installed on first use, from the copy that ships with Ambio.
+  ipcMain.handle('tutorial:open', async (_event, fresh?: boolean) => {
+    const resources = app.isPackaged ? join(process.resourcesPath, 'tutorial') : join(app.getAppPath(), 'resources', 'tutorial')
+    const existing = loadRecentProjects().find(project => project.id === TUTORIAL_PROJECT_ID)
+    return openTutorialProject({
+      resources,
+      // Ambio's app-data folder, not ~/.ambio: agents may work on Harbor, and
+      // they are told never to read Ambio's own data.
+      destination: join(app.getPath('userData'), 'Tutorial', 'Harbor'),
+      archd: archdJson,
+      existing,
+      removeMap: async () => {
+        await removeProjectData({ projectId: TUTORIAL_PROJECT_ID, dataDir: DATA_DIR, apiPort: archdPorts.api,
+          request: (input, init) => fetch(input, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${readDaemonToken()}` } }),
+        })
+      },
+      register: config => {
+        if (loadRecentProjects().some(project => project.id === config.id)) updateRegistryProject(config.id, () => config)
+        else upsertRecentProject(config)
+        return refreshProjectDiskState(config)
+      },
+    }, fresh === true)
   })
 
   // Send a mutation intent to archd

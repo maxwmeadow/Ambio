@@ -1,10 +1,10 @@
-// The one-time welcome that offers the Getting Started tour, the first time
-// someone reaches the Floor after a mapping review. A modal on purpose: it is
-// shown once, and a notice in the lane was too easy to miss. (Max, 2026-11-16.)
+// The welcome the very first time Ambio opens: it opens in Harbor, the
+// tutorial project, and offers the tour. A modal on purpose: a notice in the
+// lane was too easy to miss (Max, 2026-11-16).
 import { useEffect, useId, useRef } from 'react'
 import { useTutorialStore } from '../store/tutorialStore'
 
-export function TourWelcome() {
+export function TourWelcome({ onSkip }: { onSkip: () => void }) {
   const open = useTutorialStore(s => s.welcome)
   const start = useTutorialStore(s => s.start)
   const dismiss = useTutorialStore(s => s.dismissWelcome)
@@ -15,25 +15,26 @@ export function TourWelcome() {
   if (!open) return null
 
   const take = () => { dismiss(); start(0) }
+  const skip = () => { dismiss(); onSkip() }
 
   return (
-    <div className="ambio-welcome-backdrop" onPointerDown={event => { if (event.target === event.currentTarget) dismiss() }}>
+    <div className="ambio-welcome-backdrop">
       <section
         className="ambio-welcome"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); dismiss() } }}
+        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); skip() } }}
       >
         <MapSketch />
         <h2 id={titleId} className="ambio-welcome__title">Welcome to Ambio</h2>
         <p className="ambio-welcome__body">
-          Your map is ready. A short tour shows what each part does: the Floor, sheets, your agent,
-          and the reviews that keep the two of you working from the same picture.
+          This is Harbor, a small sample project with its map already made. The tour shows what each part of
+          Ambio does, and you can try each one as you go. Nothing here touches your own code.
         </p>
         <button ref={primary} type="button" className="ambio-welcome__primary" onClick={take}>Take the tour</button>
-        <button type="button" className="ambio-welcome__secondary" onClick={dismiss}>Not now</button>
-        <p className="ambio-welcome__hint">It is always in Help, Getting Started.</p>
+        <button type="button" className="ambio-welcome__secondary" onClick={skip}>Skip, open my own project</button>
+        <p className="ambio-welcome__hint">The tour is always in Help, Getting Started.</p>
       </section>
     </div>
   )
@@ -56,7 +57,7 @@ function MapSketch() {
         <text x="56" y="44">Api</text>
         <text x="168" y="42">Orders</text>
         <text x="266" y="44">Storage</text>
-        <text x="168" y="97">Billing</text>
+        <text x="168" y="97">Loyalty</text>
       </g>
     </svg>
   )

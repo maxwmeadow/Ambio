@@ -32,7 +32,7 @@ import {
 
 import { useGraphStore, connectToArchd, scheduleInfraDetails } from './store/graphStore'
 import { useTutorialStore } from './store/tutorialStore'
-import { TOUR_STOPS } from '../shared/tutorial'
+import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../shared/tutorial'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
 import { useUpdateStatus } from './useUpdateStatus'
 import { emitCommand, useCommandHandlers, useOpenRecent } from './app/commands'
@@ -376,12 +376,6 @@ export default function App() {
     }
   }, [currentProject?.id])
 
-  // The Getting Started tour is offered once, the first time someone reaches
-  // the Floor after a mapping review, and never opens by itself.
-  useEffect(() => {
-    if (E2E_MODE || !currentProject?.reviewCompletedAt || reviewActive) return
-    useTutorialStore.getState().offerWelcome()
-  }, [currentProject, reviewActive])
 
   // Command shortcuts live in GlobalCommands; Escape still closes search.
   useEffect(() => {
@@ -683,6 +677,31 @@ export default function App() {
     return () => { active = false }
   }, [resumeChecked, openProject, routeProjectBySourceBoundaryState])
 
+  // The Getting Started tour runs in the tutorial project (Harbor), which the
+  // main process installs on first use, so it never touches the person's own
+  // code or map. Opening it from another project closes that project first.
+  const openTutorial = useCallback(async ({ fresh = false, then }: { fresh?: boolean; then: 'welcome' | 'tour' }) => {
+    try {
+      const { project, installed } = await window.ambio.openTutorial(fresh)
+      await openProject(project)
+      // The map ships without a Floor layout; lay it out once, as Tidy would,
+      // when the map has drawn. Presentation only: nothing is recorded.
+      if (installed) {
+        const drawn = Date.now() + 15000
+        const tidy = () => {
+          if (document.querySelector('.react-flow__node')) setTimeout(() => emitCommand('map.tidy'), 300)
+          else if (Date.now() < drawn) setTimeout(tidy, 200)
+        }
+        tidy()
+      }
+      const tour = useTutorialStore.getState()
+      if (then === 'welcome') tour.showWelcome()
+      else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop)
+    } catch (error) {
+      raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
+    }
+  }, [openProject])
+
   // Leaving a project. Deliberate, so the next launch honours it rather than
   // resuming straight back into what was just left. archd keeps the project
   // indexed; this closes the view, not the workspace.
@@ -729,6 +748,26 @@ export default function App() {
   const cancelSetup = useCallback(() => {
     setPendingSetup(null)
   }, [])
+
+  // The very first time Ambio opens, it opens the tutorial project and
+  // offers the tour, before anyone has to choose a folder or an agent.
+  useEffect(() => {
+    if (E2E_MODE || !resumeChecked || currentProject || useTutorialStore.getState().offered) return
+    useTutorialStore.getState().markOffered()
+    void openTutorial({ then: 'welcome' })
+  }, [resumeChecked, currentProject, openTutorial])
+
+  // Finishing or closing the tour leaves the tutorial project for the
+  // launcher, where the person opens their own code.
+  const currentProjectId = currentProject?.id
+  useEffect(() => useTutorialStore.subscribe((state, previous) => {
+    if (previous.open && !state.open && currentProjectId === TUTORIAL_PROJECT_ID) void closeProject()
+  }), [currentProjectId, closeProject])
+
+  // The tour belongs to the tutorial project: opening another project ends it.
+  useEffect(() => {
+    if (currentProjectId !== TUTORIAL_PROJECT_ID) useTutorialStore.getState().close()
+  }, [currentProjectId])
 
   // Asks the launcher to open its New Project dialog, even when the command
   // came from inside a project.
@@ -789,11 +828,9 @@ export default function App() {
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
-    'help.tour': () => {
-      // Resume where it was left, unless it was finished: then start over.
-      const { stop, start } = useTutorialStore.getState()
-      start(stop === TOUR_STOPS.length - 1 ? 0 : stop)
-    },
+    // Resume where it was left, unless it was finished: then start over.
+    'help.tour': () => { void openTutorial({ then: 'tour' }) },
+    'help.tourReset': () => { void openTutorial({ fresh: true, then: 'tour' }) },
     'project.clearRecent': () => {
       void window.ambio?.clearRecentProjects()
         .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
@@ -1098,8 +1135,8 @@ export default function App() {
           {/* Investigation Capture replay controls */}
           <ReplayBar />
 
-          <TourCard />
-          <TourWelcome />
+          {currentProject.id === TUTORIAL_PROJECT_ID && <TourCard />}
+          {currentProject.id === TUTORIAL_PROJECT_ID && <TourWelcome onSkip={() => { void closeProject() }} />}
 
           </div>
         </div>

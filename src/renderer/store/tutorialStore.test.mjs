@@ -3,17 +3,17 @@ import test from 'node:test'
 
 import { useTutorialStore } from './tutorialStore.ts'
 
-test('the welcome is offered once, and taking the tour opens it at the start', () => {
+test('showing the welcome records the offer, and taking the tour opens it at the start', () => {
   const store = useTutorialStore
   assert.equal(store.getState().welcome, false)
+  assert.equal(store.getState().offered, false)
 
-  store.getState().offerWelcome()
+  store.getState().showWelcome()
   assert.equal(store.getState().welcome, true)
-  assert.equal(store.getState().offered, true)
+  assert.equal(store.getState().offered, true, 'first launch does not open the tutorial again')
 
   store.getState().dismissWelcome()
-  store.getState().offerWelcome()
-  assert.equal(store.getState().welcome, false, 'a second offer never shows it again')
+  assert.equal(store.getState().welcome, false)
 
   store.getState().go(5)
   store.getState().start(0)

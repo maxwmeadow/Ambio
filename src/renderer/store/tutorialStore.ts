@@ -30,8 +30,8 @@ interface TutorialState extends Stored {
   open: boolean
   /** The one-time welcome that offers the tour is showing. */
   welcome: boolean
-  /** Show the welcome, once per person: it records the offer as made. */
-  offerWelcome: () => void
+  /** Show the welcome that offers the tour; records the offer as made. */
+  showWelcome: () => void
   dismissWelcome: () => void
   /** Open the tour, at `stop` or where it was last left. */
   start: (stop?: number) => void
@@ -44,8 +44,7 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   ...(typeof localStorage === 'undefined' ? { offered: false, stop: 0 } : load()),
   open: false,
   welcome: false,
-  offerWelcome: () => {
-    if (get().offered) return
+  showWelcome: () => {
     get().markOffered()
     set({ welcome: true })
   },

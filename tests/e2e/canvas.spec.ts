@@ -1,6 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { skipAgentGuides } from './agentGuides'
-import { TOUR_STOPS } from '../../src/shared/tutorial'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
@@ -119,8 +118,7 @@ test.beforeEach(async () => {
       : url.includes('/api/sheets/sheet_new?')
       ? { sheet: newSheet, elements: [], annotations: [], planned: [], plannedEdges: [] }
       : method === 'POST' && url.includes('/api/sheets/sheet_new/planned')
-      ? { id: 'planned_new', ...route.request().postDataJSON(), sheetId: 'sheet_new', status: 'planned',
-          approvalStatus: route.request().postDataJSON().createdBy === 'agent' ? 'pending' : 'approved', createdAt: 3, updatedAt: 3 }
+      ? { ...route.request().postDataJSON(), sheetId: 'sheet_new', status: 'planned', createdAt: 3, updatedAt: 3 }
       : url.includes('/api/sheets/sheet_new/layouts/batch')
       ? { revision: 2, layouts: [] }
       : url.includes('/api/investigation/list?')
@@ -5811,134 +5809,4 @@ test('hosts are reviewed in the list: dismissing one keeps what it ran, keeping 
   // A row inside a host carries a line for each level it sits in.
   await expect(panel.locator('.ambio-proposal__item[data-kind="system"] .ambio-proposal__guide')).toHaveCount(1)
   await done()
-})
-
-test('the Getting Started tour pages freely, points at real controls and resumes where it was left', async () => {
-  const openTour = async () => {
-    await page.getByRole('menubar').getByRole('menuitem', { name: 'Help', exact: true }).click()
-    await page.getByRole('menuitem', { name: 'Getting Started', exact: true }).click()
-  }
-  const tour = page.getByRole('dialog', { name: 'Getting started' })
-  const title = tour.getByRole('heading')
-  // The stop being left fades out beside the new one for a moment; follow the new one.
-  const highlight = page.locator('.ambio-tour__highlight:not([data-leaving])')
-
-  // Windows draws the window controls itself; record the colour it is given.
-  await app.evaluate(({ BrowserWindow }) => {
-    const window = BrowserWindow.getAllWindows()[0] as any
-    const set = window.setTitleBarOverlay.bind(window)
-    ;(globalThis as any).overlayColors = []
-    window.setTitleBarOverlay = (options: { color?: string }) => { (globalThis as any).overlayColors.push(options.color); return set(options) }
-  })
-  const overlayColor = () => app.evaluate(() => ((globalThis as any).overlayColors as string[]).at(-1))
-
-  // It never opens by itself in a test run, and only Help opens it.
-  await expect(tour).toHaveCount(0)
-  await openTour()
-  await expect(title).toHaveText(TOUR_STOPS[0].title)
-  if (process.platform === 'win32') await expect.poll(overlayColor).toBe('#18201e')
-  await expect(tour.getByRole('button', { name: 'Back' })).toBeDisabled()
-  await expect(tour).toContainText(`1 of ${TOUR_STOPS.length}`)
-
-  // Two stops about the same thing (the canvas) keep the same spotlight and
-  // card: only the words change, nothing fades out and back in.
-  await expect(highlight).toBeVisible()
-  const ring = await highlight.elementHandle()
-  const sameCard = await tour.elementHandle()
-  await tour.getByRole('button', { name: 'Next' }).click()
-  await expect(title).toHaveText(TOUR_STOPS[1].title)
-  for (let frame = 0; frame < 10; frame++) {
-    expect(await page.locator('[data-leaving]').count()).toBe(0)
-    await page.waitForTimeout(25)
-  }
-  expect(await ring!.evaluate(element => element.isConnected)).toBe(true)
-  expect(await sameCard!.evaluate(element => element.isConnected)).toBe(true)
-  // Moving to something else does fade.
-  await tour.getByRole('button', { name: 'Next' }).click()
-  await expect(title).toHaveText(TOUR_STOPS[2].title)
-  expect(await ring!.evaluate(element => element.isConnected)).toBe(false)
-  await tour.getByRole('button', { name: 'Back' }).click()
-  await tour.getByRole('button', { name: 'Back' }).click()
-  await expect(title).toHaveText(TOUR_STOPS[0].title)
-
-  // Drawing is shown on an example sheet the tour makes and removes itself.
-  const deletedSheets: string[] = []
-  page.on('request', request => {
-    if (request.method() === 'DELETE' && /\/api\/sheets\/[^/?]+\?/.test(request.url())) deletedSheets.push(request.url().split('/api/sheets/')[1].split('?')[0])
-  })
-  const stencils = page.getByLabel('Sheet stencils')
-  const opened: Record<string, Locator> = {
-    draw: stencils,
-    agent: page.locator('[data-tutorial-target="agent-panel"]'),
-    proposals: page.getByRole('region', { name: 'Agent proposals to review' }),
-    infrastructure: page.getByRole('complementary', { name: 'Infrastructure' }),
-    investigations: page.getByRole('dialog', { name: 'Saved investigations' }),
-    tools: page.getByRole('dialog', { name: 'Code editor' }),
-  }
-
-  // Every stop is reachable with Next alone; nothing waits for an action.
-  for (let index = 1; index < TOUR_STOPS.length; index++) {
-    await tour.getByRole('button', { name: 'Next' }).click()
-    await expect(title).toHaveText(TOUR_STOPS[index].title)
-    await expect(tour).not.toContainText('{')
-    // Each of these stops opens the real thing, and closes it when the tour moves on.
-    const shown = opened[TOUR_STOPS[index].id]
-    if (shown) {
-      await expect(shown).toBeVisible()
-      await page.waitForTimeout(300)
-      await page.screenshot({ path: `test-results/tour-${TOUR_STOPS[index].id}.png` })
-    }
-    const previous = TOUR_STOPS[index - 1].id
-    if (opened[previous]) await expect(opened[previous]).toHaveCount(0)
-    if (previous === 'draw' || previous === 'proposals') {
-      await expect.poll(() => deletedSheets.filter(id => id === 'sheet_new').length).toBe(previous === 'draw' ? 1 : 2)
-    }
-
-    // Nothing underneath answers while the tour is open: not the toolbar, not the map.
-    if (TOUR_STOPS[index].id === 'find') {
-      await page.mouse.click(900, 58)
-      await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
-      await page.keyboard.press('ControlOrMeta+K')
-      await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
-      await expect(title).toHaveText(TOUR_STOPS[index].title)
-    }
-  }
-  await expect(tour.getByRole('button', { name: 'Done' })).toBeVisible()
-
-  // The contents jump anywhere; a stop about a toolbar control points at it.
-  await tour.getByRole('button', { name: `${TOUR_STOPS.length} of ${TOUR_STOPS.length}` }).click()
-  await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: 'Finding things' }).click()
-  await expect(title).toHaveText('Finding things')
-  await expect(highlight).toBeVisible()
-  const search = await page.locator('[data-tutorial-target="search"]').boundingBox()
-  // The ring slides from the last stop's target, so wait for it to settle.
-  await expect.poll(async () => {
-    const ring = await highlight.boundingBox()
-    return Boolean(ring && search && Math.abs(ring.x + 4 - search.x) < 2 && Math.abs(ring.y + 4 - search.y) < 2)
-  }).toBe(true)
-  await page.screenshot({ path: 'test-results/tour-search.png' })
-
-  // Arrow keys page, Escape closes, and Help resumes at the same stop.
-  await tour.press('ArrowRight')
-  await expect(title).toHaveText(TOUR_STOPS[3].title)
-  await tour.press('Escape')
-  await expect(tour).toHaveCount(0)
-  await expect(highlight).toHaveCount(0)
-  if (process.platform === 'win32') await expect.poll(overlayColor).toBe('#26332f')
-  await openTour()
-  await expect(title).toHaveText(TOUR_STOPS[3].title)
-
-  // Finishing starts it over next time.
-  await tour.getByRole('button', { name: `4 of ${TOUR_STOPS.length}` }).click()
-  await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: TOUR_STOPS.at(-1)!.title }).click()
-  await tour.getByRole('button', { name: 'Done' }).click()
-  await expect(tour).toHaveCount(0)
-  await openTour()
-  await expect(title).toHaveText(TOUR_STOPS[0].title)
-  await tour.getByRole('button', { name: 'Close the tour' }).click()
-  await expect(tour).toHaveCount(0)
-
-  // With the tour closed the same click reaches the app again.
-  await page.mouse.click(900, 58)
-  await expect(page.getByRole('dialog', { name: 'Search the map' })).toBeVisible()
 })

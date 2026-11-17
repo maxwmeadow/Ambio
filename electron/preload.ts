@@ -95,6 +95,8 @@ contextBridge.exposeInMainWorld('ambio', {
   restoreBackup: (projectId: string, name: string): Promise<boolean> => ipcRenderer.invoke('project:restore-backup', projectId, name),
   exportMap: (projectId: string): Promise<string | null> => ipcRenderer.invoke('project:export', projectId),
   importMap: (): Promise<ProjectConfig | null> => ipcRenderer.invoke('project:import'),
+  /** The Getting Started tutorial project, installed on first use; fresh starts it over. */
+  openTutorial: (fresh?: boolean): Promise<{ project: ProjectConfig; installed: boolean }> => ipcRenderer.invoke('tutorial:open', fresh),
 
   setProjectHidden: (projectId: string, hidden: boolean): Promise<ProjectConfig> =>
     ipcRenderer.invoke('project:set-hidden', projectId, hidden),
@@ -442,6 +444,7 @@ declare global {
       restoreBackup: (projectId: string, name: string) => Promise<boolean>
       exportMap: (projectId: string) => Promise<string | null>
       importMap: () => Promise<ProjectConfig | null>
+      openTutorial: (fresh?: boolean) => Promise<{ project: ProjectConfig; installed: boolean }>
       setProjectHidden: (projectId: string, hidden: boolean) => Promise<ProjectConfig>
       updateProject: (projectId: string, patch: Partial<Pick<ProjectConfig, 'name' | 'ignoredPaths' | 'sourceBoundariesReviewedAt'>>) => Promise<ProjectConfig>
       getResumeProjectId: () => Promise<string | null>

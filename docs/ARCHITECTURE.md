@@ -61,10 +61,19 @@ full name on hover. There is no permanent status footer or idle
 indexing label. On the Floor, its name appears only in the left rail, with no
 duplicate toolbar label or reserved space. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
-draft recovery, and Help → Getting Started for the tour (`shared/tutorial.ts`
-holds its stops; `components/TourCard.tsx` points at elements marked
-`data-tutorial-target`; `store/tutorialStore.ts` remembers per person whether
-it was offered and where it was left).
+draft recovery, and Help → Getting Started for the tour. The tour runs in the
+tutorial project, Harbor: its source (`resources/tutorial/harbor`) and map
+(`resources/tutorial/harbor.ambiomap`) ship with the app, and
+`electron/tutorialProject.ts` installs them on first use by copying the source
+into the app-data folder, importing the map and relocating it there. The map is
+made by `npm run build:tutorial` (`scripts/build-tutorial-project.mjs`), which
+drives a private archd and the MCP server through the MCP test harness the way
+a person and an agent would, then exports it with machine paths replaced by a
+placeholder. `shared/tutorial.ts` holds the stops; `components/TourCard.tsx`
+spotlights elements marked `data-tutorial-target` behind a clip-path veil whose
+holes stay live; `components/tourDemos.ts` opens what a stop shows;
+`store/tutorialStore.ts` remembers per person whether the tour was offered and
+where it was left.
 `panelStore` remembers only
 the Sheet Rail and Detail Panel; older saved footer preferences are ignored.
 

@@ -48,22 +48,6 @@
 .ambio-tour__body p { margin: 0; }
 .ambio-tour__body p + p { margin-top: 8px; }
 
-.ambio-tour__picture {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-  padding: 8px 10px;
-  border: 1px solid #4a5652;
-  background: #1d2523;
-  font: 11px/1.4 var(--font-mono);
-}
-.ambio-tour__picture-label { color: #9fb0a9; }
-.ambio-tour__picture-row { display: flex; justify-content: space-between; gap: 12px; }
-.ambio-tour__marks { color: #7cc2b3; letter-spacing: 0.3em; }
-.ambio-tour__state[data-state='built'] { color: #7cc79a; }
-.ambio-tour__state[data-state='differs'] { color: #e2b552; }
-
 .ambio-tour__contents {
   margin: 0;
   padding: 0;
@@ -114,47 +98,37 @@
 }
 .ambio-tour__button--primary:hover:not(:disabled) { background: #4a9d8c; }
 
-/* The spotlight: one ring whose huge shadow dims everything outside it.
-   It never takes the pointer, so the app stays usable during the tour. */
-.ambio-tour__highlight {
-  position: fixed;
-  z-index: 10002;
-  border: 2px solid #5fa596;
-  box-shadow: 0 0 0 200vmax rgba(14, 19, 17, 0.58);
-  pointer-events: none;
-  animation: ambio-tour-fade-in 0.22s ease-out both;
-}
-.ambio-tour__highlight[data-large] { border-color: transparent; }
-
-.ambio-tour__dim {
+/* The veil: everything but the spotlit part dims and holds the pointer. Its
+   holes (cut by clip-path in TourCard.tsx) are live: clicks, scrolls and
+   drags there reach the app. */
+.ambio-tour__veil {
   position: fixed;
   inset: 0;
   z-index: 10002;
   background: rgba(14, 19, 17, 0.58);
+  cursor: default;
+  animation: ambio-tour-fade-in 0.22s ease-out both;
+}
+
+.ambio-tour__ring {
+  position: fixed;
+  z-index: 10003;
+  border: 2px solid #5fa596;
   pointer-events: none;
   animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 
-/* While the tour is open nothing else answers: the spotlight shows, it does
-   not invite clicks. Transparent, so the dimming underneath is what is seen. */
-.ambio-tour__blocker {
-  position: fixed;
-  inset: 0;
-  z-index: 10003;
-  background: transparent;
-  cursor: default;
-}
-
-/* Moving between stops fades one spotlight out as the next fades in; nothing slides. */
-.ambio-tour__highlight[data-leaving],
-.ambio-tour__dim[data-leaving] { animation: ambio-tour-fade-out 0.22s ease-in both; }
+/* Moving to something else fades one spotlight out as the next fades in;
+   nothing slides, and a fading veil no longer holds the pointer. */
+.ambio-tour__veil[data-leaving],
+.ambio-tour__ring[data-leaving] { animation: ambio-tour-fade-out 0.22s ease-in both; pointer-events: none; }
 
 @keyframes ambio-tour-fade-in { from { opacity: 0; } }
 @keyframes ambio-tour-fade-out { to { opacity: 0; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambio-tour, .ambio-tour__highlight, .ambio-tour__dim { animation: none; }
-  .ambio-tour__highlight[data-leaving], .ambio-tour__dim[data-leaving] { display: none; }
+  .ambio-tour, .ambio-tour__veil, .ambio-tour__ring { animation: none; }
+  .ambio-tour__veil[data-leaving], .ambio-tour__ring[data-leaving] { display: none; }
 }
 
 /* The one-time welcome (components/TourWelcome.tsx): a modal, so the offer

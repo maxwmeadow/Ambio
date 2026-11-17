@@ -452,7 +452,7 @@ export function DeltaPanel() {
   if (!delta || review.empty || !reviewing) return null
 
   return (
-    <aside className="ambio-delta ambio-delta--panel" aria-label="Reviewing changes">
+    <aside className="ambio-delta ambio-delta--panel" aria-label="Reviewing changes" data-tutorial-target="review-changes-panel">
       <header className="ambio-delta__header">
         <h2>Review Changes</h2>
         <button type="button" className="ambio-delta__close" aria-label="Close review, keep the delta" onClick={() => endReview(false)}>×</button>

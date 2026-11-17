@@ -420,6 +420,8 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 
 - ⬜ `agent-settings-ui-e2e-drift` **Update three UI journeys for the new agent settings presentation.** `agent-chat.spec.ts` expects the provider editor before Add is chosen, `agent-discovery.spec.ts` expects the old Copilot (CLI) label, and `chatgpt.spec.ts` expects old consent wording. All three fail on an unchanged-main `908e488` app build as well as the review-pan branch; found in full UI validation (95 pass, 5 skip), 2026-10-23. Keep assertions for the actual flows; unrelated to canvas pan.
 
+- ⬜ `floor-default-layout-overlap` **A map with no saved Floor layout places a large system over its neighbours (2026-11-16, found building the tutorial project).** Harbor without a layout drew Storage over Commerce: Commerce is sized for its four children but the next top-level system is placed as if Commerce were the usual size. Tidy Layout did not separate them. Normal projects save a layout in the mapping review, so this shows for maps an agent made without one; the tutorial generator saves its own layout to avoid it. Start: the Floor default placement in `src/renderer/canvas`.
+
 - ⬜ `canvas-e2e-six-failing` **Six canvas e2e tests fail on main (2026-11-16, found by the tutorial-tour session on Windows).** Proposal hierarchy review, source symbols in the code preview, nested proposal context, Delete on a sheet, setup mapping with an agent Ambio runs, and the editor/definitions test (canvas.spec.ts). Same six fail with and without the tour change.
 
 ---
@@ -471,7 +473,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
-- 2026-11-16 `tutorial-overhaul` Old first-increment guide removed (OnboardingGuide, onboardingStore, shared/onboarding and its styles) and replaced by the Getting Started tour: 16 stops explaining each major part, paged freely with no tasks, each pointing at its real control (`data-tutorial-target`), offered once per person after the first mapping review and reopened from Help → Getting Started. Also closes `first-run-guide` and `demo-project` (no bundled demo; DECISIONS 2026-11-16). (`claude/tutorial-tour`)
+- 2026-11-16 `tutorial-overhaul` Old first-increment guide removed (OnboardingGuide, onboardingStore, shared/onboarding and its styles) and replaced by the Getting Started tour in Harbor, a bundled sample project (`resources/tutorial`, built by `npm run build:tutorial`, installed by `electron/tutorialProject.ts`): first launch opens it with a welcome, 16 stops each spotlight one live part of Ambio and hold the rest, Help reopens it and Start Tutorial Over resets it. Also closes `first-run-guide` and `demo-project` (DECISIONS 2026-11-16). (`claude/tutorial-tour`)
 - 2026-11-15 `gateway-not-host` A gateway (`platform` / `gateway`) is routing, not hosting (DECISIONS 2026-11-15): never a frame on the Floor or in review (`holdsSystems`), listed under Services as a Gateway with its routes, refused as a mapping host by archd, marked "Not a host" in the agent's infra listing, and explained in the mapping brief with the CDN-for-static-sites rule. Sidebar Show on map became a quiet Show link. (`claude/gateway-not-host`)
 
 - 2026-11-15 `hide-empty-hosts` The Floor draws a confirmed host only while it holds something (`hostsOnMap` in `hostingPlan.ts`); an empty one waits in the sidebar with Show on map (session only). Found when a Team Amazon mapping left CloudFront and API Gateway unused and Confirm All drew both empty. (`claude/hide-empty-hosts`)

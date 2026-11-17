@@ -75,6 +75,7 @@ export type CommandId =
   | 'help.shortcuts'
   | 'help.whatsNew'
   | 'help.tour'
+  | 'help.tourReset'
   | 'help.docs'
   | 'help.reportBug'
   | 'help.feedback'
@@ -162,7 +163,9 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
   'help.shortcuts': { id: 'help.shortcuts', label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/' },
   'help.whatsNew': { id: 'help.whatsNew', label: "What's New" },
-  'help.tour': { id: 'help.tour', label: 'Getting Started', needsProject: true },
+  // The tour runs in the tutorial project, so both work from the launcher too.
+  'help.tour': { id: 'help.tour', label: 'Getting Started' },
+  'help.tourReset': { id: 'help.tourReset', label: 'Start Tutorial Over' },
   'help.docs': { id: 'help.docs', label: 'Documentation' },
   'help.reportBug': { id: 'help.reportBug', label: 'Report a Bug…' },
   'help.feedback': { id: 'help.feedback', label: 'Send Feedback…' },
@@ -296,7 +299,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'help', label: 'Help', entries: [
-      command('help.shortcuts'), command('help.tour'), command('help.docs'), command('help.whatsNew'), separator,
+      command('help.shortcuts'), command('help.tour'), command('help.tourReset'), command('help.docs'), command('help.whatsNew'), separator,
       command('help.feedback'), command('help.reportBug'), command('help.copyDiagnostics'), command('help.openLogs'), separator,
       command('help.privacy'), command('help.license'), command('help.acknowledgements'),
       ...(mac ? [] : [separator, command('app.checkUpdates'), command('app.about')]),
