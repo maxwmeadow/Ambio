@@ -106,13 +106,16 @@ function AgentSteps({ items, rootPath, current }: { items: WorkItem[]; rootPath?
       <Chevron size={11} expanded={open} />
       <span>{stepsSummary(items)}</span>
     </button>
-    <ol className="ambio-turn__step-list" hidden={!open}>
-      {items.map(item => <li key={item.key} data-kind={item.kind}>
-        {item.kind === 'thinking'
-          ? <div className="ambio-turn__thinking"><span>Thinking</span><AgentMessageContent text={item.text} mapLinks={false} /></div>
-          : <ToolLine item={item} rootPath={rootPath} />}
-      </li>)}
-    </ol>
+    {/* Closing eases the run shut instead of dropping everything below it at once. */}
+    <div className="ambio-turn__step-reveal" data-open={open ? 'true' : undefined}><div>
+      <ol className="ambio-turn__step-list">
+        {items.map(item => <li key={item.key} data-kind={item.kind}>
+          {item.kind === 'thinking'
+            ? <div className="ambio-turn__thinking"><span>Thinking</span><AgentMessageContent text={item.text} mapLinks={false} /></div>
+            : <ToolLine item={item} rootPath={rootPath} />}
+        </li>)}
+      </ol>
+    </div></div>
   </div>
 }
 
@@ -243,8 +246,12 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
   useEffect(() => { if (containsFocus && fold.current) fold.current.open = true }, [focus, containsFocus, working])
   const steps = work.filter(item => item.kind === 'tool').length
   const took = startedAt ? elapsed((working ? now : lastAt ?? startedAt) - startedAt) : ''
-  const summary = [took ? `Worked for ${took}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
-  const folded = !working && !!answer
+  const workedFor = startedAt ? elapsed((answer || !working ? lastAt ?? now : now) - startedAt) : ''
+  const summary = [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
+  // The work folds the moment there is an answer. Waiting for the run to end
+  // left the answer under the open work, and dropping its closing text made
+  // the last run of steps the one under way again, so it sprang back open.
+  const folded = !!answer
   return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     <div className="ambio-inbox__reply-heading">
       <InboxIcon name="agent" size={16} /><strong>{agent}</strong>

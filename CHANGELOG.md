@@ -10,6 +10,11 @@ in the app as "What's New" after updating, so write it for users.
 - Agent reasoning and tool details show inputs, outputs and changes without
   Show on map buttons.
 
+- An agent's turn no longer jumps around as it starts answering. Its steps
+  ease shut instead of snapping closed, and they fold away as soon as the
+  answer arrives, rather than springing back open under the answer until the
+  run ends.
+
 - Every piece of infrastructure now has a profile that you and your agent
   fill together: a database's tables and schema, a host's services and the
   variables to set, a queue's topics. Each type has its own, and providers add

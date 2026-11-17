@@ -24,7 +24,12 @@
 .ambio-turn__steps-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
 .ambio-turn__steps-toggle > svg { flex: none; }
 .ambio-turn__step-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 4px 0 4px 5px; padding: 2px 0 2px 10px; border-left: 2px solid #d1d8ce; list-style: none; }
-.ambio-turn__step-list[hidden] { display: none; }
+/* Open at once (the view follows the growing turn on its next update); closing
+   eases the rows shut, then hides them from focus and assistive technology. */
+.ambio-turn__step-reveal { display: grid; grid-template-rows: minmax(0, 1fr); }
+.ambio-turn__step-reveal > div { min-height: 0; }
+.ambio-turn__step-reveal:not([data-open]) { grid-template-rows: minmax(0, 0fr); visibility: hidden; transition: grid-template-rows 180ms ease-out, visibility 0s linear 180ms; }
+.ambio-turn__step-reveal:not([data-open]) > div { overflow: hidden; }
 /* Steps wrap: the activity list's one-line, clipped tool rows don't apply here. */
 .ambio-turn .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 11.5px/1.5 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
 
@@ -72,4 +77,5 @@ button.ambio-turn__tool:focus-visible { outline: 2px solid #69a799; outline-offs
 
 @media (prefers-reduced-motion: reduce) {
   .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { animation: none; }
+  .ambio-turn__step-reveal:not([data-open]) { transition: none; }
 }
