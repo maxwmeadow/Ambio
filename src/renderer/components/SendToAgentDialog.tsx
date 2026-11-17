@@ -86,7 +86,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // a new conversation that has no turn yet.
   const [threadId, setThreadId] = useState<string | null | undefined>(undefined)
   useEffect(() => {
-    if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) { setCaseTarget(null); setThreadId(requestedConversation.threadId); useConversationPreferences.setState({ requested: null }) }
+    if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) {
+      setCaseTarget(null); setThreadId(requestedConversation.threadId)
+      if (requestedConversation.mode) setMode(requestedConversation.mode)
+      useConversationPreferences.setState({ requested: null })
+    }
   }, [isOpen, graph.workspaceId, requestedConversation])
   const [mode, setMode] = useState<WorkOrderMode>('build')
   const [pickerOpen, setPickerOpen] = useState(false)

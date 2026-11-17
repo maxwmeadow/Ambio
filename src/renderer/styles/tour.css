@@ -46,6 +46,14 @@
 .ambio-tour__close:hover { color: #ffffff; }
 
 .ambio-tour__body p { margin: 0; }
+.ambio-tour__missing {
+  margin-top: 10px !important;
+  padding: 8px 10px;
+  border-left: 2px solid #e2b552;
+  background: #1d2523;
+  color: #e9dfc4;
+  font-size: 12.5px;
+}
 .ambio-tour__body p + p { margin-top: 8px; }
 
 .ambio-tour__contents {

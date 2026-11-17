@@ -2,38 +2,59 @@
 // is about and explains it. The spotlit part is live, so the person can try it
 // (pan the map, open a file, search); everything else is held until they move
 // on. Nothing waits for them to act, and closing leaves the app as it was.
+//
+// People will try to break it, so the rules are general, not per stop:
+// - Any window opened while a stop is up (the editor, search, a dialog, a
+//   replay, Message agent) steps the tour aside until it closes. Menus,
+//   Properties and notices opened from the spotlight are lit and live.
+// - Moving to a stop that shows something else happens in order: the old
+//   spotlight and card fade out, the app changes under a plain dim (panels
+//   put away, the next opened, the map framed), then the new spotlight and
+//   card fade in where they belong. The card never shows at the old place.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
-import { TOUR_STOPS, fillShortcuts, type TourOverlay } from '../../shared/tutorial'
+import { TOUR_STOPS, fillShortcuts, type TourStop } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
 import { useTutorialStore } from '../store/tutorialStore'
-import { showDemo, type UndoDemo } from './tourDemos'
+import { showDemo, enqueueTourWork, type ShownDemo } from './tourDemos'
 
 const CARD_WIDTH = 340
 const GAP = 14
 const MARGIN = 12
 /** The lit margin around a spotlit element, where its ring sits. */
 const PAD = 4
+const FADE_MS = 220
+/** How long a changing stop waits for what it shows before showing anyway. */
+const SETTLE_WAIT_MS = 900
 
 interface Box { left: number; top: number; width: number; height: number }
 
 /**
- * What a stop may open from its spotlight. A window steps the tour aside until
- * it closes; a menu or side panel is lit and live beside the spotlight.
+ * Windows that take over: the tour steps aside while one is open that is not
+ * part of what the stop shows.
  */
-const OVERLAYS: Record<TourOverlay, { selector: string; aside: boolean }> = {
-  'code-editor': { selector: '.source-preview-backdrop:not([hidden])', aside: true },
-  search: { selector: '.ambio-search-backdrop', aside: true },
-  dialog: { selector: '.ambio-dialog-backdrop', aside: true },
-  replay: { selector: '.ambio-replay', aside: true },
-  menu: { selector: '.ambio-context-menu, .ambio-menubar__dropdown', aside: false },
-  'detail-panel': { selector: '.ambio-detail-panel', aside: false },
-  checkouts: { selector: '.ambio-checkouts', aside: false },
-}
+const WINDOWS = [
+  '.source-preview-backdrop:not([hidden])',
+  '.ambio-search-backdrop',
+  '.ambio-dialog-backdrop',
+  '.ambio-guide-backdrop',
+  '.ambio-replay',
+  '.ambio-investigations-menu',
+  '.ambio-checkouts',
+  '.ambio-workbench-sidebar:not([hidden]):not([data-closing])',
+  '[aria-modal="true"]',
+].join(', ')
+
+/** Small things opened from the spotlight: lit and live beside it. */
+const LIT = ['.ambio-context-menu', '.ambio-menubar__dropdown', '.ambio-detail-panel', '.ambio-lane'].join(', ')
 
 function boxOf(element: Element): Box | null {
   const rect = element.getBoundingClientRect()
   return rect.width > 0 && rect.height > 0 ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+}
+
+function targetElements(names: readonly string[] | undefined): HTMLElement[] {
+  return (names ?? []).flatMap(name => [...document.querySelectorAll<HTMLElement>(`[data-tutorial-target="${name}"]`)])
 }
 
 /** The first of a stop's targets on screen, with the name it was found by. */
@@ -47,37 +68,46 @@ function findTarget(targets: readonly string[] | undefined): { name: string; ele
   return null
 }
 
-/** What the stop's allowed overlays are doing right now. */
-function findOverlays(opens: readonly TourOverlay[] | undefined): { aside: boolean; live: HTMLElement[] } {
-  const live: HTMLElement[] = []
-  for (const overlay of opens ?? []) {
-    for (const element of document.querySelectorAll<HTMLElement>(OVERLAYS[overlay].selector)) {
-      if (!boxOf(element)) continue
-      if (OVERLAYS[overlay].aside) return { aside: true, live: [] }
-      live.push(element)
-    }
+/**
+ * Whether an element is what shows at its own centre, under the tour's
+ * layers. A panel hidden behind another (Properties under Message agent) is
+ * not lit: a hole would cut a bright band through whatever covers it.
+ */
+function onTop(element: HTMLElement) {
+  const box = boxOf(element)
+  if (!box) return false
+  const under = document.elementsFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+    .find(item => !item.closest('.ambio-tour, .ambio-tour__veil, .ambio-tour__ring'))
+  return !!under && element.contains(under)
+}
+
+/** Whether a window is in front, and what else is lit, for this stop right now. */
+function findOverlays(stop: TourStop): { aside: boolean; lit: HTMLElement[] } {
+  // What the stop itself shows is never "in the way" of it.
+  const own = targetElements([...(stop.targets ?? []), ...(stop.also ?? [])])
+  const ours = (element: Element) => !!element.closest('.ambio-tour')
+    || own.some(target => target === element || target.contains(element) || element.contains(target))
+  for (const element of document.querySelectorAll(WINDOWS)) {
+    if (boxOf(element) && !ours(element)) return { aside: true, lit: [] }
   }
-  return { aside: false, live }
+  const lit = [...document.querySelectorAll<HTMLElement>(LIT)].filter(element => boxOf(element) && !ours(element) && onTop(element))
+  return { aside: false, lit: [...targetElements(stop.also).filter(element => boxOf(element)), ...lit] }
 }
 
 /**
  * What the spotlight is on. The key is the target's name ('none' for the
  * whole app dimmed): two stops about the same thing share it, so moving
  * between them changes the words on the card and nothing else.
- * ready: measured on screen. Before that it is a placeholder, never faded out.
  */
-interface Spot { key: string; box: Box | null; holes: Box[]; ready: boolean }
-const NO_SPOT: Spot = { key: 'none', box: null, holes: [], ready: false }
-
-/** How long a stop that opens something waits for it before lighting the fallback. */
-const OPEN_WAIT_MS = 700
+interface Spot { key: string; box: Box | null; holes: Box[] }
+const NO_SPOT: Spot = { key: 'none', box: null, holes: [] }
 
 function sameBox(a: Box | null, b: Box | null) {
   return a === b || (!!a && !!b && a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height)
 }
 
 function sameSpot(a: Spot, b: Spot) {
-  return a.ready === b.ready && a.key === b.key && sameBox(a.box, b.box)
+  return a.key === b.key && sameBox(a.box, b.box)
     && a.holes.length === b.holes.length && a.holes.every((hole, at) => sameBox(hole, b.holes[at]))
 }
 
@@ -85,23 +115,37 @@ function inside(box: Box | null, x: number, y: number) {
   return !!box && x >= box.left && x <= box.left + box.width && y >= box.top && y <= box.top + box.height
 }
 
+function overlaps(a: Box, b: Box) {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+}
+
 /** A target this big (the canvas) is shown by keeping the card off it, not beside it. */
 function isLarge(target: Box) {
   return target.width * target.height > window.innerWidth * window.innerHeight * 0.4
 }
 
+function cardWidth() {
+  return Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2)
+}
+
 /**
  * Beside the target where the card fits (below, above, right, left). For a
- * large target (the map), at the window's lower-left edge, mostly over the
- * dimmed sheet rail and clear of the minimap and bins. With nothing to point
- * at, centred.
+ * large target (the map), in the first corner that covers nothing else the
+ * stop lights: the window's lower-left edge, mostly over the dimmed sheet
+ * rail, then its upper-left. With nothing to point at, centred.
  */
-function placeCard(target: Box | null, height: number): { left: number; top: number } {
-  const width = Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2)
+function placeCard(target: Box | null, holes: Box[], height: number): { left: number; top: number } {
+  const width = cardWidth()
   const clampX = (x: number) => Math.min(Math.max(x, MARGIN), window.innerWidth - width - MARGIN)
   const clampY = (y: number) => Math.min(Math.max(y, MARGIN), window.innerHeight - height - MARGIN)
   if (!target) return { left: clampX((window.innerWidth - width) / 2), top: clampY(window.innerHeight * 0.28) }
-  if (isLarge(target)) return { left: MARGIN, top: clampY(target.top + target.height - height - 24) }
+  if (isLarge(target)) {
+    const corners = [
+      { left: MARGIN, top: clampY(target.top + target.height - height - 24) },
+      { left: MARGIN, top: clampY(target.top + 24) },
+    ]
+    return corners.find(corner => !holes.some(hole => overlaps({ ...corner, width, height }, hole))) ?? corners[0]
+  }
   const centreX = target.left + target.width / 2 - width / 2
   const centreY = target.top + target.height / 2 - height / 2
   if (target.top + target.height + GAP + height <= window.innerHeight - MARGIN) {
@@ -123,6 +167,25 @@ function shortcut(id: CommandId) {
 /** Keys that move around inside the card itself. */
 const CARD_KEYS = ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Shift']
 
+const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve(undefined)))
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+/** Whether moving from one stop to the next only changes the words. */
+function sameView(from: TourStop | undefined, to: TourStop) {
+  return !!from && !from.demo && !to.demo && !to.fit && !from.reveal && !to.reveal
+    && (from.targets ?? []).join() === (to.targets ?? []).join() && (from.also ?? []).join() === (to.also ?? []).join()
+}
+
+/** Frame the map, keeping clear of the card on the left. */
+async function frameMap(cardRight: number) {
+  const canvas = document.querySelector('[data-tutorial-target="canvas"]')
+  const box = canvas && boxOf(canvas)
+  if (!box) return
+  const left = Math.max(40, cardRight - box.left + 32)
+  window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding: { top: '60px', right: '60px', bottom: '60px', left: `${left}px` } } }))
+  await nextFrame(); await nextFrame()
+}
+
 export function TourCard() {
   const open = useTutorialStore(s => s.open)
   const index = useTutorialStore(s => s.stop)
@@ -132,17 +195,28 @@ export function TourCard() {
   const stop = TOUR_STOPS[index]
   const card = useRef<HTMLElement>(null)
   const [spot, setSpot] = useState<Spot>(NO_SPOT)
-  // A window the person opened from the spotlight is in front: the tour waits.
+  // A window the person opened is in front: the tour waits.
   const [aside, setAside] = useState(false)
+  // Between stops that show different things: everything changes under a
+  // plain dim, and nothing of the next stop is drawn until it is ready.
+  const [changing, setChanging] = useState(false)
+  const changingRef = useRef(false)
+  changingRef.current = changing
+  const [missing, setMissing] = useState(false)
   const [height, setHeight] = useState(220)
   const [contents, setContents] = useState(false)
   // The spotlight being left, fading out while the next fades in.
   const [leaving, setLeaving] = useState<Spot | null>(null)
   const shown = useRef<Spot | null>(null)
   // What is live right now, for the keyboard: the spotlit element and any
-  // menu or panel opened from it, and where the pointer last was.
-  const live = useRef<{ target: HTMLElement | null; overlays: HTMLElement[] }>({ target: null, overlays: [] })
+  // menu or panel lit beside it, and where the pointer last was.
+  const live = useRef<{ target: HTMLElement | null; lit: HTMLElement[] }>({ target: null, lit: [] })
   const pointer = useRef<{ x: number; y: number } | null>(null)
+  const previousStop = useRef<TourStop | undefined>(undefined)
+  const asideRef = useRef(aside)
+  asideRef.current = aside
+  const stopRef = useRef(stop)
+  stopRef.current = stop
 
   // Show what this stop is about when it is hidden, and put it back on the
   // way out, so paging through or closing leaves the app as it was.
@@ -153,22 +227,44 @@ export function TourCard() {
     return () => emitCommand(reveal)
   }, [open, stop])
 
-  // Put this stop's real panel on screen, and take it away when the person
-  // moves on or closes the tour, even if it is still opening.
-  useEffect(() => {
-    if (!open || !stop.demo) return
-    let undo: UndoDemo | null = null
+  // Each stop opens what it shows, in turn after the last stop has put its
+  // own things away, frames the map if it asks to, and only then appears.
+  useLayoutEffect(() => {
+    if (!open) { previousStop.current = undefined; return }
+    const quiet = sameView(previousStop.current, stop)
+    previousStop.current = stop
+    setMissing(false)
+    if (!quiet) setChanging(true)
     let left = false
-    void showDemo(stop.demo).then(cleanup => {
-      if (left) { void cleanup(); return }
-      undo = cleanup
-    }).catch(() => {})
-    return () => { left = true; void undo?.() }
+    const pending = showDemo(stop.demo)
+    void (async () => {
+      const shownDemo: ShownDemo = await pending
+      if (left) return
+      setMissing(!!shownDemo.missing)
+      // Wait for what the stop shows to be on screen (a sheet, a panel).
+      const deadline = performance.now() + SETTLE_WAIT_MS
+      while (!left && !findTarget(stop.targets?.slice(0, 1)) && performance.now() < deadline) await sleep(50)
+      if (left) return
+      if (stop.fit) {
+        const target = findTarget(stop.targets)
+        const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
+        const place = placeCard(target?.box ?? null, holes, card.current?.offsetHeight || height)
+        await frameMap(place.left + cardWidth())
+      }
+      if (!left) setChanging(false)
+    })()
+    return () => {
+      left = true
+      // Put this stop's things away before the next stop opens anything.
+      void enqueueTourWork(async () => { await (await pending).undo() })
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, stop])
 
-  // Keys reach the card, whatever is live (a file being renamed, the map
-  // under the pointer, a window opened from the spotlight) and the shortcuts
-  // this stop names. Every other key is held, so nothing opens underneath.
+  // Keys reach the card, whatever is live (a field being typed in, the map
+  // under the pointer, a lit menu) and the shortcuts this stop names. Every
+  // other key is held, so nothing opens underneath. A window in front gets
+  // every key: the tour has stepped aside for it.
   useEffect(() => {
     if (!open) return
     const track = (event: PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY } }
@@ -176,18 +272,20 @@ export function TourCard() {
       if (asideRef.current) return
       const target = event.target instanceof Node ? event.target : null
       const inCard = !!target && !!card.current?.contains(target)
-      const { target: spotlit, overlays } = live.current
-      const inLive = !!target && (!!spotlit?.contains(target) || overlays.some(element => element.contains(target)))
+      const { target: spotlit, lit } = live.current
+      const inLit = !!target && lit.some(element => element.contains(target))
+      const inLive = !!target && (!!spotlit?.contains(target) || inLit)
       const overLive = target === document.body && !!pointer.current && !!spotlit
         && inside(boxOf(spotlit), pointer.current.x, pointer.current.y)
       if (event.key === 'Escape') {
-        // Escape belongs to a live thing that uses it (a field being typed in,
-        // a menu or panel opened from the spotlight); otherwise it closes the tour.
+        // Escape belongs to a field being typed in or a lit menu; otherwise it closes the tour.
         const typing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
-        if (inLive && (typing || overlays.some(element => element.contains(target)))) return
+        // An open menu takes Escape first, wherever focus is: it closes the menu, not the tour.
+        if ((inLive && typing) || inLit || document.querySelector('.ambio-context-menu, .ambio-menubar__dropdown')) return
         event.preventDefault(); event.stopPropagation(); close()
         return
       }
+      if (changingRef.current) { event.preventDefault(); event.stopPropagation(); return }
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
       if (inCard) {
         if (plain && CARD_KEYS.includes(event.key)) return
@@ -204,44 +302,21 @@ export function TourCard() {
       window.removeEventListener('keydown', guard, true)
     }
   }, [open, close])
-  const asideRef = useRef(aside)
-  asideRef.current = aside
-  const stopRef = useRef(stop)
-  stopRef.current = stop
 
-  // When the spotlight moves to something else (or the tour closes), the old
-  // one fades out where it was. Staying on the same thing changes nothing.
-  useLayoutEffect(() => {
-    const before = shown.current
-    if (!before?.ready || (open && !aside && before.key === spot.key)) return
-    setLeaving(before)
-    const timer = setTimeout(() => setLeaving(null), 220)
-    return () => clearTimeout(timer)
-  }, [open, aside, spot.key])
-  useEffect(() => { shown.current = open && !aside && spot.ready ? spot : null })
-
-  // Follow the target every frame while the tour is open: panels slide in,
-  // sidebars resize, menus open, and a spotlight that lags behind looks broken.
-  // Measured before paint, so a stop never flashes at the last stop's place.
+  // Follow the target every frame: panels slide in, sidebars resize, menus
+  // open, windows open and close. A spotlight that lags behind looks broken.
   useLayoutEffect(() => {
     if (!open) { setSpot(NO_SPOT); setAside(false); return }
-    const started = performance.now()
-    const primary = stop.targets?.[0]
-    const opens = !!(stop.demo || stop.reveal)
     let frame = 0
     const measure = () => {
-      const overlays = findOverlays(stop.opens)
-      setAside(overlays.aside)
-      if (overlays.aside) return
+      const overlays = findOverlays(stop)
+      // While the stop is changing, its own panels come and go: not a window
+      // the person opened.
+      setAside(!changingRef.current && overlays.aside)
       const found = findTarget(stop.targets)
-      live.current = { target: found?.element ?? null, overlays: overlays.live }
-      // A stop that opens its panel keeps the last spotlight for a moment
-      // rather than lighting the button and then jumping to the panel.
-      if (opens && found?.name !== primary && performance.now() - started < OPEN_WAIT_MS) return
-      const holes = overlays.live.map(boxOf).filter((box): box is Box => !!box)
-      const next: Spot = found
-        ? { key: found.name, box: found.box, holes, ready: true }
-        : { ...NO_SPOT, holes, ready: true }
+      live.current = { target: found?.element ?? null, lit: overlays.lit }
+      const holes = overlays.lit.map(boxOf).filter((box): box is Box => !!box)
+      const next: Spot = found ? { key: found.name, box: found.box, holes } : { ...NO_SPOT, holes }
       setSpot(current => sameSpot(current, next) ? current : next)
     }
     const loop = () => { measure(); frame = requestAnimationFrame(loop) }
@@ -250,13 +325,44 @@ export function TourCard() {
     return () => cancelAnimationFrame(frame)
   }, [open, stop])
 
+  // The old spotlight fades out where it was whenever what is shown changes:
+  // a new stop, a window stepping the tour aside, the tour closing.
+  const showing = open && !aside && !changing
+  const shownKey = showing ? `${previousSameViewGroup(index)}:${spot.key}` : null
+  // A fade owns its own timer: a later change replaces it, but nothing else
+  // may cancel it, or the fading layer would stay on screen for good.
+  const leavingTimer = useRef(0)
+  useLayoutEffect(() => {
+    const before = shown.current
+    if (!before || (showing && sameViewKey(before, spot))) return
+    setLeaving(before)
+    window.clearTimeout(leavingTimer.current)
+    leavingTimer.current = window.setTimeout(() => setLeaving(null), FADE_MS)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [shownKey])
+  useEffect(() => { shown.current = showing ? spot : null })
+  // When a stop has finished changing, the plain dim fades out under the new
+  // spotlight rather than vanishing: no bright frame in between.
+  const [leavingPlain, setLeavingPlain] = useState(false)
+  const wasChanging = useRef(false)
+  const plainTimer = useRef(0)
+  useLayoutEffect(() => {
+    const ended = wasChanging.current && !changing
+    wasChanging.current = changing
+    if (changing) { window.clearTimeout(plainTimer.current); setLeavingPlain(false); return }
+    if (!ended || !open) return
+    setLeavingPlain(true)
+    window.clearTimeout(plainTimer.current)
+    plainTimer.current = window.setTimeout(() => setLeavingPlain(false), FADE_MS)
+  }, [changing, open])
+  useEffect(() => () => { window.clearTimeout(leavingTimer.current); window.clearTimeout(plainTimer.current) }, [])
+
   useLayoutEffect(() => {
     if (open && card.current) setHeight(card.current.offsetHeight)
   })
 
-  // The card takes focus for each stop, and again when a window it stepped
-  // aside for closes, so Next is one key away.
-  useEffect(() => { if (open && !aside) card.current?.focus() }, [open, aside, index])
+  // The card takes focus when it appears, so Next is one key away.
+  useEffect(() => { if (showing) card.current?.focus() }, [showing, index])
   // The window controls dim with the rest, unless a window is in front.
   const dimmed = (open && !aside) || welcome
   useEffect(() => {
@@ -268,24 +374,28 @@ export function TourCard() {
 
   const leavingVeil = leaving && <Veil key={`leaving:${leaving.key}`} spot={leaving} leaving />
   if (!open || aside) return leavingVeil || null
+  // Changing: the old spotlight fades out over a plain dim that holds the
+  // pointer while the app changes underneath.
+  if (changing) return <>{leavingVeil}<Veil key="changing" spot={NO_SPOT} plain onBlocked={() => {}} /></>
 
   const last = index === TOUR_STOPS.length - 1
-  const position = placeCard(spot.box, height)
+  const position = placeCard(spot.box, spot.holes, height)
 
   return (
     <>
       {leavingVeil}
-      <Veil key={`spot:${spot.key}`} spot={spot} onBlocked={() => card.current?.focus()} />
+      {leavingPlain && <Veil key="changed" spot={NO_SPOT} plain leaving />}
+      <Veil key={`spot:${previousSameViewGroup(index)}:${spot.key}`} spot={spot} onBlocked={() => card.current?.focus()} />
       <section
         // Redrawn, and so faded in, only when it moves to something else.
-        key={`card:${spot.key}`}
+        key={`card:${previousSameViewGroup(index)}:${spot.key}`}
         ref={card}
         className="ambio-tour"
         role="dialog"
         aria-modal="false"
         aria-label="Getting started"
         tabIndex={-1}
-        style={{ left: position.left, top: position.top, width: Math.min(CARD_WIDTH, window.innerWidth - MARGIN * 2) }}
+        style={{ left: position.left, top: position.top, width: cardWidth() }}
         onKeyDown={event => {
           if (event.key === 'ArrowRight' && !last) go(index + 1)
           else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
@@ -309,6 +419,12 @@ export function TourCard() {
         ) : (
           <div className="ambio-tour__body">
             {stop.body.map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {missing && (
+              <p className="ambio-tour__missing">
+                This part of Harbor has changed since the tour began, so there may be less to see here.
+                Help, Start Tutorial Over puts Harbor back.
+              </p>
+            )}
           </div>
         )}
 
@@ -328,13 +444,24 @@ export function TourCard() {
   )
 }
 
+/** Stops that only change the words share a card (and a spotlight) with the stop before. */
+function previousSameViewGroup(index: number) {
+  let at = index
+  while (at > 0 && sameView(TOUR_STOPS[at - 1], TOUR_STOPS[at])) at--
+  return at
+}
+
+function sameViewKey(a: Spot, b: Spot) {
+  return a.key === b.key
+}
+
 /**
- * The dimmed layer over everything but the spotlit part and whatever menu or
- * panel was opened from it. Its holes are live; the rest takes every click,
- * scroll and right-click. Fades in and out, never slides.
+ * The dimmed layer over everything but the spotlit part and whatever is lit
+ * beside it. Its holes are live; the rest takes every click, scroll and
+ * right-click. Plain: no holes, while a stop changes. Fades, never slides.
  */
-function Veil({ spot, leaving = false, onBlocked }: { spot: Spot; leaving?: boolean; onBlocked?: () => void }) {
-  const holes = [...(spot.box ? [spot.box] : []), ...spot.holes].map(box => ({
+function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot; leaving?: boolean; plain?: boolean; onBlocked?: () => void }) {
+  const holes = plain ? [] : [...(spot.box ? [spot.box] : []), ...spot.holes].map(box => ({
     left: box.left - PAD, top: box.top - PAD, right: box.left + box.width + PAD, bottom: box.top + box.height + PAD,
   }))
   // One even-odd polygon: the window, then each hole, joined back to the
@@ -344,13 +471,14 @@ function Veil({ spot, leaving = false, onBlocked }: { spot: Spot; leaving?: bool
     points.push(`${hole.left}px ${hole.top}px`, `${hole.right}px ${hole.top}px`, `${hole.right}px ${hole.bottom}px`,
       `${hole.left}px ${hole.bottom}px`, `${hole.left}px ${hole.top}px`, '0 0')
   }
-  const ring = spot.box && !isLarge(spot.box) ? spot.box : null
+  const ring = !plain && spot.box && !isLarge(spot.box) ? spot.box : null
   return (
     <>
       <div
         className="ambio-tour__veil"
         aria-hidden="true"
         data-leaving={leaving || undefined}
+        data-plain={plain || undefined}
         style={{ clipPath: `polygon(evenodd, ${points.join(', ')})` }}
         onPointerDown={event => { event.preventDefault(); onBlocked?.() }}
         onWheel={event => event.stopPropagation()}

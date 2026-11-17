@@ -13,7 +13,7 @@ function load(): Record<string, Preference> {
   } catch { return {} }
 }
 export const conversationKey = (workspace: string, id: string) => JSON.stringify([workspace, id])
-export const useConversationPreferences = create<{ requested: { workspaceId: string; threadId: string } | null; items: Record<string, Preference>; attention: Record<string, number>; forget: (workspace: string, id: string) => void; update: (workspace: string, id: string, patch: Preference) => void; setAttention: (workspace: string, count: number) => void }>((set, get) => ({
+export const useConversationPreferences = create<{ requested: { workspaceId: string; threadId: string; mode?: 'ask' | 'propose' | 'build' } | null; items: Record<string, Preference>; attention: Record<string, number>; forget: (workspace: string, id: string) => void; update: (workspace: string, id: string, patch: Preference) => void; setAttention: (workspace: string, count: number) => void }>((set, get) => ({
   requested: null, items: load(), attention: {},
   update: (workspace, id, patch) => {
     const key = conversationKey(workspace, id)

@@ -1098,24 +1098,32 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   keys reach only the card, what is live, and the shortcuts the stop names.
   No stop waits for an action; Next, Back, arrow keys and a contents list
   move freely.
-- A window opened from the spotlight that the stop allows (the code editor
-  from a double-clicked file, search, a dialog, an investigation replay)
-  steps the tour aside until it is closed, then the same stop returns. A menu
-  or side panel opened from it (a context menu, Properties, branches) is lit
-  and live beside the spotlight. Escape goes to a field being typed in or an
-  open menu; otherwise it closes the tour. An agent's first-use guide waits
-  until the tour closes.
-- A stop opens what it is about from Harbor's own content (a sheet, the agent
-  conversation or work order, Review Changes, a sidebar, the editor, saved
-  investigations) and puts the app back when the person moves on.
-- The card sits beside its target; for the map, at the window's lower-left
-  edge, mostly over the dimmed sheet rail. It is dark graphite with a teal
-  outline so it never reads as another node. Moving to a stop about something
-  else fades the spotlight and card out and in, never slides; a stop about the
-  same thing changes only the words. A stop that opens a panel keeps the last
-  spotlight until the panel is there, and the spotlight follows a panel as it
-  slides in. With nothing to point at (Harbor is not a Git project) the whole
-  app dims. The native window controls dim with it.
+- Rules hold for every stop alike, not per stop. Any window opened while a
+  stop is up (the editor from a file or symbol link, search, a dialog, a
+  replay, Message agent) steps the tour aside until it closes, then the same
+  stop returns. A menu, Properties or a notice opened from the spotlight is
+  lit and live, but only where it is actually on top. Escape goes first to a
+  field being typed in or an open menu; otherwise it closes the tour. An
+  agent's first-use guide waits until the tour closes.
+- A stop opens what it is about from Harbor's own content and puts the app
+  back when the person moves on. These changes run strictly in turn: one
+  stop's panels and sheets are put away before the next stop opens anything,
+  however fast the person pages. Message agent opens with no sheet showing,
+  so nothing is attached to the person's draft, in the mode the conversation
+  was asked in. When Harbor no longer has what a stop shows (a sheet deleted,
+  the proposal decided, changes marked reviewed) the card says so and points
+  to Start Tutorial Over.
+- Moving to a stop that shows the same thing changes only the words. Moving
+  to one that shows something else happens in order: the spotlight and card
+  fade out, the app changes under a plain dim that holds the pointer, the map
+  is framed if the stop asks (leaving room for the card), then the new
+  spotlight and card fade in where they belong. The card never appears at the
+  previous stop's place and never moves once shown; nothing slides.
+- The card sits beside its target; for the map, in the first corner at the
+  window's left edge that covers nothing else the stop lights (the proposal
+  stop lights the sheet and To review together). It is dark graphite with a
+  teal outline. With nothing to point at (Harbor is not a Git project) the
+  whole app dims. The native window controls dim with it.
 - The launcher Command Deck derives recent-project signals from each durable
   project database: unreviewed claims, unexplained work, drift, active agents,
   open plans, and pending proposals.

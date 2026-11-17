@@ -2,6 +2,10 @@
 // the stop shows (and lets the person try) the real thing. Each opener
 // returns how to put the app back, which runs when the person moves on or
 // closes the tour.
+//
+// Openers and their undos run strictly one after another (a queue): paging
+// quickly back and forth must never let one stop record another stop's sheet
+// or panel as "what was open before", or undo out of order.
 import { TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
@@ -12,86 +16,160 @@ import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 /** Undo whatever a demo put on screen. */
 export type UndoDemo = () => Promise<void>
 
-const nothing: UndoDemo = async () => {}
+export interface ShownDemo {
+  undo: UndoDemo
+  /**
+   * What the stop expected was not there: the person changed Harbor (deleted
+   * a sheet, decided the proposal, marked the changes reviewed).
+   */
+  missing?: boolean
+}
 
-export function showDemo(demo: TourDemo): Promise<UndoDemo> {
+const nothing: UndoDemo = async () => {}
+const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
+
+let queue: Promise<unknown> = Promise.resolve()
+/** Run after everything the tour already asked for has finished. */
+export function enqueueTourWork<T>(work: () => Promise<T>): Promise<T> {
+  const next = queue.then(work, work)
+  queue = next.catch(() => {})
+  return next
+}
+
+/** Open what a stop shows, in turn. A stop with no demo still waits its turn. */
+export function showDemo(demo: TourDemo | undefined): Promise<ShownDemo> {
+  return enqueueTourWork(async () => {
+    if (!demo) return { undo: nothing }
+    try {
+      return await open(demo)
+    } catch {
+      return { undo: nothing, missing: true }
+    }
+  })
+}
+
+async function open(demo: TourDemo): Promise<ShownDemo> {
   switch (demo) {
     case 'gift-cards-sheet': return showSheet(TUTORIAL_SHEETS.drawn)
-    case 'refunds-sheet': return showSheet(TUTORIAL_SHEETS.proposed)
+    case 'refunds-sheet': return showProposal()
     case 'loyalty-build': return showBuild()
-    case 'agent-conversation': return Promise.resolve(showConversation('ask'))
+    case 'agent-conversation': return showQuestion()
     case 'review-changes': return showReviewChanges()
-    case 'infrastructure': return Promise.resolve(showInfrastructure())
-    case 'code-editor': return Promise.resolve(showCodeEditor())
-    case 'investigations': return Promise.resolve(showInvestigations())
+    case 'infrastructure': return showInfrastructure()
+    case 'code-editor': return showCodeEditor()
+    case 'investigations': return showInvestigations()
   }
 }
 
-/** Lay one of Harbor's sheets over the Floor; whatever was showing comes back afterwards. */
-async function showSheet(name: string): Promise<UndoDemo> {
-  const workspaceId = useGraphStore.getState().currentProject?.id
+function workspace() {
+  return useGraphStore.getState().currentProject?.id ?? null
+}
+
+/** Show only `sheetId` (or the Floor, for null); returns how to bring back what was showing. */
+async function showOnly(workspaceId: string, sheetId: string | null): Promise<UndoDemo> {
   const before = useSheetStore.getState()
-  const sheet = before.sheets.find(item => item.name === name)
-  if (!workspaceId || !sheet) return nothing
-  if (before.activeSheetId === sheet.id) return nothing
   const visible = before.visibleSheetIds.filter(id => id !== before.activeSheetId)
   const active = before.activeSheetId
-  await before.openSheet(workspaceId, sheet.id, { exclusive: true })
+  if (active === sheetId && visible.length === 0) return nothing
+  await before.openSheet(workspaceId, null)
+  if (sheetId) await useSheetStore.getState().openSheet(workspaceId, sheetId, { exclusive: true })
   return async () => {
     await useSheetStore.getState().openSheet(workspaceId, null)
-    for (const id of [...visible, ...(active ? [active] : [])]) await useSheetStore.getState().openSheet(workspaceId, id)
+    for (const id of [...visible, ...(active ? [active] : [])]) {
+      if (useSheetStore.getState().sheets.some(sheet => sheet.id === id)) await useSheetStore.getState().openSheet(workspaceId, id)
+    }
   }
 }
 
-/** Loyalty points laid over the Floor, with the work order that built it open beside it. */
-async function showBuild(): Promise<UndoDemo> {
-  const undoSheet = await showSheet(TUTORIAL_SHEETS.built)
-  const undoConversation = showConversation('build')
-  return async () => { await undoConversation(); await undoSheet() }
+/** Lay one of Harbor's sheets over the Floor. */
+async function showSheet(name: string): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  const sheet = useSheetStore.getState().sheets.find(item => item.name === name)
+  if (!workspaceId || !sheet) return { undo: nothing, missing: true }
+  return { undo: await showOnly(workspaceId, sheet.id) }
 }
 
-/** Message agent, open on one of Harbor's conversations: the question about checkout, or the Loyalty build. */
-function showConversation(mode: 'ask' | 'build'): UndoDemo {
-  const workspaceId = useGraphStore.getState().currentProject?.id
-  if (!workspaceId) return nothing
+/** Refunds, with the agent's proposal still waiting under To review. */
+async function showProposal(): Promise<ShownDemo> {
+  const shown = await showSheet(TUTORIAL_SHEETS.proposed)
+  if (shown.missing) return shown
+  const sheet = useSheetStore.getState().sheets.find(item => item.name === TUTORIAL_SHEETS.proposed)
+  const layer = sheet ? useSheetStore.getState().layersById[sheet.id] : undefined
+  const pending = !!layer && (layer.planned.some(node => node.approvalStatus === 'pending')
+    || layer.plannedEdges.some(edge => edge.approvalStatus === 'pending'))
+  return { ...shown, missing: !pending }
+}
+
+/**
+ * Message agent, open on one of Harbor's conversations, in the mode it was
+ * asked in. Opened with no sheet showing: the message box attaches whatever
+ * sheet is open to the person's draft, and the tour must not leave one there.
+ */
+async function openConversation(mode: 'ask' | 'build'): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const message = useSheetStore.getState().messages.find(item => item.mode === mode)
+  if (!message) return { undo: nothing, missing: true }
+  const undoSheets = await showOnly(workspaceId, null)
   const wasOpen = document.documentElement.dataset.workbenchSidebarState === 'open'
-  const question = useSheetStore.getState().messages.find(message => message.mode === mode)
-  if (question) useConversationPreferences.setState({ requested: { workspaceId, threadId: question.threadId ?? question.id } })
-  else window.dispatchEvent(new Event('ambio:open-agent-dispatch'))
-  return async () => { if (!wasOpen) window.dispatchEvent(new Event('ambio:close-agent-dispatch')) }
+  useConversationPreferences.setState({ requested: { workspaceId, threadId: message.threadId ?? message.id, mode } })
+  // Let the panel open (and settle its attachment) before anything else moves.
+  await sleep(150)
+  return {
+    undo: async () => {
+      if (!wasOpen) window.dispatchEvent(new Event('ambio:close-agent-dispatch'))
+      await undoSheets()
+    },
+  }
+}
+
+function showQuestion(): Promise<ShownDemo> {
+  return openConversation('ask')
+}
+
+/** The Loyalty work order open beside its sheet, which the code now matches. */
+async function showBuild(): Promise<ShownDemo> {
+  const conversation = await openConversation('build')
+  if (conversation.missing) return conversation
+  const sheet = await showSheet(TUTORIAL_SHEETS.built)
+  return {
+    missing: sheet.missing,
+    undo: async () => { await sheet.undo(); await conversation.undo() },
+  }
 }
 
 /** Review Changes, open on what changed since Harbor's map was last reviewed. */
-async function showReviewChanges(): Promise<UndoDemo> {
+async function showReviewChanges(): Promise<ShownDemo> {
   const graph = useGraphStore.getState()
-  if (graph.deltaReviewing) return nothing
-  if (!(await graph.loadDelta())) return nothing
+  if (graph.deltaReviewing) return { undo: nothing }
+  if (!(await graph.loadDelta())) return { undo: nothing, missing: true }
   const latest = useGraphStore.getState()
-  if (!latest.delta?.claims?.length) return nothing
+  if (!latest.delta?.claims?.length) return { undo: nothing, missing: true }
   latest.startDeltaReview()
   // Leaving without a decision keeps the changes unreviewed, for the next look.
-  return async () => { if (useGraphStore.getState().deltaReviewing) useGraphStore.getState().endDeltaReview(false) }
+  return { undo: async () => { if (useGraphStore.getState().deltaReviewing) useGraphStore.getState().endDeltaReview(false) } }
 }
 
-function showInfrastructure(): UndoDemo {
+async function showInfrastructure(): Promise<ShownDemo> {
   const graph = useGraphStore.getState()
-  if (graph.infraSidebarOpen) return nothing
+  if (graph.infraSidebarOpen) return { undo: nothing }
   graph.setInfraSidebarOpen(true)
-  return async () => { useGraphStore.getState().setInfraSidebarOpen(false) }
+  return { undo: async () => { useGraphStore.getState().setInfraSidebarOpen(false) } }
 }
 
-function showCodeEditor(): UndoDemo {
-  const workspaceId = useGraphStore.getState().currentProject?.id
+async function showCodeEditor(): Promise<ShownDemo> {
+  const workspaceId = workspace()
   const editor = useSourcePreviewStore.getState()
-  if (!workspaceId || (editor.visible && editor.workspaceId === workspaceId)) return nothing
+  if (!workspaceId) return { undo: nothing, missing: true }
+  if (editor.visible && editor.workspaceId === workspaceId) return { undo: nothing }
   editor.showEditor(workspaceId)
-  return async () => { useSourcePreviewStore.getState().hide() }
+  return { undo: async () => { useSourcePreviewStore.getState().hide() } }
 }
 
 /** The saved investigations list, opened and closed by its own toggle command. */
-function showInvestigations(): UndoDemo {
+async function showInvestigations(): Promise<ShownDemo> {
   const isOpen = () => document.querySelector('[data-tutorial-target="investigations-menu"]') !== null
-  if (isOpen()) return nothing
+  if (isOpen()) return { undo: nothing }
   emitCommand('investigation.browse')
-  return async () => { if (isOpen()) emitCommand('investigation.browse') }
+  return { undo: async () => { if (isOpen()) emitCommand('investigation.browse') } }
 }

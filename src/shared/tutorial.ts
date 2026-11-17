@@ -33,14 +33,6 @@ export type TourDemo =
   | 'code-editor'
   | 'investigations'
 
-/**
- * Something the person may open from the spotlit area and use. A window
- * (the code editor, search, a dialog, an investigation replay) steps the tour
- * aside until it is closed; a menu or side panel is lit and live beside the
- * spotlight (renderer/components/TourCard.tsx OVERLAYS).
- */
-export type TourOverlay = 'code-editor' | 'search' | 'dialog' | 'menu' | 'detail-panel' | 'replay' | 'checkouts'
-
 export interface TourStop {
   id: string
   title: string
@@ -55,8 +47,10 @@ export interface TourStop {
    * With none on screen (or none given) the whole app dims.
    */
   targets?: string[]
-  /** What the person may open from the spotlit area (see TourOverlay). */
-  opens?: TourOverlay[]
+  /** More areas lit and live beside the spotlight, such as the To review list. */
+  also?: string[]
+  /** Frame the map around what is on it, leaving room for the card. */
+  fit?: boolean
   /** Shortcuts that work on this stop; every other one is held while the tour is open. */
   shortcuts?: CommandId[]
   /**
@@ -79,7 +73,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Try it: drag to move around, scroll to zoom, and use the slider beside the minimap to show more or fewer levels.',
     ],
     targets: ['canvas'],
-    opens: ['menu', 'detail-panel'],
+    fit: true,
     shortcuts: MAP_KEYS,
   },
   {
@@ -90,7 +84,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Double-click a file, such as pricing.ts, to read its code. Close the editor to come back here.',
     ],
     targets: ['canvas'],
-    opens: ['code-editor', 'menu', 'detail-panel'],
     shortcuts: MAP_KEYS,
   },
   {
@@ -102,7 +95,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['search'],
     // A result opens in the code editor; the tour waits until it is closed.
-    opens: ['search', 'dialog', 'code-editor'],
     shortcuts: ['view.search', 'view.commandPalette'],
   },
   {
@@ -113,7 +105,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'None of this touches the code. Each change can be undone ({edit.undo}) and shows up in Review Changes, so your agents see it too.',
     ],
     targets: ['canvas'],
-    opens: ['menu', 'detail-panel', 'dialog'],
     shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
   },
   {
@@ -125,7 +116,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['sheet-rail'],
     reveal: 'view.panelSheetRail',
-    opens: ['menu', 'dialog'],
     shortcuts: ['map.newSheet', 'go.floor'],
   },
   {
@@ -136,8 +126,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Try it: drag a stencil from the top left onto the sheet, or connect two parts to say one uses the other. Anything drawn is planned until code exists for it.',
     ],
     targets: ['canvas'],
+    fit: true,
     demo: 'gift-cards-sheet',
-    opens: ['menu', 'detail-panel', 'dialog'],
     shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
   },
   {
@@ -157,9 +147,10 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'The agent has proposed Refunds, a new system inside Commerce. Whatever an agent proposes (systems, moves, renames, connections) waits here under To review.',
       'Approve what you agree with and reject the rest. Nothing an agent proposes is built until you have said yes.',
     ],
-    targets: ['proposal-review', 'canvas'],
+    targets: ['canvas'],
+    also: ['proposal-review'],
+    fit: true,
     demo: 'refunds-sheet',
-    opens: ['menu'],
   },
   {
     id: 'compare',
@@ -170,7 +161,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['agent-conversation', 'canvas'],
     demo: 'loyalty-build',
-    opens: ['menu', 'code-editor'],
   },
   {
     id: 'changes',
@@ -181,7 +171,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['review-changes-panel', 'review-changes'],
     demo: 'review-changes',
-    opens: ['menu'],
   },
   {
     id: 'infrastructure',
@@ -192,7 +181,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['infra-sidebar', 'infrastructure'],
     demo: 'infrastructure',
-    opens: ['dialog', 'detail-panel'],
   },
   {
     id: 'branches',
@@ -202,7 +190,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Systems another checkout is also changing are marked on the Floor, so you notice before two pieces of work collide. Harbor is not a Git project, so there is nothing to show here.',
     ],
     targets: ['branch-chip'],
-    opens: ['checkouts', 'menu'],
     shortcuts: ['view.checkouts'],
   },
   {
@@ -214,7 +201,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['investigations-menu', 'investigations'],
     demo: 'investigations',
-    opens: ['replay'],
   },
   {
     id: 'tools',
@@ -225,7 +211,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['code-editor', 'code'],
     demo: 'code-editor',
-    opens: ['menu'],
   },
   {
     id: 'notes',
@@ -235,7 +220,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'In the corner, Unsorted holds files no system owns yet, like Harbor\'s seedMenu.ts. Drag one onto a system to place it.',
     ],
     targets: ['canvas'],
-    opens: ['menu', 'detail-panel', 'dialog'],
     shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
   },
   {
@@ -246,7 +230,6 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'When you are done, Ambio takes you to the start screen to open your own project.',
     ],
     targets: ['menubar'],
-    opens: ['menu', 'dialog'],
     shortcuts: ['help.shortcuts'],
   },
 ]

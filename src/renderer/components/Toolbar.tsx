@@ -1,7 +1,7 @@
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { useReactFlow } from '@xyflow/react'
+import { useReactFlow, type FitViewOptions } from '@xyflow/react'
 import { useGraphStore } from '../store/graphStore'
 import { SendToAgentDialog } from './SendToAgentDialog'
 import { useSheetStore, refreshInbox } from '../store/sheetStore'
@@ -103,12 +103,19 @@ export function Toolbar({
 
   useEffect(() => {
     void window.ambio?.setTitleBarHeight?.(34)
+    // The Getting Started tour frames the map around its card (TourCard.tsx).
+    const tourFit = (event: Event) => {
+      const padding = (event as CustomEvent<{ padding: FitViewOptions['padding'] }>).detail?.padding
+      void fitView({ padding, duration: 0 })
+    }
+    window.addEventListener('ambio:tour-fit', tourFit)
     const openDispatch = () => setSidebar('agent')
     // The Getting Started tour opens the panel to show it, then closes it again.
     const closeDispatch = () => setSidebar(current => current === 'agent' ? null : current)
     window.addEventListener('ambio:open-agent-dispatch', openDispatch)
     window.addEventListener('ambio:close-agent-dispatch', closeDispatch)
     return () => {
+      window.removeEventListener('ambio:tour-fit', tourFit)
       window.removeEventListener('ambio:open-agent-dispatch', openDispatch)
       window.removeEventListener('ambio:close-agent-dispatch', closeDispatch)
     }
