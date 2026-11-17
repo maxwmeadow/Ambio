@@ -11,15 +11,16 @@ import { RecordingControl } from './RecordingControl'
 import { WindowControls } from './ui/WindowControls'
 import { AppMenuBar } from '../app/AppMenuBar'
 import { AmbioWordmark } from './ui/AmbioBrand'
-import { emitCommand, useCommandHandlers } from '../app/commands'
+import { currentPlatform, emitCommand, useCommandHandlers } from '../app/commands'
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
 import { ErrorBoundary } from './ErrorBoundary'
 import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
-import { COMMANDS } from '../../shared/appMenu'
+import { CODE_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { SourceTabs } from './SourceTabs'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -85,6 +86,7 @@ export function Toolbar({
   }, [workspaceId])
 
   useCommandHandlers({
+    'view.map': () => useSourcePreviewStore.getState().hide(),
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       setTerminalMounted(true)
@@ -119,7 +121,7 @@ export function Toolbar({
         <WindowControls />
       </div>
 
-      <div className="ambio-command-strip">
+      <div className={`ambio-command-strip${codeOpen ? ' ambio-command-strip--code' : ''}`}>
         {/* Left to right as the screen is laid out: where you are (over the
             sheet rail), what you do to the canvas, search in the middle, and
             the right-hand panels last, above the panel they open. */}
@@ -138,6 +140,14 @@ export function Toolbar({
 
           <div className="ambio-command-separator" />
 
+          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Workspace view">
+            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} active={!codeOpen} ariaPressed={!codeOpen} />
+            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} active={codeOpen} ariaPressed={codeOpen}>
+              <InboxIcon name="code" size={14} />
+            </ChromeButton>
+          </div>
+
+          {!codeOpen && <>
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Canvas tool" data-onboarding-target="dispatch">
             <ChromeButton
               onClick={() => { setSelectionMode(false); setPlacingNote(false) }}
@@ -188,20 +198,22 @@ export function Toolbar({
               </svg>
             </ChromeButton>
             <InvestigationsMenu workspaceId={workspaceId} trigger />
-            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label}
-              active={codeOpen} ariaExpanded={codeOpen} ariaHasPopup="dialog">
-              <InboxIcon name="code" size={14} />
-            </ChromeButton>
           </div>
+          </>}
         </div>
 
-        <div className="ambio-command-group ambio-command-group--search">
+        {codeOpen ? <div className="source-tabs-toolbar">
+          <SourceTabs />
+          <ChromeButton onClick={onSearch} label={CODE_SEARCH_LABEL} shortcut={formatAccelerator(COMMANDS['view.search'].accelerator!, currentPlatform())}>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
+          </ChromeButton>
+        </div> : <div className="ambio-command-group ambio-command-group--search">
           <ChromeButton onClick={onSearch} label="Search" visualLabel="Search the project…" shortcut="Ctrl+K">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
             </svg>
           </ChromeButton>
-        </div>
+        </div>}
 
         <div className="ambio-command-strip__end">
           {/* One panel slot on the right edge: Terminal or the agent. */}

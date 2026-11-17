@@ -335,7 +335,7 @@ test('infrastructure properties lead with service details and open their source'
   await expect(panel.getByText('customerId (string)', { exact: true })).toBeVisible()
   await expect(panel.getByText('placedAt (number)', { exact: true })).toBeVisible()
   await source.click()
-  const editor = page.getByRole('dialog', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
+  const editor = page.getByRole('region', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
   await expect(editor.locator('.source-preview-line-highlighted')).toHaveCount(1)
 })
 
@@ -2315,11 +2315,11 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   const symbol = searchDialog.getByRole('option', { name: /renderCanvas/ })
   await expect(symbol).toContainText('function')
   await symbol.click()
-  const source = page.getByRole('dialog', { name: /^renderCanvas in / })
+  const source = page.getByRole('region', { name: /^renderCanvas in / })
   await expect(source).toBeVisible()
   await expect(source).toContainText('export function renderCanvas()')
   await expect(page.locator('.react-flow__node[data-id="file_canvas"]')).toBeAttached()
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
 
   // Sheets are found too, under their own heading, and Enter opens one.
@@ -2790,7 +2790,7 @@ test('opens the categorized infrastructure browser from the infrastructure sideb
 test('double-clicking a file opens its code; its properties are on the right-click menu', async () => {
   const node = await revealFileNode('file_canvas')
   await node.dblclick({ position: { x: 12, y: 12 }, force: true })
-  const editor = page.getByRole('dialog', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
+  const editor = page.getByRole('region', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
   await expect(editor.locator('.cm-content')).toContainText('export function renderCanvas()')
   // The file itself was opened: nothing is highlighted, and it starts at the top.
   await expect(editor.locator('.source-preview-location')).toHaveText('7 lines')
@@ -2798,7 +2798,7 @@ test('double-clicking a file opens its code; its properties are on the right-cli
   await expect(editor.locator('.source-preview-statusline')).toContainText('Ln 1, Col 1')
   await expect(page.getByRole('complementary', { name: 'File properties' })).toHaveCount(0)
   await expect(node).toHaveClass(/selected/)
-  await editor.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(editor).toHaveCount(0)
 
 
@@ -2816,11 +2816,12 @@ test('double-clicking a file opens its code; its properties are on the right-cli
   // With the whole file open and nothing selected, Ask agent attaches the file itself, once,
   // even though it is also selected on the map.
   await editor.getByRole('button', { name: 'Ask agent' }).click()
-  await expect(editor).toBeHidden()
+  await expect(editor).toBeVisible()
   const attachments = page.locator('.ambio-inbox__attachments')
   await expect(attachments.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx', exact: true })).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: 'Instruction for your agent' })).toHaveValue('')
   await attachments.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx', exact: true }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
 
   // Closing the editor keeps the file open: the next file opens in a second tab beside it.
   await page.route(/\/api\/files\/file_store\/source\?/, route => route.fulfill({ json: { fileId: 'file_store', relPath: 'src/renderer/store/graphStore.ts', language: 'typescript', lineCount: 1, content: 'export const store = 1\n', hash: 's1', editable: true } }))
@@ -2831,16 +2832,16 @@ test('double-clicking a file opens its code; its properties are on the right-cli
   await expect(storeNode).toBeInViewport()
   await page.waitForTimeout(900)
   await storeNode.dblclick({ position: { x: 12, y: 12 }, force: true })
-  const front = page.locator('.source-preview-backdrop:not([hidden])')
-  const openFiles = front.getByRole('tablist', { name: 'Open files' })
+  const front = page.locator('#ambio-code-workspace:not([hidden])')
+  const openFiles = page.getByRole('tablist', { name: 'Open files', exact: true })
   await expect(openFiles.getByRole('tab')).toHaveText(['AmbioCanvas.tsx', 'graphStore.ts'])
   await expect(openFiles.getByRole('tab', { name: 'graphStore.ts' })).toHaveAttribute('aria-selected', 'true')
   // A tab's right-click menu closes the others.
   await openFiles.getByRole('tab', { name: 'graphStore.ts' }).click({ button: 'right' })
   await page.getByRole('menu', { name: 'Tab' }).getByRole('menuitem', { name: 'Close Others' }).click()
   await expect(openFiles.getByRole('tab')).toHaveText(['graphStore.ts'])
-  await front.getByRole('button', { name: 'Close graphStore.ts' }).click()
-  await expect(page.locator('.source-preview-backdrop')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close graphStore.ts', exact: true }).click()
+  await expect(page.locator('.source-preview-empty')).toBeVisible()
   await page.unroute(/\/api\/files\/file_store\/source\?/)
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().close())
 })
@@ -2891,11 +2892,11 @@ test('opens source symbols in the workbench code preview without losing syntax c
   await expect(symbol).toBeVisible()
   await symbol.click()
 
-  const preview = page.getByRole('dialog', { name: /renderCanvas in src\/renderer\/canvas\/AmbioCanvas\.tsx/ })
+  const preview = page.getByRole('region', { name: /renderCanvas in src\/renderer\/canvas\/AmbioCanvas\.tsx/ })
   const code = preview.locator('.source-preview-code')
   await expect(preview).toBeVisible()
   await expect(preview.getByText('function renderCanvas, lines 3–6')).toBeVisible()
-  await expect(preview.getByRole('button', { name: 'Close source preview' })).toBeFocused()
+  await expect(preview.locator('.cm-content')).toBeFocused()
   await expect(code).toContainText('const ready = true')
   await expect(code.locator('.source-preview-line-highlighted')).toHaveCount(4)
 
@@ -2909,9 +2910,9 @@ test('opens source symbols in the workbench code preview without losing syntax c
     }
   })).toEqual({
     background: 'rgb(217, 215, 208)',
-    borderRadius: '2px',
-    height: '820px',
-    width: '1100px',
+    borderRadius: '0px',
+    height: '818px',
+    width: '1400px',
   })
   await expect.poll(() => code.evaluate(element => {
     const style = getComputedStyle(element)
@@ -2921,7 +2922,7 @@ test('opens source symbols in the workbench code preview without losing syntax c
     }
   })).toEqual({ border: 'rgb(77, 89, 85)', margin: '6px' })
 
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(preview).toHaveCount(0)
   await expect(node).toBeVisible()
 })
@@ -4995,11 +4996,11 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   // A chip with a line opens the file's source there.
   await page.route(/\/api\/files\/[^/]+\/source\?/, route => route.fulfill({ json: { relPath: file, language: 'plaintext', content: Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') } }))
   await prose.locator('.ambio-inbox__file-link').first().click()
-  const source = page.getByRole('dialog', { name: `${file} in ${file}` })
+  const source = page.getByRole('region', { name: `${file} in ${file}` })
   await expect(source.locator('.source-preview-location')).toHaveText('lines 5–9')
   await expect(source.locator('.source-preview-line-highlighted')).toHaveCount(5)
   await expect(source.locator('.source-preview-line-highlighted').first()).toContainText('line 5')
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
   // A chip without one selects its file and brings the map to it.
@@ -5354,10 +5355,10 @@ test('a function an agent names opens at its definition; an ambiguous name stays
   await expect(prose.locator('.ambio-inbox__file-link')).toHaveText(['evaluate_scene()'])
   await expect(prose.locator('code')).toHaveText(['0.1', 'update'])
   await prose.getByRole('button', { name: 'evaluate_scene()' }).click()
-  const source = page.getByRole('dialog', { name: `evaluate_scene in ${file}` })
+  const source = page.getByRole('region', { name: `evaluate_scene in ${file}` })
   await expect(source.locator('.source-preview-location')).toHaveText('function evaluate_scene, lines 3–6')
   await expect(source.locator('.source-preview-line-highlighted')).toHaveCount(4)
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
   await page.unroute(/\/api\/canvas\/history\?/)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
@@ -5381,7 +5382,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Codex changed' })
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  const dialog = page.getByRole('dialog', { name: `${file} in ${file}` })
+  const dialog = page.getByRole('region', { name: `${file} in ${file}` })
 
   // Codex changed line 2 and added line 4, so both are marked as an agent's.
   const marks = dialog.locator('.cm-change-mark')
@@ -5442,7 +5443,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.keyboard.press('Escape')
 
   // Ctrl+I attaches the selected lines beside the message, leaving the text for the question.
-  // The editor steps aside; the unsaved edits wait in their tab.
+  // Code stays open beside chat, with the unsaved edits in their tab.
   const composer = page.getByRole('textbox', { name: 'Instruction for your agent' })
   await composer.fill('')
   await dialog.locator('.cm-line', { hasText: 'wait()' }).click()
@@ -5450,7 +5451,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+End')
   await page.keyboard.press('ControlOrMeta+I')
-  await expect(page.locator('.source-preview-backdrop')).toBeHidden()
+  await expect(page.locator('.source-preview-dialog')).toBeVisible()
   await expect(composer).toHaveValue('')
   const attached = page.locator('.ambio-inbox__attachments').getByRole('button', { name: `${file}:3-4`, exact: true })
   await expect(attached).toHaveAttribute('title', 'Open these lines')
@@ -5463,13 +5464,138 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await prose.getByRole('button', { name: `${file}:2` }).click()
   await expect(dialog.getByRole('img', { name: 'Unsaved changes' }).first()).toBeVisible()
   await expect(dialog.locator('.cm-content')).toContainText('moving = speed > 0.1')
-  await dialog.getByRole('button', { name: `Close ${file.split('/').pop()}` }).click()
+  await page.getByRole('button', { name: `Close ${file.split('/').pop()}`, exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText(`Save your changes to ${file}?`)
   await dialog.getByRole('button', { name: 'Discard' }).click()
-  await expect(page.locator('.source-preview-backdrop')).toHaveCount(0)
+  await expect(page.locator('.source-preview-empty')).toBeVisible()
   await page.unroute(/\/api\/canvas\/history\?/)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
+})
+
+test('Code fills the workspace and shares the existing agent and terminal sidebar across Map switches', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: { branch: 'codex/code-workspace', files: [], ignored: [] } }))
+  await page.route(/\/api\/checkouts\?/, route => route.fulfill({ json: {
+    workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [{
+      rootId: 'root_demo', path: '/code/ambio', branch: 'codex/code-workspace', headCommit: 'abc123', headState: 'commit',
+      isPrimary: true, isFocused: true, changedFiles: 1, ahead: 0, behind: 0, agents: [], touchedSystems: 0, collidingSystems: 0, overlay: [],
+    }],
+  } }))
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:checkouts-changed')))
+  await page.route(/\/api\/files\/[^/]+\/source\?/, route => {
+    const fileId = new URL(route.request().url()).pathname.split('/')[3]
+    return route.fulfill({ json: { fileId, relPath: fileId === 'file_canvas' ? 'src/renderer/canvas/AmbioCanvas.tsx' : `src/${fileId}.ts`,
+      language: 'typescript', lineCount: 2, content: 'export const workspace = true\n', hash: 'workspace-base', editable: true } })
+  })
+  const toolbar = page.locator('.ambio-toolbar')
+  const code = toolbar.getByRole('button', { name: 'Code', exact: true })
+  const map = toolbar.getByRole('button', { name: 'Map', exact: true })
+  const branch = toolbar.getByRole('button', { name: /^Branches and worktrees:/ })
+  await expect(branch).toContainText('codex/code-workspace')
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const camera = await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))
+  await code.click()
+  const workspace = page.locator('#ambio-code-workspace')
+  await expect(workspace).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Editor explorer' })).toBeVisible()
+  await expect(page.locator('.ambio-sheet-rail')).toBeHidden()
+  await expect(toolbar.getByRole('group', { name: 'Canvas tool' })).toHaveCount(0)
+  await expect(toolbar.getByLabel('Current project')).toBeVisible()
+  await expect(code).toHaveAttribute('aria-pressed', 'true')
+  const area = (await page.locator('.ambio-workspace').boundingBox())!
+  const full = (await workspace.boundingBox())!
+  expect(full).toEqual(area)
+  await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().open({
+    fileId: 'file_canvas', workspaceId: 'demo', name: 'AmbioCanvas.tsx', lineStart: 1, wholeFile: true,
+  }))
+  const editor = workspace.locator('.cm-content:visible')
+  await expect(editor).toContainText('export const workspace = true')
+  await editor.click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type('// my draft')
+  await page.evaluate(() => { (window as any).__workspaceEditor = document.querySelector('.cm-content') })
+  await page.keyboard.press('Escape')
+  await expect(workspace).toBeVisible()
+  await workspace.getByRole('button', { name: 'Ask agent', exact: true }).click()
+  const agent = page.getByRole('complementary', { name: 'Agent inbox' })
+  const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
+  await expect(agent).toBeVisible()
+  await composer.fill('Keep this conversation draft')
+  await expect(editor).toContainText('// my draft')
+  await expect.poll(async () => Math.abs((await workspace.boundingBox())!.x + (await workspace.boundingBox())!.width - (await agent.boundingBox())!.x)).toBeLessThan(1)
+  await page.screenshot({ path: testInfo.outputPath('code-with-agent.png') })
+  await map.click(); await expect(workspace).toBeHidden(); await expect(agent).toBeVisible()
+  expect(await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))).toBe(camera)
+  await code.click(); await expect(editor).toContainText('// my draft')
+  expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  await page.keyboard.press('Control+Backquote')
+  const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
+  await expect(terminal).toBeVisible(); await expect(agent).toBeHidden()
+  await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15000 })
+  const shell = await terminal.getByRole('tab').getAttribute('id')
+  await terminal.locator('textarea').focus()
+  await page.keyboard.type('echo CODE_WORKSPACE_SHELL'); await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('CODE_WORKSPACE_SHELL', { timeout: 15000 })
+  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible()
+  await map.click(); await code.click()
+  await expect(terminal.getByRole('tab')).toHaveAttribute('id', shell!)
+  await expect(editor).toContainText('// my draft')
+  await page.screenshot({ path: testInfo.outputPath('code-with-terminal.png') })
+  await toolbar.getByRole('button', { name: /^Message agent/ }).click()
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  await composer.focus(); await page.keyboard.press('Escape'); await expect(workspace).toBeVisible()
+  await expect(agent).toBeHidden()
+  await toolbar.getByRole('button', { name: /^Message agent/ }).click()
+  await toolbar.getByRole('button', { name: 'Go to file', exact: true }).click()
+  const search = page.getByRole('textbox', { name: 'Go to file', exact: true })
+  await search.fill('graphStore')
+  await page.getByRole('option').first().click()
+  await expect(toolbar.getByRole('tab', { name: 'file_store.ts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(agent).toBeVisible()
+  // Arrow navigation, Ctrl+Tab, the open-files menu and overflowing tabs share one selection.
+  await toolbar.getByRole('tab', { name: 'file_store.ts', exact: true }).press('ArrowLeft')
+  await expect(toolbar.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(toolbar.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true })).toBeFocused()
+  await page.keyboard.press('Control+Tab')
+  await expect(toolbar.getByRole('tab', { name: 'file_store.ts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.evaluate(() => {
+    for (let index = 0; index < 9; index++) (window as any).__ambioSourcePreviewStore.getState().open({
+      fileId: `long_workspace_filename_${index}`, workspaceId: 'demo', name: `long_workspace_filename_${index}.ts`, lineStart: 1,
+    })
+  })
+  await expect(toolbar.getByRole('tab')).toHaveCount(11)
+  expect(await toolbar.locator('.source-preview-tabs').evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+  await toolbar.getByRole('button', { name: 'List open files' }).click()
+  await page.getByRole('menu', { name: 'Open files', exact: true }).getByRole('menuitem', { name: 'AmbioCanvas.tsx (unsaved)', exact: true }).click()
+  await expect(editor).toContainText('// my draft')
+  await page.setViewportSize({ width: 900, height: 700 })
+  await expect(toolbar.getByRole('button', { name: 'Code', exact: true })).toBeInViewport()
+  await expect(toolbar.getByRole('button', { name: /^Message agent/ })).toBeInViewport()
+  await expect(branch).toBeInViewport()
+  await page.screenshot({ path: testInfo.outputPath('code-narrow.png') })
+  // Hidden map keyboard handlers never act on a selected map item from the file tabs.
+  const selectedSystem = await page.evaluate(() => {
+    const graph = (window as any).__ambioGraphStore.getState()
+    graph.setSelectedNode(graph.systems[0].id)
+    return graph.systems[0].id
+  })
+  const hiddenCamera = await canvas.locator('.react-flow__viewport').getAttribute('style')
+  await toolbar.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true }).focus()
+  await page.keyboard.press('Delete'); await page.keyboard.down('w')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.keyboard.up('w')
+  expect(await page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe(selectedSystem)
+  expect(await canvas.locator('.react-flow__viewport').getAttribute('style')).toBe(hiddenCamera)
+  await expect(workspace).toBeVisible()
+  await toolbar.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true }).click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Close All', exact: true }).click()
+  await expect(workspace.getByRole('alert')).toContainText('Save your changes')
+  await workspace.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(workspace.locator('.source-preview-empty')).toBeVisible()
+  await expect(workspace).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test('the editor explorer switches between systems and folders without losing either tree', async ({}, testInfo) => {
@@ -5490,7 +5616,7 @@ test('the editor explorer switches between systems and folders without losing ei
   await expect(systemsTab).toHaveAttribute('aria-selected', 'true')
   await system.click()
   await systems.getByRole('button', { name: 'AmbioCanvas.tsx', exact: true }).click()
-  const editorTabs = dialog.getByRole('tablist', { name: 'Open files', exact: true })
+  const editorTabs = page.getByRole('tablist', { name: 'Open files', exact: true })
   await expect(editorTabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
 
   await systemsTab.press('ArrowRight')
@@ -5535,7 +5661,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect(explorer.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(row).toBeFocused()
   await expect(explorer.getByRole('button', { name: 'canvas', exact: true })).toHaveAttribute('aria-expanded', 'true')
-  await expect(dialog.getByRole('tablist', { name: 'Open files' })).toHaveCount(0)
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(0)
 
   await row.press('Shift+F10')
   await action('Copy Relative Path').click()
@@ -5546,7 +5672,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('src/renderer')
   await row.click({ button: 'right' })
   await action('Open').click()
-  await expect(dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
   await row.click({ button: 'right' })
   await action('Show in Systems').click()
   await expect(explorer.getByRole('tab', { name: 'Systems', exact: true })).toHaveAttribute('aria-selected', 'true')
@@ -5634,11 +5760,11 @@ test('the editor shows where you are, follows definitions, reloads disk changes 
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'See' })
   await prose.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:5' }).click()
-  const dialog = page.getByRole('dialog', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
+  const dialog = page.getByRole('region', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
 
   // Where the cursor is: inside renderCanvas, line 5; the file indents by two spaces.
   const crumbs = dialog.getByRole('navigation', { name: 'Where the cursor is' })
-  await expect(crumbs).toContainText('AmbioCanvas.tsx›renderCanvas')
+  await expect(crumbs).toContainText('AmbioCanvas.tsxrenderCanvas')
   const statusLine = dialog.locator('.source-preview-statusline')
   await expect(statusLine).toContainText('Ln 5, Col 1')
   await expect(statusLine).toContainText('TSX')
@@ -5647,48 +5773,48 @@ test('the editor shows where you are, follows definitions, reloads disk changes 
   await page.screenshot({ path: 'test-results/source-editor-navigation.png' })
 
   // Ctrl+click: a name defined in this file goes there; one defined elsewhere opens that file, and Back returns.
-  await dialog.locator('.cm-line', { hasText: 'import React' }).click()
+  await dialog.locator('.cm-line:visible', { hasText: 'import React' }).click()
   await expect(crumbs).not.toContainText('renderCanvas')
-  await dialog.locator('.cm-line', { hasText: 'export function' }).getByText('renderCanvas').click({ modifiers: ['ControlOrMeta'] })
-  await expect(dialog.locator('.source-preview-notice')).toHaveText('This is where renderCanvas is defined.')
-  await dialog.locator('.cm-line', { hasText: '<Canvas />' }).getByText('Canvas', { exact: true }).click({ modifiers: ['ControlOrMeta'] })
-  const docs = page.getByRole('dialog', { name: 'Canvas in docs/ARCHITECTURE.md' })
-  await expect(docs.locator('.source-preview-location')).toHaveText('class Canvas, lines 2–3')
+  await dialog.locator('.cm-line:visible', { hasText: 'export function' }).getByText('renderCanvas').click({ modifiers: ['ControlOrMeta'] })
+  await expect(dialog.locator('.source-preview-notice:visible')).toHaveText('This is where renderCanvas is defined.')
+  await dialog.locator('.cm-line:visible', { hasText: '<Canvas />' }).getByText('Canvas', { exact: true }).click({ modifiers: ['ControlOrMeta'] })
+  const docs = page.getByRole('region', { name: 'Canvas in docs/ARCHITECTURE.md' })
+  await expect(docs.locator('.source-preview-location:visible')).toHaveText('class Canvas, lines 2–3')
 
   // The file it came from stays open in a tab of its own; Ctrl+Tab and the tabs move between them.
-  const tabs = docs.getByRole('tablist', { name: 'Open files' })
+  const tabs = page.getByRole('tablist', { name: 'Open files' })
   await expect(tabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx', 'ARCHITECTURE.md'])
   await expect(tabs.getByRole('tab', { name: 'ARCHITECTURE.md' })).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Control+Tab')
   await expect(dialog).toBeVisible()
   await expect(docs).toBeHidden()
-  await dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'ARCHITECTURE.md' }).click()
+  await page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'ARCHITECTURE.md' }).click()
   await expect(docs).toBeVisible()
   await page.screenshot({ path: 'test-results/source-editor-tabs.png' })
   await docs.getByRole('button', { name: 'Back' }).click()
-  await expect(dialog.locator('.source-preview-location')).toHaveText('line 5')
+  await expect(dialog.locator('.source-preview-location:visible')).toHaveText('line 5')
   await expect(dialog.getByRole('button', { name: 'Back' })).toHaveCount(0)
   // Closing a tab leaves the others open.
-  await dialog.getByRole('button', { name: 'Close ARCHITECTURE.md' }).click()
-  await expect(dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+  await page.getByRole('button', { name: 'Close ARCHITECTURE.md', exact: true }).click()
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
   await expect(dialog).toBeVisible()
 
   // An agent rewrites the file: the untouched editor shows the new version without losing its place.
   await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: canvasSource(original.replace('  const ready = true\n', '  const ready = isReady()\n'), 'h2') }))
   await page.evaluate(() => (window as any).__ambioGraphStore.setState((state: any) => ({ files: state.files.map((file: any) => file.id === 'file_canvas' ? { ...file } : file) })))
-  await expect(dialog.locator('.cm-content')).toContainText('const ready = isReady()')
-  await expect(dialog.locator('.source-preview-notice')).toHaveText('src/renderer/canvas/AmbioCanvas.tsx changed on disk; showing it now.')
+  await expect(dialog.locator('.cm-content:visible')).toContainText('const ready = isReady()')
+  await expect(dialog.locator('.source-preview-notice:visible')).toHaveText('src/renderer/canvas/AmbioCanvas.tsx changed on disk; showing it now.')
   await expect(dialog.getByRole('status')).toHaveCount(0)
 
   // With unsaved edits, a disk change is announced at once instead of on save.
-  await dialog.locator('.cm-line', { hasText: 'return ready' }).click()
+  await dialog.locator('.cm-line:visible', { hasText: 'return ready' }).click()
   await page.keyboard.type('// mine ')
   await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: canvasSource(original.replace('null', 'undefined'), 'h3') }))
   await page.evaluate(() => (window as any).__ambioGraphStore.setState((state: any) => ({ files: state.files.map((file: any) => file.id === 'file_canvas' ? { ...file } : file) })))
   await expect(dialog.getByRole('alert')).toHaveText(/AmbioCanvas\.tsx changed on disk while you were editing\./)
   await expect(dialog.getByRole('alert')).not.toContainText('Nothing was saved')
   await dialog.getByRole('button', { name: 'Use the file on disk' }).click()
-  await expect(dialog.locator('.cm-content')).toContainText('return ready ? canvas : undefined')
+  await expect(dialog.locator('.cm-content:visible')).toContainText('return ready ? canvas : undefined')
 
   // Show on map closes the editor and frames the file.
   await dialog.getByRole('button', { name: 'Show on map' }).click()
@@ -5714,14 +5840,14 @@ test('unsaved edits survive the editor closing unexpectedly and are offered back
   const chip = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Open' })
     .getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:1' })
   await chip.click()
-  const dialog = page.getByRole('dialog', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
+  const dialog = page.getByRole('region', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
 
   // Typing keeps a draft; losing the window (simulated by dropping the viewer without asking) leaves it.
   await dialog.locator('.cm-line').first().click()
   await page.keyboard.press('End')
   await page.keyboard.type(' // draft')
   await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null')?.content, key)).toBe('const a = 1 // draft\n')
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(dialog).toBeHidden()
 
   await page.reload()
@@ -5733,7 +5859,7 @@ test('unsaved edits survive the editor closing unexpectedly and are offered back
   await bar.getByRole('button', { name: 'Restore them' }).click()
   await expect(dialog.locator('.cm-content')).toHaveText('const a = 1 // draft')
   await expect(dialog.getByRole('img', { name: 'Unsaved changes' }).first()).toBeVisible()
-  await dialog.getByRole('button', { name: 'Close AmbioCanvas.tsx' }).click()
+  await page.getByRole('button', { name: 'Close AmbioCanvas.tsx', exact: true }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeNull()
 
@@ -5764,7 +5890,7 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'The threshold is hardcoded' })
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  const dialog = page.getByRole('dialog', { name: `${file} in ${file}` })
+  const dialog = page.getByRole('region', { name: `${file} in ${file}` })
   const editor = dialog.locator('.cm-content')
   await expect(dialog.locator('.source-preview-line-highlighted')).toHaveText('moving = speed > 0.1')
   await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
@@ -5801,10 +5927,10 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   // Closing the editor keeps unsaved changes; closing the file's tab asks first.
   await editor.click()
   await page.keyboard.type('x')
-  await dialog.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(dialog).toBeHidden()
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  await dialog.getByRole('button', { name: `Close ${file.split('/').pop()}` }).click()
+  await page.getByRole('button', { name: `Close ${file.split('/').pop()}`, exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText(`Save your changes to ${file}?`)
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await expect(dialog).toHaveCount(0)

@@ -25,15 +25,16 @@ function FileChip({ relPath, absolute, lines }: { relPath?: string; absolute: st
 
 /**
  * A project file the agent named, however its client wrote it. With a line it
- * opens the source there; without one it shows the file on the map.
+ * opens the source there; without one it follows the current workspace view.
  */
 function CodeChip({ reference, fileId, label, workspaceId, showOnMap }: { reference: CodeReference; fileId?: string; label: string; workspaceId: string; showOnMap: (id: string) => void }) {
   const lines = describeLines(reference)
   // The label is what the agent wrote, even a shortened name.
   if (!fileId) return <code>{label}</code>
   const open = () => {
-    if (!reference.line) { showOnMap(fileId); return }
-    useSourcePreviewStore.getState().open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line, lineEnd: reference.endLine })
+    const editor = useSourcePreviewStore.getState()
+    if (!reference.line && !editor.visible) { showOnMap(fileId); return }
+    editor.open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line ?? 1, lineEnd: reference.endLine, wholeFile: !reference.line })
   }
   return <button type="button" className="ambio-inbox__file-link" title={reference.line ? `Open ${reference.relPath} at ${lines}` : `Show ${reference.relPath} on the map`} onClick={open}>{label}</button>
 }
@@ -108,7 +109,12 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
           const target = architectureLinkTarget(href)
           const reference = target && references.find(item => item.id === target.id && item.type === target.type)
           if (!showOnMap || !reference) return <span>{children}</span>
-          return <button type="button" className="ambio-inbox__file-link" onClick={() => reference.type === 'sheet' ? void useSheetStore.getState().openSheet(workspaceId, reference.id) : showOnMap(reference.id)}>{reference.name}</button>
+          return <button type="button" className="ambio-inbox__file-link" onClick={() => {
+            if (reference.type === 'sheet') {
+              useSourcePreviewStore.getState().hide()
+              void useSheetStore.getState().openSheet(workspaceId, reference.id)
+            } else showOnMap(reference.id)
+          }}>{reference.name}</button>
         } catch { return <span>{children}</span> }
       }
       const target = fileLinkTarget(href, root)

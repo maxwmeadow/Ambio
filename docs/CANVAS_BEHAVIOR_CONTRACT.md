@@ -576,16 +576,27 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   planned files, which have no code to open, keep opening Properties on
   double-click. Double-clicking editable text edits it, as before. (Max,
   2026-11-03.)
-- The code editor keeps one tab per open file, in a strip above it. Closing
-  the editor (Escape, ×, a click outside, Ask agent, Show on map) only hides
-  it: its tabs, unsaved edits included, stay open, and the next file opened
+- Code fills the workspace below the application chrome (Max, 2026-11-17).
+  Systems / Files replaces the Drawings rail, and open tabs occupy the middle
+  of the shared project toolbar. Project/Git and Terminal / Message agent
+  remain accessible. Both views share the existing right panel slot and its
+  animated inset, width and sessions. Map stays mounted and measured, but
+  hidden and inert while Code is in front; its keyboard handlers cannot pan
+  or delete a selected node. Map / Code is an explicit view switch. Escape
+  dismisses the focused editor widget, menu, search or sidebar, never Code.
+  Ask agent retains Code beside the conversation. Map and Show on map only
+  hide Code: its tabs, unsaved edits included, stay open, and the next file opened
   from anywhere joins them as another tab. Tabs close only from the tab
   strip: a tab's ×, a middle-click, or its right-click menu (Close, Close
   Others, Close All); a tab with unsaved changes asks first, each in turn.
   Opening an open file (from chat, search, a symbol row or Back) goes to its
   tab at the new lines, keeping its edits; following a definition opens the
   other file in its own tab. Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown /
-  Ctrl+PageUp switch tabs. Each project's open tabs are kept across restarts.
+  Ctrl+PageUp switch tabs while the editor or its toolbar has focus, without
+  taking terminal/chat input. Arrow keys and Home/End navigate the tab strip;
+  overflowing tabs scroll and an open-files menu activates any tab. The active
+  tab stays visible when space changes. Closing the final tab leaves an empty
+  Code workspace. Each project's open tabs are kept across restarts.
   Past 12 tabs, the least recently used tab without unsaved changes closes.
   (Max, 2026-11-04.)
 - Editable source uses Dark Modern syntax colors for every indexed source
@@ -1001,7 +1012,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The toolbar reads left to right as the screen is laid out (Max, November
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
-  Investigations and Code; Search centred in the window while both sides fit; and
+  Investigations; Search centred in the window while both sides fit; and
   Terminal | Message Agent, the one right-hand panel slot, last. A one-choice
   row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
@@ -1014,9 +1025,12 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   investigations popover under its button (also Tools ▸ Saved
   Investigations…). Recording lives in Tools; an active recording retains a
   visible Stop control.
-- Code opens the editor from the toolbar, View menu or command palette.
-  It restores the project's open tabs or shows the system explorer with an
-  empty editor.
+- Map / Code switches the workspace from the toolbar, View menu or command
+  palette. Code restores the project's open tabs or shows the system explorer
+  with an empty editor. Its toolbar uses open tabs, an open-files menu and
+  compact Go to file search in place of canvas tools and wide search. File
+  search opens a file or symbol in Code without moving the map. Switching
+  views preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
 - The saved project title appears immediately left of the branch control on
@@ -1254,13 +1268,13 @@ the resize SVG remain protected until the harness covers their contracts.
 - Sticky notes render Markdown, including fenced code blocks and inline or
   display LaTeX math, on the canvas and in the editor preview.
   Double-clicking a note (or pressing Enter while it is focused) opens its tab
-  in the same centered code editor dialog as source files. The dialog keeps
+  in the same Code workspace as source files. The workspace keeps
   its size and position when switching between tabs. Opening the same note
   returns to its existing tab. Note and source tabs retain their state when
   switching tabs or hiding the editor.
 - Edit Markdown shows the source alongside a live preview. Typing persists
   serialized updates and blur flushes pending text. Preview or Ctrl/Cmd+Enter
-  returns to the reading view. Escape hides the editor. Empty text is valid.
+  returns to the reading view. Map explicitly leaves Code. Empty text is valid.
   Delete/Backspace removes a selected note on the canvas and edits text normally
   inside the Markdown field. A deleted note disappears while the next layout
   is still being prepared, except when a local draft is kept for recovery.

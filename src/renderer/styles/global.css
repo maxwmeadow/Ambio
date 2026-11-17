@@ -264,31 +264,18 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-symbol-empty-add:hover { border-color: var(--accent); background: var(--bg-raised); color: var(--text-primary); }
 .ambio-symbol-empty-add:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 
-/* Portalled to the document body so React Flow transforms never scale or clip it. */
-.source-preview-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 10000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(18, 23, 21, 0.7);
-  backdrop-filter: blur(1.5px);
-}
-
+/* Portalled into the app workspace, outside React Flow's transforms. */
 .source-preview-dialog {
   display: flex;
-  width: min(1320px, calc(100vw - 48px));
-  height: min(820px, calc(100vh - 48px));
+  width: 100%;
+  height: 100%;
+  min-width: 0;
   overflow: hidden;
-  border: 1px solid #4f5d58;
-  border-radius: 2px;
   background: #d9d7d0;
-  box-shadow: 3px 3px 0 rgba(7, 12, 11, 0.55), 0 22px 60px rgba(0, 0, 0, 0.38);
 }
 
 .source-preview-workspace {
+  container-type: inline-size;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -300,6 +287,7 @@ a { color: var(--accent); text-decoration: none; }
   --source-explorer-guide: #567068;
   display: flex;
   flex: 0 0 clamp(160px, 21%, 250px);
+  max-width: 40%;
   min-width: 0;
   flex-direction: column;
   border-right: 1px solid #485752;
@@ -625,7 +613,7 @@ a { color: var(--accent); text-decoration: none; }
   opacity: 1;
 }
 
-.source-preview-backdrop[hidden],
+.source-preview-dialog[hidden],
 .source-preview-panel[hidden] {
   display: none;
 }
@@ -672,37 +660,18 @@ a { color: var(--accent); text-decoration: none; }
   text-transform: lowercase;
 }
 
-.source-preview-close {
-  display: grid;
-  width: 28px;
-  height: 28px;
-  flex: 0 0 auto;
-  place-items: center;
-  padding: 0;
-  border: 1px solid #18231f;
-  border-radius: 1px;
-  outline: none;
-  background: linear-gradient(180deg, #667570 0%, #3c4945 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
-  color: #f2efe6;
-  font-size: 18px;
-  line-height: 1;
-  text-shadow: 0 1px 0 #17201d;
-}
-
-.source-preview-close:hover,
-.source-preview-close:focus-visible {
-  border-color: #6fa9a0;
-  background: linear-gradient(180deg, #7a8984 0%, #4c5a55 100%);
-  box-shadow: inset 0 0 0 1px #6fa9a0;
-}
-
 .source-preview-actions {
   display: flex;
   min-width: 0;
   flex: 0 1 auto;
   align-items: center;
   gap: 8px;
+}
+
+@container (max-width: 480px) {
+  .source-preview-header { flex-wrap: wrap; gap: 6px; }
+  .source-preview-heading { flex: 1 1 100%; }
+  .source-preview-actions { flex-wrap: wrap; gap: 4px; }
 }
 
 .source-preview-status {
@@ -852,17 +821,6 @@ a { color: var(--accent); text-decoration: none; }
   border-color: #84473f;
   background: #2d1d1c;
   color: #e29a8e;
-}
-
-@media (max-width: 700px) {
-  .source-preview-backdrop {
-    padding: 12px;
-  }
-
-  .source-preview-dialog {
-    width: calc(100vw - 24px);
-    height: calc(100vh - 24px);
-  }
 }
 
 /* ─── Xyflow overrides ──────────────────────────────────────────────────── */

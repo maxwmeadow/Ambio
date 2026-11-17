@@ -155,7 +155,7 @@ function without(state: State, tabId: string): State {
   const tabs = state.tabs.filter(tab => tab.id !== tabId)
   const recent = state.recent.filter(id => id !== tabId)
   const { [tabId]: _closed, ...dirty } = state.dirty
-  if (!tabs.length) return { ...state, tabs, recent, dirty, active: null, visible: false, closing: null, history: [] }
+  if (!tabs.length) return { ...state, tabs, recent, dirty, active: null, closing: null, history: [] }
   return { ...state, tabs, recent, dirty, active: state.active === tabId ? recent[recent.length - 1] ?? tabs[0].id : state.active }
 }
 

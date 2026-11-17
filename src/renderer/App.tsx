@@ -179,6 +179,7 @@ export default function App() {
   const [currentProject, setCurrentProject] = useState<ProjectConfig | null>(
     E2E_MODE && !E2E_HOME && !E2E_SETUP ? E2E_PROJECT : null
   )
+  const codeOpen = useSourcePreviewStore(state => state.visible && state.workspaceId === currentProject?.id)
   // Pending project awaiting setup configuration before indexing starts
   const [pendingSetup, setPendingSetup] = useState<ProjectConfig | null>(
     E2E_SETUP ? E2E_PROJECT : null
@@ -772,6 +773,7 @@ export default function App() {
     'view.explorer': () => { if (currentProject) setExplorerOpen(open => !open) },
     'view.documents': () => { if (currentProject) setDocumentsOpen(!useGraphStore.getState().documentsOpen) },
     'view.reviewChanges': async () => {
+      useSourcePreviewStore.getState().hide()
       const store = useGraphStore.getState()
       if (store.deltaReviewing) {
         store.endDeltaReview(false)
@@ -793,7 +795,12 @@ export default function App() {
       void window.ambio?.clearRecentProjects()
         .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
     },
-    'go.floor': () => { if (currentProject) void useSheetStore.getState().openSheet(currentProject.id, null) },
+    'go.floor': () => {
+      if (currentProject) {
+        useSourcePreviewStore.getState().hide()
+        void useSheetStore.getState().openSheet(currentProject.id, null)
+      }
+    },
     'go.nextSheet': () => stepSheet(1),
     'go.previousSheet': () => stepSheet(-1),
   })
@@ -801,6 +808,7 @@ export default function App() {
   // Next/previous walk the Floor followed by each sheet, wrapping around.
   function stepSheet(direction: 1 | -1) {
     if (!currentProject) return
+    useSourcePreviewStore.getState().hide()
     const { sheets, activeSheetId, openSheet } = useSheetStore.getState()
     const order: Array<string | null> = [null, ...sheets.map(sheet => sheet.id)]
     if (order.length < 2) return
@@ -1032,8 +1040,10 @@ export default function App() {
           onManageAgentConnections={() => emitCommand('agent.connect')}
         />
 
-        {/* Sheet rail + canvas area */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
+        <div className="ambio-workspace">
+        {/* Keep the map measured and mounted while the editor is in front. */}
+        <div className="ambio-map-workspace" style={{ visibility: codeOpen ? 'hidden' : undefined }}
+          aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
           {panels.sheetRail && <SheetRail />}
           <SheetMarkdown />
           {/* The shared sidebar slot reserves one stable width for either panel. */}
@@ -1049,8 +1059,6 @@ export default function App() {
               without re-rendering the canvas that owns the drag. */}
           <BinDragGhostLayer />
 
-          {documentsPanel}
-
           {/* Paint servers every node references. Defined once; renders nothing. */}
           <PaperTextureDefs />
 
@@ -1062,15 +1070,6 @@ export default function App() {
 
           {/* Detail panel (right side) */}
           {panels.detailPanel && <DetailPanel />}
-
-          {/* Search overlay */}
-          {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
-          {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
-
-          {/* The one surface anything is allowed to interrupt you through.
-              Everything below raises into it and renders nothing itself. */}
-          <InterruptionLane />
-
 
           {/* Raises a decision when an agent asks to override a runtime value */}
           <InjectConfirmBanner />
@@ -1099,6 +1098,16 @@ export default function App() {
           {!E2E_MODE && !caseOpen && <OnboardingGuide projectId={currentProject.id} />}
 
           </div>
+        </div>
+        {/* The primary canvas supplies the editor's live notes and map actions;
+            its host portals here so the shell owns the workspace geometry. */}
+        <div id="ambio-code-workspace" className="ambio-code-workspace" hidden={!codeOpen} />
+        <div className="ambio-workspace-overlays" style={{ left: !codeOpen && panels.sheetRail ? 'var(--chrome-rail-width)' : 0 }}>
+          <InterruptionLane />
+        </div>
+        {documentsPanel}
+        {searchOpen && <SearchBar filesOnly={codeOpen} onClose={() => setSearchOpen(false)} />}
+        {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
         </div>
 
       </div>

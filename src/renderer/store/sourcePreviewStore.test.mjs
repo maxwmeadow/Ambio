@@ -57,7 +57,7 @@ test('opening a file that is already open points its tab at the new lines instea
   assert.ok(store().tabs[0].openedAt > before)
 })
 
-test('closing a tab shows the one used before it; the last one puts the editor away', () => {
+test('closing a tab shows the one used before it; the last one leaves an empty Code workspace', () => {
   store().close()
   store().open(at('a'))
   store().open(at('b'))
@@ -70,7 +70,7 @@ test('closing a tab shows the one used before it; the last one puts the editor a
   store().requestClose([id('b'), id('c')])
   assert.deepEqual(store().tabs, [])
   assert.equal(store().active, null)
-  assert.equal(store().visible, false)
+  assert.equal(store().visible, true)
 })
 
 test('tabs with unsaved changes ask before they close, each in turn', () => {

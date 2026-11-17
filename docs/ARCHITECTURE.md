@@ -565,7 +565,7 @@ to API-key billing or another account. Setup and live-account validation:
   projection lands. Retained drafts still provide card data for recovery.
   Canvas cards and the paper in the note panel use `NoteMarkdown` to render the
   same body, with the Markdown math pipeline shared by agent replies.
-  `SourcePreviewHost` provides the centered dialog and tab strip for
+  `SourcePreviewHost` provides the shared Code workspace for
   files and notes and keeps inactive panels mounted. Note tabs hold live text
   sessions for the current project session. The persisted annotation body is the Markdown
   source. Edit Markdown opens a live preview alongside the text field. Typing
@@ -1136,8 +1136,22 @@ same file IDs to open tabs and keep their own expansion and scroll position.
 Their shared row context menu uses file IDs to reveal the matching row
 in the other view and uses the existing canvas navigation, Properties,
 clipboard and desktop shell actions for each supported item.
-The Code command shows the editor and restores saved file tabs for the current project,
-including an empty editor when there are no tabs.
+Map / Code commands switch the workspace below the shared toolbar. App keeps
+the map mounted and measured, but inert and hidden during Code, and provides
+the `ambio-code-workspace` portal target for `SourcePreviewHost`. The editor
+fills that space with the existing Systems / Files explorer. `SourceTabs` renders
+the same tabs in Toolbar, with keyboard navigation, horizontal overflow and an
+open-files menu. Code substitutes these and compact file/symbol search for the
+canvas tools and wide search. File search opens the indexed file directly;
+map navigation explicitly reveals Map. Escape does not leave Code, and closing
+the final tab leaves its empty explorer/editor workspace.
+The Code command restores saved file tabs for the current project.
+Toolbar remains the single owner of the existing Terminal / Message agent
+sidebar; both workspaces reserve its animated `--workbench-sidebar-inset`,
+without recreating sidebar contents or terminal processes during a view switch.
+Ask agent attaches the file or selected lines while retaining Code beside chat.
+App hosts the interruption lane outside the hidden map so decisions remain
+accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
 The primary canvas supplies the editor host with the same note text sessions
 used by the canvas cards, including revision checks, drafts and surface
 editability.

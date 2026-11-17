@@ -18,6 +18,9 @@ export const SHEET_ACTIONS = {
   delete: 'Delete sheet…',
 } as const
 
+/** The project search command's compact label while editing code. */
+export const CODE_SEARCH_LABEL = 'Go to file'
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'
@@ -53,6 +56,7 @@ export type CommandId =
   | 'view.fitView'
   | 'view.terminal'
   | 'view.code'
+  | 'view.map'
   | 'view.documents'
   | 'view.explorer'
   | 'view.zoomSelection'
@@ -147,6 +151,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
   'view.code': { id: 'view.code', label: 'Code', needsProject: true },
+  'view.map': { id: 'view.map', label: 'Map', needsProject: true },
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
   'view.explorer': { id: 'view.explorer', label: 'Model Explorer', accelerator: 'CmdOrCtrl+Shift+O', needsProject: true },
   'view.reviewChanges': { id: 'view.reviewChanges', label: 'Review Changes', needsProject: true },
@@ -259,7 +264,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'view', label: 'View', entries: [
-      command('view.commandPalette'), command('view.search'), command('view.code'), separator,
+      command('view.commandPalette'), command('view.search'), command('view.map'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
           'view.terminal', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',

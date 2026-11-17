@@ -13,9 +13,12 @@ import { useConversationPreferences } from '../store/conversationPreferences'
 import { conversations as threadsOf, turnRequest } from './inboxModel'
 import { apiGetInvestigation, apiListInvestigations } from '../canvas/arcdApi'
 import type { InvestigationDoc } from '../store/graphStore'
+import { openFileCode } from '../canvas/openFileCode'
+import { CODE_SEARCH_LABEL } from '../../shared/appMenu'
 
 interface SearchBarProps {
   onClose: () => void
+  filesOnly?: boolean
 }
 
 function HighlightedMatch({ query, text }: { query: string; text: string }) {
@@ -39,7 +42,7 @@ function HighlightedMatch({ query, text }: { query: string; text: string }) {
  * note opens its sheet and is shown; a conversation opens in the agent panel;
  * an investigation starts its replay.
  */
-export function SearchBar({ onClose }: SearchBarProps) {
+export function SearchBar({ onClose, filesOnly = false }: SearchBarProps) {
   const [query, setQuery] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const [symbols, setSymbols] = useState<SymbolMatch[]>([])
@@ -61,7 +64,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
   const [investigations, setInvestigations] = useState<SearchInvestigation[]>([])
   const sheetIds = sheets.map(sheet => sheet.id).join('|')
   useEffect(() => {
-    if (!workspaceId) return
+    if (!workspaceId || filesOnly) return
     let active = true
     const named = new Map(sheets.map(sheet => [sheet.id, sheet.name]))
     void Promise.all(sheets.map(sheet => fetchSheetLayer(workspaceId, sheet.id).catch(() => null))).then(layers => {
@@ -80,7 +83,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
       .catch(() => {})
     return () => { active = false }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [workspaceId, sheetIds])
+  }, [workspaceId, sheetIds, filesOnly])
   const notes = useMemo<SearchNote[]>(() => [
     ...floorNotes.filter(note => note.kind === 'note').map(note => ({ id: note.id, sheetId: null, sheetName: null, body: note.body })),
     ...onSheets.notes,
@@ -108,8 +111,8 @@ export function SearchBar({ onClose }: SearchBarProps) {
     () => buildSearchResults({
       query, systems, infraNodes, files, symbols,
       sheets, planned: onSheets.planned, notes, conversations: conversationIndex, investigations,
-    }),
-    [query, systems, infraNodes, files, symbols, sheets, onSheets.planned, notes, conversationIndex, investigations],
+    }).filter(result => !filesOnly || result.kind === 'file' || result.kind === 'symbol'),
+    [query, systems, infraNodes, files, symbols, sheets, onSheets.planned, notes, conversationIndex, investigations, filesOnly],
   )
 
   const browsing = !query.trim()
@@ -133,6 +136,10 @@ export function SearchBar({ onClose }: SearchBarProps) {
 
   const navigate = useCallback((result: SearchResult) => {
     onClose()
+    if (filesOnly && result.kind === 'file') {
+      openFileCode(workspaceId, result.file)
+      return
+    }
     const sheetsNow = useSheetStore.getState()
     switch (result.kind) {
       case 'sheet':
@@ -151,12 +158,12 @@ export function SearchBar({ onClose }: SearchBarProps) {
         void apiGetInvestigation(workspaceId, result.investigationId).then(doc => startReplay(doc as InvestigationDoc)).catch(() => {})
         return
     }
-    showOnMap(result.nodeId)
+    if (!filesOnly) showOnMap(result.nodeId)
     if (result.kind === 'symbol') {
       const { fileId, name, kind, lineStart, lineEnd } = result.symbol
       useSourcePreviewStore.getState().open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
     }
-  }, [showOnMap, onClose, workspaceId, startReplay])
+  }, [showOnMap, onClose, workspaceId, startReplay, filesOnly])
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
@@ -183,9 +190,9 @@ export function SearchBar({ onClose }: SearchBarProps) {
       }}
       onWheel={event => event.stopPropagation()}
     >
-      <section className="ambio-search-window" role="dialog" aria-modal="true" aria-label="Search the map">
+      <section className="ambio-search-window" role="dialog" aria-modal="true" aria-label={filesOnly ? CODE_SEARCH_LABEL : 'Search the map'}>
         <header className="ambio-search-header">
-          <h2>Find in project</h2>
+          <h2>{filesOnly ? CODE_SEARCH_LABEL : 'Find in project'}</h2>
           <button type="button" className="ambio-search-close" onClick={onClose} aria-label="Close search">×</button>
         </header>
 
@@ -198,12 +205,12 @@ export function SearchBar({ onClose }: SearchBarProps) {
             ref={inputRef}
             aria-activedescendant={results[activeIdx] ? `ambio-search-result-${results[activeIdx].id}` : undefined}
             aria-controls="ambio-search-results"
-            aria-label="Search the map"
+            aria-label={filesOnly ? CODE_SEARCH_LABEL : 'Search the map'}
             autoComplete="off"
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search systems, files, functions, sheets, notes, conversations…"
+            placeholder={filesOnly ? 'Search filenames, paths, functions or classes…' : 'Search systems, files, functions, sheets, notes, conversations…'}
           />
           <kbd>Esc</kbd>
         </div>
@@ -257,7 +264,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
           {browsing && results.length === 0 && (
             <div className="ambio-search-empty ambio-search-empty--idle">
               <strong>Search the project index</strong>
-              <span>Start with a system, a filename or path fragment, or a function or class name.</span>
+              <span>{filesOnly ? 'Type a filename, path fragment, function or class name.' : 'Start with a system, a filename or path fragment, or a function or class name.'}</span>
             </div>
           )}
         </div>

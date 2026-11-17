@@ -49,7 +49,6 @@ it or saying why in the Done log.
 
 ## Now
 
-- 🚧 `code-workspace` **Make Code a full workspace beside the existing agent/terminal sidebar.** Keep project/Git and sidebar controls in the shared toolbar; replace canvas controls with Map/Code, open tabs and file search in Code view, and replace Drawings with the existing explorer. Preserve editor drafts, map position and sidebar sessions across switches. **Done when:** code fills the workspace, both sidebar routes work unchanged, tabs/search/overflow work and focused UI checks pass. (🚧 Codex, codex/code-workspace, 2026-11-17; requested by Max.)
 
 
 
@@ -495,6 +494,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
 
 ## Done log
+
+- 2026-11-17 `code-workspace` Code fills the workspace with the existing Systems / Files explorer, project/Git controls, toolbar tabs and compact file search. Map / Code preserves the editor, map camera and shared terminal/agent sidebar; Ask agent keeps Code open. Verified types, build, renderer/unit suite (1,116 passed, 7 skipped), 13 focused desktop checks including live PTY and native notes, plus the Git-toolbar workspace check. (`codex/code-workspace`)
 
 - 2026-11-17 `hosting-deploys` Agents place every shipping top-level system on the host that deploys it, not only the server: the mapping brief says a host holds what it builds, runs or serves (frontend included); the infra summary calls a root deploy "the whole repository" instead of `app`; `session_status` lists `unhosted` top-level systems a host's folders cover; a chunk resend may change only `host`. Found on Max's PersonalWebsite, where Railway held only Static Site Server. (`claude/hosting-deploys`)
 

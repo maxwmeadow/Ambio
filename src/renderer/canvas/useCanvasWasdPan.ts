@@ -77,7 +77,7 @@ export function useCanvasWasdPan(
     const owns = () => {
       if (!scope) return true
       const mine = scope.element()
-      if (!mine) return false
+      if (!mine || mine.closest('[inert]')) return false
       const hovered = canvasUnderPointer()
       return hovered ? hovered === mine : scope.fallback
     }
