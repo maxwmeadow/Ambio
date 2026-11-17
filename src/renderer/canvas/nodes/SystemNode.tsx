@@ -452,7 +452,8 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         color: 'var(--text-primary)',
         letterSpacing: '-0.01em',
         lineHeight: 1.25,
-        flex: 1,
+        flex: d.subtitle ? '0 1 auto' : 1,
+        minWidth: 0,
         whiteSpace: 'nowrap',
         overflow: 'hidden',
         textOverflow: 'ellipsis',
@@ -463,6 +464,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           {d.subtitle}
         </span>
       )}
+      {d.subtitle && <span style={{ flex: 1 }} />}
       {source === 'agent' && (
         <span style={{
           fontSize: badgeFont * 0.85,
