@@ -19,6 +19,7 @@ func changedFiles(t *testing.T, server *Server) map[string]map[string]any {
 }
 
 func TestChangesAreStagedUnstagedDiscardedAndCommittedFromTheMenu(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })

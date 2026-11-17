@@ -53,6 +53,7 @@ func focusedStatus(t *testing.T, server *Server) checkoutStatus {
 }
 
 func TestFetchPullAndPushKeepTheCheckoutInStepWithItsRemote(t *testing.T) {
+	t.Parallel()
 	remote, repo, teammate := newSyncedCheckout(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -99,6 +100,7 @@ func TestFetchPullAndPushKeepTheCheckoutInStepWithItsRemote(t *testing.T) {
 }
 
 func TestGitsRefusalsAreSaidPlainlyAndNothingIsForced(t *testing.T) {
+	t.Parallel()
 	remote, repo, teammate := newSyncedCheckout(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -138,6 +140,7 @@ func TestGitsRefusalsAreSaidPlainlyAndNothingIsForced(t *testing.T) {
 }
 
 func TestABranchWithNoRemoteHasNowhereToPublish(t *testing.T) {
+	t.Parallel()
 	repo := newCheckoutRepo(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
@@ -181,6 +184,7 @@ func TestSignInAndNetworkFailuresAreExplained(t *testing.T) {
 }
 
 func TestBranchesAreListedCreatedAndDeletedOnlyWhenSafe(t *testing.T) {
+	t.Parallel()
 	_, repo, _ := newSyncedCheckout(t)
 	server := openCheckoutServer(t, t.TempDir(), repo)
 	t.Cleanup(func() { server.closeDB("ws") })
