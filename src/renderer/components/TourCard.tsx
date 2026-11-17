@@ -45,8 +45,21 @@ const WINDOWS = [
   '[aria-modal="true"]',
 ].join(', ')
 
+/**
+ * Anything that presents itself as a window or side panel. One of these that
+ * appears after the stop settled, and is not what the stop shows, is a window
+ * the person opened: the tour steps aside for it. No list of particular
+ * panels to keep up to date: a new one is covered the day it is written.
+ */
+const WINDOW_LIKE = '[role="dialog"], [role="alertdialog"], [aria-modal="true"], aside[aria-label], [role="complementary"]'
+
 /** Small things opened from the spotlight: lit and live beside it. */
 const LIT = ['.ambio-context-menu', '.ambio-menubar__dropdown', '.ambio-detail-panel', '.ambio-lane'].join(', ')
+
+/** Window-like elements on screen now: a stop's baseline, taken once it has settled. */
+export function visibleWindows(): Set<Element> {
+  return new Set([...document.querySelectorAll(WINDOW_LIKE)].filter(element => boxOf(element)))
+}
 
 function boxOf(element: Element): Box | null {
   const rect = element.getBoundingClientRect()
@@ -82,12 +95,16 @@ function onTop(element: HTMLElement) {
 }
 
 /** Whether a window is in front, and what else is lit, for this stop right now. */
-function findOverlays(stop: TourStop): { aside: boolean; lit: HTMLElement[] } {
+function findOverlays(stop: TourStop, baseline: Set<Element>): { aside: boolean; lit: HTMLElement[] } {
   // What the stop itself shows is never "in the way" of it.
   const own = targetElements([...(stop.targets ?? []), ...(stop.also ?? [])])
   const ours = (element: Element) => !!element.closest('.ambio-tour')
     || own.some(target => target === element || target.contains(element) || element.contains(target))
   for (const element of document.querySelectorAll(WINDOWS)) {
+    if (boxOf(element) && !ours(element)) return { aside: true, lit: [] }
+  }
+  for (const element of document.querySelectorAll(WINDOW_LIKE)) {
+    if (baseline.has(element) || element.matches(LIT) || element.closest(LIT)) continue
     if (boxOf(element) && !ours(element)) return { aside: true, lit: [] }
   }
   const lit = [...document.querySelectorAll<HTMLElement>(LIT)].filter(element => boxOf(element) && !ours(element) && onTop(element))
@@ -213,6 +230,8 @@ export function TourCard() {
   const live = useRef<{ target: HTMLElement | null; lit: HTMLElement[] }>({ target: null, lit: [] })
   const pointer = useRef<{ x: number; y: number } | null>(null)
   const previousStop = useRef<TourStop | undefined>(undefined)
+  // Windows already open when the stop settled (see findOverlays).
+  const baseline = useRef<Set<Element>>(new Set())
   const asideRef = useRef(aside)
   asideRef.current = aside
   const stopRef = useRef(stop)
@@ -251,7 +270,10 @@ export function TourCard() {
         const place = placeCard(target?.box ?? null, holes, card.current?.offsetHeight || height)
         await frameMap(place.left + cardWidth())
       }
-      if (!left) setChanging(false)
+      if (left) return
+      // What is already open now belongs to the stop; anything that opens later is the person's.
+      baseline.current = visibleWindows()
+      setChanging(false)
     })()
     return () => {
       left = true
@@ -309,7 +331,7 @@ export function TourCard() {
     if (!open) { setSpot(NO_SPOT); setAside(false); return }
     let frame = 0
     const measure = () => {
-      const overlays = findOverlays(stop)
+      const overlays = findOverlays(stop, baseline.current)
       // While the stop is changing, its own panels come and go: not a window
       // the person opened.
       setAside(!changingRef.current && overlays.aside)
