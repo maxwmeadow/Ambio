@@ -494,7 +494,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
-- 2026-11-17 `remote-branches` The branch list shows branches only on a remote after the local ones ("on origin"); choosing one runs `git switch --track` and puts the Floor on it. Found on Max's PersonalWebsite, where two GitHub branches were missing from the picker. (`claude/remote-branches`)
+- 2026-11-17 `remote-branches` The branch list shows branches only on a remote after the local ones ("on origin"); choosing one runs `git switch --track` and puts the Floor on it. Found on Max's PersonalWebsite, where two GitHub branches were missing from the picker. Fetches now prune, and the open list reloads when a fetch finishes. (`claude/remote-branches`, `claude/fetch-prune`)
 - 2026-11-17 `hosting-deploys` Agents place every shipping top-level system on the host that deploys it, not only the server: the mapping brief says a host holds what it builds, runs or serves (frontend included); the infra summary calls a root deploy "the whole repository" instead of `app`; `session_status` lists `unhosted` top-level systems a host's folders cover; a chunk resend may change only `host`. Found on Max's PersonalWebsite, where Railway held only Static Site Server. (`claude/hosting-deploys`)
 
 - 2026-11-17 `reasoning-map-buttons` Removed Show on map buttons from reasoning and tool details for Ambio chat, connected clients and recorded external activity. (`main`)

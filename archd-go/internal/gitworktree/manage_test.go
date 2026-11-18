@@ -1,6 +1,7 @@
 package gitworktree
 
 import (
+	"context"
 	"strings"
 	"testing"
 )
@@ -56,6 +57,34 @@ func TestRemoteOnlyBranchesListsWhatHasNoLocalBranchAndSwitchesToIt(t *testing.T
 	}
 	if err := SwitchToRemote(repo, "origin/missing"); err == nil {
 		t.Fatal("switching to a missing remote branch succeeded")
+	}
+}
+
+func TestFetchDropsABranchDeletedOnTheRemote(t *testing.T) {
+	remote := t.TempDir()
+	headGit(t, remote, "init", "--bare", "-b", "main")
+	repo := t.TempDir()
+	headGit(t, repo, "init", "-b", "main")
+	headGit(t, repo, "config", "user.email", "ambio-test@example.com")
+	headGit(t, repo, "config", "user.name", "Ambio Test")
+	headGit(t, repo, "commit", "--allow-empty", "-m", "first")
+	headGit(t, repo, "remote", "add", "origin", remote)
+	headGit(t, repo, "push", "-u", "origin", "main", "main:spike")
+	headGit(t, remote, "branch", "-D", "spike")
+
+	if err := Fetch(context.Background(), repo); err != nil {
+		t.Fatal(err)
+	}
+	locals, err := LocalBranches(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	remoteOnly, err := RemoteOnlyBranches(repo, locals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remoteOnly) != 0 {
+		t.Fatalf("remote only after the remote deleted spike = %#v, want none", remoteOnly)
 	}
 }
 

@@ -105,6 +105,10 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     agents: [],
   } : repository ? undefined : floorRow
   const branchList = useMemo(() => buildBranchRows(branches, query), [branches, query])
+  const fetchedAt = syncTarget?.fetchedAt
+  const listOpen = branches !== null
+  // When the remote had last been fetched as the open list was read.
+  const listedAfterFetch = useRef<number | undefined>(undefined)
   const others = rows.filter(row => !row.focused)
   // The branch menu proper, as opposed to a review, a folder of repositories
   // or a folder without Git. Its header stays put while the branch list is
@@ -271,11 +275,24 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
 
   const toggleBranches = () => {
     if (branches) { closeBranches(); setNotice(null); return }
+    listedAfterFetch.current = fetchedAt
     void act('branches', async () => {
       setBranches(await apiListBranches(workspaceId, repository))
       return null
     })
   }
+
+  // A fetch that finishes while the list is open (the one opening the popover
+  // starts, or Check for updates) can add or drop remote branches: list again.
+  useEffect(() => {
+    if (!listOpen || fetchedAt === listedAfterFetch.current) return
+    listedAfterFetch.current = fetchedAt
+    let current = true
+    apiListBranches(workspaceId, repository)
+      .then(listing => { if (current) setBranches(open => open ? listing : open) })
+      .catch(() => {})
+    return () => { current = false }
+  }, [fetchedAt, listOpen, workspaceId, repository])
 
   const switchTo = (branch: { name: string; rootId?: string; worktreePath?: string; remote?: string }) => act(`switch:${branch.name}`, async () => {
     if (branch.worktreePath) return `${branch.name} is checked out in ${branch.worktreePath}.`

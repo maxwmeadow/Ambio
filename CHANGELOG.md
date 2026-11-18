@@ -9,7 +9,8 @@ in the app as "What's New" after updating, so write it for users.
 
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer
-  and switches the Floor to it.
+  and switches the Floor to it. The list updates when Ambio finishes
+  checking the remote, and branches deleted there drop out of it.
 
 - Mapping puts your whole app on the host that deploys it. When Railway
   or a similar host builds and serves the project, every part it ships now

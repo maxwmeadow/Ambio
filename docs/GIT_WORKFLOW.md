@@ -29,7 +29,9 @@ pull makes Api depend on Storage".
    secondary.
 3. **Git only when asked.** Nothing runs in the background except reading
    status and, when the popover opens, a fetch (which changes only
-   remote-tracking refs, never your files or branches).
+   remote-tracking refs, never your files or branches). Fetches prune, so a
+   branch deleted on the remote leaves the branch list and its local branch
+   shows as gone from the remote.
 4. **Never destructive by surprise.** Fast-forward pulls only until merge
    lands. No force push, no reset, no rebase, no branch deletion without a
    confirmation of its own that names what is lost.
@@ -104,6 +106,7 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
 - **Then one row per branch only on a remote**, such as a branch pushed from
   another computer or opened on GitHub: its name without the remote, *on
   origin*, and its last commit. A name on several remotes is listed once.
+  A fetch that finishes while the list is open lists the branches again.
 - **The row is the switch.** Clicking it switches the Floor to that branch, or
   for a branch open in another worktree shows that checkout instead (Git keeps
   a branch in one worktree at a time). A branch only on a remote is checked
