@@ -422,7 +422,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     const name = row.name as AmbioCommandName
     if (name === 'ask' || name === 'propose' || name === 'build') setMode(name)
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
-    else if (name === 'attach') setPickerOpen(true)
+    else if (name === 'attach') { setPickerOpen(true); return }
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
     else if (name === 'usage') setUsageOpen('current')
     else if (name === 'usage-all') setUsageOpen('all')
