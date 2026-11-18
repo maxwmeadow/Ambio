@@ -118,9 +118,11 @@
 .review-changes--code .review-changes__day h3 { background: #1f2825; }
 .review-changes--code .review-changes__entry { border-bottom-color: #33403b; }
 .review-changes--code :is(.review-changes__entry-head, .review-changes__file, .ambio-delta__claim-head):hover { background: #303e38; }
-.review-changes--code .ambio-delta__claim { border-bottom-color: #33403b; background: none; }
-.review-changes--code .ambio-delta__claim-title { font-size: 12px; }
-.review-changes--code .ambio-delta__claim-meta { color: var(--delta-muted); }
+.review-changes--code .ambio-delta__claim { padding-bottom: 4px; border-bottom: 1px solid #33403b; background: none; }
+.review-changes--code .ambio-delta__claim:last-child { border-bottom: 0; }
+.review-changes--code .ambio-delta__claim-head { display: grid; gap: 2px; width: 100%; padding-top: 6px; padding-bottom: 4px; color: inherit; text-align: left; }
+.review-changes--code .ambio-delta__claim-title { font-size: 12px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.review-changes--code .ambio-delta__claim-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--delta-muted); font-size: 11px; }
 .review-changes--code [data-sign='add'],
 .review-changes--code .review-changes__status[data-status='added'] { color: #6cc57f; }
 .review-changes--code [data-sign='remove'],

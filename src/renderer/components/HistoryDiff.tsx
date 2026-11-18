@@ -25,7 +25,8 @@ export function HistoryDiff({ request, active }: { request: DiffRequest; active:
     setVersions(null); setError('')
     window.ambio.changeHistoryVersions(request.workspaceId, request.source, request.path, request.previousPath)
       .then(loaded => { if (current) setVersions(loaded) })
-      .catch(reason => { if (current) setError(reason instanceof Error ? reason.message : String(reason)) })
+      // Electron prefixes a handler's error with the channel; the person needs only the reason.
+      .catch(reason => { if (current) setError(String(reason instanceof Error ? reason.message : reason).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')) })
     return () => { current = false }
   }, [request.workspaceId, request.source, request.path, request.previousPath])
 
