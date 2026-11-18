@@ -275,7 +275,6 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .source-preview-workspace {
-  container-type: inline-size;
   display: flex;
   flex: 1;
   min-width: 0;
@@ -286,8 +285,8 @@ a { color: var(--accent); text-decoration: none; }
   --source-explorer-row-height: 27px;
   --source-explorer-guide: #567068;
   display: flex;
-  flex: 0 0 clamp(160px, 21%, 250px);
-  max-width: 40%;
+  position: relative;
+  flex: 0 0 250px;
   min-width: 0;
   flex-direction: column;
   border-right: 1px solid #485752;
@@ -297,6 +296,23 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .source-explorer[data-collapsed] { flex-basis: 36px; }
+
+.source-explorer__resize {
+  position: absolute;
+  inset: 0 -4px 0 auto;
+  z-index: 2;
+  width: 7px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.source-explorer__resize::after {
+  position: absolute;
+  inset: 0 auto 0 3px;
+  width: 2px;
+  content: '';
+}
+.source-explorer__resize:is(:hover, :active, :focus-visible)::after { background: #84bbaa; }
+.source-explorer__resize:focus-visible { outline: none; }
 
 .source-explorer__header {
   display: flex;
@@ -498,19 +514,6 @@ a { color: var(--accent); text-decoration: none; }
 
 .source-explorer__empty { margin: 8px 10px; color: #a9b4af; font-size: 12px; }
 
-.source-preview-header {
-  display: flex;
-  min-height: 48px;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 8px 10px 9px 12px;
-  border-bottom: 1px solid #1d2925;
-  background: linear-gradient(180deg, #4a5a56 0%, #2c3935 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13);
-}
-
 .source-preview-panel {
   display: flex;
   flex: 1;
@@ -529,15 +532,21 @@ a { color: var(--accent); text-decoration: none; }
   text-align: center;
 }
 
-/* The strip stays in place while switching between files and notes. */
+/* One rail aligned with the explorer header. The active tab touches the editor. */
+.source-tab-rail {
+  display: flex;
+  height: 33px;
+  flex: none;
+  align-items: stretch;
+  background: #1c2522;
+  box-shadow: inset 0 -1px #394741;
+}
+
 .source-preview-tabs {
   display: flex;
-  flex-shrink: 0;
-  align-items: flex-end;
-  gap: 2px;
+  flex: 1;
+  min-width: 0;
   overflow-x: auto;
-  padding: 5px 8px 0;
-  background: #1c2522;
   scrollbar-width: none;
 }
 
@@ -547,32 +556,46 @@ a { color: var(--accent); text-decoration: none; }
   flex: 0 0 auto;
   align-items: center;
   gap: 5px;
-  padding: 0 4px 0 2px;
-  border: 1px solid #2b3733;
-  border-bottom: 0;
-  background: #26312d;
+  padding: 0 7px 0 2px;
+  border-top: 2px solid transparent;
+  border-right: 1px solid #394741;
   color: #a9b4af;
 }
 
 .source-preview-tab:hover {
-  background: #2e3a36;
+  background: #25312c;
   color: #e3e8e4;
 }
 
-.source-preview-tab-active {
-  border-color: #4f5f5a;
-  background: #4a5a56;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.13);
-  color: #fffdf5;
+.source-preview-tab-active,
+.source-preview-tab-active:hover {
+  border-top-color: #84bbaa;
+  background: #111719;
+  color: #f2f2e9;
 }
 
-.source-preview-tab-active:hover {
-  background: #4a5a56;
+.source-tabs-menu {
+  align-self: center;
+  display: grid;
+  flex: 0 0 23px;
+  height: 23px;
+  margin: 0 6px;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #afc4ba;
 }
+.source-tabs-menu:hover,
+.source-tabs-menu[aria-expanded='true'] { background: #34453e; color: #f2f2e9; }
 
 .source-preview-tab button[role='tab'] {
-  overflow: hidden;
-  padding: 6px 4px 6px 8px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 7px;
+  padding: 6px 3px 6px 8px;
   border: 0;
   outline: none;
   background: none;
@@ -582,6 +605,9 @@ a { color: var(--accent); text-decoration: none; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.source-preview-tab button[role='tab'] svg { flex: none; color: #86b5a5; }
+.source-preview-tab button[role='tab'] span { overflow: hidden; text-overflow: ellipsis; }
 
 .source-preview-tab button[role='tab']:focus-visible {
   text-decoration: underline;
@@ -618,29 +644,6 @@ a { color: var(--accent); text-decoration: none; }
   display: none;
 }
 
-.source-preview-heading {
-  min-width: 0;
-}
-
-.source-preview-path {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  color: #fffdf5;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.25;
-  text-shadow: 0 1px 0 #14201c;
-  white-space: nowrap;
-}
-
-.source-preview-path-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 /* Unsaved changes: a dot beside the name, as editors mark a dirty tab. */
 .source-preview-unsaved {
   width: 7px;
@@ -649,42 +652,6 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 50%;
   background: #e8c170;
   box-shadow: 0 0 0 2px rgba(232, 193, 112, 0.18);
-}
-
-.source-preview-location {
-  margin-top: 3px;
-  color: #bac5c0;
-  font-family: var(--font-mono);
-  font-size: 8.5px;
-  line-height: 1.2;
-  text-transform: lowercase;
-}
-
-.source-preview-actions {
-  display: flex;
-  min-width: 0;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 8px;
-}
-
-@container (max-width: 480px) {
-  .source-preview-header { flex-wrap: wrap; gap: 6px; }
-  .source-preview-heading { flex: 1 1 100%; }
-  .source-preview-actions { flex-wrap: wrap; gap: 4px; }
-}
-
-.source-preview-status {
-  overflow: hidden;
-  color: #bac5c0;
-  font-family: var(--font-mono);
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.source-preview-status-error {
-  color: #f0a397;
 }
 
 .source-preview-button {
@@ -728,60 +695,45 @@ a { color: var(--accent); text-decoration: none; }
   flex: 1 1 260px;
 }
 
-/* Where the cursor is: system › file › class › function. */
-.source-preview-breadcrumb {
+.source-preview-statusline {
+  container-type: inline-size;
   display: flex;
   min-height: 24px;
-  flex-shrink: 0;
+  flex: none;
   align-items: center;
-  gap: 5px;
+  gap: 12px;
   overflow: hidden;
-  padding: 0 12px;
-  border-bottom: 1px solid #b9b6ad;
-  background: #e6e4dd;
-  color: #4b5753;
+  padding: 0 10px;
+  border-top: 1px solid #37443e;
+  background: #1c2522;
+  color: #afbbb4;
   font-family: var(--font-mono);
   font-size: 10.5px;
   white-space: nowrap;
 }
-
-.source-preview-breadcrumb button {
-  padding: 1px 3px;
-  border: 0;
-  border-radius: 1px;
-  background: none;
-  color: #2f5d50;
-  font: inherit;
-  cursor: pointer;
-}
-
-.source-preview-breadcrumb button:hover,
-.source-preview-breadcrumb button:focus-visible {
-  background: #d3dcd5;
-  outline: none;
-}
-
-.source-preview-statusline {
+.source-preview-statusline button {
   display: flex;
-  min-height: 22px;
-  flex-shrink: 0;
   align-items: center;
-  gap: 14px;
-  padding: 0 12px 2px;
-  color: #3f4a46;
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  white-space: nowrap;
-}
-
-.source-preview-notice {
+  gap: 4px;
+  max-width: 150px;
   overflow: hidden;
-  color: #2f5d50;
-  text-overflow: ellipsis;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: #b2d6c9;
+  font: inherit;
 }
-
-.source-preview-statusline-end {
-  margin-left: auto;
+.source-preview-statusline button:hover,
+.source-preview-statusline button:focus-visible { background: #34453e; }
+.source-preview-statusline nav { min-width: 0; overflow: hidden; }
+.source-preview-statusline nav button { display: block; max-width: 100%; text-overflow: ellipsis; }
+.source-preview-notice { overflow: hidden; min-width: 0; color: #b2d6c9; text-overflow: ellipsis; }
+.source-preview-notice:empty { position: absolute; }
+.source-preview-notice[data-error] { color: #f0a397; }
+.source-preview-format { display: flex; gap: 12px; margin-left: auto; }
+@container (max-width: 360px) {
+  .source-preview-format > span:not(:first-child) { display: none; }
 }
 
 .source-preview-code {
@@ -790,10 +742,7 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  margin: 6px;
-  border: 1px solid #4d5955;
   background: #111719;
-  box-shadow: inset 1px 1px 3px rgba(0, 0, 0, 0.68);
   font-family: var(--font-mono);
   font-size: 12px;
   tab-size: 4;

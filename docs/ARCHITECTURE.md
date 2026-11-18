@@ -1139,16 +1139,19 @@ clipboard and desktop shell actions for each supported item.
 Map / Code commands switch the workspace below the shared toolbar. App keeps
 the map mounted and measured, but inert and hidden during Code, and provides
 the `ambio-code-workspace` portal target for `SourcePreviewHost`. The editor
-fills that space with the existing Systems / Files explorer. `SourceTabs` renders
-the same tabs in Toolbar, with keyboard navigation, horizontal overflow and an
-open-files menu. Code substitutes these and compact file/symbol search for the
-canvas tools and wide search. File search opens the indexed file directly;
+fills that space with the Systems / Files explorer. The explorer's divider
+resizes by pointer or keyboard and remembers the preferred width in
+`ambio:source-explorer-width`. It narrows when the editor needs space.
+`SourceTabs` renders one strip above the editor with keyboard navigation,
+horizontal scrolling and a menu that appears when tabs overflow. The global
+toolbar keeps compact file/symbol search in Code. File search opens the indexed file directly;
 map navigation explicitly reveals Map. Escape does not leave Code, and closing
 the final tab leaves its empty explorer/editor workspace.
 The Code command restores saved file tabs for the current project.
 Toolbar remains the single owner of the existing Terminal / Message agent
 sidebar; both workspaces reserve its animated `--workbench-sidebar-inset`,
 without recreating sidebar contents or terminal processes during a view switch.
+Code uses a flat seam at the shared sidebar edge. Map keeps its panel shadow.
 Ask agent attaches the file or selected lines while retaining Code beside chat.
 App hosts the interruption lane outside the hidden map so decisions remain
 accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
@@ -1191,7 +1194,7 @@ events) touched it in this editor; otherwise it is an agent's when every
 author since the commit was an agent, else unattributed - the journal knows
 files, not lines. Revert replaces a chunk with the committed lines in the
 file's own line break. The outline (`sourceOutline.ts`) maps the indexed
-symbols to positions and through edits, for the breadcrumb and same-file
+symbols to positions and through edits, for the current symbol in the status bar and same-file
 Ctrl+click; other names resolve through `symbolLookup.ts`, and following one
 pushes the current place on `useSourcePreviewStore`'s history for Back. The
 dialog watches its file's record in the graph store: a `file:updated` patch

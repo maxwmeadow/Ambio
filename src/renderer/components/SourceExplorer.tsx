@@ -30,6 +30,10 @@ type Entry = { id: string; label: string; parent: string | null } & (
 const UNSORTED = 'source-explorer:unsorted'
 const DOCUMENTS = 'source-explorer:documents'
 const NOTES = 'source-explorer:notes'
+const EXPLORER_WIDTH_KEY = 'ambio:source-explorer-width'
+const DEFAULT_EXPLORER_WIDTH = 250
+const MIN_EXPLORER_WIDTH = 160
+const MAX_EXPLORER_WIDTH = 520
 const VIEWS = { systems: 'Systems', files: 'Files' } as const
 type View = keyof typeof VIEWS
 const views: View[] = ['systems', 'files']
@@ -168,6 +172,33 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
   }))
   const [view, setView] = useState<View>('systems')
   const [visible, setVisible] = useState(true)
+  const explorer = useRef<HTMLElement>(null)
+  const dragStart = useRef({ x: 0, width: 0 })
+  const [space, setSpace] = useState<number | null>(null)
+  const [preferredWidth, setPreferredWidth] = useState(() => {
+    try { return Number(localStorage.getItem(EXPLORER_WIDTH_KEY)) || null } catch { return null }
+  })
+  // Leave room for the editor even when the right panel is wide. Keep the
+  // preferred width so it returns when the workspace has room again.
+  const available = space ?? 1200
+  const maxWidth = Math.min(MAX_EXPLORER_WIDTH, Math.round(Math.max(available * .4, available - 280)))
+  const minWidth = Math.min(MIN_EXPLORER_WIDTH, maxWidth)
+  const defaultWidth = Math.min(DEFAULT_EXPLORER_WIDTH, Math.round(available * .21))
+  const width = Math.max(minWidth, Math.min(maxWidth, preferredWidth ?? defaultWidth))
+  const resize = (next: number) => setPreferredWidth(Math.max(minWidth, Math.min(maxWidth, next)))
+  useLayoutEffect(() => {
+    const workspace = explorer.current?.parentElement
+    if (!workspace) return
+    const measure = () => { if (workspace.clientWidth) setSpace(workspace.clientWidth) }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(workspace)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (preferredWidth === null) return
+    try { localStorage.setItem(EXPLORER_WIDTH_KEY, String(preferredWidth)) } catch { /* session only */ }
+  }, [preferredWidth])
   const [menu, setMenu] = useState<Menu | null>(null)
   const [revealed, setRevealed] = useState<{ panel: View; id: string } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -398,7 +429,33 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     </ul>
   )
 
-  return <aside className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}>
+  return <aside ref={explorer} className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}
+    style={visible ? { flexBasis: width } : undefined}>
+    {visible && <div className="source-explorer__resize" role="separator" aria-label="Editor explorer width"
+      aria-orientation="vertical" aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth}
+      tabIndex={0} title="Drag to resize"
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        dragStart.current = { x: event.clientX, width }
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={event => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          resize(dragStart.current.width + event.clientX - dragStart.current.x)
+        }
+      }}
+      onDoubleClick={() => {
+        setPreferredWidth(null)
+        try { localStorage.removeItem(EXPLORER_WIDTH_KEY) } catch { /* session only */ }
+      }}
+      onKeyDown={event => {
+        const next = event.key === 'ArrowLeft' ? width - 24 : event.key === 'ArrowRight' ? width + 24
+          : event.key === 'Home' ? minWidth : event.key === 'End' ? maxWidth : null
+        if (next === null) return
+        event.preventDefault()
+        resize(next)
+      }} />}
     <div className="source-explorer__header">
       <button className="source-explorer__toggle" type="button" aria-expanded={visible}
         aria-label={visible ? 'Hide editor explorer' : 'Show editor explorer'}

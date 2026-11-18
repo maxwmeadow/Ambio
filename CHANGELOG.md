@@ -7,9 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Code now fills the workspace, with Systems / Files on the left and open tabs
-  in the project toolbar. Switch between Map and Code while keeping your edits,
-  terminal sessions and agent conversation open. Ask agent works beside your code.
+- Code fills the workspace with a resizable Systems / Files explorer, a single
+  tab strip above the editor and a status bar below. Switch between Map and Code
+  while keeping your edits, terminal sessions and agent conversation open.
+  Right-click source to save, ask an agent about it or show it on the map.
 
 - Mapping puts your whole app on the host that deploys it. When Railway
   or a similar host builds and serves the project, every part it ships now

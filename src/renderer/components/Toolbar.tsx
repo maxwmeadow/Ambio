@@ -20,7 +20,6 @@ import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
 import { CODE_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { SourceTabs } from './SourceTabs'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -141,7 +140,9 @@ export function Toolbar({
           <div className="ambio-command-separator" />
 
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Workspace view">
-            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} active={!codeOpen} ariaPressed={!codeOpen} />
+            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} active={!codeOpen} ariaPressed={!codeOpen}>
+              <InboxIcon name="map" size={14} />
+            </ChromeButton>
             <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} active={codeOpen} ariaPressed={codeOpen}>
               <InboxIcon name="code" size={14} />
             </ChromeButton>
@@ -202,8 +203,7 @@ export function Toolbar({
           </>}
         </div>
 
-        {codeOpen ? <div className="source-tabs-toolbar">
-          <SourceTabs />
+        {codeOpen ? <div className="ambio-command-group ambio-command-group--code-search">
           <ChromeButton onClick={onSearch} label={CODE_SEARCH_LABEL} shortcut={formatAccelerator(COMMANDS['view.search'].accelerator!, currentPlatform())}>
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
           </ChromeButton>
@@ -240,7 +240,8 @@ export function Toolbar({
       </header>
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
-      <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-closing={sidebarPresence.closing || undefined}
+      <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-code-view={codeOpen || undefined}
+        data-closing={sidebarPresence.closing || undefined}
         aria-hidden={sidebarPresence.closing || undefined} ref={element => { if (element) element.inert = sidebarPresence.closing || !sidebarPresence.mounted }}>
         <SendToAgentDialog key={workspaceId} isOpen={shownSidebar === 'agent'} onClose={() => setSidebar(null)} onManageConnections={onManageAgentConnections} onResize={resizeSidebar} />
         {terminalMounted && <Suspense fallback={null}><TerminalPanel key={`terminal:${workspaceId}`} workspaceId={workspaceId} open={shownSidebar === 'terminal'} width={sidebarWidth} onResize={resizeSidebar} onClose={() => setSidebar(null)} /></Suspense>}

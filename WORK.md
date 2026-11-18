@@ -495,6 +495,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-17 `code-workspace-polish` Moved the tabs against the editor, pared back the editor header, added a Map icon, made the file explorer resizable and gave Code a flat seam beside the shared sidebar. (`codex/code-workspace`)
+
 - 2026-11-17 `code-workspace` Code fills the workspace with the existing Systems / Files explorer, project/Git controls, toolbar tabs and compact file search. Map / Code preserves the editor, map camera and shared terminal/agent sidebar; Ask agent keeps Code open. Verified types, build, renderer/unit suite (1,116 passed, 7 skipped), 13 focused desktop checks including live PTY and native notes, plus the Git-toolbar workspace check. (`codex/code-workspace`)
 
 - 2026-11-17 `hosting-deploys` Agents place every shipping top-level system on the host that deploys it, not only the server: the mapping brief says a host holds what it builds, runs or serves (frontend included); the infra summary calls a root deploy "the whole repository" instead of `app`; `session_status` lists `unhosted` top-level systems a host's folders cover; a chunk resend may change only `host`. Found on Max's PersonalWebsite, where Railway held only Static Site Server. (`claude/hosting-deploys`)

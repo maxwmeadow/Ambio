@@ -74,9 +74,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Search and Model Explorer open the Floor for a live target outside the
   current sheet's scope.
   A file chip that names a line, or a symbol chip, opens the source viewer at
-  that line or definition instead, leaving the map where it is. The viewer's
-  Show on map (and its breadcrumb's system) closes it, after asking about
-  unsaved changes, and takes the same flight to the file or system.
+  that line or definition instead, leaving the map where it is. Show on Map
+  in the editor menu takes the same flight to the file and keeps its tab
+  and edits open. The explorer still provides navigation to systems.
 - Initial viewport is `{ x: 0, y: 0, zoom: 0.5 }`, followed by `fitView` with
   `0.14` padding.
 - Automatic live-growth reframes are debounced through classification and
@@ -577,10 +577,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   double-click. Double-clicking editable text edits it, as before. (Max,
   2026-11-03.)
 - Code fills the workspace below the application chrome (Max, 2026-11-17).
-  Systems / Files replaces the Drawings rail, and open tabs occupy the middle
-  of the shared project toolbar. Project/Git and Terminal / Message agent
-  remain accessible. Both views share the existing right panel slot and its
-  animated inset, width and sessions. Map stays mounted and measured, but
+  Systems / Files replaces the Drawings rail. Open tabs form a single row
+  above the code, aligned with the explorer header. Project/Git and Terminal /
+  Message agent remain accessible. Both views share the right panel slot and its
+  animated inset, width and sessions. The sidebar casts a shadow on Map and
+  meets Code at a flat edge. Map stays mounted and measured, but
   hidden and inert while Code is in front; its keyboard handlers cannot pan
   or delete a selected node. Map / Code is an explicit view switch. Escape
   dismisses the focused editor widget, menu, search or sidebar, never Code.
@@ -592,9 +593,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Opening an open file (from chat, search, a symbol row or Back) goes to its
   tab at the new lines, keeping its edits; following a definition opens the
   other file in its own tab. Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown /
-  Ctrl+PageUp switch tabs while the editor or its toolbar has focus, without
+  Ctrl+PageUp switch tabs while the editor or its tab strip has focus, without
   taking terminal/chat input. Arrow keys and Home/End navigate the tab strip;
-  overflowing tabs scroll and an open-files menu activates any tab. The active
+  overflowing tabs scroll and reveal a compact open-files chevron. The active
   tab stays visible when space changes. Closing the final tab leaves an empty
   Code workspace. Each project's open tabs are kept across restarts.
   Past 12 tabs, the least recently used tab without unsaved changes closes.
@@ -605,6 +606,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Colors refresh after edits. CodeMirror's own highlighting covers files
   beyond the live highlighter's size budget.
 - The editor's left sidebar opens on Systems and also has a Files tab.
+  Drag its right edge or use arrow keys on the divider to resize it.
+  The preferred width survives collapse, view switches and restarts. Narrow
+  layouts limit the applied width and restore the preference when space returns.
   Files nests indexed source and documents under their project folders,
   listing folders before files. Each sidebar tab keeps its own expansion
   and scroll position. The same file opens the same editor tab from either.
@@ -624,8 +628,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   map when placed. Systems and folders can expand or collapse a branch,
   systems can open their Properties, and notes can open, show on the map
   or copy their Markdown. Escape closes the menu and returns focus to its row.
-- Right-clicking in the code editor opens its own menu, never the canvas's:
-  Go to Definition, Ask Agent About This, Cut, Copy, Paste, Select All, Find,
+- Right-clicking in the code editor opens its own menu:
+  Go to Definition, Ask Agent About This, Save, Cut, Copy, Paste, Select All, Find,
   Copy Reference, Revert This Change (on a changed line) and Show on Map. A
   right-click outside the selection moves the cursor there first. Escape
   closes the menu and leaves the editor open. (Max, 2026-11-04.)
@@ -1027,7 +1031,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   visible Stop control.
 - Map / Code switches the workspace from the toolbar, View menu or command
   palette. Code restores the project's open tabs or shows the system explorer
-  with an empty editor. Its toolbar uses open tabs, an open-files menu and
+  with an empty editor. Each switch button has an icon. Code's toolbar uses
   compact Go to file search in place of canvas tools and wide search. File
   search opens a file or symbol in Code without moving the map. Switching
   views preserves editor drafts, undo, map position and sidebar state.

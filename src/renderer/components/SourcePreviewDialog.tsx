@@ -1,4 +1,3 @@
-import { Chevron } from './ui/Chevron'
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { unifiedMergeView } from '@codemirror/merge'
@@ -21,6 +20,8 @@ import { NotePreview } from './NotePreview'
 import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../store/sheetStore'
 import { SourceExplorer } from './SourceExplorer'
 import { ErrorBoundary } from './ErrorBoundary'
+import { SourceTabs } from './SourceTabs'
+import { Chevron } from './ui/Chevron'
 
 interface SourcePreviewDialogProps {
   fileId: string
@@ -67,12 +68,15 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
       if (event.defaultPrevented) return
       // Tab cycling belongs to the editor, never a terminal or chat input.
       const target = event.target as HTMLElement | null
-      if (!target?.closest('.source-preview-dialog, .source-tabs-toolbar') || !event.ctrlKey) return
+      if (!target?.closest('.source-preview-dialog') || !event.ctrlKey) return
       const next = event.key === 'Tab' ? (event.shiftKey ? -1 : 1)
         : event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0
       if (next) {
         event.preventDefault()
         store.cycle(next)
+        if (target.matches('[role="tab"]') && target.closest('.source-preview-tabs')) {
+          document.getElementById(`editor-tab-${useSourcePreviewStore.getState().active}`)?.focus({ preventScroll: true })
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
@@ -93,6 +97,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
         <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
           layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />
         <div className="source-preview-workspace">
+          <SourceTabs />
           {!active && <div className="source-preview-empty">
             <p>Choose a file, document or note from the sidebar.</p>
           </div>}
@@ -180,7 +185,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   const showOnMap = useShowOnMap()
   const history = useSourcePreviewStore(state => state.history)
   const fileRecord = useGraphStore(state => state.files.find(file => file.id === fileId))
-  const systemName = useGraphStore(state => fileRecord?.systemId ? state.systems.find(system => system.id === fileRecord.systemId)?.name : undefined)
 
   React.useEffect(() => {
     const controller = new AbortController()
@@ -208,7 +212,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     })
     void fetchFileSymbols(workspaceId, fileId).then(rows => {
       if (isCurrent()) view.dispatch({ effects: setOutline.of(outlineFromSymbols(view.state.doc, rows)) })
-    }).catch(() => { /* no outline: the breadcrumb shows the file alone */ })
+    }).catch(() => { /* Definition lookup still works across the project. */ })
   }, [fileId, workspaceId])
 
   const save = React.useCallback(async (baseHash?: string): Promise<boolean> => {
@@ -295,7 +299,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
    * Attach what is in front of the person to a message for the agent, as a
    * chip beside it (like a file or sheet), leaving the text for their
    * question: the selected lines, else the lines this viewer was opened at,
-   * else the file itself. Then step aside so the conversation is in view.
+   * else the file itself.
    */
   const attachedLines = (state: EditorState) => {
     const selection = state.selection.main
@@ -343,6 +347,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
       entries: [
         { label: name ? `Go to Definition of ${name}` : 'Go to Definition', shortcut: 'F12', disabled: !name, run: () => { if (name) void openDefinition(name, position) } },
         { label: 'Ask Agent About This', shortcut: `${mod}I`, run: askAgent },
+        { label: 'Save', shortcut: `${mod}S`, disabled: !editable || !dirty || status.kind === 'saving', run: () => { void save() } },
         'separator',
         { label: 'Cut', shortcut: `${mod}X`, disabled: !selected || !writable, run: () => {
           copy(selectedText())
@@ -471,7 +476,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     if (!active || !view) return
     view.requestMeasure()
     const focused = document.activeElement
-    if (focused?.matches('[role="tab"]') && focused.closest('.source-tabs-toolbar')) return
+    if (focused?.matches('[role="tab"]') && focused.closest('.source-preview-tabs')) return
     view.focus()
   }, [active, opened])
 
@@ -535,11 +540,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   }
 
   const title = source?.relPath ?? fileId
-  const lineCount = React.useMemo(() => {
-    if (!source?.content) return 0
-    const lines = source.content.split(/\r\n|\n/)
-    return lines.at(-1) === '' ? lines.length - 1 : lines.length
-  }, [source])
   const indent = React.useMemo(() => source ? detectIndent(source.content).label : '', [source])
   const statusText = !source ? ''
     : !source.editable ? 'read-only: not UTF-8 text'
@@ -548,36 +548,9 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
           : status.kind === 'failed' ? `not saved: ${status.message}`
             : status.kind === 'saved' && !dirty ? 'saved' : ''
 
+  const currentSymbol = cursor.crumbs.at(-1)
+
   return <>
-        <header className="source-preview-header">
-          <div className="source-preview-heading">
-            <div className="source-preview-path" title={title}>
-              <span className="source-preview-path-text">{title}</span>
-              {dirty && <span className="source-preview-unsaved" title="Unsaved changes" role="img" aria-label="Unsaved changes" />}
-            </div>
-            <div className="source-preview-location">
-              {!range ? (source ? `${lineCount} lines` : '')
-                : <>
-                  {symbol.kind ? `${symbol.kind} ${symbol.name}, ` : ''}{range.start === range.end ? `line ${range.start}` : `lines ${range.start}–${range.end}`}
-                  {source && range.start > lineCount && `, past the end of this ${lineCount}-line file; it may have changed since`}
-                </>}
-            </div>
-          </div>
-          <div className="source-preview-actions">
-            {statusText && <span className={`source-preview-status${status.kind === 'failed' ? ' source-preview-status-error' : ''}`} role="status">{statusText}</span>}
-            {history.length > 0 && <button type="button" className="source-preview-button" onClick={() => useSourcePreviewStore.getState().back()} title="Back to where you followed this definition from">Back</button>}
-            {fileRecord && <button type="button" className="source-preview-button" onClick={() => stepAside(() => showOnMap(fileId))} title="Show this file on the map; open files stay open for next time">Show on map</button>}
-            {source && <button type="button" className="source-preview-button" onClick={askAgent} title="Attach the selected lines (or this file) to a message for your agent (Ctrl+I)">Ask agent</button>}
-            {editable && <button type="button" className="source-preview-button" disabled={!dirty || status.kind === 'saving'} onClick={() => { void save() }} title="Save (Ctrl+S)">Save</button>}
-          </div>
-        </header>
-        {source && (
-          <nav className="source-preview-breadcrumb" aria-label="Where the cursor is">
-            {systemName && fileRecord?.systemId && <><button type="button" onClick={() => stepAside(() => showOnMap(fileRecord.systemId!))} title="Show this system on the map">{systemName}</button><Chevron size={11} /></>}
-            <span>{title.split('/').pop()}</span>
-            {cursor.crumbs.map(crumb => <React.Fragment key={`${crumb.kind}:${crumb.name}:${crumb.from}`}><Chevron size={11} /><button type="button" onClick={() => goTo(crumb.from)} title={`Go to ${crumb.kind} ${crumb.name}`}>{crumb.name}</button></React.Fragment>)}
-          </nav>
-        )}
         {draftOffer && !conflict && (
           <div className="source-preview-bar" role="alert">
             <span>You have unsaved changes to {title} from {ago(draftOffer.savedAt)}{draftOffer.baseHash !== source?.hash ? '; the file has changed since, so saving them will show the differences first' : ''}.</span>
@@ -608,11 +581,24 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
         </div>
         {source && (
           <footer className="source-preview-statusline">
+            {history.length > 0 && <button type="button" onClick={() => useSourcePreviewStore.getState().back()}
+              title="Back to where you followed this definition from"><Chevron direction="left" size={10} />Back</button>}
             <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selected)` : ''}</span>
-            <span className="source-preview-notice" aria-live="polite">{notice}</span>
-            <span className="source-preview-statusline-end">{languageName(source.relPath)}</span>
-            <span>{viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}</span>
-            <span>{indent}</span>
+            {currentSymbol && <nav aria-label="Where the cursor is">
+              <button type="button" onClick={() => goTo(currentSymbol.from)}
+                title={cursor.crumbs.map(crumb => crumb.name).join(' / ')}>{currentSymbol.name}</button>
+            </nav>}
+            {range && range.start > (viewRef.current?.state.doc.lines ?? Infinity) && <span className="source-preview-notice">
+              Requested line {range.start} is past the end of the file
+            </span>}
+            {statusText && <span role="status" className="source-preview-notice" data-error={status.kind === 'failed' || undefined}
+              title={statusText}>{statusText}</span>}
+            <span className="source-preview-notice" aria-live="polite" title={notice}>{notice}</span>
+            <div className="source-preview-format" title={`${languageName(source.relPath)}, ${viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}, ${indent}`}>
+              <span>{languageName(source.relPath)}</span>
+              <span>{viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}</span>
+              <span>{indent}</span>
+            </div>
           </footer>
         )}
       {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} label="Code" />}

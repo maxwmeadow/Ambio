@@ -6,6 +6,7 @@ import { useSheetStore } from '../store/sheetStore'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { noteTitle } from './NoteMarkdown'
 import { Chevron } from './ui/Chevron'
+import { InboxIcon } from './InboxIcon'
 
 /** A tab's label: the file name, with its folder when another open file has the same name. */
 function tabLabels(tabs: Extract<SourceTab, { kind: 'file' }>[], paths: Map<string, string>): Map<string, { name: string; path: string }> {
@@ -23,8 +24,7 @@ function tabLabels(tabs: Extract<SourceTab, { kind: 'file' }>[], paths: Map<stri
 }
 
 /**
- * The editor's tabs in the project toolbar. They stay open in Map;
- * a tab's × (or a middle-click, or its right-click menu) is what closes one.
+ * File and note tabs sit against the editor and stay open when Map is shown.
  */
 export function SourceTabs() {
   const current = useSourcePreviewStore(state => state.active)
@@ -35,6 +35,7 @@ export function SourceTabs() {
   const layers = useSheetStore(state => state.layersById)
   const labels = React.useMemo(() => tabLabels(tabs.filter(tab => tab.kind === 'file'), new Map(files.map(file => [file.id, file.relPath.replace(/\\/g, '/')]))), [tabs, files])
   const strip = React.useRef<HTMLDivElement>(null)
+  const [overflow, setOverflow] = React.useState(false)
   const [menu, setMenu] = React.useState<{ x: number; y: number; entries: ContextMenuEntry[] } | null>(null)
   const menuTrigger = React.useRef<HTMLButtonElement>(null)
   const [showingFiles, setShowingFiles] = React.useState(false)
@@ -45,13 +46,20 @@ export function SourceTabs() {
       ?.find(note => note.id === tab.request.noteId) : undefined
     return note ? noteTitle(note.body) : labels.get(tab.id)?.name ?? tab.request.name
   }
-  React.useEffect(() => {
-    const reveal = () => strip.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    if (strip.current) observer.observe(strip.current)
+  React.useLayoutEffect(() => {
+    const rail = strip.current
+    if (!rail?.parentElement) return
+    const row = rail.parentElement
+    const measure = () => {
+      setOverflow(rail.scrollWidth > row.clientWidth)
+      rail.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(rail)
+    for (const tab of rail.children) observer.observe(tab)
     return () => observer.disconnect()
-  }, [current])
+  }, [current, tabs])
   const openMenu = (event: React.MouseEvent, tab: SourceTab, path?: string) => {
     event.preventDefault()
     setShowingFiles(false)
@@ -68,7 +76,7 @@ export function SourceTabs() {
     })
   }
   return (
-    <>
+    <div className="source-tab-rail">
       <div ref={strip} className="source-preview-tabs" role="tablist" aria-label={tabs.some(tab => tab.kind === 'note') ? 'Open files and notes' : 'Open files'}
         onKeyDown={event => {
           if (!(event.target as HTMLElement).matches('[role="tab"]')) return
@@ -83,7 +91,6 @@ export function SourceTabs() {
         }}>
         {menu && createPortal(<ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu}
           onEscape={showingFiles ? () => menuTrigger.current?.focus() : undefined} label={showingFiles ? 'Open files' : 'Tab'} />, document.body)}
-        {!tabs.length && <span className="source-tabs-empty">Open a file to start editing</span>}
         {tabs.map(tab => {
           const label = labels.get(tab.id)
           const name = nameOf(tab)
@@ -94,22 +101,26 @@ export function SourceTabs() {
               onContextMenu={event => openMenu(event, tab, path)}
               onAuxClick={event => { if (event.button === 1) { event.preventDefault(); store.requestClose([tab.id]) } }}>
               <button type="button" role="tab" id={`editor-tab-${tab.id}`} aria-controls={`editor-panel-${tab.id}`}
-                aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => store.activate(tab.id)}>{name}</button>
+                aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => store.activate(tab.id)}>
+                <InboxIcon name={tab.kind === 'note' ? 'sheet' : 'code'} size={13} />
+                <span>{name}</span>
+              </button>
               {dirty[tab.id] && <span className="source-preview-unsaved" role="img" aria-label="Unsaved changes" />}
               <button type="button" className="source-preview-tab-close" aria-label={`Close ${name}`} title="Close this tab (middle-click)" onClick={() => store.requestClose([tab.id])}>×</button>
             </div>
           )
         })}
       </div>
-      <button ref={menuTrigger} type="button" className="source-tabs-menu" aria-label="List open files" title="List open files"
-        aria-haspopup="menu" aria-expanded={!!menu && showingFiles} disabled={!tabs.length} onClick={() => {
+      {(overflow || (!!menu && showingFiles)) && <button ref={menuTrigger} type="button" className="source-tabs-menu" aria-label="List open files" title="List open files"
+        aria-haspopup="menu" aria-expanded={!!menu && showingFiles} onClick={() => {
+          if (menu && showingFiles) { closeMenu(); return }
           const rect = menuTrigger.current!.getBoundingClientRect()
           setShowingFiles(true)
           setMenu({ x: rect.right, y: rect.bottom + 4, entries: tabs.map(tab => ({
             label: `${nameOf(tab)}${dirty[tab.id] ? ' (unsaved)' : ''}`,
             run: () => { store.activate(tab.id); requestAnimationFrame(() => document.getElementById(`editor-tab-${tab.id}`)?.focus()) },
           })) })
-        }}><Chevron direction="down" size={13} /></button>
-    </>
+        }}><Chevron direction="down" size={13} /></button>}
+    </div>
   )
 }
