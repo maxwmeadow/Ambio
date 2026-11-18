@@ -98,7 +98,31 @@ test('commits stand for work Ambio did not run; a commit made during a turn belo
   // Map changes in a turn's time are the turn's, never also the commit's or the working copy's.
   const windows = historyWindows(entries, Date.now())
   const workingWindow = windows.find(window => window.id === 'working')
-  assert.ok(workingWindow.exclude?.some(([since]) => since === turn.startedAt))
+  assert.equal(workingWindow.since, turn.endedAt, 'uncommitted work starts where the turn left off')
+  const outsideWindow = windows.find(window => window.id === outside.id)
+  assert.ok(outsideWindow.until <= turn.startedAt || outsideWindow.exclude?.some(([since]) => since === turn.startedAt))
+})
+
+test('uncommitted work leaves out what the last turn changed, which its turn already shows', async t => {
+  const { root, store } = repository(t)
+  const history = new ChangeHistory(store, { settleMs: 0 })
+  await new Promise(done => setTimeout(done, 1100))
+  const id = await history.begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Edit app', agent: 'Codex' })
+  fs.writeFileSync(path.join(root, 'app.js'), 'one\nTWO\n')
+  await history.end('ws', id, 'completed')
+
+  let { entries } = await history.list('ws', root)
+  const working = entries.find(entry => entry.kind === 'working')
+  assert.deepEqual(working.files, [], 'nothing since the turn, so nothing listed twice')
+  assert.equal(working.afterTurn, true)
+
+  // The person then edits the same file themselves: only their part is new.
+  fs.writeFileSync(path.join(root, 'app.js'), 'one\nTWO\nthree\n')
+  ;({ entries } = await history.list('ws', root))
+  const later = entries.find(entry => entry.kind === 'working')
+  assert.deepEqual(later.files.map(file => [file.path, file.additions, file.deletions]), [['app.js', 1, 0]])
+  const versions = await history.versions('ws', root, { kind: 'working' }, 'app.js')
+  assert.deepEqual([versions.before, versions.after], ['one\nTWO\n', 'one\nTWO\nthree\n'])
 })
 
 test('a turn cut off by a restart ends interrupted, with what it had changed', async t => {

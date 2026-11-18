@@ -280,7 +280,7 @@ export class ChangeHistory {
     const isGit = (await git(rootPath, ['rev-parse', '--is-inside-work-tree'])).code === 0
     const entries: HistoryEntry[] = [...turns]
     if (isGit) {
-      const [commits, working] = await Promise.all([this.commits(rootPath, turns).catch(() => []), this.working(rootPath).catch(() => null)])
+      const [commits, working] = await Promise.all([this.commits(rootPath, turns).catch(() => []), this.working(rootPath, turns).catch(() => null)])
       entries.push(...commits)
       if (working) entries.push(working)
     }
@@ -304,14 +304,27 @@ export class ChangeHistory {
     return commits.filter(commit => !during(commit.at))
   }
 
-  /** What is not committed yet, staged or not, untracked files included. */
-  private async working(rootPath: string): Promise<HistoryWorking | null> {
-    const tree = await snapshotTree(rootPath)
-    if (!tree) return null
+  /**
+   * What uncommitted work is compared with: the last commit, or the checkout as
+   * the last agent turn left it when that turn ended after the commit, so a
+   * turn's changes are listed once, under the turn.
+   */
+  private async workingBase(rootPath: string, turns: HistoryTurn[]): Promise<{ rev: string | null; since: number; afterTurn?: true }> {
     const head = await git(rootPath, ['log', '-1', '--format=%H%x1f%ct'])
     const [sha, seconds] = text(head).split('\x1f')
-    const files = await changedFiles(rootPath, head.code === 0 && sha ? sha : EMPTY_TREE, tree)
-    return { kind: 'working', id: 'working', since: head.code === 0 && seconds ? Number(seconds) * 1000 : 0, files }
+    const commit = { rev: head.code === 0 && sha ? sha : null, since: head.code === 0 && seconds ? Number(seconds) * 1000 : 0 }
+    const last = turns.filter(turn => turn.after && turn.endedAt && turn.outcome !== 'running' && turn.endedAt > commit.since && sameRoot(turn.rootPath, rootPath))
+      .sort((a, b) => (b.endedAt ?? 0) - (a.endedAt ?? 0))[0]
+    return last?.after && last.endedAt ? { rev: last.after, since: last.endedAt, afterTurn: true } : commit
+  }
+
+  /** What is not committed yet and no turn accounts for, staged or not, untracked files included. */
+  private async working(rootPath: string, turns: HistoryTurn[]): Promise<HistoryWorking | null> {
+    const tree = await snapshotTree(rootPath)
+    if (!tree) return null
+    const base = await this.workingBase(rootPath, turns)
+    const files = await changedFiles(rootPath, base.rev ?? EMPTY_TREE, tree)
+    return { kind: 'working', id: 'working', since: base.since, files, ...(base.afterTurn ? { afterTurn: true } : {}) }
   }
 
   /** The files a commit changed; turns and uncommitted work carry theirs in the list. */
@@ -335,8 +348,7 @@ export class ChangeHistory {
       const parent = await git(rootPath, ['rev-parse', '-q', '--verify', `${source.id}^`])
       from = parent.code === 0 ? text(parent) : null; to = source.id
     } else {
-      const head = await git(rootPath, ['rev-parse', '-q', '--verify', 'HEAD'])
-      from = head.code === 0 ? text(head) : null; to = null
+      from = (await this.workingBase(rootPath, this.read(workspaceId))).rev; to = null
     }
     const blob = async (rev: string | null, file: string): Promise<Buffer | null> => {
       if (!rev) return null

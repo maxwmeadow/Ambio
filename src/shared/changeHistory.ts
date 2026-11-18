@@ -67,8 +67,10 @@ export interface HistoryCommit {
 export interface HistoryWorking {
   kind: 'working'
   id: 'working'
-  /** When the commit it is compared with was made. */
+  /** When the commit it is compared with was made, or when the last agent turn ended. */
   since: number
+  /** Compared with the checkout as the last agent turn left it, not with the last commit. */
+  afterTurn?: boolean
   files: ChangedFile[]
 }
 

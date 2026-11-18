@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGraphStore } from '../store/graphStore'
 import { entryFiles, isEmptyEntry, useHistoryStore } from '../store/historyStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { buildDeltaReview, deltaHeadline, deltaWindow, type DeltaReview } from '../canvas/deltaReview.ts'
+import { buildDeltaReview, deltaHeadline, deltaWindow } from '../canvas/deltaReview.ts'
 import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
 import { codeFitNoticeBody, openMakeCodeMatch } from '../canvas/codeFit.ts'
 import { reviewMarkdown } from '../canvas/reviewMarkdown.ts'
 import { raiseFailure, raiseNotice } from '../store/interruptionStore.ts'
 import { lineCounts, type ChangedFile, type HistoryEntry } from '../../shared/changeHistory'
 import type { DeltaClaim, DeltaSummary, DeltaWorkSession } from '../../shared/types'
-import { Chevron, DisclosureSummary } from './ui/Chevron'
+import { Chevron } from './ui/Chevron'
 
 /**
  * Review Changes: what changed in this checkout, newest first, each entry with
@@ -47,7 +47,20 @@ function entryTitle(entry: HistoryEntry): string {
 function entryOrigin(entry: HistoryEntry): string {
   if (entry.kind === 'turn') return [entry.agent, entry.model, clock(entry.startedAt)].filter(Boolean).join(', ')
   if (entry.kind === 'commit') return `Commit ${entry.id.slice(0, 7)} by ${entry.author}, ${clock(entry.at)}`
-  return entry.since ? `Since the last commit, ${dayLabel(entry.since).toLowerCase()} at ${clock(entry.since)}` : 'Since the repository was created'
+  if (!entry.since) return 'Since the repository was created'
+  return `Since the last ${entry.afterTurn ? 'agent turn' : 'commit'}, ${dayLabel(entry.since).toLowerCase()} at ${clock(entry.since)}`
+}
+
+/** Evidence worth reading: the same line once, and nothing that only says there was nothing to compare with. */
+function readableEvidence(claim: DeltaClaim) {
+  const seen = new Set<string>()
+  return [...(claim.realizationEvidence ?? []), ...claim.evidence].filter(item => {
+    if (item.kind === 'realization.unknown') return false
+    const key = `${item.label}\n${item.detail ?? ''}`
+    if (seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
 }
 
 function FileRow({ file, onOpen }: { file: ChangedFile; onOpen: () => void }) {
@@ -69,9 +82,8 @@ function FileRow({ file, onOpen }: { file: ChangedFile; onOpen: () => void }) {
 
 type UndoState = { status: 'working' | 'done' } | { status: 'error'; message: string }
 
-function ClaimRow({ claim, review, active, onSelect, undo, onUndo, actionLabel }: {
+function ClaimRow({ claim, active, onSelect, undo, onUndo, actionLabel }: {
   claim: DeltaClaim
-  review: DeltaReview
   active: boolean
   onSelect: () => void
   undo?: UndoState
@@ -79,8 +91,7 @@ function ClaimRow({ claim, review, active, onSelect, undo, onUndo, actionLabel }
   actionLabel: string
 }) {
   const [expanded, setExpanded] = useState(false)
-  const evidence = [...(claim.realizationEvidence ?? []), ...claim.evidence]
-  const session = claim.sessionId ? review.sessions.get(claim.sessionId) : undefined
+  const evidence = readableEvidence(claim)
   return <li className="ambio-delta__claim" data-active={active || undefined} data-cycle={claim.createsCycle || undefined} aria-current={active ? 'true' : undefined}>
     <button type="button" className="ambio-delta__claim-head" onClick={onSelect} title={actionLabel}>
       <span className="ambio-delta__claim-title">
@@ -107,18 +118,17 @@ function ClaimRow({ claim, review, active, onSelect, undo, onUndo, actionLabel }
       <span className="ambio-delta__evidence-label">{item.label}</span>
       {item.detail && <span className="ambio-delta__evidence-detail">{item.detail}</span>}
     </li>)}</ul>}
-    {session && <details className="ambio-delta__report">
-      <DisclosureSummary>{session.agent || 'Agent'} report</DisclosureSummary>
-      <SessionReport session={session} />
-    </details>}
   </li>
 }
 
-function SessionReport({ session }: { session: DeltaWorkSession }) {
-  return <div className="ambio-delta__session">
-    <strong>{session.goal}</strong>
-    {!session.endedAt && <span className="ambio-delta__session-meta">Still working</span>}
-    {session.summary && <p>{session.summary}</p>}
+/** What an agent said it did, once per entry rather than under each map change. */
+function SessionReport({ session, title }: { session: DeltaWorkSession; title: string }) {
+  const sameAsTitle = (text: string) => text.trim().toLowerCase().replace(/[.\s]+$/, '') === title.trim().toLowerCase().replace(/[.\s]+$/, '')
+  const said = session.summary || (sameAsTitle(session.goal) ? '' : session.goal)
+  if (!said && !session.notes.length) return null
+  return <div className="review-changes__report">
+    <span className="review-changes__report-by">{session.agent || 'The agent'} {session.endedAt ? 'reported' : 'is still working'}</span>
+    {said && <p>{said}</p>}
     {session.notes.length > 0 && <ul>{session.notes.map((note, index) => <li key={index}>{note.text}</li>)}</ul>}
   </div>
 }
@@ -168,13 +178,15 @@ function EntryBody({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: 
     void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", String(error)))
   }
 
+  const fileCount = Array.isArray(code) ? code.length : 0
   return <div className="review-changes__entry-body">
+    {review.sessionList.map(session => <SessionReport key={session.id} session={session} title={entryTitle(entry)} />)}
     <section aria-label="Map changes">
-      <h4>Map</h4>
+      <h4>Map{review.claims.length > 0 && <span>{review.claims.length}</span>}</h4>
       {!map && !mapError && <p className="review-changes__quiet">Reading the map…</p>}
       {!map && mapError && <p className="review-changes__quiet">The map's changes are unavailable right now.</p>}
       {map && !claims.length && !review.internalClaims.length && <p className="review-changes__quiet">No changes to the architecture.</p>}
-      {claims.length > 0 && <ol className="ambio-delta__claims">{claims.map(claim => <ClaimRow key={claim.id} claim={claim} review={review}
+      {claims.length > 0 && <ol className="ambio-delta__claims">{claims.map(claim => <ClaimRow key={claim.id} claim={claim}
         active={claim.id === claimId && !inCode} onSelect={() => showClaim(claim)} undo={undos[claim.id]} onUndo={() => void undo(claim)}
         actionLabel={inCode ? 'Show on Map' : 'Frame on the map'} />)}</ol>}
       {review.internalClaims.length > 0 && <button type="button" className="ambio-delta__evidence-toggle" aria-pressed={showInternal} onClick={() => setShowInternal(!showInternal)}>
@@ -182,7 +194,7 @@ function EntryBody({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: 
       </button>}
     </section>
     <section aria-label="Code changes">
-      <h4>Code</h4>
+      <h4>Code{fileCount > 0 && <span>{fileCount}</span>}</h4>
       {!gitRepo ? <p className="review-changes__quiet">This folder isn't a Git repository, so Ambio can't keep its code changes.</p>
         : code === 'loading' || code === undefined ? <p className="review-changes__quiet">Reading the commit…</p>
           : code === 'error' ? <p className="review-changes__quiet">Couldn't read this commit's files.</p>
@@ -207,7 +219,8 @@ function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }:
 }) {
   const files = entry.kind === 'commit' ? undefined : entry.files
   const lines = files ? lineCounts(files) : null
-  const mapCount = map?.claims?.length ?? 0
+  // Changes inside systems wait behind their own toggle, so they don't count here.
+  const mapCount = map?.claims?.filter(claim => !claim.internal).length ?? 0
   const outcome = entry.kind === 'turn' && entry.outcome !== 'completed' ? OUTCOME_WORDS[entry.outcome] : ''
   return <li className="review-changes__entry" data-kind={entry.kind} data-expanded={expanded || undefined}
     data-history-entry={entry.id} data-selected={selected || undefined}>
@@ -248,13 +261,16 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     return byDay
   }, [entries])
 
-  // The newest entry opens with the panel: usually the turn that just ended.
+  // The newest entry opens with the panel, once: usually the turn that just ended.
+  // After that, what is open is the person's choice, closing the last one included.
+  const opened = useRef(false)
   useEffect(() => {
-    if (!shown || expanded.size || !entries.length) return
+    if (!shown || opened.current || !entries.length) return
+    opened.current = true
     setExpanded(new Set([entries[0].id]))
     if (!inCode && !selected) select(entries[0].id)
-  }, [shown, entries, expanded.size, inCode, selected, select])
-  useEffect(() => { if (!open) setExpanded(new Set()) }, [open])
+  }, [shown, entries, inCode, selected, select])
+  useEffect(() => { if (!open) { opened.current = false; setExpanded(new Set()) } }, [open])
 
   // j / k move between entries on the Map, as they moved between changes before.
   useEffect(() => {

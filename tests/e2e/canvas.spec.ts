@@ -3955,10 +3955,19 @@ test('Review Changes folds changes inside systems and agent reports under their 
   await internal.click()
   const row = panel.locator('.ambio-delta__claim').first()
   await expect(row.getByText(claim.title, { exact: true })).toBeVisible()
-  await expect(row.getByText(session.summary, { exact: true })).toBeHidden()
-  await row.getByText('Codex report', { exact: true }).click()
-  await expect(row.getByText(session.summary, { exact: true })).toBeVisible()
+  // The agent's report is said once, at the top of its turn, not under each change.
+  await expect(panel.locator('.review-changes__report')).toHaveCount(1)
+  await expect(panel.locator('.review-changes__report')).toContainText('Codex reported')
+  await expect(panel.locator('.review-changes__report')).toContainText(session.summary)
+  await expect(row.locator('.review-changes__report')).toHaveCount(0)
   await panel.screenshot({ path: 'test-results/review-history-internal.png' })
+  // Closing the entry that opened with the panel keeps it closed.
+  const head = panel.locator('.review-changes__entry-head').first()
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await page.waitForTimeout(300)
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.locator('.review-changes__entry-body')).toHaveCount(0)
   await panel.getByRole('button', { name: 'Close Review Changes' }).click()
 })
 
