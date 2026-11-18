@@ -995,7 +995,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   may place new unclassified peers; authored systems and existing Floor
   layouts remain untouched.
 - Returning focus to an open Ambio window or opening Review Changes refreshes
-  the delta, so new work surfaces without reopening the project.
+  the change history, so new work surfaces without reopening the project.
 
 ### Claims are the unit of review
 
