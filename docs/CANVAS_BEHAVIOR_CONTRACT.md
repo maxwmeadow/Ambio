@@ -949,7 +949,34 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   all-graph wiring. Persistent edges remain focus/selection driven so the
   Floor cannot collapse into a spaghetti graph.
 
-## Morning Delta
+## Review Changes
+
+### A history, not a queue (Max, November 17, 2026)
+
+- Review Changes is a record to look back on. It lists what changed in the
+  Floor's checkout, newest first, grouped by day: one entry per agent turn
+  Ambio ran (Ambio chat and every CLI it starts), the commits that recorded
+  other work, and what is not committed yet. A turn that changed nothing on
+  the map or in the code has no entry.
+- Nothing in it is waiting on you. Opening it marks nothing, closing it (the
+  command again, Escape, or ×) acknowledges nothing, and nothing counts changes
+  as left to review: there is no Mark reviewed, no Later, no seen marks, and
+  the launcher shows no review count.
+- Each entry has two halves. Map lists the claims for that entry's window of
+  time; selecting one frames it on the canvas. Code lists the files it changed
+  with +/- line counts; selecting one opens a read-only diff tab in the Code
+  workspace.
+- A turn's code is the checkout's difference between the turn's start and
+  end, so a script or shell edit counts as much as an edit tool's. In a shared
+  checkout, a file someone else saved during the turn is included; a turn in
+  its own worktree says so.
+- A commit an agent made during one of its turns belongs to that turn and is
+  not listed again. Map changes in a turn's time belong to the turn, never
+  also to a commit or to the uncommitted work around it.
+- The same panel floats over the Map and takes the Code workspace's sidebar
+  (the explorer returns when it closes). In Code, selecting a map change shows
+  the Map with that change framed. The newest entry opens with the panel.
+- On the Map, J and K move between entries.
 
 ### What a delta contains
 
@@ -1049,13 +1076,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Workbench architecture drafts use that same lane, become unfinished after
   five minutes without an update, and remain recoverable from Agent →
   Architecture Draft after dismissal. Progress yields to decisions and failures.
-- Routine code changes do not raise Review Changes invitations. Pending review
-  remains reachable from the toolbar, View and command palette, including while
-  new changes arrive. Opening or dismissing an invitation never acknowledges
-  the underlying changes. No permanent footer is required.
-- Review Changes is selected/expanded only while its review is open. Repeating
-  the command closes it without acknowledging changes, just like Escape or
-  Close review; pending updates alone do not select the toolbar button.
+- Code changes never raise Review Changes invitations. Review Changes is
+  reachable from the toolbar, View and command palette, in Map and in Code.
+- Review Changes is selected/expanded only while its panel is open. Repeating
+  the command closes it, just like Escape or ×; new changes alone do not
+  select the toolbar button.
 
 ### Investigation reader and feedback (Max, November 3, 2026)
 
@@ -1158,13 +1183,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Framing is bounded at both ends: a zoom floor so a small subject never lands
   illegibly, and a ceiling so a two-system claim never fills the viewport with
   one box.
-- Reading a delta never acknowledges it. Mark reviewed advances the watermark.
-  Closing the panel or Ambio mid-review leaves the delta waiting.
-- An active review is a stable snapshot. A focus refresh waits until review
-  ends rather than replacing claims or moving the cursor under the reader.
-- Mark reviewed acknowledges the report's full window, including hidden
-  claims. Later changes survive into the next delta, which loads immediately
-  after the acknowledgement completes.
+- Refreshing an open history keeps the selected entry and its framed change;
+  an entry's claims follow its refreshed map changes.
 
 ## Agent visibility
 

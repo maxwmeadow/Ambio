@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -55,8 +56,12 @@ func TestCommandDeckSummarizesDurableProjectStateWithoutRegisteringIt(t *testing
 	if !status.Indexed || len(status.ActiveWork) != 1 {
 		t.Fatalf("durable active work missing from dashboard: %#v", status)
 	}
-	if status.UnreviewedClaims != 1 || status.Unexplained != 1 || status.Unexpected != 1 {
-		t.Fatalf("unreviewed unexplained change missing: %#v", status)
+	if status.LastActivityAt == 0 {
+		t.Fatalf("the latest change is missing from the dashboard: %#v", status)
+	}
+	// Review Changes is a history, not a queue: the launcher counts nothing as waiting.
+	if body := response.Body.String(); strings.Contains(body, "unreviewed") {
+		t.Fatalf("dashboard counts changes as waiting for review: %s", body)
 	}
 }
 
@@ -86,9 +91,6 @@ func TestCommandDeckKeepsBranchBriefingsIndependent(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := db.SetDeltaReviewedAtForRoot(sqlDB, "ws", "primary", now); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := db.StartWorkSession(sqlDB, db.WorkSession{
 		ID: "branch-work", WorkspaceID: "ws", RootID: "branch",
 		OwnerKey: "agent", Agent: "codex", Goal: "branch work",
@@ -115,13 +117,13 @@ func TestCommandDeckKeepsBranchBriefingsIndependent(t *testing.T) {
 	if len(status.Branches) != 2 {
 		t.Fatalf("branch briefings = %#v", status.Branches)
 	}
-	if status.Branches[0].Branch != "main" || status.Branches[0].UnreviewedClaims != 0 {
+	if status.Branches[0].Branch != "main" || status.Branches[0].LastActivityAt != now-20 || len(status.Branches[0].ActiveWork) != 0 {
 		t.Fatalf("primary briefing = %#v", status.Branches[0])
 	}
-	if status.Branches[1].Branch != "feature/agents" || status.Branches[1].UnreviewedClaims != 1 || len(status.Branches[1].ActiveWork) != 1 {
+	if status.Branches[1].Branch != "feature/agents" || status.Branches[1].LastActivityAt < now-10 || len(status.Branches[1].ActiveWork) != 1 {
 		t.Fatalf("agent branch briefing = %#v", status.Branches[1])
 	}
-	if status.UnreviewedClaims != 1 || len(status.ActiveWork) != 1 {
+	if status.LastActivityAt < now-10 || len(status.ActiveWork) != 1 {
 		t.Fatalf("legacy aggregate did not summarize branches: %#v", status)
 	}
 }

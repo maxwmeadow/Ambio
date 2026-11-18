@@ -1,0 +1,125 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test from 'node:test'
+import { execFileSync } from 'node:child_process'
+import { ChangeHistory, snapshotTree } from './changeHistory.ts'
+import { historyWindows } from '../src/shared/changeHistory.ts'
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, '-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], { encoding: 'utf8' }).trim()
+
+function repository(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-history-'))
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }))
+  git(root, 'init', '-q', '-b', 'main')
+  // The same bytes on every platform; line-ending filters are the checkout's own business.
+  git(root, 'config', 'core.autocrlf', 'false')
+  fs.writeFileSync(path.join(root, 'app.js'), 'one\ntwo\n')
+  fs.writeFileSync(path.join(root, '.gitignore'), 'ignored.txt\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'First')
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-history-store-'))
+  t.after(() => fs.rmSync(store, { recursive: true, force: true }))
+  return { root, store }
+}
+
+test('a turn records every change it made, however it was made, and leaves the index alone', async t => {
+  const { root, store } = repository(t)
+  // The person has staged one change and left another unstaged before the turn.
+  fs.writeFileSync(path.join(root, 'staged.js'), 'mine\n')
+  git(root, 'add', 'staged.js')
+  fs.writeFileSync(path.join(root, 'app.js'), 'one\ntwo\nmine\n')
+  const statusBefore = git(root, 'status', '--porcelain')
+
+  const marks = []
+  const history = new ChangeHistory(store, { settleMs: 0, markMap: async () => { const at = Date.now(); marks.push(at); return at } })
+  const id = await history.begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Add a helper\nwith more detail', agent: 'Claude Code', model: 'opus' })
+  assert.ok(id)
+  assert.equal(git(root, 'status', '--porcelain'), statusBefore)
+
+  // An edit tool, a script and a new file are all just differences on disk.
+  fs.writeFileSync(path.join(root, 'app.js'), 'one\nTWO\nmine\n')
+  fs.writeFileSync(path.join(root, 'helper.js'), 'export const help = 1\n')
+  fs.writeFileSync(path.join(root, 'ignored.txt'), 'never listed\n')
+  fs.rmSync(path.join(root, 'staged.js'))
+  await history.end('ws', id, 'completed')
+
+  assert.equal(git(root, 'diff', '--cached', '--name-only'), 'staged.js', 'the person’s staging area is untouched')
+  const { entries, git: isGit } = await history.list('ws', root)
+  assert.equal(isGit, true)
+  const turn = entries.find(entry => entry.kind === 'turn')
+  assert.equal(turn.title, 'Add a helper')
+  assert.equal(turn.outcome, 'completed')
+  assert.equal(marks.length, 2)
+  assert.equal(turn.mapSince, marks[0])
+  assert.equal(turn.mapUntil, marks[1])
+  assert.deepEqual(turn.files.map(file => [file.path, file.status, file.additions, file.deletions]), [
+    ['app.js', 'modified', 1, 1],
+    ['helper.js', 'added', 1, 0],
+    ['staged.js', 'deleted', 0, 1],
+  ])
+  const versions = await history.versions('ws', root, { kind: 'turn', id }, 'app.js')
+  assert.equal(versions.before, 'one\ntwo\nmine\n')
+  assert.equal(versions.after, 'one\nTWO\nmine\n')
+  // Git keeps the trees for as long as the turn is in the history.
+  assert.match(git(root, 'for-each-ref', '--format=%(refname)', 'refs/ambio/history'), new RegExp(id))
+})
+
+test('commits stand for work Ambio did not run; a commit made during a turn belongs to the turn', async t => {
+  const { root, store } = repository(t)
+  const history = new ChangeHistory(store, { settleMs: 0 })
+  fs.writeFileSync(path.join(root, 'outside.js'), 'x\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'Outside work')
+  await new Promise(done => setTimeout(done, 1100))
+  const id = await history.begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Commit something', agent: 'Codex' })
+  fs.writeFileSync(path.join(root, 'agent.js'), 'y\n')
+  git(root, 'add', '.')
+  git(root, 'commit', '-q', '-m', 'Agent commit')
+  await history.end('ws', id, 'completed')
+  fs.writeFileSync(path.join(root, 'later.js'), 'z\n')
+
+  const { entries } = await history.list('ws', root)
+  assert.deepEqual(entries.map(entry => entry.kind === 'commit' ? `commit:${entry.subject}` : entry.kind), ['working', 'turn', 'commit:Outside work', 'commit:First'])
+  const turn = entries.find(entry => entry.kind === 'turn')
+  assert.deepEqual(turn.files.map(file => file.path), ['agent.js'], 'the turn shows the code it committed')
+  const working = entries.find(entry => entry.kind === 'working')
+  assert.deepEqual(working.files.map(file => [file.path, file.status]), [['later.js', 'added']])
+  const outside = entries.find(entry => entry.kind === 'commit' && entry.subject === 'Outside work')
+  assert.deepEqual((await history.files(root, { kind: 'commit', id: outside.id })).map(file => file.path), ['outside.js'])
+  const first = entries.find(entry => entry.kind === 'commit' && entry.subject === 'First')
+  const created = await history.versions('ws', root, { kind: 'commit', id: first.id }, 'app.js')
+  assert.equal(created.before, null)
+  assert.equal(created.after, 'one\ntwo\n')
+  const uncommitted = await history.versions('ws', root, { kind: 'working' }, 'later.js')
+  assert.deepEqual([uncommitted.before, uncommitted.after], [null, 'z\n'])
+
+  // Map changes in a turn's time are the turn's, never also the commit's or the working copy's.
+  const windows = historyWindows(entries, Date.now())
+  const workingWindow = windows.find(window => window.id === 'working')
+  assert.ok(workingWindow.exclude?.some(([since]) => since === turn.startedAt))
+})
+
+test('a turn cut off by a restart ends interrupted, with what it had changed', async t => {
+  const { root, store } = repository(t)
+  const id = await new ChangeHistory(store, { settleMs: 0 }).begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Long turn', agent: 'Codex' })
+  fs.writeFileSync(path.join(root, 'half.js'), 'done halfway\n')
+  const { entries } = await new ChangeHistory(store, { settleMs: 0 }).list('ws', root)
+  const turn = entries.find(entry => entry.id === id)
+  assert.equal(turn.outcome, 'interrupted')
+  assert.deepEqual(turn.files.map(file => file.path), ['half.js'])
+})
+
+test('a folder without Git has turns but no code changes', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-history-plain-'))
+  const store = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-history-store-'))
+  t.after(() => { fs.rmSync(root, { recursive: true, force: true }); fs.rmSync(store, { recursive: true, force: true }) })
+  assert.equal(await snapshotTree(root), null)
+  const history = new ChangeHistory(store, { settleMs: 0 })
+  const id = await history.begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Plain folder', agent: 'Ambio chat' })
+  await history.end('ws', id, 'completed')
+  const list = await history.list('ws', root)
+  assert.equal(list.git, false)
+  assert.deepEqual(list.entries.map(entry => [entry.kind, entry.files.length]), [['turn', 0]])
+})

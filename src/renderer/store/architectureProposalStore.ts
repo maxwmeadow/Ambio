@@ -433,7 +433,6 @@ export const useProposalStore = create<ProposalState>((set, get) => ({
           delta: null,
           deltaReviewing: false,
           deltaClaimId: null,
-          deltaDeferredUntil: 0,
         })
       }
       set({ proposal: finalized, pinned: null, error: null })

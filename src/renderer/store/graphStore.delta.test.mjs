@@ -14,125 +14,55 @@ function project(id) {
   }
 }
 
-function summary(workspaceId, until) {
-  return {
-    workspaceId,
-    since: 0,
-    until,
-    empty: false,
-    counts: {},
-    claims: [],
-    sessions: [],
-  }
+function summary(claims) {
+  return { since: 0, until: 10, empty: false, counts: {}, claims, sessions: [] }
 }
 
 function jsonResponse(value) {
-  return new Response(JSON.stringify(value), {
-    status: 200,
-    headers: { 'Content-Type': 'application/json' },
-  })
+  return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
-test('overlapping delta refreshes share one request', async () => {
+test('showing an entry frames its first map change, and ending acknowledges nothing', async () => {
   const originalFetch = globalThis.fetch
-  let calls = 0
-  let release
-  globalThis.fetch = () => {
-    calls += 1
-    return new Promise(resolve => {
-      release = () => resolve(jsonResponse(summary('alpha', 10)))
-    })
-  }
-
+  const requests = []
+  globalThis.fetch = (url, init) => { requests.push([String(url), init?.method ?? 'GET']); return Promise.resolve(jsonResponse([])) }
   try {
     useGraphStore.getState().setCurrentProject(project('alpha'))
-    const first = useGraphStore.getState().loadDelta()
-    const second = useGraphStore.getState().loadDelta()
-    assert.equal(calls, 1)
+    useGraphStore.getState().showDelta(summary([{ id: 'first' }, { id: 'second' }]))
+    assert.equal(useGraphStore.getState().deltaReviewing, true)
+    assert.equal(useGraphStore.getState().deltaClaimId, 'first')
 
-    release()
-    await Promise.all([first, second])
-    assert.equal(useGraphStore.getState().delta.workspaceId, 'alpha')
+    useGraphStore.getState().showDelta(summary([{ id: 'first' }, { id: 'second' }]), 'second')
+    assert.equal(useGraphStore.getState().deltaClaimId, 'second')
+
+    useGraphStore.getState().endDeltaReview()
+    assert.equal(useGraphStore.getState().deltaReviewing, false)
+    assert.equal(useGraphStore.getState().delta, null)
+    assert.deepEqual(requests.filter(([, method]) => method === 'POST'), [], 'Review Changes is not a queue: nothing is acknowledged')
   } finally {
     useGraphStore.getState().setCurrentProject(null)
     globalThis.fetch = originalFetch
   }
 })
 
-test('delta readiness closes the indexing boundary for reconcile-only opens', async () => {
+test('delta readiness closes the indexing boundary and reads who is working', async () => {
   const originalFetch = globalThis.fetch
-  globalThis.fetch = () => Promise.resolve(jsonResponse(summary('alpha', 10)))
-
+  const requests = []
+  globalThis.fetch = url => {
+    requests.push(String(url))
+    return Promise.resolve(jsonResponse([
+      { id: 'live', workspaceId: 'alpha', goal: 'Working', notes: [], startedAt: 1, endedAt: 0 },
+      { id: 'done', workspaceId: 'alpha', goal: 'Finished', notes: [], startedAt: 1, endedAt: 2 },
+    ]))
+  }
   try {
     useGraphStore.getState().setCurrentProject(project('alpha'))
     useGraphStore.getState().beginIndexing()
-    assert.equal(useGraphStore.getState().isIndexing, true)
-
     handleWsMessage({ type: 'delta:ready', payload: { workspaceId: 'alpha' } })
     assert.equal(useGraphStore.getState().isIndexing, false)
-
-    // delta:ready fires a delta load this test never awaited. The store tracks
-    // that load in module-level state, so leaving it in flight leaks into the
-    // next test - which then silently reuses this request instead of issuing
-    // its own. Awaiting it here lets the store settle first.
-    await useGraphStore.getState().loadDelta()
-  } finally {
-    useGraphStore.getState().setCurrentProject(null)
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('a late response from the previous workspace cannot replace the current delta', async () => {
-  const originalFetch = globalThis.fetch
-  const releases = new Map()
-  globalThis.fetch = url => new Promise(resolve => {
-    const workspaceId = new URL(url).searchParams.get('workspace')
-    releases.set(workspaceId, until => resolve(jsonResponse(summary(workspaceId, until))))
-  })
-
-  try {
-    useGraphStore.getState().setCurrentProject(project('alpha'))
-    const alphaLoad = useGraphStore.getState().loadDelta()
-    useGraphStore.getState().setCurrentProject(project('beta'))
-    const betaLoad = useGraphStore.getState().loadDelta()
-
-    releases.get('beta')(20)
-    await betaLoad
-    releases.get('alpha')(10)
-    await alphaLoad
-
-    assert.equal(useGraphStore.getState().delta.workspaceId, 'beta')
-    assert.equal(useGraphStore.getState().delta.until, 20)
-  } finally {
-    useGraphStore.getState().setCurrentProject(null)
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('focus refresh waits until an active review closes', async () => {
-  const originalFetch = globalThis.fetch
-  let calls = 0
-  globalThis.fetch = () => {
-    calls += 1
-    return Promise.resolve(jsonResponse(summary('alpha', 30)))
-  }
-
-  try {
-    useGraphStore.getState().setCurrentProject(project('alpha'))
-    useGraphStore.setState({
-      delta: summary('alpha', 10),
-      deltaReviewing: true,
-      deltaClaimId: 'claim:1',
-    })
-
-    await useGraphStore.getState().loadDelta()
-    assert.equal(calls, 0)
-    assert.equal(useGraphStore.getState().delta.until, 10)
-
-    useGraphStore.getState().endDeltaReview(false)
-    await new Promise(resolve => setTimeout(resolve, 0))
-    assert.equal(calls, 1)
-    assert.equal(useGraphStore.getState().delta.until, 30)
+    await useGraphStore.getState().loadActiveWork()
+    assert.ok(requests.some(url => url.includes('/api/work/active')))
+    assert.deepEqual(useGraphStore.getState().activeWorkSessions.map(session => session.id), ['live'])
   } finally {
     useGraphStore.getState().setCurrentProject(null)
     globalThis.fetch = originalFetch

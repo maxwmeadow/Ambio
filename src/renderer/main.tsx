@@ -28,6 +28,7 @@ import './styles/infraSidebar.css'
 import './styles/drafts.css'
 import './styles/appChrome.css'
 import './styles/investigations.css'
+import './styles/reviewChanges.css'
 import './styles/markdownMath.css'
 
 // Uncaught errors reach the log (warnings and errors are kept in

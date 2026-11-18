@@ -20,6 +20,7 @@ import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { useHistoryStore } from '../store/historyStore'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -33,7 +34,7 @@ export function Toolbar({
 }: ToolbarProps) {
   const { getNodes } = useReactFlow()
   const fitView = useCanvasFitView()
-  const reviewingChanges = useGraphStore(s => s.deltaReviewing)
+  const reviewingChanges = useHistoryStore(s => s.open)
   const selectionMode = useGraphStore(s => s.selectionMode)
   const setSelectionMode = useGraphStore(s => s.setSelectionMode)
   const placingNote = useGraphStore(s => s.placingNote)

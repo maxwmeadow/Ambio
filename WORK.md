@@ -141,6 +141,9 @@ Native Git: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) (decided 2026-10-28). S
 
 - ⬜ `delta-live-validation` **Validate Review Changes with a real Antigravity (and Claude Code) session** end to end; the product plan marked it "needs live validation".
 - ⬜ `timeline` **Architecture timeline:** scrub back through the journal to see the map as it was on a day or at a commit, and compare two points. The journal already has the data.
+- ⬜ `history-for-agents` **Agents read the Review Changes history too.** The history (turns, their files and map changes) lives in the app (`electron/changeHistory.ts`); an MCP `get_architecture` scope or `op` that lists recent entries would let an agent see what the previous turn changed. Turn records may need to move into archd for that. (2026-11-17, `claude/review-history`)
+- ⬜ `history-outside-mcp-label` **Name outside MCP clients in the history.** Map edits an outside app makes through Ambio's MCP show in the commit or uncommitted entry of their time with the claim's actor; label them with the client (or "an outside MCP client") as their own entries when the journal records the host. (2026-11-17)
+- ⬜ `history-shared-checkout-edits` **Separate a person's saves from an agent's in a shared-checkout turn.** A turn's code is the checkout's start/end difference, so a file you save during it is counted in it; native edit events (Codex patches, Claude edit results) could mark which files the agent itself touched. (2026-11-17)
 
 ## Canvas and the Floor
 
@@ -494,6 +497,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
 
 ## Done log
+
+- 2026-11-17 `review-changes-history` Made Review Changes a history of agent turns, commits and uncommitted work, each with its map changes and a code diff; turns are snapshotted at start and end so shell edits count. It opens in Map and in the Code sidebar, and Mark reviewed, Later, seen marks and launcher review counts are gone (DECISIONS 2026-11-17). (`claude/review-history`)
 
 - 2026-11-17 `shared-project-search` Pinned one full project search beside Terminal across Map and Code. Search opens each result in its own view. (`codex/code-workspace`)
 

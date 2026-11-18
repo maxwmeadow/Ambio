@@ -66,6 +66,10 @@ export interface ChatManagerOptions {
   workOrderEnded?: (conversationId: string, id: string, answer: string | undefined) => Promise<void>
   mappingCredentials?: (workspaceId: string, id: string) => Promise<MappingBinding>
   onFileStep?: (step: AgentFileStep) => void
+  /** A turn is about to start: snapshot the checkout for Review Changes. Resolves to the turn's history id. */
+  turnStarted?: (conversation: ChatConversation, request: string, model: string) => Promise<string | undefined>
+  /** That turn is over, however it ended. */
+  turnEnded?: (conversation: ChatConversation, historyId: string, outcome: 'completed' | 'stopped' | 'failed') => void
 }
 
 // Ambio tools that only read the map. OpenCode names MCP tools <server>_<tool>.
@@ -122,6 +126,14 @@ export class AgentChat {
   private pendingRuntimes = new Set<Runtime>()
   private runtimeStops = new WeakMap<Runtime, Promise<void>>()
   private monitor?: ReturnType<typeof setInterval>
+  /** The Review Changes record of each conversation's running turn. */
+  private historyTurns = new Map<string, string>()
+  private endHistoryTurn(conversation: ChatConversation, outcome: 'completed' | 'stopped' | 'failed') {
+    const historyId = this.historyTurns.get(conversation.id)
+    if (!historyId) return
+    this.historyTurns.delete(conversation.id)
+    this.options.turnEnded?.(conversation, historyId, outcome)
+  }
   private closed = false
   private options: ChatManagerOptions
   private sending = new Set<string>()
@@ -480,6 +492,7 @@ export class AgentChat {
       const answer = conversation.state === 'idle' ? last?.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n\n').trim() : undefined
       void this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, answer || undefined).catch(() => {})
     }
+    if (wasActive && !['working', 'waiting'].includes(conversation.state)) this.endHistoryTurn(conversation, conversation.state === 'idle' ? 'completed' : conversation.state === 'interrupted' ? 'stopped' : 'failed')
     if (conversation.mappingAttemptId && !['working','waiting'].includes(conversation.state)) {
       const ended = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'cancel')
       await this.stopRuntime(runtime)
@@ -525,6 +538,10 @@ export class AgentChat {
         instruction = await this.options.workOrder(this.options.project(conversation.workspaceId), input.workOrderId, conversation.id)
         conversation.workOrderId = input.workOrderId
       }
+      if (!conversation.mappingAttemptId) {
+        const historyId = await this.options.turnStarted?.(conversation, input.text, model)
+        if (historyId) this.historyTurns.set(conversation.id, historyId)
+      }
       submitted = true
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, { agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`, model: { providerID: `ambio-${provider.id}`, modelID: model }, parts: [{ type: 'text', text: instruction }] })
       this.persist()
@@ -536,6 +553,7 @@ export class AgentChat {
       conversation.error = submitted ? 'Send acknowledgement was lost. Check the history or stop this turn before trying again.' : error instanceof Error ? error.message : 'Could not send this message.'
       // A Build that never reached the chat lets its request go, so it can be sent again.
       if (input.workOrderId && conversation.state === 'failed') void this.options.workOrderEnded?.(conversation.id, input.workOrderId, undefined).catch(() => {})
+      if (conversation.state === 'failed') this.endHistoryTurn(conversation, 'failed')
       this.persist(); throw new Error(conversation.error)
     }
     finally { this.sending.delete(conversation.id) }
@@ -570,6 +588,7 @@ export class AgentChat {
     if (conversation.mappingAttemptId) await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'settle')
     if (conversation.workOrderId && ['working', 'waiting'].includes(conversation.state)) void this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, undefined).catch(() => {})
     conversation.state = 'interrupted'; conversation.error = 'Stopped. Changes already made remain available for review.'; this.persist()
+    this.endHistoryTurn(conversation, 'stopped')
   }
   async approve(id: string, requestId: string, allow: boolean) {
     const snapshot = await this.snapshot(id)

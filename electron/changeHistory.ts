@@ -1,0 +1,360 @@
+import fs from 'node:fs'
+import os from 'node:os'
+import { join, resolve, sep } from 'node:path'
+import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import type { ChangedFile, HistoryCommit, HistoryEntry, HistoryFileVersions, HistoryList, HistorySource, HistoryTurn, HistoryWorking, TurnOutcome } from '../src/shared/changeHistory.ts'
+
+/**
+ * The record behind Review Changes: each agent turn Ambio runs, with the
+ * checkout as it was when the turn started and ended.
+ *
+ * The snapshot is the whole working tree, written as a Git tree through a
+ * private copy of the index, so the person's staging area, stash and branches
+ * are untouched, and an edit made by a script or the shell is caught the same
+ * as one made by an edit tool. Each turn keeps one ref, refs/ambio/history/<id>,
+ * so Git keeps both trees until the turn leaves the history.
+ */
+
+/** As long as archd keeps the map's journal: past this a turn has no map half. */
+export const HISTORY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
+const MAX_TURNS = 500
+const MAX_COMMITS = 40
+/** Larger files are listed but not shown. */
+const MAX_VERSION_BYTES = 4 << 20
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'
+const IDENTITY = { GIT_AUTHOR_NAME: 'Ambio', GIT_AUTHOR_EMAIL: 'ambio@localhost', GIT_COMMITTER_NAME: 'Ambio', GIT_COMMITTER_EMAIL: 'ambio@localhost' }
+
+interface GitResult { code: number; stdout: Buffer; stderr: string }
+
+function git(cwd: string, args: string[], env: Record<string, string> = {}): Promise<GitResult> {
+  return new Promise(done => {
+    execFile('git', ['-C', cwd, '-c', 'core.quotePath=false', '-c', 'core.safecrlf=false', ...args], {
+      env: { ...process.env, GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', ...env },
+      encoding: 'buffer', maxBuffer: 256 << 20, windowsHide: true, timeout: 120_000,
+    }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : 1) : 0
+      done({ code, stdout: stdout as Buffer, stderr: String(stderr ?? '') })
+    })
+  })
+}
+
+const text = (result: GitResult) => result.stdout.toString('utf8').trim()
+
+async function gitOk(cwd: string, args: string[], env?: Record<string, string>): Promise<string> {
+  const result = await git(cwd, args, env)
+  if (result.code !== 0) throw new Error(result.stderr.trim() || `git ${args[0]} failed`)
+  return text(result)
+}
+
+/** The checkout's working tree as a Git tree, or null when it is not a repository. */
+export async function snapshotTree(root: string): Promise<string | null> {
+  const top = await git(root, ['rev-parse', '--show-toplevel'])
+  if (top.code !== 0) return null
+  const topLevel = text(top)
+  const indexPath = resolve(root, await gitOk(root, ['rev-parse', '--git-path', 'index']))
+  const scratch = join(os.tmpdir(), `ambio-index-${randomUUID()}`)
+  try {
+    // A copy of the real index keeps its stat cache, so only changed files are read.
+    if (fs.existsSync(indexPath)) fs.copyFileSync(indexPath, scratch)
+    const env = { GIT_INDEX_FILE: scratch }
+    await gitOk(topLevel, ['add', '--all', '--', '.'], env)
+    return await gitOk(topLevel, ['write-tree'], env)
+  } finally {
+    fs.rmSync(scratch, { force: true })
+  }
+}
+
+async function commitTree(root: string, tree: string, message: string, parent?: string): Promise<string> {
+  return gitOk(root, ['commit-tree', tree, ...(parent ? ['-p', parent] : []), '-m', message], IDENTITY)
+}
+
+const historyRef = (id: string) => `refs/ambio/history/${id}`
+
+function parseNameStatus(output: string): Map<string, { status: ChangedFile['status']; previousPath?: string }> {
+  const parts = output.split('\0')
+  const statuses = new Map<string, { status: ChangedFile['status']; previousPath?: string }>()
+  for (let index = 0; index < parts.length;) {
+    const code = parts[index++]
+    if (!code) continue
+    if (code.startsWith('R') || code.startsWith('C')) {
+      const previousPath = parts[index++]; const path = parts[index++]
+      if (path) statuses.set(path, code.startsWith('R') ? { status: 'renamed', previousPath } : { status: 'added' })
+    } else {
+      const path = parts[index++]
+      if (path) statuses.set(path, { status: code === 'A' ? 'added' : code === 'D' ? 'deleted' : 'modified' })
+    }
+  }
+  return statuses
+}
+
+function parseNumstat(output: string): Map<string, { additions: number; deletions: number; binary: boolean }> {
+  const parts = output.split('\0')
+  const counts = new Map<string, { additions: number; deletions: number; binary: boolean }>()
+  for (let index = 0; index < parts.length;) {
+    const record = parts[index++]
+    if (!record) continue
+    const [added, deleted, path] = record.split('\t')
+    let file = path
+    // A rename's counts come before an empty path, then the old and new paths.
+    if (path === '') { index++; file = parts[index++] }
+    if (!file) continue
+    const binary = added === '-' && deleted === '-'
+    counts.set(file, { additions: binary ? 0 : Number(added) || 0, deletions: binary ? 0 : Number(deleted) || 0, binary })
+  }
+  return counts
+}
+
+/** The files that differ between two trees or commits, relative to the checkout. */
+export async function changedFiles(root: string, from: string, to: string): Promise<ChangedFile[]> {
+  const common = ['diff', '--no-color', '--no-ext-diff', '-M', '--relative', '-z']
+  const [names, numbers] = await Promise.all([
+    gitOk(root, [...common, '--name-status', from, to]),
+    gitOk(root, [...common, '--numstat', from, to]),
+  ])
+  const counts = parseNumstat(numbers)
+  return [...parseNameStatus(names)].map(([path, change]) => {
+    const count = counts.get(path) ?? { additions: 0, deletions: 0, binary: false }
+    return { path, ...(change.previousPath ? { previousPath: change.previousPath } : {}), status: change.status, additions: count.additions, deletions: count.deletions, ...(count.binary ? { binary: true } : {}) }
+  }).sort((a, b) => a.path.localeCompare(b.path))
+}
+
+const sameRoot = (a: string, b: string) => {
+  const canonical = (path: string) => { try { return fs.realpathSync(path) } catch { return resolve(path) } }
+  const left = canonical(a); const right = canonical(b)
+  return process.platform === 'win32' ? left.toLowerCase() === right.toLowerCase() : left === right
+}
+
+export interface TurnStart {
+  workspaceId: string
+  rootPath: string
+  conversationId: string
+  title: string
+  agent: string
+  model?: string
+  ownCheckout?: boolean
+}
+
+export interface ChangeHistoryOptions {
+  /** Saves the map as it is now and says when (archd's /api/history/mark). */
+  markMap?: (workspaceId: string, rootPath: string) => Promise<number | undefined>
+  /** How long to let the map catch up with the turn's last edits before saving it. */
+  settleMs?: number
+  /** A turn started or ended: Review Changes, if open, reads the history again. */
+  onChange?: (workspaceId: string) => void
+}
+
+export class ChangeHistory {
+  private readonly writing = new Map<string, Promise<unknown>>()
+  /** Turns started in this process; any other turn still running was cut off by a restart. */
+  private readonly live = new Set<string>()
+  private readonly directory: string
+  private readonly options: ChangeHistoryOptions
+  constructor(directory: string, options: ChangeHistoryOptions = {}) {
+    this.directory = directory
+    this.options = options
+  }
+
+  private file(workspaceId: string) { return join(this.directory, `${workspaceId.replace(/[^A-Za-z0-9_-]/g, '_')}.json`) }
+
+  private read(workspaceId: string): HistoryTurn[] {
+    try {
+      const saved = JSON.parse(fs.readFileSync(this.file(workspaceId), 'utf8')) as { turns?: HistoryTurn[] }
+      return Array.isArray(saved.turns) ? saved.turns.filter(turn => turn?.workspaceId === workspaceId) : []
+    } catch { return [] }
+  }
+
+  private write(workspaceId: string, turns: HistoryTurn[]) {
+    fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 })
+    const file = this.file(workspaceId)
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify({ turns }), { mode: 0o600 })
+    fs.renameSync(`${file}.tmp`, file)
+  }
+
+  /** Changes one workspace's record, one change at a time. */
+  private update<T>(workspaceId: string, change: (turns: HistoryTurn[]) => Promise<T> | T): Promise<T> {
+    const prior = this.writing.get(workspaceId) ?? Promise.resolve()
+    const next = prior.catch(() => {}).then(async () => {
+      const turns = this.read(workspaceId)
+      const result = await change(turns)
+      this.write(workspaceId, turns)
+      return result
+    })
+    this.writing.set(workspaceId, next)
+    return next
+  }
+
+  /** Snapshot the checkout before an agent starts. Never throws: a turn runs whether or not it can be recorded. */
+  async begin(start: TurnStart): Promise<string | undefined> {
+    try {
+      const id = randomUUID()
+      const startedAt = Date.now()
+      const [tree, mapSince] = await Promise.all([
+        snapshotTree(start.rootPath).catch(() => null),
+        this.options.markMap?.(start.workspaceId, start.rootPath).catch(() => undefined),
+      ])
+      let before: string | undefined
+      if (tree) {
+        before = await commitTree(start.rootPath, tree, 'Ambio: checkout before an agent turn')
+        await gitOk(start.rootPath, ['update-ref', historyRef(id), before])
+      }
+      const turn: HistoryTurn = {
+        kind: 'turn', id, workspaceId: start.workspaceId, rootPath: start.rootPath, conversationId: start.conversationId,
+        title: start.title.trim().split('\n')[0].slice(0, 200), agent: start.agent, ...(start.model ? { model: start.model } : {}),
+        startedAt, outcome: 'running', ...(mapSince ? { mapSince } : {}), ...(before ? { before } : {}), files: [],
+        ...(start.ownCheckout ? { ownCheckout: true } : {}),
+      }
+      this.live.add(id)
+      await this.update(start.workspaceId, turns => { turns.push(turn); this.prune(turns) })
+      this.options.onChange?.(start.workspaceId)
+      return id
+    } catch { return undefined }
+  }
+
+  /** Snapshot the checkout after the turn, and keep what it changed. */
+  async end(workspaceId: string, id: string | undefined, outcome: Exclude<TurnOutcome, 'running'>): Promise<void> {
+    if (!id) return
+    this.live.delete(id)
+    try {
+      const turn = this.read(workspaceId).find(item => item.id === id)
+      if (!turn || turn.outcome !== 'running') return
+      const endedAt = Date.now()
+      const finished = await this.finish(turn, outcome, endedAt)
+      await this.update(workspaceId, turns => {
+        const index = turns.findIndex(item => item.id === id)
+        if (index >= 0) turns[index] = { ...turns[index], ...finished }
+      })
+      this.options.onChange?.(workspaceId)
+      if (this.options.markMap) {
+        // The map follows the files a moment later; save it once it has caught up.
+        await new Promise(done => setTimeout(done, this.options.settleMs ?? 3000))
+        const mapUntil = await this.options.markMap(workspaceId, turn.rootPath).catch(() => undefined)
+        if (mapUntil) await this.update(workspaceId, turns => {
+          const index = turns.findIndex(item => item.id === id)
+          if (index >= 0) turns[index] = { ...turns[index], mapUntil }
+        })
+        if (mapUntil) this.options.onChange?.(workspaceId)
+      }
+    } catch { /* the turn stays as it was recorded */ }
+  }
+
+  private async finish(turn: HistoryTurn, outcome: TurnOutcome, endedAt: number): Promise<Partial<HistoryTurn>> {
+    const finished: Partial<HistoryTurn> = { outcome, endedAt }
+    if (!turn.before || !fs.existsSync(turn.rootPath)) return finished
+    const tree = await snapshotTree(turn.rootPath).catch(() => null)
+    if (!tree) return finished
+    const after = await commitTree(turn.rootPath, tree, 'Ambio: checkout after an agent turn', turn.before)
+    await gitOk(turn.rootPath, ['update-ref', historyRef(turn.id), after])
+    return { ...finished, after, files: await changedFiles(turn.rootPath, turn.before, after) }
+  }
+
+  /** Drops turns past the history's horizon, and the refs that kept their trees. */
+  private prune(turns: HistoryTurn[]) {
+    const horizon = Date.now() - HISTORY_RETENTION_MS
+    const keep = turns.filter(turn => turn.startedAt >= horizon).slice(-MAX_TURNS)
+    for (const turn of turns) {
+      if (keep.includes(turn) || !turn.before || !fs.existsSync(turn.rootPath)) continue
+      void git(turn.rootPath, ['update-ref', '-d', historyRef(turn.id)])
+    }
+    turns.splice(0, turns.length, ...keep)
+  }
+
+  /** Turns that were running when Ambio last closed end now, with what they had changed by then. */
+  private async recover(workspaceId: string, turns: HistoryTurn[]) {
+    const cut = turns.filter(turn => turn.outcome === 'running' && !this.live.has(turn.id))
+    if (!cut.length) return
+    const finished = new Map<string, Partial<HistoryTurn>>()
+    for (const turn of cut) finished.set(turn.id, await this.finish(turn, 'interrupted', turn.endedAt ?? Date.now()).catch(() => ({ outcome: 'interrupted' as const })))
+    await this.update(workspaceId, current => {
+      for (let index = 0; index < current.length; index++) {
+        const change = finished.get(current[index].id)
+        if (change && current[index].outcome === 'running') current[index] = { ...current[index], ...change }
+      }
+    })
+  }
+
+  /** Everything that changed in a checkout, newest first. */
+  async list(workspaceId: string, rootPath: string): Promise<HistoryList> {
+    await this.recover(workspaceId, this.read(workspaceId))
+    const turns = this.read(workspaceId).filter(turn => sameRoot(turn.rootPath, rootPath))
+    const isGit = (await git(rootPath, ['rev-parse', '--is-inside-work-tree'])).code === 0
+    const entries: HistoryEntry[] = [...turns]
+    if (isGit) {
+      const [commits, working] = await Promise.all([this.commits(rootPath, turns).catch(() => []), this.working(rootPath).catch(() => null)])
+      entries.push(...commits)
+      if (working) entries.push(working)
+    }
+    const at = (entry: HistoryEntry) => entry.kind === 'turn' ? entry.startedAt : entry.kind === 'commit' ? entry.at : Number.MAX_SAFE_INTEGER
+    return { git: isGit, rootPath, entries: entries.sort((a, b) => at(b) - at(a)) }
+  }
+
+  /** Recent commits on the checkout's branch, but not those an agent made during a turn: the turn shows them. */
+  private async commits(rootPath: string, turns: HistoryTurn[]): Promise<HistoryCommit[]> {
+    const log = await git(rootPath, ['log', `-n${MAX_COMMITS + 1}`, '--first-parent', '--format=%H%x1f%ct%x1f%an%x1f%s%x1e', '--', '.'])
+    if (log.code !== 0) return []
+    const rows = log.stdout.toString('utf8').split('\x1e').map(row => row.trim()).filter(Boolean).map(row => {
+      const [id, seconds, author, subject] = row.split('\x1f')
+      return { id, at: Number(seconds) * 1000, author, subject }
+    })
+    const commits: HistoryCommit[] = rows.slice(0, MAX_COMMITS).map((row, index) => ({
+      kind: 'commit', id: row.id, subject: row.subject, author: row.author, at: row.at,
+      ...(rows[index + 1] ? { parentAt: rows[index + 1].at } : {}),
+    }))
+    const during = (at: number) => turns.some(turn => at >= turn.startedAt - 1000 && at <= (turn.endedAt ?? Date.now()) + 1000)
+    return commits.filter(commit => !during(commit.at))
+  }
+
+  /** What is not committed yet, staged or not, untracked files included. */
+  private async working(rootPath: string): Promise<HistoryWorking | null> {
+    const tree = await snapshotTree(rootPath)
+    if (!tree) return null
+    const head = await git(rootPath, ['log', '-1', '--format=%H%x1f%ct'])
+    const [sha, seconds] = text(head).split('\x1f')
+    const files = await changedFiles(rootPath, head.code === 0 && sha ? sha : EMPTY_TREE, tree)
+    return { kind: 'working', id: 'working', since: head.code === 0 && seconds ? Number(seconds) * 1000 : 0, files }
+  }
+
+  /** The files a commit changed; turns and uncommitted work carry theirs in the list. */
+  async files(rootPath: string, source: HistorySource): Promise<ChangedFile[]> {
+    if (source.kind !== 'commit' || !/^[0-9a-f]{7,64}$/.test(source.id)) return []
+    const parent = await git(rootPath, ['rev-parse', '-q', '--verify', `${source.id}^`])
+    return changedFiles(rootPath, parent.code === 0 ? text(parent) : EMPTY_TREE, source.id)
+  }
+
+  /** One file's two sides, for the diff tab. */
+  async versions(workspaceId: string, rootPath: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> {
+    if (!path || path.split(/[\\/]/).includes('..') || (previousPath && previousPath.split(/[\\/]/).includes('..'))) throw new Error('Invalid path.')
+    let from: string | null; let to: string | null
+    if (source.kind === 'turn') {
+      const turn = this.read(workspaceId).find(item => item.id === source.id)
+      if (!turn?.before) throw new Error('This turn kept no copy of the code.')
+      rootPath = turn.rootPath
+      from = turn.before; to = turn.after ?? null
+    } else if (source.kind === 'commit') {
+      if (!/^[0-9a-f]{7,64}$/.test(source.id)) throw new Error('Invalid commit.')
+      const parent = await git(rootPath, ['rev-parse', '-q', '--verify', `${source.id}^`])
+      from = parent.code === 0 ? text(parent) : null; to = source.id
+    } else {
+      const head = await git(rootPath, ['rev-parse', '-q', '--verify', 'HEAD'])
+      from = head.code === 0 ? text(head) : null; to = null
+    }
+    const blob = async (rev: string | null, file: string): Promise<Buffer | null> => {
+      if (!rev) return null
+      // Through the checkout's filters (line endings), so both sides read as the file on disk does.
+      const shown = await git(rootPath, ['cat-file', '--filters', `${rev}:./${file}`])
+      return shown.code === 0 ? shown.stdout : null
+    }
+    const disk = (file: string): Buffer | null => {
+      const absolute = resolve(rootPath, file)
+      if (!absolute.startsWith(resolve(rootPath) + sep)) return null
+      try { return fs.statSync(absolute).isFile() ? fs.readFileSync(absolute) : null } catch { return null }
+    }
+    const before = await blob(from, previousPath ?? path)
+    // A turn that is still running is compared with the checkout as it is now.
+    const after = source.kind === 'working' || (source.kind === 'turn' && !to) ? disk(path) : await blob(to, path)
+    const tooLarge = (before?.length ?? 0) > MAX_VERSION_BYTES || (after?.length ?? 0) > MAX_VERSION_BYTES
+    const binary = [before, after].some(side => side && side.subarray(0, 8000).includes(0))
+    if (tooLarge || binary) return { path, before: null, after: null, ...(binary ? { binary: true } : {}), ...(tooLarge ? { tooLarge: true } : {}) }
+    return { path, before: before?.toString('utf8') ?? null, after: after?.toString('utf8') ?? null }
+  }
+}

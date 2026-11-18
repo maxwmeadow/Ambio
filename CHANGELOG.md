@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Review Changes is now a history you can look back on whenever you want,
+  instead of a list to work through. Each agent turn shows what it changed on
+  the map and in the code, including edits made by scripts, and opening a file
+  shows its diff in Code. Commits and uncommitted work are listed too. It opens
+  in Map and in Code, and nothing needs to be marked reviewed.
 - Search the project stays beside Terminal in both Map and Code and searches
   the whole project from either view.
 

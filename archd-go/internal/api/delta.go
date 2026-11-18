@@ -25,10 +25,10 @@ const firstReviewLookbackMs = 12 * 60 * 60 * 1000
 
 // GET /api/delta?workspace=&root=&branch=&since=
 //
-// Returns the net architectural diff since the caller's watermark. This is the
-// Morning Delta: the answer to "what did my agents do while I wasn't looking?"
-// Reading a delta never acknowledges it - the watermark only moves on ack, so
-// closing the app without reviewing keeps the delta waiting for you.
+// Returns the net architectural diff since a point in time (?since), or since
+// the watermark earlier versions moved when a review was acknowledged. The
+// app's Review Changes reads /api/history/map instead, entry by entry; nothing
+// moves the watermark any more (DECISIONS 2026-11-17).
 func (s *Server) handleDelta(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.NotFound(w, r)
@@ -513,49 +513,4 @@ func (s *Server) saveDeltaSnapshotForRoot(
 		return nil, err
 	}
 	return snapshot, nil
-}
-
-// POST /api/delta/ack {workspaceId, rootId?, branch?, until}
-//
-// Marks the delta reviewed up to a point in time. The renderer sends back the
-// Until it was actually shown, never "now", so events that landed while the
-// user was reading survive into the next delta instead of being silently
-// swallowed.
-func (s *Server) handleDeltaAck(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.NotFound(w, r)
-		return
-	}
-	var body struct {
-		WorkspaceID string `json:"workspaceId"`
-		RootID      string `json:"rootId"`
-		Branch      string `json:"branch"`
-		Until       int64  `json:"until"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		jsonError(w, "invalid body", 400)
-		return
-	}
-	sqlDB, err := s.dbFor(body.WorkspaceID)
-	if err != nil {
-		jsonError(w, err.Error(), 404)
-		return
-	}
-	root, err := resolveWorkspaceRoot(sqlDB, body.WorkspaceID, body.RootID, body.Branch)
-	if err != nil {
-		jsonError(w, err.Error(), http.StatusNotFound)
-		return
-	}
-	if body.Until <= 0 {
-		body.Until = time.Now().UnixMilli()
-	}
-	if err := db.SetDeltaReviewedAtForRoot(
-		sqlDB, body.WorkspaceID, root.ID, body.Until,
-	); err != nil {
-		jsonError(w, err.Error(), 500)
-		return
-	}
-	jsonOK(w, map[string]any{
-		"rootId": root.ID, "branch": root.Branch, "reviewedAt": body.Until,
-	})
 }

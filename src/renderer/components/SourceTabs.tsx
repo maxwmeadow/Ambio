@@ -44,6 +44,7 @@ export function SourceTabs() {
   const nameOf = (tab: SourceTab) => {
     const note = tab.kind === 'note' ? (tab.request.sheetId ? layers[tab.request.sheetId]?.annotations : floorNotes)
       ?.find(note => note.id === tab.request.noteId) : undefined
+    if (tab.kind === 'diff') return tab.request.path.split('/').pop() || tab.request.path
     return note ? noteTitle(note.body) : labels.get(tab.id)?.name ?? tab.request.name
   }
   React.useLayoutEffect(() => {
@@ -94,15 +95,16 @@ export function SourceTabs() {
         {tabs.map(tab => {
           const label = labels.get(tab.id)
           const name = nameOf(tab)
-          const path = label?.path
+          const path = tab.kind === 'diff' ? tab.request.path : label?.path
           const selected = tab.id === current
           return (
-            <div key={tab.id} className={`source-preview-tab${tab.kind === 'note' ? ' source-preview-tab--note' : ''}${selected ? ' source-preview-tab-active' : ''}`} title={path ?? name}
+            <div key={tab.id} className={`source-preview-tab${tab.kind === 'note' ? ' source-preview-tab--note' : ''}${tab.kind === 'diff' ? ' source-preview-tab--diff' : ''}${selected ? ' source-preview-tab-active' : ''}`}
+              title={tab.kind === 'diff' ? `Changes to ${tab.request.path}, ${tab.request.origin}` : path ?? name}
               onContextMenu={event => openMenu(event, tab, path)}
               onAuxClick={event => { if (event.button === 1) { event.preventDefault(); store.requestClose([tab.id]) } }}>
               <button type="button" role="tab" id={`editor-tab-${tab.id}`} aria-controls={`editor-panel-${tab.id}`}
                 aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => store.activate(tab.id)}>
-                <InboxIcon name={tab.kind === 'note' ? 'sheet' : 'code'} size={13} />
+                <InboxIcon name={tab.kind === 'note' ? 'sheet' : tab.kind === 'diff' ? 'diff' : 'code'} size={13} />
                 <span>{name}</span>
               </button>
               {dirty[tab.id] && <span className="source-preview-unsaved" role="img" aria-label="Unsaved changes" />}

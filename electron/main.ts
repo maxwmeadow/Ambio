@@ -49,6 +49,8 @@ import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
 import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage } from './agentDelivery'
+import { ChangeHistory } from './changeHistory'
+import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
@@ -1044,6 +1046,36 @@ function setupIPC(): void {
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('Open this project before starting a conversation.')
     return project
   }
+  // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
+  const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
+    onChange: workspaceId => { const contents = mainWindow?.webContents; if (contents && !contents.isDestroyed()) contents.send('history:changed', workspaceId) },
+    markMap: async (workspaceId, rootPath) => {
+      const marked = await archdJson('/api/history/mark', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, path: rootPath }) })
+      return marked.status === 200 && typeof marked.body?.at === 'number' ? marked.body.at : undefined
+    },
+  })
+  /** The checkout the Floor shows, which is the one Review Changes describes. */
+  const focusedCheckout = async (workspaceId: string): Promise<string> => {
+    const project = chatProject(workspaceId)
+    try {
+      const listed = await archdJson(`/api/checkouts?workspace=${encodeURIComponent(workspaceId)}`, { signal: AbortSignal.timeout(10000) })
+      const focused = (listed.body?.checkouts as Array<{ path?: string; isFocused?: boolean }> | undefined)?.find(checkout => checkout.isFocused)?.path
+      if (focused && fs.existsSync(focused)) return focused
+    } catch { /* the project's own folder */ }
+    return project.rootPath
+  }
+  const historySource = (source: unknown): HistorySource => {
+    const value = source as HistorySource | undefined
+    if (value?.kind === 'working') return { kind: 'working' }
+    if ((value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
+    throw new Error('Invalid change.')
+  }
+  ipcMain.handle('history:list', async (_event, workspaceId: string) => changeHistory.list(workspaceId, await focusedCheckout(workspaceId)))
+  ipcMain.handle('history:files', async (_event, workspaceId: string, source: unknown) => changeHistory.files(await focusedCheckout(workspaceId), historySource(source)))
+  ipcMain.handle('history:versions', async (_event, workspaceId: string, source: unknown, path: unknown, previousPath: unknown) => {
+    if (typeof path !== 'string' || (previousPath !== undefined && typeof previousPath !== 'string')) throw new Error('Invalid path.')
+    return changeHistory.versions(workspaceId, await focusedCheckout(workspaceId), historySource(source), path, previousPath as string | undefined)
+  })
   // Ambio chat Builds whose request Ambio holds until the chat's turn ends.
   const chatHolds = new Map<string, Awaited<ReturnType<typeof holdTurn>>>()
   agentChat = new AgentChat({
@@ -1051,6 +1083,8 @@ function setupIPC(): void {
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
     onFileStep: sendAgentFileStep,
+    turnStarted: (conversation, request, model) => changeHistory.begin({ workspaceId: conversation.workspaceId, rootPath: conversation.rootPath, conversationId: conversation.id, title: request, agent: 'Ambio chat', model }),
+    turnEnded: (conversation, historyId, outcome) => { void changeHistory.end(conversation.workspaceId, historyId, outcome) },
     mappingCredentials: async (workspaceId, id) => {
       const response = await archdJson(`/api/mapping-attempts/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ workspaceId }) })
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
@@ -1946,6 +1980,7 @@ function setupIPC(): void {
       const place = { projectName: project.name, projectRoot: project.rootPath, ...(workPath !== project.rootPath ? { checkoutPath: workPath } : {}) }
       const freshPrompt = held ? directTurnPrompt(held.request, { ...place, withConversation: true }) : prompt
       if (held) prompt = resume ? directTurnPrompt(held.request, { ...place, withConversation: false }) : freshPrompt
+      let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
@@ -1996,6 +2031,13 @@ function setupIPC(): void {
       const plan = useAntigravityAcp ? { args: ['acp'], stdin: undefined, sessionId: undefined }
         : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
+      historyId = mapping ? undefined : await changeHistory.begin({
+        workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
+        agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
+      })
+      const endHistory = (state: DeliveryRun['state']) => {
+        void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
+      }
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
@@ -2004,10 +2046,16 @@ function setupIPC(): void {
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
-        ...(held ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => held.settle(ended.state === 'completed' ? turnAnswer(events) : undefined) } : {}),
+        ...(held || historyId ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
+          endHistory(ended.state)
+          return held?.settle(ended.state === 'completed' ? turnAnswer(events) : undefined)
+        } } : {}),
       })
+      // A launch that never ran, or a run that had already happened, records nothing new.
+      if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       return { detail: run.detail, run }
       } catch (error) {
+        void changeHistory.end(project.id, historyId, 'failed')
         if (held) await held.settle(undefined).catch(() => {})
         throw error
       }

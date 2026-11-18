@@ -5171,16 +5171,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   background: rgba(79, 130, 121, 0.1);
 }
 
-.ambio-launcher__deck-signal--review {
-  border-color: #8c7750;
-  color: #67552f;
-}
-
-.ambio-launcher__deck-signal--attention {
-  border-color: #a05b52;
-  color: #824139;
-}
-
 .ambio-launcher__deck-signal--clean {
   border-color: #708a65;
   color: #526c48;

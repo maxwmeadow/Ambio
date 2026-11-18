@@ -53,8 +53,8 @@ mirrors it. Excluded files, not only folders, are honoured by a full index.
 
 `Toolbar` keeps selection, Review Changes, Investigations (saved investigations,
 `InvestigationsMenu`), the active sheet name, Search, Fit and Message Agent
-visible. Review Changes uses the existing review-open state for its highlight;
-the shared command toggles review without acknowledging changes on close. The
+visible. Review Changes highlights while its panel is open (`historyStore`);
+the shared command toggles it in Map and in Code. The
 current project's saved display name sits immediately left of the unchanged
 branch control; it follows project changes and truncates long titles with the
 full name on hover. There is no permanent status footer or idle
@@ -844,23 +844,43 @@ and TF-IDF names; in a folder of repositories, per repository under its
 frame. Agents are asked to author the real tree (`name-architecture`
 prompt) rather than repair clusters.
 
-**Review Changes** (`internal/delta`): aggregate the journal to net effect,
-compact call sites and imports into claims with evidence, rank them, attribute
-them, and classify realisation against sent work orders (MATCHED / FLEXED /
-DRIFTED / MISSING / UNKNOWN).
-Routine deltas remain discoverable through the toolbar without automatically
-raising review invitations. Opening Review Changes refreshes the report and
-holds it steady while open. The panel and canvas share a selected claim ID
-through filtering. Observed claims lead, internal claims show by default when
-they are the only changes, and work-session narration expands beside its claim
-or under other agent activity. Mark reviewed acknowledges the report window.
-The delta compares topology at both window boundaries before describing a
-system dependency as new or gone. Without that evidence it describes the
-recorded link changes.
-Review Changes uses in-panel filter menus with keyboard navigation. Hide seen
-appears when a matching claim is marked seen, and Clear filters appears when
-a filter such as System is active. Its disclosure controls use the same
-`Chevron` and `DisclosureSummary` as the sheet rail and agent work views.
+**Review Changes** is a history of entries, each with a code half and a map
+half; nothing in it is acknowledged (DECISIONS 2026-11-17).
+
+- *Entries and code* (`electron/changeHistory.ts`): before and after every
+  agent turn Ambio runs (`deliver` in `electron/main.ts` for CLI agents, the
+  `turnStarted`/`turnEnded` hooks of `AgentChat`), the checkout's whole working
+  tree is written as a Git tree through a copied index (`GIT_INDEX_FILE`), so
+  the person's index, stash and branches are untouched and shell or script
+  edits are caught. `commit-tree` wraps the two trees as an Ambio-authored
+  before/after pair kept by one ref, `refs/ambio/history/<turn>`, until the
+  turn leaves the 30-day history. Turns are stored per workspace in
+  `~/.ambio/history/<workspace>.json`; a turn still running when Ambio closed
+  ends as interrupted the next time the history is read. Work Ambio did not
+  run is listed as the branch's recent first-parent commits (those made during
+  a turn are left to the turn) and as the uncommitted working tree against
+  HEAD. IPC: `history:list`, `history:files`, `history:versions` (both sides of
+  one file, through the checkout's filters); `history:changed` tells an open
+  panel to read again.
+- *Map* (`internal/api/history.go`): `/api/history/mark` saves the root's
+  architecture snapshot at a turn's start and end (3 s after it, so indexing
+  catches up); `/api/history/map` answers each entry's window of time with a
+  `delta.Summary`. Journal events are filtered to the window minus the spans
+  it excludes (turns, for commits and uncommitted work); snapshots at both ends
+  are compared only for windows without exclusions.
+- *Claims* (`internal/delta`): aggregate the journal to net effect, compact
+  call sites and imports into claims with evidence, rank them, attribute them,
+  and classify realisation against sent work orders (MATCHED / FLEXED /
+  DRIFTED / MISSING / UNKNOWN). The delta compares topology at both window
+  boundaries before describing a system dependency as new or gone. Without
+  that evidence it describes the recorded link changes.
+- *Renderer*: `historyStore` loads the list and the map windows;
+  `ReviewChangesPanel` floats over the Map and replaces `SourceExplorer` in
+  the Code workspace. Selecting an entry hands its summary to
+  `graphStore.showDelta`, which the canvas frames; a file opens a `diff` tab
+  (`sourcePreviewStore.openDiff`, `HistoryDiff`, CodeMirror's unified merge
+  view, read only). Internal claims fold under "Changes inside systems";
+  work-session narration expands beside its claim.
 
 **Work orders** (`internal/api/inbox.go`, `sheet_work.go`): send freezes the
 sheet, build spec and comparison in one transaction → Ambio holds the turn for

@@ -19,6 +19,9 @@ import { resolveSymbol } from './symbolLookup'
 import { NotePreview } from './NotePreview'
 import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../store/sheetStore'
 import { SourceExplorer } from './SourceExplorer'
+import { HistoryDiff } from './HistoryDiff'
+import { ReviewChangesPanel } from './ReviewChangesPanel'
+import { useHistoryStore } from '../store/historyStore'
 import { ErrorBoundary } from './ErrorBoundary'
 import { SourceTabs } from './SourceTabs'
 import { Chevron } from './ui/Chevron'
@@ -58,6 +61,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
   const workspaceId = useSourcePreviewStore(state => state.workspaceId)
   const activeId = useSourcePreviewStore(state => state.active)
   const visible = useSourcePreviewStore(state => state.visible)
+  const historyOpen = useHistoryStore(state => state.open)
   const active = tabs.find(tab => tab.id === activeId)
   const store = useSourcePreviewStore.getState()
   const [host, setHost] = React.useState<HTMLElement | null>(null)
@@ -84,8 +88,10 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
   }, [visible, store.cycle])
   if (!host || !workspaceId || (!active && !visible)) return null
   const label = !active ? 'Code editor' : active.kind === 'note' ? 'Sticky note'
-    : `${active.request.name} in ${active.path ?? active.request.fileId}`
-  const activeEntryId = !active ? null : active.kind === 'note' ? `note:${active.request.noteId}` : active.request.fileId
+    : active.kind === 'diff' ? `Changes to ${active.request.path}`
+      : `${active.request.name} in ${active.path ?? active.request.fileId}`
+  const activeEntryId = !active ? null : active.kind === 'note' ? `note:${active.request.noteId}`
+    : active.kind === 'diff' ? active.request.fileId ?? null : active.request.fileId
   return createPortal(
     <ErrorBoundary resetKey={workspaceId} leave={{ label: 'Back to map', onLeave: store.hide }}>
       <section className="source-preview-dialog nodrag nopan nowheel" role="region" aria-label={label}
@@ -94,8 +100,10 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
         onKeyDown={event => {
           if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
         }}>
-        <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
-          layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />
+        {/* Review Changes takes the sidebar while it is open; the explorer comes back when it closes. */}
+        {historyOpen ? <ReviewChangesPanel placement="code" />
+          : <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
+            layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />}
         <div className="source-preview-workspace">
           <SourceTabs />
           {!active && <div className="source-preview-empty">
@@ -106,6 +114,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
             return <div key={tab.id} className="source-preview-panel" role="tabpanel"
               id={`editor-panel-${tab.id}`} aria-labelledby={`editor-tab-${tab.id}`} hidden={!selected}>
               {tab.kind === 'note' ? <NotePreview request={tab.request} tabId={tab.id} active={visible && selected} />
+                : tab.kind === 'diff' ? <HistoryDiff request={tab.request} active={visible && selected} />
                 : <SourcePreviewDialog tabId={tab.id} active={visible && selected} openedAt={tab.openedAt}
                   fileId={tab.request.fileId} workspaceId={tab.request.workspaceId} symbol={tab.request} />}
             </div>

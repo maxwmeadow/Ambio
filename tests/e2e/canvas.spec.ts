@@ -3844,14 +3844,22 @@ test('Model Explorer outlines the map, filters it and follows the selection', as
   await expect(explorer).toHaveCount(0)
 })
 
-test('Review Changes: undo a map change, make the code match, copy as Markdown', async () => {
+/** Open Review Changes on a history the test supplies (the real one is read from Git by the app). */
+async function showHistory(entries: unknown[], maps: Record<string, unknown>) {
+  await page.evaluate(({ entries, maps }) => (window as any).__ambioHistoryStore.setState({
+    open: true, workspaceId: 'demo', loading: false, error: null, mapError: null, selected: null, commitFiles: {},
+    list: { git: true, rootPath: '/demo', entries }, maps,
+  }), { entries, maps })
+}
+
+test('Review Changes is a history: each turn shows its map and code changes, and closing acknowledges nothing', async () => {
   const reviewButton = page.getByRole('button', { name: 'Review Changes', exact: true })
   await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
   await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
   let undone: number[] | undefined
-  const acknowledged: unknown[] = []
+  const posted: string[] = []
   page.on('request', request => {
-    if (request.url().includes('/api/delta/ack') && request.method() === 'POST') acknowledged.push(request.postDataJSON())
+    if (request.method() === 'POST' && /\/api\/delta/.test(request.url())) posted.push(request.url())
     if (request.url().includes('/api/architecture/undo') && request.method() === 'POST') {
       undone = (request.postDataJSON() as { eventIds?: number[] }).eventIds
     }
@@ -3869,119 +3877,63 @@ test('Review Changes: undo a map change, make the code match, copy as Markdown',
       ask: 'Move src/renderer/canvas/AmbioCanvas.tsx to src/shared/AmbioCanvas.tsx and update every import of it.',
     }],
   }
-  const summary = { since: 1, until: 4, files: [], edges: [], systems: [], claims: [moved], sessions: [], counts, empty: false }
-  await page.route(/\/api\/delta\?/, route => route.fulfill({ json: summary }))
-  await page.evaluate(cached => (window as any).__ambioGraphStore.setState({ delta: cached }),
-    { ...summary, until: 3, claims: [{ ...moved, title: 'Cached change' }] })
-  await expect(page.locator('.ambio-lane')).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await reviewButton.click()
+  const now = Date.now()
+  const turn = {
+    kind: 'turn', id: 'turn-1', workspaceId: 'demo', rootPath: '/demo', conversationId: 'c1', title: 'Move the canvas into shared types',
+    agent: 'Claude Code', model: 'opus', startedAt: now - 60000, endedAt: now - 1000, outcome: 'completed', before: 'a', after: 'b',
+    files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 3, deletions: 1 }],
+  }
+  const older = { ...turn, id: 'turn-0', title: 'Only answered a question', startedAt: now - 120000, endedAt: now - 110000, files: [] }
+  await showHistory([turn, older], { [turn.id]: { since: 1, until: 4, files: [], edges: [], systems: [], claims: [moved], sessions: [], counts, empty: false } })
 
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel).toBeVisible()
-  await expect(panel).toContainText(moved.title)
   await expect(reviewButton).toHaveClass(/ambio-chrome-button--active/)
   await expect(reviewButton).toHaveAttribute('aria-expanded', 'true')
-  await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/review-button-open.png' })
-  await reviewButton.click()
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/review-button-closed.png' })
-  await reviewButton.click()
-  await expect(panel).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  expect(acknowledged).toEqual([])
-  await reviewButton.click()
-  await expect(reviewButton).toHaveClass(/ambio-chrome-button--active/)
-  await expect(panel).toContainText('AmbioCanvas.tsx moved from Canvas Renderer to Shared Types')
+  await expect(panel).toContainText('Move the canvas into shared types')
+  await expect(panel).toContainText('Claude Code, opus')
+  await expect(panel).toContainText('1 map change')
+  await expect(panel).not.toContainText('Only answered a question')
+  // The newest turn opens with the panel, its first map change framed on the canvas.
+  await expect(panel).toContainText(moved.title)
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe(moved.id)
   await expect(panel).toContainText('the rest of Shared Types is in src/shared/')
+  await expect(panel).not.toContainText('Mark reviewed')
+  await panel.screenshot({ path: 'test-results/review-history-map.png' })
 
   await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toContain('- AmbioCanvas.tsx moved from Canvas Renderer to Shared Types _(by you)_ - code still disagrees')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toContain('- Changed `src/renderer/canvas/AmbioCanvas.tsx` (+3 −1)')
 
   await panel.getByRole('button', { name: 'Make the Code Match…' }).click()
   await expect(page.locator('textarea').first()).toHaveValue(/Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared/)
-  await expect(page.getByText('Ambio checks the code afterwards')).toBeVisible()
+  await page.keyboard.press('Escape')
 
   await panel.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => undone).toEqual([41])
-  await panel.getByRole('button', { name: 'Close review, keep the delta' }).click()
+
+  // A file opens as a diff in the Code workspace, where the history takes the sidebar.
+  await panel.locator('.review-changes__file').first().click()
+  await expect.poll(() => page.evaluate(() => {
+    const store = (window as any).__ambioSourcePreviewStore.getState()
+    return store.visible && store.tabs.find((tab: { id: string }) => tab.id === store.active)?.kind
+  })).toBe('diff')
+  const codePanel = page.locator('.review-changes--code')
+  await expect(codePanel).toBeVisible()
+  await expect(codePanel).toContainText('Move the canvas into shared types')
+  await page.locator('.source-preview-dialog').screenshot({ path: 'test-results/review-history-code.png' })
+  await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().hide())
+
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
   await expect(panel).toHaveCount(0)
   await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  expect(acknowledged).toEqual([])
-  await reviewButton.click()
-  await expect(panel).toBeVisible()
-  await panel.getByRole('button', { name: 'Mark reviewed', exact: true }).click()
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await expect.poll(() => acknowledged).toEqual([{ workspaceId: 'demo', until: 4 }])
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaReviewing)).toBe(false)
+  expect(posted).toEqual([])
 })
 
-test('Review Changes narrows by who made a change and hides what you have seen', async () => {
-  const counts = { filesCreated: 0, filesUpdated: 0, filesDeleted: 0, edgesAdded: 0, edgesRemoved: 0, systemsAdded: 0, systemsRemoved: 0, crossBoundary: 0, agentFiles: 0, humanFiles: 0 }
-  const base = { subtitle: '', severity: 3, score: 1, ts: 2, createsCycle: false, internal: false, evidence: [] }
-  const claims = [
-    { ...base, id: 'claim:mine', kind: 'meaning.renamed', title: 'Canvas Renderer renamed to Canvas', actor: 'human', focusSystemIds: ['sys_canvas'] },
-    { ...base, id: 'claim:agent', kind: 'system.coupling', title: 'MCP Server now depends on Shared Types', actor: 'agent', focusSystemIds: ['sys_mcp', 'sys_shared'] },
-  ]
-  await page.evaluate(summary => {
-    const store = (window as unknown as { __ambioGraphStore: { setState: (s: unknown) => void; getState: () => { startDeltaReview: () => void } } }).__ambioGraphStore
-    store.setState({ delta: summary })
-    store.getState().startDeltaReview()
-  }, { since: 1, until: 4, files: [], edges: [], systems: [], claims, sessions: [], counts, empty: false })
-
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
-  const titles = panel.locator('.ambio-delta__claim-title')
-  const hideSeen = panel.getByRole('button', { name: 'Hide seen' })
-  const clearFilters = panel.getByRole('button', { name: 'Clear filters' })
-  await expect(titles).toHaveCount(2)
-  await expect(hideSeen).toBeHidden()
-  await expect(clearFilters).toBeHidden()
-  const who = panel.getByRole('button', { name: 'Who filter' })
-  await who.click()
-  const menu = panel.getByRole('menu', { name: 'Filter by who' })
-  await expect(menu.getByRole('menuitemradio', { name: /Everyone/ })).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(menu).toBeHidden()
-  await expect(who).toBeFocused()
-  await who.click()
-  await menu.getByRole('menuitemradio', { name: /Unexplained/ }).click()
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('claim:agent')
-  await expect(panel).toContainText('1 of 2')
-  await clearFilters.click()
-  await expect(titles).toHaveCount(2)
-  await expect(clearFilters).toBeHidden()
-
-  await panel.getByRole('button', { name: '1 unexplained' }).click()
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await panel.getByRole('button', { name: '1 unexplained' }).click()
-  await expect(titles).toHaveCount(2)
-
-  const markSeen = panel.getByRole('button', { name: 'Mark “Canvas Renderer renamed to Canvas” seen' })
-  await expect(markSeen).toHaveText('Mark seen')
-  await markSeen.click()
-  await hideSeen.click()
-  await expect(hideSeen).toHaveAttribute('aria-pressed', 'true')
-  await expect(clearFilters).toBeHidden()
-  await expect(panel).toContainText('1 of 2')
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await panel.getByRole('button', { name: 'Mark “MCP Server now depends on Shared Types” seen' }).click()
-  await expect(panel).toContainText('All matching changes are marked seen.')
-  await hideSeen.click()
-  await expect(titles).toHaveCount(2)
-  await expect(panel.getByRole('button', { name: 'Mark “Canvas Renderer renamed to Canvas” unseen' })).toHaveText('Seen')
-})
-
-test('Review Changes leads with observed internal changes and folds agent reports', async () => {
+test('Review Changes folds changes inside systems and agent reports under their turn', async () => {
   const now = Date.now()
   const session = { id: 'fix', workspaceId: 'demo', agent: 'Codex', goal: 'Fix the type error',
     summary: 'Updated the compass diagnostic.', startedAt: now - 60000, endedAt: now, notes: [], focusSystemIds: [], focusFileIds: [] }
@@ -3989,35 +3941,25 @@ test('Review Changes leads with observed internal changes and folds agent report
     kind: 'system.internal', internal: true, actor: 'agent', sessionId: session.id, ts: now,
     severity: 1, score: 1, createsCycle: false, focusSystemIds: ['sys_canvas'],
     evidence: [{ kind: 'file.updated', label: 'AmbioCanvas.tsx', detail: 'edited' }] }
-  await page.route(/\/api\/delta\?/, route => route.fulfill({ json: {
-    since: now - 12 * 86400000, until: now, files: [], edges: [], systems: [],
-    claims: [claim, { ...claim, id: 'claim:shared', title: '1 file edited in Shared Types', focusSystemIds: ['sys_shared'] }],
-    sessions: [session, { ...session, id: 'diagnosis', goal: 'Diagnose the error', summary: 'Read-only diagnosis.' }],
-    counts: { agentFiles: 1 }, empty: false,
-  } }))
-  await page.getByRole('button', { name: 'Review Changes', exact: true }).click()
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
-  await expect(panel.getByText(claim.title, { exact: true })).toBeVisible()
+  const turn = { kind: 'turn', id: 'turn-fix', workspaceId: 'demo', rootPath: '/demo', conversationId: 'c1', title: 'Fix the type error',
+    agent: 'Codex', startedAt: now - 60000, endedAt: now, outcome: 'stopped', before: 'a', after: 'b', files: [] }
+  await showHistory([turn], { [turn.id]: {
+    since: now - 60000, until: now, files: [], edges: [], systems: [], claims: [claim], sessions: [session], counts: { agentFiles: 1 }, empty: false,
+  } })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel.locator('header')).toHaveText(/^Review Changes\s*×$/)
-  await expect(panel).not.toContainText('No changes across system boundaries')
-  const firstClaim = panel.locator('.ambio-delta__claim').first()
-  await expect(firstClaim.getByText(session.summary, { exact: true })).toBeHidden()
-  await expect(panel.getByText('Read-only diagnosis.', { exact: true })).toBeHidden()
-  await panel.screenshot({ path: 'test-results/review-internal-changes.png' })
-  const system = panel.getByRole('button', { name: 'System filter' })
-  await expect(system).toHaveText('System')
-  await system.click()
-  await panel.screenshot({ path: 'test-results/review-system-filter.png' })
-  await panel.getByRole('menuitemradio', { name: /Canvas Renderer/ }).click()
-  await expect(system).toHaveText('Canvas Renderer')
-  await expect(panel.getByText('1 file edited in Shared Types', { exact: true })).toBeHidden()
-  await firstClaim.getByText('Codex report', { exact: true }).click()
-  await expect(firstClaim.getByText(session.summary, { exact: true })).toBeVisible()
-  await expect(firstClaim.locator('.ambio-delta__report .ambio-chevron')).toHaveCSS('transform', 'matrix(0, 1, -1, 0, 0, 0)')
-  await panel.getByText('Other agent activity (1)', { exact: true }).click()
-  await expect(panel.getByText('Read-only diagnosis.', { exact: true })).toBeVisible()
-  await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain(claim.title)
+  await expect(panel).toContainText('Stopped')
+  await expect(panel).toContainText('No files changed.')
+  const internal = panel.getByRole('button', { name: 'Changes inside systems (1)' })
+  await expect(panel.getByText(claim.title, { exact: true })).toBeHidden()
+  await internal.click()
+  const row = panel.locator('.ambio-delta__claim').first()
+  await expect(row.getByText(claim.title, { exact: true })).toBeVisible()
+  await expect(row.getByText(session.summary, { exact: true })).toBeHidden()
+  await row.getByText('Codex report', { exact: true }).click()
+  await expect(row.getByText(session.summary, { exact: true })).toBeVisible()
+  await panel.screenshot({ path: 'test-results/review-history-internal.png' })
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
 })
 
 test('Zoom to Selection frames what is selected, and the empty-canvas menu offers Tidy Layout', async () => {
