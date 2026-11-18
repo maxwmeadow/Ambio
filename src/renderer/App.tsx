@@ -1106,7 +1106,7 @@ export default function App() {
           <InterruptionLane />
         </div>
         {documentsPanel}
-        {searchOpen && <SearchBar filesOnly={codeOpen} onClose={() => setSearchOpen(false)} />}
+        {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
         {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
         </div>
 

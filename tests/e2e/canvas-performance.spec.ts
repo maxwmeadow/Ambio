@@ -215,7 +215,7 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         const target = snapshot.files.at(-1)!
         const navigate = async (relPath: string) => {
           await page.keyboard.press('ControlOrMeta+K')
-          const search = page.getByRole('textbox', { name: 'Search the map' })
+          const search = page.getByRole('textbox', { name: 'Search the project' })
           await search.fill(relPath)
           await page.getByRole('option').first().click()
         }

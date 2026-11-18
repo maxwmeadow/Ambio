@@ -13,13 +13,7 @@
 .ambio-workspace-overlays { pointer-events: none; }
 .ambio-workspace-overlays > * { pointer-events: auto; }
 
-.ambio-command-strip--code { grid-template-columns: auto minmax(0, 1fr) auto; }
-.ambio-command-group--code-search { justify-self: start; }
 .ambio-segmented[aria-label='Workspace view'] .ambio-chrome-button__label { display: inline; }
-@media (max-width: 1240px) {
-  .ambio-command-group--code-search .ambio-chrome-button__shortcut { display: none; }
-  .ambio-command-strip--code .ambio-location { min-width: 0; max-width: 30vw; }
-}
 
 @property --workbench-sidebar-progress { syntax: '<number>'; inherits: true; initial-value: 0; }
 :root {

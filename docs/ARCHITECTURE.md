@@ -1144,8 +1144,9 @@ resizes by pointer or keyboard and remembers the preferred width in
 `ambio:source-explorer-width`. It narrows when the editor needs space.
 `SourceTabs` renders one strip above the editor with keyboard navigation,
 horizontal scrolling and a menu that appears when tabs overflow. The global
-toolbar keeps compact file/symbol search in Code. File search opens the indexed file directly;
-map navigation explicitly reveals Map. Escape does not leave Code, and closing
+toolbar anchors one full project search beside Terminal in both views.
+Map results reveal the map, symbols open their source, and conversations open
+in the shared sidebar. Escape does not leave Code, and closing
 the final tab leaves its empty explorer/editor workspace.
 The Code command restores saved file tabs for the current project.
 Toolbar remains the single owner of the existing Terminal / Message agent

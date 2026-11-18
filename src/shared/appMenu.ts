@@ -18,8 +18,7 @@ export const SHEET_ACTIONS = {
   delete: 'Delete sheet…',
 } as const
 
-/** The project search command's compact label while editing code. */
-export const CODE_SEARCH_LABEL = 'Go to file'
+export const PROJECT_SEARCH_LABEL = 'Search the project'
 
 export type CommandId =
   | 'app.about'
@@ -134,7 +133,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'map.tidy': { id: 'map.tidy', label: 'Tidy Layout', accelerator: 'CmdOrCtrl+Shift+L', needsProject: true },
   'project.close': { id: 'project.close', label: 'Close Project', accelerator: 'CmdOrCtrl+Shift+W', needsProject: true },
   'view.commandPalette': { id: 'view.commandPalette', label: 'Command Palette…', accelerator: 'CmdOrCtrl+Shift+P', paletteHidden: true },
-  'view.search': { id: 'view.search', label: 'Search Files…', accelerator: 'CmdOrCtrl+K', needsProject: true },
+  'view.search': { id: 'view.search', label: `${PROJECT_SEARCH_LABEL}…`, accelerator: 'CmdOrCtrl+K', needsProject: true },
   // The map owns the plain zoom keys; the whole interface zooms with Alt added.
   'view.fitView': { id: 'view.fitView', label: 'Fit Map to Window', accelerator: 'CmdOrCtrl+0', needsProject: true },
   'view.zoomSelection': { id: 'view.zoomSelection', label: 'Zoom to Selection', accelerator: 'CmdOrCtrl+Shift+0', needsProject: true },

@@ -231,7 +231,7 @@ for (const entities of sizes) test(`scale ${shape} ${entities} entities`, async 
     await page.evaluate(()=>(window as any).__scale.phase='navigation')
     const target=snapshot.systems.find((s:any)=>!s.parentId)!
     await page.keyboard.press('ControlOrMeta+K')
-    await page.getByRole('textbox',{name:'Search the map'}).fill(target.name)
+    await page.getByRole('textbox',{name:'Search the project'}).fill(target.name)
     await page.getByRole('option').filter({hasText:target.name}).first().click()
     const targetNode=canvas.locator(`.react-flow__node[data-id="${target.id}"]`)
     await expect(targetNode).toBeVisible();await page.waitForTimeout(1200)

@@ -73,7 +73,7 @@ test('a superseded preparation cannot overwrite a newer workspace or adopt the c
     await page.evaluate(() => { const w = window as any; w.__holdPreparationToken = null;
       w.__heldPreparation.worker.dispatchEvent(new MessageEvent('message', { data: w.__heldPreparation.data })); w.__heldPreparation = null })
     await page.keyboard.press('ControlOrMeta+K')
-    await page.getByRole('textbox', { name: 'Search the map' }).fill(latest.files[0].relPath)
+    await page.getByRole('textbox', { name: 'Search the project' }).fill(latest.files[0].relPath)
     await page.getByRole('option').first().click()
     await expect(page.locator(`.react-flow__node[data-id="${latest.files[0].id}"]`)).toBeVisible()
     const components = await page.evaluate(canvasComponentCounts)

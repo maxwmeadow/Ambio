@@ -65,7 +65,7 @@ async function revealFileNode(nodeId: string) {
     }, nodeId)
     expect(relPath, `missing E2E file ${nodeId}`).not.toBeNull()
     await page.keyboard.press('ControlOrMeta+K')
-    const search = page.getByRole('textbox', { name: 'Search the map' })
+    const search = page.getByRole('textbox', { name: 'Search the project' })
     await search.fill(relPath!)
     await page.getByRole('option').first().click()
     await expect(node).toBeAttached()
@@ -630,7 +630,7 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
   await expect(depth).toHaveAttribute('max', '3')
   await page.keyboard.press('ControlOrMeta+K')
-  const search = page.getByRole('textbox', { name: 'Search the map' })
+  const search = page.getByRole('textbox', { name: 'Search the project' })
   await search.fill('Scale System 0')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
@@ -655,7 +655,7 @@ test('fits file activity to screen size at depth three', async ({}, testInfo) =>
   await depth.press('End')
   await expect(depth).toHaveValue('3')
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('module-12.ts')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('module-12.ts')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
 
@@ -2237,10 +2237,18 @@ test('preserves tokenized app chrome geometry and toolbar interaction states', a
 })
 
 test('searches the project index and navigates to a keyboard-selected file', async () => {
-  await page.getByRole('button', { name: 'Search' }).click()
+  const toolbar = page.locator('.ambio-toolbar')
+  const searchButton = toolbar.getByRole('button', { name: 'Search the project', exact: true })
+  const terminalButton = toolbar.getByRole('button', { name: 'Terminal', exact: true })
+  const mapBounds = (await searchButton.boundingBox())!
+  const terminalBounds = (await terminalButton.boundingBox())!
+  expect(terminalBounds.x - mapBounds.x - mapBounds.width).toBeCloseTo(5, 0)
+  await toolbar.getByRole('button', { name: 'Code', exact: true }).click()
+  expect(await searchButton.boundingBox()).toEqual(mapBounds)
+  await searchButton.click()
 
-  const searchDialog = page.getByRole('dialog', { name: 'Search the map' })
-  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the map' })
+  const searchDialog = page.getByRole('dialog', { name: 'Search the project' })
+  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the project' })
   const searchWindow = searchDialog
   await expect(searchDialog).toBeVisible()
   await expect(searchInput).toBeFocused()
@@ -2282,15 +2290,22 @@ test('searches the project index and navigates to a keyboard-selected file', asy
   await searchInput.press('Enter')
 
   await expect(searchDialog).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const selectedNode = page.locator(`.react-flow__node[data-id="${fileId}"]`)
   await expect(selectedNode).toBeVisible()
   await expect(selectedNode).toHaveClass(/selected/)
 
   await page.keyboard.press('ControlOrMeta+K')
-  await expect(page.getByRole('dialog', { name: 'Search the map' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Search the map' })).toBeFocused()
+  await expect(page.getByRole('dialog', { name: 'Search the project' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Search the project' })).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Search the project' })).toHaveCount(0)
+
+  await page.setViewportSize({ width: 900, height: 700 })
+  const compactBounds = await searchButton.boundingBox()
+  await expect(searchButton).toBeInViewport()
+  await toolbar.getByRole('button', { name: 'Code', exact: true }).click()
+  expect(await searchButton.boundingBox()).toEqual(compactBounds)
 })
 
 test('⌘K finds systems, infrastructure and symbols, and a symbol opens its source', async () => {
@@ -2299,8 +2314,8 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
     lineStart: 3, lineEnd: 6, relPath: 'src/renderer/canvas/AmbioCanvas.tsx',
   }] } }))
   await page.keyboard.press('ControlOrMeta+K')
-  const searchDialog = page.getByRole('dialog', { name: 'Search the map' })
-  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the map' })
+  const searchDialog = page.getByRole('dialog', { name: 'Search the project' })
+  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the project' })
   await searchInput.fill('mcp')
   const results = searchDialog.getByRole('option')
   await expect(results.first()).toContainText('MCP Server')
@@ -2322,7 +2337,8 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
 
-  // Sheets are found too, under their own heading, and Enter opens one.
+  // A sheet found from Code brings its drawing into view.
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
   await page.keyboard.press('ControlOrMeta+K')
   await searchInput.fill('runtime')
   const sheet = searchDialog.getByRole('option', { name: /Runtime Draft/ })
@@ -2335,6 +2351,12 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   await expect(rail.getByRole('button', { name: 'Runtime Draft', exact: true })).toHaveAttribute('aria-current', 'page')
   await rail.getByRole('button', { name: /^The Floor/ }).click()
   await expect(rail.getByRole('button', { name: /^The Floor/ })).toHaveAttribute('aria-current', 'page')
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+K')
+  await searchInput.fill('Checkout timeout')
+  await searchDialog.getByRole('option', { name: /Checkout timeout/ }).click()
+  await expect(page.getByRole('region', { name: 'Investigation replay: Checkout timeout' })).toBeVisible()
 })
 
 test('opens saved investigations and controls replay through the workbench transport', async () => {
@@ -2652,7 +2674,7 @@ test('uses the shared workbench dialog system without dropping form behavior', a
   // Fit their common system so both files are actually in the camera. Fitting
   // each file in turn leaves the first one offscreen once navigation is correct.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Canvas Renderer')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Canvas Renderer')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const storeFile = page.locator('.react-flow__node[data-id="file_store"]')
@@ -2826,7 +2848,7 @@ test('double-clicking a file opens its code; its properties are on the right-cli
   // Closing the editor keeps the file open: the next file opens in a second tab beside it.
   await page.route(/\/api\/files\/file_store\/source\?/, route => route.fulfill({ json: { fileId: 'file_store', relPath: 'src/renderer/store/graphStore.ts', language: 'typescript', lineCount: 1, content: 'export const store = 1\n', hash: 's1', editable: true } }))
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/store/graphStore.ts')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/store/graphStore.ts')
   await page.getByRole('option').first().click()
   const storeNode = page.locator('.react-flow__node[data-id="file_store"]')
   await expect(storeNode).toBeInViewport()
@@ -3314,7 +3336,7 @@ test('a nested proposal keeps compressed live context below its title and leaves
   }
   await page.getByRole('button', { name: 'Show All Sheet Relationships', exact: true }).click()
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Reflex Collision Heuristics')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Reflex Collision Heuristics')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const closeProperties = page.getByRole('button', { name: 'Close properties', exact: true })
@@ -4129,7 +4151,7 @@ test('a sheet from two systems preserves their layout, fits its scope, and retur
   await rail.getByRole('button', { name: 'Selected systems', exact: true }).click()
   await expect(node('outside')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('outside')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('outside')
   await page.getByRole('option').first().click()
   await expect(rail.getByRole('button', { name: /^The Floor/ })).toHaveAttribute('aria-current', 'page')
   await expect(node('outside')).toBeVisible()
@@ -4491,7 +4513,7 @@ test('Delete on a sheet proposes removing live code, listed and restorable', asy
   // normal navigation path before testing its removal, rather than clicking
   // a node that is correctly outside the camera after that fit.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Shared Types')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Shared Types')
   await page.getByRole('option').filter({ hasText: 'Shared Types' }).first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const system = page.locator('.react-flow__node[data-id="sys_shared"]')
@@ -5569,10 +5591,10 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await composer.focus(); await page.keyboard.press('Escape'); await expect(workspace).toBeVisible()
   await expect(agent).toBeHidden()
   await toolbar.getByRole('button', { name: /^Message agent/ }).click()
-  await toolbar.getByRole('button', { name: 'Go to file', exact: true }).click()
-  const search = page.getByRole('textbox', { name: 'Go to file', exact: true })
-  await search.fill('graphStore')
-  await page.getByRole('option').first().click()
+  await explorer.getByRole('tab', { name: 'Files', exact: true }).click()
+  for (const name of ['src', 'renderer', 'store', 'graphStore.ts']) {
+    await explorer.getByRole('button', { name, exact: true }).click()
+  }
   await expect(workspace.getByRole('tab', { name: 'file_store.ts', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(agent).toBeVisible()
   // Arrow navigation, Ctrl+Tab, the open-files menu and overflowing tabs share one selection.
@@ -5974,7 +5996,7 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
 test('the Note tool draws a sized note or places the default on click, then hands back Select', async () => {
   await page.setViewportSize({ width: 1400, height: 900 })
   // Search stays clear of the buttons beside it.
-  const search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+  const search = await page.getByRole('button', { name: 'Search the project', exact: true }).boundingBox()
   const investigations = await page.locator('.ambio-command-strip__start').boundingBox()
   expect(investigations!.x + investigations!.width).toBeLessThanOrEqual(search!.x)
 

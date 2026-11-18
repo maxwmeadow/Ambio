@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Search the project stays beside Terminal in both Map and Code and searches
+  the whole project from either view.
+
 - Code fills the workspace with a resizable Systems / Files explorer, a single
   tab strip above the editor and a status bar below. Switch between Map and Code
   while keeping your edits, terminal sessions and agent conversation open.

@@ -18,7 +18,7 @@ import { BranchChip } from './BranchChip'
 import { ErrorBoundary } from './ErrorBoundary'
 import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
-import { CODE_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
+import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
@@ -120,10 +120,8 @@ export function Toolbar({
         <WindowControls />
       </div>
 
-      <div className={`ambio-command-strip${codeOpen ? ' ambio-command-strip--code' : ''}`}>
-        {/* Left to right as the screen is laid out: where you are (over the
-            sheet rail), what you do to the canvas, search in the middle, and
-            the right-hand panels last, above the panel they open. */}
+      <div className="ambio-command-strip">
+        {/* Project and view tools on the left, search and panel controls on the right. */}
         <div className="ambio-command-strip__start">
           <div className="ambio-location" aria-label="Where you are">
             {projectName && <div className="ambio-project-readout" aria-label="Current project" title={projectName}>
@@ -203,19 +201,13 @@ export function Toolbar({
           </>}
         </div>
 
-        {codeOpen ? <div className="ambio-command-group ambio-command-group--code-search">
-          <ChromeButton onClick={onSearch} label={CODE_SEARCH_LABEL} shortcut={formatAccelerator(COMMANDS['view.search'].accelerator!, currentPlatform())}>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
-          </ChromeButton>
-        </div> : <div className="ambio-command-group ambio-command-group--search">
-          <ChromeButton onClick={onSearch} label="Search" visualLabel="Search the project…" shortcut="Ctrl+K">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-            </svg>
-          </ChromeButton>
-        </div>}
-
         <div className="ambio-command-strip__end">
+          <div className="ambio-command-group ambio-command-group--search">
+            <ChromeButton onClick={onSearch} label={PROJECT_SEARCH_LABEL} ariaHasPopup="dialog"
+              shortcut={formatAccelerator(COMMANDS['view.search'].accelerator!, currentPlatform())}>
+              <InboxIcon name="search" size={14} />
+            </ChromeButton>
+          </div>
           {/* One panel slot on the right edge: Terminal or the agent. */}
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Right panel">
             <ChromeButton onClick={() => emitCommand('view.terminal')} label="Terminal" active={terminalOpen} ariaExpanded={terminalOpen}>

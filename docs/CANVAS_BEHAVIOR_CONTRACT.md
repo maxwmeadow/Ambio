@@ -1016,8 +1016,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The toolbar reads left to right as the screen is laid out (Max, November
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
-  Investigations; Search centred in the window while both sides fit; and
-  Terminal | Message Agent, the one right-hand panel slot, last. A one-choice
+  Investigations; then Search the project, Terminal and Message Agent grouped
+  at the right edge. Terminal and Message Agent share one panel slot. A one-choice
   row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The
@@ -1031,10 +1031,12 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   visible Stop control.
 - Map / Code switches the workspace from the toolbar, View menu or command
   palette. Code restores the project's open tabs or shows the system explorer
-  with an empty editor. Each switch button has an icon. Code's toolbar uses
-  compact Go to file search in place of canvas tools and wide search. File
-  search opens a file or symbol in Code without moving the map. Switching
-  views preserves editor drafts, undo, map position and sidebar state.
+  with an empty editor. Each switch button has an icon. Search the project
+  keeps the same size and position beside Terminal across both views.
+  Both views search the full project. Symbols open their source,
+  conversations open in the sidebar, and files, systems, sheets, notes and
+  investigations bring their destination on the map into view. Switching views
+  preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
 - The saved project title appears immediately left of the branch control on
