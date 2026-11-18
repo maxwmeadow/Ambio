@@ -124,6 +124,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const textarea = useRef<HTMLTextAreaElement>(null)
   const history = useRef<HTMLDivElement>(null)
   const attachmentArea = useRef<HTMLDivElement>(null)
+  const commandsArea = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
   const olderAnchor = useRef<{ height: number; top: number } | null>(null)
   const [attachedSheetId, setAttachedSheetId] = useState<string | null>(() => { try { const saved = JSON.parse(localStorage.getItem(`${draftKey}:sheet`) ?? 'null'); return typeof saved === 'string' ? saved : null } catch { return null } })
@@ -415,6 +416,27 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
   const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
+  useEffect(() => {
+    if (!isOpen || !commandsOpen) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      setCommandsDismissed(true)
+      textarea.current?.focus()
+    }
+    const outside = (event: PointerEvent) => {
+      if (!commandsArea.current?.contains(event.target as Node)) {
+        setCommandsDismissed(true)
+      }
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('pointerdown', outside, true)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('pointerdown', outside, true)
+    }
+  }, [isOpen, commandsOpen])
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
@@ -626,7 +648,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={inProgress && !steering && !caseTarget ? '' : retry.current?.note ?? note} disabled={locked || (caseTarget ? !caseAvailable : inProgress && !steering)} onChange={event => { setNote(event.target.value); setCommandIndex(0); if (typedCommand(event.target.value) === null) setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={inProgress && !steering && !caseTarget ? '' : retry.current?.note ?? note} disabled={locked || (caseTarget ? !caseAvailable : inProgress && !steering)} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
@@ -655,9 +677,12 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
         {!caseTarget && toChat && chatProvider?.auth === 'chatgpt' && <div className="ambio-chat__plan">Using ChatGPT plan, <button type="button" onClick={() => void window.ambio.manageChatGPTUsage()}>Manage usage</button></div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`}>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
-          {commandsOpen && <div className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
+          {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
             {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
-              {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">{row.ambio ? 'Ambio' : commandHost?.label ?? 'Agent'}</div>}
+              {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
+                <span>{row.ambio ? 'Ambio' : commandHost?.label ?? 'Agent'}</span>
+                {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
+              </div>}
               <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
                 onMouseMove={() => { if (commandIndex !== index) setCommandIndex(index) }} onMouseDown={event => event.preventDefault()} onClick={() => chooseCommand(row)}>
                 <span className="ambio-inbox__command-name">/{row.name}</span>
