@@ -242,3 +242,15 @@ test('the branch list puts the Floor first, narrows by what was typed and offers
   assert.equal(buildBranchRows(listing, 'main', now).create, null)
   assert.deepEqual(buildBranchRows(null, 'x', now), { rows: [], create: null })
 })
+
+test('a branch only on a remote is listed under its local name and is not offered as new', () => {
+  const listing = { current: 'main', branches: [
+    { name: 'main', upstream: 'origin/main' },
+    { name: 'seo/prerender', remote: 'origin/seo/prerender', subject: 'Prerender' },
+  ] }
+  const { rows } = buildBranchRows(listing, '', Date.UTC(2026, 9, 29))
+  assert.equal(rows[1].remote, 'origin/seo/prerender')
+  assert.equal(rows[1].onRemote, 'origin')
+  assert.equal(rows[0].remote, undefined)
+  assert.equal(buildBranchRows(listing, 'seo/prerender').create, null)
+})

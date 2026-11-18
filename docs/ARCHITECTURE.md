@@ -702,9 +702,12 @@ to API-key billing or another account. Setup and live-account validation:
   to the same files, conflicts kept with the worktree) or discards it; either
   removes the worktree and its branch. The branch list
   (`GET /api/checkouts/branches`, `gitworktree.LocalBranches`: upstream,
-  ahead/behind and last commit per branch from one `for-each-ref`) opens in
-  place under the popover's header. Switching (`POST /api/checkouts/switch`,
-  or with `create` a new branch at HEAD via `git switch -c`) is refused with
+  ahead/behind and last commit per branch from one `for-each-ref`, then
+  `gitworktree.RemoteOnlyBranches`: remote-tracking branches no local branch
+  shares a name with, carrying `remote`) opens in place under the popover's
+  header. Switching (`POST /api/checkouts/switch`, with `create` a new branch
+  at HEAD via `git switch -c`, or with `remote` a local branch tracking it via
+  `git switch --track`) is refused with
   uncommitted changes, and a branch open in another worktree is shown on the
   Floor instead. `POST /api/checkouts/branches/delete` runs `git branch -d`,
   refused for a branch checked out anywhere and, by Git, for one whose

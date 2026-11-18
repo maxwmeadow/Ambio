@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The branch list also shows branches that are only on GitHub or another
+  remote, marked "on origin". Choosing one checks it out on this computer
+  and switches the Floor to it.
+
 - Mapping puts your whole app on the host that deploys it. When Railway
   or a similar host builds and serves the project, every part it ships now
   goes inside it, frontend included, not just the server.

@@ -277,16 +277,16 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     })
   }
 
-  const switchTo = (branch: { name: string; rootId?: string; worktreePath?: string }) => act(`switch:${branch.name}`, async () => {
+  const switchTo = (branch: { name: string; rootId?: string; worktreePath?: string; remote?: string }) => act(`switch:${branch.name}`, async () => {
     if (branch.worktreePath) return `${branch.name} is checked out in ${branch.worktreePath}.`
     if (branch.rootId) {
       // Git keeps a branch in one worktree at a time: show that one instead.
       await apiFocusCheckout(workspaceId, branch.rootId)
     } else {
-      await apiSwitchBranch(workspaceId, branch.name, false, repository)
+      await apiSwitchBranch(workspaceId, branch.name, false, repository, branch.remote)
     }
     closeBranches()
-    return null
+    return branch.remote ? `Checked out ${branch.name} from ${branch.remote}. The Floor is on it now.` : null
   })
 
   const createBranch = (name: string) => act(`create:${name}`, async () => {
@@ -448,7 +448,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                         className="ambio-branches__pick"
                         disabled={busy !== null || row.current || !!row.worktreePath}
                         aria-current={row.current || undefined}
-                        title={row.current ? `The Floor is on ${row.name}` : row.rootId ? `Show ${row.name}'s worktree on the Floor` : `Switch the Floor to ${row.name}`}
+                        title={row.current ? `The Floor is on ${row.name}` : row.rootId ? `Show ${row.name}'s worktree on the Floor`
+                        : row.remote ? `Check out ${row.name} from ${row.onRemote} and switch the Floor to it` : `Switch the Floor to ${row.name}`}
                         onClick={() => void switchTo(row)}
                       >
                         <GitIcon name={row.current ? 'clean' : 'branch'} size={15} className="ambio-branches__icon" />
@@ -457,7 +458,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                           <span className="ambio-branches__meta">
                             {row.current ? <span className="ambio-branches__where">on the Floor</span>
                               : row.rootId || row.worktreePath ? <span className="ambio-branches__where">in a worktree</span> : null}
-                            {row.gone ? <span>gone from the remote</span>
+                            {row.remote ? <span className="ambio-branches__where">on {row.onRemote}</span>
+                              : row.gone ? <span>gone from the remote</span>
                               : row.upstream ? (row.behind > 0 || row.ahead > 0) && (
                                 <span className="ambio-branches__counts" aria-label={`${row.behind} to pull, ${row.ahead} to push from ${row.upstream}`}>
                                   {row.behind > 0 && <span><GitIcon name="pull" size={11} />{row.behind}</span>}
@@ -475,7 +477,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                           onClick={() => { closeBranches(); setReviewing({ repository, name: row.name }) }} />}
                         {row.rootId && <ToolButton icon="folder" label="Reveal folder" hint="its worktree" onClick={() => void openCheckout(row.rootId!, 'reveal')} />}
                         <ToolButton icon="copy" label="Copy name" onClick={() => copyName(row.name)} />
-                        {!row.current && !row.rootId && !row.worktreePath && (
+                        {!row.current && !row.rootId && !row.worktreePath && !row.remote && (
                           <ToolButton icon="trash" label="Delete branch…" hint="asks first; Git keeps a branch whose commits are nowhere else" danger
                             disabled={busy !== null} onClick={() => setConfirmDelete(confirmDelete === row.name ? null : row.name)} />
                         )}

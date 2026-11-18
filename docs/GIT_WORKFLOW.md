@@ -101,13 +101,17 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
   committed first: the name, where it is (on the Floor, in a worktree), how it
   stands against its upstream (↓/↑ counts, not published, gone from the
   remote), and when it was last committed with the commit's subject.
+- **Then one row per branch only on a remote**, such as a branch pushed from
+  another computer or opened on GitHub: its name without the remote, *on
+  origin*, and its last commit. A name on several remotes is listed once.
 - **The row is the switch.** Clicking it switches the Floor to that branch, or
   for a branch open in another worktree shows that checkout instead (Git keeps
-  a branch in one worktree at a time). Switching and creating are refused with
+  a branch in one worktree at a time). A branch only on a remote is checked
+  out first as a local branch tracking it (`git switch --track`). Switching and creating are refused with
   uncommitted changes (DECISIONS 2026-10-20).
 - **Each row's own actions**, quiet until the row is hovered or focused: Copy
   name; for a worktree's branch, Review this branch and Reveal folder; for any
-  other branch, Delete branch…, which asks inline and uses `git branch -d`, so
+  other local branch, Delete branch…, which asks inline and uses `git branch -d`, so
   Git refuses a branch whose commits are on no other branch and Ambio says so
   rather than forcing.
 

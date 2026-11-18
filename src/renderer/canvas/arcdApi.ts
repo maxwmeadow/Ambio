@@ -105,8 +105,9 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
 
 /** Switch the Floor's checkout to another branch, or to a new one started
  *  where it is; refused with uncommitted changes. */
-export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string) {
-  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}) }, 'Unable to switch branch')
+/** With remote (origin/fix/retry), creates the local branch tracking it first. */
+export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string) {
+  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
 }
 
 /** Delete a local branch whose commits are safe elsewhere; Git refuses otherwise. */
@@ -164,9 +165,11 @@ export function apiCommit(workspaceId: string, message: string, all: boolean, re
   return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository }, 'Unable to commit')
 }
 
-/** A local branch as the branch menu lists it. */
+/** A branch as the branch menu lists it: local, or only on a remote. */
 export interface BranchListing {
   name: string
+  /** Only on a remote: its remote-tracking branch (origin/fix/retry). */
+  remote?: string
   /** The checkout it is open in, if any. */
   rootId?: string
   worktreePath?: string

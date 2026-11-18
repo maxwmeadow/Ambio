@@ -291,17 +291,19 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 	jsonOK(w, result)
 }
 
-// POST /api/checkouts/switch {workspaceId, branch, create?}
+// POST /api/checkouts/switch {workspaceId, branch, create?, remote?}
 //
 // Switches the Floor's checkout to another branch, or with create to a new
-// branch started where the Floor is. Refused with uncommitted changes, which
-// Git would otherwise carry across or refuse halfway.
+// branch started where the Floor is, or with remote (origin/fix/retry) to a
+// new local branch tracking that remote branch. Refused with uncommitted
+// changes, which Git would otherwise carry across or refuse halfway.
 func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
 		Repository  string `json:"repository"`
 		Branch      string `json:"branch"`
 		Create      bool   `json:"create"`
+		Remote      string `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -342,6 +344,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switchTo = gitworktree.CreateBranch
+	} else if body.Remote != "" {
+		if strings.HasPrefix(body.Remote, "-") {
+			jsonError(w, "remote is not a branch", http.StatusBadRequest)
+			return
+		}
+		switchTo = func(path, _ string) error { return gitworktree.SwitchToRemote(path, body.Remote) }
 	}
 	if body.Repository != "" {
 		floor, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
@@ -379,7 +387,8 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 // GET /api/checkouts/branches?workspace=
 //
 // Local branches for the branch menu, with where each stands against its
-// upstream, its last commit and the checkout it is open in.
+// upstream, its last commit and the checkout it is open in, then the branches
+// only on a remote (remote set), which switching checks out locally.
 func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.NotFound(w, r)
@@ -402,6 +411,12 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	remoteOnly, err := gitworktree.RemoteOnlyBranches(focused.Path, listed)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	listed = append(listed, remoteOnly...)
 	openIn := map[string]string{}
 	for _, root := range roots {
 		openIn[root.Branch] = root.ID
