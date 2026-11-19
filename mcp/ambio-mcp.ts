@@ -24,7 +24,7 @@ import fs from 'fs'
 import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
 import { infraGaps, infraSummary } from './infraSummary.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
-import { DRAW_FIRST_WORKFLOW } from '../src/shared/agentWorkflow.ts'
+import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
 
 // Helper: UUID generator for system nodes
@@ -370,25 +370,10 @@ async function moveOnSheet(workspaceId: string, sheetId: string, refs: string[],
 // Sent once at connect and placed in the agent's system prompt by clients that
 // support it. In an agent trial, tool descriptions alone never got a debugging
 // agent to use investigations: Claude Code defers MCP tools, so the agent saw
-// only a bare tool name. These instructions took adoption from none to every
-// run. They lead with what `run` does for the agent, because an agent adopts
-// a tool that helps it, not one that only helps the person watching.
-const SERVER_INSTRUCTIONS = `Ambio maps this codebase's architecture, and the person you are working with is usually watching that map while you work. Ambio can also run code under observation.
-
-${DRAW_FIRST_WORKFLOW}
-
-Sticky notes on the Floor and sheets render Markdown. In edit_sheet annotate/edit_note, write the body as Markdown and use fenced code blocks with a language label for snippets. The notes operation returns the original Markdown source.
-
-When you are asked to find the cause of a bug, a wrong value, a crash, a flaky test or any other unexpected behaviour, debug through the \`investigation\` tool instead of guessing from the source:
-1. op "run" with the \`command\` that reproduces it (a test, a script, the CLI), \`watch\` on the functions you suspect (e.g. ["src/pricing.ts:applyDiscount"], or a whole file), and \`hypothesis\`: your suspicion in one sentence. It opens the case and reports what those functions actually did - arguments, returns, arguments they mutated, state shared between calls, exceptions - and what executed at all. If it refutes your suspicion, run again with the next one. For a bug behind a server, pass \`server\` (e.g. "npm start") and \`port\`, with \`command\` the request that triggers it.
-2. Fix it and op "run" the repro again.
-3. op "conclude" with \`text\` (the root cause), \`fix\`, \`result\` ("confirmed") and \`run\` (the run that verified the fix). That records the verdict and saves the case.
-
-Keep reading and searching files the way you normally do. What you do through \`investigation\` appears on the person's map next to the code it concerns, and anything they say back to you arrives in your tool results.
-
-The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code.
-
-Every infrastructure node has a profile: what is worth knowing about any resource of its type (a SQL database's tables and columns, a host's services and the variables to set on it), plus what its provider adds. The person reads and fills the same profile, so it is where the two of you keep a shared understanding of the project's infrastructure, including infrastructure that is planned and not set up yet. \`edit_infra\` op "record" with a node id returns the profile: its sections, its settings, and what is already written and by whom. When you add infrastructure, or learn or change something about it, fill in what you know: items with op "contents" (items: [{kind, name, detail: {attribute: value}}]; only the attributes you send change, and null clears one), settings with op "record" (items: [{field, value, revision, state: "planned"|"confirmed", environment?}]; revision 0 for a new value). Read what the person wrote before changing it. Record the names of variables and secrets, never their values.`
+// only a bare tool name. A line in these instructions took adoption from none to every
+// run, so the guide keeps one. Everything else about using a tool belongs in
+// its description (DECISIONS 2026-11-18).
+const SERVER_INSTRUCTIONS = AGENT_GUIDE
 
 const server = new Server(
   { name: 'ambio', version: '0.3.0' },
@@ -571,7 +556,7 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map before editing. Scopes: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes | branches (checkouts and overlays; id selects a branch to review).",
+    description: "Read the map. Scopes: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes | branches (checkouts and overlays; id selects a branch to review).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -668,7 +653,7 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_infra',
-    description: 'Manage infrastructure, setup and code links. Ops: create|update|delete|connect|contents|require|decide|record',
+    description: 'Manage infrastructure, setup and code links. Ops: create|update|delete|connect|contents|require|decide|record. record with a node id returns its profile (sections, settings, who wrote what); the person fills the same profile, so read it before changing it. Record names of variables and secrets, never their values.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -724,7 +709,7 @@ const CORE_TOOLS = [
   },
   {
     name: 'plan_element',
-    description: 'Before writing structural code, draw a system/file/infra or class onto a sheet, in its parent; owns moves existing files/systems into it. Agent proposals await human approval; read get_build_plan(id) before implementing.',
+    description: 'Draw a planned system/file/infra or class onto a sheet, in its parent; owns moves existing files/systems into it. Agent proposals await human approval; read get_build_plan(id) before implementing.',
     inputSchema: {
       type: 'object',
       properties: {

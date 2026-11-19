@@ -6,8 +6,8 @@ test('draw-first guidance reaches every MCP client and a real sheet keeps propos
   const harness = await startHarness()
   try {
     const { client, workspaceId, apiBase } = harness
-    assert.match(harness.initialization.instructions, /draw structural changes before code/)
-    assert.match(harness.initialization.instructions, /Bug fixes, tests, documentation/)
+    assert.match(harness.initialization.instructions, /Keep the map matching the code/)
+    assert.match(harness.initialization.instructions, /Small or contained changes do not need a sheet/)
     const files = harness.snapshot.files
     const contextFile = files.find(file => file.relPath === 'api/handlers.py')
     const created = await client.callTool('edit_sheet', { op: 'create', name: 'CSV export boundary', purpose: 'API calls a new export service', members: [contextFile.id] })

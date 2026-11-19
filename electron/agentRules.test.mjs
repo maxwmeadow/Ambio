@@ -49,7 +49,7 @@ test('a fixture leaves the inherited XDG config untouched and restores it on cle
   }
 })
 
-test('every supported host receives draw-first guidance and repairs missing project rules', () => {
+test('every supported host receives the Ambio guide and repairs missing project rules', () => {
   const f = fixture()
   try {
     assert.equal(f.hosts.length, 12)
@@ -57,17 +57,14 @@ test('every supported host receives draw-first guidance and repairs missing proj
       const result = host.install('node', ['ambio.mjs'], '# Ambio mapping', f.project)
       assert.ok(result.ok, `${host.id}: ${result.detail}`)
       if (host.commandPath) {
-        const skill = buildSkillPath(host.commandPath(f.project))
-        assert.ok(result.paths.includes(skill), `${host.id} missing build skill`)
-        const contents = fs.readFileSync(skill, 'utf8')
-        assert.match(contents, /description:.*features\/refactors/)
-        assert.match(contents, /Agent-created elements stay pending/)
-        assert.match(contents, /An existing approved plan and explicit build instruction already authorize/)
+        // The guide replaced the build skill; the mapping skill is only the mapping brief.
+        assert.equal(fs.existsSync(buildSkillPath(host.commandPath(f.project))), false, `${host.id} still has the build skill`)
+        assert.doesNotMatch(fs.readFileSync(host.commandPath(f.project), 'utf8'), /Keep the map matching the code/)
       }
       const rules = host.ruleFiles(f.project)
       if (host.id === 'claude-desktop') {
         assert.equal(rules.length, 0)
-        assert.match(host.promptText, /draw structural changes before code/)
+        assert.match(host.promptText, /Keep the map matching the code/)
         continue
       }
       assert.equal(rules.length, host.id === 'windsurf' ? 2 : 1, `${host.id} lacks project instructions`)
@@ -110,7 +107,7 @@ test('edited rules are neither overwritten nor removed, and partial installs rep
     const host = f.hosts.find(host => host.id === 'cursor')
     assert.ok(host.install('node', ['ambio.mjs'], '# Ambio', f.project).ok)
     const rule = host.ruleFiles(f.project)[0]
-    const edited = fs.readFileSync(rule.path, 'utf8').replace('Bug fixes, tests', 'My own policy: bug fixes, tests')
+    const edited = fs.readFileSync(rule.path, 'utf8').replace('Small or contained changes', 'My own policy: small or contained changes')
     fs.writeFileSync(rule.path, edited)
     assert.equal(ruleInstalled(rule), false)
     assert.throws(() => installAgentRule(rule), /edited/)

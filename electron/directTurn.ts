@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import { attachmentOf } from '../src/shared/attachments.ts'
-import { AGENT_RESPONSE_GUIDANCE } from '../src/shared/agentWorkflow.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
 
 /**
@@ -92,7 +91,7 @@ function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
 
 /** The whole prompt for one turn of a conversation, given to the agent directly. */
 export function directTurnPrompt(request: TurnRequest, place: { projectName: string; projectRoot: string; checkoutPath?: string; withConversation: boolean; briefing?: string }): string {
-  const parts: string[] = [AGENT_RESPONSE_GUIDANCE]
+  const parts: string[] = []
   parts.push(place.checkoutPath
     ? `You are working on "${place.projectName}" in its Git worktree at ${place.checkoutPath} (the project is at ${place.projectRoot}). Keep file operations in the worktree and keep its branch.`
     : `You are working on "${place.projectName}" at ${place.projectRoot}.`)
