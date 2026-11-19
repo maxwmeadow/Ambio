@@ -58,6 +58,9 @@ test('every architecture scope returns without error', async () => {
     ['infra', {}],
     ['infra_catalog', {}],
     ['hotspots', { limit: 5 }],
+    ['outline', {}],
+    ['find', { query: 'routes' }],
+    ['find', { files: ['api/routes.py'] }],
     ['cross_dependencies', { limit: 5 }],
     ['node', { id: fileId }],
     ['neighbors', { id: fileId, depth: 1 }],
@@ -233,6 +236,7 @@ test('sheet ops route correctly', async () => {
 
   const fetched = await client.callTool('edit_sheet', { op: 'get', sheet: 'HarnessSheet' })
   assert.equal(fetched.isError, false, fetched.text)
+  assert.match(fetched.text, /^Sheet "HarnessSheet", revision \d+: e2e\nThe sheet changes nothing yet\./)
 
   // An agent can propose taking code away; nothing is deleted, and compare
   // reports the removal as open work until the code is gone.

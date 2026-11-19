@@ -48,7 +48,7 @@ in the surface for exactly that reason.
 
 | Tool | Absorbs |
 |---|---|
-| `get_architecture` | overview, systems, system_files, node, neighbors, cross_dependencies, infra, infra_catalog, changes, branches |
+| `get_architecture` | outline, find, system, cross_dependencies, infra, infra_catalog, changes, branches |
 | `edit_systems` | create, update, delete, assign, merge, bulk |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
 | `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
@@ -64,8 +64,20 @@ Restoring removals, resolving, reopening and Markdown export and import are left
 to the person in Ambio.
 
 Also on 2026-11-19, each remaining tool advertises only what an agent at work
-uses. `get_architecture` lists ten scopes; files, unclassified, family,
-dependency_graph, infra_for_files and hotspots still route. `edit_systems`
+uses, and reads came back small. The map is read by path ("Platform API >
+Billing", `mcp/mapOutline.ts`): `outline` (the default) shows as many levels as
+fit about 1,500 tokens and says what is folded, `path` opens a system or host;
+`find` looks systems and files up by a word, or says which system owns each of
+`files`; `system` gives one system's description, files, what it uses and what
+uses it. On Ambio's own repository (328 clustered systems, 1,109 files) the old
+overview was about 21,500 tokens and the outline is about 1,430
+(`mcp/e2e/measure.manual.mjs`). overview, systems, system_files, node,
+neighbors, files, unclassified, family, dependency_graph, infra_for_files and
+hotspots still route. `edit_sheet` `get` returns only what the sheet changes,
+each with its approval, and names what it shows for context
+(`mcp/sheetView.ts`): a Floor copy with 50 systems and one drawn change went
+from about 15,900 tokens to 190. Sheet ops take system paths and planned item
+names, and results are sent once, as compact JSON or text. `edit_systems`
 shows only map edits; a mapping session gets its own `edit_systems` with the
 drafting ops, and those ops still route for the ambio-map skill.
 `investigation` shows run, conclude and note: run opens the case and states a

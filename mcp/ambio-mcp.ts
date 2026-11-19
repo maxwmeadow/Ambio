@@ -26,6 +26,8 @@ import { infraGaps, infraSummary } from './infraSummary.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
+import { MapIndex, systemDetail, type SystemLinks } from './mapOutline.ts'
+import { sheetChanges, type SheetRecord } from './sheetView.ts'
 
 // Helper: UUID generator for system nodes
 function generateUUID(): string {
@@ -208,6 +210,58 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
   return res.json() as Promise<any[]>
 }
 
+/** The map as one index: systems, files and the hosts top-level systems deploy to. */
+async function loadMap(workspaceId: string): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
+  const [systems, files, hosts, nesting, deploys] = await Promise.all([
+    queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description FROM systems WHERE workspace_id = ?', [workspaceId]),
+    queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
+    queryDb(workspaceId, "SELECT id, name, subtitle FROM infra_nodes WHERE workspace_id = ? AND category = 'platform' AND subtype != 'gateway' AND status != 'dismissed'", [workspaceId]),
+    queryDb(workspaceId, "SELECT node_id AS id, parent_node_id AS parentId FROM floor_layouts WHERE workspace_id = ? AND node_type = 'infra' AND parent_node_type = 'infra'", [workspaceId]),
+    queryDb(workspaceId, "SELECT src, dst FROM dependencies WHERE workspace_id = ? AND src_type = 'system' AND dst_type = 'infra' AND dependency_type = 'DEPLOYS_TO' AND status != 'dismissed'", [workspaceId]),
+  ])
+  const parentOf = new Map(nesting.map((row: any) => [row.id, row.parentId]))
+  const hostIds = new Set(hosts.map((host: any) => host.id))
+  const hostOf = new Map<string, string>()
+  for (const row of deploys) if (hostIds.has(row.dst) && !hostOf.has(row.src)) hostOf.set(row.src, row.dst)
+  const index = new MapIndex({
+    systems, files,
+    hosts: hosts.map((host: any) => ({ ...host, parentId: parentOf.get(host.id) ?? null })),
+    hostOf,
+  })
+  return { index, hostOf }
+}
+
+/** What a system's files import or call across its boundary, and the infrastructure they touch. */
+async function systemLinks(workspaceId: string, index: MapIndex, systemId: string): Promise<SystemLinks> {
+  const inside = new Set(index.subtree(systemId))
+  const marks = [...inside].map(() => '?').join(',')
+  const [code, infra] = await Promise.all([
+    queryDb(workspaceId, `
+      SELECT f1.system_id AS srcSystem, f2.system_id AS dstSystem, SUM(d.weight) AS weight
+      FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+      WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+        AND (f1.system_id IN (${marks}) OR f2.system_id IN (${marks}))
+      GROUP BY f1.system_id, f2.system_id`, [workspaceId, ...inside, ...inside]),
+    queryDb(workspaceId, `
+      SELECT DISTINCT i.name AS name, d.dependency_type AS kind
+      FROM dependencies d JOIN files f ON f.id = d.src JOIN infra_nodes i ON i.id = d.dst
+      WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'infra' AND d.status != 'dismissed' AND i.status != 'dismissed'
+        AND f.system_id IN (${marks})
+      ORDER BY i.name`, [workspaceId, ...inside]),
+  ])
+  // Links are counted against the other system as the outline shows it: the
+  // top-level system holding it, unless it sits inside this one's parent.
+  const uses = new Map<string | null, number>()
+  const usedBy = new Map<string | null, number>()
+  for (const row of code) {
+    const from = inside.has(row.srcSystem), to = inside.has(row.dstSystem)
+    if (from && !to) uses.set(row.dstSystem ?? null, (uses.get(row.dstSystem ?? null) ?? 0) + Number(row.weight))
+    else if (to && !from) usedBy.set(row.srcSystem ?? null, (usedBy.get(row.srcSystem ?? null) ?? 0) + Number(row.weight))
+  }
+  const list = (map: Map<string | null, number>) => [...map].map(([id, weight]) => ({ systemId: id, weight }))
+  return { uses: list(uses), usedBy: list(usedBy), infra }
+}
+
 // Helper: send a trace this server assembled to the canvas, so the map animates
 // it and any running investigation records it. /api/call-path broadcasts what it
 // walks; a graph built here from SQL has no other way to reach either.
@@ -331,7 +385,10 @@ async function resolveModelRef(
     `SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 2`,
     [workspaceId, ref, norm])
   if (sysRows.length === 1) return { systemId: sysRows[0].id }
-  if (sysRows.length > 1) throw new Error(`Ambiguous system name "${ref}" - pass the system ID`)
+  if (sysRows.length > 1 || (!sysRows.length && ref.includes('>'))) {
+    const { index } = await loadMap(workspaceId)
+    return { systemId: index.resolve(ref).id }
+  }
   const infraRows = await queryDb(workspaceId,
     `SELECT id FROM infra_nodes WHERE workspace_id = ? AND (id = ? OR name = ? OR service = ? OR (subtitle != '' AND name || ' (' || subtitle || ')' = ?)) LIMIT 2`,
     [workspaceId, ref, norm, norm, norm])
@@ -556,14 +613,15 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Scopes: overview | systems | system_files | node | neighbors | cross_dependencies | infra | infra_catalog | changes | branches (other branches' work; id selects one to review).",
+    description: "Read the map. Systems are named by path, e.g. \"Platform API > Billing\". Scopes: outline (default; as many levels as fit, path opens a system or host) | find (query: a word; files: which system owns each path) | system (path: description, files, what it uses and what uses it) | cross_dependencies | infra | infra_catalog | changes | branches (other branches' work; id selects one to review).",
     inputSchema: {
       type: 'object',
       properties: {
-        scope: { type: 'string', description: 'What to describe. Defaults to overview.' },
-        id: { type: 'string', description: 'System, node or file id, for the scopes that take one' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'systems: several system ids' },
-        depth: { type: 'number', description: 'neighbors: how far to walk' },
+        scope: { type: 'string', description: 'Defaults to outline.' },
+        path: { type: 'string', description: 'A system as the map names it, or a host' },
+        query: { type: 'string', description: 'find: a word' },
+        files: { type: 'array', items: { type: 'string' }, description: 'find: file paths' },
+        id: { type: 'string', description: 'branches: the branch to review' },
         limit: { type: 'number' },
         repository: { type: 'string', description: 'branches: nested repository folder' },
       },
@@ -617,7 +675,7 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_sheet',
-    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. get returns the sheet, approvals and the approved build plan: build only that. After building, compare, then bind each planned item to its code and apply_nesting as compare says. note: a Markdown sticky note.",
+    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. get returns what the sheet changes, each with its approval: build only what is approved. After building, compare, then bind each planned item to its code and apply_nesting as compare says. note: a Markdown sticky note.",
     inputSchema: {
       type: 'object',
       properties: {
@@ -631,9 +689,9 @@ const CORE_TOOLS = [
         declaredPath: { type: 'string', description: 'draw: where its code will live' },
         notes: { type: 'string', description: 'draw: what it is for' },
         classMembers: { type: 'array', items: { type: 'object' }, description: 'draw a class: [{signature, intent}]' },
-        members: { type: 'array', items: { type: 'string' }, description: 'File paths or live node IDs (create, add, move, rename, remove)' },
+        members: { type: 'array', items: { type: 'string' }, description: 'File paths or system paths (create, add, move, rename, remove)' },
         target: { type: 'string', description: 'move: the system they move into' },
-        from: { type: 'string', description: 'connect: planned or live node ID' },
+        from: { type: 'string', description: 'connect: planned item name, system path or file path' },
         to: { type: 'string' },
         body: { type: 'string', description: 'note: Markdown; fence code blocks' },
         noteId: { type: 'string' },
@@ -818,6 +876,29 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
+      case 'map_outline': {
+        const { index } = await loadMap(project.workspaceId)
+        result = index.outline(args.path as string | undefined)
+        break
+      }
+
+      case 'map_find': {
+        const { index } = await loadMap(project.workspaceId)
+        const files = Array.isArray(args.files) ? args.files as string[] : typeof args.files === 'string' ? [args.files] : []
+        result = files.length ? index.owners(files) : index.find(String(args.query ?? ''), Number(args.limit) || 20)
+        break
+      }
+
+      case 'map_system': {
+        if (!args.path) throw new Error('scope "system" needs path: the system, as the outline names it')
+        const { index, hostOf } = await loadMap(project.workspaceId)
+        const system = index.resolve(String(args.path))
+        // Logged with the system's ID so the canvas can light up what was read.
+        callerArgs.systemId = system.id
+        result = systemDetail(index, system, await systemLinks(project.workspaceId, index, system.id), index.hostOfSystem(system.id, hostOf))
+        break
+      }
+
       case 'get_systems_overview': {
         await postAgentActivity(project.workspaceId, 'Agent queried systems overview', 'info')
         const sql = `
@@ -1451,7 +1532,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       }
 
       case 'get_cross_system_dependencies': {
-        const systemId = args.systemId as string | undefined
+        const systemId = args.path ? (await loadMap(project.workspaceId)).index.resolve(String(args.path)).id : args.systemId as string | undefined
         const minWeight = args.minWeight ?? 1
         const limit = args.limit ?? 100
         
@@ -2513,20 +2594,16 @@ Steps to execute:
 
       case 'get_sheet': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
-        const res = await fetch(
-          `${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/context?workspace=${encodeURIComponent(project.workspaceId)}`
-        )
-        if (!res.ok) throw new Error(`get sheet failed: ${await res.text()}`)
-        const [spec, notes] = await Promise.all([
-          fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/buildspec?workspace=${encodeURIComponent(project.workspaceId)}`),
-          fetch(`${API_BASE}/api/annotations?workspace=${encodeURIComponent(project.workspaceId)}&sheet=${encodeURIComponent(sheetId)}`),
+        const at = (path: string) => fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}${path}?workspace=${encodeURIComponent(project.workspaceId)}`)
+        const [detail, compare, map, infra] = await Promise.all([
+          at(''), at('/compare'), loadMap(project.workspaceId),
+          queryDb(project.workspaceId, 'SELECT id, name FROM infra_nodes WHERE workspace_id = ?', [project.workspaceId]),
         ])
-        result = {
-          ...(await res.json() as Record<string, unknown>),
-          // Only approved items are in the build plan: it is what may be built.
-          ...(spec.ok ? { buildPlan: (await spec.json() as { buildSpec: string }).buildSpec } : {}),
-          ...(notes.ok ? { notes: await notes.json() } : {}),
-        }
+        if (!detail.ok) throw new Error(`get sheet failed: ${await detail.text()}`)
+        const files = new Map(map.index.files.map(file => [file.id, file.path]))
+        const infraNames = new Map(infra.map((row: any) => [row.id, row.name]))
+        const nameOf = (id: string) => map.index.systems.has(id) ? map.index.pathOf(id) : files.get(id) ?? infraNames.get(id) ?? ''
+        result = sheetChanges(await detail.json() as SheetRecord, nameOf, compare.ok ? await compare.json() : undefined)
         break
       }
 
@@ -2695,19 +2772,26 @@ Steps to execute:
       case 'connect_sheet': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
         if (typeof args.from !== 'string' || typeof args.to !== 'string' || !args.from || !args.to || args.from === args.to) {
-          throw new Error('connect needs distinct from/to node IDs already on this sheet')
+          throw new Error('connect needs distinct from and to: a planned item\'s name, or a system path or file path')
         }
         const kind = (args.kind ?? 'DEPENDS_ON') as string
         if (typeof kind !== 'string' || !/^[A-Z][A-Z_]{0,39}$/.test(kind)) throw new Error('connect kind must be an uppercase relationship type such as DEPENDS_ON or CALLS')
         const context = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(project.workspaceId)}`)
         if (!context.ok) throw new Error(`Read sheet before connecting: ${await context.text()}`)
-        const sheet = await context.json() as { planned?: Array<{ id: string }>; elements?: Array<{ systemId?: string; fileId?: string; infraId?: string }>; plannedEdges?: Array<Record<string, any>> }
+        const sheet = await context.json() as { planned?: Array<{ id: string; name: string }>; elements?: Array<{ systemId?: string; fileId?: string; infraId?: string }>; plannedEdges?: Array<Record<string, any>> }
         const planned = new Set((sheet.planned ?? []).map(node => node.id))
+        const plannedByName = (name: string) => {
+          const matches = (sheet.planned ?? []).filter(node => node.name.toLowerCase() === name.trim().toLowerCase().replace(/^planned\s+/, ''))
+          return matches.length === 1 ? matches[0].id : undefined
+        }
         const live = new Set((sheet.elements ?? []).flatMap(node => [node.systemId, node.fileId, node.infraId].filter(Boolean)))
         // A live system or file of this project joins the sheet as context when
         // connected; a planned node must already be on this sheet.
-        const endpoint = async (id: string, side: 'src' | 'dst') => {
+        const endpoint = async (ref: string, side: 'src' | 'dst') => {
+          const id = ref.replace(/^planned:/, '')
           if (planned.has(id)) return { [`${side}Planned`]: id }
+          const named = plannedByName(ref)
+          if (named) return { [`${side}Planned`]: named }
           if (live.has(id)) return { [`${side}Live`]: id }
           const resolved = await resolveModelRef(project.workspaceId, id).catch(() => null)
           const liveId = resolved?.fileId ?? resolved?.systemId ?? resolved?.infraId
@@ -2836,18 +2920,18 @@ Steps to execute:
       project.workspaceId, name, callerArgs, result, startedAt, undefined,
     )
 
+    // Sent once, as compact text: some clients pass structuredContent to the
+    // model beside the text, and indentation is tokens the model pays for.
     if (mappingAttemptId) return {
-      ...(result && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {}),
       content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }],
     }
     await markToolPresence(project.workspaceId)
     const human = [...(pendingFromResult ?? []), ...(await takeHumanMessages(project.workspaceId))]
     const trailer = humanMessagesText(human)
     return {
-      ...(result && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {}),
       content: [{
         type: 'text',
-        text: (typeof result === 'string' ? result : JSON.stringify(result, null, 2)) + trailer,
+        text: (typeof result === 'string' ? result : JSON.stringify(result)) + trailer,
       }],
     }
   } catch (err: unknown) {

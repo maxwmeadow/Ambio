@@ -18,6 +18,10 @@ test('one architecture question reaches every graph read', () => {
     neighbors: 'get_neighbors',
     family: 'get_family',
     cross_dependencies: 'get_cross_system_dependencies',
+    outline: 'map_outline',
+    overview: 'map_outline',
+    find: 'map_find',
+    system: 'map_system',
     dependency_graph: 'get_call_graph',
     infra: 'list_infra',
     infra_for_files: 'get_infra_for_files',
@@ -44,6 +48,12 @@ test('one id is spread onto whatever the legacy read calls it', () => {
 
   const family = routeTool('get_architecture', { scope: 'family', id: 's1', depth: 2 })
   assert.equal(family.args.descendantDepth, 2)
+})
+
+test('the map is read by path, word or file', () => {
+  assert.equal(routeTool('get_architecture', {}).tool, 'map_outline')
+  assert.deepEqual(routeTool('get_architecture', { scope: 'system', path: 'API > Billing' }).args, { path: 'API > Billing' })
+  assert.deepEqual(routeTool('get_architecture', { scope: 'find', files: ['a.ts'] }).args, { files: ['a.ts'] })
 })
 
 test('undefined arguments never reach a legacy handler', () => {

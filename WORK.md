@@ -274,6 +274,8 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `compact-sent-sheet` A sheet sent with a request still goes into the turn's prompt as the frozen full context JSON (every element with coordinates, up to 60,000 characters; `electron/directTurn.ts`). Freeze and send the changes-only view `edit_sheet get` now returns (`mcp/sheetView.ts`) instead. (2026-11-19, turn-sessions)
+- ⬜ `compact-sheet-compare` `edit_sheet compare` still returns every structure node and mapping beside its differences. Return the differences plus what bind and apply_nesting need, by name. (2026-11-19, turn-sessions)
 - ⬜ `unused-map-briefing` archd still builds the "since you last worked here" briefing (`internal/api/map_briefing.go`, `mapChanges`/`decisions`), but nothing sends it since `start_work` was removed and the turn prompt dropped it (DECISIONS 2026-11-19). Remove it, or keep it only if `get_architecture` scope `changes` should carry the person's verdicts. (2026-11-19, turn-sessions)
 - ⬜ `chat-guide-twice` Ambio chat's prompt appends `AGENT_GUIDE`, and its MCP connection may also deliver it as server instructions. Check what OpenCode does with MCP instructions; if it passes them on, drop the prompt copy. (2026-11-19, turn-sessions)
 - ⬜ `no-inbox-presence-watch` archd still accepts and reports `watchingForMs` / `watchingUntil` on agent presence, and `canvas_outbox.target_host` / `delivery_mode='open'` remain for stored turns. Nothing sets them since the inbox was retired (DECISIONS 2026-11-16); remove them with a schema bump once old data needs no reading. (2026-11-16, no-inbox)

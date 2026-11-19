@@ -30,7 +30,10 @@ export interface RoutedCall {
 
 /** Reads: one question ("describe this part of the graph"), many selectors. */
 const ARCHITECTURE_SCOPES: Record<string, string> = {
-  overview: 'get_systems_overview',
+  outline: 'map_outline',
+  overview: 'map_outline',
+  find: 'map_find',
+  system: 'map_system',
   unclassified: 'get_unclassified_files',
   system_files: 'get_system_files',
   systems: 'get_systems_with_files',
@@ -140,7 +143,7 @@ function compact(args: Record<string, any>): Record<string, any> {
 export function routeTool(name: string, args: Record<string, any>): RoutedCall | null {
   switch (name) {
     case 'get_architecture': {
-      const scope = (args.scope as string) ?? 'overview'
+      const scope = (args.scope as string) ?? 'outline'
       const tool = ARCHITECTURE_SCOPES[scope]
       if (!tool) throw opError('get_architecture', scope, ARCHITECTURE_SCOPES)
       // One `id`/`ids` pair on the surface, spread onto whatever each legacy
@@ -158,6 +161,9 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
           minWeight: args.minWeight,
           status: args.status,
           repository: scope === 'branches' ? args.repository : undefined,
+          path: args.path,
+          query: args.query,
+          files: args.files,
         }),
       }
     }

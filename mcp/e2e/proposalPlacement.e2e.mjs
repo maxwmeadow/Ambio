@@ -21,14 +21,12 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.equal(assigned.isError, false, assigned.text)
 
     // The parent's files live in its sub-system: it is not empty.
-    const overview = await client.callTool('get_architecture', { scope: 'overview' })
-    const parent = overview.payload.find(system => system.id === storage)
-    assert.equal(parent.fileCount, 2)
-    assert.equal(parent.directFileCount, 0)
-    const inside = await client.callTool('get_architecture', { scope: 'system_files', id: storage })
-    assert.deepEqual(inside.payload.map(row => [row.relPath, row.system]), [['storage/record.py', 'Records'], ['storage/task_store.py', 'Records']])
-    const around = await client.callTool('get_architecture', { scope: 'neighbors', id: storage })
-    assert.deepEqual(around.payload.children.map(child => child.name), ['Records'])
+    const outline = await client.callTool('get_architecture', {})
+    assert.match(outline.text, /\nStorage \(2 files\)\n  Records \(2 files\)\n    storage\/record\.py\n    storage\/task_store\.py/, outline.text)
+    const detail = await client.callTool('get_architecture', { scope: 'system', path: 'Storage' })
+    assert.match(detail.text, /^Storage \(2 files\)\n(?:.*\n)*Systems: Records \(2 files\)/, detail.text)
+    const owners = await client.callTool('get_architecture', { scope: 'find', files: ['storage/task_store.py'] })
+    assert.equal(owners.text, 'storage/task_store.py: Storage > Records')
 
     const sheet = await client.callTool('edit_sheet', { op: 'create', name: 'Split records', purpose: 'Task storage gets its own boundary', members: [storage] })
     const sheetId = sheet.payload.created.id
@@ -107,10 +105,10 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
 
     // Only what was confirmed reaches the builder: the move, not the rejected relationship.
     const spec = await client.callTool('edit_sheet', { op: 'get', sheet: sheetId })
-    const specText = spec.payload.buildPlan
-    assert.match(specText, /move storage\/task_store\.py into planned:Task Records/)
-    assert.match(specText, /rename Records to Record Store/)
-    assert.doesNotMatch(specText, /move storage\/index\.py/)
-    assert.doesNotMatch(specText, /planned:Task Records DEPENDS_ON/)
+    const specText = spec.text
+    assert.match(specText, /storage\/task_store\.py into planned Task Records; approved/)
+    assert.match(specText, /Storage > Records to "Record Store"; approved/)
+    assert.match(specText, /storage\/index\.py into .*; rejected/)
+    assert.match(specText, /planned Task Records uses .*; rejected/)
   } finally { harness.stop() }
 })

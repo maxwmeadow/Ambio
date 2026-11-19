@@ -1426,9 +1426,12 @@ nodes (schema 6-7). `edit_sheet(get)` returns the approved build plan and the
 sheet's notes with it. A turn's prompt (`electron/directTurn.ts`) is the
 request with its mode rule; the conversation so far is added only when the
 agent's own session cannot be resumed.
-`get_architecture` counts a system's files including its sub-systems
-(`fileCount`, with `directFileCount`), `system_files` lists sub-systems' files
-with the system holding each, and `neighbors` names a system's children. Host coverage
+Agents read the map by path, never by ID: `mcp/mapOutline.ts` builds one
+index of systems, files and the hosts top-level systems deploy to, and renders
+the outline (breadth-first, a whole level at a time within a budget, files only
+once every system below is shown), lookup by word or file, and one system with
+its links. `mcp/sheetView.ts` renders a sheet as what it changes. Counts
+include sub-systems. Host coverage
 and validation limits are in [testing/AGENTS_DRAW_FIRST.md](testing/AGENTS_DRAW_FIRST.md).
 
 ## Renderer
