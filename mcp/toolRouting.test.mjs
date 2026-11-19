@@ -144,20 +144,12 @@ test('a build plan is fetched by id or by sheet', () => {
   assert.equal(routeTool('get_build_plan', { sheet: 'Auth' }).tool, 'get_build_spec')
 })
 
-test('update_work covers noting and finishing so lifecycle cannot be confused', () => {
-  const note = routeTool('update_work', { note: 'crossed a boundary on purpose' })
+test('a mapping note is an edit_systems op; agents no longer declare work', () => {
+  const note = routeTool('edit_systems', { op: 'note', note: 'Shared Types is a guess' })
   assert.equal(note.tool, 'note_work')
-  assert.equal(note.args.text, 'crossed a boundary on purpose')
-
-  const done = routeTool('update_work', { done: true, summary: 'auth goes through one door now' })
-  assert.equal(done.tool, 'finish_work')
-  assert.equal(done.args.summary, 'auth goes through one door now')
-})
-
-test('finishing without a summary still closes the session', () => {
-  const done = routeTool('update_work', { done: true })
-  assert.equal(done.tool, 'finish_work')
-  assert.equal(done.args.summary, '')
+  assert.equal(note.args.note, 'Shared Types is a guess')
+  // Ambio opens a session for every turn, so there is nothing to route.
+  assert.equal(routeTool('update_work', { note: 'x' }), null)
 })
 
 test('debug and investigation ops route behind their profile', () => {

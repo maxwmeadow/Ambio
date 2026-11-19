@@ -135,6 +135,22 @@ type meaningBatch struct {
 func ApplyMeaningEdits(
 	database *sql.DB, workspaceID string, actor MeaningActor, edits []MeaningEdit,
 ) (MeaningResult, error) {
+	// Agents no longer declare their work: an agent's edit belongs to the
+	// session Ambio opened for its turn, found from the systems it touches.
+	if actor.Kind == "agent" && actor.SessionID == "" {
+		entityIDs := []string{}
+		for _, edit := range edits {
+			for _, id := range []string{edit.SystemID, edit.IntoSystemID} {
+				if id != "" {
+					entityIDs = append(entityIDs, id)
+				}
+			}
+			if edit.ParentID != nil && *edit.ParentID != "" {
+				entityIDs = append(entityIDs, *edit.ParentID)
+			}
+		}
+		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
+	}
 	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
 		for i, edit := range edits {
 			change, err := b.apply(edit)

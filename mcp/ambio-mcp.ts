@@ -36,26 +36,16 @@ function generateUUID(): string {
   })
 }
 
-// Stable for this MCP process. Addressed work can contain several concurrent
-// sessions when one harness shares a connector across chats.
-const workOwnerKey = generateUUID()
 const connectionId = generateUUID()
 const hostArgument = process.argv.find(argument => argument.startsWith('--ambio-host='))
 const agentHostId = (
   process.env.AMBIO_AGENT_HOST ?? hostArgument?.slice('--ambio-host='.length) ?? 'unknown'
 ).trim() || 'unknown'
-interface ActiveWorkSession extends WorktreeContext {
-  id: string
-  workspaceId: string
-  messageId?: string
-}
-
-const activeWorkSessions = new Map<string, ActiveWorkSession>()
 
 const mappingAttemptId = process.env.AMBIO_MAPPING_ATTEMPT ?? ''
 let mappingCommitted = false
-const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems', 'update_work'])
-const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose'])
+const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems'])
+const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose', 'note'])
 
 const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
 const DRAFT_SYSTEM_SHAPE = `Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
@@ -109,26 +99,9 @@ function mappingSubmissionResult(proposal: { id: string; round?: { systems?: unk
   }
 }
 
-function workSessionFor(workspaceId: string, sessionId?: string): ActiveWorkSession {
-  if (sessionId) {
-    const session = activeWorkSessions.get(sessionId)
-    if (!session || session.workspaceId !== workspaceId) throw new Error('Unknown sessionId in this MCP connection. Call start_work for this task first.')
-    return session
-  }
-  const sessions = [...activeWorkSessions.values()].filter(session => session.workspaceId === workspaceId)
-  if (sessions.length === 1) return sessions[0]
-  if (sessions.length > 1) throw new Error('Several work sessions are active. Pass the sessionId returned by start_work to update_work.')
-  throw new Error('No active work session in this MCP client - call start_work first')
-}
-
-function soleWorkSession(workspaceId: string): ActiveWorkSession | undefined {
-  const sessions = [...activeWorkSessions.values()].filter(session => session.workspaceId === workspaceId)
-  return sessions.length === 1 ? sessions[0] : undefined
-}
-
 /**
  * Every change to what the architecture says goes through one recorded path,
- * attributed to this agent and its declared work session, so the human sees
+ * attributed to this agent and the turn Ambio is running it in, so the human sees
  * it in Review Changes and can undo it (docs/PRODUCT.md §2).
  */
 interface MeaningEdit {
@@ -145,13 +118,13 @@ async function applyMeaningEdits(workspaceId: string, edits: MeaningEdit[]): Pro
   changes: Array<{ op: string; systemId?: string; changed: boolean }>
   codeFit?: Array<{ summary: string; ask: string }>
 }> {
-  const session = soleWorkSession(workspaceId)
+  // archd finds the turn's session from the systems edited (db.ApplyMeaningEdits).
   const res = await fetch(`${API_BASE}/api/architecture/edits`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       workspaceId,
-      actor: { kind: 'agent', agent: agentHostId, sessionId: session?.id },
+      actor: { kind: 'agent', agent: agentHostId },
       edits,
     }),
   })
@@ -277,7 +250,6 @@ async function postAgentAction(
   result: unknown,
   startedAt: number,
   error?: string,
-  session?: ActiveWorkSession,
 ) {
   try {
     // A summary names systems, not ids; a failed lookup only means plainer words.
@@ -295,9 +267,7 @@ async function postAgentAction(
         workspaceId,
         cwd: process.cwd(),
         agent: agentHostId,
-        rootId: session?.rootId,
-        branch: session?.branch,
-        sessionId: session?.id,
+        // archd finds the checkout from cwd and the turn's session from it.
         tool,
         kind: actionKind(tool),
         summary: actionSummary(tool, args, names),
@@ -422,7 +392,7 @@ Every infrastructure node has a profile: what is worth knowing about any resourc
 
 const server = new Server(
   { name: 'ambio', version: '0.3.0' },
-  { capabilities: { tools: {}, prompts: {} }, instructions: mappingAttemptId ? 'This is a finite onboarding mapping session. Inspect this project and build its complete architecture tree. Do not modify source or the live map, create sheets, start work sessions, claim requests or reply to canvas. Save notes before submission. edit_systems commit_session or propose is the FINAL action: it atomically completes the mapping request, permanently locks all tools and stops the agent. Do nothing afterward. Ordinary work begins on the canvas after human review.' : SERVER_INSTRUCTIONS }
+  { capabilities: { tools: {}, prompts: {} }, instructions: mappingAttemptId ? 'This is a finite onboarding mapping session. Inspect this project and build its complete architecture tree. Do not modify source or the live map, create sheets, claim requests or reply to canvas. Save notes before submission. edit_systems commit_session or propose is the FINAL action: it atomically completes the mapping request, permanently locks all tools and stops the agent. Do nothing afterward. Ordinary work begins on the canvas after human review.' : SERVER_INSTRUCTIONS }
 )
 
 // ─── MCP Prompts ─────────────────────────────────────────────────────────────
@@ -673,7 +643,7 @@ const CORE_TOOLS = [
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', description: 'begin_session | add_chunk | label_host | commit_session | abort_session | session_status | propose | create | update | delete | assign | merge | bulk' },
+        op: { type: 'string', description: 'begin_session | add_chunk | label_host | commit_session | abort_session | session_status | note | propose | create | update | delete | assign | merge | bulk' },
         sessionId: { type: 'string', description: 'From begin_session' },
         chunkId: { type: 'string' },
         systems: {
@@ -780,32 +750,6 @@ const CORE_TOOLS = [
       properties: {
         sheet: { type: 'string' },
         id: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'start_work',
-    description: 'Declare work before editing. Use the returned sessionId for update_work.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        goal: { type: 'string', description: 'What you are setting out to do, in one plain sentence' },
-        agent: { type: 'string', description: 'Your name/model, so the human knows who did the work' },
-        focus: { type: 'array', items: { type: 'string' }, description: 'System or file ids you expect to touch' },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'update_work',
-    description: "Record progress on the session returned by start_work. Pass sessionId when several tasks share a connector. Pass done:true with a summary to close it.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        note: { type: 'string', description: 'The decision, reason or caveat' },
-        summary: { type: 'string', description: 'With done:true - what changed architecturally' },
-        done: { type: 'boolean', description: 'Close this work session' },
-        sessionId: { type: 'string', description: 'ID returned by start_work; required when several sessions are active' },
       },
     },
   },
@@ -946,16 +890,16 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
     ...tool,
     ...(tool.name === 'edit_systems' ? {
-      description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
+      description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft), note (save a mapping note); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
       inputSchema: {
         ...tool.inputSchema,
         properties: {
           ...tool.inputSchema.properties,
           missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
+          note: { type: 'string', description: 'note: a decision, doubt or caveat about the map, kept with it for the person' },
         },
       },
     } : {}),
-    ...(tool.name === 'update_work' ? { description: 'Save a mapping note before submitting: pass note. Do not start a work session or pass done. Mapping commit is the final action.' } : {}),
   })) : [...(DEBUG_PROFILE_ENABLED ? [...CORE_TOOLS, ...DEBUG_PROFILE_TOOLS] : CORE_TOOLS), ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
 }))
 
@@ -972,19 +916,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
   const startedAt = Date.now()
   let loggedWorkspaceId = ''
-  let loggedWorkSession: ActiveWorkSession | undefined
 
   try {
     if (mappingAttemptId) {
       if (mappingCommitted) throw new Error('Mapping is committed and this session is permanently closed. Do not start work or call more tools.')
-      if (!MAPPING_TOOLS.has(name) || name === 'edit_systems' && !MAPPING_OPS.has(args.op) || name === 'update_work' && (args.done || !args.note)) {
-        throw new Error('Mapping only: inspect this project, save notes with update_work(note), then submit once with edit_systems. Work sessions and other actions are unavailable.')
+      if (!MAPPING_TOOLS.has(name) || name === 'edit_systems' && (!MAPPING_OPS.has(args.op) || args.op === 'note' && !args.note)) {
+        throw new Error('Mapping only: inspect this project, save notes with edit_systems(op: note), then submit once with edit_systems. Other actions are unavailable.')
       }
       await mappingRequest('')
     }
     const project = await getActiveProject()
     loggedWorkspaceId = project.workspaceId
-    loggedWorkSession = soleWorkSession(project.workspaceId)
     let result: unknown
     // Human messages an investigation endpoint already took off the queue.
     let pendingFromResult: HumanMessage[] | undefined
@@ -2044,79 +1986,12 @@ Steps to execute:
         break
       }
 
-      case 'start_work': {
-        const goal = (typeof args.goal === 'string' && args.goal.trim()) ? args.goal.trim() : 'Work session'
-        const agent = (args.agent as string) ?? ''
-        const focus = (args.focus as string[] | undefined) ?? []
-        const focusSystemIds: string[] = []
-        const focusFileIds: string[] = []
-        const cwd = process.cwd()
-        const worktree = await currentWorktreeContext(project.workspaceId, cwd)
-        for (const ref of focus) {
-          const resolved = await resolveModelRef(project.workspaceId, ref, worktree?.rootId)
-          if (resolved.systemId) focusSystemIds.push(resolved.systemId)
-          else if (resolved.fileId) focusFileIds.push(resolved.fileId)
-          else throw new Error(`Work focus "${ref}" is infrastructure; use a file or system boundary`)
-        }
-        const res = await fetch(`${API_BASE}/api/work/start`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            workspaceId: project.workspaceId,
-            cwd,
-            ownerKey: workOwnerKey,
-            goal,
-            agent,
-            focusSystemIds: [...new Set(focusSystemIds)],
-            focusFileIds: [...new Set(focusFileIds)],
-          }),
-        })
-        if (!res.ok) throw new Error(`start_work failed: ${await res.text()}`)
-        result = await res.json()
-        const session = result as ActiveWorkSession & { mapChanges?: unknown }
-        result = {
-          ...session,
-          sessionId: session.id,
-          instruction: 'Before structural source edits, draw/reuse a sheet and tell the human. Pending/rejected proposals are not build permission. After building, edit_sheet(compare) and report remaining differences.',
-          ...(session.mapChanges ? {
-            mapChangesNote: 'The user changed the architecture map since you last worked here. These are decisions: build on them, and ask before reversing one. codeDisagrees lists where the code does not match them yet; change it only if asked.',
-          } : {}),
-        }
-        for (const [id, active] of activeWorkSessions) {
-          if (active.workspaceId === project.workspaceId && !active.messageId) activeWorkSessions.delete(id)
-        }
-        activeWorkSessions.set(session.id, session)
-        loggedWorkSession = session
-        await postAgentActivity(project.workspaceId, `Working: ${goal}`, 'info')
-        break
-      }
-
+      // A mapping note (edit_systems op note). Agents no longer declare work:
+      // Ambio opens a session for every turn it runs (electron/turnSessions.ts).
       case 'note_work': {
-        if (mappingAttemptId) { await mappingRequest('note', { note: args.text }); result = { status: 'saved', instruction: 'Finish checking the architecture, then commit as the final action.' }; break }
-        const text = args.text as string
-        const session = workSessionFor(project.workspaceId, args.sessionId as string | undefined)
-        loggedWorkSession = session
-        const res = await fetch(`${API_BASE}/api/work/note`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId: project.workspaceId, sessionId: session.id, ownerKey: workOwnerKey, text }),
-        })
-        if (!res.ok) throw new Error(`note_work failed: ${await res.text()}`)
-        result = await res.json()
-        await postAgentActivity(project.workspaceId, `Note: ${text}`, 'info')
-        break
-      }
-
-      case 'finish_work': {
-        const summary = args.summary as string
-        const session = workSessionFor(project.workspaceId, args.sessionId as string | undefined)
-        loggedWorkSession = session
-        const res = await fetch(`${API_BASE}/api/work/finish`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId: project.workspaceId, sessionId: session.id, ownerKey: workOwnerKey, summary }),
-        })
-        if (!res.ok) throw new Error(`finish_work failed: ${await res.text()}`)
-        result = await res.json()
-        activeWorkSessions.delete(session.id)
-        await postAgentActivity(project.workspaceId, `Finished: ${summary}`, 'success')
+        if (!mappingAttemptId) throw new Error('Notes are kept only while mapping. Say what you decided in your reply instead.')
+        await mappingRequest('note', { note: args.text ?? args.note })
+        result = { status: 'saved', instruction: 'Finish checking the architecture, then commit as the final action.' }
         break
       }
 
@@ -3071,7 +2946,7 @@ Steps to execute:
     // and in the log without anyone remembering to instrument it.
     // Logged under the name the AGENT used, not the legacy name it routed to.
     if (!mappingCommitted) void postAgentAction(
-      project.workspaceId, name, callerArgs, result, startedAt, undefined, loggedWorkSession,
+      project.workspaceId, name, callerArgs, result, startedAt, undefined,
     )
 
     if (mappingAttemptId) return {
@@ -3094,7 +2969,7 @@ Steps to execute:
     // often the most useful entry in the log.
     if (loggedWorkspaceId && !mappingAttemptId) {
       void postAgentAction(
-        loggedWorkspaceId, name, callerArgs, undefined, startedAt, msg, loggedWorkSession,
+        loggedWorkspaceId, name, callerArgs, undefined, startedAt, msg,
       )
     }
     return {

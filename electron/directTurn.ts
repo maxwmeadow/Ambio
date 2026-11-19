@@ -91,11 +91,13 @@ function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
 }
 
 /** The whole prompt for one turn of a conversation, given to the agent directly. */
-export function directTurnPrompt(request: TurnRequest, place: { projectName: string; projectRoot: string; checkoutPath?: string; withConversation: boolean }): string {
+export function directTurnPrompt(request: TurnRequest, place: { projectName: string; projectRoot: string; checkoutPath?: string; withConversation: boolean; briefing?: string }): string {
   const parts: string[] = [AGENT_RESPONSE_GUIDANCE]
   parts.push(place.checkoutPath
     ? `You are working on "${place.projectName}" in its Git worktree at ${place.checkoutPath} (the project is at ${place.projectRoot}). Keep file operations in the worktree and keep its branch.`
     : `You are working on "${place.projectName}" at ${place.projectRoot}.`)
+  // What the person changed on the map since this agent last worked here (electron/turnSessions.ts).
+  if (place.briefing) parts.push(place.briefing)
   if (place.withConversation && request.conversation?.length) parts.push(`## The conversation so far\n\n${earlierTurns(request.conversation, request.conversationOmitted)}`)
   if (request.review?.decision === 'reopened') {
     parts.push(`## Changes requested\n\nThe person reviewed the earlier answer to this request and asked for changes:\n\n${request.review.note}${request.priorReply ? `\n\nThe earlier answer was:\n\n${request.priorReply}` : ''}`)

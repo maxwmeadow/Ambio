@@ -77,7 +77,8 @@ test('Ask denies shell, edits, delegation and all unknown tools; Build requests 
   assert.equal(ask.bash, undefined); assert.equal(ask.edit, undefined); assert.equal(ask.task, undefined)
   const build = chatAgentConfig('build').permission
   assert.equal(build['*'], 'ask'); assert.equal(build.external_directory, 'deny'); assert.equal(build.task, 'deny')
-  assert.equal(build.ambio_start_work, 'allow'); assert.equal(ask.ambio_start_work, undefined)
+  // Ambio opens and closes each turn's work session; agents never declare it.
+  assert.equal(build.ambio_start_work, undefined); assert.equal(build.ambio_update_work, undefined)
   // Ambio records a Build's answer itself; there is no inbox to claim or reply through.
   assert.equal(build.ambio_get_inbox, undefined); assert.equal(build.ambio_reply_to_canvas, undefined)
   assert.equal(build.ambio_edit_sheet, undefined); assert.equal(build.ambio_edit_systems, undefined)

@@ -46,7 +46,7 @@ export function loopPromptText(name: string, args: Record<string, string | undef
         '2. Create a sheet named after the goal: edit_sheet op "create" with name and purpose, and members for the live systems and files it involves.',
         '3. Draw what is new with plan_element on that sheet: one element per new system, service, class, file or data store, with declaredPath and, for classes, members (signature and intent). Draw what should go with edit_sheet op "remove".',
         '4. Tell the user, in one short message, what you drew and why, and that it is waiting for them under "To review" in the sheet rail.',
-        '5. Stop. Do not edit code until the user confirms. A rejection comes with a reason; read it (start_work briefs you on decisions) and redraw rather than argue.',
+        '5. Stop. Do not edit code until the user confirms. A rejection comes with a reason, which Ambio gives you with your next request; redraw rather than argue.',
         '',
         'Draw the decision, not every file: systems and the boundaries between them first, details only where the user needs them to decide.',
       ].join('\n')
@@ -57,10 +57,9 @@ export function loopPromptText(name: string, args: Record<string, string | undef
         `Implement the Ambio sheet ${sheet || 'the user names'}.`,
         '',
         `1. Read it: get_build_plan with sheet ${sheet || '<name>'} for what to build, where it lives and what must be removed. Only confirmed elements are part of the order; proposals still awaiting the user are not.`,
-        '2. start_work with a one-sentence goal before editing. Read the mapChanges and decisions it returns: they are what the user changed or decided since you last worked here.',
-        '3. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used. Report progress with update_work; when it returns mapChanges, the user changed or decided something while you worked - follow it before going on.',
-        '4. Check: edit_sheet op "compare". Bind each new live node to its planned element (op "bind"), apply nesting the sheet asks for (op "apply_nesting"), and compare again until nothing is open.',
-        '5. update_work with what you did and the checks you ran, then tell the user. Do not resolve the sheet yourself unless they ask.',
+        '2. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used. When the request lists what the user changed or decided on the map since you last worked here, build on it.',
+        '3. Check: edit_sheet op "compare". Bind each new live node to its planned element (op "bind"), apply nesting the sheet asks for (op "apply_nesting"), and compare again until nothing is open.',
+        '4. Tell the user what you did and the checks you ran. Do not resolve the sheet yourself unless they ask.',
         '',
         'If the sheet is wrong or impossible, say so and why instead of building something else.',
       ].join('\n')

@@ -62,6 +62,8 @@ const SYSTEM_OPS: Record<string, string> = {
   abort: 'abort_architecture_proposal_draft',
   session_status: 'get_architecture_proposal_draft',
   status: 'get_architecture_proposal_draft',
+  // A mapping note; only a mapping session keeps one.
+  note: 'note_work',
   create: 'create_system',
   update: 'update_system',
   delete: 'delete_system',
@@ -221,15 +223,6 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
       return { tool: 'get_build_spec', args: compact({ sheet: args.sheet }) }
     }
 
-    case 'update_work': {
-      // Finishing is the last note plus a close, so one tool covers both and
-      // an agent cannot forget which lifecycle call it is on.
-      if (args.done) {
-        return { tool: 'finish_work', args: compact({ summary: args.summary ?? args.note ?? '', sessionId: args.sessionId }) }
-      }
-      return { tool: 'note_work', args: compact({ text: args.note ?? args.summary ?? '', sessionId: args.sessionId }) }
-    }
-
     case 'debug_runtime': {
       const tool = RUNTIME_OPS[args.op as string]
       if (!tool) throw opError('debug_runtime', args.op, RUNTIME_OPS)
@@ -261,7 +254,6 @@ export function coveredLegacyTools(): string[] {
     'get_function_body', 'get_symbols_for_files',
     'get_call_path', 'get_call_graph_for_files',
     'get_build_spec', 'get_plan_status',
-    'note_work', 'finish_work',
   ]
 }
 
@@ -275,7 +267,6 @@ export const STANDALONE_TOOLS = [
   'search_symbols',
   'get_data_flow',
   'plan_element',
-  'start_work',
 ] as const
 
 /** Consolidated tools that only appear when the debug profile is enabled. */

@@ -282,3 +282,21 @@ func TestPresentationIsNotMeaning(t *testing.T) {
 }
 
 func strPtr(value string) *string { return &value }
+
+func TestAnAgentEditBelongsToTheSessionAmbioOpenedForItsTurn(t *testing.T) {
+	sqlDB := meaningFixture(t)
+	_, err := StartWorkSession(sqlDB, WorkSession{
+		ID: "turn-1", WorkspaceID: "ws", OwnerKey: "ambio-turn:1", Agent: "Codex", Goal: "Rename orders",
+		RootID: effectiveRootID(sqlDB, "ws", ""),
+	})
+	must(t, err)
+	// Agents no longer declare their work, so the edit names no session.
+	_, err = ApplyMeaningEdits(sqlDB, "ws", MeaningActor{Kind: "agent", Agent: "codex"}, []MeaningEdit{
+		{Op: MeaningRename, SystemID: "orders", Name: "Checkout"},
+	})
+	must(t, err)
+	events := journal(t, sqlDB)
+	if len(events) != 1 || events[0].SessionID != "turn-1" {
+		t.Fatalf("agent edit not attributed to the turn's session: %+v", events)
+	}
+}

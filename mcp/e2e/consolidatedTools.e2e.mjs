@@ -347,20 +347,17 @@ test('agent setup plans are visible in infrastructure reads', async () => {
   assert.match(result.text, /database.migrations \(staging\): Indexes are created at startup \[planned by/)
 })
 
-test('the work session lifecycle runs through two tools', async () => {
-  const started = await client.callTool('start_work', {
-    goal: 'Exercise the consolidated surface', agent: 'harness',
-  })
-  assert.equal(started.isError, false, started.text)
-  assert.equal(started.payload.rootId, harness.snapshot.files[0].rootId)
-
-  const noted = await client.callTool('update_work', { note: 'halfway through' })
-  assert.equal(noted.isError, false, noted.text)
-
-  const finished = await client.callTool('update_work', {
-    done: true, summary: 'surface verified end to end',
-  })
-  assert.equal(finished.isError, false, finished.text)
+test('agents do not declare their work: Ambio opens a session for every turn it runs', async () => {
+  const listed = await client.request('tools/list', {})
+  const names = listed.result.tools.map(tool => tool.name)
+  for (const name of ['start_work', 'update_work']) {
+    assert.ok(!names.includes(name), name)
+    assert.equal((await client.callTool(name, { goal: 'x', note: 'x' })).isError, true, name)
+  }
+  // A note is kept only while mapping.
+  const note = await client.callTool('edit_systems', { op: 'note', note: 'outside mapping' })
+  assert.equal(note.isError, true)
+  assert.match(note.text, /only while mapping/)
 })
 
 test('the retired inbox tools no longer run', async () => {

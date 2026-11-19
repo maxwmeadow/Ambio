@@ -77,3 +77,9 @@ test('the answer is the last thing the agent wrote', () => {
   ]), 'Checkout calls payments.')
   assert.equal(turnAnswer([{ at: 1, kind: 'tool', text: 'Read a.ts' }]), '')
 })
+
+test('what the person changed on the map since the agent last worked here comes before the request', () => {
+  const prompt = directTurnPrompt({ note: 'Add a PATCH route', mode: 'build' }, { ...place, briefing: '## Since you last worked here\n\n- Orders was renamed Checkout' })
+  assert.ok(prompt.indexOf('## Since you last worked here') < prompt.indexOf('## Request'))
+  for (const word of ['start_work', 'update_work']) assert.ok(!prompt.includes(word), word)
+})

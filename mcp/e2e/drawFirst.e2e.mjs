@@ -57,9 +57,5 @@ test('draw-first guidance reaches every MCP client and a real sheet keeps propos
     const after = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
     assert.ok(after.payload.differences.some(difference => difference.kind === 'relationship'))
     assert.equal(after.payload.equivalent, false, 'approval is not proof of implementation')
-    const started = await client.callTool('start_work', { goal: 'Build reviewed export boundary', agent: 'harness' })
-    assert.match(started.payload.instruction, /Before structural source edits/)
-    const result = await client.callTool('update_work', { sessionId: started.payload.sessionId, done: true, summary: 'Recorded remaining structural differences without changing the Floor' })
-    assert.equal(result.isError, false, result.text)
   } finally { harness.stop() }
 })
