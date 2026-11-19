@@ -44,27 +44,29 @@ boundaries after a build, or during first-run review, is the bidirectional
 thesis, not a risk to be gated. `edit_systems` carries the longest description
 in the surface for exactly that reason.
 
-## Core profile - 11 tools
+## Core profile - 5 tools
 
 | Tool | Absorbs |
 |---|---|
 | `get_architecture` | overview, systems, system_files, files, unclassified, node, neighbors, family, cross_dependencies, dependency_graph, infra, infra_for_files, infra_catalog, hotspots, changes, branches |
-| `search_symbols` | - |
-| `get_symbols` | `get_symbols_for_files`, `get_function_body` |
-| `trace_calls` | `get_call_path`, `get_call_graph`, `get_call_graph_for_files` |
-| `get_data_flow` | - |
 | `edit_systems` | propose, begin_session, add_chunk, commit_session, abort_session, session_status, note, create, update, delete, assign, merge, bulk |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
-| `edit_sheet` | list, get, create, add, move, rename, remove, restore, annotate, notes, edit_note, delete_note, connect, compare, bind, apply_nesting, resolve, reopen, export, import |
-| `get_build_plan` | `get_build_spec`, `get_plan_status` |
-| `plan_element` | - |
+| `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
 | `investigation` | start, hypothesis, run, verdict, note, conclude, stop, case, list, get - see INVESTIGATIONS.md |
+
+Agents read and search code with their own tools, so Ambio offers no code
+reading tools: `search_symbols`, `get_symbols`, `trace_calls` and
+`get_data_flow` were removed on 2026-11-19 (DECISIONS). Their handlers remain
+for older clients. Everything about a plan is `edit_sheet`: `draw` replaced
+`plan_element`, `get` returns the approved build plan that `get_build_plan`
+gave, and one `note` op replaced annotate, notes, edit_note and delete_note.
+Restoring removals, resolving, reopening and Markdown export and import are left
+to the person in Ambio.
 
 Agents do not declare their work. `start_work` and `update_work` were removed
 on 2026-11-18 (DECISIONS): Ambio opens a work session for every turn it runs,
-with the request as its goal and the agent's final answer as its summary, and
-puts what the person changed on the map since that agent's last turn in the
-turn's prompt (`electron/turnSessions.ts`). A mapping session saves its notes
+with the request as its goal and the agent's final answer as its summary
+(`electron/turnSessions.ts`). A mapping session saves its notes
 with `edit_systems` op `note`.
 
 With `get_architecture(scope: "branches")`, use `repository` for a nested

@@ -103,7 +103,7 @@ test('descriptions stay short enough to be worth their tokens', () => {
   // descriptions on schema properties are not what dominates the listing.
   const descriptions = [...coreBlock.matchAll(/\n {4}description: (['"])(.*?)\1,\n/gs)]
     .map(m => m[2])
-  assert.ok(descriptions.length >= 10, `expected one per core tool, found ${descriptions.length}`)
+  assert.ok(descriptions.length >= 5, `expected one per core tool, found ${descriptions.length}`)
   const longest = Math.max(...descriptions.map(d => d.length))
   // edit_systems is deliberately the longest: agents keeping the map true is
   // the product, so that tool reads as a first-class instruction rather than

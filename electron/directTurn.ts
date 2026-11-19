@@ -104,7 +104,7 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
     const context = request.context.trim()
     const sheet = request.sentSheetName ? ` "${request.sentSheetName}"` : ''
     parts.push(context.length > CONTEXT_LIMIT
-      ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare) and get_build_plan.`
+      ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare).`
       : `## Sheet${sheet}\n\nThe sheet as it was sent with this request. Read edit_sheet(compare) for how the code differs from it now.\n\n${context}`)
   }
   return parts.join('\n\n')

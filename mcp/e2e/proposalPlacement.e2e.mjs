@@ -30,22 +30,17 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     const around = await client.callTool('get_architecture', { scope: 'neighbors', id: storage })
     assert.deepEqual(around.payload.children.map(child => child.name), ['Records'])
 
-    // Symbols by path, the way the tool describes.
-    const symbols = await client.callTool('get_symbols', { file: 'storage/record.py' })
-    assert.equal(symbols.isError, false, symbols.text)
-    assert.equal(symbols.payload[0].fileId, file('storage/record.py').id)
-
     const sheet = await client.callTool('edit_sheet', { op: 'create', name: 'Split records', purpose: 'Task storage gets its own boundary', members: [storage] })
     const sheetId = sheet.payload.created.id
     // A new system inside Storage that takes over task_store.py.
-    const tasks = await client.callTool('plan_element', { sheet: sheetId, name: 'Task Records', kind: 'system', parent: 'Storage', owns: ['storage/task_store.py'] })
+    const tasks = await client.callTool('edit_sheet', { op: 'draw', sheet: sheetId, name: 'Task Records', kind: 'system', parent: 'Storage', owns: ['storage/task_store.py'] })
     assert.equal(tasks.isError, false, tasks.text)
     assert.equal(tasks.payload.parentSystemId, storage)
     assert.deepEqual(tasks.payload.owns, ['storage/task_store.py'])
     // A planned parent works by name too, and a file is no parent.
-    const nested = await client.callTool('plan_element', { sheet: sheetId, name: 'Task Index', kind: 'system', parent: 'Task Records' })
+    const nested = await client.callTool('edit_sheet', { op: 'draw', sheet: sheetId, name: 'Task Index', kind: 'system', parent: 'Task Records' })
     assert.equal(nested.payload.parentSystemId, `planned:${tasks.payload.id}`)
-    const fileParent = await client.callTool('plan_element', { sheet: sheetId, name: 'Nowhere', kind: 'system', parent: 'storage/record.py' })
+    const fileParent = await client.callTool('edit_sheet', { op: 'draw', sheet: sheetId, name: 'Nowhere', kind: 'system', parent: 'storage/record.py' })
     assert.equal(fileParent.isError, true)
     // An existing node changes boundary; moving a system inside itself is refused.
     const moved = await client.callTool('edit_sheet', { op: 'move', sheet: sheetId, members: ['storage/index.py'], target: 'Task Records' })
@@ -111,8 +106,8 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.ok(toRename.payload.differences.some(difference => difference.kind === 'rename' && difference.expected === 'Record Store'))
 
     // Only what was confirmed reaches the builder: the move, not the rejected relationship.
-    const spec = await client.callTool('get_build_plan', { sheet: sheetId })
-    const specText = JSON.stringify(spec.payload)
+    const spec = await client.callTool('edit_sheet', { op: 'get', sheet: sheetId })
+    const specText = spec.payload.buildPlan
     assert.match(specText, /move storage\/task_store\.py into planned:Task Records/)
     assert.match(specText, /rename Records to Record Store/)
     assert.doesNotMatch(specText, /move storage\/index\.py/)

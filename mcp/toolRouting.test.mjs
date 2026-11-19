@@ -110,7 +110,12 @@ test('the op discriminator is stripped before the legacy handler sees it', () =>
 
 test('infra and sheet ops route the same way', () => {
   assert.equal(routeTool('edit_infra', { op: 'connect' }).tool, 'connect_infra')
-  assert.equal(routeTool('edit_sheet', { op: 'annotate' }).tool, 'annotate_sheet')
+  assert.equal(routeTool('edit_sheet', { op: 'note', body: 'x' }).tool, 'annotate_sheet')
+  assert.equal(routeTool('edit_sheet', { op: 'note', noteId: 'n1', body: 'y', revision: 2 }).tool, 'edit_note')
+  assert.equal(routeTool('edit_sheet', { op: 'note', noteId: 'n1', revision: 2 }).tool, 'delete_note')
+  const drawn = routeTool('edit_sheet', { op: 'draw', sheet: 's', name: 'Queue', kind: 'class', classMembers: [{ signature: 'push()' }] })
+  assert.deepEqual(drawn, { tool: 'plan_element', args: { sheet: 's', name: 'Queue', kind: 'class', members: [{ signature: 'push()' }] } })
+  for (const op of ['annotate', 'resolve', 'export', 'restore']) assert.throws(() => routeTool('edit_sheet', { op }), /unknown op/, op)
   assert.throws(() => routeTool('edit_infra', { op: 'explode' }), /unknown op/)
 })
 

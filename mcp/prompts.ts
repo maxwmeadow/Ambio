@@ -44,7 +44,7 @@ export function loopPromptText(name: string, args: Record<string, string | undef
         '',
         '1. Read the map: get_architecture (overview, then systems or neighbors for the parts this touches). Note what already exists so you draw changes, not duplicates.',
         '2. Create a sheet named after the goal: edit_sheet op "create" with name and purpose, and members for the live systems and files it involves.',
-        '3. Draw what is new with plan_element on that sheet: one element per new system, service, class, file or data store, with declaredPath and, for classes, members (signature and intent). Draw what should go with edit_sheet op "remove".',
+        '3. Draw what is new with edit_sheet op "draw" on that sheet: one element per new system, service, class, file or data store, with declaredPath and, for classes, classMembers (signature and intent). Draw what should go with edit_sheet op "remove".',
         '4. Tell the user, in one short message, what you drew and why, and that it is waiting for them under "To review" in the sheet rail.',
         '5. Stop. Do not edit code until the user confirms. A rejection comes with a reason, which Ambio gives you with your next request; redraw rather than argue.',
         '',
@@ -56,7 +56,7 @@ export function loopPromptText(name: string, args: Record<string, string | undef
       return [
         `Implement the Ambio sheet ${sheet || 'the user names'}.`,
         '',
-        `1. Read it: get_build_plan with sheet ${sheet || '<name>'} for what to build, where it lives and what must be removed. Only confirmed elements are part of the order; proposals still awaiting the user are not.`,
+        `1. Read it: edit_sheet op "get" with sheet ${sheet || '<name>'}; its build plan says what to build, where it lives and what must be removed. Only confirmed elements are part of the order; proposals still awaiting the user are not.`,
         '2. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used.',
         '3. Check: edit_sheet op "compare". Bind each new live node to its planned element (op "bind"), apply nesting the sheet asks for (op "apply_nesting"), and compare again until nothing is open.',
         '4. Tell the user what you did and the checks you ran. Do not resolve the sheet yourself unless they ask.',

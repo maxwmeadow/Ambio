@@ -91,19 +91,17 @@ const SHEET_OPS: Record<string, string> = {
   move: 'move_on_sheet',
   rename: 'rename_on_sheet',
   remove: 'propose_sheet_removal',
-  restore: 'restore_sheet_removal',
-  annotate: 'annotate_sheet',
-  notes: 'list_notes',
-  edit_note: 'edit_note',
-  delete_note: 'delete_note',
+  draw: 'plan_element',
   connect: 'connect_sheet',
   compare: 'compare_sheet',
   bind: 'bind_sheet',
   apply_nesting: 'apply_sheet_nesting',
-  resolve: 'resolve_sheet',
-  reopen: 'reopen_sheet',
-  export: 'export_sheet_markdown',
-  import: 'import_sheet_markdown',
+}
+
+/** One note op: a body adds a note, noteId with a body edits it, noteId alone deletes it. */
+function noteTool(args: Record<string, any>): string {
+  if (!args.noteId) return 'annotate_sheet'
+  return args.body !== undefined ? 'edit_note' : 'delete_note'
 }
 
 const RUNTIME_OPS: Record<string, string> = {
@@ -212,9 +210,15 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
     }
 
     case 'edit_sheet': {
+      if (args.op === 'note') {
+        const { op, ...rest } = args
+        return { tool: noteTool(args), args: compact(rest) }
+      }
       const tool = SHEET_OPS[args.op as string]
-      if (!tool) throw opError('edit_sheet', args.op, SHEET_OPS)
-      const { op, ...rest } = args
+      if (!tool) throw opError('edit_sheet', args.op, { ...SHEET_OPS, note: 'note' })
+      const { op, classMembers, ...rest } = args
+      // A class's methods and fields; members elsewhere are files and systems.
+      if (args.op === 'draw') return { tool, args: compact({ ...rest, members: classMembers }) }
       return { tool, args: compact(rest) }
     }
 
@@ -254,20 +258,15 @@ export function coveredLegacyTools(): string[] {
     'get_function_body', 'get_symbols_for_files',
     'get_call_path', 'get_call_graph_for_files',
     'get_build_spec', 'get_plan_status',
+    'annotate_sheet', 'edit_note', 'delete_note',
   ]
 }
 
 /**
- * Tools that remain their own thing.
- *
- * Each asks a question no other tool asks, so merging them would only grow a
- * discriminated union without removing a decision.
+ * Tools that remain their own thing. None now: reading code is the agent's own
+ * job (search, read), and drawing a plan is a sheet edit (DECISIONS 2026-11-19).
  */
-export const STANDALONE_TOOLS = [
-  'search_symbols',
-  'get_data_flow',
-  'plan_element',
-] as const
+export const STANDALONE_TOOLS = [] as const
 
 /** Consolidated tools that only appear when the debug profile is enabled. */
 export const DEBUG_TOOLS = ['debug_runtime'] as const

@@ -44,7 +44,7 @@ const agentHostId = (
 
 const mappingAttemptId = process.env.AMBIO_MAPPING_ATTEMPT ?? ''
 let mappingCommitted = false
-const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems'])
+const MAPPING_TOOLS = new Set(['get_architecture', 'edit_systems'])
 const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose', 'note'])
 
 const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
@@ -572,57 +572,6 @@ const CORE_TOOLS = [
     },
   },
   {
-    name: 'search_symbols',
-    description: 'Find symbols by name across the workspace.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string' },
-        limit: { type: 'number' },
-      },
-      required: ['query'],
-    },
-  },
-  {
-    name: 'get_symbols',
-    description: 'List the symbols in one or more files, or fetch a single function body when you pass file + symbol.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        fileIds: { type: 'array', items: { type: 'string' }, description: 'File IDs or relative paths' },
-        file: { type: 'string', description: 'With `symbol`, returns that function body' },
-        symbol: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'trace_calls',
-    description: "Follow calls through the code: from → to for a path between two files, or fileIds for the call graph around a set of files. Traces animate live on the human's canvas as you run them.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        from: { type: 'string' },
-        to: { type: 'string' },
-        fileIds: { type: 'array', items: { type: 'string' } },
-        direction: { type: 'string', description: 'in | out | both' },
-        depth: { type: 'number' },
-      },
-    },
-  },
-  {
-    name: 'get_data_flow',
-    description: 'Trace where a variable is defined, written and read across files.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        variable: { type: 'string' },
-        file: { type: 'string' },
-        maxFiles: { type: 'number' },
-      },
-      required: ['variable'],
-    },
-  },
-  {
     name: 'edit_systems',
     description: "Author the architecture map. Name systems by responsibility, not folder. For large maps use begin_session, add_chunk (stable chunkId), then commit_session; session_status resumes after a restart. Small maps may use propose.",
     inputSchema: {
@@ -679,63 +628,33 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_sheet',
-    description: 'Plan sheet changes and manage Markdown notes (annotate, notes, edit_note, delete_note). After building bind, apply_nesting, compare, resolve. export/import Markdown.',
+    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. get returns the sheet, approvals and the approved build plan: build only that. After building, compare, then bind each planned item to its code and apply_nesting as compare says. note: a Markdown sticky note.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['list','get','create','add','move','rename','remove','restore','annotate','notes','edit_note','delete_note','connect','compare','bind','apply_nesting','resolve','reopen','export','import'] },
-        sheet: { type: 'string', description: 'Sheet ID/name; floor for notes' },
-        includeResolved: { type: 'boolean', description: 'list: include archived resolved sheets' },
-        revision: { type: 'integer', description: 'Expected revision; read notes or compare first' },
-        token: { type: 'string', description: 'compare token for apply_nesting/resolve' },
-        plannedId: { type: 'string', description: 'bind: planned node ID' },
-        liveId: { type: 'string', description: 'bind: live node ID' },
-        nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
-        name: { type: 'string' },
-        purpose: { type: 'string' },
-        members: { type: 'array', items: { type: 'string' }, description: 'File paths or live node IDs (add, move, remove, restore)' },
-        target: { type: 'string' },
-        body: { type: 'string', description: 'Sticky-note Markdown. Fence code blocks.' },
-        noteId: { type: 'string', description: 'Note ID' },
-        parentNodeId: { type: 'string', description: 'Note system; empty for root' },
-        positionX: { type: 'number' }, positionY: { type: 'number' },
-        width: { type: 'number' }, height: { type: 'number' },
-        from: { type: 'string', description: 'connect: planned/live node ID on this sheet' },
+        op: { type: 'string', enum: ['list','get','create','draw','add','move','rename','remove','connect','note','compare','bind','apply_nesting'] },
+        sheet: { type: 'string', description: 'Sheet name or ID; floor for a note on the map' },
+        name: { type: 'string', description: 'create, draw, rename' },
+        purpose: { type: 'string', description: 'create' },
+        kind: { type: 'string', description: 'draw: system | file | infra | class; connect: the relationship' },
+        parent: { type: 'string', description: 'draw: live or planned system it sits in' },
+        owns: { type: 'array', items: { type: 'string' }, description: 'draw: existing files/systems that move into it' },
+        declaredPath: { type: 'string', description: 'draw: where its code will live' },
+        notes: { type: 'string', description: 'draw: what it is for' },
+        classMembers: { type: 'array', items: { type: 'object' }, description: 'draw a class: [{signature, intent}]' },
+        members: { type: 'array', items: { type: 'string' }, description: 'File paths or live node IDs (create, add, move, rename, remove)' },
+        target: { type: 'string', description: 'move: the system they move into' },
+        from: { type: 'string', description: 'connect: planned or live node ID' },
         to: { type: 'string' },
-        kind: { type: 'string', description: 'connect: relationship, default DEPENDS_ON' },
+        body: { type: 'string', description: 'note: Markdown; fence code blocks' },
+        noteId: { type: 'string' },
+        revision: { type: 'integer', description: 'From get (notes) or compare (bind, apply_nesting)' },
+        token: { type: 'string', description: 'apply_nesting: from compare' },
+        plannedId: { type: 'string', description: 'bind' },
+        liveId: { type: 'string', description: 'bind' },
+        nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
       },
       required: ['op'],
-    },
-  },
-  {
-    name: 'plan_element',
-    description: 'Draw a planned system/file/infra or class onto a sheet, in its parent; owns moves existing files/systems into it. Agent proposals await human approval; read get_build_plan(id) before implementing.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sheet: { type: 'string' },
-        name: { type: 'string' },
-        kind: { type: 'string' },
-        declaredPath: { type: 'string', description: 'Where it will live' },
-        parent: { type: 'string', description: 'Live or planned system it sits in' },
-        owns: { type: 'array', items: { type: 'string' }, description: 'Existing files/systems that move into it' },
-        members: { type: 'array', items: { type: 'object' } },
-        notes: { type: 'string' },
-        shape: { type: 'string' },
-        color: { type: 'string' },
-      },
-      required: ['name'],
-    },
-  },
-  {
-    name: 'get_build_plan',
-    description: 'Read the approved build specification by sheet, or proposal approval/status by id. Pending/rejected elements are not build permission.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sheet: { type: 'string' },
-        id: { type: 'string' },
-      },
     },
   },
   {
@@ -2624,7 +2543,16 @@ Steps to execute:
           `${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/context?workspace=${encodeURIComponent(project.workspaceId)}`
         )
         if (!res.ok) throw new Error(`get sheet failed: ${await res.text()}`)
-        result = await res.json()
+        const [spec, notes] = await Promise.all([
+          fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/buildspec?workspace=${encodeURIComponent(project.workspaceId)}`),
+          fetch(`${API_BASE}/api/annotations?workspace=${encodeURIComponent(project.workspaceId)}&sheet=${encodeURIComponent(sheetId)}`),
+        ])
+        result = {
+          ...(await res.json() as Record<string, unknown>),
+          // Only approved items are in the build plan: it is what may be built.
+          ...(spec.ok ? { buildPlan: (await spec.json() as { buildSpec: string }).buildSpec } : {}),
+          ...(notes.ok ? { notes: await notes.json() } : {}),
+        }
         break
       }
 
@@ -2860,7 +2788,7 @@ Steps to execute:
           ...planned,
           ...(moved.length ? { owns: moved.map(element => element.label) } : {}),
           instruction: planned.approvalStatus === 'pending'
-            ? 'Tell the human this sheet name/ID and return the proposal for review. Read get_build_plan(id) on resume; do not implement pending elements or poll continuously.'
+            ? 'This waits for the person. Tell them what to review on the sheet, linked by name, and stop; build it only once edit_sheet get shows it approved.'
             : 'This element is approved.',
         }
         await postAgentActivity(project.workspaceId, `Agent planned element "${args.name}"`, 'success')

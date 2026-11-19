@@ -77,10 +77,10 @@ export interface ChatManagerOptions {
 }
 
 // Ambio tools that only read the map. OpenCode names MCP tools <server>_<tool>.
-const AMBIO_READ_TOOLS = ['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'get_build_plan']
+const AMBIO_READ_TOOLS = ['get_architecture']
 // A proposal is drawn for the user to approve - a sheet, or a proposed map of
 // the project - and changes no code.
-const AMBIO_PLAN_TOOLS = ['edit_sheet', 'plan_element', 'edit_systems']
+const AMBIO_PLAN_TOOLS = ['edit_sheet', 'edit_systems']
 const allow = (tools: string[]) => Object.fromEntries(tools.map(tool => [`ambio_${tool}`, 'allow']))
 // Ambio tools are other people's servers: every call asks, in every mode.
 const ASK_AMBIO_TOOLS = { [`${TOOLS_SERVER_NAME}_*`]: 'ask' }
