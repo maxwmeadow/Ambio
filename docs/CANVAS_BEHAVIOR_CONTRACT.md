@@ -1021,18 +1021,20 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 ### Narration (bidirectional)
 
-- Structural facts alone are thin: topology says what moved, never why. The
-  agent that made the change writes its intent INTO the map via MCP
-  (`start_work` / `note_work` / `finish_work`). With one active session the
-  row inherits it; with parallel sessions, declared file/system scope must
-  select exactly one owner or the row remains unexplained.
+- Structural facts alone are thin: topology says what moved, never why. Every
+  agent turn Ambio runs is a work session Ambio opens and closes itself, with
+  the person's request as its goal and the agent's final answer as its summary
+  (`electron/turnSessions.ts`, DECISIONS 2026-11-18); agents never declare
+  work. With one active session the row inherits it; with parallel sessions,
+  file/system scope must select exactly one owner or the row remains
+  unexplained.
 - A claim shows the agent's own words as its rationale, preferring the closing
-  summary and falling back to the declared goal while work is in flight.
+  summary and falling back to the request while work is in flight.
 - Narration is always optional. An un-narrated agent change still appears and
   is marked UNEXPLAINED - silence about a real change is information, not a
   reason to hide it.
-- Starting new work closes only the same MCP client's session left open, so a
-  crashed agent cannot block narration or evict another agent's live presence.
+- A session Ambio left open when it quit is closed the next time it runs, so a
+  crashed turn cannot block narration or evict another agent's live presence.
 - Burst collapse never merges saves carrying different work-session IDs, and a
   net change spanning multiple sessions never quotes either as its sole cause.
 

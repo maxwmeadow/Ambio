@@ -352,8 +352,8 @@ current when no panel is watching, and skips any the panel just fetched;
 history and `conversations.json` are rewritten only when they change. Each
 model service has a context window (`chatContextWindow`, provider defaults in
 `CHAT_PROVIDER_DEFAULTS`) that the harness compacts against. Ask pre-allows
-Ambio's read-only MCP tools; Build also pre-allows `start_work` and
-`update_work` and asks for everything else that changes code or the map. A
+`get_architecture`; Propose also pre-allows `edit_sheet` and `edit_systems`;
+Build asks for everything that changes code or the map. A
 Build's request is held by Ambio (`workOrder` in `electron/main.ts`) and given
 as the chat's prompt; when the chat's turn ends its last assistant text is the
 answer (`workOrderEnded`), and a stopped or failed turn releases the request.
@@ -384,7 +384,7 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code
 (`$XDG_CONFIG_HOME/muse/settings.json`, default `~/.config/muse/settings.json`,
 JSON `mcp_servers` with explicit stdio transport). Each gets its own native
-skills plus a stable managed project draw-first block in `AGENTS.md`. Muse
+skills plus a stable managed project rule block in `AGENTS.md`. Muse
 setup adds a separate pointer scoped to Muse when Ambio's generated file
 would shadow authored lower-priority instructions. That choice is frozen at
 setup and excluded from the shared workflow checksum. Other clients neither
@@ -620,15 +620,6 @@ to API-key billing or another account. Setup and live-account validation:
   reply re-check them against the indexed code (`codeChecks`: agrees,
   disagrees, map-changed, file-gone), so "the code now matches" is verified by
   Ambio, not reported by the agent.
-  `start_work` hands the agent `mapChanges`: the person's meaning edits since
-  that agent's previous session (or the last week), as claim sentences, with
-  where the code still disagrees, and `decisions`: the person's verdicts with
-  their reasons (`proposal.decided` rows) on planned elements, systems in
-  architecture proposals and proposed infrastructure; an agent's own
-  decisions (`decidedBy: "agent"`) are not journaled as news. Each
-  `update_work` note returns the same briefing for what happened since the
-  agent's previous note, so a verdict given mid-flight reaches it
-  (`internal/api/map_briefing.go`, `recordDecision` in `api/sheets.go`).
   Agents read recent meaning changes with `get_architecture` scope `changes`
   (`GET /api/architecture/changes`).
 - **Roots**: a project can hold several roots (worktrees of one repo); history
@@ -1347,11 +1338,8 @@ The optional ID keeps existing clients and older saved recordings compatible.
 
 ## MCP surface
 
-Thirteen tools by default (`get_architecture`, `search_symbols`, `get_symbols`,
-`trace_calls`, `get_data_flow`, `edit_systems`, `edit_infra`, `edit_sheet`,
-`get_build_plan`, `plan_element`, `start_work`, `update_work`,
-`investigation`), `debug_runtime` in the debug
-profile, and four prompts (`name-architecture`, and the
+Five tools (`get_architecture`, `edit_systems`, `edit_infra`, `edit_sheet`,
+`investigation`; DECISIONS 2026-11-19), and four prompts (`name-architecture`, and the
 loop prompts `propose`, `implement`, `review` in `mcp/prompts.ts`). About 80
 legacy tool names still route but are not advertised. Budget and merge rules:
 [MCP_SURFACE.md](MCP_SURFACE.md). Installers for ten agent hosts live in
@@ -1420,22 +1408,27 @@ and `toolListLimit` lowers the list/call threshold for clients that send the
 model fewer tools (Cursor, Windsurf). Antigravity's print mode refuses MCP calls
 it cannot ask about; Ambio does not allow `mcp(ambio-tools/*)` for the person.
 
-Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
-installed mapping and build skills and MCP connection/prompt instructions.
-`electron/agentRules.ts` adds host-specific project rules with hashed managed
-blocks; inspection detects missing/edited rules and uninstall keeps authored
+What agents are told has one source, `src/shared/agentWorkflow.ts`.
+`AGENT_GUIDE` is the MCP server's instructions (`SERVER_INSTRUCTIONS`), and
+Ambio chat and Claude Desktop's project prompt carry it too: check the map
+before a change across systems, keep the map matching the code, draw
+substantial designs on a sheet and stop for approval, build only what is
+approved and bind it after, investigate by running. `AGENT_RULE` is one line
+pointing at those instructions; `electron/agentRules.ts` writes it into
+host-specific project rule files in a hashed managed block; inspection detects missing/edited rules and uninstall keeps authored
 text and rules still shared by another configured host. `edit_sheet(connect)`
 draws typed planned edges through the existing workspace-scoped sheet API; a
 live system or file not yet on the sheet is added to it, and a planned node
-must already be on that sheet. `plan_element` takes `parent` (a live or planned
-system) and `owns` (existing files/systems moved into the new one);
+must already be on that sheet. `edit_sheet(draw)` takes `parent` (a live or
+planned system) and `owns` (existing files/systems moved into the new one);
 `edit_sheet(move)` and `edit_sheet(rename)` propose moving and renaming existing
-nodes (schema 6-7). The Propose contract (`inboxModel.ts`) tells the agent to
-start from the current map, reuse what exists and draw only the change.
+nodes (schema 6-7). `edit_sheet(get)` returns the approved build plan and the
+sheet's notes with it. A turn's prompt (`electron/directTurn.ts`) is the
+request with its mode rule; the conversation so far is added only when the
+agent's own session cannot be resumed.
 `get_architecture` counts a system's files including its sub-systems
 (`fileCount`, with `directFileCount`), `system_files` lists sub-systems' files
-with the system holding each, and `neighbors` names a system's children.
-`get_symbols` accepts file paths as well as IDs. Host coverage
+with the system holding each, and `neighbors` names a system's children. Host coverage
 and validation limits are in [testing/AGENTS_DRAW_FIRST.md](testing/AGENTS_DRAW_FIRST.md).
 
 ## Renderer
@@ -1698,8 +1691,7 @@ Finding things by name is one lookup for humans and agents: `⌘K`
 (`components/SearchBar.tsx`, results built in `canvas/searchResults.ts`)
 matches systems, infrastructure and files from the store and asks archd's
 `/api/symbols/search` (`db.SearchSymbols`, ranked exact → prefix → contains)
-for symbols - the same endpoint behind `search_symbols` and the Model
-Explorer's search.
+for symbols - the same endpoint behind the Model Explorer's search.
 The same window also finds what Ambio keeps besides code: sheets (store),
 what is drawn on them and their sticky notes (each open sheet's layer, read
 once when the window opens, plus the Floor's notes), agent conversations
