@@ -57,7 +57,7 @@ export function loopPromptText(name: string, args: Record<string, string | undef
         `Implement the Ambio sheet ${sheet || 'the user names'}.`,
         '',
         `1. Read it: get_build_plan with sheet ${sheet || '<name>'} for what to build, where it lives and what must be removed. Only confirmed elements are part of the order; proposals still awaiting the user are not.`,
-        '2. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used. When the request lists what the user changed or decided on the map since you last worked here, build on it.',
+        '2. Build it. Put new code where the sheet says (declaredPath, the system it is drawn in). Remove what the sheet removes, including what only it used.',
         '3. Check: edit_sheet op "compare". Bind each new live node to its planned element (op "bind"), apply nesting the sheet asks for (op "apply_nesting"), and compare again until nothing is open.',
         '4. Tell the user what you did and the checks you ran. Do not resolve the sheet yourself unless they ask.',
         '',

@@ -107,7 +107,7 @@ test('edited rules are neither overwritten nor removed, and partial installs rep
     const host = f.hosts.find(host => host.id === 'cursor')
     assert.ok(host.install('node', ['ambio.mjs'], '# Ambio', f.project).ok)
     const rule = host.ruleFiles(f.project)[0]
-    const edited = fs.readFileSync(rule.path, 'utf8').replace('Small or contained changes', 'My own policy: small or contained changes')
+    const edited = fs.readFileSync(rule.path, 'utf8').replace('This project uses Ambio.', 'My own policy: this project uses Ambio.')
     fs.writeFileSync(rule.path, edited)
     assert.equal(ruleInstalled(rule), false)
     assert.throws(() => installAgentRule(rule), /edited/)

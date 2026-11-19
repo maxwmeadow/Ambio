@@ -14,3 +14,6 @@ Ambio keeps a map of this project's architecture: its systems, how they depend o
 - To find the cause of a bug, use investigation op "run" with a command that reproduces it, watching the functions you suspect, instead of guessing from the source. Fix it, run it again, then op "conclude".
 - Refer to systems and sheets by name, never by ID. Link a sheet as [sheet name](ambio://sheet/SHEET_ID).
 `
+
+/** The whole project rule file: the guide itself comes over MCP (DECISIONS 2026-11-19). */
+export const AGENT_RULE = "This project uses Ambio. When Ambio's MCP tools are available, follow the Ambio server's instructions."

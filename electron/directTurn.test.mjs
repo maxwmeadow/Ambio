@@ -6,13 +6,13 @@ import path from 'node:path'
 import { directTurnPrompt, turnAnswer } from './directTurn.ts'
 import { attachmentReference } from '../src/shared/attachments.ts'
 
-const place = { projectName: 'Shop', projectRoot: path.resolve('shop'), withConversation: true }
+const place = { withConversation: true }
 
 test('a turn gives the agent the request itself, with no inbox to claim or reply through', () => {
   const prompt = directTurnPrompt({ note: 'How does checkout talk to payments?', mode: 'ask' }, place)
   assert.match(prompt, /How does checkout talk to payments\?/)
   assert.match(prompt, /This is a question\. Answer it; do not change files/)
-  assert.ok(prompt.includes(`"Shop" at ${place.projectRoot}`))
+  assert.doesNotMatch(prompt, /You are working on/, 'the agent already runs in the project')
   for (const word of ['get_inbox', 'reply_to_canvas', 'messageHandle', 'work order', 'lease', 'claim']) assert.ok(!prompt.includes(word), word)
 })
 
@@ -52,14 +52,13 @@ test('requested changes, attachments, map references and the sheet travel with t
   const prompt = directTurnPrompt({
     note: 'Build the plan', mode: 'build', selection, sentSheetName: 'Checkout plan', context: '{"sheet":"Checkout plan"}',
     review: { decision: 'reopened', note: 'Keep the old endpoint' }, priorReply: 'I removed the endpoint.',
-  }, { ...place, checkoutPath: path.join(dir, 'worktree') })
+  }, place)
   assert.match(prompt, /asked for changes:\n\nKeep the old endpoint/)
   assert.match(prompt, /The earlier answer was:\n\nI removed the endpoint\./)
   assert.match(prompt, /the pasted log/)
   assert.ok(prompt.includes(`File ${file}`))
   assert.match(prompt, /system "Payments" \(sys-1\)/)
   assert.match(prompt, /## Sheet "Checkout plan"[\s\S]*\{"sheet":"Checkout plan"\}/)
-  assert.ok(prompt.includes(`Git worktree at ${path.join(dir, 'worktree')}`))
 })
 
 test('a sheet too large for the prompt is read with Ambio\'s tools instead', () => {
@@ -78,8 +77,9 @@ test('the answer is the last thing the agent wrote', () => {
   assert.equal(turnAnswer([{ at: 1, kind: 'tool', text: 'Read a.ts' }]), '')
 })
 
-test('what the person changed on the map since the agent last worked here comes before the request', () => {
-  const prompt = directTurnPrompt({ note: 'Add a PATCH route', mode: 'build' }, { ...place, briefing: '## Since you last worked here\n\n- Orders was renamed Checkout' })
-  assert.ok(prompt.indexOf('## Since you last worked here') < prompt.indexOf('## Request'))
-  for (const word of ['start_work', 'update_work']) assert.ok(!prompt.includes(word), word)
+test('a turn is the request and its mode rule, with no map briefing or reply guidance', () => {
+  const prompt = directTurnPrompt({ note: 'Add a PATCH route', mode: 'build' }, place)
+  assert.ok(prompt.startsWith('## Request'), prompt)
+  for (const word of ['start_work', 'update_work', 'Since you last worked here', 'Write concise']) assert.ok(!prompt.includes(word), word)
+  assert.match(directTurnPrompt({ note: 'Plan it', mode: 'propose' }, place), /it is not required/)
 })

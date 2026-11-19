@@ -234,11 +234,11 @@ test('Muse context choice remains stable when lower-priority files appear or dis
 
 test('an older checksum-valid shared pointer remains installed independent of CLAUDE.md presence', async t => {
   const {createHash}=await import('node:crypto')
-  const {AGENT_GUIDE}=await import('../src/shared/agentWorkflow.ts')
+  const {AGENT_RULE}=await import('../src/shared/agentWorkflow.ts')
   const {home,project}=fixture(t)
   const host=buildHosts(home).find(host=>host.id==='codex')
   assert.ok(host.install('node',['ambio.mjs'],'# Mapping',project).ok)
-  const payload="Read and follow the project's existing instructions in CLAUDE.md before working. Ambio's setup created this file; it does not replace those instructions.\n\n"+AGENT_GUIDE+'\n'
+  const payload="Read and follow the project's existing instructions in CLAUDE.md before working. Ambio's setup created this file; it does not replace those instructions.\n\n"+AGENT_RULE+'\n'
   const checksum=createHash('sha256').update(payload).digest('hex')
   fs.writeFileSync(path.join(project,'AGENTS.md'),`<!-- ambio:draw-first:v1 sha256=${checksum} -->\n${payload}<!-- /ambio:draw-first -->\n`)
   assert.ok(inspectHostConfiguration(host,project).workflowInstalled)

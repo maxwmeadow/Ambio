@@ -2,28 +2,11 @@
  * Every agent turn Ambio runs is a work session that Ambio opens and closes
  * itself, so agents never declare their work (DECISIONS 2026-11-18). The
  * session carries what the map shows about the turn: who is working, on what
- * request, and what they said when they finished. Opening it also returns
- * what the person changed on the map since that agent last worked here, which
- * goes into the turn's prompt.
+ * request, and what they said when they finished.
  */
 import fs from 'node:fs'
 import { dirname } from 'node:path'
 import { randomUUID } from 'node:crypto'
-
-export interface MapBriefingChange { what: string; at: number }
-export interface MapBriefingFinding {
-  kind: string
-  filePath: string
-  systemName: string
-  homeFolder?: string
-  otherSystemName?: string
-}
-export interface MapBriefing {
-  since: number
-  changes: MapBriefingChange[]
-  decisions?: MapBriefingChange[]
-  codeDisagrees?: MapBriefingFinding[]
-}
 
 export interface TurnSessionStart {
   workspaceId: string
@@ -40,31 +23,6 @@ type Post = (path: string, body: unknown) => Promise<{ status: number; body: any
 const SUMMARY_LIMIT = 4000
 /** Longest goal: a request can carry pasted text. */
 const GOAL_LIMIT = 300
-
-function finding(item: MapBriefingFinding): string {
-  if (item.kind === 'coupling' && item.otherSystemName) return `\`${item.filePath}\` is in ${item.systemName} but works mostly with ${item.otherSystemName}.`
-  if (item.homeFolder) return `\`${item.filePath}\` belongs to ${item.systemName}, whose code is in \`${item.homeFolder}\`.`
-  return `\`${item.filePath}\` does not match ${item.systemName} yet.`
-}
-
-/** The briefing as a section of the turn's prompt; empty when there is nothing to say. */
-export function briefingText(briefing?: MapBriefing | null): string {
-  if (!briefing || (!briefing.changes?.length && !briefing.decisions?.length)) return ''
-  const parts = ['## Since you last worked here']
-  if (briefing.changes?.length) {
-    parts.push('The person changed the architecture map. These are decisions: build on them, and ask before reversing one.')
-    parts.push(briefing.changes.map(change => `- ${change.what}`).join('\n'))
-  }
-  if (briefing.decisions?.length) {
-    parts.push('They decided on earlier proposals:')
-    parts.push(briefing.decisions.map(decision => `- ${decision.what}`).join('\n'))
-  }
-  if (briefing.codeDisagrees?.length) {
-    parts.push('Where the code does not match the map yet (change it only if asked):')
-    parts.push(briefing.codeDisagrees.map(item => `- ${finding(item)}`).join('\n'))
-  }
-  return parts.join('\n\n')
-}
 
 interface OpenSession { workspaceId: string; id: string; ownerKey: string }
 
@@ -94,18 +52,18 @@ export class TurnSessions {
   }
 
   /** Opens the turn's session. Never throws: a turn runs without one if archd can't record it. */
-  async open(start: TurnSessionStart): Promise<{ id?: string; briefing: string }> {
+  async open(start: TurnSessionStart): Promise<{ id?: string }> {
     await this.sweep(start.workspaceId)
     // Each turn is its own owner, so turns running side by side keep their sessions.
     const ownerKey = `ambio-turn:${randomUUID()}`
     try {
       const goal = start.goal.trim().split('\n')[0].slice(0, GOAL_LIMIT) || 'Agent turn'
       const response = await this.post('/api/work/start', { workspaceId: start.workspaceId, cwd: start.cwd, ownerKey, agent: start.agent, goal })
-      if (response.status !== 200 || typeof response.body?.id !== 'string') return { briefing: '' }
+      if (response.status !== 200 || typeof response.body?.id !== 'string') return {}
       this.write([...this.read(), { workspaceId: start.workspaceId, id: response.body.id, ownerKey }])
-      return { id: response.body.id, briefing: briefingText(response.body.mapChanges) }
+      return { id: response.body.id }
     } catch {
-      return { briefing: '' }
+      return {}
     }
   }
 

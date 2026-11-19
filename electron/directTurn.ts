@@ -47,8 +47,8 @@ const CONTEXT_LIMIT = 60_000
 
 const MODE_RULES: Record<string, string> = {
   ask: 'This is a question. Answer it; do not change files or the architecture map.',
-  propose: 'This is a request for a plan. Do not change files. Draw the plan on an Ambio sheet so the person can review it, and tell them what to review.',
-  build: 'This is a build. Make the change. Ambio records what you change for the person to review, so you do not need to list files or checks; say what you did, what you could not do and anything they should look at.',
+  propose: 'This is a request for a plan. Do not change files. Draw the plan on an Ambio sheet when that would help the person review it; it is not required. Tell them what to review.',
+  build: 'This is a build. Make the change. Ambio records what you change for the person to review, so you do not need to list files or checks. Say what you did, anything you could not do, and any decision you made that they did not ask for.',
 }
 
 /** What a reference on the map or from this computer says, as a line for the agent. */
@@ -90,13 +90,9 @@ function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
 }
 
 /** The whole prompt for one turn of a conversation, given to the agent directly. */
-export function directTurnPrompt(request: TurnRequest, place: { projectName: string; projectRoot: string; checkoutPath?: string; withConversation: boolean; briefing?: string }): string {
+export function directTurnPrompt(request: TurnRequest, place: { withConversation: boolean }): string {
+  // The agent already runs in the project's folder or its worktree, so the prompt does not say where it is.
   const parts: string[] = []
-  parts.push(place.checkoutPath
-    ? `You are working on "${place.projectName}" in its Git worktree at ${place.checkoutPath} (the project is at ${place.projectRoot}). Keep file operations in the worktree and keep its branch.`
-    : `You are working on "${place.projectName}" at ${place.projectRoot}.`)
-  // What the person changed on the map since this agent last worked here (electron/turnSessions.ts).
-  if (place.briefing) parts.push(place.briefing)
   if (place.withConversation && request.conversation?.length) parts.push(`## The conversation so far\n\n${earlierTurns(request.conversation, request.conversationOmitted)}`)
   if (request.review?.decision === 'reopened') {
     parts.push(`## Changes requested\n\nThe person reviewed the earlier answer to this request and asked for changes:\n\n${request.review.note}${request.priorReply ? `\n\nThe earlier answer was:\n\n${request.priorReply}` : ''}`)

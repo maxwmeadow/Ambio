@@ -1094,7 +1094,6 @@ function setupIPC(): void {
         turnSessions.open({ workspaceId: conversation.workspaceId, cwd: conversation.rootPath, agent: 'Ambio chat', goal: request }),
       ])
       chatTurns.set(conversation.id, { historyId, sessionId: session.id })
-      return session.briefing || undefined
     },
     turnEnded: (conversation, outcome, answer) => {
       const turn = chatTurns.get(conversation.id)
@@ -1118,7 +1117,7 @@ function setupIPC(): void {
       checkDeliveryMessage(body, project.id, id)
       const held = await holdTurn(project.id, id, 'ambio-chat', `ambio-chat:${conversationId}:${id}`)
       chatHolds.set(`${conversationId}:${id}`, held)
-      return directTurnPrompt(held.request, { projectName: project.name, projectRoot: project.rootPath, withConversation: false })
+      return directTurnPrompt(held.request, { withConversation: false })
     },
     workOrderEnded: async (conversationId, id, answer) => {
       const held = chatHolds.get(`${conversationId}:${id}`)
@@ -1995,11 +1994,10 @@ function setupIPC(): void {
       // everything in the prompt. A continued session already holds the
       // conversation; a fresh one is given it.
       const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
-      // The turn's work session, opened by Ambio; it also says what the person changed on the map since this agent last worked here.
-      const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined, briefing: '' }
-      const place = { projectName: project.name, projectRoot: project.rootPath, ...(workPath !== project.rootPath ? { checkoutPath: workPath } : {}), ...(opened.briefing ? { briefing: opened.briefing } : {}) }
-      const freshPrompt = held ? directTurnPrompt(held.request, { ...place, withConversation: true }) : prompt
-      if (held) prompt = resume ? directTurnPrompt(held.request, { ...place, withConversation: false }) : freshPrompt
+      // The turn's work session, opened and closed by Ambio.
+      const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
+      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true }) : prompt
+      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false }) : freshPrompt
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.

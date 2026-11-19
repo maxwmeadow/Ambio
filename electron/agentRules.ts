@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { join, dirname } from 'path'
 import { createHash } from 'crypto'
-import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
+import { AGENT_RULE } from '../src/shared/agentWorkflow.ts'
 
 export interface AgentRuleFile { path: string; prefix: string; shared: boolean }
 const END = '<!-- /ambio:draw-first -->'
@@ -10,7 +10,7 @@ const hash = (text: string) => createHash('sha256').update(text.replaceAll('\r\n
 const candidates = ['AGENTS.md', 'CLAUDE.md', '.agents/AGENTS.md', '.claude/CLAUDE.md']
 const sharedAgentHosts = ['codex', 'grok', 'copilot-cli', 'muse']
 function ruleBlock(_file: AgentRuleFile): string {
-  const payload = AGENT_GUIDE + '\n'
+  const payload = AGENT_RULE + '\n'
   return `<!-- ambio:draw-first:v1 sha256=${hash(payload)} -->\n${payload}${END}`
 }
 
@@ -104,7 +104,7 @@ export function ruleInstalled(file: AgentRuleFile): boolean {
     // presence is unrelated to whether CLAUDE.md happens to exist today.
     const payload = managed?.[2] ?? ''
     const legacy = /^Read and follow the project's existing instructions in (?:CLAUDE\.md|\.agents\/AGENTS\.md|\.claude\/CLAUDE\.md) before working\. Ambio's setup created this file; it does not replace those instructions\.\n\n/.test(payload)
-    return !!managed && (payload === AGENT_GUIDE + '\n' || (legacy && payload.slice(payload.indexOf('\n\n') + 2) === AGENT_GUIDE + '\n')) && source.startsWith(file.prefix)
+    return !!managed && (payload === AGENT_RULE + '\n' || (legacy && payload.slice(payload.indexOf('\n\n') + 2) === AGENT_RULE + '\n')) && source.startsWith(file.prefix)
   } catch { return false }
 }
 
