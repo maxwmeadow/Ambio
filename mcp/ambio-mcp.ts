@@ -556,37 +556,26 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Scopes: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes | branches (checkouts and overlays; id selects a branch to review).",
+    description: "Read the map. Scopes: overview | systems | system_files | node | neighbors | cross_dependencies | infra | infra_catalog | changes | branches (other branches' work; id selects one to review).",
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', description: 'What to describe. Defaults to overview.' },
-        id: { type: 'string', description: 'Single system/node/file id, for the scopes that take one' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Several ids, for systems / infra_for_files' },
-        depth: { type: 'number', description: 'How far to walk, for neighbors / family' },
+        id: { type: 'string', description: 'System, node or file id, for the scopes that take one' },
+        ids: { type: 'array', items: { type: 'string' }, description: 'systems: several system ids' },
+        depth: { type: 'number', description: 'neighbors: how far to walk' },
         limit: { type: 'number' },
-        minWeight: { type: 'number', description: 'cross_dependencies: ignore edges lighter than this' },
-        status: { type: 'string', description: 'infra: filter by confirmed/proposed' },
         repository: { type: 'string', description: 'branches: nested repository folder' },
       },
     },
   },
   {
     name: 'edit_systems',
-    description: "Author the architecture map. Name systems by responsibility, not folder. For large maps use begin_session, add_chunk (stable chunkId), then commit_session; session_status resumes after a restart. Small maps may use propose.",
+    description: 'Change the architecture map. Name systems by responsibility, not folder.',
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', description: 'begin_session | add_chunk | label_host | commit_session | abort_session | session_status | note | propose | create | update | delete | assign | merge | bulk' },
-        sessionId: { type: 'string', description: 'From begin_session' },
-        chunkId: { type: 'string' },
-        systems: {
-          type: 'array',
-          items: { type: 'object' },
-          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
-        },
-        rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
-        host: { type: 'string', description: 'label_host: host id, name its subtitle' },
+        op: { type: 'string', enum: ['create', 'update', 'delete', 'assign', 'merge', 'bulk'] },
         systemId: { type: 'string' },
         name: { type: 'string' },
         description: { type: 'string' },
@@ -659,60 +648,55 @@ const CORE_TOOLS = [
   },
   {
     name: 'investigation',
-    description: "Debug by running code. run executes a repro or tests, observing the functions you watch, and reports what they did: mutated arguments, state shared between calls, repeats, returns, exceptions (JS/TS, Python, Ruby, Go, JVM, C#, PHP, Rust). ops: run conclude start hypothesis verdict note stop case list get. The human watches live and can reply.",
+    description: "Debug by running code. run executes a repro or tests, observing the functions you watch, and reports what they did: mutated arguments, state shared between calls, repeats, returns, exceptions (JS/TS, Python, Ruby, Go, JVM, C#, PHP, Rust). conclude records the root cause; note records a finding. The human watches live and can reply.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string' },
-        name: { type: 'string', description: 'start: the symptom' },
-        text: { type: 'string', description: 'hypothesis, note, verdict reason, root cause' },
+        op: { type: 'string', enum: ['run', 'conclude', 'note'] },
         command: { type: 'string', description: 'run: the repro command' },
         server: { type: 'string', description: 'run: started first (e.g. "npm start"); command exercises it' },
         port: { type: 'number', description: 'server port to wait for' },
         watch: { type: 'array', items: { type: 'string' }, description: '"file.ts:fn", "fn" or a file' },
-        hypothesis: { type: 'string', description: 'suspicion or H1' },
-        result: { type: 'string', description: 'confirmed | refuted | inconclusive' },
-        run: { type: 'string', description: 'e.g. R2' },
+        hypothesis: { type: 'string', description: 'run: what you suspect' },
+        text: { type: 'string', description: 'conclude: the root cause; note: the finding' },
+        result: { type: 'string', description: 'conclude: confirmed | refuted | inconclusive' },
+        run: { type: 'string', description: 'conclude: the run that verified the fix, e.g. R2' },
         fix: { type: 'string' },
         file: { type: 'string' },
         symbol: { type: 'string' },
         cwd: { type: 'string' },
         timeoutSec: { type: 'number' },
-        id: { type: 'string' },
       },
       required: ['op'],
     },
   },
 ]
 
-const DEBUG_PROFILE_TOOLS = [
-  {
-    name: 'debug_runtime',
-    description: 'Live runtime debugging: watch symbols, inject test values, launch and inspect a target. ops: watch | unwatch | inject | cancel_inject | snapshot | launch | stop | log.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        op: { type: 'string' },
-        file: { type: 'string' },
-        symbol: { type: 'string' },
-        param_name: { type: 'string' },
-        value: {},
-        once: { type: 'boolean' },
-        injectId: { type: 'string' },
-        command: { type: 'string' },
-        cwd: { type: 'string' },
-        language: { type: 'string' },
-        targetId: { type: 'string' },
+// A mapping session drafts the whole map and commits it once. Its ops still
+// route for an agent outside a session (the ambio-map skill), but only a
+// mapping session is shown them.
+const MAPPING_EDIT_SYSTEMS = {
+  description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft), note (save a mapping note); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['begin_session', 'add_chunk', 'label_host', 'commit_session', 'abort_session', 'session_status', 'note', 'propose'] },
+      sessionId: { type: 'string', description: 'From begin_session' },
+      chunkId: { type: 'string' },
+      systems: {
+        type: 'array',
+        items: { type: 'object' },
+        description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
       },
-      required: ['op'],
+      rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
+      host: { type: 'string', description: 'label_host: host id, name its subtitle' },
+      name: { type: 'string' },
+      missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
+      note: { type: 'string', description: 'note: a decision, doubt or caveat about the map, kept with it for the person' },
     },
+    required: ['op'],
   },
-]
-
-// Runtime/investigation tooling is real capability but wrong as a default: a
-// coding agent does not need value injection in its context to write a class.
-// Opt in with AMBIO_MCP_PROFILE=debug.
-const DEBUG_PROFILE_ENABLED = (process.env.AMBIO_MCP_PROFILE ?? '').toLowerCase() === 'debug'
+}
 
 // A run Ambio started names the turn it answers (AMBIO_RUN_MESSAGE_ID). Only
 // that run is offered approve_action: the host calls it, not the model, when
@@ -793,18 +777,8 @@ async function approveAction(args: Record<string, any>, signal?: AbortSignal) {
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
     ...tool,
-    ...(tool.name === 'edit_systems' ? {
-      description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft), note (save a mapping note); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
-      inputSchema: {
-        ...tool.inputSchema,
-        properties: {
-          ...tool.inputSchema.properties,
-          missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
-          note: { type: 'string', description: 'note: a decision, doubt or caveat about the map, kept with it for the person' },
-        },
-      },
-    } : {}),
-  })) : [...(DEBUG_PROFILE_ENABLED ? [...CORE_TOOLS, ...DEBUG_PROFILE_TOOLS] : CORE_TOOLS), ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
+    ...(tool.name === 'edit_systems' ? MAPPING_EDIT_SYSTEMS : {}),
+  })) : [...CORE_TOOLS, ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
 }))
 
 // ─── Tool execution ────────────────────────────────────────────────────────

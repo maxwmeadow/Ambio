@@ -104,17 +104,6 @@ function noteTool(args: Record<string, any>): string {
   return args.body !== undefined ? 'edit_note' : 'delete_note'
 }
 
-const RUNTIME_OPS: Record<string, string> = {
-  watch: 'watch_function',
-  unwatch: 'unwatch_function',
-  inject: 'inject_value',
-  cancel_inject: 'cancel_injection',
-  snapshot: 'get_runtime_snapshot',
-  launch: 'launch_target',
-  stop: 'stop_target',
-  log: 'get_target_log',
-}
-
 const INVESTIGATION_OPS: Record<string, string> = {
   start: 'start_investigation',
   hypothesis: 'investigation_hypothesis',
@@ -227,13 +216,6 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
       return { tool: 'get_build_spec', args: compact({ sheet: args.sheet }) }
     }
 
-    case 'debug_runtime': {
-      const tool = RUNTIME_OPS[args.op as string]
-      if (!tool) throw opError('debug_runtime', args.op, RUNTIME_OPS)
-      const { op, ...rest } = args
-      return { tool, args: compact(rest) }
-    }
-
     case 'investigation': {
       const tool = INVESTIGATION_OPS[args.op as string]
       if (!tool) throw opError('investigation', args.op, INVESTIGATION_OPS)
@@ -253,7 +235,6 @@ export function coveredLegacyTools(): string[] {
     ...Object.values(SYSTEM_OPS),
     ...Object.values(INFRA_OPS),
     ...Object.values(SHEET_OPS),
-    ...Object.values(RUNTIME_OPS),
     ...Object.values(INVESTIGATION_OPS),
     'get_function_body', 'get_symbols_for_files',
     'get_call_path', 'get_call_graph_for_files',
@@ -267,6 +248,3 @@ export function coveredLegacyTools(): string[] {
  * job (search, read), and drawing a plan is a sheet edit (DECISIONS 2026-11-19).
  */
 export const STANDALONE_TOOLS = [] as const
-
-/** Consolidated tools that only appear when the debug profile is enabled. */
-export const DEBUG_TOOLS = ['debug_runtime'] as const

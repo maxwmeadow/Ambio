@@ -45,7 +45,6 @@ const PLAN_TOOLS = new Set([
 const DEBUG_TOOLS = new Set([
   'watch_function', 'unwatch_function', 'inject_value', 'cancel_injection',
   'get_runtime_snapshot', 'launch_target', 'stop_target', 'get_target_log',
-  'debug_runtime',
   'start_investigation', 'annotate_investigation', 'stop_investigation',
   'list_investigations', 'get_investigation', 'investigation',
 ])

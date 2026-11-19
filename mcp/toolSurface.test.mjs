@@ -23,8 +23,7 @@ function sliceBetween(start, end) {
   return source.slice(from, to)
 }
 
-const coreBlock = sliceBetween('const CORE_TOOLS = [', 'const DEBUG_PROFILE_TOOLS = [')
-const debugBlock = sliceBetween('const DEBUG_PROFILE_TOOLS = [', 'const DEBUG_PROFILE_ENABLED')
+const coreBlock = sliceBetween('const CORE_TOOLS = [', 'const MAPPING_EDIT_SYSTEMS = {')
 
 function toolNames(block) {
   return [...block.matchAll(/^    name: '([^']+)',$/gm)].map(m => m[1])
@@ -33,9 +32,6 @@ function toolNames(block) {
 test('the advertised surface stays small', () => {
   const core = toolNames(coreBlock)
   assert.ok(core.length <= 15, `core surface grew to ${core.length}: ${core.join(', ')}`)
-  // Only value injection stays opt-in. Recording an investigation is core:
-  // gating it meant no agent could ever see it.
-  assert.equal(toolNames(debugBlock).length, 1)
 })
 
 test('the schema cost stays within budget', () => {
@@ -56,9 +52,8 @@ test('the schema cost stays within budget', () => {
   assert.ok(coreTokens < 3900, `core tool schema is ~${coreTokens} tokens, budget is 3900`)
 })
 
-test('debug tooling is not advertised by default', () => {
-  assert.match(source, /AMBIO_MCP_PROFILE/)
-  assert.match(source, /DEBUG_PROFILE_ENABLED \? \[\.\.\.CORE_TOOLS, \.\.\.DEBUG_PROFILE_TOOLS\] : CORE_TOOLS/)
+test('only the core tools are advertised; there is no debug profile', () => {
+  assert.doesNotMatch(source, /AMBIO_MCP_PROFILE|debug_runtime/)
   // The permission tool is only for a run Ambio started, never part of the core surface.
   assert.match(source, /RUN_MESSAGE_ID \? \[APPROVE_ACTION_TOOL\] : \[\]/)
   assert.ok(!/name: 'approve_action'/.test(coreBlock))
@@ -82,7 +77,7 @@ test('no legacy tool name leaks back into the listing', () => {
     'watch_function', 'inject_value', 'launch_target',
     'start_investigation', 'annotate_investigation',
   ]
-  const advertised = new Set([...toolNames(coreBlock), ...toolNames(debugBlock)])
+  const advertised = new Set(toolNames(coreBlock))
   for (const name of merged) {
     assert.equal(advertised.has(name), false, `"${name}" was merged away but is advertised again`)
   }
@@ -113,7 +108,7 @@ test('descriptions stay short enough to be worth their tokens', () => {
 
 test('docs/MCP_SURFACE.md lists the real core tools and their ops', () => {
   const doc = readFileSync(new URL('../docs/MCP_SURFACE.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  const table = doc.slice(doc.indexOf('## Core profile'), doc.indexOf('## Debug profile'))
+  const table = doc.slice(doc.indexOf('## Core profile'), doc.indexOf('## Not tools'))
   const rows = new Map([...table.matchAll(/^\| `([a-z_]+)` \| (.*) \|$/gm)].map(m => [m[1], m[2]]))
   const core = toolNames(coreBlock)
   assert.deepEqual([...rows.keys()].sort(), [...core].sort(), 'the Core table and CORE_TOOLS disagree')

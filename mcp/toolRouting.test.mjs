@@ -157,9 +157,8 @@ test('a mapping note is an edit_systems op; agents no longer declare work', () =
   assert.equal(routeTool('update_work', { note: 'x' }), null)
 })
 
-test('debug and investigation ops route behind their profile', () => {
-  assert.equal(routeTool('debug_runtime', { op: 'watch', file: 'a.py', symbol: 'run' }).tool, 'watch_function')
-  assert.equal(routeTool('debug_runtime', { op: 'snapshot' }).tool, 'get_runtime_snapshot')
+test('investigation ops route; debug_runtime is gone', () => {
+  assert.equal(routeTool('debug_runtime', { op: 'watch' }), null)
   assert.equal(routeTool('investigation', { op: 'note', text: 'hm' }).tool, 'annotate_investigation')
 })
 

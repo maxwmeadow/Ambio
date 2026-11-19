@@ -48,11 +48,11 @@ in the surface for exactly that reason.
 
 | Tool | Absorbs |
 |---|---|
-| `get_architecture` | overview, systems, system_files, files, unclassified, node, neighbors, family, cross_dependencies, dependency_graph, infra, infra_for_files, infra_catalog, hotspots, changes, branches |
-| `edit_systems` | propose, begin_session, add_chunk, commit_session, abort_session, session_status, note, create, update, delete, assign, merge, bulk |
+| `get_architecture` | overview, systems, system_files, node, neighbors, cross_dependencies, infra, infra_catalog, changes, branches |
+| `edit_systems` | create, update, delete, assign, merge, bulk |
 | `edit_infra` | create, update, delete, connect, contents, require, decide, record |
 | `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
-| `investigation` | start, hypothesis, run, verdict, note, conclude, stop, case, list, get - see INVESTIGATIONS.md |
+| `investigation` | run, conclude, note - see INVESTIGATIONS.md |
 
 Agents read and search code with their own tools, so Ambio offers no code
 reading tools: `search_symbols`, `get_symbols`, `trace_calls` and
@@ -62,6 +62,15 @@ for older clients. Everything about a plan is `edit_sheet`: `draw` replaced
 gave, and one `note` op replaced annotate, notes, edit_note and delete_note.
 Restoring removals, resolving, reopening and Markdown export and import are left
 to the person in Ambio.
+
+Also on 2026-11-19, each remaining tool advertises only what an agent at work
+uses. `get_architecture` lists ten scopes; files, unclassified, family,
+dependency_graph, infra_for_files and hotspots still route. `edit_systems`
+shows only map edits; a mapping session gets its own `edit_systems` with the
+drafting ops, and those ops still route for the ambio-map skill.
+`investigation` shows run, conclude and note: run opens the case and states a
+hypothesis, conclude records the verdict and root cause and saves the case.
+`debug_runtime` and its debug profile were deleted.
 
 Agents do not declare their work. `start_work` and `update_work` were removed
 on 2026-11-18 (DECISIONS): Ambio opens a work session for every turn it runs,
@@ -87,28 +96,13 @@ coverage check, then pass `nextOffset` as `missingOffset` to read more before
 adding follow-up chunks. Start from the first page to recheck.
 Submitting an incomplete map records partial coverage and closes the attempt.
 
-## Debug profile - 1 tool, off by default
+## Not tools
 
 There is no inbox tool (DECISIONS 2026-11-16): an agent Ambio runs is given its
 request in its prompt and Ambio records its answer, and an agent in another app
 is asked in that app. How a turn is held and answered, workspace binding and
 local authentication are documented in [INBOX_PROTOCOL.md](INBOX_PROTOCOL.md).
 Structural sheet implementation and archival are documented in [SHEET_WORKFLOW.md](SHEET_WORKFLOW.md).
-
-Set `AMBIO_MCP_PROFILE=debug` to advertise:
-
-| Tool | Absorbs |
-|---|---|
-| `debug_runtime` | watch, unwatch, inject, cancel_inject, snapshot, launch, stop, log |
-
-Real capability, wrong default. A coding agent does not need value injection in
-its context to write a class.
-
-`investigation` used to sit here too. That was a mistake: gating it meant no
-agent ever saw it. It is now core, and its `run` op does what an agent debugging
-actually needs from the runtime - run the repro under observation and get the
-evidence back - without the live-watch and injection machinery. `debug_runtime`
-remains for attaching to long-running processes.
 
 Ambio tools (`mcp/ambio-tools.ts`) is a separate server entry that passes
 through the MCP servers a person added in Settings. Its tools are theirs, not
