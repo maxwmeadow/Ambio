@@ -208,3 +208,28 @@ func TestEmptyJournalIsAnEmptyDelta(t *testing.T) {
 		t.Fatal("collections must marshal as [] rather than null")
 	}
 }
+
+// Infrastructure joining or leaving the map is netted like a system: added and
+// removed in one window is no change, and it never counts as code using it.
+func TestInfraNodesNetLikeSystems(t *testing.T) {
+	events := []db.StructuralEvent{
+		{TS: 1, Kind: db.EventInfraCreated, SubjectID: "dynamo", SubjectLabel: "Amazon DynamoDB", Actor: "agent", Count: 1},
+		{TS: 2, Kind: db.EventInfraCreated, SubjectID: "redis", SubjectLabel: "Redis", Actor: "human", Count: 1},
+		{TS: 3, Kind: db.EventInfraDeleted, SubjectID: "redis", SubjectLabel: "Redis", Actor: "human", Count: 1},
+		{TS: 4, Kind: db.EventInfraDeleted, SubjectID: "queue", SubjectLabel: "Jobs queue", Actor: "agent", Count: 1},
+	}
+	summary := Aggregate(events, 0, 10)
+	if len(summary.InfraNodes) != 2 {
+		t.Fatalf("infra nodes: %+v", summary.InfraNodes)
+	}
+	got := map[string]string{}
+	for _, node := range summary.InfraNodes {
+		got[node.Name] = node.Change
+	}
+	if got["Amazon DynamoDB"] != ChangeCreated || got["Jobs queue"] != ChangeDeleted {
+		t.Fatalf("changes: %+v", got)
+	}
+	if len(summary.Infra) != 0 || len(summary.Systems) != 0 || summary.Empty {
+		t.Fatalf("infra nodes leaked or the window read as empty: %+v", summary)
+	}
+}

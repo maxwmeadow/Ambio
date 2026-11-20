@@ -3906,17 +3906,17 @@ test('Review Changes is a history: each turn shows its map and code changes, and
     }
   })
   const counts = { filesCreated: 0, filesUpdated: 0, filesDeleted: 0, edgesAdded: 0, edgesRemoved: 0, systemsAdded: 0, systemsRemoved: 0, crossBoundary: 0, agentFiles: 0, humanFiles: 0 }
-  const moved = {
-    id: 'claim:moved', kind: 'meaning.moved', title: 'AmbioCanvas.tsx moved from Canvas Renderer to Shared Types',
-    subtitle: 'by you', severity: 3, score: 1, actor: 'human', ts: 2, createsCycle: false, internal: false,
-    focusSystemIds: ['sys_shared'], focusFileIds: ['file_canvas'],
-    evidence: [{ kind: 'file.moved', label: 'AmbioCanvas.tsx', detail: 'Canvas Renderer → Shared Types', fileIds: ['file_canvas'] }],
-    undoEventIds: [41],
-    codeFit: [{
-      kind: 'folder', fileId: 'file_canvas', filePath: 'src/renderer/canvas/AmbioCanvas.tsx', systemId: 'sys_shared', systemName: 'Shared Types',
-      summary: 'AmbioCanvas.tsx belongs to Shared Types, but the rest of Shared Types is in src/shared/',
-      ask: 'Move src/renderer/canvas/AmbioCanvas.tsx to src/shared/AmbioCanvas.tsx and update every import of it.',
-    }],
+  // What archd's claims also say about dependencies is not a canvas change and is not listed.
+  const coupling = { id: 'claim:coupling', kind: 'system.coupling', title: 'Shared Types now depends on Canvas Renderer', subtitle: '1 call site',
+    severity: 5, score: 1, actor: 'agent', ts: 2, createsCycle: false, internal: false, evidence: [] }
+  const moved = { kind: 'moved', subjectId: 'file_canvas', subjectLabel: 'src/renderer/canvas/AmbioCanvas.tsx', fromId: 'sys_canvas', fromLabel: 'Canvas Renderer',
+    toId: 'sys_shared', toLabel: 'Shared Types', fileIds: ['file_canvas'], fileLabels: ['src/renderer/canvas/AmbioCanvas.tsx'], actor: 'human', ts: 2, eventIds: [41], undoable: true }
+  const mapChanges = {
+    since: 1, until: 4, edges: [], claims: [coupling], sessions: [], counts, empty: false,
+    systems: [{ id: 'sys_payments', name: 'Payments', change: 'created', actor: 'agent', ts: 3 }],
+    files: [{ id: 'file_new', relPath: 'src/payments/charge.ts', change: 'created', actor: 'agent', saves: 1, ts: 3, systemName: 'Payments' }],
+    meaning: [moved],
+    infraNodes: [{ id: 'infra_stripe', name: 'Stripe', change: 'created', actor: 'agent', ts: 3 }],
   }
   const now = Date.now()
   const turn = {
@@ -3925,7 +3925,7 @@ test('Review Changes is a history: each turn shows its map and code changes, and
     files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 3, deletions: 1 }],
   }
   const older = { ...turn, id: 'c0', title: 'Only answered a question', startedAt: now - 120000, lastAt: now - 120000, endedAt: now - 110000, turns: 1, files: [] }
-  await showHistory([turn, older], { [turn.id]: { since: 1, until: 4, files: [], edges: [], systems: [], claims: [moved], sessions: [], counts, empty: false } })
+  await showHistory([turn, older], { [turn.id]: mapChanges })
 
   const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel).toBeVisible()
@@ -3934,41 +3934,45 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await expect(panel).toContainText('Move the canvas into shared types')
   // One entry for the whole conversation, however many turns it took.
   await expect(panel).toContainText('Claude Code, opus, 3 turns')
-  await expect(panel).toContainText('1 map change')
+  await expect(panel).toContainText('4 map changes')
   await expect(panel).not.toContainText('Only answered a question')
-  // The newest turn opens with the panel, its first map change framed on the canvas,
+  // The newest turn opens with the panel, its first canvas change framed,
   // and offers just two ways in: its map changes or its code.
-  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe(moved.id)
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('system:sys_payments')
   const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
   const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
-  await expect(mapChoice).toContainText('1 change')
+  await expect(mapChoice).toContainText('4 changes')
   await expect(codeChoice).toContainText('1 file +3 −1')
-  await expect(panel).not.toContainText(moved.title)
   await expect(panel).not.toContainText('Mark reviewed')
   await panel.screenshot({ path: 'test-results/review-history-list.png' })
 
+  // Map is what changed on the canvas, grouped, one line each, and nothing about dependencies.
   await mapChoice.click()
-  await expect(panel).toContainText(moved.title)
-  await expect(panel).toContainText('the rest of Shared Types is in src/shared/')
+  const groups = panel.locator('.review-changes__canvas-group')
+  await expect(groups.locator('h4')).toHaveText(['Systems', 'Files', 'Infrastructure'])
+  await expect(panel.locator('.review-changes__canvas')).toHaveText([/\+\s*Payments/, /\+\s*charge\.ts\s*in Payments/, /~\s*AmbioCanvas\.tsx\s*Canvas Renderer → Shared Types/, /\+\s*Stripe/])
+  await expect(panel).not.toContainText(coupling.title)
+  await expect(panel).not.toContainText('Evidence')
+  await expect(panel.locator('.review-changes__detail-head')).not.toContainText(/^Map/i)
   await panel.screenshot({ path: 'test-results/review-history-map.png' })
+
+  // Choosing a change frames it on the canvas.
+  await panel.locator('.review-changes__canvas-head').filter({ hasText: 'AmbioCanvas.tsx' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('file:file_canvas')
 
   await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
-    .toContain('- AmbioCanvas.tsx moved from Canvas Renderer to Shared Types _(by you)_ - code still disagrees')
+    .toContain('- Changed AmbioCanvas.tsx (Canvas Renderer → Shared Types)')
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toContain('- Changed `src/renderer/canvas/AmbioCanvas.tsx` (+3 −1)')
 
-  await panel.getByRole('button', { name: 'Make the Code Match…' }).click()
-  await expect(page.locator('textarea').first()).toHaveValue(/Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared/)
-  await page.keyboard.press('Escape')
-
-  await panel.getByRole('button', { name: 'Undo', exact: true }).click()
+  await panel.locator('.review-changes__canvas').filter({ hasText: 'AmbioCanvas.tsx' }).getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => undone).toEqual([41])
 
   // Back to the list, then Code opens the turn's files as diffs in the Code
   // workspace, where its file list takes the sidebar.
   await panel.getByRole('button', { name: 'All changes' }).click()
-  await expect(panel).not.toContainText(moved.title)
+  await expect(panel.locator('.review-changes__canvas')).toHaveCount(0)
   await codeChoice.click()
   await expect.poll(() => page.evaluate(() => {
     const store = (window as any).__ambioSourcePreviewStore.getState()
@@ -3978,6 +3982,8 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await expect(codePanel).toBeVisible()
   await expect(codePanel).toContainText('Move the canvas into shared types')
   await expect(codePanel.locator('.review-changes__file[aria-current]')).toContainText('AmbioCanvas.tsx')
+  // The diff tab is just the code: no header repeating what the sidebar says.
+  await expect(page.locator('.source-preview-dialog .history-diff-bar')).toHaveCount(0)
   await page.locator('.source-preview-dialog').screenshot({ path: 'test-results/review-history-code.png' })
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().hide())
 
@@ -3988,7 +3994,7 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   expect(posted).toEqual([])
 })
 
-test('Review Changes opens a turn with only changes inside systems on those changes', async () => {
+test('Review Changes offers no Map for a conversation that only edited code inside its systems', async () => {
   const now = Date.now()
   const session = { id: 'fix', workspaceId: 'demo', agent: 'Codex', goal: 'Fix the type error',
     summary: 'Updated the compass diagnostic.', startedAt: now - 60000, endedAt: now, notes: [], focusSystemIds: [], focusFileIds: [] }
@@ -3997,25 +4003,22 @@ test('Review Changes opens a turn with only changes inside systems on those chan
     severity: 1, score: 1, createsCycle: false, focusSystemIds: ['sys_canvas'],
     evidence: [{ kind: 'file.updated', label: 'AmbioCanvas.tsx', detail: 'edited' }] }
   const turn = { kind: 'conversation', id: 'c-fix', workspaceId: 'demo', rootPath: '/demo', title: 'Fix the type error',
-    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now, outcome: 'stopped', turns: 1, before: 'a', after: 'b', files: [] }
+    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now, outcome: 'stopped', turns: 1, before: 'a', after: 'b',
+    files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 2, deletions: 2 }] }
   await showHistory([turn], { [turn.id]: {
-    since: now - 60000, until: now, files: [], edges: [], systems: [], claims: [claim], sessions: [session], counts: { agentFiles: 1 }, empty: false,
+    since: now - 60000, until: now, edges: [], systems: [], claims: [claim], sessions: [session], counts: { agentFiles: 1 }, empty: false,
+    files: [{ id: 'file_canvas', relPath: 'src/renderer/canvas/AmbioCanvas.tsx', change: 'updated', actor: 'agent', saves: 1, ts: now, systemName: 'Canvas Renderer' }],
   } })
   const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel.locator('header')).toHaveText(/^Review Changes\s*×$/)
   await expect(panel).toContainText('Stopped')
-  const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
-  await expect(codeChoice).toContainText('No files changed')
-  await expect(codeChoice).toBeDisabled()
+  await expect(panel).not.toContainText('map change')
   const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
-  await expect(mapChoice).toContainText('1 inside systems')
-  await expect(panel.getByText(claim.title, { exact: true })).toHaveCount(0)
-  await mapChoice.click()
-  const row = panel.locator('.ambio-delta__claim').first()
-  await expect(row.getByText(claim.title, { exact: true })).toBeVisible()
-  await expect(panel).not.toContainText(session.summary)
+  await expect(mapChoice).toContainText('Nothing changed on the map')
+  await expect(mapChoice).toBeDisabled()
+  await expect(panel.locator('.review-changes__choice').filter({ hasText: 'Code' })).toContainText('1 file +2 −2')
+  await expect(panel).not.toContainText(claim.title)
   await panel.screenshot({ path: 'test-results/review-history-internal.png' })
-  await page.keyboard.press('Escape')
   // Closing the entry that opened with the panel keeps it closed.
   const head = panel.locator('.review-changes__entry-head').first()
   await head.click()

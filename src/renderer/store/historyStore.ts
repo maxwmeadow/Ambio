@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { DeltaSummary } from '../../shared/types'
 import { HISTORY_REFRESH, historyWindows, type ChangedFile, type HistoryEntry, type HistoryList } from '../../shared/changeHistory.ts'
 import { apiHistoryMap } from '../canvas/arcdApi.ts'
+import { canvasChanges, canvasSummary } from '../canvas/canvasChanges.ts'
 import { useGraphStore } from './graphStore.ts'
 
 /**
@@ -76,7 +77,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
         set({ maps, mapError: null })
         // The entry on the canvas follows its refreshed map changes.
         const selected = get().selected
-        if (selected && get().open && useGraphStore.getState().deltaReviewing) useGraphStore.getState().showDelta(maps[selected] ?? null, useGraphStore.getState().deltaClaimId)
+        if (selected && get().open && useGraphStore.getState().deltaReviewing) useGraphStore.getState().showDelta(onCanvas(maps[selected]), useGraphStore.getState().deltaClaimId)
       } catch (error) {
         if (token === loadToken) set({ mapError: error instanceof Error ? error.message : String(error) })
       }
@@ -86,8 +87,7 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
   },
   select: (entryId, claimId) => {
     set({ selected: entryId })
-    const map = entryId ? get().maps[entryId] : undefined
-    useGraphStore.getState().showDelta(map?.claims?.length ? map : null, claimId)
+    useGraphStore.getState().showDelta(onCanvas(entryId ? get().maps[entryId] : undefined), claimId)
   },
   showDetail: (entryId, side) => set({ detail: { entryId, side } }),
   back: () => set({ detail: null }),
@@ -129,5 +129,16 @@ export function entryFiles(entry: HistoryEntry, commitFiles: HistoryStore['commi
 export function isEmptyEntry(entry: HistoryEntry, map: DeltaSummary | undefined): boolean {
   if (entry.kind === 'commit') return false
   if (entry.kind === 'conversation' && entry.outcome === 'running') return false
-  return entry.files.length === 0 && !(map?.claims?.length)
+  return entry.files.length === 0 && canvasChanges(map).length === 0
+}
+
+/** An entry's map changes as the canvas frames them: only what appeared, changed or left on it. */
+function onCanvas(map: DeltaSummary | undefined): DeltaSummary | null {
+  if (!map) return null
+  const changes = canvasChanges(map, fileId => {
+    const graph = useGraphStore.getState()
+    const systemId = graph.files.find(file => file.id === fileId)?.systemId
+    return systemId ? graph.systems.find(system => system.id === systemId)?.name : undefined
+  })
+  return changes.length ? canvasSummary(map, changes) : null
 }

@@ -3,13 +3,11 @@ import { useGraphStore } from '../store/graphStore'
 import { entryFiles, isEmptyEntry, useHistoryStore } from '../store/historyStore'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { diffTabId, useSourcePreviewStore, type DiffRequest } from '../store/sourcePreviewStore'
-import { buildDeltaReview, deltaHeadline, deltaWindow } from '../canvas/deltaReview.ts'
+import { CANVAS_GROUPS, canvasChanges, type CanvasChange } from '../canvas/canvasChanges.ts'
 import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
-import { codeFitNoticeBody, openMakeCodeMatch } from '../canvas/codeFit.ts'
-import { reviewMarkdown } from '../canvas/reviewMarkdown.ts'
 import { raiseFailure, raiseNotice } from '../store/interruptionStore.ts'
 import { lineCounts, type ChangedFile, type HistoryEntry } from '../../shared/changeHistory'
-import type { DeltaClaim, DeltaSummary } from '../../shared/types'
+import type { DeltaSummary } from '../../shared/types'
 import { Chevron } from './ui/Chevron'
 
 /**
@@ -52,18 +50,6 @@ function entryOrigin(entry: HistoryEntry): string {
   return `Since the last ${entry.afterTurn ? 'agent turn' : 'commit'}, ${dayLabel(entry.since).toLowerCase()} at ${clock(entry.since)}`
 }
 
-/** Evidence worth reading: the same line once, and nothing that only says there was nothing to compare with. */
-function readableEvidence(claim: DeltaClaim) {
-  const seen = new Set<string>()
-  return [...(claim.realizationEvidence ?? []), ...claim.evidence].filter(item => {
-    if (item.kind === 'realization.unknown') return false
-    const key = `${item.label}\n${item.detail ?? ''}`
-    if (seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-}
-
 function FileRow({ file, onOpen, active }: { file: ChangedFile; onOpen: () => void; active?: boolean }) {
   const name = file.path.split('/').pop() ?? file.path
   const folder = file.path.slice(0, file.path.length - name.length).replace(/\/$/, '')
@@ -83,42 +69,38 @@ function FileRow({ file, onOpen, active }: { file: ChangedFile; onOpen: () => vo
 
 type UndoState = { status: 'working' | 'done' } | { status: 'error'; message: string }
 
-function ClaimRow({ claim, active, onSelect, undo, onUndo, actionLabel }: {
-  claim: DeltaClaim
+const CHANGE_SIGNS = { added: '+', changed: '~', removed: '−' } as const
+const CHANGE_WORDS = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
+
+/** What an entry changed on the canvas, with each new file placed in the system it is in now. */
+function useCanvasChanges(map: DeltaSummary | undefined): CanvasChange[] {
+  const files = useGraphStore(state => state.files)
+  const systems = useGraphStore(state => state.systems)
+  return useMemo(() => canvasChanges(map, fileId => {
+    const systemId = files.find(file => file.id === fileId)?.systemId
+    return systemId ? systems.find(system => system.id === systemId)?.name : undefined
+  }), [map, files, systems])
+}
+
+/** One canvas change: what it is and what happened to it; choosing it frames it on the map. */
+function CanvasRow({ change, active, onSelect, undo, onUndo }: {
+  change: CanvasChange
   active: boolean
   onSelect: () => void
   undo?: UndoState
   onUndo: () => void
-  actionLabel: string
 }) {
-  const [expanded, setExpanded] = useState(false)
-  const evidence = readableEvidence(claim)
-  return <li className="ambio-delta__claim" data-active={active || undefined} data-cycle={claim.createsCycle || undefined} aria-current={active ? 'true' : undefined}>
-    <button type="button" className="ambio-delta__claim-head" onClick={onSelect} title={actionLabel}>
-      <span className="ambio-delta__claim-title">
-        {claim.createsCycle && <span className="ambio-delta__cycle">CYCLE</span>}
-        {claim.title}
-      </span>
-      {!claim.internal && claim.subtitle && <span className="ambio-delta__claim-meta"><span>{claim.subtitle}</span></span>}
+  return <li className="review-changes__canvas" data-change={change.change} data-active={active || undefined} aria-current={active ? 'true' : undefined}>
+    <button type="button" className="review-changes__canvas-head" onClick={onSelect} title={change.path ?? change.name}>
+      <span className="review-changes__sign" data-change={change.change} aria-label={CHANGE_WORDS[change.change]}>{CHANGE_SIGNS[change.change]}</span>
+      <span className="review-changes__canvas-name">{change.name}</span>
+      {change.detail && <span className="review-changes__canvas-detail">{change.detail}</span>}
     </button>
-    {!!claim.undoEventIds?.length && <div className="ambio-delta__undo-row">
-      {undo?.status === 'done' ? <span className="ambio-delta__undone">Undone</span>
-        : <button type="button" className="ambio-delta__undo" disabled={undo?.status === 'working'} onClick={onUndo}
-          title="Put the map back the way it was before this change">{undo?.status === 'working' ? 'Undoing…' : 'Undo'}</button>}
-      {undo?.status === 'error' && <span className="ambio-delta__undo-error" role="alert">{undo.message}</span>}
-    </div>}
-    {!!claim.codeFit?.length && undo?.status !== 'done' && <div className="ambio-delta__code-fit">
-      <span>{codeFitNoticeBody(claim.codeFit)}</span>
-      <button type="button" className="ambio-delta__undo" onClick={() => openMakeCodeMatch(claim.codeFit!)}
-        title="Send an agent the work that makes the code agree with the map">Make the Code Match…</button>
-    </div>}
-    {evidence.length > 0 && <button type="button" className="ambio-delta__evidence-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-      <Chevron expanded={expanded} /> Evidence ({evidence.length})
-    </button>}
-    {expanded && <ul className="ambio-delta__evidence">{evidence.map((item, index) => <li key={`${claim.id}:${index}`}>
-      <span className="ambio-delta__evidence-label">{item.label}</span>
-      {item.detail && <span className="ambio-delta__evidence-detail">{item.detail}</span>}
-    </li>)}</ul>}
+    {!!change.undoEventIds?.length && (undo?.status === 'done'
+      ? <span className="review-changes__undone">Undone</span>
+      : <button type="button" className="review-changes__undo" disabled={undo?.status === 'working'} onClick={onUndo}
+        title="Put the map back the way it was before this change">{undo?.status === 'working' ? 'Undoing…' : 'Undo'}</button>)}
+    {undo?.status === 'error' && <span className="review-changes__undo-error" role="alert">{undo.message}</span>}
   </li>
 }
 
@@ -139,39 +121,31 @@ function openCode(entry: HistoryEntry, files: ChangedFile[], workspaceId: string
   if (requests.length) preview.activate(diffTabId(requests[0]))
 }
 
-type Review = ReturnType<typeof buildDeltaReview>
-
-function copyEntry(entry: HistoryEntry, map: DeltaSummary | undefined, review: Review, code: ChangedFile[] | 'loading' | 'error' | undefined) {
-  const window_ = map ? deltaWindow(map.since, map.until) : ''
+/** The entry as Markdown: what it is, what it changed on the map, and its files. */
+function copyEntry(entry: HistoryEntry, changes: CanvasChange[], code: ChangedFile[] | 'loading' | 'error' | undefined) {
+  const map = CANVAS_GROUPS.flatMap(({ group, label }) => {
+    const rows = changes.filter(change => change.group === group)
+    return rows.length ? [`**${label}**`, '', ...rows.map(row => `- ${CHANGE_WORDS[row.change]} ${row.name}${row.detail ? ` (${row.detail})` : ''}`), ''] : []
+  })
   const text = [
     `### ${entryTitle(entry)}`, '', entryOrigin(entry), '',
-    ...(map && review.claims.length ? [reviewMarkdown({ headline: deltaHeadline(review), window: window_, claims: [...review.claims, ...review.internalClaims], sessions: review.sessionList, projectName: useGraphStore.getState().currentProject?.name }), ''] : []),
-    ...(Array.isArray(code) && code.length ? ['**Files**', '', ...code.map(file => `- ${STATUS_WORDS[file.status]} \`${file.path}\`${file.binary ? '' : ` (+${file.additions} −${file.deletions})`}`)] : []),
-  ].join('\n')
+    ...map,
+    ...(Array.isArray(code) && code.length ? ['**Code**', '', ...code.map(file => `- ${STATUS_WORDS[file.status]} \`${file.path}\`${file.binary ? '' : ` (+${file.additions} −${file.deletions})`}`)] : []),
+  ].join('\n').trim()
   const copied = globalThis.window.ambio?.copyText ? globalThis.window.ambio.copyText(text) : navigator.clipboard.writeText(text)
   void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", String(error)))
-}
-
-function useReview(map: DeltaSummary | undefined): Review {
-  const files = useGraphStore(state => state.files)
-  const systems = useGraphStore(state => state.systems)
-  const known = useMemo(() => new Set([...files.map(file => file.id), ...systems.map(system => system.id)]), [files, systems])
-  return useMemo(() => buildDeltaReview(map ?? null, known), [map, known])
 }
 
 /** What an open entry offers: its map changes or its code, one at a time. */
 function EntryChoices({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: DeltaSummary | undefined; gitRepo: boolean; inCode: boolean }) {
   const { workspaceId, commitFiles, mapError, select, showDetail, loadCommitFiles } = useHistoryStore()
-  const review = useReview(map)
+  const changes = useCanvasChanges(map)
   const code = entryFiles(entry, commitFiles)
   useEffect(() => { if (entry.kind === 'commit') void loadCommitFiles(entry.id) }, [entry, loadCommitFiles])
 
-  const claimCount = review.claims.length
-  const internalCount = review.internalClaims.length
   const mapLine = !map ? (mapError ? 'Unavailable right now' : 'Reading the map…')
-    : claimCount ? `${claimCount} ${claimCount === 1 ? 'change' : 'changes'}`
-      : internalCount ? `${internalCount} inside systems`
-        : 'No changes to the architecture'
+    : changes.length ? `${changes.length} ${changes.length === 1 ? 'change' : 'changes'}`
+      : 'Nothing changed on the map'
   const files = Array.isArray(code) ? code : []
   const lines = lineCounts(files)
   const noCopy = entry.kind === 'conversation' && !entry.before
@@ -193,7 +167,7 @@ function EntryChoices({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; ma
     showDetail(entry.id, 'code')
   }
   return <div className="review-changes__choices">
-    <button type="button" className="review-changes__choice" disabled={!claimCount && !internalCount} onClick={openMap}>
+    <button type="button" className="review-changes__choice" disabled={!changes.length} onClick={openMap}>
       <span className="review-changes__choice-name">Map</span>
       <span className="review-changes__choice-line">{mapLine}</span>
       <Chevron />
@@ -206,77 +180,79 @@ function EntryChoices({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; ma
   </div>
 }
 
-/** One entry's map changes, each framed on the canvas when chosen. */
-function MapDetail({ entry, map, inCode }: { entry: HistoryEntry; map: DeltaSummary | undefined; inCode: boolean }) {
+/**
+ * One entry's changes to the canvas: systems, files and infrastructure that
+ * appeared, changed or left, each framed on the map when chosen.
+ */
+function MapDetail({ entry, changes, inCode }: { entry: HistoryEntry; changes: CanvasChange[]; inCode: boolean }) {
   const claimId = useGraphStore(state => state.deltaClaimId)
-  const { workspaceId, commitFiles, select } = useHistoryStore()
-  const review = useReview(map)
-  // With nothing but changes inside systems, those are what there is to see.
-  const [showInternal, setShowInternal] = useState(!review.claims.length)
+  const { workspaceId, select } = useHistoryStore()
   const [undos, setUndos] = useState<Record<string, UndoState>>({})
-  const claims = showInternal ? [...review.claims, ...review.internalClaims] : review.claims
 
-  const undo = useCallback(async (claim: DeltaClaim) => {
-    if (!workspaceId || !claim.undoEventIds?.length) return
-    setUndos(current => ({ ...current, [claim.id]: { status: 'working' } }))
+  const undo = useCallback(async (change: CanvasChange) => {
+    if (!workspaceId || !change.undoEventIds?.length) return
+    setUndos(current => ({ ...current, [change.id]: { status: 'working' } }))
     try {
-      await apiUndoArchitecture(workspaceId, claim.undoEventIds)
-      setUndos(current => ({ ...current, [claim.id]: { status: 'done' } }))
+      await apiUndoArchitecture(workspaceId, change.undoEventIds)
+      setUndos(current => ({ ...current, [change.id]: { status: 'done' } }))
     } catch (error) {
-      setUndos(current => ({ ...current, [claim.id]: { status: 'error', message: `Can't undo: ${error instanceof Error ? error.message : String(error)}` } }))
+      setUndos(current => ({ ...current, [change.id]: { status: 'error', message: `Can't undo: ${error instanceof Error ? error.message : String(error)}` } }))
     }
   }, [workspaceId])
 
-  const showClaim = (claim: DeltaClaim) => {
+  const frame = (change: CanvasChange) => {
     if (inCode) useSourcePreviewStore.getState().hide()
-    select(entry.id, claim.id)
+    select(entry.id, change.id)
   }
-  return <>
-    {!claims.length && <p className="review-changes__quiet">No changes to the architecture.</p>}
-    {claims.length > 0 && <ol className="ambio-delta__claims">{claims.map(claim => <ClaimRow key={claim.id} claim={claim}
-      active={claim.id === claimId && !inCode} onSelect={() => showClaim(claim)} undo={undos[claim.id]} onUndo={() => void undo(claim)}
-      actionLabel={inCode ? 'Show on Map' : 'Frame on the map'} />)}</ol>}
-    {review.internalClaims.length > 0 && review.claims.length > 0 && <button type="button" className="ambio-delta__evidence-toggle" aria-pressed={showInternal} onClick={() => setShowInternal(!showInternal)}>
-      <Chevron expanded={showInternal} /> Changes inside systems ({review.internalClaims.length})
-    </button>}
-    <div className="review-changes__entry-actions">
-      <button type="button" className="ambio-delta__button" onClick={() => copyEntry(entry, map, review, entryFiles(entry, commitFiles))}>Copy as Markdown</button>
-    </div>
-  </>
+  if (!changes.length) return <p className="review-changes__quiet">Nothing changed on the map.</p>
+  return <>{CANVAS_GROUPS.map(({ group, label }) => {
+    const rows = changes.filter(change => change.group === group)
+    return rows.length > 0 && <section key={group} className="review-changes__canvas-group" aria-label={label}>
+      <h4>{label}</h4>
+      <ul>{rows.map(change => <CanvasRow key={change.id} change={change} active={change.id === claimId && !inCode}
+        onSelect={() => frame(change)} undo={undos[change.id]} onUndo={() => void undo(change)} />)}</ul>
+    </section>
+  })}</>
 }
 
 /** One entry's files; the one in front in Code is marked, and any other opens on a click. */
-function CodeDetail({ entry, map }: { entry: HistoryEntry; map: DeltaSummary | undefined }) {
+function CodeDetail({ entry }: { entry: HistoryEntry }) {
   const { workspaceId, commitFiles } = useHistoryStore()
   const active = useSourcePreviewStore(state => state.visible ? state.active : null)
-  const review = useReview(map)
   const code = entryFiles(entry, commitFiles)
   const files = Array.isArray(code) ? code : []
-  return <>
-    <ul className="review-changes__files">{files.map(file => {
-      const request = workspaceId ? diffRequest(entry, file, workspaceId) : null
-      return <FileRow key={file.path} file={file} active={!!request && active === diffTabId(request)}
-        onOpen={() => { if (request) useSourcePreviewStore.getState().openDiff(request) }} />
-    })}</ul>
-    <div className="review-changes__entry-actions">
-      <button type="button" className="ambio-delta__button" onClick={() => copyEntry(entry, map, review, code)}>Copy as Markdown</button>
-    </div>
-  </>
+  return <ul className="review-changes__files">{files.map(file => {
+    const request = workspaceId ? diffRequest(entry, file, workspaceId) : null
+    return <FileRow key={file.path} file={file} active={!!request && active === diffTabId(request)}
+      onOpen={() => { if (request) useSourcePreviewStore.getState().openDiff(request) }} />
+  })}</ul>
+}
+
+/** Two overlapping pages: copy. */
+function CopyMark() {
+  return <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.3" aria-hidden="true">
+    <rect x="4.5" y="4.5" width="7.5" height="7.5" rx="1.2" /><path d="M9.5 4.5V3.2A1.2 1.2 0 0 0 8.3 2H3.2A1.2 1.2 0 0 0 2 3.2v5.1a1.2 1.2 0 0 0 1.2 1.2h1.3" />
+  </svg>
 }
 
 /** An entry's map or code half in the panel's place, with the way back to the list. */
 function EntryDetail({ entry, side, map, inCode }: { entry: HistoryEntry; side: 'map' | 'code'; map: DeltaSummary | undefined; inCode: boolean }) {
   const back = useHistoryStore(state => state.back)
+  const commitFiles = useHistoryStore(state => state.commitFiles)
+  const changes = useCanvasChanges(map)
   return <div className="review-changes__detail" data-side={side}>
-    <button type="button" className="review-changes__back" onClick={back}>
-      <Chevron direction="left" /> All changes
-    </button>
+    <div className="review-changes__detail-bar">
+      <button type="button" className="review-changes__back" onClick={back}>
+        <Chevron direction="left" /> All changes
+      </button>
+      <button type="button" className="review-changes__copy" aria-label="Copy as Markdown" title="Copy as Markdown"
+        onClick={() => copyEntry(entry, changes, entryFiles(entry, commitFiles))}><CopyMark /></button>
+    </div>
     <div className="review-changes__detail-head">
-      <span className="review-changes__detail-side">{side === 'map' ? 'Map' : 'Code'}</span>
       <span className="review-changes__entry-title">{entryTitle(entry)}</span>
       <span className="review-changes__entry-meta"><span>{entryOrigin(entry)}</span></span>
     </div>
-    {side === 'map' ? <MapDetail key={entry.id} entry={entry} map={map} inCode={inCode} /> : <CodeDetail entry={entry} map={map} />}
+    {side === 'map' ? <MapDetail key={entry.id} entry={entry} changes={changes} inCode={inCode} /> : <CodeDetail entry={entry} />}
   </div>
 }
 
@@ -347,8 +323,7 @@ function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }:
 }) {
   const files = entry.kind === 'commit' ? undefined : entry.files
   const lines = files ? lineCounts(files) : null
-  // Changes inside systems wait behind their own toggle, so they don't count here.
-  const mapCount = map?.claims?.filter(claim => !claim.internal).length ?? 0
+  const mapCount = useCanvasChanges(map).length
   const outcome = entry.kind === 'conversation' && entry.outcome !== 'completed' ? OUTCOME_WORDS[entry.outcome] : ''
   return <li className="review-changes__entry" data-kind={entry.kind} data-expanded={expanded || undefined}
     data-history-entry={entry.id} data-selected={selected || undefined}>

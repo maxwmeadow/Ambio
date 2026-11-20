@@ -134,7 +134,10 @@ type Summary struct {
 	// ungrouped or newly grouped (meaning.go).
 	Meaning []MeaningChange `json:"meaning"`
 	// Infra is code that started or stopped using infrastructure (infra.go).
-	Infra  []InfraChange `json:"infra"`
+	Infra []InfraChange `json:"infra"`
+	// InfraNodes are pieces of infrastructure that joined or left the map,
+	// netted like systems: added and removed in the window is no change.
+	InfraNodes []SystemChange `json:"infraNodes"`
 	Claims []Claim       `json:"claims"`
 	// Sessions are the agents' own accounts of the work in this window.
 	Sessions []db.WorkSession `json:"sessions"`
@@ -226,6 +229,8 @@ func Aggregate(events []db.StructuralEvent, since, until int64) Summary {
 	edgeOrder := []string{}
 	systems := map[string]*systemState{}
 	systemOrder := []string{}
+	infraNodes := map[string]*systemState{}
+	infraNodeOrder := []string{}
 	meaning := newMeaningAccumulator()
 	infra := newInfraAccumulator()
 	events = withoutUndonePairs(events)
@@ -313,12 +318,16 @@ func Aggregate(events []db.StructuralEvent, since, until int64) Summary {
 				state.removed = true
 			}
 
-		case db.EventSystemCreated, db.EventSystemDeleted:
-			state, ok := systems[ev.SubjectID]
+		case db.EventSystemCreated, db.EventSystemDeleted, db.EventInfraCreated, db.EventInfraDeleted:
+			states, order := systems, &systemOrder
+			if ev.Kind == db.EventInfraCreated || ev.Kind == db.EventInfraDeleted {
+				states, order = infraNodes, &infraNodeOrder
+			}
+			state, ok := states[ev.SubjectID]
 			if !ok {
 				state = &systemState{}
-				systems[ev.SubjectID] = state
-				systemOrder = append(systemOrder, ev.SubjectID)
+				states[ev.SubjectID] = state
+				*order = append(*order, ev.SubjectID)
 			}
 			state.ID = ev.SubjectID
 			state.Name = ev.SubjectLabel
@@ -327,7 +336,7 @@ func Aggregate(events []db.StructuralEvent, since, until int64) Summary {
 			state.SessionID, state.sessionConflict = mergeSession(
 				state.SessionID, state.sessionConflict, ev.SessionID,
 			)
-			if ev.Kind == db.EventSystemCreated {
+			if ev.Kind == db.EventSystemCreated || ev.Kind == db.EventInfraCreated {
 				state.created = true
 				state.deleted = false
 			} else {
@@ -337,15 +346,30 @@ func Aggregate(events []db.StructuralEvent, since, until int64) Summary {
 	}
 
 	summary := Summary{
-		Since:    since,
-		Until:    until,
-		Files:    []FileChange{},
-		Edges:    []EdgeChange{},
-		Systems:  []SystemChange{},
-		Meaning:  meaning.changes(),
-		Infra:    infra.changes(),
-		Claims:   []Claim{},
-		Sessions: []db.WorkSession{},
+		Since:      since,
+		Until:      until,
+		Files:      []FileChange{},
+		Edges:      []EdgeChange{},
+		Systems:    []SystemChange{},
+		Meaning:    meaning.changes(),
+		Infra:      infra.changes(),
+		InfraNodes: []SystemChange{},
+		Claims:     []Claim{},
+		Sessions:   []db.WorkSession{},
+	}
+	for _, id := range infraNodeOrder {
+		state := infraNodes[id]
+		switch {
+		case state.created && state.deleted:
+			continue
+		case state.created:
+			state.Change = ChangeCreated
+		case state.deleted:
+			state.Change = ChangeDeleted
+		default:
+			continue
+		}
+		summary.InfraNodes = append(summary.InfraNodes, state.SystemChange)
 	}
 
 	for _, id := range fileOrder {
@@ -434,6 +458,6 @@ func Aggregate(events []db.StructuralEvent, since, until int64) Summary {
 
 	summary.Empty = len(summary.Files) == 0 &&
 		len(summary.Edges) == 0 && len(summary.Systems) == 0 && len(summary.Meaning) == 0 &&
-		len(summary.Infra) == 0
+		len(summary.Infra) == 0 && len(summary.InfraNodes) == 0
 	return summary
 }
