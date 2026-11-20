@@ -95,12 +95,12 @@ test('commits stand for work Ambio did not run; a commit made during a turn belo
   const uncommitted = await history.versions('ws', root, { kind: 'working' }, 'later.js')
   assert.deepEqual([uncommitted.before, uncommitted.after], [null, 'z\n'])
 
-  // Map changes in a turn's time are the turn's, never also the commit's or the working copy's.
+  // Map changes in a turn's time are the turn's, never also the working copy's;
+  // a commit is Git's record, and the map is not in Git, so it has no map changes at all.
   const windows = historyWindows(entries, Date.now())
   const workingWindow = windows.find(window => window.id === 'working')
   assert.equal(workingWindow.since, turn.endedAt, 'uncommitted work starts where the turn left off')
-  const outsideWindow = windows.find(window => window.id === outside.id)
-  assert.ok(outsideWindow.until <= turn.startedAt || outsideWindow.exclude?.some(([since]) => since === turn.startedAt))
+  assert.deepEqual(windows.map(window => window.id).sort(), [turn.id, 'working'].sort())
 })
 
 test('uncommitted work leaves out what the last turn changed, which its turn already shows', async t => {

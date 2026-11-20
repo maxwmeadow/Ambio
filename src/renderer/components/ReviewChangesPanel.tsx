@@ -280,6 +280,62 @@ function EntryDetail({ entry, side, map, inCode }: { entry: HistoryEntry; side: 
   </div>
 }
 
+/** A commit node on a line: what Git recorded, as against a conversation Ambio ran. */
+function CommitMark() {
+  return <svg className="review-changes__commit-mark" width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+    <circle cx="7" cy="7" r="2.75" /><path d="M0.5 7h3.75M9.75 7h3.75" strokeLinecap="round" />
+  </svg>
+}
+
+/** A commit's files once they have been read, however long that takes. */
+function commitFilesWhenRead(commitId: string): Promise<ChangedFile[] | 'error'> {
+  return new Promise(resolve => {
+    let stop = () => {}
+    const check = () => {
+      const files = useHistoryStore.getState().commitFiles[commitId]
+      if (Array.isArray(files) || files === 'error') { stop(); resolve(files) }
+    }
+    stop = useHistoryStore.subscribe(check)
+    void useHistoryStore.getState().loadCommitFiles(commitId)
+    check()
+  })
+}
+
+/**
+ * A commit is Git's record, and the map is not in Git, so a commit has code
+ * and nothing else: it looks unlike a conversation and opens straight to its
+ * files.
+ */
+function CommitRow({ entry, gitRepo }: { entry: Extract<HistoryEntry, { kind: 'commit' }>; gitRepo: boolean }) {
+  const { workspaceId, loadCommitFiles, showDetail } = useHistoryStore()
+  const files = useHistoryStore(state => state.commitFiles[entry.id])
+  useEffect(() => { void loadCommitFiles(entry.id) }, [entry.id, loadCommitFiles])
+  const read = Array.isArray(files) ? files : null
+  const lines = read ? lineCounts(read) : null
+  const open = async () => {
+    if (!workspaceId) return
+    const found = await commitFilesWhenRead(entry.id)
+    if (Array.isArray(found)) openCode(entry, found, workspaceId)
+    showDetail(entry.id, 'code')
+  }
+  return <li className="review-changes__entry review-changes__commit" data-kind="commit" data-history-entry={entry.id}>
+    <button type="button" className="review-changes__entry-head" disabled={!gitRepo} onClick={() => void open()} title="Open this commit's files in Code">
+      <CommitMark />
+      <span className="review-changes__entry-text">
+        <span className="review-changes__entry-title">{entryTitle(entry)}</span>
+        <span className="review-changes__entry-meta">
+          <span className="review-changes__hash">{entry.id.slice(0, 7)}</span>
+          <span>{entry.author}, {clock(entry.at)}</span>
+        </span>
+        <span className="review-changes__entry-counts">
+          {files === 'error' ? <span>Couldn't read its files</span>
+            : read && <span>{read.length} {read.length === 1 ? 'file' : 'files'}{lines && (lines.additions || lines.deletions) ? <> <span data-sign="add">+{lines.additions}</span> <span data-sign="remove">−{lines.deletions}</span></> : null}</span>}
+        </span>
+      </span>
+    </button>
+  </li>
+}
+
 function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }: {
   entry: HistoryEntry
   selected: boolean
@@ -338,16 +394,18 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     return byDay
   }, [entries])
   const detailEntry = detail ? entries.find(entry => entry.id === detail.entryId) : undefined
+  // Conversations and uncommitted work open in place; a commit opens its files instead.
+  const openable = useMemo(() => entries.filter(entry => entry.kind !== 'commit'), [entries])
 
   // The newest entry opens with the panel, once: usually the conversation just worked in.
   // After that, what is open is the person's choice, closing the last one included.
   const opened = useRef(false)
   useEffect(() => {
-    if (!shown || opened.current || !entries.length) return
+    if (!shown || opened.current || !openable.length) return
     opened.current = true
-    setExpanded(new Set([entries[0].id]))
-    if (!inCode && !selected) select(entries[0].id)
-  }, [shown, entries, inCode, selected, select])
+    setExpanded(new Set([openable[0].id]))
+    if (!inCode && !selected) select(openable[0].id)
+  }, [shown, openable, inCode, selected, select])
   useEffect(() => { if (!open) { opened.current = false; setExpanded(new Set()) } }, [open])
 
   // j / k move between entries on the Map, as they moved between changes before.
@@ -359,8 +417,8 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
       if (event.key === 'Escape') { if (detail) back(); else close(); return }
       if (detail || (event.key !== 'j' && event.key !== 'k')) return
-      const index = entries.findIndex(entry => entry.id === selected)
-      const next = entries[Math.max(0, Math.min(entries.length - 1, index + (event.key === 'j' ? 1 : -1)))]
+      const index = openable.findIndex(entry => entry.id === selected)
+      const next = openable[Math.max(0, Math.min(openable.length - 1, index + (event.key === 'j' ? 1 : -1)))]
       if (!next) return
       event.preventDefault()
       setExpanded(current => new Set(current).add(next.id))
@@ -369,7 +427,7 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, inCode, entries, selected, select, close, detail, back])
+  }, [shown, inCode, openable, selected, select, close, detail, back])
 
   if (!shown) return null
   const toggle = (entry: HistoryEntry) => {
@@ -398,8 +456,9 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
       {detailEntry && detail ? <EntryDetail entry={detailEntry} side={detail.side} map={maps[detailEntry.id]} inCode={inCode} />
         : groups.map(group => <section key={group.label} className="review-changes__day" aria-label={group.label}>
         <h3>{group.label}</h3>
-        <ol>{group.entries.map(entry => <EntryRow key={entry.id} entry={entry} map={maps[entry.id]} expanded={expanded.has(entry.id)}
-          onToggle={() => toggle(entry)} gitRepo={list?.git ?? false} inCode={inCode} selected={entry.id === selected && !inCode} />)}</ol>
+        <ol>{group.entries.map(entry => entry.kind === 'commit' ? <CommitRow key={entry.id} entry={entry} gitRepo={list?.git ?? false} />
+          : <EntryRow key={entry.id} entry={entry} map={maps[entry.id]} expanded={expanded.has(entry.id)}
+            onToggle={() => toggle(entry)} gitRepo={list?.git ?? false} inCode={inCode} selected={entry.id === selected && !inCode} />)}</ol>
       </section>)}
     </div>
   </aside>

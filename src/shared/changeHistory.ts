@@ -143,20 +143,23 @@ export interface HistoryWindow {
   exclude?: Array<[number, number]>
 }
 
-/** The span of time whose map changes belong to an entry. */
-export function entryWindow(entry: HistoryEntry, now = Date.now()): { since: number; until: number } {
+/**
+ * The span of time whose map changes belong to an entry. A commit has none:
+ * the map lives with Ambio on this computer, not in Git, so the map changes
+ * Ambio saw are a conversation's or the uncommitted work's, never a commit's.
+ */
+export function entryWindow(entry: HistoryConversation | HistoryWorking, now = Date.now()): { since: number; until: number } {
   if (entry.kind === 'conversation') return { since: entry.mapSince ?? entry.startedAt, until: entry.outcome === 'running' ? now : entry.mapUntil ?? entry.endedAt ?? now }
-  if (entry.kind === 'commit') return { since: entry.parentAt ?? entry.at - 24 * 60 * 60 * 1000, until: entry.at }
   return { since: entry.since, until: now }
 }
 
-/** The windows to ask archd about: conversations own their time, so the rest leave it out. */
+/** The windows to ask archd about: conversations own their time, so uncommitted work leaves it out. */
 export function historyWindows(entries: HistoryEntry[], now = Date.now()): HistoryWindow[] {
   const owned = entries.filter((entry): entry is HistoryConversation => entry.kind === 'conversation').map(entry => {
     const window = entryWindow(entry, now)
     return [window.since, window.until] as [number, number]
   })
-  return entries.map(entry => {
+  return entries.filter((entry): entry is HistoryConversation | HistoryWorking => entry.kind !== 'commit').map(entry => {
     const window = entryWindow(entry, now)
     if (entry.kind === 'conversation') return { id: entry.id, ...window }
     const exclude = owned.filter(([since, until]) => until > window.since && since < window.until)
