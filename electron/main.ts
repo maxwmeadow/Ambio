@@ -9,6 +9,9 @@ import type { TerminalStart } from '../src/shared/terminal'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityRoute } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
+import { AgentSignIn } from './agentSignIn'
+import { AntigravitySignIn } from './antigravitySignIn'
+import type { AgentSignInHost, AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
@@ -96,6 +99,7 @@ const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep)
 let agentChat: AgentChat | undefined
+let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
@@ -254,7 +258,7 @@ function projectRoots(): string[] {
 function openExternalIfWeb(url: string): void {
   try {
     const parsed = new URL(url)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href).catch(() => {})
   } catch { /* not a URL */ }
 }
 
@@ -1815,6 +1819,26 @@ function setupIPC(): void {
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
     () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
+  const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+  let antigravitySignInPhase: AgentSignInPhase | undefined
+  const signIn = new AgentSignIn({
+    'antigravity-cli': new AntigravitySignIn(antigravityLauncher, url => shell.openExternal(url)),
+  }, state => {
+    if (state.hostId === 'antigravity-cli') {
+      if (state.phase === 'signedIn' && antigravitySignInPhase === 'verifying') {
+        const launcher = antigravityLauncher()
+        if (launcher) void antigravityCatalog.refresh(launcher).catch(() => {})
+      }
+      antigravitySignInPhase = state.phase
+    }
+    for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent-sign-in:changed', state)
+  })
+  agentSignIn = signIn
+  ipcMain.handle('agent-sign-in:status', (_event, hostId: AgentSignInHost, refresh?: boolean) => signIn.status(hostId, refresh === true))
+  ipcMain.handle('agent-sign-in:start', (_event, hostId: AgentSignInHost) => signIn.start(hostId))
+  ipcMain.handle('agent-sign-in:submit-code', (_event, hostId: AgentSignInHost, code: string) => signIn.submitCode(hostId, code))
+  ipcMain.handle('agent-sign-in:cancel', (_event, hostId: AgentSignInHost) => signIn.cancel(hostId))
+  ipcMain.handle('agent-sign-in:sign-out', (_event, hostId: AgentSignInHost) => signIn.signOut(hostId))
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
@@ -1837,7 +1861,7 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   })
   ipcMain.handle('agent:refresh-antigravity-models', async () => {
-    const launcher = availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+    const launcher = antigravityLauncher()
     if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
     return (await antigravityCatalog.refresh(launcher)).models
   })
@@ -2660,7 +2684,7 @@ app.on('before-quit', event => {
   if (!chatShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void Promise.allSettled([deliveryRunner.stopAll(), agentSignIn?.stopAll(), agentChat?.close(), toolsGateway.stop()]).then(() => { chatShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -2673,7 +2697,7 @@ app.on('before-quit', event => {
 const shutdownOnSignal = () => {
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { stopArchd(); process.exit(0) })
+  void Promise.allSettled([deliveryRunner.stopAll(), agentSignIn?.stopAll(), agentChat?.close(), toolsGateway.stop()]).then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

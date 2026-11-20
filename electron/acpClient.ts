@@ -298,7 +298,7 @@ export class AcpClient {
       if (!waiting) return
       this.pending.delete(message.id)
       clearTimeout(waiting.timer)
-      if (message.error) waiting.reject(new Error(String(message.error.message ?? 'The agent refused the request.')))
+      if (message.error) waiting.reject(Object.assign(new Error(String(message.error.message ?? 'The agent refused the request.')), { code: message.error.code }))
       else waiting.resolve(message.result ?? {})
       return
     }
@@ -475,7 +475,7 @@ export class AcpClient {
     if (!resumed) {
       try { session = await this.request('session/new', setup) } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        throw new Error(turn.authentication !== 'grok' && /auth/i.test(message) ? `${message}. Sign in to this agent in its own terminal, then send again.` : message)
+        throw new Error(turn.authentication !== 'grok' && /auth/i.test(message) ? `${message}. Sign in to this agent in its own terminal, then send again.` : message, { cause: error })
       }
       this.sessionId = String(session.sessionId ?? '')
       if (!this.sessionId) throw new Error('The agent did not start a session.')

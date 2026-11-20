@@ -5,6 +5,7 @@ import { archdApi } from '../archdEndpoint.ts'
 import { InboxIcon } from './InboxIcon'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
+import { AgentSignIn } from './AgentSignIn'
 import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
 
 export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?: string) {
@@ -385,6 +386,7 @@ function DestinationGuide({ name, guideId, accessHost, picker, intro, onClose, o
         {!intro && <button type="button" className="ambio-guide__close" aria-label="Close" onClick={onClose}><InboxIcon name="close" size={14} /></button>}</header>
       <div className="ambio-guide__picker"><span>Agent</span>{picker}</div>
       {accessHost && <div className="ambio-guide__access"><AgentAccessChoices host={accessHost} /></div>}
+      {guideId === 'antigravity-cli' && <AgentSignIn hostId={guideId} />}
       <DestinationGuideBody guideId={guideId} />
       <footer className="ambio-guide__footer">
         {intro

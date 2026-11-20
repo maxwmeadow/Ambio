@@ -6,6 +6,7 @@ import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatu
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
@@ -162,6 +163,18 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.invoke('agent:hosts', projectRoot),
 
   listDeliveryHosts: (): Promise<DeliveryHost[]> => ipcRenderer.invoke('agent:delivery-hosts'),
+  agentSignIn: {
+    status: (hostId: AgentSignInHost, refresh = false): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId, refresh),
+    start: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:start', hostId),
+    submitCode: (hostId: AgentSignInHost, code: string): Promise<void> => ipcRenderer.invoke('agent-sign-in:submit-code', hostId, code),
+    cancel: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:cancel', hostId),
+    signOut: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:sign-out', hostId),
+    onChanged: (callback: (state: AgentSignInState) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, state: AgentSignInState) => callback(state)
+      ipcRenderer.on('agent-sign-in:changed', handler)
+      return () => { ipcRenderer.removeListener('agent-sign-in:changed', handler) }
+    },
+  },
   locateAgentExecutable: (hostId: string): Promise<AgentOverrideResult> => ipcRenderer.invoke('agent:locate-executable', hostId),
   clearAgentExecutableOverride: (hostId: string): Promise<AgentOverrideResult> => ipcRenderer.invoke('agent:clear-executable', hostId),
   mappingBrief: (): Promise<string> => ipcRenderer.invoke('agent:mapping-brief'),
@@ -486,6 +499,14 @@ declare global {
       getAgentConnection: () => Promise<AgentConnection>
       listAgentHosts: (projectRoot?: string) => Promise<AgentHostInfo[]>
       listDeliveryHosts: () => Promise<DeliveryHost[]>
+      agentSignIn: {
+        status: (hostId: AgentSignInHost, refresh?: boolean) => Promise<AgentSignInState>
+        start: (hostId: AgentSignInHost) => Promise<AgentSignInState>
+        submitCode: (hostId: AgentSignInHost, code: string) => Promise<void>
+        cancel: (hostId: AgentSignInHost) => Promise<AgentSignInState>
+        signOut: (hostId: AgentSignInHost) => Promise<AgentSignInState>
+        onChanged: (callback: (state: AgentSignInState) => void) => () => void
+      }
       locateAgentExecutable: (hostId: string) => Promise<AgentOverrideResult>
       clearAgentExecutableOverride: (hostId: string) => Promise<AgentOverrideResult>
       mappingBrief: () => Promise<string>

@@ -1,6 +1,6 @@
 # Antigravity: sign in with Google from Ambio
 
-Status: planned (Max, 2026-11-19). One of three parallel plans; the others are
+Status: implemented on `codex/antigravity-sign-in`, with the live Google login pending. See [the Windows test record](testing/ANTIGRAVITY_SIGN_IN.md). One of three parallel plans; the others are
 [CLAUDE_SDK_AND_SIGN_IN_PLAN.md](CLAUDE_SDK_AND_SIGN_IN_PLAN.md) and
 [CODEX_SIGN_IN_PLAN.md](CODEX_SIGN_IN_PLAN.md). They share the sign-in
 contract at the end of this file.
@@ -58,6 +58,20 @@ and its default data directory.
 Verify every one of these on the installed `agy` before relying on it; T3's
 behaviour is evidence, not a contract.
 
+## Implementation notes
+
+On Windows, `agy` 1.5.8 prints the Google URL on a separate line after
+“Open this link in a browser to log in with Google:”. The provider also accepts
+the inline ACP prompt described below. The native login command supplies the
+manual browser flow under the normal local environment. Setting
+`SSH_CONNECTION` changed access to the local credential store during
+qualification, so the provider inherits the existing environment.
+
+The status probe uses `initialize` and an empty `session/new`. In the live
+probe, headless `authenticate` reported that it could not open a browser even
+with an existing login. `session/new` returned `-32000` on a signed-out
+profile and opened a session on the signed-in profile.
+
 ## Design
 
 All of it in `electron/antigravitySignIn.ts`, using Ambio's existing
@@ -68,12 +82,11 @@ All of it in `electron/antigravitySignIn.ts`, using Ambio's existing
 1. Start `agy acp` with the launcher Ambio already resolves (as
    `antigravityTransport.ts` and the catalog do: `windowsHide`, no extra
    directory flags, a temporary empty `cwd` like the catalog uses).
-2. `initialize`, then `authenticate` `{ methodId: 'oauth-personal', _meta: {
-   headless: true } }` (the headless call `acpClient.ts` already makes for
-   Grok). Success: `signedIn`. The sign-in-required errors above:
-   `signedOut`. Make sure a headless `authenticate` can never open a browser
-   or block: if it would, end the process after 15 seconds and report
-   `signedOut`.
+2. Initialize ACP, then call `session/new` in the scratch directory without
+   MCP servers or a prompt. A session opens when the CLI can use its cached
+   login. The sign-in-required errors above give `signedOut`. Close the
+   empty session and stop the probe process. A 15-second timeout also ends
+   the probe and gives `signedOut`.
 3. Account name and plan: use what `agy` reports, if anything (the
    `authenticate` result, session metadata or the existing `/usage` reading
    in `electron/agentUsage.ts`). Do not call Google APIs directly to find
@@ -86,8 +99,8 @@ All of it in `electron/antigravitySignIn.ts`, using Ambio's existing
 
 1. Spawn `agy acp --login` (stdin and stdout piped, `windowsHide`). Emit
    `starting`.
-2. Read stdout lines. On the `Open the following link to authenticate the
-   ACP server: ` line, parse the URL and validate it as above (origin
+2. Read stdout lines. Parse the URL after the standalone Google prompt or
+   on the inline ACP link line. Validate it as above (origin
    `https://accounts.google.com`, path, exactly one `state`, `redirect_uri`
    either `https://antigravity.google/oauth-callback` or a `127.0.0.1` port
    >= 1024). Anything else: `failed` ("Antigravity returned a sign-in link

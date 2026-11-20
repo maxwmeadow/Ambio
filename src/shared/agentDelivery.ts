@@ -139,6 +139,8 @@ export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chun
 
 /** One thing a running agent said or did, as the host reported it. */
 export interface DeliveryEvent {
+  /** On an error: the agent is signed out; the turn offers its sign-in. */
+  signIn?: import('./agentSignIn').AgentSignInHost
   fileTargets?: import('./agentFileActivity').AgentFileTarget[]
   /** Stable provider item identity; later snapshots replace the earlier activity. */
   id?: string
@@ -318,7 +320,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     ],
   },
   'antigravity-cli': {
-    need: ['Antigravity installed and signed in. Version 1.5 or newer enables the interactive connection for its offered models.', 'Ambio added to Antigravity once, from Settings \u2192 Agents. That is what lets its CLI use Ambio\u2019s tools.'],
+    need: ['Install Antigravity 1.5 or newer and sign in with Google.', 'Ambio added to Antigravity once, from Settings \u2192 Agents. That is what lets its CLI use Ambio\u2019s tools.'],
     how: STARTED('Antigravity CLI'),
     can: [
       'Models offered by the interactive connection use it automatically in a new conversation. It supports thinking controls, approval requests, corrections while working, and tool details. Your Antigravity permission settings still apply.',

@@ -4,6 +4,7 @@ import { APP_CLIENTS, CLI_CLIENTS, type DeliveryHost } from '../../shared/agentD
 import { discoveryRequest } from './agentDiscovery'
 import { ConnectorLogo } from './ConnectorLogo'
 import { AgentAccessChoices } from './AgentAccess'
+import { AgentSignIn } from './AgentSignIn'
 import type { ModelServiceSetupRequest } from '../modelServiceNavigation'
 import { archdApi } from '../archdEndpoint.ts'
 import { agentConnectionState, sortAgentConnections, type AgentConnectionState, type AgentPresenceEntry } from './agentConnectionsModel.ts'
@@ -159,7 +160,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
             <strong>{name}</strong>
             <small>
               {host.modality === 'cli'
-                ? scanError || !target ? 'Could not check CLI availability' : target.available ? 'CLI found, sign in before running' : target.discoveryError ? 'Could not use selected CLI' : 'CLI not found'
+                ? scanError || !target ? 'Could not check CLI availability' : target.available ? target.id === 'antigravity-cli' ? 'CLI found' : 'CLI found, sign in before running' : target.discoveryError ? 'Could not use selected CLI' : 'CLI not found'
                 : host.detectionError ? 'Could not fully check installation' : !host.detected && state !== 'live' ? host.configured ? 'Ambio added, app not found' : 'Not found on this computer' : STATE_LABEL[state]}
               {state === 'live' && live.length > 1 ? `, ${live.length} sessions` : ''}
               {state === 'live' && (verified > 0
@@ -199,6 +200,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
         {host.modality === 'cli' && executableDetails(target, host.id)}
         {host.modality === 'cli' && accessDetails(target)}
+        {category === 'run' && host.id === 'antigravity-cli' && <AgentSignIn hostId={host.id} />}
 
         {expanded && (
           <div className="ambio-agent-connections__details">
@@ -330,6 +332,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
               </div>
               {executableDetails(target, target.id)}
               {accessDetails(target)}
+              {category === 'run' && target.id === 'antigravity-cli' && <AgentSignIn hostId={target.id} />}
               {notes[target.id] && <p className="ambio-agent-connections__note" role="status">{notes[target.id].text}</p>}
             </li>)}
           </ul>

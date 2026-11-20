@@ -1,0 +1,31 @@
+.ambio-agent-sign-in {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  text-align: left;
+}
+
+.ambio-agent-sign-in__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+
+.ambio-agent-sign-in__row:empty { display: none; }
+
+.ambio-agent-sign-in__row input {
+  min-width: 0;
+  width: 18rem;
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+
+.ambio-agent-sign-in__link { color: inherit; }
+.ambio-guide > .ambio-agent-sign-in { padding: 12px 24px; }

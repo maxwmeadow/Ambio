@@ -4,6 +4,7 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agen
 import type { ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentMessageContent } from './AgentMessageContent'
+import { AgentSignIn } from './AgentSignIn'
 import { InboxIcon } from './InboxIcon'
 import { inputSummary, isGenericTool, projectPath, statusLabel, STEP_VERBS, stepsSummary, toolActivityLabel, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
@@ -290,6 +291,8 @@ export function AgentRunTurn({ run, hosts, events = [], reply, onRetry, onCopy, 
       : run.state === 'completed' ? `${label} finished without replying.`
         : `${label} stopped without an answer.`
     : undefined
+  const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
+  const retry = onRetry && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>{signInHost ? 'Send again' : 'Try again'}</button>
   const footer = run && <>
     {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
     {/* The raw log is for after the fact; while it works, the stream is the output. */}
@@ -297,5 +300,5 @@ export function AgentRunTurn({ run, hosts, events = [], reply, onRetry, onCopy, 
   </>
   return <AgentTurnCard agent={label} working={working} startedAt={run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={footer}
-    actions={!working && !reply && onRetry ? <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button> : undefined} />
+    actions={!working && !reply && <>{signInHost && <AgentSignIn hostId={signInHost} compact />}{retry}</>} />
 }
