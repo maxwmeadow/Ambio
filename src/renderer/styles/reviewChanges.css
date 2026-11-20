@@ -47,28 +47,62 @@
 .review-changes [data-sign='add'] { color: #2d7a3e; }
 .review-changes [data-sign='remove'] { color: #a4433a; }
 
-/* An open entry's contents hang off a rule under its chevron, so they read
-   as belonging to it; inside, the Map and Code labels are the only headings. */
 .review-changes__entry-title { font-size: 13.5px; }
-.review-changes__entry-body {
-  margin: 0 12px 10px 15px;
-  padding: 2px 0 2px;
+.review-changes__quiet { margin: 0; padding: 2px 12px; color: var(--delta-muted); font-size: 12px; }
+
+/* An open entry offers two ways in, Map and Code, hanging off a rule under
+   its chevron; each opens that half in the panel's place. */
+.review-changes__choices {
+  display: grid;
+  margin: 0 12px 9px 15px;
+  padding: 1px 0;
   border-left: 2px solid var(--delta-rule);
 }
-.review-changes__entry-body section { padding: 4px 0 2px; }
-.review-changes__entry-body h4 {
+.review-changes__choice {
   display: flex;
   align-items: baseline;
-  gap: 6px;
-  margin: 4px 0 2px 12px;
+  gap: 10px;
+  width: 100%;
+  padding: 6px 8px 6px 12px;
+  border-radius: 0 4px 4px 0;
+  color: inherit;
+  text-align: left;
+}
+.review-changes__choice:hover:not(:disabled) { background: #3c7d7614; }
+.review-changes__choice:disabled { cursor: default; }
+.review-changes__choice:disabled .review-changes__choice-name { color: var(--delta-muted); font-weight: 500; }
+.review-changes__choice:disabled > svg { visibility: hidden; }
+.review-changes__choice-name { flex: none; width: 38px; font-weight: 650; }
+.review-changes__choice-line { flex: 1; min-width: 0; color: var(--delta-muted); font-size: 12px; }
+.review-changes__choice > svg { flex: none; align-self: center; color: var(--delta-muted); }
+
+/* One half of one entry, in the list's place. */
+.review-changes__back {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 7px 12px 3px 8px;
+  color: var(--delta-muted);
+  font-size: 12px;
+}
+.review-changes__back:hover { color: var(--delta-ink); }
+.review-changes__detail-head {
+  display: grid;
+  gap: 2px;
+  padding: 2px 12px 8px;
+  border-bottom: 1px solid var(--delta-rule);
+  margin-bottom: 4px;
+}
+.review-changes__detail-side {
   color: var(--delta-muted);
   font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
-.review-changes__entry-body h4 span { font-weight: 600; letter-spacing: 0; }
-.review-changes__quiet { margin: 0; padding: 2px 12px; color: var(--delta-muted); font-size: 12px; }
+.review-changes__file[aria-current] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
+.review-changes__detail .ambio-delta__undo-row,
+.review-changes__detail .ambio-delta__code-fit { padding-left: 12px; padding-right: 12px; }
 
 /* Map changes are rows, not cards: a title and a muted line under it. */
 .review-changes .ambio-delta__claims { margin: 0; padding: 0; list-style: none; }
@@ -79,23 +113,6 @@
 .review-changes .ambio-delta__claim-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--delta-muted); font-size: 11.5px; }
 .review-changes .ambio-delta__evidence-toggle { gap: 4px; padding: 1px 12px 2px; color: var(--delta-muted); font-weight: 500; }
 .review-changes .ambio-delta__evidence { margin: 2px 12px 4px; }
-.review-changes__entry-body .ambio-delta__undo-row,
-.review-changes__entry-body .ambio-delta__code-fit { padding-left: 12px; padding-right: 12px; }
-
-/* What the agent said it did, once at the top of its turn. */
-.review-changes__report {
-  display: grid;
-  gap: 3px;
-  margin: 6px 12px 4px;
-  padding: 6px 9px;
-  border-radius: 4px;
-  background: #3c7d760f;
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-.review-changes__report-by { color: var(--delta-muted); font-size: 11px; font-weight: 600; }
-.review-changes__report p { margin: 0; line-height: 1.4; }
-.review-changes__report ul { margin: 0; padding-left: 15px; }
 
 .review-changes__files { margin: 0; padding: 0; list-style: none; }
 .review-changes__file {
@@ -123,7 +140,7 @@
 .review-changes__file-folder { flex: 1; min-width: 0; overflow: hidden; color: var(--delta-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .review-changes__lines { display: flex; flex: none; gap: 5px; margin-left: auto; font: 11px/1 var(--font-mono); }
 
-.review-changes__entry-actions { display: flex; justify-content: flex-end; padding: 4px 12px 0; }
+.review-changes__entry-actions { display: flex; justify-content: flex-end; padding: 10px 12px 8px; }
 .review-changes__problem { display: grid; gap: 8px; justify-items: start; padding: 14px; }
 .review-changes__problem p { margin: 0; }
 .review-changes :is(button, summary):focus-visible { outline: 2px solid var(--delta-accent); outline-offset: -2px; }
@@ -151,8 +168,8 @@
 .review-changes--code .ambio-delta__body { min-height: 0; overflow-y: auto; }
 .review-changes--code .review-changes__day h3 { background: #1f2825; }
 .review-changes--code .review-changes__entry { border-bottom-color: #33403b; }
-.review-changes--code :is(.review-changes__entry-head, .review-changes__file, .ambio-delta__claim-head):hover { background: #303e38; }
-.review-changes--code .review-changes__report { background: #2b3733; }
+.review-changes--code :is(.review-changes__entry-head, .review-changes__file, .review-changes__choice:not(:disabled), .ambio-delta__claim-head):hover { background: #303e38; }
+.review-changes--code .review-changes__file[aria-current] { background: #84bbaa1f; }
 .review-changes--code .ambio-delta__claim[data-active] { background: #84bbaa1f; }
 .review-changes--code [data-sign='add'],
 .review-changes--code .review-changes__status[data-status='added'] { color: #6cc57f; }

@@ -6,7 +6,8 @@ import { useGraphStore } from './graphStore.ts'
 
 /**
  * Review Changes: what changed in the Floor's checkout, newest first. One
- * entry per agent turn Ambio ran, then the commits that recorded other work,
+ * entry per agent conversation Ambio ran (its net change across its turns),
+ * then the commits that recorded other work,
  * then what is not committed yet. Each has a code half (files, opened as
  * diffs) and a map half (archd's claims for its window of time).
  *
@@ -27,10 +28,14 @@ interface HistoryStore {
   commitFiles: Record<string, ChangedFile[] | 'loading' | 'error'>
   /** The entry being looked at: its map changes are what the canvas frames. */
   selected: string | null
+  /** One half of one entry, opened from its Map or Code choice; null shows the list. */
+  detail: { entryId: string; side: 'map' | 'code' } | null
   toggle: (workspaceId: string) => void
   close: () => void
   load: (workspaceId: string) => Promise<void>
   select: (entryId: string | null, claimId?: string | null) => void
+  showDetail: (entryId: string, side: 'map' | 'code') => void
+  back: () => void
   loadCommitFiles: (commitId: string) => Promise<void>
 }
 
@@ -46,19 +51,20 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
   mapError: null,
   commitFiles: {},
   selected: null,
+  detail: null,
   toggle: workspaceId => {
     if (get().open && get().workspaceId === workspaceId) { get().close(); return }
     set({ open: true })
     void get().load(workspaceId)
   },
   close: () => {
-    set({ open: false, selected: null })
+    set({ open: false, selected: null, detail: null })
     useGraphStore.getState().endDeltaReview()
   },
   load: async workspaceId => {
     const token = ++loadToken
     const fresh = get().workspaceId !== workspaceId
-    set({ workspaceId, loading: true, error: null, ...(fresh ? { list: null, maps: {}, commitFiles: {}, selected: null } : {}) })
+    set({ workspaceId, loading: true, error: null, ...(fresh ? { list: null, maps: {}, commitFiles: {}, selected: null, detail: null } : {}) })
     try {
       if (!window.ambio?.changeHistory) throw new Error('Review Changes needs the Ambio app.')
       const list = await window.ambio.changeHistory(workspaceId)
@@ -83,6 +89,8 @@ export const useHistoryStore = create<HistoryStore>((set, get) => ({
     const map = entryId ? get().maps[entryId] : undefined
     useGraphStore.getState().showDelta(map?.claims?.length ? map : null, claimId)
   },
+  showDetail: (entryId, side) => set({ detail: { entryId, side } }),
+  back: () => set({ detail: null }),
   loadCommitFiles: async commitId => {
     const workspaceId = get().workspaceId
     const current = get().commitFiles[commitId]
@@ -117,9 +125,9 @@ export function entryFiles(entry: HistoryEntry, commitFiles: HistoryStore['commi
   return entry.kind === 'commit' ? commitFiles[entry.id] : entry.files
 }
 
-/** An entry with nothing in it: a turn that only answered, clean uncommitted work. */
+/** An entry with nothing in it: a conversation that only answered, clean uncommitted work. */
 export function isEmptyEntry(entry: HistoryEntry, map: DeltaSummary | undefined): boolean {
   if (entry.kind === 'commit') return false
-  if (entry.kind === 'turn' && entry.outcome === 'running') return false
+  if (entry.kind === 'conversation' && entry.outcome === 'running') return false
   return entry.files.length === 0 && !(map?.claims?.length)
 }

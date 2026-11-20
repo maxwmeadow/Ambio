@@ -1,6 +1,7 @@
 import fs from 'node:fs'
 import { attachmentOf } from '../src/shared/attachments.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
+import { TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
 
 /**
  * A turn an agent Ambio runs is given directly (DECISIONS 2026-11-16): the
@@ -126,7 +127,7 @@ export function sentSheetText(context: string): string {
 }
 
 /** The whole prompt for one turn of a conversation, given to the agent directly. */
-export function directTurnPrompt(request: TurnRequest, place: { withConversation: boolean }): string {
+export function directTurnPrompt(request: TurnRequest, place: { withConversation: boolean; title?: boolean }): string {
   // The agent already runs in the project's folder or its worktree, so the prompt does not say where it is.
   const parts: string[] = []
   if (place.withConversation && request.conversation?.length) parts.push(`## The conversation so far\n\n${earlierTurns(request.conversation, request.conversationOmitted)}`)
@@ -143,6 +144,8 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
       ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare).`
       : `## Sheet${sheet}\n\nThe sheet as it was sent with this request. Read edit_sheet(compare) for how the code differs from it now.\n\n${context}`)
   }
+  // A new conversation is named by its agent in the same turn, not by a call of its own.
+  if (place.title && !request.conversation?.length && !request.conversationOmitted && !request.review) parts.push(TITLE_INSTRUCTION)
   return parts.join('\n\n')
 }
 

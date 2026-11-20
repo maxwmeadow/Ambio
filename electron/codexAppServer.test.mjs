@@ -266,3 +266,14 @@ test('a resolved question never gets a second reply from a late desk answer', as
   assert.ok(!f.sent.some(message => message.id === 'approval'))
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
 })
+
+test('a name Codex gives its thread is passed on; another thread\'s is not', async t => {
+  const names = []
+  const f = fixture(t, { onThreadName: name => names.push(name) })
+  const { outcome } = await running(f)
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'other', threadName: 'Not this one' } }))
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread', threadName: 'Pantry quantity route' } }))
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread' } }))
+  assert.deepEqual(names, ['Pantry quantity route'])
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
+})

@@ -19,6 +19,15 @@ import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
+import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
+
+/** A name for a conversation, from its agent's reply or its agent's own app. */
+export interface ConversationTitle {
+  workspaceId: string
+  threadId: string
+  title: string
+  source: ConversationTitleSource
+}
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
@@ -288,14 +297,16 @@ export class DeliveryRunner {
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
   private onFileStep?: (step: AgentFileStep) => void
+  private onTitle?: (title: ConversationTitle) => void
   private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
-    onFileStep?: (step: AgentFileStep) => void,
+    onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
     onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
     this.onFileStep = onFileStep
+    this.onTitle = onTitle
     this.onSignInRequired = onSignInRequired
   }
 
@@ -571,8 +582,23 @@ export class DeliveryRunner {
       // that belongs to no turn.
       let superseded = false
       const reportedFileSteps = new Map<string, string>()
-      const report = (event: Omit<DeliveryEvent, 'at'>) => {
+      const titled = (title: string, source: ConversationTitleSource) => {
+        if (!input.mapping) this.onTitle?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId, title, source })
+      }
+      const report = (written: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
+        // Every word the agent writes passes here, so the title it was asked
+        // for is taken out once, before anything stores or shows the text.
+        let event = written
+        if ((event.kind === 'text' || event.kind === 'thinking') && typeof event.text === 'string') {
+          const hidden = hideTitle(event.text, !!event.live)
+          // Only the reply names the conversation; thinking that mentions a title just loses it.
+          if (hidden.title && event.kind === 'text') titled(hidden.title, 'agent')
+          if (hidden.text !== event.text) {
+            if (!hidden.text.trim()) return
+            event = { ...event, text: hidden.text }
+          }
+        }
         reported++
         if (event.kind !== 'error' || event.signIn) spoke = true
         if (event.signIn) this.onSignInRequired?.(event.signIn)
@@ -650,6 +676,7 @@ export class DeliveryRunner {
         ...protocolTurn, ...input.codex,
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
+        onThreadName: name => titled(cleanTitle(name), 'native'),
         onUsage: usage => { run.usage = usage; this.save(run) },
         approve: askPermission,
       }) : undefined
@@ -843,6 +870,12 @@ export class DeliveryRunner {
         unfollow?.()
         acp?.close()
         codex?.close()
+        // The host's own name for the session, which it may write just after the turn.
+        const sessionTitle = input.driver?.sessionTitle
+        if (sessionTitle && run.sessionId && !input.mapping) {
+          const look = () => { try { const name = sessionTitle(run.sessionId!, childEnv); if (name) titled(cleanTitle(name), 'native') } catch { /* best effort */ } }
+          look(); setTimeout(look, 15000).unref()
+        }
         releaseQuestions()
         this.acp.delete(key)
         this.mappingContinuations.delete(key)

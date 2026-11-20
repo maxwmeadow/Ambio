@@ -42,6 +42,8 @@ export interface ChatConversation {
   workOrderId?: string
   /** Setup mapping is a finite, non-resumable session. */
   mappingAttemptId?: string
+  /** The agent named the conversation; its title is no longer the first request. */
+  titled?: boolean
 }
 export interface ChatPart {
   id: string

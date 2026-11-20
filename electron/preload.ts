@@ -67,6 +67,12 @@ contextBridge.exposeInMainWorld('ambio', {
   },
   changeHistoryFiles: (workspaceId: string, source: HistorySource): Promise<ChangedFile[]> => ipcRenderer.invoke('history:files', workspaceId, source),
   changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> => ipcRenderer.invoke('history:versions', workspaceId, source, path, previousPath),
+  conversationTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:conversation-titles', workspaceId),
+  onConversationTitles: (callback: (workspaceId: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
+    ipcRenderer.on('agent:conversation-titles', listener)
+    return () => ipcRenderer.removeListener('agent:conversation-titles', listener)
+  },
   deleteChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:delete', id),
   chatConversations: (workspaceId: string, mappingAttemptId?: string): Promise<ChatConversation[]> => ipcRenderer.invoke('chat:list', workspaceId, mappingAttemptId),
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
@@ -464,6 +470,10 @@ declare global {
       onChangeHistory: (callback: (workspaceId: string) => void) => () => void
       changeHistoryFiles: (workspaceId: string, source: HistorySource) => Promise<ChangedFile[]>
       changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string) => Promise<HistoryFileVersions>
+      /** What agents named this project's conversations, by conversation id. */
+      conversationTitles: (workspaceId: string) => Promise<Record<string, string>>
+      /** An agent named one of this project's conversations. */
+      onConversationTitles: (callback: (workspaceId: string) => void) => () => void
       deleteChat: (id: string) => Promise<void>
       chatConversations: (workspaceId: string, mappingAttemptId?: string) => Promise<ChatConversation[]>
       createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => Promise<ChatConversation>

@@ -54,8 +54,9 @@ import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstal
 import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
-import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage } from './agentDelivery'
+import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage, type ConversationTitle } from './agentDelivery'
 import { ChangeHistory } from './changeHistory'
+import { ConversationTitles } from './conversationTitles'
 import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
@@ -100,7 +101,9 @@ const PROJECTS_FILE = join(CONFIG_DIR, 'projects.json')
 const SETTINGS_FILE = join(CONFIG_DIR, 'settings.json')
 const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
-const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep,
+// What agents named their conversations; the person's own names live in the renderer.
+const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation-titles'))
+const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
   hostId => agentSignIn?.accountRejected(hostId))
 let agentChat: AgentChat | undefined
 let agentSignIn: AgentSignIn | undefined
@@ -144,6 +147,14 @@ let spellingMenu: { id: number; word: string; suggestions: string[] } | undefine
 function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:file-step', step)
+}
+/** Keeps a name an agent gave its conversation, and tells the window when one changes. */
+function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {
+  if (!conversationTitles.set(workspaceId, threadId, title, source)) return
+  const contents = mainWindow?.webContents
+  if (!contents || contents.isDestroyed()) return
+  contents.send('agent:conversation-titles', workspaceId)
+  contents.send('history:changed', workspaceId)
 }
 const terminals = new Terminals()
 let terminalGeneration = 0
@@ -1057,7 +1068,12 @@ function setupIPC(): void {
     return project
   }
   // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
+  ipcMain.handle('agent:conversation-titles', (_event, workspaceId: unknown) => {
+    if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
+    return Object.fromEntries(Object.entries(conversationTitles.all(workspaceId)).map(([id, stored]) => [id, stored.title]))
+  })
   const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
+    title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     onChange: workspaceId => { const contents = mainWindow?.webContents; if (contents && !contents.isDestroyed()) contents.send('history:changed', workspaceId) },
     markMap: async (workspaceId, rootPath) => {
       const marked = await archdJson('/api/history/mark', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, path: rootPath }) })
@@ -1081,7 +1097,7 @@ function setupIPC(): void {
   const historySource = (source: unknown): HistorySource => {
     const value = source as HistorySource | undefined
     if (value?.kind === 'working') return { kind: 'working' }
-    if ((value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
+    if ((value?.kind === 'conversation' || value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
     throw new Error('Invalid change.')
   }
   ipcMain.handle('history:list', async (_event, workspaceId: string) => changeHistory.list(workspaceId, await focusedCheckout(workspaceId)))
@@ -1097,6 +1113,7 @@ function setupIPC(): void {
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
     onFileStep: sendAgentFileStep,
+    titled: (conversation, title) => nameConversation({ workspaceId: conversation.workspaceId, threadId: conversation.id, title, source: 'agent' }),
     turnStarted: async (conversation, request, model) => {
       const [historyId, session] = await Promise.all([
         changeHistory.begin({ workspaceId: conversation.workspaceId, rootPath: conversation.rootPath, conversationId: conversation.id, title: request, agent: 'Ambio chat', model }),
@@ -2069,8 +2086,8 @@ function setupIPC(): void {
       const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
       // The turn's work session, opened and closed by Ambio.
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
-      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true }) : prompt
-      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false }) : freshPrompt
+      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true, title: true }) : prompt
+      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false, title: true }) : freshPrompt
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.

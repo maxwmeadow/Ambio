@@ -27,6 +27,7 @@ import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { ChatTranscript, chatAgentLabel, chatThreadId, OPEN_MODEL_SERVICES, useAgentChat } from './AgentChatPanel'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
+import { useConversationTitles } from '../store/conversationTitles'
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
@@ -34,6 +35,8 @@ import { UsagePanel } from './UsagePanel'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName, type CommandCall } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import '../styles/inbox.css'
+
+const NO_TITLES: Record<string, string> = {}
 
 export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
   const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
@@ -55,6 +58,9 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const requestedConversation = useConversationPreferences(s => s.requested)
   const preferences = useConversationPreferences(s => s.items)
   const updatePreference = useConversationPreferences(s => s.update)
+  // What agents named their conversations; the person's own names win over these.
+  const agentTitles = useConversationTitles(s => s.workspaceId === graph.workspaceId ? s.titles : NO_TITLES)
+  useEffect(() => { if (graph.workspaceId) void useConversationTitles.getState().load(graph.workspaceId) }, [graph.workspaceId])
   const draftKey = `ambio:inbox-draft:${graph.workspaceId}`
   const pendingKey = `${draftKey}:pending`
   const delivery = useAgentDelivery(graph.workspaceId, isOpen, graph.rootPath)
@@ -244,7 +250,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // A built-in conversation's builds share its thread; they are shown inside it.
   const threads = allThreads.filter(thread => !thread.id.startsWith('chat:'))
   const entries: ConversationEntry[] = [
-    ...threads.map(thread => ({ id: thread.id, title: thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
+    ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
     ...chat.conversations.map(conversation => {
       const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
@@ -315,29 +321,21 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
   }, [isOpen, note, sending])
 
-  // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
-  // agent's go with the message and run before the request.
-  const typed = !isOpen || caseTarget ? null : typedCommand(note)
-  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
-  const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
-    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
-    ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
-  ]
-  // Names first, in every group; descriptions only when no name matches.
-  const byName = rowsBy('name')
-  const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
+  // Escape or a click elsewhere closes the / menu. This sits above the early
+  // return so the hooks run in the same order whether or not the box is open;
+  // the handlers act only while the menu is on screen (commandsArea is set).
+  const commandTyped = isOpen && !caseTarget && !commandsDismissed && typedCommand(note) !== null
   useEffect(() => {
-    if (!isOpen || !commandsOpen) return
+    if (!commandTyped) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.key !== 'Escape' || event.defaultPrevented || !commandsArea.current) return
       event.preventDefault()
       event.stopPropagation()
       setCommandsDismissed(true)
       textarea.current?.focus()
     }
     const outside = (event: PointerEvent) => {
-      if (!commandsArea.current?.contains(event.target as Node)) {
+      if (commandsArea.current && !commandsArea.current.contains(event.target as Node)) {
         setCommandsDismissed(true)
       }
     }
@@ -347,7 +345,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       window.removeEventListener('keydown', escape)
       window.removeEventListener('pointerdown', outside, true)
     }
-  }, [isOpen, commandsOpen])
+  }, [commandTyped])
 
   if (!isOpen) return null
   const effectiveSheetId = retry.current ? retry.current.sheetId : attachedSheetId
@@ -438,6 +436,18 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     </span>
   })}</div>
   }
+  // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
+  // agent's go with the message and run before the request.
+  const typed = caseTarget ? null : typedCommand(note)
+  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
+  const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
+    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
+    ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
+  ]
+  // Names first, in every group; descriptions only when no name matches.
+  const byName = rowsBy('name')
+  const commandRows = byName.length ? byName : rowsBy('description')
+  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }

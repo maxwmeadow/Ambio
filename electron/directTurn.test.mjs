@@ -104,3 +104,13 @@ test('a sent sheet reaches the prompt as its build plan, notes and context names
   ].join('\n\n'))
   assert.equal(sentSheetText('{"sheet":"Checkout plan"}'), '{"sheet":"Checkout plan"}', 'anything else is passed on as it is')
 })
+
+test('only a new conversation is asked for a title, and only where Ambio reads the reply', () => {
+  const first = { note: 'Add a PATCH route', mode: 'build' }
+  assert.match(directTurnPrompt(first, { withConversation: true, title: true }), /<ambio-title>Title here<\/ambio-title>/)
+  assert.doesNotMatch(directTurnPrompt(first, { withConversation: true }), /ambio-title/, 'Ambio chat names its own conversations')
+  const later = { ...first, conversation: [{ mode: 'build', request: 'Start the tracker', reply: 'Done.' }] }
+  assert.doesNotMatch(directTurnPrompt(later, { withConversation: false, title: true }), /ambio-title/)
+  assert.doesNotMatch(directTurnPrompt({ ...first, conversationOmitted: 3 }, { withConversation: true, title: true }), /ambio-title/)
+  assert.doesNotMatch(directTurnPrompt({ ...first, review: { decision: 'reopened', note: 'Try again' } }, { withConversation: true, title: true }), /ambio-title/)
+})
