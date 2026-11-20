@@ -64,6 +64,8 @@ export interface DeliveryHost {
   access?: AgentAccess[]
   /** The levels are still being found out (Codex's server is asked once); read the list again shortly. */
   accessPending?: boolean
+  /** The runnable client offers its own sign-in from Ambio. */
+  signIn?: import('./agentSignIn').AgentSignInHost
 }
 
 /**
@@ -139,6 +141,8 @@ export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chun
 
 /** One thing a running agent said or did, as the host reported it. */
 export interface DeliveryEvent {
+  /** On an error: the agent is signed out; the turn offers its sign-in. */
+  signIn?: import('./agentSignIn').AgentSignInHost
   fileTargets?: import('./agentFileActivity').AgentFileTarget[]
   /** Stable provider item identity; later snapshots replace the earlier activity. */
   id?: string
@@ -289,7 +293,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     ],
   },
   'claude-code': {
-    need: ['Claude Code installed on this computer and signed in. Nothing needs to be open.'],
+    need: ['Claude Code installed on this computer. Sign in here or in Settings → Agents.'],
     how: STARTED('Claude Code'),
     can: [
       'Ask and Propose: reads your code and map and can run commands, with its file-editing tools switched off.',

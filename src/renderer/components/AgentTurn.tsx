@@ -4,6 +4,7 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agen
 import type { ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentMessageContent } from './AgentMessageContent'
+import { AgentSignIn } from './AgentSignIn'
 import { InboxIcon } from './InboxIcon'
 import { inputSummary, isGenericTool, projectPath, statusLabel, STEP_VERBS, stepsSummary, toolActivityLabel, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
@@ -285,6 +286,7 @@ export function AgentRunTurn({ run, hosts, events = [], reply, onRetry, onCopy, 
   const label = hosts.find(host => host.id === hostId)?.label ?? reply?.agent ?? hostId
   const working = !!run && (run.state === 'starting' || run.state === 'running' || run.state === 'stopping')
   const lastAt = run ? events.reduce((latest, event) => Math.max(latest, event.at), run.startedAt) : undefined
+  const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
   const ended = run && !working && !reply
     ? run.state === 'stopped' ? `${label} was stopped.`
       : run.state === 'completed' ? `${label} finished without replying.`
@@ -297,5 +299,8 @@ export function AgentRunTurn({ run, hosts, events = [], reply, onRetry, onCopy, 
   </>
   return <AgentTurnCard agent={label} working={working} startedAt={run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={footer}
-    actions={!working && !reply && onRetry ? <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button> : undefined} />
+    actions={!working && !reply && (signInHost || onRetry) ? <>
+      {signInHost && <AgentSignIn hostId={signInHost} compact />}
+      {!signInHost && onRetry && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>}
+    </> : undefined} />
 }

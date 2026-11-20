@@ -17,7 +17,39 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
   // its result. With steer.flag in the project, the stand-in keeps working
   // after its first message: it takes later messages in and answers them
   // until Stop interrupts it.
-  const fakeClaude = 'const fs=require("fs");const out=v=>console.log(JSON.stringify(v));let first=true;require("readline").createInterface({input:process.stdin}).on("line",line=>{const m=JSON.parse(line);'
+  const claudeAccount = path.join(home, 'claude-account')
+  const fakeClaudeAuth = `
+    const account = ${JSON.stringify(claudeAccount)}
+    const authFs = require('node:fs')
+    const signedIn = authFs.existsSync(account)
+    if (process.argv[2] === 'auth') {
+      switch (process.argv[3]) {
+        case 'status':
+          console.log(JSON.stringify({ loggedIn: signedIn, authMethod: 'claude.ai', email: 'fixture@example.com', subscriptionType: 'pro' }))
+          process.exit(signedIn ? 0 : 1)
+        case 'login':
+          console.log("Opening browser to sign in")
+          console.log("If the browser didn't open, visit: https://claude.com/oauth")
+          console.log("Paste code here if prompted > ")
+          require('node:readline').createInterface({ input: process.stdin }).once('line', code => {
+            if (code !== 'fixture-code') process.exit(1)
+            authFs.writeFileSync(account, '')
+            process.exit(0)
+          })
+          return
+        case 'logout':
+          authFs.rmSync(account, { force: true })
+          process.exit(0)
+      }
+    }
+    if (!signedIn) {
+      const text = 'Not logged in. Please run /login'
+      console.log(JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text }] } }))
+      console.log(JSON.stringify({ type: 'result', is_error: true, result: text }))
+      process.exit(1)
+    }
+  `
+  const fakeClaude = fakeClaudeAuth + 'const fs=require("fs");const out=v=>console.log(JSON.stringify(v));let first=true;require("readline").createInterface({input:process.stdin}).on("line",line=>{const m=JSON.parse(line);'
     + 'if(m.type==="control_request"){out({type:"result",is_error:true,subtype:"error_during_execution"});return}if(m.type!=="user")return;out({type:"user",isReplay:true,uuid:m.uuid,message:m.message});'
     + 'if(first){first=false;fs.writeFileSync("captured-claude-code.json",JSON.stringify({args:process.argv.slice(2),prompt:m.message.content,cwd:process.cwd(),workspace:process.env.AMBIO_WORKSPACE_ID}));if(fs.existsSync("steer.flag")){out({type:"assistant",message:{content:[{type:"text",text:"Working on the fixture."}]}});return}out({type:"result",is_error:false,result:"ok"});return}'
     + 'out({type:"assistant",message:{content:[{type:"text",text:"Heard: "+m.message.content}]}})}).on("close",()=>process.exit(0))'
@@ -106,6 +138,14 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     const confirm = () => intro.getByRole('button', { name: 'Got it' }).click()
     // With nothing chosen before, the first agent Ambio can run is offered, and introduced with what it may do.
     await expect(intro).toHaveAccessibleName('Before you use Claude Code CLI')
+    const beginLogin = () => intro.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await beginLogin()
+    await expect(intro.getByRole('textbox', { name: 'One-time sign-in code' })).toBeVisible()
+    await intro.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await beginLogin()
+    await intro.getByRole('textbox', { name: 'One-time sign-in code' }).fill('fixture-code')
+    await intro.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(intro.getByText('Signed in as fixture@example.com (Pro plan)')).toBeVisible()
     await intro.getByRole('radio', { name: /^Auto/ }).check()
     await confirm()
     // The agent menu lists Ambio chat and every agent Ambio runs, in Ambio's own menu.
@@ -332,5 +372,33 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect.poll(async () => Math.round((await inbox.boundingBox())!.width - before.width)).toBeGreaterThan(190)
     expect(Number(await page.evaluate(() => localStorage.getItem('ambio:sidebar-width')))).toBeGreaterThan(before.width + 190)
     await page.locator('.ambio-inbox__compose').screenshot({ path: 'test-results/composer-wide.png' })
+
+    // If the CLI loses its login outside Ambio, a failed turn can start a new sign-in.
+    fs.rmSync(claudeAccount)
+    await box.fill('Handle the signed-out fixture.')
+    const beforeSignIn = orders.length
+    await inbox.locator('form').getByRole('button', { name: 'Start Claude Code CLI' }).click()
+    const failed = inbox.locator('.ambio-turn').last()
+    await expect(failed.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await failed.getByRole('button', { name: 'Sign in', exact: true }).click()
+    await failed.getByRole('textbox', { name: 'One-time sign-in code' }).fill('fixture-code')
+    await failed.getByRole('button', { name: 'Continue', exact: true }).click()
+    await expect(failed.getByText('Signed in as fixture@example.com (Pro plan)')).toBeVisible()
+    expect(orders).toHaveLength(beforeSignIn + 1)
+    await box.fill('Resend after Claude signed in.')
+    await inbox.locator('form').getByRole('button', { name: 'Start Claude Code CLI' }).click()
+    await expect.poll(() => orders.length).toBe(beforeSignIn + 2)
+    const lastId = orders.at(-1).id
+    await expect.poll(() => app.evaluate((_, id) => (globalThis as any).deliveryReleased.includes(id), lastId)).toBe(true)
+
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Agents', exact: true }).click()
+    await settings.getByRole('button', { name: 'Ambio runs it', exact: true }).click()
+    await settings.getByRole('button', { name: /^Claude Code CLI/ }).click()
+    await expect(settings.getByText('Signed in as fixture@example.com (Pro plan)')).toBeVisible()
+    await settings.getByRole('button', { name: 'Sign out', exact: true }).click()
+    await expect(settings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+
   } finally { await app.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })

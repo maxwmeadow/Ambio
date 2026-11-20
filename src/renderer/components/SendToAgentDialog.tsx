@@ -315,6 +315,40 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
   }, [isOpen, note, sending])
 
+  // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
+  // agent's go with the message and run before the request.
+  const typed = caseTarget ? null : typedCommand(note)
+  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
+  const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
+    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
+    ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
+  ]
+  // Names first, in every group; descriptions only when no name matches.
+  const byName = rowsBy('name')
+  const commandRows = byName.length ? byName : rowsBy('description')
+  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
+  useEffect(() => {
+    if (!isOpen || !commandsOpen) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      event.preventDefault()
+      event.stopPropagation()
+      setCommandsDismissed(true)
+      textarea.current?.focus()
+    }
+    const outside = (event: PointerEvent) => {
+      if (!commandsArea.current?.contains(event.target as Node)) {
+        setCommandsDismissed(true)
+      }
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('pointerdown', outside, true)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('pointerdown', outside, true)
+    }
+  }, [isOpen, commandsOpen])
+
   if (!isOpen) return null
   const effectiveSheetId = retry.current ? retry.current.sheetId : attachedSheetId
   const latestRun = (messageId: string) => delivery.runs.filter(run => run.messageId === messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
@@ -404,39 +438,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     </span>
   })}</div>
   }
-  // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
-  // agent's go with the message and run before the request.
-  const typed = caseTarget ? null : typedCommand(note)
-  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
-  const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
-    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
-    ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
-  ]
-  // Names first, in every group; descriptions only when no name matches.
-  const byName = rowsBy('name')
-  const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
-  useEffect(() => {
-    if (!isOpen || !commandsOpen) return
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || event.defaultPrevented) return
-      event.preventDefault()
-      event.stopPropagation()
-      setCommandsDismissed(true)
-      textarea.current?.focus()
-    }
-    const outside = (event: PointerEvent) => {
-      if (!commandsArea.current?.contains(event.target as Node)) {
-        setCommandsDismissed(true)
-      }
-    }
-    window.addEventListener('keydown', escape)
-    window.addEventListener('pointerdown', outside, true)
-    return () => {
-      window.removeEventListener('keydown', escape)
-      window.removeEventListener('pointerdown', outside, true)
-    }
-  }, [isOpen, commandsOpen])
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }

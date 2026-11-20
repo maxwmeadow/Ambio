@@ -15,9 +15,23 @@ import type { ConnectionTestResult } from './agentConnectionTest'
 export type { ConnectionCheck, ConnectionTestResult } from './agentConnectionTest'
 import type { ChatProvider, ChatProviderInput, ChatConnectionTest, ChatConversation, ChatSnapshot, ChatSendInput } from '../src/shared/agentChat'
 import type { ChatGPTState, ChatGPTModel } from '../src/shared/chatgpt'
+import type { AgentSignInHost, AgentSignInView } from '../src/shared/agentSignIn'
 import type { ChangedFile, HistoryFileVersions, HistoryList, HistorySource } from '../src/shared/changeHistory'
 
 // Expose a safe API to the renderer process
+const agentSignIn = {
+  status: (hostId: AgentSignInHost, refresh?: boolean): Promise<AgentSignInView> => ipcRenderer.invoke('agent-sign-in:status', hostId, refresh),
+  start: (hostId: AgentSignInHost): Promise<AgentSignInView> => ipcRenderer.invoke('agent-sign-in:start', hostId),
+  submitCode: (hostId: AgentSignInHost, code: string): Promise<void> => ipcRenderer.invoke('agent-sign-in:submit-code', hostId, code),
+  cancel: (hostId: AgentSignInHost): Promise<AgentSignInView> => ipcRenderer.invoke('agent-sign-in:cancel', hostId),
+  signOut: (hostId: AgentSignInHost): Promise<AgentSignInView> => ipcRenderer.invoke('agent-sign-in:sign-out', hostId),
+  onChanged: (callback: (state: AgentSignInView) => void) => {
+    const listener = (_event: unknown, state: AgentSignInView) => callback(state)
+    ipcRenderer.on('agent-sign-in:changed', listener)
+    return () => { ipcRenderer.removeListener('agent-sign-in:changed', listener) }
+  },
+}
+
 contextBridge.exposeInMainWorld('ambio', {
   terminal: {
     profiles: () => ipcRenderer.invoke('terminal:profiles'),
@@ -35,6 +49,7 @@ contextBridge.exposeInMainWorld('ambio', {
     },
   } satisfies TerminalBridge,
   getChatGPTState: (): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:state'),
+  agentSignIn,
   signInChatGPT: (id?: string): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:sign-in', id),
   cancelChatGPTSignIn: (): Promise<void> => ipcRenderer.invoke('chatgpt:cancel-sign-in'),
   selectChatGPTProfile: (id: string): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:select-profile', id),
@@ -426,6 +441,7 @@ declare global {
     ambio: {
       terminal: TerminalBridge
       getChatGPTState: () => Promise<ChatGPTState>
+      agentSignIn: typeof agentSignIn
       signInChatGPT: (id?: string) => Promise<ChatGPTState>
       cancelChatGPTSignIn: () => Promise<void>
       selectChatGPTProfile: (id: string) => Promise<ChatGPTState>

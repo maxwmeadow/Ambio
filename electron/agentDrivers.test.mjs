@@ -472,6 +472,27 @@ test('Stop asks Claude Code to end its turn, so it leaves on its own with its se
   assert.ok(!runner.events('ws', run.key).some(event => event.kind === 'error'))
 })
 
+test('a signed-out Claude run shows one sign-in action and does not retry a resumed prompt', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const text = 'Not logged in. Please run /login'
+  const lines = [
+    JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text }] } }),
+    JSON.stringify({ type: 'result', is_error: true, result: text }),
+  ]
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'signed-out', hostId: 'claude-code', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak(lines, 1), stdin: 'p', prompt: 'p',
+    driver: agentDriver('claude-code'), sessionId: 'prior-session', resumed: true,
+    fresh: () => assert.fail('a signed-out run should wait for the user to resend'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.deepEqual(runner.events('ws', run.key).map(({ kind, text, signIn }) => ({ kind, text, signIn })), [
+    { kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' },
+  ])
+})
+
 test('a session that cannot be continued starts the same turn fresh instead of failing it', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)

@@ -20,6 +20,17 @@ import type { CommandCall } from '../src/shared/agentCommands.ts'
 
 export interface DeliveryLauncher { command: string; args: string[]; bundledNode?: boolean }
 export interface DeliveryTarget extends DeliveryHost { launcher?: DeliveryLauncher }
+
+export function deliveryLauncherEnvironment(launcher: DeliveryLauncher, base = process.env): NodeJS.ProcessEnv {
+  const env = { ...base }
+  // A GUI app's PATH may omit the directory of its resolved CLI or Node.
+  const node = resolveNodeCommand()
+  const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
+  env[pathKey] = [dirname(launcher.command), ...(isAbsolute(node) ? [dirname(node)] : []), ...environmentPath(env).split(delimiter)].join(delimiter)
+  if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
+  else delete env.ELECTRON_RUN_AS_NODE
+  return env
+}
 const CLI_NAMES = DRIVER_CLI_NAMES
 // Where each CLI's npm package lives, and the entry script it had when Ambio
 // first knew it. The package's own "bin" wins: Copilot CLI moved its entry
@@ -138,6 +149,7 @@ export function deliveryTargets(hosts: { id: string; label: string }[], env = pr
   return catalog.map(({ id, label }) => {
     const host = { id, label }
     if (CLI_NAMES[host.id]) {
+      const signIn = agentDriver(id)?.signIn
       const selected = overrides[id]
       let launcher: DeliveryLauncher | undefined
       let discoveryError: string | undefined
@@ -150,10 +162,13 @@ export function deliveryTargets(hosts: { id: string; label: string }[], env = pr
         if (!launcher && unreadable.length) discoveryError = `Some CLI locations could not be checked: ${[...new Set(unreadable)].slice(0, 3).join(', ')}. Locate the executable or correct access and rescan.`
       }
       return { ...host, route: 'run', available: !!launcher, launcher,
+        ...(signIn ? { signIn } : {}),
         ...(selected ? { executableOverride: selected } : {}),
         ...(launcher ? { executablePath: launcher.args[0] ?? launcher.command } : {}),
         ...(discoveryError ? { discoveryError } : {}),
-        detail: discoveryError ?? (launcher ? 'CLI found, started by Ambio for each request. Sign in to this CLI before starting a run.' : 'CLI not found. Install it or locate its executable.'),
+        detail: discoveryError ?? (!launcher ? 'CLI not found. Install it or locate its executable.'
+          : signIn ? 'CLI found. Ambio starts it for each request.'
+          : 'CLI found, started by Ambio for each request. Sign in to this CLI before starting a run.'),
       } as DeliveryTarget
     }
     let launcher: DeliveryLauncher | undefined
@@ -443,6 +458,18 @@ export class DeliveryRunner {
       throw new Error('An earlier external agent may still be running. Check and stop it before starting integrated chat.')
     }
   }
+  hasActiveHost(hostId: string): boolean {
+    if ([...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
+    if (!fs.existsSync(this.directory)) return false
+    for (const file of fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
+      let run: DeliveryRun
+      try { run = JSON.parse(fs.readFileSync(join(this.directory, file), 'utf8')) } catch { continue }
+      if (run.hostId !== hostId || !run.pid || !['starting', 'running', 'stopping'].includes(run.state)) continue
+      try { process.kill(run.pid, 0); return true }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true }
+    }
+    return false
+  }
   start(input: RunInput): Promise<DeliveryRun> {
     fs.mkdirSync(this.directory, { recursive: true, mode: 0o700 })
     const key = createHash('sha256').update(JSON.stringify([input.workspaceId, input.messageId, input.revision])).digest('hex')
@@ -495,17 +522,11 @@ export class DeliveryRunner {
       let child: ChildProcess
       let childEnv: NodeJS.ProcessEnv = process.env
       try {
-        const env: NodeJS.ProcessEnv = { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId }
+        const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
         // The run message id is Claude Code's permission hook (mcpEnvironment);
         // a mapping turn carries it as its request binding on every host.
         if (input.hostId !== 'claude-code') delete env.AMBIO_RUN_MESSAGE_ID
         if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token, AMBIO_RUN_MESSAGE_ID: input.messageId })
-        // A GUI app's PATH may omit the directory of its resolved CLI or Node.
-        const node = resolveNodeCommand()
-        const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
-        env[pathKey] = [dirname(input.launcher.command), ...(isAbsolute(node) ? [dirname(node)] : []), ...environmentPath(env).split(delimiter)].join(delimiter)
-        if (input.launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
-        else delete env.ELECTRON_RUN_AS_NODE
         input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
         childEnv = env
         child = this.spawnProcess(input.launcher.command, [...input.launcher.args, ...attempt.args], { cwd: rootPath, env, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -546,9 +567,11 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
+      let signInRequired = false
       const reportedFileSteps = new Map<string, string>()
       const report = (event: Omit<DeliveryEvent, 'at'>) => {
-        if (superseded) return
+        if (superseded || (signInRequired && event.signIn)) return
+        if (event.signIn) signInRequired = true
         reported++
         if (event.kind !== 'error') spoke = true
         const at = Date.now()
@@ -671,7 +694,8 @@ export class DeliveryRunner {
           if (read.ended) {
             // A command the person ran has finished: Ambio's request is next, in the same session.
             const followUp = this.followUps.get(key)
-            if (followUp !== undefined) { this.followUps.delete(key); try { child.stdin?.write(followUp) } catch { /* close reports the failure */ } }
+            this.followUps.delete(key)
+            if (followUp !== undefined && !signInRequired) { try { child.stdin?.write(followUp) } catch { /* close reports the failure */ } }
             else this.streams.get(key)?.close()
           }
         }
@@ -733,7 +757,7 @@ export class DeliveryRunner {
           let open = true
           const write = (line: string) => { try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ } }
           // The turn is over (or stopped): nothing it asked can be answered now.
-          const close = () => { if (!open) return; open = false; this.streams.delete(key); if (run.canSteer) { run.canSteer = false; this.save(run) }; releaseQuestions(); try { child.stdin?.end() } catch { /* already gone */ } }
+          const close = () => { if (!open) return; open = false; this.streams.delete(key); this.followUps.delete(key); if (run.canSteer) { run.canSteer = false; this.save(run) }; releaseQuestions(); try { child.stdin?.end() } catch { /* already gone */ } }
           run.canSteer = true; this.save(run)
           this.streams.set(key, {
             send: (id, text) => new Promise<void>((resolve, reject) => {
@@ -789,7 +813,7 @@ export class DeliveryRunner {
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
-        } else if (attempt.resumed && code !== 0 && !spoke && input.fresh) {
+        } else if (attempt.resumed && code !== 0 && !spoke && !signInRequired && input.fresh) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
           // the same turn fresh: Ambio still hands it the conversation.
@@ -825,7 +849,7 @@ export class DeliveryRunner {
         } else {
           // A host can exit cleanly having been stopped from doing anything;
           // when it said so and nothing else, that is a failed turn.
-          const blocked = code === 0 && !spoke && reported > 0
+          const blocked = signInRequired || (code === 0 && !spoke && reported > 0)
           run.state = code === 0 && !blocked ? 'completed' : 'failed'
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`

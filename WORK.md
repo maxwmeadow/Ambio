@@ -71,6 +71,7 @@ collide. Full context for each item is in its section below.
 Each has a recommendation. Once decided, record it in `docs/DECISIONS.md` §1,
 turn the item into build work, and remove the ❓.
 
+- ❓ `claude-agent-sdk` **How should Ambio supply the Claude Agent SDK?** The TypeScript SDK 0.3.329 and its platform package fail Ambio's AGPL-compatible release audit. The prototype on `codex/claude-agent-sdk-prototype` works with installed Claude Code 2.1.322. Decide on a distribution approach that satisfies the release policy before replacing the CLI transport. [Plan](docs/CLAUDE_SDK_AND_SIGN_IN_PLAN.md) and [verification](docs/testing/CLAUDE_AGENT_SDK.md). (2026-11-19)
 - ❓ `committed-maps` **Should maps (or their human-authored parts) live in the repo as `.ambio/`?** Pros: teams and open-source projects share one map, versioned with the code, readable by agents in CI. Cons: SQLite does not merge (needs a text format for intent only), and it gives away the core of a paid shared-map tier. Notes: DECISIONS §7. Recommendation: yes eventually, intent-only text, opt-in, read-only import first; monetise review/governance rather than sharing.
 - ❓ `multi-window` **More than one window.** First decide which project agents act on when two are open (today `active_project.json` names one). Recommendation: agents name the project explicitly (also needed for multi-root), then per-window state, then File → New Window. Notes: DECISIONS §7.
 - ❓ `cla-or-dco` **Keep the CLA, switch to DCO, or add a public commitment.** Research (Sept 2026): contributors read a CLA as a relicensing warning after Cal.com closed its AGPL code (Apr 2026); HashiCorp and Redis relicensing caused forks. Options: keep CLA + publish a pledge that the local app stays AGPL; or DCO and give up relicensing. Recommendation: keep CLA, add the pledge to README and CONTRIBUTING.
@@ -172,8 +173,6 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 - ⬜ `stable-layout-tests` **Layout stability tests:** pin "human-placed nodes never move" in unit tests on the frame packing once `split-ambio-canvas` makes the layout callable outside the component. (A Playwright test now covers files arriving and a rename.)
 
 ## Agents and MCP
-
-- 🚧 `claude-agent-sdk` **Run Claude Code through the Claude Agent SDK and sign in to it from Ambio.** Follow [docs/CLAUDE_SDK_AND_SIGN_IN_PLAN.md](docs/CLAUDE_SDK_AND_SIGN_IN_PLAN.md): the SDK over the person's own installed `claude` (never the bundled binary), parity first, then a Sign in button running `claude auth login`. Shares the sign-in contract with `codex-sign-in` and `antigravity-sign-in`. **Done when** the plan's two Done-when sections hold. **Start** `electron/agentDrivers.ts` `claudeCode`, `electron/agentDelivery.ts` `start()`. (Max, 2026-11-19) (🚧 Codex, codex/claude-agent-sdk, 2026-11-19)
 
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
@@ -499,7 +498,15 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
 
+- ⬜ `agent-turn-retry-receipt` The generic Try again after a failed external turn requests the same message and revision, which returns the old run receipt. Offer an explicit resend that creates a new turn while preserving the failed run. (2026-11-19, Claude sign-in)
+- 👤 `claude-native-sign-in-live-check` Complete the browser flow with a Claude account on Windows and macOS, check the terminal sees the same account, then sign out. The stand-in tests cover submit, cancel and logout, and a real Windows CLI confirmed piped login reaches Anthropic's page. (2026-11-19)
+- ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
+- ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
+- ⬜ `claude-sdk-usage` After the SDK migration, check plan limits from the SDK instead of running `claude -p /usage`. (2026-11-19)
+
 ## Done log
+
+- 2026-11-19 `claude-native-sign-in` Added Claude Code's own sign-in and account status to Settings, its guide and signed-out turns. The TypeScript SDK migration is pending a packaging decision. (`codex/claude-agent-sdk`)
 
 - 2026-11-17 `remote-branches` The branch list shows branches only on a remote after the local ones ("on origin"); choosing one runs `git switch --track` and puts the Floor on it. Found on Max's PersonalWebsite, where two GitHub branches were missing from the picker. Fetches now prune, and the open list reloads when a fetch finishes. (`claude/remote-branches`, `claude/fetch-prune`)
 

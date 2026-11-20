@@ -14,6 +14,13 @@ This plan has two parts that can land as two commits on one branch:
    `claude auth login` and shows Anthropic's sign-in page, so nobody has to
    open a terminal when they are signed out.
 
+## Implementation status
+
+The native sign-in is implemented independently of the transport migration.
+The TypeScript SDK's license is outside Ambio's release allowlist. The
+prototype is on `codex/claude-agent-sdk-prototype`, pending a packaging
+decision in WORK.md. See [verification](testing/CLAUDE_AGENT_SDK.md).
+
 ## Why
 
 - Ambio writes Claude Code's control protocol itself today (the interrupt in
