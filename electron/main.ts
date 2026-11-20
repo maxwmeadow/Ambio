@@ -34,7 +34,7 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAmbioEntry } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
@@ -2624,6 +2624,7 @@ app.whenReady().then(() => {
     const launch = mcpLaunchSpec()
     for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
       try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+      try { refreshAgentGuidance(host, loadRecentProjects().map(project => project.rootPath).filter(Boolean)) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
     }
   }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.

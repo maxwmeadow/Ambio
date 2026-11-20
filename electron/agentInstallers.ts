@@ -3,7 +3,7 @@ import os from 'os'
 import fs from 'fs'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
-import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, type AgentRuleFile } from './agentRules.ts'
+import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
 import {
   getPlatformPaths,
   getClaudeDesktopConfigCandidates,
@@ -352,6 +352,38 @@ export function buildSkillPath(mapSkillPath: string): string {
   return join(mapSkillPath, '..', '..', 'ambio-build', 'SKILL.md')
 }
 
+function removeRetiredSkills(mapSkillPath: string): string[] {
+  const removed: string[] = []
+  for (const retired of [inboxSkillPath(mapSkillPath), buildSkillPath(mapSkillPath)]) {
+    if (!fs.existsSync(retired)) continue
+    fs.rmSync(retired, { force: true })
+    try { fs.rmdirSync(dirname(retired)) } catch { /* not empty or already gone */ }
+    removed.push(retired)
+  }
+  return removed
+}
+
+/**
+ * What an agent is told, brought up to date at launch for every project Ambio
+ * knows: unedited rule blocks get today's rule, and the retired skills beside
+ * an installed map skill go. Setup does the same; this reaches installs made
+ * before the guide shrank without asking anyone to run setup again.
+ */
+export function refreshAgentGuidance(host: HostDescriptor, projectRoots: string[]): string[] {
+  const changed: string[] = []
+  const mapSkill = host.commandPath?.()
+  if (mapSkill && fs.existsSync(mapSkill)) changed.push(...removeRetiredSkills(mapSkill))
+  const seen = new Set<string>()
+  for (const root of projectRoots) {
+    for (const file of [...(host.ruleFiles?.(root) ?? []), ...(host.ruleCleanupFiles?.(root) ?? [])]) {
+      if (seen.has(file.path)) continue
+      seen.add(file.path)
+      try { if (upgradeAgentRule(file)) changed.push(file.path) } catch { /* unreadable or locked: setup can repair it */ }
+    }
+  }
+  return changed
+}
+
 function installAgentSkill(path: string, brief: string): string[] {
   const instructions = [
     '---',
@@ -363,10 +395,7 @@ function installAgentSkill(path: string, brief: string): string[] {
   ].join('\n')
   // Agents are no longer handed requests through an inbox, and the guide every
   // agent gets replaced the build workflow, so both skills go.
-  for (const retired of [inboxSkillPath(path), buildSkillPath(path)]) {
-    fs.rmSync(retired, { force: true })
-    try { fs.rmdirSync(dirname(retired)) } catch { /* not empty or already gone */ }
-  }
+  removeRetiredSkills(path)
   return [installCommandFile(path, instructions)]
 }
 

@@ -17,7 +17,7 @@ test('one architecture question reaches every graph read', () => {
     node: 'get_node',
     neighbors: 'get_neighbors',
     family: 'get_family',
-    cross_dependencies: 'get_cross_system_dependencies',
+    cross_dependencies: 'map_cross',
     outline: 'map_outline',
     overview: 'map_outline',
     find: 'map_find',

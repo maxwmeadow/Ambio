@@ -71,7 +71,12 @@ fit about 1,500 tokens and says what is folded, `path` opens a system or host;
 `files`; `system` gives one system's description, files, what it uses and what
 uses it. On Ambio's own repository (328 clustered systems, 1,109 files) the old
 overview was about 21,500 tokens and the outline is about 1,430
-(`mcp/e2e/measure.manual.mjs`). overview, systems, system_files, node,
+(`mcp/e2e/measure.manual.mjs`). `cross_dependencies` gives totals between
+top-level systems, or with `path` one system's uses and users with its heaviest
+file links (about 2,800 tokens for 100 file rows before, 550 for every crossing
+now). `infra` is one line per node by role, with how much is recorded; `path`
+opens one node's full profile, and `edit_infra` takes a node's name as `id`.
+overview, systems, system_files, node,
 neighbors, files, unclassified, family, dependency_graph, infra_for_files and
 hotspots still route. `edit_sheet` `get` returns only what the sheet changes,
 each with its approval, and names what it shows for context

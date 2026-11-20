@@ -45,6 +45,8 @@ export interface SummaryInput {
   /** file or system id → path or name. */
   nameOf: (id: string) => string
   status?: string
+  /** Only this node, in full: what get_architecture scope infra with a path shows. */
+  only?: string
 }
 
 const KIND_LABEL: Record<string, string> = {
@@ -84,6 +86,8 @@ export function infraSummary(input: SummaryInput): string {
   const nodes = input.nodes
     .filter(node => node.status !== 'dismissed')
     .filter(node => !input.status || node.status === input.status)
+    .filter(node => !input.only || node.id === input.only)
+  if (input.only) input = { ...input, unresolved: [], requirements: input.requirements.filter(req => req.infraId === input.only) }
   if (nodes.length === 0 && input.unresolved.length === 0) {
     return input.status
       ? `No ${input.status} infrastructure.`
@@ -180,6 +184,56 @@ export function infraSummary(input: SummaryInput): string {
     lines.push(`Next: ${next.join('; ')}.`)
   }
   return lines.join('\n')
+}
+
+/** About 1,500 tokens, like the map outline. */
+const OUTLINE_BUDGET = 5400
+
+/**
+ * Infrastructure at a glance: one line per node, grouped by role, with how
+ * much is recorded about it. A project with a lot of infrastructure no longer
+ * gets every setting and item of every node at once; a node opens by name
+ * (path) to its full profile (DECISIONS 2026-11-19).
+ */
+export function infraOutline(input: SummaryInput): string {
+  const nodes = input.nodes
+    .filter(node => node.status !== 'dismissed')
+    .filter(node => !input.status || node.status === input.status)
+  if (nodes.length === 0 && input.unresolved.length === 0) return infraSummary(input)
+  const proposed = nodes.filter(node => node.status === 'proposed').length
+  const lines = [`Infrastructure: ${nodes.length} node${nodes.length === 1 ? '' : 's'}${proposed ? `, ${proposed} proposed by detection` : ''}.`]
+  const byCategory = new Map<string, SummaryNode[]>()
+  for (const node of nodes) byCategory.set(node.category, [...(byCategory.get(node.category) ?? []), node])
+  const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
+  for (const category of [...byCategory.keys()].sort()) {
+    lines.push(`${category.charAt(0).toUpperCase()}${category.slice(1)}:`)
+    for (const node of byCategory.get(category)!.sort((a, b) => infraLabel(a).localeCompare(infraLabel(b)))) {
+      const users = new Set(input.edges.filter(edge => edge.dst === node.id && edge.status !== 'dismissed').map(edge => edge.src)).size
+      const settings = (input.recordEntries ?? []).filter(entry => entry.infraId === node.id && entry.state !== 'removed').length
+      const items = input.contents.filter(item => item.infraId === node.id).length
+      const role = [node.subtype, node.service].filter(Boolean).join(', ')
+      const facts = [users ? `used by ${count(users, 'file or system')}` : 'nothing connected yet', settings ? count(settings, 'setting') : '', items ? count(items, 'item') : ''].filter(Boolean)
+      lines.push(`  ${infraLabel(node)}${role ? ` (${role})` : ''}${node.status === 'proposed' ? ' PROPOSED' : ''}: ${facts.join(', ')}`)
+    }
+  }
+  const gaps = infraGaps(input)
+  if (gaps.length) lines.push('Contract gaps:', ...gaps.map(gap => `  ${gap}`))
+  const unclaimed = input.requirements.filter(req => !req.infraId && req.kind !== 'secret').length
+  if (unclaimed) lines.push(`${count(unclaimed, 'env var')} no infrastructure claims.`)
+  if (input.unresolved.length) lines.push(`Detection could not tell which service ${count(input.unresolved.length, 'package')} ${input.unresolved.length === 1 ? 'is' : 'are'}; record them with edit_infra create once you know.`)
+  lines.push('Open one with path "<its name>" for its settings, contents and connections; edit_infra takes the same name as id.')
+  let text = lines.join('\n')
+  if (text.length > OUTLINE_BUDGET) {
+    const kept: string[] = []
+    let used = 0
+    for (const [index, line] of lines.entries()) {
+      if (used + line.length + 1 > OUTLINE_BUDGET - 80) { kept.push(`+${lines.length - index - 1} more lines. Open a node with path "<its name>".`); break }
+      kept.push(line)
+      used += line.length + 1
+    }
+    text = kept.join('\n')
+  }
+  return text
 }
 
 /**

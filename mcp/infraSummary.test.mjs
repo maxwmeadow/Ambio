@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { infraGaps, infraSummary } from './infraSummary.ts'
+import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 
 const names = { f1: 'src/infra/db/postgres.ts', f2: 'src/repos/bookings.ts', f3: 'src/repos/marinas.ts', sys: 'Bookings' }
 const input = {
@@ -104,4 +104,15 @@ test('a host that deploys the project root says the whole repository, not a fold
       { infraId: 'rw', kind: 'hosts', name: 'api', detail: { dir: 'api', config: 'api/railway.json' } },
     ] })
   assert.match(text, /Deploys the folders: the whole repository, api/)
+})
+
+test('the infra outline is one line per node by role; a node opens in full by itself', () => {
+  const outline = infraOutline(input)
+  assert.match(outline, /^Infrastructure: \d+ nodes?/)
+  assert.match(outline, /Open one with path "<its name>"/)
+  assert.doesNotMatch(outline, / - id /, 'no IDs: edit_infra takes the name')
+  const first = input.nodes[0]
+  const only = infraSummary({ ...input, only: first.id })
+  assert.match(only, /^Infrastructure: 1 node/)
+  for (const other of input.nodes.slice(1)) assert.doesNotMatch(only, new RegExp(`id ${other.id}`))
 })

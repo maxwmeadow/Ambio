@@ -26,6 +26,9 @@ try {
   const top = (await query('SELECT id, name FROM systems WHERE workspace_id = ? AND parent_id IS NULL ORDER BY name', [workspaceId]))
   const detail = await client.callTool('get_architecture', { scope: 'system', path: top[0].name })
   console.log(`system "${top[0].name}", new: ~${tokens(detail.text)} tokens`)
+  const crossOld = await client.callTool('get_cross_system_dependencies', {})
+  const crossNew = await client.callTool('get_architecture', { scope: 'cross_dependencies' })
+  console.log('cross_dependencies, old: ~' + tokens(crossOld.text) + ' tokens; new: ~' + tokens(crossNew.text) + ' tokens')
   const found = await client.callTool('get_architecture', { scope: 'find', files: ['mcp/ambio-mcp.ts', 'electron/main.ts'] })
   console.log(`find files, new: ~${tokens(found.text)} tokens\n${found.text}`)
 

@@ -1416,7 +1416,11 @@ before a change across systems, keep the map matching the code, draw
 substantial designs on a sheet and stop for approval, build only what is
 approved and bind it after, investigate by running. `AGENT_RULE` is one line
 pointing at those instructions; `electron/agentRules.ts` writes it into
-host-specific project rule files in a hashed managed block; inspection detects missing/edited rules and uninstall keeps authored
+host-specific project rule files in a hashed managed block, and at launch
+`refreshAgentGuidance` (`electron/agentInstallers.ts`) brings every known
+project's unedited block up to today's rule and removes retired skills beside
+an installed map skill. Ambio chat gets the guide only from the MCP server
+instructions, which OpenCode passes to the model; inspection detects missing/edited rules and uninstall keeps authored
 text and rules still shared by another configured host. `edit_sheet(connect)`
 draws typed planned edges through the existing workspace-scoped sheet API; a
 live system or file not yet on the sheet is added to it, and a planned node

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { MapIndex, OUTLINE_BUDGET, systemDetail } from './mapOutline.ts'
+import { MapIndex, OUTLINE_BUDGET, crossDependencies, systemDetail } from './mapOutline.ts'
 
 function small() {
   const systems = [
@@ -94,5 +94,30 @@ test('a system in detail says what it holds and what it touches', () => {
     'Uses: Web App > Billing (2)',
     'Used by: files in no system (1)',
     'Infrastructure: Postgres (reads)',
+  ].join('\n'))
+})
+
+test('cross_dependencies gives totals between top-level systems, and one system\'s links with file evidence', () => {
+  const index = small()
+  const pairs = [
+    { src: 'billing', dst: 'auth', weight: 5, links: 2 },
+    { src: 'web-billing', dst: 'billing', weight: 7, links: 3 },
+    { src: 'web-billing', dst: 'auth', weight: 1, links: 1 },
+    { src: null, dst: 'web-billing', weight: 2, links: 1 },
+  ]
+  assert.equal(crossDependencies(index, pairs), [
+    'Between top-level systems, heaviest first:',
+    '  Web App uses Platform API (weight 8, 4 file links)',
+    '  files in no system uses Web App (weight 2, 1 file link)',
+    'A system\'s own links, down to files: path "<its path>".',
+  ].join('\n'))
+  assert.equal(crossDependencies(index, pairs, index.resolve('Platform API > Billing'), [{ src: 'web/billing/page.tsx', dst: 'api/billing/invoice.ts', kind: 'IMPORTS', weight: 4 }]), [
+    'Platform API > Billing across its boundary:',
+    'Uses:',
+    '  Platform API > Auth (weight 5, 2 file links)',
+    'Used by:',
+    '  Web App > Billing (weight 7, 3 file links)',
+    'Heaviest file links:',
+    '  web/billing/page.tsx -> api/billing/invoice.ts (imports, 4)',
   ].join('\n'))
 })

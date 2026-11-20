@@ -22,11 +22,11 @@ import { LOOP_PROMPTS, loopPromptText } from './prompts.ts'
 import { findWorktreeForCwd, type WorktreeContext, type WorktreeRow } from './worktreeContext.ts'
 import fs from 'fs'
 import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
-import { infraGaps, infraSummary } from './infraSummary.ts'
+import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
-import { MapIndex, systemDetail, type SystemLinks } from './mapOutline.ts'
+import { MapIndex, crossDependencies, systemDetail, type SystemLinks } from './mapOutline.ts'
 import { sheetChanges, type SheetRecord } from './sheetView.ts'
 
 // Helper: UUID generator for system nodes
@@ -272,6 +272,18 @@ async function systemPathsToIds(workspaceId: string, args: Record<string, any>):
   const id = (value: unknown) => named(value) && !index.systems.has(value as string) ? index.resolve(value as string).id : value
   const resolve = (record: Record<string, any>) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key, (SYSTEM_KEYS as readonly string[]).includes(key) ? id(value) : value]))
   return { ...resolve(args), ...(updates.length ? { updates: updates.map(resolve) } : {}) }
+}
+
+/** An infrastructure node by ID, name, "name (subtitle)" or service. */
+async function infraIdByName(workspaceId: string, ref: string): Promise<string> {
+  const wanted = ref.trim()
+  const rows = await queryDb(workspaceId, `
+    SELECT id FROM infra_nodes WHERE workspace_id = ?
+      AND (id = ? OR (status != 'dismissed' AND (lower(name) = lower(?) OR lower(service) = lower(?) OR (subtitle != '' AND lower(name || ' (' || subtitle || ')') = lower(?)))))`,
+    [workspaceId, wanted, wanted, wanted, wanted])
+  if (rows.length === 1) return rows[0].id
+  if (rows.length > 1) throw new Error(`"${ref}" names ${rows.length} infrastructure nodes; use "name (subtitle)" as the outline shows it.`)
+  throw new Error(`No infrastructure "${ref}". get_architecture scope "infra" lists it.`)
 }
 
 /** bind's liveId: a file path or system path as well as an ID. */
@@ -655,7 +667,7 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Systems are named by path, e.g. \"Platform API > Billing\". Scopes: outline (default; as many levels as fit, path opens a system or host) | find (query: a word; files: which system owns each path) | system (path: description, files, what it uses and what uses it) | cross_dependencies | infra | infra_catalog | changes | branches (other branches' work; id selects one to review).",
+    description: "Read the map. Systems are named by path (\"API > Billing\"). Scopes: outline (default; folds what does not fit; path opens a system or host) | find (query: a word; files: who owns each path) | system (path: what it holds, uses and is used by) | cross_dependencies (totals between systems; path: one system's, with file links) | infra (path: one node in full) | infra_catalog | changes | branches (other branches' work; id picks one).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -696,7 +708,7 @@ const CORE_TOOLS = [
       type: 'object',
       properties: {
         op: { type: 'string' },
-        id: { type: 'string' },
+        id: { type: 'string', description: 'The node, by name as the infra outline shows it' },
         service: { type: 'string', description: 'infra_catalog id or generic/<role>' },
         name: { type: 'string' },
         subtitle: { type: 'string' },
@@ -916,6 +928,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const call = routed?.tool ?? name
     if (routed) args = routed.args
     if (name === 'edit_systems' && !mappingAttemptId) args = await systemPathsToIds(project.workspaceId, args)
+    if (name === 'edit_infra' && typeof args.id === 'string' && args.id && args.op !== 'create') args = { ...args, id: await infraIdByName(project.workspaceId, args.id) }
 
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
@@ -929,6 +942,31 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         const { index } = await loadMap(project.workspaceId)
         const files = Array.isArray(args.files) ? args.files as string[] : typeof args.files === 'string' ? [args.files] : []
         result = files.length ? index.owners(files) : index.find(String(args.query ?? ''), Number(args.limit) || 20)
+        break
+      }
+
+      case 'map_cross': {
+        const { index } = await loadMap(project.workspaceId)
+        const at = args.path ? index.resolve(String(args.path)) : undefined
+        if (at) callerArgs.systemId = at.id
+        const pairs = await queryDb(project.workspaceId, `
+          SELECT f1.system_id AS src, f2.system_id AS dst, SUM(d.weight) AS weight, COUNT(*) AS links
+          FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+          WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+            AND f1.system_id IS NOT f2.system_id
+          GROUP BY f1.system_id, f2.system_id`, [project.workspaceId])
+        let fileLinks: any[] = []
+        if (at) {
+          const inside = index.subtree(at.id)
+          const marks = inside.map(() => '?').join(',')
+          fileLinks = await queryDb(project.workspaceId, `
+            SELECT f1.rel_path AS src, f2.rel_path AS dst, d.dependency_type AS kind, d.weight AS weight
+            FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+            WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+              AND COALESCE(f1.system_id IN (${marks}), 0) + COALESCE(f2.system_id IN (${marks}), 0) = 1
+            ORDER BY d.weight DESC, f1.rel_path LIMIT ?`, [project.workspaceId, ...inside, ...inside, Math.min(Number(args.limit) || 15, 100)])
+        }
+        result = crossDependencies(index, pairs.map((row: any) => ({ ...row, weight: Number(row.weight), links: Number(row.links) })), at, fileLinks)
         break
       }
 
@@ -2245,8 +2283,12 @@ Steps to execute:
           [project.workspaceId, project.workspaceId])) {
           names.set(row.id, row.name)
         }
-        result = infraSummary({
-          nodes: data.nodes ?? [],
+        // A path opens one node in full; without one, the outline.
+        const nodes = data.nodes ?? []
+        const only = args.path ? await infraIdByName(project.workspaceId, String(args.path)) : undefined
+        result = (only ? infraSummary : infraOutline)({
+          only,
+          nodes,
           edges: data.edges ?? [],
           contents: data.contents ?? [],
           requirements: data.requirements ?? [],

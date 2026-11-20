@@ -61,13 +61,15 @@ test('every architecture scope returns without error', async () => {
     ['outline', {}],
     ['find', { query: 'routes' }],
     ['find', { files: ['api/routes.py'] }],
-    ['cross_dependencies', { limit: 5 }],
+    ['cross_dependencies', {}],
     ['node', { id: fileId }],
     ['neighbors', { id: fileId, depth: 1 }],
     ['infra_for_files', { ids: [fileId] }],
   ]
   if (systemId) {
     scopes.push(['system_files', { id: systemId }])
+    scopes.push(['cross_dependencies', { path: systemId }])
+    scopes.push(['system', { path: systemId }])
     scopes.push(['systems', { ids: [systemId] }])
     scopes.push(['family', { id: systemId, depth: 1 }])
   }
@@ -346,9 +348,16 @@ test('agent setup plans are visible in infrastructure reads', async () => {
   const stale = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
   assert.equal(stale.isError, true)
   assert.match(stale.text, /record changed/)
-  const result = await client.callTool('get_architecture', { scope: 'infra' })
+  // The outline says a node has settings; opening it by name shows them.
+  const outline = await client.callTool('get_architecture', { scope: 'infra' })
+  assert.equal(outline.isError, false, outline.text)
+  assert.match(outline.text, /  Application data \([^)]*mongodb[^)]*\): .*\d+ settings?/)
+  assert.doesNotMatch(outline.text, /Indexes are created at startup/)
+  const result = await client.callTool('get_architecture', { scope: 'infra', path: 'Application data' })
   assert.equal(result.isError, false, result.text)
   assert.match(result.text, /database.migrations \(staging\): Indexes are created at startup \[planned by/)
+  // edit_infra takes the same name.
+  assert.equal((await client.callTool('edit_infra', { op: 'record', id: 'Application data' })).isError, false)
 })
 
 test('agents do not declare their work: Ambio opens a session for every turn it runs', async () => {

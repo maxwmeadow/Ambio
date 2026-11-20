@@ -108,6 +108,26 @@ export function ruleInstalled(file: AgentRuleFile): boolean {
   } catch { return false }
 }
 
+/**
+ * Brings an earlier release's rule up to date in place: a managed block whose
+ * checksum still matches (nobody edited it) and that says something other
+ * than today's rule is replaced. Nothing is created, and an edited block is
+ * left alone. Ambio runs this at launch, so a project set up before the rule
+ * shrank stops paying for the old workflow every session (DECISIONS
+ * 2026-11-19). Returns whether the file changed.
+ */
+export function upgradeAgentRule(file: AgentRuleFile): boolean {
+  let source: string
+  try { source = fs.readFileSync(file.path, 'utf8') } catch { return false }
+  const managed = managedBlock(source.replaceAll('\r\n', '\n'))
+  if (!managed || managed[2] === AGENT_RULE + '\n' || ruleInstalled(file)) return false
+  const raw = managedBlock(source)
+  if (!raw) return false
+  const newline = source.includes('\r\n') ? '\r\n' : '\n'
+  fs.writeFileSync(file.path, source.slice(0, raw.index) + ruleBlock(file).replaceAll('\n', newline) + source.slice(raw.index! + raw[0].length), 'utf8')
+  return true
+}
+
 /** Keep authored text verbatim, and refuse to overwrite an edited managed block. */
 export function installAgentRule(file: AgentRuleFile): void {
   const block = ruleBlock(file)

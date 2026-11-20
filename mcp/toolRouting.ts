@@ -41,7 +41,7 @@ const ARCHITECTURE_SCOPES: Record<string, string> = {
   node: 'get_node',
   neighbors: 'get_neighbors',
   family: 'get_family',
-  cross_dependencies: 'get_cross_system_dependencies',
+  cross_dependencies: 'map_cross',
   dependency_graph: 'get_call_graph',
   infra: 'list_infra',
   infra_for_files: 'get_infra_for_files',

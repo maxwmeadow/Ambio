@@ -365,6 +365,82 @@ export function systemDetail(index: MapIndex, system: MapSystem, links: SystemLi
   return lines.join('\n')
 }
 
+/** Code links between two systems: their summed weight and how many file links make it up. */
+export interface SystemPairLink { src: string | null; dst: string | null; weight: number; links: number }
+/** One file-to-file link across a boundary, as evidence. */
+export interface FileLink { src: string; dst: string; kind: string; weight: number }
+
+const PAIR_LINES = 40
+
+/**
+ * What crosses system boundaries. Without a path: totals between top-level
+ * systems, heaviest first. With one: what that system uses and what uses it,
+ * by the other system's path, and the heaviest file links as evidence.
+ */
+export function crossDependencies(index: MapIndex, pairs: SystemPairLink[], at?: MapSystem, fileLinks: FileLink[] = []): string {
+  const top = (id: string | null): string | null => {
+    let current = id && index.systems.get(id)
+    const seen = new Set<string>()
+    while (current && current.parentId && index.systems.has(current.parentId) && !seen.has(current.id)) {
+      seen.add(current.id)
+      current = index.systems.get(current.parentId)!
+    }
+    return current ? current.id : null
+  }
+  const name = (id: string | null) => id && index.systems.has(id) ? index.pathOf(id) : 'files in no system'
+  const sum = (map: Map<string, { weight: number; links: number }>, key: string, pair: SystemPairLink) => {
+    const entry = map.get(key) ?? { weight: 0, links: 0 }
+    entry.weight += pair.weight
+    entry.links += pair.links
+    map.set(key, entry)
+  }
+  const describe = (entry: { weight: number; links: number }) => `weight ${entry.weight}, ${entry.links} file link${entry.links === 1 ? '' : 's'}`
+  const sorted = (map: Map<string, { weight: number; links: number }>) => [...map].sort((a, b) => b[1].weight - a[1].weight)
+
+  if (!at) {
+    const totals = new Map<string, { weight: number; links: number }>()
+    for (const pair of pairs) {
+      const from = top(pair.src), to = top(pair.dst)
+      if (from === to) continue
+      sum(totals, JSON.stringify([from, to]), pair)
+    }
+    if (!totals.size) return 'No imports or calls cross between top-level systems.'
+    const rows = sorted(totals)
+    const lines = ['Between top-level systems, heaviest first:']
+    for (const [key, entry] of rows.slice(0, PAIR_LINES)) {
+      const [from, to] = JSON.parse(key) as [string | null, string | null]
+      lines.push(`  ${name(from)} uses ${name(to)} (${describe(entry)})`)
+    }
+    if (rows.length > PAIR_LINES) lines.push(`  +${rows.length - PAIR_LINES} lighter pairs`)
+    lines.push('A system\'s own links, down to files: path "<its path>".')
+    return lines.join('\n')
+  }
+
+  const inside = new Set(index.subtree(at.id))
+  const uses = new Map<string, { weight: number; links: number }>()
+  const usedBy = new Map<string, { weight: number; links: number }>()
+  for (const pair of pairs) {
+    const from = !!pair.src && inside.has(pair.src), to = !!pair.dst && inside.has(pair.dst)
+    if (from && !to) sum(uses, name(pair.dst), pair)
+    else if (to && !from) sum(usedBy, name(pair.src), pair)
+  }
+  const lines = [`${index.pathOf(at.id)} across its boundary:`]
+  const block = (label: string, map: Map<string, { weight: number; links: number }>) => {
+    if (!map.size) return
+    lines.push(`${label}:`)
+    for (const [other, entry] of sorted(map).slice(0, PAIR_LINES)) lines.push(`  ${other} (${describe(entry)})`)
+    if (map.size > PAIR_LINES) lines.push(`  +${map.size - PAIR_LINES} more`)
+  }
+  block('Uses', uses)
+  block('Used by', usedBy)
+  if (!uses.size && !usedBy.size) lines.push('No imports or calls to or from other systems.')
+  if (fileLinks.length) {
+    lines.push('Heaviest file links:')
+    for (const link of fileLinks) lines.push(`  ${link.src} -> ${link.dst} (${link.kind.toLowerCase()}, ${link.weight})`)
+  }
+  return lines.join('\n')
+}
+
 function hostLabel(host: MapHost): string {
   return host.subtitle ? `${host.name}: ${host.subtitle}` : host.name
 }
