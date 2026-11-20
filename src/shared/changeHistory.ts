@@ -5,8 +5,11 @@
  *
  * Turns are the agent turns Ambio ran (Ambio chat and every CLI it starts):
  * Ambio snapshots the checkout when each starts and ends, so edits made by a
- * script or the shell count as much as an edit tool's. Work Ambio did not run
- * appears as the commits that recorded it, and as what is not committed yet.
+ * script or the shell count as much as an edit tool's. The history lists them
+ * by conversation, each with its net change from before its first turn to
+ * after its last, so what a later turn undid or rewrote never shows. Work Ambio
+ * did not run appears as the commits that recorded it, and as what is not
+ * committed yet.
  */
 
 /** Window event: something changed that Review Changes, when open, should show. */
@@ -53,6 +56,42 @@ export interface HistoryTurn {
   ownCheckout?: boolean
 }
 
+/**
+ * One conversation's turns as one entry: the code and the map as they were
+ * before its first turn against how its latest turn left them. What happened
+ * between turns is not shown, only where the conversation ended up.
+ */
+export interface HistoryConversation {
+  kind: 'conversation'
+  /** The conversation's id. */
+  id: string
+  workspaceId: string
+  rootPath: string
+  /** The first request, as the person wrote it. */
+  title: string
+  /** The agent of the latest turn, as a person names it. */
+  agent: string
+  model?: string
+  /** When the first turn started. */
+  startedAt: number
+  /** When the latest turn started: where the conversation sits in the history. */
+  lastAt: number
+  /** When the latest turn ended; absent while it runs. */
+  endedAt?: number
+  /** How the latest turn went. */
+  outcome: TurnOutcome
+  turns: number
+  /** When archd saved the map before the first turn and after the latest. */
+  mapSince?: number
+  mapUntil?: number
+  /** The checkout before the first turn and after the latest; without after, the checkout now. */
+  before?: string
+  after?: string
+  /** The net change across every turn. */
+  files: ChangedFile[]
+  ownCheckout?: boolean
+}
+
 export interface HistoryCommit {
   kind: 'commit'
   /** The commit hash. */
@@ -74,7 +113,7 @@ export interface HistoryWorking {
   files: ChangedFile[]
 }
 
-export type HistoryEntry = HistoryTurn | HistoryCommit | HistoryWorking
+export type HistoryEntry = HistoryConversation | HistoryCommit | HistoryWorking
 
 export interface HistoryList {
   /** The checkout is a Git repository; without one there are no code changes. */
@@ -84,7 +123,7 @@ export interface HistoryList {
   entries: HistoryEntry[]
 }
 
-export type HistorySource = { kind: 'turn'; id: string } | { kind: 'commit'; id: string } | { kind: 'working' }
+export type HistorySource = { kind: 'conversation'; id: string } | { kind: 'turn'; id: string } | { kind: 'commit'; id: string } | { kind: 'working' }
 
 export interface HistoryFileVersions {
   path: string
@@ -100,27 +139,27 @@ export interface HistoryWindow {
   id: string
   since: number
   until: number
-  /** Time inside the window that belongs to another entry (a turn). */
+  /** Time inside the window that belongs to another entry (a conversation). */
   exclude?: Array<[number, number]>
 }
 
 /** The span of time whose map changes belong to an entry. */
 export function entryWindow(entry: HistoryEntry, now = Date.now()): { since: number; until: number } {
-  if (entry.kind === 'turn') return { since: entry.mapSince ?? entry.startedAt, until: entry.mapUntil ?? entry.endedAt ?? now }
+  if (entry.kind === 'conversation') return { since: entry.mapSince ?? entry.startedAt, until: entry.outcome === 'running' ? now : entry.mapUntil ?? entry.endedAt ?? now }
   if (entry.kind === 'commit') return { since: entry.parentAt ?? entry.at - 24 * 60 * 60 * 1000, until: entry.at }
   return { since: entry.since, until: now }
 }
 
-/** The windows to ask archd about: turns own their time, so the rest leave it out. */
+/** The windows to ask archd about: conversations own their time, so the rest leave it out. */
 export function historyWindows(entries: HistoryEntry[], now = Date.now()): HistoryWindow[] {
-  const turns = entries.filter((entry): entry is HistoryTurn => entry.kind === 'turn').map(entry => {
+  const owned = entries.filter((entry): entry is HistoryConversation => entry.kind === 'conversation').map(entry => {
     const window = entryWindow(entry, now)
     return [window.since, window.until] as [number, number]
   })
   return entries.map(entry => {
     const window = entryWindow(entry, now)
-    if (entry.kind === 'turn') return { id: entry.id, ...window }
-    const exclude = turns.filter(([since, until]) => until > window.since && since < window.until)
+    if (entry.kind === 'conversation') return { id: entry.id, ...window }
+    const exclude = owned.filter(([since, until]) => until > window.since && since < window.until)
     return { id: entry.id, ...window, ...(exclude.length ? { exclude } : {}) }
   })
 }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
@@ -135,6 +136,34 @@ export interface AgentDriver {
    * the stop. Best effort: it reports nothing rather than failing the turn.
    */
   follow?(session: { sessionId: string, since: number, env: NodeJS.ProcessEnv, report: (event: DriverOutput['events'][number]) => void, note: (text: string) => void }): () => void
+  /** The name the host's own app gave the session, when it keeps one. Best effort. */
+  sessionTitle?(sessionId: string, env: NodeJS.ProcessEnv): string | undefined
+}
+
+/**
+ * The title Claude Code gives a session (an "ai-title" record in its
+ * transcript, under ~/.claude/projects), when it wrote one; the latest wins.
+ */
+export function claudeSessionTitle(sessionId: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
+  if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) return undefined
+  const projects = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects')
+  let folders: string[]
+  try { folders = fs.readdirSync(projects) } catch { return undefined }
+  for (const folder of folders) {
+    const file = join(projects, folder, `${sessionId}.jsonl`)
+    let text: string
+    try { text = fs.readFileSync(file, 'utf8') } catch { continue }
+    let title: string | undefined
+    for (const line of text.split('\n')) {
+      if (!line.includes('"ai-title"')) continue
+      try {
+        const record = JSON.parse(line)
+        if (record?.type === 'ai-title' && typeof record.aiTitle === 'string' && record.aiTitle.trim()) title = record.aiTitle
+      } catch { /* a line being written */ }
+    }
+    return title
+  }
+  return undefined
 }
 
 const NOTHING: DriverOutput = { events: [] }
@@ -357,6 +386,7 @@ function claudePermissions(turn: DriverTurn): string[] {
 
 const claudeCode: AgentDriver = {
   resumable: true,
+  sessionTitle: (sessionId, env) => claudeSessionTitle(sessionId, env),
   stream: claudeStream,
   access: ['ask', 'edits', 'auto', 'full'],
   plan(turn) {

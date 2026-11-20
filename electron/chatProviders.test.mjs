@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { ChatProviders, providerUrl } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
-import { chatAgentConfig, normalizeChatMessages } from './agentChat.ts'
+import { chatAgentConfig, chatTitle, normalizeChatMessages } from './agentChat.ts'
 import { chatContextWindow } from '../src/shared/agentChat.ts'
 
 const secure = { available: () => true, encrypt: value => Buffer.from(`encrypted:${value}`), decrypt: value => value.toString().slice(10) }
@@ -106,4 +106,22 @@ test('message normalization renders text, the model\'s reasoning and tool activi
   const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [{ id: 'a', type: 'text', text: 'Hello' }, { id: 'b', type: 'reasoning', text: 'Checking the map first' }, { id: 'e', type: 'reasoning', text: '  ' }, { id: 'c', type: 'text', text: 'injected', synthetic: true }, { id: 'd', type: 'tool', tool: 'read', state: { status: 'completed', output: 'source' } }] }])
   // Reasoning is shown collapsed in the transcript; an empty one is left out.
   assert.deepEqual(result[0].parts.map(part => [part.kind, part.text]), [['text', 'Hello'], ['reasoning', 'Checking the map first'], ['tool', 'source']])
+})
+
+test('Ambio chat takes the conversation title out of replies and reasoning, and reads it once', () => {
+  const messages = [
+    { info: { id: 'u', role: 'user' }, parts: [{ id: 'p', type: 'text', text: 'Add a route' }, { id: 'q', type: 'text', text: 'title instruction', synthetic: true }] },
+    { info: { id: 'm', role: 'assistant' }, parts: [
+      { id: 'r', type: 'reasoning', text: 'Start with <ambio-title>Item route</ambio-title> then work.' },
+      { id: 'a', type: 'text', text: '<ambio-title>Item quantity route</ambio-title>\nAdded the route.' },
+      { id: 'b', type: 'text', text: '<ambio-title>Item quantity route</ambio-title>' },
+    ] },
+  ]
+  const result = normalizeChatMessages(messages)
+  assert.deepEqual(result.map(message => message.parts.map(part => [part.kind, part.text])), [
+    [['text', 'Add a route']],
+    [['reasoning', 'Start with then work.'], ['text', 'Added the route.']],
+  ])
+  assert.equal(chatTitle(messages), 'Item quantity route')
+  assert.equal(chatTitle([messages[0]]), undefined)
 })

@@ -211,3 +211,34 @@ test('overlapping runs are blocked, Stop kills the managed process, and a restar
   await runner.stop('ws', run.key)
   await state(runner, 'ws', 'stopped')
 })
+
+test('the title an agent writes never reaches its reply, even while it streams, and names the conversation', async t => {
+  const root = fixture(t)
+  const titles = []
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn, async () => {}, undefined, title => titles.push(title))
+  // The host streams its reply in pieces that split the tag, then sends it whole.
+  const lines = [
+    { session: 'abc' },
+    { partial: '<ambio-ti' }, { partial: 'tle>Fix the lo' }, { partial: 'gin page</ambio-title>\nFixed the ' }, { partial: 'redirect.' },
+    { event: { kind: 'text', text: '<ambio-title>Fix the login page</ambio-title>\nFixed the redirect.' } },
+    { event: { kind: 'thinking', text: 'I will start with <ambio-title>Fix the login page</ambio-title> as asked.' } },
+    { event: { kind: 'text', text: '<ambio-title>Only a title</ambio-title>' } },
+  ]
+  const code = `process.stdin.resume(); process.stdin.on('end', () => { for (const line of ${JSON.stringify(lines)}) console.log(JSON.stringify(line)) })`
+  const driver = {
+    resumable: false,
+    read: line => { const item = JSON.parse(line); return { ...(item.session ? { sessionId: item.session } : {}), ...(item.partial ? { partial: item.partial } : {}), events: item.event ? [item.event] : [] } },
+    sessionTitle: id => id === 'abc' ? '  Login redirect fix. ' : undefined,
+  }
+  const run = await runner.start(input(root, { messageId: 'first', threadId: 'thread-1', args: ['-e', code], driver }))
+  await state(runner, 'ws', 'completed', run.key)
+  const events = runner.events('ws', run.key)
+  for (const event of events) assert.ok(!/ambio-title|Fix the login page|Only a title/.test(event.text ?? ''), JSON.stringify(event))
+  assert.deepEqual(events.filter(event => event.kind === 'text').map(event => event.text), ['Fixed the redirect.'])
+  assert.equal(events.find(event => event.kind === 'thinking').text, 'I will start with as asked.')
+  assert.deepEqual(titles.map(({ threadId, title, source }) => [threadId, title, source]).filter((item, index, all) => all.findIndex(other => other.join() === item.join()) === index), [
+    ['thread-1', 'Fix the login page', 'agent'],
+    ['thread-1', 'Only a title', 'agent'],
+    ['thread-1', 'Login redirect fix', 'native'],
+  ])
+})

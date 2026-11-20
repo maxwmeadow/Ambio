@@ -3,7 +3,7 @@ import os from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import type { ChangedFile, HistoryCommit, HistoryEntry, HistoryFileVersions, HistoryList, HistorySource, HistoryTurn, HistoryWorking, TurnOutcome } from '../src/shared/changeHistory.ts'
+import type { ChangedFile, HistoryCommit, HistoryConversation, HistoryEntry, HistoryFileVersions, HistoryList, HistorySource, HistoryTurn, HistoryWorking, TurnOutcome } from '../src/shared/changeHistory.ts'
 
 /**
  * The record behind Review Changes: each agent turn Ambio runs, with the
@@ -119,6 +119,17 @@ export async function changedFiles(root: string, from: string, to: string): Prom
   }).sort((a, b) => a.path.localeCompare(b.path))
 }
 
+/**
+ * A conversation's two ends: the checkout before its earliest kept turn, and
+ * after its latest, or none while that turn still runs (the checkout now).
+ */
+function conversationSpan(turns: HistoryTurn[]): { before?: string; after?: string; running: boolean } {
+  const last = turns[turns.length - 1]
+  const running = last?.outcome === 'running'
+  const before = turns.find(turn => turn.before)?.before
+  return { ...(before ? { before } : {}), ...(!running && last?.after ? { after: last.after } : {}), running }
+}
+
 const sameRoot = (a: string, b: string) => {
   const canonical = (path: string) => { try { return fs.realpathSync(path) } catch { return resolve(path) } }
   const left = canonical(a); const right = canonical(b)
@@ -142,6 +153,8 @@ export interface ChangeHistoryOptions {
   settleMs?: number
   /** A turn started or ended: Review Changes, if open, reads the history again. */
   onChange?: (workspaceId: string) => void
+  /** What the conversation's agent named it, when it did; otherwise its first request is its title. */
+  title?: (workspaceId: string, conversationId: string) => string | undefined
 }
 
 export class ChangeHistory {
@@ -278,14 +291,47 @@ export class ChangeHistory {
     await this.recover(workspaceId, this.read(workspaceId))
     const turns = this.read(workspaceId).filter(turn => sameRoot(turn.rootPath, rootPath))
     const isGit = (await git(rootPath, ['rev-parse', '--is-inside-work-tree'])).code === 0
-    const entries: HistoryEntry[] = [...turns]
+    const entries: HistoryEntry[] = await this.conversations(turns, isGit)
     if (isGit) {
       const [commits, working] = await Promise.all([this.commits(rootPath, turns).catch(() => []), this.working(rootPath, turns).catch(() => null)])
       entries.push(...commits)
       if (working) entries.push(working)
     }
-    const at = (entry: HistoryEntry) => entry.kind === 'turn' ? entry.startedAt : entry.kind === 'commit' ? entry.at : Number.MAX_SAFE_INTEGER
+    const at = (entry: HistoryEntry) => entry.kind === 'conversation' ? entry.lastAt : entry.kind === 'commit' ? entry.at : Number.MAX_SAFE_INTEGER
     return { git: isGit, rootPath, entries: entries.sort((a, b) => at(b) - at(a)) }
+  }
+
+  /**
+   * Each conversation's turns as one entry, compared from before its first
+   * turn to after its latest (or the checkout now, while one runs): a file a
+   * turn wrote and a later turn put back is not listed.
+   */
+  private async conversations(turns: HistoryTurn[], isGit: boolean): Promise<HistoryConversation[]> {
+    const byConversation = new Map<string, HistoryTurn[]>()
+    for (const turn of [...turns].sort((a, b) => a.startedAt - b.startedAt)) {
+      const group = byConversation.get(turn.conversationId)
+      if (group) group.push(turn)
+      else byConversation.set(turn.conversationId, [turn])
+    }
+    return Promise.all([...byConversation.values()].map(async group => {
+      const first = group[0]
+      const last = group[group.length - 1]
+      const span = conversationSpan(group)
+      let files: ChangedFile[] = []
+      if (isGit && span.before) {
+        const to = span.after ?? (span.running ? await snapshotTree(last.rootPath).catch(() => null) : null)
+        if (to) files = await changedFiles(last.rootPath, span.before, to).catch(() => [])
+      }
+      return {
+        kind: 'conversation', id: first.conversationId, workspaceId: first.workspaceId, rootPath: last.rootPath,
+        title: this.options.title?.(first.workspaceId, first.conversationId) || first.title, agent: last.agent, ...(last.model ? { model: last.model } : {}),
+        startedAt: first.startedAt, lastAt: last.startedAt, ...(last.endedAt ? { endedAt: last.endedAt } : {}),
+        outcome: last.outcome, turns: group.length,
+        ...(first.mapSince ? { mapSince: first.mapSince } : {}), ...(last.mapUntil ? { mapUntil: last.mapUntil } : {}),
+        ...(span.before ? { before: span.before } : {}), ...(span.after ? { after: span.after } : {}),
+        files, ...(group.some(turn => turn.ownCheckout) ? { ownCheckout: true } : {}),
+      } satisfies HistoryConversation
+    }))
   }
 
   /** Recent commits on the checkout's branch, but not those an agent made during a turn: the turn shows them. */
@@ -338,11 +384,18 @@ export class ChangeHistory {
   async versions(workspaceId: string, rootPath: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> {
     if (!path || path.split(/[\\/]/).includes('..') || (previousPath && previousPath.split(/[\\/]/).includes('..'))) throw new Error('Invalid path.')
     let from: string | null; let to: string | null
-    if (source.kind === 'turn') {
+    let live = false
+    if (source.kind === 'conversation') {
+      const group = this.read(workspaceId).filter(item => item.conversationId === source.id).sort((a, b) => a.startedAt - b.startedAt)
+      const span = conversationSpan(group)
+      if (!span.before) throw new Error('This conversation kept no copy of the code.')
+      rootPath = group[group.length - 1].rootPath
+      from = span.before; to = span.after ?? null; live = !to
+    } else if (source.kind === 'turn') {
       const turn = this.read(workspaceId).find(item => item.id === source.id)
       if (!turn?.before) throw new Error('This turn kept no copy of the code.')
       rootPath = turn.rootPath
-      from = turn.before; to = turn.after ?? null
+      from = turn.before; to = turn.after ?? null; live = !to
     } else if (source.kind === 'commit') {
       if (!/^[0-9a-f]{7,64}$/.test(source.id)) throw new Error('Invalid commit.')
       const parent = await git(rootPath, ['rev-parse', '-q', '--verify', `${source.id}^`])
@@ -363,7 +416,7 @@ export class ChangeHistory {
     }
     const before = await blob(from, previousPath ?? path)
     // A turn that is still running is compared with the checkout as it is now.
-    const after = source.kind === 'working' || (source.kind === 'turn' && !to) ? disk(path) : await blob(to, path)
+    const after = source.kind === 'working' || live ? disk(path) : await blob(to, path)
     const tooLarge = (before?.length ?? 0) > MAX_VERSION_BYTES || (after?.length ?? 0) > MAX_VERSION_BYTES
     const binary = [before, after].some(side => side && side.subarray(0, 8000).includes(0))
     if (tooLarge || binary) return { path, before: null, after: null, ...(binary ? { binary: true } : {}), ...(tooLarge ? { tooLarge: true } : {}) }

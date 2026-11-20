@@ -87,6 +87,8 @@ export interface CodexAppServerTurn {
   onUsage?: (usage: DeliveryUsage) => void
   onReady?: (ready: boolean) => void
   onServer?: (userAgent: string) => void
+  /** Codex named the thread (thread/name/updated). */
+  onThreadName?: (name: string) => void
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 }
 
@@ -246,6 +248,10 @@ export class CodexAppServer {
     }
     const params = message.params ?? {}
     if (message.id !== undefined) { void this.serverRequest(message.id, message.method, params); return }
+    if (message.method === 'thread/name/updated') {
+      if (params.threadId === this.threadId && typeof params.threadName === 'string' && params.threadName.trim()) this.turn.onThreadName?.(params.threadName)
+      return
+    }
     if (message.method === 'serverRequest/resolved') { this.approvals.get(params.requestId)?.abort('resolved'); this.approvals.delete(params.requestId); return }
     if (message.method === 'thread/started' && (params.thread?.parentThreadId === this.threadId || this.agents.has(params.thread?.parentThreadId))) {
       const thread = params.thread

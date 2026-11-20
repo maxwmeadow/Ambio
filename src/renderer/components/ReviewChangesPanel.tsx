@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useGraphStore } from '../store/graphStore'
 import { entryFiles, isEmptyEntry, useHistoryStore } from '../store/historyStore'
-import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
+import { diffTabId, useSourcePreviewStore, type DiffRequest } from '../store/sourcePreviewStore'
 import { buildDeltaReview, deltaHeadline, deltaWindow } from '../canvas/deltaReview.ts'
 import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
 import { codeFitNoticeBody, openMakeCodeMatch } from '../canvas/codeFit.ts'
 import { reviewMarkdown } from '../canvas/reviewMarkdown.ts'
 import { raiseFailure, raiseNotice } from '../store/interruptionStore.ts'
 import { lineCounts, type ChangedFile, type HistoryEntry } from '../../shared/changeHistory'
-import type { DeltaClaim, DeltaSummary, DeltaWorkSession } from '../../shared/types'
+import type { DeltaClaim, DeltaSummary } from '../../shared/types'
 import { Chevron } from './ui/Chevron'
 
 /**
@@ -35,17 +36,17 @@ function dayLabel(at: number, now = new Date()): string {
   return day.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' })
 }
 
-const entryTime = (entry: HistoryEntry) => entry.kind === 'turn' ? entry.startedAt : entry.kind === 'commit' ? entry.at : Date.now()
+const entryTime = (entry: HistoryEntry) => entry.kind === 'conversation' ? entry.lastAt : entry.kind === 'commit' ? entry.at : Date.now()
 
 function entryTitle(entry: HistoryEntry): string {
-  if (entry.kind === 'turn') return entry.title || 'Agent turn'
+  if (entry.kind === 'conversation') return entry.title || 'Agent conversation'
   if (entry.kind === 'commit') return entry.subject || 'Commit'
   return 'Not committed yet'
 }
 
 /** Who and when, as a person says it. */
 function entryOrigin(entry: HistoryEntry): string {
-  if (entry.kind === 'turn') return [entry.agent, entry.model, clock(entry.startedAt)].filter(Boolean).join(', ')
+  if (entry.kind === 'conversation') return [entry.agent, entry.model, entry.turns > 1 ? `${entry.turns} turns` : '', clock(entry.lastAt)].filter(Boolean).join(', ')
   if (entry.kind === 'commit') return `Commit ${entry.id.slice(0, 7)} by ${entry.author}, ${clock(entry.at)}`
   if (!entry.since) return 'Since the repository was created'
   return `Since the last ${entry.afterTurn ? 'agent turn' : 'commit'}, ${dayLabel(entry.since).toLowerCase()} at ${clock(entry.since)}`
@@ -63,11 +64,11 @@ function readableEvidence(claim: DeltaClaim) {
   })
 }
 
-function FileRow({ file, onOpen }: { file: ChangedFile; onOpen: () => void }) {
+function FileRow({ file, onOpen, active }: { file: ChangedFile; onOpen: () => void; active?: boolean }) {
   const name = file.path.split('/').pop() ?? file.path
   const folder = file.path.slice(0, file.path.length - name.length).replace(/\/$/, '')
   return <li>
-    <button type="button" className="review-changes__file" onClick={onOpen}
+    <button type="button" className="review-changes__file" onClick={onOpen} aria-current={active ? 'true' : undefined}
       title={`${STATUS_WORDS[file.status]}: ${file.previousPath ? `${file.previousPath} to ${file.path}` : file.path}`}>
       <span className="review-changes__status" data-status={file.status} aria-label={STATUS_WORDS[file.status]}>{STATUS_LETTERS[file.status]}</span>
       <span className="review-changes__file-name">{name}</span>
@@ -121,30 +122,99 @@ function ClaimRow({ claim, active, onSelect, undo, onUndo, actionLabel }: {
   </li>
 }
 
-/** What an agent said it did, once per entry rather than under each map change. */
-function SessionReport({ session, title }: { session: DeltaWorkSession; title: string }) {
-  const sameAsTitle = (text: string) => text.trim().toLowerCase().replace(/[.\s]+$/, '') === title.trim().toLowerCase().replace(/[.\s]+$/, '')
-  const said = session.summary || (sameAsTitle(session.goal) ? '' : session.goal)
-  if (!said && !session.notes.length) return null
-  return <div className="review-changes__report">
-    <span className="review-changes__report-by">{session.agent || 'The agent'} {session.endedAt ? 'reported' : 'is still working'}</span>
-    {said && <p>{said}</p>}
-    {session.notes.length > 0 && <ul>{session.notes.map((note, index) => <li key={index}>{note.text}</li>)}</ul>}
+/** Most diffs one Code choice opens as tabs; the rest wait in the sidebar's list. */
+const CODE_TABS = 8
+
+function diffRequest(entry: HistoryEntry, file: ChangedFile, workspaceId: string): DiffRequest {
+  const source = entry.kind === 'working' ? { kind: 'working' as const } : { kind: entry.kind, id: entry.id }
+  const fileId = useGraphStore.getState().files.find(item => item.relPath.replace(/\\/g, '/') === file.path)?.id
+  return { workspaceId, source, path: file.path, ...(file.previousPath ? { previousPath: file.previousPath } : {}), status: file.status, origin: entryOrigin(entry), ...(fileId ? { fileId } : {}) }
+}
+
+/** Open an entry's files as diff tabs in Code, the first one in front. */
+function openCode(entry: HistoryEntry, files: ChangedFile[], workspaceId: string) {
+  const preview = useSourcePreviewStore.getState()
+  const requests = files.slice(0, CODE_TABS).map(file => diffRequest(entry, file, workspaceId))
+  for (const request of requests) preview.openDiff(request)
+  if (requests.length) preview.activate(diffTabId(requests[0]))
+}
+
+type Review = ReturnType<typeof buildDeltaReview>
+
+function copyEntry(entry: HistoryEntry, map: DeltaSummary | undefined, review: Review, code: ChangedFile[] | 'loading' | 'error' | undefined) {
+  const window_ = map ? deltaWindow(map.since, map.until) : ''
+  const text = [
+    `### ${entryTitle(entry)}`, '', entryOrigin(entry), '',
+    ...(map && review.claims.length ? [reviewMarkdown({ headline: deltaHeadline(review), window: window_, claims: [...review.claims, ...review.internalClaims], sessions: review.sessionList, projectName: useGraphStore.getState().currentProject?.name }), ''] : []),
+    ...(Array.isArray(code) && code.length ? ['**Files**', '', ...code.map(file => `- ${STATUS_WORDS[file.status]} \`${file.path}\`${file.binary ? '' : ` (+${file.additions} −${file.deletions})`}`)] : []),
+  ].join('\n')
+  const copied = globalThis.window.ambio?.copyText ? globalThis.window.ambio.copyText(text) : navigator.clipboard.writeText(text)
+  void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", String(error)))
+}
+
+function useReview(map: DeltaSummary | undefined): Review {
+  const files = useGraphStore(state => state.files)
+  const systems = useGraphStore(state => state.systems)
+  const known = useMemo(() => new Set([...files.map(file => file.id), ...systems.map(system => system.id)]), [files, systems])
+  return useMemo(() => buildDeltaReview(map ?? null, known), [map, known])
+}
+
+/** What an open entry offers: its map changes or its code, one at a time. */
+function EntryChoices({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: DeltaSummary | undefined; gitRepo: boolean; inCode: boolean }) {
+  const { workspaceId, commitFiles, mapError, select, showDetail, loadCommitFiles } = useHistoryStore()
+  const review = useReview(map)
+  const code = entryFiles(entry, commitFiles)
+  useEffect(() => { if (entry.kind === 'commit') void loadCommitFiles(entry.id) }, [entry, loadCommitFiles])
+
+  const claimCount = review.claims.length
+  const internalCount = review.internalClaims.length
+  const mapLine = !map ? (mapError ? 'Unavailable right now' : 'Reading the map…')
+    : claimCount ? `${claimCount} ${claimCount === 1 ? 'change' : 'changes'}`
+      : internalCount ? `${internalCount} inside systems`
+        : 'No changes to the architecture'
+  const files = Array.isArray(code) ? code : []
+  const lines = lineCounts(files)
+  const noCopy = entry.kind === 'conversation' && !entry.before
+  const codeLine = !gitRepo ? 'Not a Git repository'
+    : code === 'loading' || code === undefined ? 'Reading the commit…'
+      : code === 'error' ? "Couldn't read this commit's files"
+        : noCopy ? 'No copy of the code was kept'
+          : files.length === 0 ? 'No files changed'
+            : <>{files.length} {files.length === 1 ? 'file' : 'files'}{!!(lines.additions || lines.deletions) && <> <span data-sign="add">+{lines.additions}</span> <span data-sign="remove">−{lines.deletions}</span></>}</>
+
+  const openMap = () => {
+    if (inCode) useSourcePreviewStore.getState().hide()
+    select(entry.id)
+    showDetail(entry.id, 'map')
+  }
+  const openFiles = () => {
+    if (!workspaceId) return
+    openCode(entry, files, workspaceId)
+    showDetail(entry.id, 'code')
+  }
+  return <div className="review-changes__choices">
+    <button type="button" className="review-changes__choice" disabled={!claimCount && !internalCount} onClick={openMap}>
+      <span className="review-changes__choice-name">Map</span>
+      <span className="review-changes__choice-line">{mapLine}</span>
+      <Chevron />
+    </button>
+    <button type="button" className="review-changes__choice" disabled={!gitRepo || noCopy || files.length === 0} onClick={openFiles}>
+      <span className="review-changes__choice-name">Code</span>
+      <span className="review-changes__choice-line">{codeLine}</span>
+      <Chevron />
+    </button>
   </div>
 }
 
-function EntryBody({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: DeltaSummary | undefined; gitRepo: boolean; inCode: boolean }) {
-  const files = useGraphStore(state => state.files)
-  const systems = useGraphStore(state => state.systems)
+/** One entry's map changes, each framed on the canvas when chosen. */
+function MapDetail({ entry, map, inCode }: { entry: HistoryEntry; map: DeltaSummary | undefined; inCode: boolean }) {
   const claimId = useGraphStore(state => state.deltaClaimId)
-  const { workspaceId, commitFiles, mapError, select, loadCommitFiles } = useHistoryStore()
-  const [showInternal, setShowInternal] = useState(false)
+  const { workspaceId, commitFiles, select } = useHistoryStore()
+  const review = useReview(map)
+  // With nothing but changes inside systems, those are what there is to see.
+  const [showInternal, setShowInternal] = useState(!review.claims.length)
   const [undos, setUndos] = useState<Record<string, UndoState>>({})
-  const known = useMemo(() => new Set([...files.map(file => file.id), ...systems.map(system => system.id)]), [files, systems])
-  const review = useMemo(() => buildDeltaReview(map ?? null, known), [map, known])
   const claims = showInternal ? [...review.claims, ...review.internalClaims] : review.claims
-  const code = entryFiles(entry, commitFiles)
-  useEffect(() => { if (entry.kind === 'commit') void loadCommitFiles(entry.id) }, [entry, loadCommitFiles])
 
   const undo = useCallback(async (claim: DeltaClaim) => {
     if (!workspaceId || !claim.undoEventIds?.length) return
@@ -161,50 +231,52 @@ function EntryBody({ entry, map, gitRepo, inCode }: { entry: HistoryEntry; map: 
     if (inCode) useSourcePreviewStore.getState().hide()
     select(entry.id, claim.id)
   }
-  const openDiff = (file: ChangedFile) => {
-    if (!workspaceId) return
-    const source = entry.kind === 'working' ? { kind: 'working' as const } : { kind: entry.kind, id: entry.id }
-    const fileId = files.find(item => item.relPath.replace(/\\/g, '/') === file.path)?.id
-    useSourcePreviewStore.getState().openDiff({ workspaceId, source, path: file.path, ...(file.previousPath ? { previousPath: file.previousPath } : {}), status: file.status, origin: entryOrigin(entry), ...(fileId ? { fileId } : {}) })
-  }
-  const copy = () => {
-    const window_ = map ? deltaWindow(map.since, map.until) : ''
-    const text = [
-      `### ${entryTitle(entry)}`, '', entryOrigin(entry), '',
-      ...(map && review.claims.length ? [reviewMarkdown({ headline: deltaHeadline(review), window: window_, claims: [...review.claims, ...review.internalClaims], sessions: review.sessionList, projectName: useGraphStore.getState().currentProject?.name }), ''] : []),
-      ...(Array.isArray(code) && code.length ? ['**Files**', '', ...code.map(file => `- ${STATUS_WORDS[file.status]} \`${file.path}\`${file.binary ? '' : ` (+${file.additions} −${file.deletions})`}`)] : []),
-    ].join('\n')
-    const copied = globalThis.window.ambio?.copyText ? globalThis.window.ambio.copyText(text) : navigator.clipboard.writeText(text)
-    void copied.then(() => raiseNotice('review-copied', 'Copied as Markdown'), error => raiseFailure('review-copied', "Couldn't copy these changes", String(error)))
-  }
-
-  const fileCount = Array.isArray(code) ? code.length : 0
-  return <div className="review-changes__entry-body">
-    {review.sessionList.map(session => <SessionReport key={session.id} session={session} title={entryTitle(entry)} />)}
-    <section aria-label="Map changes">
-      <h4>Map{review.claims.length > 0 && <span>{review.claims.length}</span>}</h4>
-      {!map && !mapError && <p className="review-changes__quiet">Reading the map…</p>}
-      {!map && mapError && <p className="review-changes__quiet">The map's changes are unavailable right now.</p>}
-      {map && !claims.length && !review.internalClaims.length && <p className="review-changes__quiet">No changes to the architecture.</p>}
-      {claims.length > 0 && <ol className="ambio-delta__claims">{claims.map(claim => <ClaimRow key={claim.id} claim={claim}
-        active={claim.id === claimId && !inCode} onSelect={() => showClaim(claim)} undo={undos[claim.id]} onUndo={() => void undo(claim)}
-        actionLabel={inCode ? 'Show on Map' : 'Frame on the map'} />)}</ol>}
-      {review.internalClaims.length > 0 && <button type="button" className="ambio-delta__evidence-toggle" aria-pressed={showInternal} onClick={() => setShowInternal(!showInternal)}>
-        <Chevron expanded={showInternal} /> Changes inside systems ({review.internalClaims.length})
-      </button>}
-    </section>
-    <section aria-label="Code changes">
-      <h4>Code{fileCount > 0 && <span>{fileCount}</span>}</h4>
-      {!gitRepo ? <p className="review-changes__quiet">This folder isn't a Git repository, so Ambio can't keep its code changes.</p>
-        : code === 'loading' || code === undefined ? <p className="review-changes__quiet">Reading the commit…</p>
-          : code === 'error' ? <p className="review-changes__quiet">Couldn't read this commit's files.</p>
-            : entry.kind === 'turn' && !entry.before ? <p className="review-changes__quiet">No copy of the code was kept for this turn.</p>
-              : code.length === 0 ? <p className="review-changes__quiet">No files changed.</p>
-                : <ul className="review-changes__files">{code.map(file => <FileRow key={file.path} file={file} onOpen={() => openDiff(file)} />)}</ul>}
-    </section>
+  return <>
+    {!claims.length && <p className="review-changes__quiet">No changes to the architecture.</p>}
+    {claims.length > 0 && <ol className="ambio-delta__claims">{claims.map(claim => <ClaimRow key={claim.id} claim={claim}
+      active={claim.id === claimId && !inCode} onSelect={() => showClaim(claim)} undo={undos[claim.id]} onUndo={() => void undo(claim)}
+      actionLabel={inCode ? 'Show on Map' : 'Frame on the map'} />)}</ol>}
+    {review.internalClaims.length > 0 && review.claims.length > 0 && <button type="button" className="ambio-delta__evidence-toggle" aria-pressed={showInternal} onClick={() => setShowInternal(!showInternal)}>
+      <Chevron expanded={showInternal} /> Changes inside systems ({review.internalClaims.length})
+    </button>}
     <div className="review-changes__entry-actions">
-      <button type="button" className="ambio-delta__button" onClick={copy}>Copy as Markdown</button>
+      <button type="button" className="ambio-delta__button" onClick={() => copyEntry(entry, map, review, entryFiles(entry, commitFiles))}>Copy as Markdown</button>
     </div>
+  </>
+}
+
+/** One entry's files; the one in front in Code is marked, and any other opens on a click. */
+function CodeDetail({ entry, map }: { entry: HistoryEntry; map: DeltaSummary | undefined }) {
+  const { workspaceId, commitFiles } = useHistoryStore()
+  const active = useSourcePreviewStore(state => state.visible ? state.active : null)
+  const review = useReview(map)
+  const code = entryFiles(entry, commitFiles)
+  const files = Array.isArray(code) ? code : []
+  return <>
+    <ul className="review-changes__files">{files.map(file => {
+      const request = workspaceId ? diffRequest(entry, file, workspaceId) : null
+      return <FileRow key={file.path} file={file} active={!!request && active === diffTabId(request)}
+        onOpen={() => { if (request) useSourcePreviewStore.getState().openDiff(request) }} />
+    })}</ul>
+    <div className="review-changes__entry-actions">
+      <button type="button" className="ambio-delta__button" onClick={() => copyEntry(entry, map, review, code)}>Copy as Markdown</button>
+    </div>
+  </>
+}
+
+/** An entry's map or code half in the panel's place, with the way back to the list. */
+function EntryDetail({ entry, side, map, inCode }: { entry: HistoryEntry; side: 'map' | 'code'; map: DeltaSummary | undefined; inCode: boolean }) {
+  const back = useHistoryStore(state => state.back)
+  return <div className="review-changes__detail" data-side={side}>
+    <button type="button" className="review-changes__back" onClick={back}>
+      <Chevron direction="left" /> All changes
+    </button>
+    <div className="review-changes__detail-head">
+      <span className="review-changes__detail-side">{side === 'map' ? 'Map' : 'Code'}</span>
+      <span className="review-changes__entry-title">{entryTitle(entry)}</span>
+      <span className="review-changes__entry-meta"><span>{entryOrigin(entry)}</span></span>
+    </div>
+    {side === 'map' ? <MapDetail key={entry.id} entry={entry} map={map} inCode={inCode} /> : <CodeDetail entry={entry} map={map} />}
   </div>
 }
 
@@ -221,7 +293,7 @@ function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }:
   const lines = files ? lineCounts(files) : null
   // Changes inside systems wait behind their own toggle, so they don't count here.
   const mapCount = map?.claims?.filter(claim => !claim.internal).length ?? 0
-  const outcome = entry.kind === 'turn' && entry.outcome !== 'completed' ? OUTCOME_WORDS[entry.outcome] : ''
+  const outcome = entry.kind === 'conversation' && entry.outcome !== 'completed' ? OUTCOME_WORDS[entry.outcome] : ''
   return <li className="review-changes__entry" data-kind={entry.kind} data-expanded={expanded || undefined}
     data-history-entry={entry.id} data-selected={selected || undefined}>
     <button type="button" className="review-changes__entry-head" aria-expanded={expanded} onClick={onToggle}>
@@ -230,8 +302,8 @@ function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }:
         <span className="review-changes__entry-title">{entryTitle(entry)}</span>
         <span className="review-changes__entry-meta">
           <span>{entryOrigin(entry)}</span>
-          {outcome && <span data-outcome={entry.kind === 'turn' ? entry.outcome : undefined}>{outcome}</span>}
-          {entry.kind === 'turn' && entry.ownCheckout && <span>In its own worktree</span>}
+          {outcome && <span data-outcome={entry.kind === 'conversation' ? entry.outcome : undefined}>{outcome}</span>}
+          {entry.kind === 'conversation' && entry.ownCheckout && <span>In its own worktree</span>}
         </span>
         <span className="review-changes__entry-counts">
           {files && files.length > 0 && <span>{files.length} {files.length === 1 ? 'file' : 'files'}{lines && (lines.additions || lines.deletions) ? <> <span data-sign="add">+{lines.additions}</span> <span data-sign="remove">−{lines.deletions}</span></> : null}</span>}
@@ -239,17 +311,22 @@ function EntryRow({ entry, map, expanded, onToggle, gitRepo, inCode, selected }:
         </span>
       </span>
     </button>
-    {expanded && <EntryBody entry={entry} map={map} gitRepo={gitRepo} inCode={inCode} />}
+    {expanded && <EntryChoices entry={entry} map={map} gitRepo={gitRepo} inCode={inCode} />}
   </li>
 }
 
 export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' }) {
-  const { open, loading, error, list, maps, selected, select, close, load, workspaceId } = useHistoryStore()
+  const { open, loading, error, list, maps, selected, select, close, load, workspaceId, detail, back } = useHistoryStore()
   const codeVisible = useSourcePreviewStore(state => state.visible)
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   const inCode = placement === 'code'
   const shown = open && (inCode ? codeVisible : !codeVisible)
-  const entries = useMemo(() => (list?.entries ?? []).filter(entry => !isEmptyEntry(entry, maps[entry.id])), [list, maps])
+  // A conversation the person renamed is called by their name here too.
+  const renamed = useConversationPreferences(state => state.items)
+  const entries = useMemo(() => (list?.entries ?? []).filter(entry => !isEmptyEntry(entry, maps[entry.id])).map(entry => {
+    const title = entry.kind === 'conversation' && workspaceId ? renamed[conversationKey(workspaceId, entry.id)]?.title : undefined
+    return title ? { ...entry, title } : entry
+  }), [list, maps, renamed, workspaceId])
   const groups = useMemo(() => {
     const byDay: Array<{ label: string; entries: HistoryEntry[] }> = []
     for (const entry of entries) {
@@ -260,8 +337,9 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     }
     return byDay
   }, [entries])
+  const detailEntry = detail ? entries.find(entry => entry.id === detail.entryId) : undefined
 
-  // The newest entry opens with the panel, once: usually the turn that just ended.
+  // The newest entry opens with the panel, once: usually the conversation just worked in.
   // After that, what is open is the person's choice, closing the last one included.
   const opened = useRef(false)
   useEffect(() => {
@@ -279,8 +357,8 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return
       const target = event.target as HTMLElement | null
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) return
-      if (event.key === 'Escape') { close(); return }
-      if (event.key !== 'j' && event.key !== 'k') return
+      if (event.key === 'Escape') { if (detail) back(); else close(); return }
+      if (detail || (event.key !== 'j' && event.key !== 'k')) return
       const index = entries.findIndex(entry => entry.id === selected)
       const next = entries[Math.max(0, Math.min(entries.length - 1, index + (event.key === 'j' ? 1 : -1)))]
       if (!next) return
@@ -291,7 +369,7 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [shown, inCode, entries, selected, select, close])
+  }, [shown, inCode, entries, selected, select, close, detail, back])
 
   if (!shown) return null
   const toggle = (entry: HistoryEntry) => {
@@ -316,8 +394,9 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
         <button type="button" className="ambio-delta__button" onClick={() => { if (workspaceId) void load(workspaceId) }}>Try again</button>
       </div>}
       {!error && !list && loading && <p className="ambio-delta__empty">Reading the history…</p>}
-      {!error && list && !entries.length && <p className="ambio-delta__empty">Nothing has changed here yet. Each agent turn that changes something, and each commit, shows up here.</p>}
-      {groups.map(group => <section key={group.label} className="review-changes__day" aria-label={group.label}>
+      {!error && list && !entries.length && <p className="ambio-delta__empty">Nothing has changed here yet. Each agent conversation that changes something, and each commit, shows up here.</p>}
+      {detailEntry && detail ? <EntryDetail entry={detailEntry} side={detail.side} map={maps[detailEntry.id]} inCode={inCode} />
+        : groups.map(group => <section key={group.label} className="review-changes__day" aria-label={group.label}>
         <h3>{group.label}</h3>
         <ol>{group.entries.map(entry => <EntryRow key={entry.id} entry={entry} map={maps[entry.id]} expanded={expanded.has(entry.id)}
           onToggle={() => toggle(entry)} gitRepo={list?.git ?? false} inCode={inCode} selected={entry.id === selected && !inCode} />)}</ol>

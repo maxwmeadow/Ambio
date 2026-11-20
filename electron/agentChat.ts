@@ -12,6 +12,7 @@ import { mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { nativeFileTargets, patchFileTargets, scopedFileTargets } from './agentFileTargets.ts'
+import { hideTitle, TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
 
 type Json = Record<string, any>
 const MONITOR_INTERVAL = 1000
@@ -73,6 +74,21 @@ export interface ChatManagerOptions {
   turnStarted?: (conversation: ChatConversation, request: string, model: string) => Promise<void>
   /** That turn is over, however it ended, with the agent's last words when it said any. */
   turnEnded?: (conversation: ChatConversation, outcome: 'completed' | 'stopped' | 'failed', answer: string) => void
+  /** The agent named the conversation in its first reply. */
+  titled?: (conversation: ChatConversation, title: string) => void
+}
+
+/** The first title the agent wrote in a reply, before Ambio takes it out of the text. */
+export function chatTitle(messages: Json[]): string | undefined {
+  for (const item of messages) {
+    if (item.info?.role !== 'assistant') continue
+    for (const part of item.parts ?? []) {
+      if (part.type !== 'text' || part.ignored || part.synthetic) continue
+      const title = hideTitle(String(part.text ?? '')).title
+      if (title) return title
+    }
+  }
+  return undefined
 }
 
 // Ambio tools that only read the map. OpenCode names MCP tools <server>_<tool>.
@@ -107,8 +123,15 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
     id: item.info.id, role: item.info.role,
     ...(item.info.role === 'user' && CHAT_MODES.includes(String(item.info.agent).replace(/^ambio-/, '') as ChatMode) ? { mode: String(item.info.agent).replace(/^ambio-/, '') as ChatMode } : {}),
     parts: (item.parts ?? []).flatMap((part: Json) => {
-      if (part.type === 'text' && !part.ignored && !part.synthetic) return [{ id: part.id, kind: 'text', text: String(part.text ?? '') }]
-      if (part.type === 'reasoning' && String(part.text ?? '').trim()) return [{ id: part.id, kind: 'reasoning', text: String(part.text) }]
+      if (part.type === 'text' && !part.ignored && !part.synthetic) {
+        // The conversation's title is the agent's note to Ambio, never part of its reply.
+        const text = item.info.role === 'assistant' ? hideTitle(String(part.text ?? '')).text : String(part.text ?? '')
+        return item.info.role === 'assistant' && !text.trim() ? [] : [{ id: part.id, kind: 'text', text }]
+      }
+      if (part.type === 'reasoning') {
+        const text = hideTitle(String(part.text ?? '')).text
+        return text.trim() ? [{ id: part.id, kind: 'reasoning', text }] : []
+      }
       if (part.type === 'tool') {
         const files = root ? chatFileTargets(part, root) : []
         return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: [part.state?.title, part.state?.input ? JSON.stringify(part.state.input, null, 2) : '', part.state?.output, part.state?.error].filter(Boolean).join('\n').slice(0, 60000), ...(files.length ? { fileTargets: files } : {}) }]
@@ -457,16 +480,23 @@ export class AgentChat {
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
     const [messages, permissions, questions, status] = await Promise.all([this.call(runtime, `/session/${id}/message`), this.call(runtime, '/permission'), this.call(runtime, '/question'), this.call(runtime, '/session/status')])
     const normalized = normalizeChatMessages(messages, conversation.rootPath)
+    const named = conversation.titled || conversation.mappingAttemptId ? undefined : chatTitle(messages)
+    if (named) {
+      conversation.title = named; conversation.titled = true
+      this.persist()
+      this.options.titled?.(conversation, named)
+    }
     for (const [partId, streamed] of runtime.liveText) {
       if (streamed.sessionID !== id) continue
       let message = normalized.find(item => item.id === streamed.messageID)
       if (!message) { message = { id: streamed.messageID, role: 'assistant', parts: [] }; normalized.push(message) }
       const part = message.parts.find(item => item.id === partId)
+      const shown = hideTitle(streamed.text, true).text
       if (part) {
         // The harness has caught up with what was streamed; stop holding it.
-        if (streamed.text.length > part.text.length) part.text = streamed.text
+        if (shown.length > part.text.length) part.text = shown
         else runtime.liveText.delete(partId)
-      } else message.parts.push({ id: partId, kind: 'text', text: streamed.text })
+      } else if (shown.trim()) message.parts.push({ id: partId, kind: 'text', text: shown })
     }
     const safe = JSON.parse(this.options.providers.redact(JSON.stringify(normalized))) as ChatMessage[]
     this.history.set(id, safe)
@@ -530,6 +560,8 @@ export class AgentChat {
     conversation.model = model
     conversation.mode = input.mode; conversation.state = 'working'; conversation.error = undefined; conversation.updatedAt = Date.now()
     this.sending.add(conversation.id)
+    // A new conversation is titled by its first request until the agent names it in its reply.
+    const naming = conversation.title === 'New conversation' && !conversation.titled && !conversation.mappingAttemptId
     conversation.title = conversation.title === 'New conversation' ? input.text.trim().slice(0, 70) : conversation.title
     this.persist()
     let submitted = false
@@ -545,7 +577,7 @@ export class AgentChat {
         this.recordedTurns.add(conversation.id)
       }
       submitted = true
-      await this.call(runtime, `/session/${conversation.id}/prompt_async`, { agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`, model: { providerID: `ambio-${provider.id}`, modelID: model }, parts: [{ type: 'text', text: instruction }] })
+      await this.call(runtime, `/session/${conversation.id}/prompt_async`, { agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`, model: { providerID: `ambio-${provider.id}`, modelID: model }, parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])] })
       this.persist()
     } catch (error) {
       // A lost acknowledgement does not prove that the prompt was rejected.

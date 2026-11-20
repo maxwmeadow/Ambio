@@ -3879,11 +3879,11 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   }
   const now = Date.now()
   const turn = {
-    kind: 'turn', id: 'turn-1', workspaceId: 'demo', rootPath: '/demo', conversationId: 'c1', title: 'Move the canvas into shared types',
-    agent: 'Claude Code', model: 'opus', startedAt: now - 60000, endedAt: now - 1000, outcome: 'completed', before: 'a', after: 'b',
+    kind: 'conversation', id: 'c1', workspaceId: 'demo', rootPath: '/demo', title: 'Move the canvas into shared types',
+    agent: 'Claude Code', model: 'opus', startedAt: now - 60000, lastAt: now - 30000, endedAt: now - 1000, outcome: 'completed', turns: 3, before: 'a', after: 'b',
     files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 3, deletions: 1 }],
   }
-  const older = { ...turn, id: 'turn-0', title: 'Only answered a question', startedAt: now - 120000, endedAt: now - 110000, files: [] }
+  const older = { ...turn, id: 'c0', title: 'Only answered a question', startedAt: now - 120000, lastAt: now - 120000, endedAt: now - 110000, turns: 1, files: [] }
   await showHistory([turn, older], { [turn.id]: { since: 1, until: 4, files: [], edges: [], systems: [], claims: [moved], sessions: [], counts, empty: false } })
 
   const panel = page.getByRole('complementary', { name: 'Review Changes' })
@@ -3891,14 +3891,24 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await expect(reviewButton).toHaveClass(/ambio-chrome-button--active/)
   await expect(reviewButton).toHaveAttribute('aria-expanded', 'true')
   await expect(panel).toContainText('Move the canvas into shared types')
-  await expect(panel).toContainText('Claude Code, opus')
+  // One entry for the whole conversation, however many turns it took.
+  await expect(panel).toContainText('Claude Code, opus, 3 turns')
   await expect(panel).toContainText('1 map change')
   await expect(panel).not.toContainText('Only answered a question')
-  // The newest turn opens with the panel, its first map change framed on the canvas.
-  await expect(panel).toContainText(moved.title)
+  // The newest turn opens with the panel, its first map change framed on the canvas,
+  // and offers just two ways in: its map changes or its code.
   await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe(moved.id)
-  await expect(panel).toContainText('the rest of Shared Types is in src/shared/')
+  const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
+  const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
+  await expect(mapChoice).toContainText('1 change')
+  await expect(codeChoice).toContainText('1 file +3 −1')
+  await expect(panel).not.toContainText(moved.title)
   await expect(panel).not.toContainText('Mark reviewed')
+  await panel.screenshot({ path: 'test-results/review-history-list.png' })
+
+  await mapChoice.click()
+  await expect(panel).toContainText(moved.title)
+  await expect(panel).toContainText('the rest of Shared Types is in src/shared/')
   await panel.screenshot({ path: 'test-results/review-history-map.png' })
 
   await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
@@ -3914,8 +3924,11 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await panel.getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => undone).toEqual([41])
 
-  // A file opens as a diff in the Code workspace, where the history takes the sidebar.
-  await panel.locator('.review-changes__file').first().click()
+  // Back to the list, then Code opens the turn's files as diffs in the Code
+  // workspace, where its file list takes the sidebar.
+  await panel.getByRole('button', { name: 'All changes' }).click()
+  await expect(panel).not.toContainText(moved.title)
+  await codeChoice.click()
   await expect.poll(() => page.evaluate(() => {
     const store = (window as any).__ambioSourcePreviewStore.getState()
     return store.visible && store.tabs.find((tab: { id: string }) => tab.id === store.active)?.kind
@@ -3923,6 +3936,7 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   const codePanel = page.locator('.review-changes--code')
   await expect(codePanel).toBeVisible()
   await expect(codePanel).toContainText('Move the canvas into shared types')
+  await expect(codePanel.locator('.review-changes__file[aria-current]')).toContainText('AmbioCanvas.tsx')
   await page.locator('.source-preview-dialog').screenshot({ path: 'test-results/review-history-code.png' })
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().hide())
 
@@ -3933,7 +3947,7 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   expect(posted).toEqual([])
 })
 
-test('Review Changes folds changes inside systems and agent reports under their turn', async () => {
+test('Review Changes opens a turn with only changes inside systems on those changes', async () => {
   const now = Date.now()
   const session = { id: 'fix', workspaceId: 'demo', agent: 'Codex', goal: 'Fix the type error',
     summary: 'Updated the compass diagnostic.', startedAt: now - 60000, endedAt: now, notes: [], focusSystemIds: [], focusFileIds: [] }
@@ -3941,33 +3955,33 @@ test('Review Changes folds changes inside systems and agent reports under their 
     kind: 'system.internal', internal: true, actor: 'agent', sessionId: session.id, ts: now,
     severity: 1, score: 1, createsCycle: false, focusSystemIds: ['sys_canvas'],
     evidence: [{ kind: 'file.updated', label: 'AmbioCanvas.tsx', detail: 'edited' }] }
-  const turn = { kind: 'turn', id: 'turn-fix', workspaceId: 'demo', rootPath: '/demo', conversationId: 'c1', title: 'Fix the type error',
-    agent: 'Codex', startedAt: now - 60000, endedAt: now, outcome: 'stopped', before: 'a', after: 'b', files: [] }
+  const turn = { kind: 'conversation', id: 'c-fix', workspaceId: 'demo', rootPath: '/demo', title: 'Fix the type error',
+    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now, outcome: 'stopped', turns: 1, before: 'a', after: 'b', files: [] }
   await showHistory([turn], { [turn.id]: {
     since: now - 60000, until: now, files: [], edges: [], systems: [], claims: [claim], sessions: [session], counts: { agentFiles: 1 }, empty: false,
   } })
   const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel.locator('header')).toHaveText(/^Review Changes\s*×$/)
   await expect(panel).toContainText('Stopped')
-  await expect(panel).toContainText('No files changed.')
-  const internal = panel.getByRole('button', { name: 'Changes inside systems (1)' })
-  await expect(panel.getByText(claim.title, { exact: true })).toBeHidden()
-  await internal.click()
+  const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
+  await expect(codeChoice).toContainText('No files changed')
+  await expect(codeChoice).toBeDisabled()
+  const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
+  await expect(mapChoice).toContainText('1 inside systems')
+  await expect(panel.getByText(claim.title, { exact: true })).toHaveCount(0)
+  await mapChoice.click()
   const row = panel.locator('.ambio-delta__claim').first()
   await expect(row.getByText(claim.title, { exact: true })).toBeVisible()
-  // The agent's report is said once, at the top of its turn, not under each change.
-  await expect(panel.locator('.review-changes__report')).toHaveCount(1)
-  await expect(panel.locator('.review-changes__report')).toContainText('Codex reported')
-  await expect(panel.locator('.review-changes__report')).toContainText(session.summary)
-  await expect(row.locator('.review-changes__report')).toHaveCount(0)
+  await expect(panel).not.toContainText(session.summary)
   await panel.screenshot({ path: 'test-results/review-history-internal.png' })
+  await page.keyboard.press('Escape')
   // Closing the entry that opened with the panel keeps it closed.
   const head = panel.locator('.review-changes__entry-head').first()
   await head.click()
   await expect(head).toHaveAttribute('aria-expanded', 'false')
   await page.waitForTimeout(300)
   await expect(head).toHaveAttribute('aria-expanded', 'false')
-  await expect(panel.locator('.review-changes__entry-body')).toHaveCount(0)
+  await expect(panel.locator('.review-changes__choices')).toHaveCount(0)
   await panel.getByRole('button', { name: 'Close Review Changes' }).click()
 })
 
