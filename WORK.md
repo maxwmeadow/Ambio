@@ -174,6 +174,7 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 ## Agents and MCP
 
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
+- 🚧 `codex-sign-in` **Sign in to Codex with ChatGPT from Ambio through the App Server's own login.** Follow [docs/CODEX_SIGN_IN_PLAN.md](docs/CODEX_SIGN_IN_PLAN.md): `account/login/start` with device code as fallback, shared with the terminal's `codex`; Ambio chat's ChatGPT connection stays separate. **Done when** the plan's Done-when holds. **Start** `electron/codexAppServer.ts`. (Max, 2026-11-19) (🚧 Codex, codex/codex-sign-in, 2026-11-19)
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
 - ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
 - ⬜ `legacy-tool-names` **Remove the ~80 legacy MCP tool names** after checking `agent_actions` that nothing still calls them.
