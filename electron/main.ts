@@ -12,6 +12,8 @@ import type { TerminalStart } from '../src/shared/terminal'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityRoute } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
+import { AntigravitySignIn } from './antigravitySignIn'
+import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
@@ -259,7 +261,7 @@ function projectRoots(): string[] {
 function openExternalIfWeb(url: string): void {
   try {
     const parsed = new URL(url)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href).catch(() => {})
   } catch { /* not a URL */ }
 }
 
@@ -1822,13 +1824,27 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
+    process.platform === 'win32' ? archdBinaryPath() : undefined,
+    () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
+  const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+  let antigravitySignInPhase: AgentSignInPhase | undefined
   const signIn = new AgentSignIn({
     codex: codexSignIn({
       launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
       openBrowser: url => shell.openExternal(url),
       hasActiveRun: () => deliveryRunner.hasActiveHost('codex'),
     }),
+    'antigravity-cli': new AntigravitySignIn(antigravityLauncher, url => shell.openExternal(url)),
   }, state => {
+    // A new Antigravity sign-in can change which models its account offers.
+    if (state.hostId === 'antigravity-cli') {
+      if (state.phase === 'signedIn' && antigravitySignInPhase === 'verifying') {
+        const launcher = antigravityLauncher()
+        if (launcher) void antigravityCatalog.refresh(launcher).catch(() => {})
+      }
+      antigravitySignInPhase = state.phase
+    }
     if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('agent-sign-in:changed', state)
   })
   agentSignIn = signIn
@@ -1849,9 +1865,6 @@ function setupIPC(): void {
   signInHandler('submit-code', (hostId, code: string) => signIn.submitCode(hostId, code))
   signInHandler('cancel', hostId => signIn.cancel(hostId))
   signInHandler('sign-out', hostId => signIn.signOut(hostId))
-  const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
-    process.platform === 'win32' ? archdBinaryPath() : undefined,
-    () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
@@ -1874,7 +1887,7 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   })
   ipcMain.handle('agent:refresh-antigravity-models', async () => {
-    const launcher = availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+    const launcher = antigravityLauncher()
     if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
     return (await antigravityCatalog.refresh(launcher)).models
   })

@@ -9,6 +9,8 @@ import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
+import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
+import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
@@ -429,7 +431,7 @@ export class DeliveryRunner {
             this.save(run); return
           }
         } else if (identity && run.pid) {
-          await this.terminate(run.pid, true)
+          await terminateAgentProcess(run.pid, true)
           for (let i = 0; i < 30; i++) {
             const current = await processStartIdentity(run.pid)
             if (current === '' || current && current !== identity) break
@@ -703,7 +705,42 @@ export class DeliveryRunner {
           try { for (const event of input.driver.readError(line).events) report(event) } catch { /* not something this driver reads */ }
         }
       }
-      child.stdout?.on('data', chunk => { output(chunk); understand(chunk) }); child.stderr?.on('data', chunk => { output(chunk); understandError(chunk) })
+      let printSignIn = false
+      const print = input.hostId === 'antigravity-cli' && !attempt.acp
+      // agy can emit its own interactive OAuth prompt during a print turn.
+      // Read complete lines before logging so its sign-in URL stays private.
+      const capture = (stream: ChildProcess['stdout'], interpret: (chunk: Buffer) => void) => {
+        const consume = (chunk: Buffer) => { output(chunk); interpret(chunk) }
+        if (!print) { stream?.on('data', consume); return () => {} }
+        const text = new StringDecoder('utf8')
+        let buffered = ''
+        const line = (value: string) => {
+          if (printSignIn) return
+          if (antigravityPrintSignInRequired(value)) {
+            printSignIn = true
+            const event = antigravitySignInError()
+            report(event)
+            output(Buffer.from(event.text + '\n'))
+            if (child.pid && child.exitCode === null && child.signalCode === null) {
+              void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
+            }
+            return
+          }
+          if (/^\s*https:\/\/accounts\.google\.com\/o\/oauth2\//i.test(value)) return
+          consume(Buffer.from(value))
+        }
+        stream?.on('data', chunk => {
+          if (printSignIn) return
+          buffered += text.write(chunk)
+          const lines = buffered.split('\n')
+          buffered = lines.pop() ?? ''
+          for (const complete of lines) line(complete + '\n')
+          if (buffered.length > 1024 * 1024) buffered = ''
+        })
+        return () => { if (buffered) line(buffered + text.end() + '\n') }
+      }
+      const flushStdout = capture(child.stdout, understand)
+      const flushStderr = capture(child.stderr, understandError)
       child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
       child.once('error', error => {
         if (run.state === 'starting') fail(error)
@@ -734,8 +771,12 @@ export class DeliveryRunner {
             return true
           }
           const failed = (error: unknown): void => {
-            acpError = error instanceof Error ? error.message : String(error)
-            report({ kind: 'error', text: acpError, ...(error instanceof CodexAuthError ? { signIn: 'codex' } : {}) })
+            const event: Omit<DeliveryEvent, 'at'> = error instanceof CodexAuthError
+              ? { kind: 'error', text: error.message, signIn: 'codex' }
+              : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
+                ? antigravitySignInError() : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+            acpError = event.text
+            report(event)
             if (!pauseMapping()) finish()
           }
           const turned = (outcome: AcpOutcome): void => {
@@ -770,6 +811,8 @@ export class DeliveryRunner {
         try {
         if (mappingTimer) clearInterval(mappingTimer)
         // A last line with no newline is still something the agent said.
+        flushStdout()
+        flushStderr()
         pending += decoder.end()
         if (pending) understand(Buffer.from('\n'))
         if (pendingError) understandError(Buffer.from('\n'))
@@ -829,6 +872,8 @@ export class DeliveryRunner {
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
           this.launch(input, run, { args: fresh.args, stdin: fresh.stdin, resumed: false }, settle, fail)
           return
+        } else if (printSignIn) {
+          run.state = 'failed'; run.detail = antigravitySignInError().text
         } else if (acp) {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.
@@ -890,7 +935,7 @@ export class DeliveryRunner {
       if (timer) clearTimeout(timer)
     }
     if (!left && this.live.has(key) && entry.child.pid) {
-      const termination = this.terminate(entry.child.pid, !!entry.run.mappingAttemptId)
+      const termination = terminateAgentProcess(entry.child.pid, !!entry.run.mappingAttemptId)
       this.terminating.set(key, termination)
       try { await termination } finally { this.terminating.delete(key) }
     }
@@ -901,13 +946,6 @@ export class DeliveryRunner {
       finally { if (timer) clearTimeout(timer) }
     }
     if (revokeError) throw revokeError
-  }
-  private async terminate(pid: number, force: boolean): Promise<void> {
-    if (process.platform === 'win32') await new Promise<void>((resolve, reject) => {
-      const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { shell: false, windowsHide: true })
-      killer.once('close', () => resolve()); killer.once('error', reject)
-    })
-    else { try { process.kill(-pid, force ? 'SIGKILL' : 'SIGTERM') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error } }
   }
   async stopAll(): Promise<void> { await Promise.allSettled([...this.live].map(([key, { run }]) => this.stop(run.workspaceId, key))) }
 }

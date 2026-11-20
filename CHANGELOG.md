@@ -8,6 +8,7 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
+- Sign in to Antigravity with Google from Ambio.
 
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer

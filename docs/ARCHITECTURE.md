@@ -1098,6 +1098,20 @@ print driver. The former separate "Antigravity ACP agent" client is retired;
 CLI, and drops a saved path to the obsolete `agy_acp_server`. The CLI retains
 the installed-MCP prerequisite.
 
+**Antigravity sign-in** (`agentSignIn.ts`, `antigravitySignIn.ts`) uses the
+same launcher and profile as terminal and Ambio turns. The main process
+serializes sign-in per host and caches status for 60 seconds. It checks for
+`agy acp --login` support and opens an empty ACP session to check the cached
+login without a browser. `agy acp --login` supplies the manual Google link.
+Ambio validates the Google origin, redirect and OAuth state before opening the
+link, then sends the pasted code or matching callback URL to the CLI on stdin.
+Antigravity stores the login. Ambio keeps the URL and code in memory during
+sign-in and uses plain failure messages. Cancel and the ten-minute deadline
+terminate the process tree. A successful sign-in verifies the same launcher
+again and refreshes its model catalog. A signed-out run offers the shared
+sign-in component. In print mode Ambio stops the CLI's interactive login
+prompt and omits it from the run log.
+
 The shared ACP client applies model and thinking configuration before prompting,
 passes Antigravity's permission requests to the existing daemon permission desk,
 and cancels pending waits on Stop/process exit. The shared access menu offers

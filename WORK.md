@@ -173,6 +173,8 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 ## Agents and MCP
 
+- 🚧 `antigravity-sign-in` **Sign in to Antigravity with Google from Ambio.** Follow [docs/ANTIGRAVITY_SIGN_IN_PLAN.md](docs/ANTIGRAVITY_SIGN_IN_PLAN.md): `agy acp --login` on the default profile shared with the terminal; ACP and print routes stay as they are. **Done when** the plan's Done-when holds. **Start** `electron/acpClient.ts`, `electron/antigravityTransport.ts`. (Max, 2026-11-19) (🚧 Codex, codex/antigravity-sign-in, 2026-11-19) **Acceptance pending:** complete a real Google login from a signed-out Antigravity profile in Ambio and repeat both route checks. See [the Windows test record](docs/testing/ANTIGRAVITY_SIGN_IN.md). **Merge dependency:** take the shared sign-in files and UI helpers from the corrected Codex sign-in branch during integration.
+
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - 🚧 `codex-sign-in` **Sign in to Codex with ChatGPT from Ambio through the App Server's own login.** Follow [docs/CODEX_SIGN_IN_PLAN.md](docs/CODEX_SIGN_IN_PLAN.md): `account/login/start` with device code as fallback, shared with the terminal's `codex`; Ambio chat's ChatGPT connection stays separate. **Done when** the plan's Done-when holds. **Start** `electron/codexAppServer.ts`. (Max, 2026-11-19) (🚧 Codex, codex/codex-sign-in, 2026-11-19). Isolated Windows checks confirmed signed-out status, browser and device-code start, and cancellation. The interactive ChatGPT login and signed-in Build check remain.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
@@ -501,6 +503,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `native-sign-in-renderer-guidance` The three native sign-in plans cite `src/renderer/CLAUDE.md`, which is local to the main checkout and ignored by Git. Copies are in the provider worktrees for this review. Point future worktrees at checked-in guidance when the plans are reconciled. (Codex, 2026-11-19)
 
 - ⬜ `agent-delivery-intro-windows` The Playwright agent delivery test cannot find the initial Claude Code guide on Windows at `tests/e2e/agent-delivery.spec.ts:108`. Reproduced on main and during Codex sign-in verification. (Codex, 2026-11-19)
+- ⬜ `antigravity-enterprise-auth` **Evaluate Antigravity's Enterprise, Gemini API key and Agent Platform sign-in.** The Google flow covers personal accounts. (2026-11-19, Antigravity sign-in)
+- ⬜ `antigravity-managed-runtime` **Evaluate a managed Antigravity CLI.** Current runs and sign-in use the installed CLI and its default profile. (2026-11-19, Antigravity sign-in)
+
+- ⬜ `windows-branch-mcp-timeout` **Investigate the branch review MCP request timeout on Windows.** The first `branches.e2e.mjs` test timed out on `main` at `def1c0e` in serial as well as in the parallel sign-in check. (2026-11-19)
+- ⬜ `windows-daemon-suite-timeouts` **Recheck the Go API and live Delve tests on a quiet Windows runner.** The full suite timed out in `internal/api`, and Delve failed to send its initialized event during concurrent sign-in checks. (2026-11-19)
 
 ## Done log
 
