@@ -11,6 +11,8 @@ in the app as "What's New" after updating, so write it for users.
 - Sign in to Antigravity with Google from Ambio.
 - Sign in to Claude Code from Settings → Agents, its guide, or a failed turn.
   The sign-in is shared with Claude Code in your terminal.
+- Ambio is now open source under the Mozilla Public License 2.0 instead of
+  the GNU AGPL v3.0.
 
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer

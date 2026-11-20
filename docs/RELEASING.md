@@ -22,7 +22,8 @@ it is published.
    version left behind, and that the upgrade test passes. Users open their
    maps with the new version; there is no downgrade.
 5. **Notices.** `node scripts/third-party-notices.mjs --check` passes (CI runs
-   it on Linux). A new dependency must be AGPL-compatible.
+   it on Linux). A new dependency must have a license the check accepts, or be approved by
+   name in `APPROVED` with the reason.
 6. **Commit** the version and CHANGELOG as `Release X.Y.Z`.
 
 ## Tag and build

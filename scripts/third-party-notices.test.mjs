@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { licenseAllowed } from './third-party-notices.mjs'
+import { licenseAllowed, packageAllowed } from './third-party-notices.mjs'
 
-test('license policy accepts AGPL-compatible licenses and expressions', () => {
+test('license policy accepts permitted licenses and expressions', () => {
   assert.ok(licenseAllowed('MIT'))
   assert.ok(licenseAllowed('(MIT OR WTFPL)'))
   assert.ok(licenseAllowed('(BSD-2-Clause OR MIT OR Apache-2.0)'))
@@ -16,4 +16,17 @@ test('license policy stops incompatible or unknown licenses', () => {
   assert.equal(licenseAllowed('MIT AND EPL-2.0'), false)
   assert.equal(licenseAllowed(undefined), false)
   assert.equal(licenseAllowed('SEE LICENSE IN LICENSE.txt'), false)
+})
+
+test('license policy keeps GPL and AGPL code out of the MPL app', () => {
+  assert.equal(licenseAllowed('GPL-3.0-or-later'), false)
+  assert.equal(licenseAllowed('AGPL-3.0-only'), false)
+  assert.ok(licenseAllowed('MPL-2.0'))
+  assert.ok(licenseAllowed('LGPL-3.0-or-later'))
+})
+
+test('a package under other terms ships only when approved by name', () => {
+  assert.ok(packageAllowed({ name: '@anthropic-ai/claude-agent-sdk', license: 'SEE LICENSE IN README.md' }))
+  assert.equal(packageAllowed({ name: '@anthropic-ai/claude-agent-sdk-win32-x64', license: 'SEE LICENSE IN README.md' }), false)
+  assert.equal(packageAllowed({ name: 'something-else', license: 'SEE LICENSE IN README.md' }), false)
 })

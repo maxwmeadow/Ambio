@@ -88,7 +88,8 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 | 2026-09-29 | **One install, nothing else to set up.** The MCP server should run on Electron's bundled Node; investigations' toolchain needs (MSYS2 etc.) become a separate track. |
 | 2026-09-29 | **Accessibility and light theme:** wanted, end of the list. |
 | 2026-09-29 | **Sample/demo project:** not now. |
-| 2026-09-30 | **License: AGPL-3.0-only + CLA** (CLA Assistant bot, signatures on the `cla-signatures` branch). The paid collaboration service stays in a separate private repository. |
+| 2026-11-19 | **License: MPL-2.0 + CLA, replacing AGPL-3.0-only (Max).** Before launch, with every commit Max's, adoption matters more than the AGPL's network clause: Ambio is a local app, and the paid collaboration service stays in a separate private repository either way. MPL keeps changes to Ambio's own files open while allowing larger works with other licenses, which lets Ambio use the Claude Agent SDK (Anthropic's commercial terms) and lets companies build integrations. The CLA stays so the project can still offer other terms. Third-party GPL/AGPL code may no longer be bundled; a proprietary dependency needs approval by name in `scripts/third-party-notices.mjs`. Supersedes the 2026-09-30 row and §2. |
+| 2026-09-30 | **License: AGPL-3.0-only + CLA** (CLA Assistant bot, signatures on the `cla-signatures` branch). The paid collaboration service stays in a separate private repository. Superseded 2026-11-19 by MPL-2.0. |
 | 2026-09-30 | **Menus and Settings:** build the standard basics now; specifics later. |
 | 2026-09-30 | **Name:** on hold. |
 | 2026-09-30 | **Keyboard:** the map owns the plain zoom keys (`⌘0` fit, `⌘=`/`⌘-` zoom); interface zoom is `⌥⌘=`/`⌥⌘-`/`⌥⌘0`; Tidy Layout `⇧⌘L`; Infrastructure `⇧⌘E`; Agent Log `⇧⌘A`. All commands live in `src/shared/appMenu.ts`. |
@@ -103,7 +104,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 ---
 
-## 2. License ✅ AGPL-3.0 + CLA (decided 2026-09-30)
+## 2. License: AGPL-3.0 + CLA (decided 2026-09-30, superseded 2026-11-19 by MPL-2.0 + CLA; see the table above)
 
 The goal pulls two ways: *loved open-source tool* (stars, job offers) and
 *a business that can't be taken* (paid collaboration later).
@@ -423,8 +424,8 @@ What was built for launch readiness, kept as a reference for how things work
 and why. Open launch items moved to [../WORK.md](../WORK.md).
 
 ### Get it and trust it
-- ✅ LICENSE (AGPL-3.0, official text), `CLA.md`, CLA Assistant workflow, `license` in package.json
-- ✅ Third-party licenses: `scripts/third-party-notices.mjs` checks every shipped npm package and linked Go module against an AGPL-compatible allowlist (CI fails otherwise), writes `THIRD_PARTY_NOTICES.txt` at package time, and the app shows it in Help → Acknowledgements. The audit removed five unused dependencies, including `elkjs` (EPL-2.0 without a GPL secondary-license notice, which is not AGPL-compatible)
+- ✅ LICENSE (MPL-2.0 since 2026-11-19, official text; AGPL-3.0 before), `CLA.md`, CLA Assistant workflow, `license` in package.json
+- ✅ Third-party licenses: `scripts/third-party-notices.mjs` checks every shipped npm package and linked Go module against a license allowlist, with named approvals for anything else (CI fails otherwise), writes `THIRD_PARTY_NOTICES.txt` at package time, and the app shows it in Help → Acknowledgements. The audit removed five unused dependencies, including `elkjs` (EPL-2.0 without a GPL secondary-license notice, which is not AGPL-compatible)
 - Have a lawyer glance at `CLA.md` before charging money (it grants relicensing rights, modelled on the Apache ICLA)
 - ✅ `CONTRIBUTING.md`, `SECURITY.md`, `PRIVACY.md`, issue and PR templates
 - ✅ Secret scan of full git history (124 commits, 2026-09-29): no keys, tokens, private keys, env files or databases found. One manual test script hard-coded a personal Windows path; it now uses env vars / the checkout path. Re-run before flipping the repo public.

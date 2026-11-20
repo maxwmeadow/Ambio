@@ -241,7 +241,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `windows-signing` (after `signpath`) Sign Windows builds via SignPath.
 - ⬜ `linux-packages` **deb/rpm** alongside the AppImage.
 - ⬜ `launch-plan` **A launch plan:** Show HN, r/programming and agent-tool communities, the README video, a comparison page, a short docs site. Lead with the bidirectional loop, not "see your codebase".
-- ⬜ `commercial-license-page` **Explain commercial licensing** for companies that cannot use AGPL (the CLA allows it): a short section in README or a LICENSING.md, with a contact.
+- ⬜ `commercial-license-page` **Explain commercial licensing** for companies that want terms other than MPL-2.0 (the CLA allows it): a short section in README or a LICENSING.md, with a contact.
 - ⬜ `community-space` **A place to talk:** GitHub Discussions (on) with categories for ideas, help and show-and-tell; link it from Help and the README.
 - ⬜ `docs-site` **A small docs site** (GitHub Pages) generated from `docs/` user pages, once `user-docs` exists.
 

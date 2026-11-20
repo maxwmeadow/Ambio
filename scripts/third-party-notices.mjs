@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // Third-party notices and license policy.
 //
-// Ambio is AGPL-3.0. Everything it ships - the npm packages in the app and
+// Ambio is MPL-2.0. Everything it ships - the npm packages in the app and
 // MCP bundles, and the Go modules linked into archd - must be under a license
-// the AGPL can include, and most of those licenses require their notice to
-// travel with the software. This script checks the first and produces the
+// on the list below or approved by name, and most of those licenses require
+// their notice to travel with the software. This script checks the first and produces the
 // second: out/licenses/THIRD_PARTY_NOTICES.txt, shipped with every build and
 // shown in Help → Acknowledgements.
 //
@@ -19,16 +19,28 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const OUT = path.join(ROOT, 'out', 'licenses', 'THIRD_PARTY_NOTICES.txt')
 const CHECK_ONLY = process.argv.includes('--check')
 
-// Licenses that may be combined into an AGPL-3.0 program. Anything else needs
-// a human decision, so the build stops and says which package.
+// Licenses Ambio may ship with. GPL and AGPL code is not on the list: bundling
+// it would put the whole app under that license. Anything else needs a human
+// decision, so the build stops and says which package.
 export const COMPATIBLE = new Set([
   'MIT', 'ISC', '0BSD', 'BSD-2-Clause', 'BSD-3-Clause', 'Apache-2.0', 'BlueOak-1.0.0',
   'CC0-1.0', 'Unlicense', 'Python-2.0', 'MPL-2.0', 'Zlib', 'CC-BY-4.0', 'WTFPL',
-  'LGPL-2.1-or-later', 'LGPL-3.0-or-later', 'GPL-3.0-or-later', 'AGPL-3.0-only', 'AGPL-3.0-or-later',
+  'LGPL-2.1-or-later', 'LGPL-3.0-or-later',
   // Fonts: the OFL allows bundling fonts with any software; they stay under
   // their own license as a separate work (the interface fonts).
   'OFL-1.1',
 ])
+
+// Packages under other terms that Max approved by name, with the reason.
+// Their own license text still goes into the notices.
+export const APPROVED = new Map([
+  ['@anthropic-ai/claude-agent-sdk', 'Anthropic commercial terms; runs the person\'s installed Claude Code (Max, 2026-11-19)'],
+])
+
+/** True when the package may ship: an allowed license, or approved by name. */
+export function packageAllowed(entry) {
+  return APPROVED.has(entry.name) || licenseAllowed(entry.license)
+}
 
 /** True when an SPDX expression allows use under at least one compatible license. */
 export function licenseAllowed(expression) {
@@ -141,11 +153,11 @@ function main() {
     texts: [fs.readFileSync(path.join(ROOT, 'scripts', 'licenses', 'katex-fonts-OFL.txt'), 'utf8').trim()],
   }
   const packages = [...npm, ...goModules(), ...bundledComponents(), wordmark, copilotMark, katexFonts].sort((left, right) => left.name.localeCompare(right.name))
-  const blocked = packages.filter(entry => !licenseAllowed(entry.license))
+  const blocked = packages.filter(entry => !packageAllowed(entry))
   if (blocked.length > 0) {
-    console.error('Third-party licenses that are not known to be AGPL-3.0 compatible:')
+    console.error('Third-party licenses Ambio cannot ship without a decision:')
     for (const entry of blocked) console.error(`  ${entry.source} ${entry.name}@${entry.version}: ${entry.license ?? 'unknown'}`)
-    console.error('Remove the dependency, or confirm the license and add it to COMPATIBLE in scripts/third-party-notices.mjs.')
+    console.error('Remove the dependency, or confirm the license and add it to COMPATIBLE (or the package to APPROVED) in scripts/third-party-notices.mjs.')
     process.exit(1)
   }
   console.log(`Licenses OK: ${packages.length} third-party components.`)
@@ -160,7 +172,7 @@ function main() {
   const header = [
     'THIRD-PARTY SOFTWARE NOTICES',
     '',
-    'Ambio is free software under the GNU Affero General Public License v3.0.',
+    'Ambio is open source under the Mozilla Public License 2.0.',
     'It includes the third-party components listed below, each under its own license.',
     'Electron and Chromium notices ship alongside the application as',
     'LICENSE.electron.txt and LICENSES.chromium.html.',
