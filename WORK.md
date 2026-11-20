@@ -502,7 +502,6 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `native-sign-in-renderer-guidance` The three native sign-in plans cite `src/renderer/CLAUDE.md`, which is local to the main checkout and ignored by Git. Copies are in the provider worktrees for this review. Point future worktrees at checked-in guidance when the plans are reconciled. (Codex, 2026-11-19)
 
-- ⬜ `agent-delivery-intro-windows` The Playwright agent delivery test cannot find the initial Claude Code guide on Windows at `tests/e2e/agent-delivery.spec.ts:108`. Reproduced on main and during Codex sign-in verification. (Codex, 2026-11-19)
 - ⬜ `antigravity-enterprise-auth` **Evaluate Antigravity's Enterprise, Gemini API key and Agent Platform sign-in.** The Google flow covers personal accounts. (2026-11-19, Antigravity sign-in)
 - ⬜ `antigravity-managed-runtime` **Evaluate a managed Antigravity CLI.** Current runs and sign-in use the installed CLI and its default profile. (2026-11-19, Antigravity sign-in)
 
@@ -513,6 +512,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
 - ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
 - ⬜ `claude-sdk-usage` After the SDK migration, check plan limits from the SDK instead of running `claude -p /usage`. (2026-11-19)
+- ⬜ `windows-e2e-preexisting` **Ten Playwright specs fail on Windows on main (be52a29) as well:** canvas.spec "presents project navigation as a desktop workbench launcher", "project chrome stays quiet and chat uses the reclaimed footer space", "Delete on a sheet proposes removing live code", "asking a question tells the agent not to change anything" (the note lacks its "This is a question." preamble), "setup maps a codebase with an agent Ambio runs and follows it live"; notes.spec; sheet-authoring.spec (drag and click); sheet-drop-release.spec (drop and resize). "drags a root node fluidly" is flaky under the full run. (2026-11-20)
 
 ## Done log
 

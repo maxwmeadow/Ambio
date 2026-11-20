@@ -14,6 +14,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Delivery fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   const fakeAgent = 'const fs=require("fs");const host=process.env.AMBIO_AGENT_HOST;const prompt=host==="copilot-cli"?process.argv[process.argv.indexOf("--prompt")+1]:fs.readFileSync(0,"utf8");fs.writeFileSync("captured-"+host+".json",JSON.stringify({args:process.argv.slice(2),prompt,cwd:process.cwd(),workspace:process.env.AMBIO_WORKSPACE_ID}));fs.writeSync(1,"Fixture agent started");process.exit(host==="copilot-cli"?7:0)'
   const fakeClaude = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-agent-sdk.cjs'), 'utf8')
+  // The stand-in Claude is signed in while this file exists (claude-agent-sdk.cjs).
+  const claudeAccount = path.join(home, 'claude-account')
   const scripts: Record<string, string> = { claude: '@anthropic-ai/claude-code/cli.js', codex: '@openai/codex/bin/codex.js', copilot: '@github/copilot/index.js' }
   for (const [name, entry] of Object.entries(scripts)) {
     const script = path.join(bin, 'node_modules', entry)
@@ -41,7 +43,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
   const app = await electron.launch({
     args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
-    env: { ...env, HOME: home, USERPROFILE: home, GROK_HOME: path.join(home, '.grok'), XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_API_TOKEN: 'ambio-isolated-ui-delivery-test-token-12345' },
+    env: { ...env, HOME: home, USERPROFILE: home, GROK_HOME: path.join(home, '.grok'), XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_TEST_CLAUDE_ACCOUNT: claudeAccount, AMBIO_API_TOKEN: 'ambio-isolated-ui-delivery-test-token-12345' },
   })
   try {
     const page = await app.firstWindow()
@@ -244,10 +246,12 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         if (host === 'muse') expect(actual.args).toEqual(['serve'])
       }
       if (host === 'claude-code') {
-        expect(actual.args[actual.args.indexOf('--model') + 1]).toBe('opus')
-        expect(actual.args[actual.args.indexOf('--effort') + 1]).toBe('xhigh')
+        // The Agent SDK passes each option as one --name=value argument.
+        const flag = (name: string) => actual.args.find((arg: string) => arg.startsWith(name + '='))?.slice(name.length + 1)
+        expect(flag('--model')).toBe('opus')
+        expect(flag('--effort')).toBe('xhigh')
         // Ask me: Claude's own default mode, its questions answered in Ambio.
-        expect(actual.args[actual.args.indexOf('--permission-mode') + 1]).toBe('default')
+        expect(flag('--permission-mode')).toBe('default')
         expect(actual.args).not.toContain('--permission-prompt-tool')
         expect(actual.args).toContain('--replay-user-messages')
       }

@@ -1160,7 +1160,7 @@ function setupIPC(): void {
       const page = frame ? new URL(frame.url) : undefined
       if (page) { page.search = ''; page.hash = '' }
       const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted request.')
+      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
       return handler(...args)
     })
   }

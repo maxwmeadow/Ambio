@@ -5,9 +5,30 @@ if (args.includes('--version')) {
   console.log('2.1.322 (Claude Code)')
   process.exit(0)
 }
-if (args[0] === 'auth' && args[1] === 'status') {
-  console.log(JSON.stringify({ loggedIn: true, authMethod: 'claude.ai', email: 'fixture@example.com', subscriptionType: 'pro' }))
-  process.exit(0)
+// A spec that tests sign-in names an account file: Claude is signed in while
+// it exists. Without one, the stand-in is always signed in.
+const account = process.env.AMBIO_TEST_CLAUDE_ACCOUNT
+const signedIn = !account || fs.existsSync(account)
+if (args[0] === 'auth') {
+  if (args[1] === 'status') {
+    console.log(JSON.stringify({ loggedIn: signedIn, authMethod: 'claude.ai', email: 'fixture@example.com', subscriptionType: 'pro' }))
+    process.exit(signedIn ? 0 : 1)
+  }
+  if (args[1] === 'login') {
+    console.log('Opening browser to sign in')
+    console.log("If the browser didn't open, visit: https://claude.com/oauth")
+    console.log('Paste code here if prompted > ')
+    readline.createInterface({ input: process.stdin }).once('line', code => {
+      if (code !== 'fixture-code') process.exit(1)
+      if (account) fs.writeFileSync(account, '')
+      process.exit(0)
+    })
+    return
+  }
+  if (args[1] === 'logout') {
+    if (account) fs.rmSync(account, { force: true })
+    process.exit(0)
+  }
 }
 const out = message => console.log(JSON.stringify(message))
 const result = (error = false) => out(error
@@ -30,6 +51,12 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (message.type !== 'user') return
   const prompt = message.message.content
   out({ type: 'user', isReplay: true, uuid: message.uuid, message: message.message })
+  if (!signedIn || (streaming && prompt === 'signed-out')) {
+    const text = 'Not logged in. Please run /login'
+    out({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text }] } })
+    out({ type: 'result', subtype: 'success', is_error: true, result: text })
+    return
+  }
   if (streaming) {
     if (prompt === 'signed-out') {
       const text = 'Not logged in. Please run /login'
