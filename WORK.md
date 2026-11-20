@@ -173,6 +173,8 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 ## Agents and MCP
 
+- 🚧 `antigravity-sign-in` **Sign in to Antigravity with Google from Ambio.** Follow [docs/ANTIGRAVITY_SIGN_IN_PLAN.md](docs/ANTIGRAVITY_SIGN_IN_PLAN.md): `agy acp --login` on the default profile shared with the terminal; ACP and print routes stay as they are. **Done when** the plan's Done-when holds. **Start** `electron/acpClient.ts`, `electron/antigravityTransport.ts`. (Max, 2026-11-19) (🚧 Codex, codex/antigravity-sign-in, 2026-11-19)
+
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
 - ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
