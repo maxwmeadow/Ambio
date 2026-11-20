@@ -4,6 +4,7 @@
 //   node mcp/e2e/measure.manual.mjs
 import { fileURLToPath } from 'node:url'
 import { startHarness, harnessFetch as fetch } from './mcpHarness.mjs'
+import { sentSheetText } from '../../electron/directTurn.ts'
 
 const projectDir = fileURLToPath(new URL('../..', import.meta.url))
 const tokens = text => Math.round(text.length / 3.6)
@@ -37,5 +38,10 @@ try {
   const before = JSON.stringify({ ...context, buildPlan: spec.buildSpec, notes }, null, 2)
   const after = await client.callTool('edit_sheet', { op: 'get', sheet: sheetId })
   console.log(`\nsheet with ${top.length} systems and one drawn change, old: ~${tokens(before)} tokens`)
+  // What a request carrying this sheet put in the agent's prompt: the frozen context with its comparison, then the build plan.
+  const sent = JSON.stringify({ ...context.context, comparisonAtSend: context.comparison }) + '\n' + spec.buildSpec
+  console.log(`sent with a request, old: ~${tokens(sent)} tokens; new: ~${tokens(sentSheetText(sent))} tokens`)
+  const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
+  console.log(`compare, old: ~${tokens(JSON.stringify(context.comparison, null, 2))} tokens; new: ~${tokens(compared.text)} tokens`)
   console.log(`sheet, new: ~${tokens(after.text)} tokens\n\n${outline.text.split('\n').slice(0, 25).join('\n')}\n…\n\n${after.text}`)
 } finally { harness.stop() }

@@ -76,8 +76,13 @@ neighbors, files, unclassified, family, dependency_graph, infra_for_files and
 hotspots still route. `edit_sheet` `get` returns only what the sheet changes,
 each with its approval, and names what it shows for context
 (`mcp/sheetView.ts`): a Floor copy with 50 systems and one drawn change went
-from about 15,900 tokens to 190. Sheet ops take system paths and planned item
-names, and results are sent once, as compact JSON or text. `edit_systems`
+from about 15,900 tokens to 190. `compare` returns the revision, token and each
+difference with the `nodeId` that `bind` and `apply_nesting` take, parents
+named (about 3,600 tokens to 155); `bind` takes the live file or system by path.
+A sheet sent with a request reaches the prompt as its frozen build plan, notes
+and context names (`sentSheetText` in `electron/directTurn.ts`; about 11,500
+tokens to 140). `edit_systems` and the sheet ops take system paths and planned
+item names, and results are sent once, as compact JSON or text. `edit_systems`
 shows only map edits; a mapping session gets its own `edit_systems` with the
 drafting ops, and those ops still route for the ambio-map skill.
 `investigation` shows run, conclude and note: run opens the case and states a

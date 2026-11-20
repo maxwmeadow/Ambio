@@ -27,6 +27,10 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.match(detail.text, /^Storage \(2 files\)\n(?:.*\n)*Systems: Records \(2 files\)/, detail.text)
     const owners = await client.callTool('get_architecture', { scope: 'find', files: ['storage/task_store.py'] })
     assert.equal(owners.text, 'storage/task_store.py: Storage > Records')
+    // The map names systems by path, so editing it takes the same path.
+    const described = await client.callTool('edit_systems', { op: 'update', systemId: 'Storage > Records', description: 'Task and record storage' })
+    assert.equal(described.isError, false, described.text)
+    assert.match((await client.callTool('get_architecture', { scope: 'system', path: 'Storage > Records' })).text, /^Storage > Records \(2 files\)\nTask and record storage/)
 
     const sheet = await client.callTool('edit_sheet', { op: 'create', name: 'Split records', purpose: 'Task storage gets its own boundary', members: [storage] })
     const sheetId = sheet.payload.created.id
@@ -57,8 +61,11 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.ok(!stored.layouts.some(layout => layout.nodeId === file('storage/task_store.py').id))
     // compare reads the intended parent from the sheet.
     const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
-    const taskStore = compared.payload.nodes.find(node => node.id === file('storage/task_store.py').id)
-    assert.equal(taskStore.parentId, `planned:${tasks.payload.id}`)
+    // An agent gets the differences by name, with the nodeId bind and apply_nesting take.
+    assert.deepEqual(Object.keys(compared.payload).sort(), ['differences', 'equivalent', 'revision', 'token'])
+    const taskStore = compared.payload.differences.find(difference => difference.nodeId === file('storage/task_store.py').id && difference.kind === 'parent')
+    assert.equal(taskStore?.name, 'storage/task_store.py', compared.text)
+    assert.equal(taskStore.expected, 'planned Task Records')
 
     // An agent's moves and relationships wait for the human, like its planned nodes.
     assert.equal(element('storage/index.py')[0].approvalStatus, 'pending')

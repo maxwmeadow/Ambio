@@ -262,6 +262,48 @@ async function systemLinks(workspaceId: string, index: MapIndex, systemId: strin
   return { uses: list(uses), usedBy: list(usedBy), infra }
 }
 
+/** edit_systems names systems by path as well as by ID; the map shows paths, not IDs. */
+const SYSTEM_KEYS = ['systemId', 'parentId', 'sourceSystemId', 'targetSystemId'] as const
+async function systemPathsToIds(workspaceId: string, args: Record<string, any>): Promise<Record<string, any>> {
+  const updates = Array.isArray(args.updates) ? args.updates as Array<Record<string, any>> : []
+  const named = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+  if (!SYSTEM_KEYS.some(key => named(args[key])) && !updates.some(update => SYSTEM_KEYS.some(key => named(update[key])))) return args
+  const { index } = await loadMap(workspaceId)
+  const id = (value: unknown) => named(value) && !index.systems.has(value as string) ? index.resolve(value as string).id : value
+  const resolve = (record: Record<string, any>) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key, (SYSTEM_KEYS as readonly string[]).includes(key) ? id(value) : value]))
+  return { ...resolve(args), ...(updates.length ? { updates: updates.map(resolve) } : {}) }
+}
+
+/** bind's liveId: a file path or system path as well as an ID. */
+async function liveNodeId(workspaceId: string, ref: unknown): Promise<string | undefined> {
+  if (typeof ref !== 'string' || !ref) return undefined
+  const resolved = await resolveModelRef(workspaceId, ref).catch(() => null)
+  return resolved?.fileId ?? resolved?.systemId ?? resolved?.infraId ?? ref
+}
+
+/**
+ * compare as an agent needs it: the revision and token, and each open
+ * difference with the nodeId bind and apply_nesting take. Parents are named,
+ * not given as IDs; the full structure and mappings stay in Ambio.
+ */
+async function compactComparison(workspaceId: string, comparison: { revision: number; token: string; equivalent: boolean; differences?: Array<Record<string, string>>; nodes?: Array<{ id: string; name: string }> }) {
+  const { index } = await loadMap(workspaceId)
+  const files = new Map(index.files.map(file => [file.id, file.path]))
+  const planned = new Map((comparison.nodes ?? []).filter(node => node.id.startsWith('planned:')).map(node => [node.id, `planned ${node.name}`]))
+  const label = (value?: string) => !value ? undefined : index.systems.has(value) ? index.pathOf(value) : files.get(value) ?? planned.get(value) ?? value
+  return {
+    revision: comparison.revision,
+    token: comparison.token,
+    equivalent: comparison.equivalent,
+    differences: (comparison.differences ?? []).map(difference => ({
+      kind: difference.kind, nodeId: difference.nodeId, name: label(difference.nodeId) === difference.nodeId ? difference.name : label(difference.nodeId),
+      ...(difference.expected ? { expected: label(difference.expected) } : {}),
+      ...(difference.actual ? { actual: label(difference.actual) } : {}),
+      detail: difference.detail,
+    })),
+  }
+}
+
 // Helper: send a trace this server assembled to the canvas, so the map animates
 // it and any running investigation records it. /api/call-path broadcasts what it
 // walks; a graph built here from SQL has no other way to reach either.
@@ -634,10 +676,10 @@ const CORE_TOOLS = [
       type: 'object',
       properties: {
         op: { type: 'string', enum: ['create', 'update', 'delete', 'assign', 'merge', 'bulk'] },
-        systemId: { type: 'string' },
+        systemId: { type: 'string', description: 'The system, by path' },
         name: { type: 'string' },
         description: { type: 'string' },
-        parentId: { type: 'string' },
+        parentId: { type: 'string', description: 'Its parent, by path' },
         fileIds: { type: 'array', items: { type: 'string' }, description: 'assign: files to move into systemId' },
         filePaths: { type: 'array', items: { type: 'string' }, description: 'assign' },
         sourceSystemId: { type: 'string', description: 'merge: system to absorb' },
@@ -660,7 +702,7 @@ const CORE_TOOLS = [
         subtitle: { type: 'string' },
         subtype: { type: 'string' },
         status: { type: 'string' },
-        src: { type: 'string', description: 'file path or system id' },
+        src: { type: 'string', description: 'file path or system path' },
         kind: { type: 'string', description: 'READS|WRITES|PUBLISHES|IMPLEMENTS...' },
         item: { type: 'string', description: 'table/topic/key it is about' },
         evidence: { type: 'string', description: 'file:line' },
@@ -698,7 +740,7 @@ const CORE_TOOLS = [
         revision: { type: 'integer', description: 'From get (notes) or compare (bind, apply_nesting)' },
         token: { type: 'string', description: 'apply_nesting: from compare' },
         plannedId: { type: 'string', description: 'bind' },
-        liveId: { type: 'string', description: 'bind' },
+        liveId: { type: 'string', description: 'bind: the file or system path that implements it' },
         nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
       },
       required: ['op'],
@@ -873,6 +915,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const routed = routeTool(name, args)
     const call = routed?.tool ?? name
     if (routed) args = routed.args
+    if (name === 'edit_systems' && !mappingAttemptId) args = await systemPathsToIds(project.workspaceId, args)
 
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
@@ -2280,9 +2323,11 @@ Steps to execute:
         if (!infraId) throw new Error('connect needs id: the infra node the file or system uses')
         const src = String(args.src ?? '')
         // A system is named by id or name; anything else is a file path or id.
-        const systems = await queryDb(project.workspaceId,
-          'SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 1',
-          [project.workspaceId, src, src])
+        const systems = src.includes('>')
+          ? [{ id: (await loadMap(project.workspaceId)).index.resolve(src).id }]
+          : await queryDb(project.workspaceId,
+            'SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 1',
+            [project.workspaceId, src, src])
         const srcType = (args.srcType as string) || (systems.length > 0 ? 'system' : 'file')
         let srcId = systems.length > 0 ? systems[0].id : src
         if (srcType === 'file' && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(srcId)) {
@@ -2617,10 +2662,11 @@ Steps to execute:
         if (op !== 'compare' && !Number.isInteger(args.revision)) throw new Error('Read edit_sheet(compare) first and pass its revision')
         const response = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/${op}?workspace=${encodeURIComponent(project.workspaceId)}`, op === 'compare' ? {} : {
           method: 'POST', headers: { 'Content-Type':'application/json' },
-          body: JSON.stringify({workspaceId:project.workspaceId,revision:args.revision,token:args.token,plannedId:args.plannedId,liveId:args.liveId,nodeId:args.nodeId}),
+          body: JSON.stringify({workspaceId:project.workspaceId,revision:args.revision,token:args.token,plannedId:args.plannedId,liveId:await liveNodeId(project.workspaceId, args.liveId),nodeId:args.nodeId}),
         })
         if (!response.ok) throw new Error(`Sheet ${op} failed: ${await response.text()}`)
         result = await response.json()
+        if (op === 'compare') result = await compactComparison(project.workspaceId, result as any)
         break
       }
 

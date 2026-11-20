@@ -877,7 +877,8 @@ half; nothing in it is acknowledged (DECISIONS 2026-11-17).
 sheet, build spec and comparison in one transaction → Ambio holds the turn for
 the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
 15-minute lease, renewed every five minutes) → the agent is given the request,
-attachments, sheet and (for a fresh session) the conversation in its prompt
+attachments, sheet (its frozen build plan, notes and context names; the frozen
+JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
 (`electron/directTurn.ts`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`) → structural re-comparison → you accept or

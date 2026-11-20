@@ -83,3 +83,24 @@ test('a turn is the request and its mode rule, with no map briefing or reply gui
   for (const word of ['start_work', 'update_work', 'Since you last worked here', 'Write concise']) assert.ok(!prompt.includes(word), word)
   assert.match(directTurnPrompt({ note: 'Plan it', mode: 'propose' }, place), /it is not required/)
 })
+
+test('a sent sheet reaches the prompt as its build plan, notes and context names, not its frozen JSON', async () => {
+  const { sentSheetText } = await import('./directTurn.ts')
+  const frozen = JSON.stringify({
+    sheet: { name: 'Export' },
+    nodes: [
+      { id: 's1', type: 'system', name: 'Billing', planned: false, sheet: { x: 10, y: 20, scale: 1 }, liveFloor: { id: 's1', uri: 'sys://Platform API/Billing', layout: { x: 1, y: 2, scale: 1 } } },
+      { id: 'f1', type: 'file', name: 'api/routes.ts', planned: false, sheet: { x: 0, y: 0, scale: 1 }, liveFloor: { id: 'f1', uri: 'file://api/routes.ts', path: 'api/routes.ts' } },
+      { id: 'planned:p1', type: 'system', name: 'CSV Export', planned: true, sheet: { x: 5, y: 5, scale: 1 } },
+    ],
+    notes: [{ body: 'Keep HTTP in the API.', author: 'user' }],
+  })
+  const spec = '# Build spec - sheet "Export" (rev 3)\n\n## Target additions\n\n### system "CSV Export" [PLANNED]\n\n1 element(s) awaiting realization. Use Sheet containment and the live Floor context to place the design; Ambio reconciles automatically as code appears and the user watches members turn green.\n\n## Sheet placement in live Floor context\n```json\n' + frozen + '\n```\n'
+  const text = sentSheetText(`${frozen}\n${spec}`)
+  assert.equal(text, [
+    '# Build spec - sheet "Export" (rev 3)\n\n## Target additions\n\n### system "CSV Export" [PLANNED]\n\n1 element(s) awaiting realization.',
+    '## Notes on the sheet\n\n- (user) Keep HTTP in the API.',
+    'Shown on the sheet for context: Platform API > Billing; api/routes.ts',
+  ].join('\n\n'))
+  assert.equal(sentSheetText('{"sheet":"Checkout plan"}'), '{"sheet":"Checkout plan"}', 'anything else is passed on as it is')
+})
