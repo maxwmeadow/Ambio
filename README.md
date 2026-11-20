@@ -312,7 +312,7 @@ npm run test:renderer
 # Go daemon tests
 npm run test:archd
 
-# Third-party license check (AGPL compatibility)
+# Third-party license check
 npm run notices -- --check
 
 # MCP end-to-end tests
@@ -374,8 +374,8 @@ ELECTRON_RUN_AS_NODE npm run dev`, or use a terminal outside the editor.
 
 ## License
 
-Ambio is free software under the [GNU Affero General Public License v3.0](LICENSE).
-You can use it, study it, change it and share it. If you distribute a modified
-version, or run one as a network service, you must publish its source under
-the same license. Contributions are welcome under the [CLA](CLA.md); see
+Ambio is open source under the [Mozilla Public License 2.0](LICENSE).
+You can use it, study it, change it and share it, including inside larger
+works with code under other licenses. If you distribute changes to Ambio's own
+files, you must publish those files under the same license. Contributions are welcome under the [CLA](CLA.md); see
 [CONTRIBUTING.md](CONTRIBUTING.md).

@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio is now open source under the Mozilla Public License 2.0 instead of
+  the GNU AGPL v3.0.
+
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer
   and switches the Floor to it. The list updates when Ambio finishes

@@ -30,10 +30,10 @@ such derivative works, **under any license terms, including open-source
 licenses other than the Project's current license and proprietary or
 commercial licenses.**
 
-The Project is published under the GNU Affero General Public License v3.0.
-This section lets the Maintainer also offer it under other terms - for
-example, a commercial license for organizations that cannot use the AGPL, or
-alongside paid services - which keeps the Project sustainable.
+The Project is published under the Mozilla Public License 2.0. This section
+lets the Maintainer also offer it under other terms - for example, a
+commercial license, or alongside paid services - which keeps the Project
+sustainable.
 
 ## 3. Patent license
 

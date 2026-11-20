@@ -309,7 +309,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
         <AmbioWordmark />
         <p>Version {info?.version ?? '…'}{info && !info.isPackaged ? ' (development)' : ''}</p>
         <p>A live architecture map of your codebase, shared with your coding agents.</p>
-        <p>Free software under the GNU Affero General Public License v3.0.</p>
+        <p>Open source under the Mozilla Public License 2.0.</p>
         <div className="ambio-about__links">
           <button type="button" onClick={() => void window.ambio?.openHelp('license')}>License</button>
           <button type="button" onClick={() => void window.ambio?.openHelp('privacy')}>Privacy</button>
