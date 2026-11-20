@@ -109,7 +109,8 @@ export class AgentSignIn {
   async submitCode(hostId: AgentSignInHost, code: string): Promise<void> {
     const provider = this.provider(hostId)
     if (!provider?.submitCode || !this.flows.get(hostId)?.state.acceptsCode) throw new Error('No sign-in is waiting for a code.')
-    if (typeof code !== 'string' || !code.trim() || code.length > 4096) throw new Error('Enter the code from the sign-in page.')
+    // One line only: the code is written to the CLI's stdin.
+    if (typeof code !== 'string' || !code.trim() || code.length > 4096 || /[\r\n]/.test(code.trim())) throw new Error('Enter the code from the sign-in page.')
     await provider.submitCode(code.trim())
   }
 

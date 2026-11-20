@@ -356,6 +356,14 @@ function claudePermissions(turn: DriverTurn): string[] {
   return ['--permission-mode', mode, ...(asks ? ['--permission-prompt-tool', 'mcp__ambio__approve_action', '--allowedTools', 'mcp__ambio'] : [])]
 }
 
+const CLAUDE_SIGN_IN_REQUIRED: DriverOutput['events'][number] = {
+  kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code',
+}
+
+function claudeNeedsSignIn(text: unknown): boolean {
+  return typeof text === 'string' && /\bnot (?:logged|signed) in\b|please run \/login/i.test(text)
+}
+
 const claudeCode: AgentDriver = {
   resumable: true,
   stream: claudeStream,
@@ -408,6 +416,9 @@ const claudeCode: AgentDriver = {
         ? { sessionId, partial: event.delta.text, events: [] } : { sessionId, events: [] }
     }
     if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+      if (message.error === 'authentication_failed' && message.message.content.some((block: any) => block?.type === 'text' && claudeNeedsSignIn(block.text))) {
+        return { sessionId, events: [CLAUDE_SIGN_IN_REQUIRED] }
+      }
       // A subagent's words belong to its own transcript; what it does is
       // still this turn's work, so its tool calls are shown, marked as its.
       if (message.parent_tool_use_id) {
@@ -427,7 +438,14 @@ const claudeCode: AgentDriver = {
         }),
       }
     }
-    if (message.type === 'result') return { sessionId, ended: true, ...(claudeUsage(message.usage) ? { usage: claudeUsage(message.usage) } : {}), events: message.is_error ? [{ kind: 'error', text: prose(String(message.result || message.subtype || 'The run ended with an error.')) }] : [] }
+    if (message.type === 'result') {
+      const usage = claudeUsage(message.usage)
+      const errors = Array.isArray(message.errors) ? message.errors.join('\n') : ''
+      const text = prose(String(message.result || errors || message.subtype || 'The run ended with an error.'))
+      return { sessionId, ended: true, ...(usage ? { usage } : {}), events: message.is_error ? [
+        claudeNeedsSignIn(text) ? CLAUDE_SIGN_IN_REQUIRED : { kind: 'error', text },
+      ] : [] }
+    }
     return { sessionId, events: [] }
   },
 }

@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipbo
 import { pathToFileURL } from 'node:url'
 import { AgentSignIn } from './agentSignIn'
 import { codexSignIn } from './codexSignIn'
+import { ClaudeSignIn } from './claudeSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
@@ -1135,14 +1136,19 @@ function setupIPC(): void {
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
-  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+  const trustedMainHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
       const frame = event.senderFrame
       const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
       const page = frame ? new URL(frame.url) : undefined
       if (page) { page.search = ''; page.hash = '' }
       const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
+      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted request.')
+      return handler(...args)
+    })
+  }
+  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+    trustedMainHandler(channel, (...args) => {
       if (IS_E2E && channel !== 'chatgpt:state') throw new Error('Live ChatGPT operations are disabled in automated app tests.')
       return handler(...args)
     })
@@ -1836,6 +1842,11 @@ function setupIPC(): void {
       hasActiveRun: () => deliveryRunner.hasActiveHost('codex'),
     }),
     'antigravity-cli': new AntigravitySignIn(antigravityLauncher, url => shell.openExternal(url)),
+    'claude-code': new ClaudeSignIn(
+      () => availableTargets().find(target => target.id === 'claude-code')?.launcher,
+      url => shell.openExternal(url),
+      () => deliveryRunner.hasActiveHost('claude-code'),
+    ),
   }, state => {
     // A new Antigravity sign-in can change which models its account offers.
     if (state.hostId === 'antigravity-cli') {
@@ -1904,7 +1915,7 @@ function setupIPC(): void {
     const result = await dialog.showOpenDialog({ title: `Locate the executable for ${client.label}`, properties: ['openFile', 'showHiddenFiles'] })
     if (result.canceled || !result.filePaths.length) return { ok: false, detail: 'Cancelled.' }
     const selected = await setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
-    if (selected.ok && hostId === 'codex') {
+    if (selected.ok && signIn.supports(hostId)) {
       await signIn.cancel(hostId)
       signIn.invalidate(hostId)
     }
@@ -1912,7 +1923,7 @@ function setupIPC(): void {
   })
   ipcMain.handle('agent:clear-executable', async (_event, hostId: string) => {
     const cleared = clearExecutableOverride(CONFIG_DIR, hostId)
-    if (cleared.ok && hostId === 'codex') {
+    if (cleared.ok && signIn.supports(hostId)) {
       await signIn.cancel(hostId)
       signIn.invalidate(hostId)
     }
@@ -2119,7 +2130,7 @@ function setupIPC(): void {
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
-      if (request.hostId === 'codex' && signIn.isSigningOut('codex')) throw new Error('Wait until Codex signs out before starting a turn.')
+      if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,

@@ -992,6 +992,18 @@ tool, and native Codex maps Ask me to `on-request` with the human reviewer,
 qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A started
 agent's permission questions wait in archd (`api/agent_permission.go`, in
 memory) and are answered in the panel (`store/agentPermissionStore.ts`).
+Claude Code signs in through the same installed executable and profile that
+Ambio runs for turns. `electron/claudeSignIn.ts` reads `claude auth status
+--json` and starts `claude auth login --claudeai` with pipes. Claude opens
+its own browser page. Ambio can show the validated URL again and hand the
+one-time code to the CLI through stdin. The CLI stores the account, so
+terminal sessions and Ambio share it. `claude auth logout` is available for
+CLI-managed accounts while no Claude turn is active across projects.
+`electron/agentSignIn.ts` keeps one active flow per client and caches status
+for a minute. Settings, the guide and a signed-out turn use the same
+`AgentSignIn` component. A failed turn still needs an explicit resend after
+sign-in.
+
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
 App Server. The connection initializes with Ambio's own client identity, then
 starts or resumes a provider thread in the conversation's existing checkout.

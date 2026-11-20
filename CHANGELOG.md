@@ -9,6 +9,8 @@ in the app as "What's New" after updating, so write it for users.
 
 - Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
 - Sign in to Antigravity with Google from Ambio.
+- Sign in to Claude Code from Settings → Agents, its guide, or a failed turn.
+  The sign-in is shared with Claude Code in your terminal.
 
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer

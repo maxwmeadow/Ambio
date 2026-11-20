@@ -295,7 +295,9 @@ export function AgentRunTurn({ run, hosts, events = [], reply, onRetry, onCopy, 
         : `${label} stopped without an answer.`
     : undefined
   const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
-  const retry = onRetry && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>{signInHost ? 'Send again' : 'Try again'}</button>
+  // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
+  // signing in, the person sends the message again from the composer.
+  const retry = onRetry && !signInHost && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
   const footer = run && <>
     {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
     {/* The raw log is for after the fact; while it works, the stream is the output. */}

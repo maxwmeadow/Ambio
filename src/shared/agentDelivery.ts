@@ -293,7 +293,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     ],
   },
   'claude-code': {
-    need: ['Claude Code installed on this computer and signed in. Nothing needs to be open.'],
+    need: ['Claude Code installed on this computer. Sign in here or in Settings → Agents.'],
     how: STARTED('Claude Code'),
     can: [
       'Ask and Propose: reads your code and map and can run commands, with its file-editing tools switched off.',
