@@ -160,7 +160,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
             <strong>{name}</strong>
             <small>
               {host.modality === 'cli'
-                ? scanError || !target ? 'Could not check CLI availability' : target.available ? host.id === 'codex' ? 'CLI found' : 'CLI found, sign in before running' : target.discoveryError ? 'Could not use selected CLI' : 'CLI not found'
+                ? scanError || !target ? 'Could not check CLI availability' : target.available ? (target.signIn ? 'CLI found' : 'CLI found, sign in before running') : target.discoveryError ? 'Could not use selected CLI' : 'CLI not found'
                 : host.detectionError ? 'Could not fully check installation' : !host.detected && state !== 'live' ? host.configured ? 'Ambio added, app not found' : 'Not found on this computer' : STATE_LABEL[state]}
               {state === 'live' && live.length > 1 ? `, ${live.length} sessions` : ''}
               {state === 'live' && (verified > 0
@@ -200,7 +200,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
         {host.modality === 'cli' && executableDetails(target, host.id)}
         {host.modality === 'cli' && accessDetails(target)}
-        {category === 'run' && host.id === 'codex' && <AgentSignIn key={target?.executablePath ?? String(target?.available)} hostId="codex" />}
+        {category === 'run' && target?.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} />}
 
         {expanded && (
           <div className="ambio-agent-connections__details">
@@ -328,11 +328,11 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
             {companions.filter(target => target.id === selected.run).map(target => <li key={target.id} className="ambio-agent-connections__host" data-state={target.available ? 'installed' : 'missing'} data-agent-host={target.id}>
               <div className="ambio-agent-connections__summary">
                 <ConnectorLogo clientId={target.id} />
-                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? target.id === 'codex' ? 'CLI found' : 'CLI found, sign in before running' : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
+                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? (target.signIn ? 'CLI found' : 'CLI found, sign in before running') : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
               </div>
               {executableDetails(target, target.id)}
               {accessDetails(target)}
-              {category === 'run' && target.id === 'codex' && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId="codex" />}
+              {category === 'run' && target.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} />}
               {notes[target.id] && <p className="ambio-agent-connections__note" role="status">{notes[target.id].text}</p>}
             </li>)}
           </ul>

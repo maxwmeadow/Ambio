@@ -3,6 +3,7 @@ import type { AgentSignInHost, AgentSignInState } from '../../shared/agentSignIn
 import { signInControls, signInStatusText } from './agentSignInModel'
 import '../styles/agentSignIn.css'
 
+/** Compact cards offer recovery for a failed turn until its agent is signed in. */
 export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; compact?: boolean }) {
   const [state, setState] = useState<AgentSignInState>({ hostId, phase: 'checking' })
   const [code, setCode] = useState('')
@@ -22,9 +23,9 @@ export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; comp
       if (state.phase !== 'waiting') { setCode(''); setCopied(false) }
       setError('')
     }
-    const refresh = (fresh = false) => {
+    const refresh = () => {
       const request = ++generation
-      void api.status(hostId, fresh).then(state => {
+      void api.status(hostId).then(state => {
         if (current && request === generation) receive(state)
       }, () => {
         if (current && request === generation) receive({ hostId, phase: 'failed', message: 'Could not check sign-in status.' })
@@ -32,14 +33,14 @@ export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; comp
     }
     setState({ hostId, phase: 'checking' })
     const unsubscribe = api.onChanged(receive)
-    refresh(compact)
-    const focused = () => refresh(true)
-    window.addEventListener('focus', focused)
-    return () => { current = false; unsubscribe(); window.removeEventListener('focus', focused) }
-  }, [api, compact, hostId])
+    refresh()
+    window.addEventListener('focus', refresh)
+    return () => { current = false; unsubscribe(); window.removeEventListener('focus', refresh) }
+  }, [api, hostId])
 
   if (!api || state.hostId !== hostId) return null
-  const controls = signInControls(state)
+  const controls = signInControls(state, compact)
+  if (!controls.visible) return null
   const status = signInStatusText(state)
   const run = async (action: () => Promise<unknown>) => {
     setError('')

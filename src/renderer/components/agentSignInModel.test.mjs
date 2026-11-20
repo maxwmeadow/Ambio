@@ -5,8 +5,11 @@ import { signInControls, signInStatusText } from './agentSignInModel.ts'
 test('sign-in controls follow the provider state and capabilities', () => {
   const state = (phase, extra) => ({ hostId: 'codex', phase, ...extra })
   const signedIn = state('signedIn', { account: 'person@example.test', plan: 'Plus', canSignOut: true })
-  assert.equal(signInStatusText(signedIn), 'Signed in as person@example.test, Plus')
+  assert.equal(signInStatusText(signedIn), 'Signed in as person@example.test, Plus plan')
   assert.equal(signInControls(signedIn).signOut, true)
+  assert.equal(signInControls(signedIn).visible, true)
+  assert.equal(signInControls(signedIn, true).visible, false)
+  assert.equal(signInControls(state('signedOut'), true).visible, true)
   assert.equal(signInControls(state('signedIn', { message: 'Codex uses an API key.' })).signOut, false)
   assert.equal(signInControls(state('signedOut')).start, 'Sign in')
   assert.equal(signInControls(state('failed')).start, 'Try again')

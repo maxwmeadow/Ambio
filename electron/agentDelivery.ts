@@ -149,13 +149,11 @@ export function deliveryTargets(hosts: { id: string; label: string }[], env = pr
         launcher = findDeliveryCli(host.id, env, platform, home, process.execPath, unreadable)
         if (!launcher && unreadable.length) discoveryError = `Some CLI locations could not be checked: ${[...new Set(unreadable)].slice(0, 3).join(', ')}. Locate the executable or correct access and rescan.`
       }
-      const readyDetail = id === 'codex' ? 'CLI found, started by Ambio for each request.'
-        : 'CLI found, started by Ambio for each request. Sign in to this CLI before starting a run.'
       return { ...host, route: 'run', available: !!launcher, launcher,
         ...(selected ? { executableOverride: selected } : {}),
         ...(launcher ? { executablePath: launcher.args[0] ?? launcher.command } : {}),
         ...(discoveryError ? { discoveryError } : {}),
-        detail: discoveryError ?? (launcher ? readyDetail : 'CLI not found. Install it or locate its executable.'),
+        detail: discoveryError ?? (launcher ? 'CLI found, started by Ambio for each request. Sign in to this CLI before starting a run.' : 'CLI not found. Install it or locate its executable.'),
       } as DeliveryTarget
     }
     let launcher: DeliveryLauncher | undefined
@@ -278,12 +276,15 @@ export class DeliveryRunner {
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
   private onFileStep?: (step: AgentFileStep) => void
+  private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
-    onFileStep?: (step: AgentFileStep) => void) {
+    onFileStep?: (step: AgentFileStep) => void,
+    onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
     this.onFileStep = onFileStep
+    this.onSignInRequired = onSignInRequired
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -565,6 +566,7 @@ export class DeliveryRunner {
         if (superseded) return
         reported++
         if (event.kind !== 'error' || event.signIn) spoke = true
+        if (event.signIn) this.onSignInRequired?.(event.signIn)
         const at = Date.now()
         const targets = scopedFileTargets(rootPath, event.fileTargets)
         const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined

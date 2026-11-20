@@ -498,7 +498,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
 
-- ⬜ `native-sign-in-renderer-guidance` The three native sign-in plans cite `src/renderer/CLAUDE.md`, which is absent on main. Update the shared guidance when the provider branches are reconciled. (Codex, 2026-11-19)
+- ⬜ `native-sign-in-renderer-guidance` The three native sign-in plans cite `src/renderer/CLAUDE.md`, which is local to the main checkout and ignored by Git. Copies are in the provider worktrees for this review. Point future worktrees at checked-in guidance when the plans are reconciled. (Codex, 2026-11-19)
 
 - ⬜ `agent-delivery-intro-windows` The Playwright agent delivery test cannot find the initial Claude Code guide on Windows at `tests/e2e/agent-delivery.spec.ts:108`. Reproduced on main and during Codex sign-in verification. (Codex, 2026-11-19)
 

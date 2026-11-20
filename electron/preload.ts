@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('ambio', {
     },
   } satisfies TerminalBridge,
   agentSignIn: {
-    status: (hostId: AgentSignInHost, refresh?: boolean): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId, refresh),
+    status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),
     start: (hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:start', hostId, method),
     submitCode: (hostId: AgentSignInHost, code: string): Promise<void> => ipcRenderer.invoke('agent-sign-in:submit-code', hostId, code),
     cancel: (hostId: AgentSignInHost): Promise<void> => ipcRenderer.invoke('agent-sign-in:cancel', hostId),
@@ -439,7 +439,7 @@ declare global {
     ambio: {
       terminal: TerminalBridge
       agentSignIn: {
-        status(hostId: AgentSignInHost, refresh?: boolean): Promise<AgentSignInState>
+        status(hostId: AgentSignInHost): Promise<AgentSignInState>
         start(hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState>
         submitCode(hostId: AgentSignInHost, code: string): Promise<void>
         cancel(hostId: AgentSignInHost): Promise<void>

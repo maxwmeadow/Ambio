@@ -157,6 +157,7 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
     const host = hosts.find(item => item.id === value)
     return !fixed && host?.route === 'run' && host.access?.length ? host : undefined
   }
+  const signInHostOf = (value: string) => hosts.find(item => item.id === guideOf(value))?.signIn
   const choose = (value: string) => {
     if (value === CHAT_DELIVERY) { onSetUpChat?.(); return }
     if (isChat(value)) onNewConversation?.()
@@ -192,9 +193,9 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
     <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading}
       fixed={fixed ? { label: fixed.label, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
     {introduce
-      ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} picker={guidePicker(hostId, choose)}
+      ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} signInHost={signInHostOf(hostId)} picker={guidePicker(hostId, choose)}
         intro={{ ready: !access?.needsChoice, onConfirm: () => { setSeen(markGuideSeen(guideId)); setIntroduced(null) } }} />
-      : reading !== null && <DestinationGuide name={nameOf(reading)} guideId={guideOf(reading)} accessHost={accessHostOf(reading)} picker={guidePicker(reading, setReading)}
+      : reading !== null && <DestinationGuide name={nameOf(reading)} guideId={guideOf(reading)} accessHost={accessHostOf(reading)} signInHost={signInHostOf(reading)} picker={guidePicker(reading, setReading)}
         onClose={() => setReading(null)} onUse={!fixed && reading !== hostId ? () => { setSeen(markGuideSeen(guideOf(reading))); setReading(null); choose(reading) } : undefined} />}
   </div>
 }
@@ -367,8 +368,8 @@ function DestinationGuideBody({ guideId }: { guideId: string }) {
  * opened again from the agent menu it closes freely, and can choose the agent
  * it describes. The picker inside reads about, or chooses, another agent.
  */
-function DestinationGuide({ name, guideId, accessHost, picker, intro, onClose, onUse }: {
-  name: string; guideId: string; accessHost?: DeliveryHost; picker: ReactNode
+function DestinationGuide({ name, guideId, accessHost, signInHost, picker, intro, onClose, onUse }: {
+  name: string; guideId: string; accessHost?: DeliveryHost; signInHost?: DeliveryHost['signIn']; picker: ReactNode
   intro?: { ready: boolean; onConfirm: () => void }
   onClose?: () => void
   /** Reading about an agent other than the chosen one: choose it. */
@@ -386,7 +387,7 @@ function DestinationGuide({ name, guideId, accessHost, picker, intro, onClose, o
         {!intro && <button type="button" className="ambio-guide__close" aria-label="Close" onClick={onClose}><InboxIcon name="close" size={14} /></button>}</header>
       <div className="ambio-guide__picker"><span>Agent</span>{picker}</div>
       {accessHost && <div className="ambio-guide__access"><AgentAccessChoices host={accessHost} /></div>}
-      {guideId === 'codex' && <AgentSignIn hostId="codex" />}
+      {signInHost && <AgentSignIn hostId={signInHost} />}
       <DestinationGuideBody guideId={guideId} />
       <footer className="ambio-guide__footer">
         {intro

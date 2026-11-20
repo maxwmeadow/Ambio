@@ -28,6 +28,11 @@ sign-in after the failed turn. Tests with a fake server cover matching login
 completion, account and plan display, cancellation, fallback and sign-out.
 An Electron smoke check with fixture IPC confirmed the Settings card can
 start sign-in, show a device code and Copy, and return to Sign in on cancel.
+A follow-up smoke check intercepted Electron's external browser call. The
+sign-in link passed the full fixture URL to that call, and the Ambio window
+stayed on Settings. Focus used the same status request as first display.
+Unit tests cover cached status reuse, invalidation on a new authentication
+error, and hiding the recovery controls on signed-in turns.
 
 Interactive Windows qualification still needs a ChatGPT account. In an
 isolated profile, complete sign-in from Settings → Agents, confirm the

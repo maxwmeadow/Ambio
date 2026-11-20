@@ -1001,8 +1001,11 @@ shared provider registry in `agentSignIn.ts`. The account process uses the
 selected CLI and Codex's own profile. It opens the ChatGPT authorization page
 and can switch to a device code when the browser callback is blocked or the
 person asks for a code. Codex stores its credentials and reports the
-account and plan. An in-memory status cache is shared across Settings →
-Agents, the agent guide and turns that report an authentication error. Sign-out
+account and plan. Settings → Agents and the agent guide use the sign-in
+capability advertised by the main process for each registered provider. They
+share a 60-second status cache with failed turns, including on window focus.
+A new authentication failure invalidates a cached signed-in result. Recovery
+controls in failed turns hide once the account is signed in. Sign-out
 is available once Ambio-launched Codex turns across all projects have finished.
 
 Each run owns one process; subsequent runs resume that provider thread. Receipts

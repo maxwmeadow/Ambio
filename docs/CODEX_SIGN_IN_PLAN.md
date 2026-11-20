@@ -156,7 +156,9 @@ work; the checks in `AGENTS.md` pass.
 For branch reconciliation, the implementation adds optional `canSignOut` and
 `canUseDeviceCode` state fields. A provider reports `canSignOut` for the
 current account, and the browser flow requests device code through
-`start(hostId, 'device-code')`.
+`start(hostId, 'device-code')`. The main process advertises the registered
+provider through `DeliveryHost.signIn`; Settings and the guide use that field.
+Renderer status reads use the shared cache, including on window focus.
 
 ---
 

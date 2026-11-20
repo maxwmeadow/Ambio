@@ -60,6 +60,8 @@ export interface DeliveryHost {
   executablePath?: string
   executableOverride?: string
   discoveryError?: string
+  /** The registered native sign-in provider for this CLI. */
+  signIn?: import('./agentSignIn').AgentSignInHost
   /** The access levels this agent can be run at; unset runs it with full access only. */
   access?: AgentAccess[]
   /** The levels are still being found out (Codex's server is asked once); read the list again shortly. */

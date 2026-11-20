@@ -2,7 +2,7 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipbo
 import { pathToFileURL } from 'node:url'
 import { AgentSignIn } from './agentSignIn'
 import { codexSignIn } from './codexSignIn'
-import type { AgentSignInHost } from '../src/shared/agentSignIn'
+import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
 import { brandImage } from './branding'
@@ -97,7 +97,8 @@ const PROJECTS_FILE = join(CONFIG_DIR, 'projects.json')
 const SETTINGS_FILE = join(CONFIG_DIR, 'settings.json')
 const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
-const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep)
+const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep,
+  hostId => agentSignIn?.accountRejected(hostId))
 let agentChat: AgentChat | undefined
 let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
@@ -1814,6 +1815,10 @@ function setupIPC(): void {
   // offered only to a spec that brings its own stand-in agents.
   const availableTargets = () => {
     const targets = deliveryTargets([...buildHosts(), ...SHARED_APP_CLIENTS], process.env, process.platform, os.homedir(), readExecutableOverrides(CONFIG_DIR))
+      .map(target => agentSignIn?.supports(target.id) ? {
+        ...target, signIn: target.id,
+        detail: target.available ? 'CLI found, started by Ambio for each request.' : target.detail,
+      } : target)
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
@@ -1835,11 +1840,11 @@ function setupIPC(): void {
       if (page) { page.search = ''; page.hash = '' }
       const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
       if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Sign-in requires the Ambio workbench.')
-      if (!CLI_CLIENTS.some(client => client.id === hostId)) throw new Error('Unknown sign-in client.')
+      if (!isAgentSignInHost(hostId)) throw new Error('Unknown sign-in client.')
       return action(hostId, ...args)
     })
   }
-  signInHandler('status', (hostId, refresh?: boolean) => signIn.status(hostId, refresh === true))
+  signInHandler('status', hostId => signIn.status(hostId))
   signInHandler('start', (hostId, method?: 'device-code') => signIn.start(hostId, method))
   signInHandler('submit-code', (hostId, code: string) => signIn.submitCode(hostId, code))
   signInHandler('cancel', hostId => signIn.cancel(hostId))

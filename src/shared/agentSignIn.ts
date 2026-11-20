@@ -1,4 +1,10 @@
-export type AgentSignInHost = 'claude-code' | 'codex' | 'antigravity-cli'
+export const SIGN_IN_HOSTS = ['claude-code', 'codex', 'antigravity-cli'] as const
+
+export type AgentSignInHost = (typeof SIGN_IN_HOSTS)[number]
+
+export function isAgentSignInHost(hostId: string): hostId is AgentSignInHost {
+  return SIGN_IN_HOSTS.some(id => id === hostId)
+}
 
 export type AgentSignInPhase =
   | 'checking'    // status is being read

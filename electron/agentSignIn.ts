@@ -1,4 +1,4 @@
-import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn.ts'
+import { isAgentSignInHost, type AgentSignInHost, type AgentSignInState } from '../src/shared/agentSignIn.ts'
 
 export interface AgentSignInProvider {
   status(): Promise<AgentSignInState>
@@ -31,6 +31,10 @@ export class AgentSignIn {
     return Object.hasOwn(this.providers, hostId) ? this.providers[hostId] : undefined
   }
 
+  supports(hostId: string): hostId is AgentSignInHost {
+    return isAgentSignInHost(hostId) && !!this.provider(hostId)
+  }
+
   private unavailable(hostId: AgentSignInHost): AgentSignInState {
     return { hostId, phase: 'unavailable', message: 'Sign-in is unavailable for this agent.' }
   }
@@ -46,13 +50,18 @@ export class AgentSignIn {
     this.checks.delete(hostId)
   }
 
-  async status(hostId: AgentSignInHost, refresh = false): Promise<AgentSignInState> {
+  /** A new authentication error invalidates any cached successful account check. */
+  accountRejected(hostId: AgentSignInHost): void {
+    if (this.cache.get(hostId)?.state.phase === 'signedIn') this.cache.delete(hostId)
+  }
+
+  async status(hostId: AgentSignInHost): Promise<AgentSignInState> {
     const flow = this.flows.get(hostId)
     if (flow) return flow.state
     const signingOut = this.signOuts.get(hostId)
     if (signingOut) await signingOut.catch(() => {})
     const cached = this.cache.get(hostId)
-    if (!refresh && cached && cached.expires > Date.now()) return cached.state
+    if (cached && cached.expires > Date.now()) return cached.state
     const prior = this.checks.get(hostId)
     if (prior) return prior
     const provider = this.provider(hostId)
