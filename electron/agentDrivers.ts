@@ -186,16 +186,12 @@ function parse(line: string): Record<string, any> | null {
 }
 
 /**
- * The Ambio MCP server's environment for one turn. The run message id exposes
- * a host permission hook, not ordinary turn identity, so only Claude Code gets
- * it - except on a mapping turn, where it binds the attempt to its request and
- * travels with the attempt's scoped credential (the server then withholds the
- * permission hook).
+ * The Ambio MCP server's environment for one turn: its project, and on a
+ * mapping turn the attempt and its scoped credential.
  */
-export function mcpEnvironment(_hostId: string, workspaceId: string, messageId?: string, mapping?: MappingBinding): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, _messageId?: string, mapping?: MappingBinding): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
-    ...(mapping && messageId ? { AMBIO_RUN_MESSAGE_ID: messageId } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -469,7 +465,6 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.command=${JSON.stringify(server.command)}`,
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
-      ...(turn.messageId ? ['-c', `mcp_servers.ambio.env.AMBIO_RUN_MESSAGE_ID=${JSON.stringify(turn.messageId)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
       // Ambio tools keeps Codex's own approvals: they are other people's tools.

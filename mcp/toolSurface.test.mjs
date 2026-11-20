@@ -54,9 +54,8 @@ test('the schema cost stays within budget', () => {
 
 test('only the core tools are advertised; there is no debug profile', () => {
   assert.doesNotMatch(source, /AMBIO_MCP_PROFILE|debug_runtime/)
-  // The permission tool is only for a run Ambio started, never part of the core surface.
-  assert.match(source, /RUN_MESSAGE_ID \? \[APPROVE_ACTION_TOOL\] : \[\]/)
-  assert.ok(!/name: 'approve_action'/.test(coreBlock))
+  // Claude's permission prompts go through the Agent SDK, not an MCP tool.
+  assert.doesNotMatch(source, /approve_action|AMBIO_RUN_MESSAGE_ID/)
 })
 
 test('no legacy tool name leaks back into the listing', () => {

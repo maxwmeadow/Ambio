@@ -31,7 +31,7 @@ test('native launch preserves MCP, model, mapping credential and host identity w
   const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'ask', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
   assert.equal(args[0], 'app-server')
   assert.ok(args.some(arg => arg.startsWith('mcp_servers={') && arg.includes('"AMBIO_API_TOKEN"="scoped-token"')))
-  assert.ok(args.some(arg => arg.includes('"AMBIO_RUN_MESSAGE_ID"="request"')))
+  assert.ok(!args.some(arg => arg.includes('AMBIO_RUN_MESSAGE_ID')))
   assert.ok(args.some(arg => arg.includes('--ambio-host=codex')))
   assert.ok(!args.includes('exec') && !args.includes('--json') && !args.includes('-') && !args.includes('secret prompt'))
 })

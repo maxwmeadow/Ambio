@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { startHarness, harnessFetch } from './mcpHarness.mjs'
 
 const workspaceId = `mapping-tail-audit-${Date.now()}`
-const h = await startHarness({ workspaceId, env: { AMBIO_WORKSPACE_ID: workspaceId, AMBIO_RUN_MESSAGE_ID: 'audit-mapping' } })
+const h = await startHarness({ workspaceId, env: { AMBIO_WORKSPACE_ID: workspaceId } })
 const observations = []
 const call = async (label, tool, args) => {
   const r = await h.client.callTool(tool, args)

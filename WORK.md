@@ -513,10 +513,10 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
 - ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
 - ⬜ `claude-sdk-usage` After the SDK migration, check plan limits from the SDK instead of running `claude -p /usage`. (2026-11-19)
-- ⬜ `approve-action-retire` Nothing offers the MCP `approve_action` tool to a run any more (Claude now asks through the SDK, and runs no longer carry `AMBIO_RUN_MESSAGE_ID` outside mapping). Remove it from `mcp/ambio-mcp.ts` and docs/MCP_SURFACE.md after checking no host still calls it. (2026-11-20)
 
 ## Done log
 
+- 2026-11-20 `approve-action-retire` Removed the MCP `approve_action` tool and the `AMBIO_RUN_MESSAGE_ID` variable that offered it; Claude asks through the Agent SDK, and Codex runs no longer see a tool meant for Claude's host. (`claude/retire-approve-action`)
 - 2026-11-20 `claude-agent-sdk` Claude Code runs through the Claude Agent SDK over the installed executable, with permissions and questions through `canUseTool`; the SDK is approved by name under MPL-2.0 and its platform binaries are not packaged. Live parity passed on Windows. (`claude/native-sign-in`)
 - 2026-11-19 `claude-native-sign-in` Added Claude Code's own sign-in and account status to Settings, its guide and signed-out turns. The TypeScript SDK migration is pending a packaging decision. (`codex/claude-agent-sdk`)
 

@@ -166,10 +166,8 @@ remembered per agent.
 Grok Build runs `grok --sandbox <profile> agent --no-leader [--model …] stdio`
 through `acpClient.ts`. Its advertised authentication method uses the CLI's
 existing account (bounded handshake); each session receives explicit Ambio
-host and workspace identity. Only Claude Code’s permission-hook MCP receives
-`AMBIO_RUN_MESSAGE_ID`; ordinary protocols carry their request in the prompt.
-A mapping turn is the exception on every host: it carries the id as its request
-binding, with the attempt's scoped credential, and gets no permission hook
+host and workspace identity. Every protocol carries its request in the prompt;
+a mapping turn's MCP server also gets the attempt and its scoped credential
 (`mcpEnvironment` in `agentDrivers.ts`).
 Ask/Propose use the read-only sandbox and
 refuse ACP file-edit permissions. Build uses the unrestricted profile.

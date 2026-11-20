@@ -531,8 +531,7 @@ export class DeliveryRunner {
     const key = run.key
     const rootPath = run.rootPath
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
-    delete env.AMBIO_RUN_MESSAGE_ID
-    if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token, AMBIO_RUN_MESSAGE_ID: input.messageId })
+    if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
       this.starting.delete(key)
       const reason = error instanceof Error ? error : new Error(String(error))

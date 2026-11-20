@@ -256,12 +256,11 @@ test('Grok Stop ends its protocol process while the prompt is pending', async t 
   assert.equal((await settled(runner, started.key)).state, 'stopped')
 })
 
-test('only Claude Code MCP bindings enable the approve_action permission hook', async () => {
+test('no MCP binding carries a run message id', async () => {
   const { mcpEnvironment } = await import('./agentDrivers.ts')
-  for (const host of ['codex', 'copilot-cli', 'devin-cli', 'antigravity-cli', 'grok', 'muse']) {
+  for (const host of ['claude-code', 'codex', 'copilot-cli', 'devin-cli', 'antigravity-cli', 'grok', 'muse']) {
     assert.deepEqual(mcpEnvironment(host, 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws' })
   }
-  assert.deepEqual(mcpEnvironment('claude-code', 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws' })
 })
 
 for (const method of ['session/new', 'session/load', 'session/resume']) {

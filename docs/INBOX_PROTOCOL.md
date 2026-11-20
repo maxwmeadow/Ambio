@@ -163,13 +163,13 @@ Claude Code alone offers access levels so far (decision 2026-11-04), sent
 as `DeliveryRequest.access` and refused for an agent that does not list it
 (`DeliveryHost.access`): `ask` runs Claude's `default` mode, `edits`
 `acceptEdits`, `auto` its `auto` classifier and `full` `bypassPermissions`.
-Claude is given `--permission-prompt-tool mcp__ambio__approve_action` and
-`--allowedTools mcp__ambio` at every level but a mapping turn's: each prompt
-becomes a request on the permission desk (`POST /api/agent/permission`),
-shown as the turn's permission card and answered allow or deny; no answer
-within the desk's wait (110 s) is a deny. At full access nothing else asks,
-but Claude's AskUserQuestion is offered only with a prompt tool and goes to
-it in every mode (2.1.198), so its questions still reach the user. Ask and
+Claude runs through the Claude Agent SDK with `allowedTools: ['mcp__ambio']`
+at every level but a mapping turn's: below full access each permission prompt
+reaches the SDK's `canUseTool` callback, which posts it to the permission desk
+(`POST /api/agent/permission`), shown as the turn's permission card and
+answered allow or deny; no answer within the desk's wait (110 s) is a deny.
+AskUserQuestion reaches the same callback at every level, so its questions
+still reach the user. Ask and
 Propose keep their `--disallowedTools` at every level. The other agents'
 levels are WORK.md `agent-permission-modes`.
 

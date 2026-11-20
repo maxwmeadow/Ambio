@@ -127,7 +127,6 @@ test('a later turn continues the host session where the host can, and names a ne
   // Its ACP server ignores MCP servers named in session/new, so Ambio's goes on the command line.
   const config = JSON.parse(acp[acp.indexOf('--additional-mcp-config') + 1])
   assert.equal(config.mcpServers.ambio.env.AMBIO_WORKSPACE_ID, 'ws')
-  assert.equal(config.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.equal(agentDriver('copilot-cli').resumable, true)
   assert.equal(deliveryPlan('copilot-cli', mcp, 'ws', 'p').stdin, undefined)
   assert.throws(() => deliveryPlan('cursor', mcp, 'ws', 'p'), /no direct/)
@@ -179,8 +178,7 @@ test('Claude SDK runs at the chosen access level and mapping keeps its scoped MC
   assert.equal(mapped.strictMcpConfig, true)
   assert.equal(mapped.permissionMode, 'bypassPermissions')
   assert.equal(mapped.allowedTools, undefined)
-  assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, 'turn-7')
-  assert.equal(plan('ask').mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
+  assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.deepEqual(agentDriver('claude-code').access, ['ask', 'edits', 'auto', 'full'])
   assert.deepEqual(agentDriver('codex').access, ['ask', 'auto', 'full'])
   assert.equal(agentDriver('copilot-cli').access, undefined)
@@ -538,7 +536,7 @@ test('each agent\'s reasoning reaches the turn as thinking, where the agent show
 })
 
 
-test('direct driver plans retain the finite mapping credential and request binding', () => {
+test('direct driver plans retain the finite mapping credential', () => {
   const mapping = { attempt: { id: 'map-only' }, token: 'scoped-token' }
   for (const host of ['claude-code', 'codex', 'copilot-cli']) {
     const plan = deliveryPlan(host, mcp, 'ws', 'Map only', { mode: 'propose', messageId: 'request', mapping })
@@ -546,7 +544,7 @@ test('direct driver plans retain the finite mapping credential and request bindi
     assert.match(serialized, /AMBIO_MAPPING_ATTEMPT/)
     assert.match(serialized, /map-only/)
     assert.match(serialized, /scoped-token/)
-    assert.match(serialized, /AMBIO_RUN_MESSAGE_ID/)
+    assert.doesNotMatch(serialized, /AMBIO_RUN_MESSAGE_ID/)
   }
 })
 
