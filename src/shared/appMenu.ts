@@ -18,6 +18,8 @@ export const SHEET_ACTIONS = {
   delete: 'Delete sheet…',
 } as const
 
+export const PROJECT_SEARCH_LABEL = 'Search the project'
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'
@@ -53,6 +55,7 @@ export type CommandId =
   | 'view.fitView'
   | 'view.terminal'
   | 'view.code'
+  | 'view.map'
   | 'view.documents'
   | 'view.explorer'
   | 'view.zoomSelection'
@@ -130,7 +133,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'map.tidy': { id: 'map.tidy', label: 'Tidy Layout', accelerator: 'CmdOrCtrl+Shift+L', needsProject: true },
   'project.close': { id: 'project.close', label: 'Close Project', accelerator: 'CmdOrCtrl+Shift+W', needsProject: true },
   'view.commandPalette': { id: 'view.commandPalette', label: 'Command Palette…', accelerator: 'CmdOrCtrl+Shift+P', paletteHidden: true },
-  'view.search': { id: 'view.search', label: 'Search Files…', accelerator: 'CmdOrCtrl+K', needsProject: true },
+  'view.search': { id: 'view.search', label: `${PROJECT_SEARCH_LABEL}…`, accelerator: 'CmdOrCtrl+K', needsProject: true },
   // The map owns the plain zoom keys; the whole interface zooms with Alt added.
   'view.fitView': { id: 'view.fitView', label: 'Fit Map to Window', accelerator: 'CmdOrCtrl+0', needsProject: true },
   'view.zoomSelection': { id: 'view.zoomSelection', label: 'Zoom to Selection', accelerator: 'CmdOrCtrl+Shift+0', needsProject: true },
@@ -147,6 +150,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
   'view.code': { id: 'view.code', label: 'Code', needsProject: true },
+  'view.map': { id: 'view.map', label: 'Map', needsProject: true },
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
   'view.explorer': { id: 'view.explorer', label: 'Model Explorer', accelerator: 'CmdOrCtrl+Shift+O', needsProject: true },
   'view.reviewChanges': { id: 'view.reviewChanges', label: 'Review Changes', needsProject: true },
@@ -259,7 +263,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'view', label: 'View', entries: [
-      command('view.commandPalette'), command('view.search'), command('view.code'), separator,
+      command('view.commandPalette'), command('view.search'), command('view.map'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
           'view.terminal', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',

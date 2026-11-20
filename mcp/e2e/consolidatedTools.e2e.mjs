@@ -58,13 +58,18 @@ test('every architecture scope returns without error', async () => {
     ['infra', {}],
     ['infra_catalog', {}],
     ['hotspots', { limit: 5 }],
-    ['cross_dependencies', { limit: 5 }],
+    ['outline', {}],
+    ['find', { query: 'routes' }],
+    ['find', { files: ['api/routes.py'] }],
+    ['cross_dependencies', {}],
     ['node', { id: fileId }],
     ['neighbors', { id: fileId, depth: 1 }],
     ['infra_for_files', { ids: [fileId] }],
   ]
   if (systemId) {
     scopes.push(['system_files', { id: systemId }])
+    scopes.push(['cross_dependencies', { path: systemId }])
+    scopes.push(['system', { path: systemId }])
     scopes.push(['systems', { ids: [systemId] }])
     scopes.push(['family', { id: systemId, depth: 1 }])
   }
@@ -233,6 +238,7 @@ test('sheet ops route correctly', async () => {
 
   const fetched = await client.callTool('edit_sheet', { op: 'get', sheet: 'HarnessSheet' })
   assert.equal(fetched.isError, false, fetched.text)
+  assert.match(fetched.text, /^Sheet "HarnessSheet", revision \d+: e2e\nThe sheet changes nothing yet\./)
 
   // An agent can propose taking code away; nothing is deleted, and compare
   // reports the removal as open work until the code is gone.
@@ -240,17 +246,17 @@ test('sheet ops route correctly', async () => {
   assert.equal(removed.isError, false, removed.text)
   const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: 'HarnessSheet' })
   assert.ok(compared.payload?.differences?.some(difference => difference.kind === 'removal'), compared.text)
-  const restored = await client.callTool('edit_sheet', { op: 'restore', sheet: 'HarnessSheet', members: ['api/serializers.py'] })
+  const restored = await client.callTool('restore_sheet_removal', { sheet: 'HarnessSheet', members: ['api/serializers.py'] })
   assert.equal(restored.isError, false, restored.text)
 })
 
 test('an agent drafts a sheet from a Markdown spec and reads it back', async () => {
   const spec = '# Harness spec\n\nQueue the exports.\n\n## Add\n- service `Export Queue` at `api/export_queue.py` - batches exports\n\n## Remove\n- file `api/serializers.py`\n'
-  const imported = await client.callTool('edit_sheet', { op: 'import', body: spec })
+  const imported = await client.callTool('import_sheet_markdown', { body: spec })
   assert.equal(imported.isError, false, imported.text)
   assert.equal(imported.payload?.sheet?.name, 'Harness spec', imported.text)
   assert.deepEqual(imported.payload?.warnings, [], imported.text)
-  const exported = await client.callTool('edit_sheet', { op: 'export', sheet: 'Harness spec' })
+  const exported = await client.callTool('export_sheet_markdown', { sheet: 'Harness spec' })
   assert.equal(exported.isError, false, exported.text)
   assert.match(exported.text, /service `Export Queue` at `api\/export_queue.py` - batches exports/)
   assert.match(exported.text, /file `api\/serializers.py`/)
@@ -273,15 +279,15 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
   assert.equal(comparison.isError,false,comparison.text)
   assert.equal(comparison.payload.equivalent,false)
   const {revision,token} = comparison.payload
-  const refused = await client.callTool('edit_sheet',{op:'resolve',sheet:sheetId,revision,token})
+  const refused = await client.callTool('resolve_sheet',{sheet:sheetId,revision,token})
   assert.equal(refused.isError,true,'must not archive unfinished structure')
   const applied = await client.callTool('edit_sheet',{op:'apply_nesting',sheet:sheetId,nodeId:'sheet-child',revision,token})
   assert.equal(applied.isError,false,applied.text)
   const matched = await client.callTool('edit_sheet',{op:'compare',sheet:sheetId})
   assert.equal(matched.payload.equivalent,true,matched.text)
-  const resolution = {op:'resolve',sheet:sheetId,revision:matched.payload.revision,token:matched.payload.token}
+  const resolution = {sheet:sheetId,revision:matched.payload.revision,token:matched.payload.token}
   for(let i=0;i<2;i++) {
-    const result = await client.callTool('edit_sheet',resolution)
+    const result = await client.callTool('resolve_sheet',resolution)
     assert.equal(result.isError,false,result.text)
     assert.ok(result.payload.resolvedAt)
   }
@@ -289,7 +295,7 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
   assert.equal(active.payload.some(sheet => sheet.id===sheetId),false)
   const history = await client.callTool('edit_sheet',{op:'list',includeResolved:true})
   assert.ok(history.payload.find(sheet => sheet.id===sheetId)?.resolvedAt)
-  const reopened = await client.callTool('edit_sheet',{op:'reopen',sheet:sheetId,revision:matched.payload.revision})
+  const reopened = await client.callTool('reopen_sheet',{sheet:sheetId,revision:matched.payload.revision})
   assert.equal(reopened.isError,false,reopened.text)
   assert.equal(reopened.payload.resolvedAt,undefined)
   await client.callTool('edit_sheet',{op:'create',name:'Checkout structural alternative'})
@@ -342,25 +348,29 @@ test('agent setup plans are visible in infrastructure reads', async () => {
   const stale = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
   assert.equal(stale.isError, true)
   assert.match(stale.text, /record changed/)
-  const result = await client.callTool('get_architecture', { scope: 'infra' })
+  // The outline says a node has settings; opening it by name shows them.
+  const outline = await client.callTool('get_architecture', { scope: 'infra' })
+  assert.equal(outline.isError, false, outline.text)
+  assert.match(outline.text, /  Application data \([^)]*mongodb[^)]*\): .*\d+ settings?/)
+  assert.doesNotMatch(outline.text, /Indexes are created at startup/)
+  const result = await client.callTool('get_architecture', { scope: 'infra', path: 'Application data' })
   assert.equal(result.isError, false, result.text)
   assert.match(result.text, /database.migrations \(staging\): Indexes are created at startup \[planned by/)
+  // edit_infra takes the same name.
+  assert.equal((await client.callTool('edit_infra', { op: 'record', id: 'Application data' })).isError, false)
 })
 
-test('the work session lifecycle runs through two tools', async () => {
-  const started = await client.callTool('start_work', {
-    goal: 'Exercise the consolidated surface', agent: 'harness',
-  })
-  assert.equal(started.isError, false, started.text)
-  assert.equal(started.payload.rootId, harness.snapshot.files[0].rootId)
-
-  const noted = await client.callTool('update_work', { note: 'halfway through' })
-  assert.equal(noted.isError, false, noted.text)
-
-  const finished = await client.callTool('update_work', {
-    done: true, summary: 'surface verified end to end',
-  })
-  assert.equal(finished.isError, false, finished.text)
+test('agents do not declare their work: Ambio opens a session for every turn it runs', async () => {
+  const listed = await client.request('tools/list', {})
+  const names = listed.result.tools.map(tool => tool.name)
+  for (const name of ['start_work', 'update_work']) {
+    assert.ok(!names.includes(name), name)
+    assert.equal((await client.callTool(name, { goal: 'x', note: 'x' })).isError, true, name)
+  }
+  // A note is kept only while mapping.
+  const note = await client.callTool('edit_systems', { op: 'note', note: 'outside mapping' })
+  assert.equal(note.isError, true)
+  assert.match(note.text, /only while mapping/)
 })
 
 test('the retired inbox tools no longer run', async () => {
@@ -428,7 +438,7 @@ test('the loop prompts are advertised and filled in', async () => {
   for (const name of ['name-architecture', 'propose', 'implement', 'review']) assert.ok(names.includes(name), names.join(', '))
   assert.equal(names.includes('review-canvas'), false, 'the inbox prompt is retired')
   const prompt = await client.request('prompts/get', { name: 'implement', arguments: { sheet: 'Payment flow' } })
-  assert.match(prompt.result.messages[0].content.text, /get_build_plan with sheet "Payment flow"/)
+  assert.match(prompt.result.messages[0].content.text, /edit_sheet op "get" with sheet "Payment flow"/)
 })
 
 test('a request sent twice is stored once', async () => {

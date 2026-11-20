@@ -34,9 +34,9 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     assert.equal(draft.payload.sessionId, started.binding.attempt.id)
     const read = await client.callTool('get_architecture', { scope: 'files' })
     assert.equal(read.isError, false, read.text)
-    const search = await client.callTool('search_symbols', { query: 'record' })
-    assert.equal(search.isError, false, search.text)
-    assert.equal((await client.callTool('update_work', { note: 'Storage owns record persistence.' })).isError, false)
+    // A mapping agent reads code with its own tools; Ambio's code reading tools are gone.
+    assert.equal((await client.callTool('search_symbols', { query: 'record' })).isError, true)
+    assert.equal((await client.callTool('edit_systems', { op: 'note', note: 'Storage owns record persistence.' })).isError, false)
     // The Asymm run: files sent as filePaths were dropped, every system owned
     // nothing and commit failed with no way to correct the stored chunks.
     const misnamed = await client.callTool('edit_systems', { op: 'add_chunk', sessionId: draft.payload.sessionId, chunkId: 'one', systems: [{ systemKey: 'storage', name: 'Storage', filePaths: ['storage/record.py'] }] })

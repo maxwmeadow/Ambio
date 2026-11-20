@@ -87,17 +87,20 @@ export const WORK_ORDER_MODES: Array<{ mode: WorkOrderMode; label: string; hint:
   { mode: 'build', label: 'Build', hint: 'The agent does the work' },
 ]
 
+// The mode rule each turn carries (electron/directTurn.ts) says what Ask and
+// Propose mean, so the request goes to the agent as the person wrote it
+// (DECISIONS 2026-11-19).
 const MODE_CONTRACT: Record<WorkOrderMode, string> = {
-  ask: 'This is a question. Answer it in your reply; do not change code or the architecture map.',
-  // An agent left to "draw your plan" redrew systems the map already had, as
-  // empty top-level boxes. Start from the map, and draw only the change.
-  propose: 'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(rename) a system whose role changes; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
+  ask: '',
+  propose: '',
   build: '',
 }
 
 /** Contracts earlier versions wrote into turns, still recognised when reading them back. */
 const PAST_CONTRACTS: Partial<Record<WorkOrderMode, string[]>> = {
+  ask: ['This is a question. Answer it in your reply; do not change code or the architecture map.'],
   propose: [
+    'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(rename) a system whose role changes; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
     'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
     'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.'],
 }
@@ -117,7 +120,7 @@ export function workOrderNote(mode: WorkOrderMode, note: string): string {
  * asks for a sheet; a mapping writes a proposed map with edit_systems, which
  * the user reviews, so it says that instead.
  */
-export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with update_work(note) BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not call start_work, finish work, read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
+export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with edit_systems op note BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
 
 /**
  * Asks a mapping agent to narrate as it goes. Some agents (Codex in code mode)
@@ -138,7 +141,7 @@ export function requestText(text: string): string {
 export function turnRequest(message: { note: string; mode?: string }): { mode: WorkOrderMode; text: string } {
   if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'propose', text: MAPPING_TITLE }
   for (const mode of ['ask', 'propose'] as const) {
-    for (const contract of [MODE_CONTRACT[mode], ...(PAST_CONTRACTS[mode] ?? [])]) {
+    for (const contract of [MODE_CONTRACT[mode], ...(PAST_CONTRACTS[mode] ?? [])].filter(Boolean)) {
       const prefix = `${contract}\n\n`
       if (message.note.startsWith(prefix)) return { mode, text: message.note.slice(prefix.length) }
     }

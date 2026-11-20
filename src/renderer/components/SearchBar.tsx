@@ -13,6 +13,7 @@ import { useConversationPreferences } from '../store/conversationPreferences'
 import { conversations as threadsOf, turnRequest } from './inboxModel'
 import { apiGetInvestigation, apiListInvestigations } from '../canvas/arcdApi'
 import type { InvestigationDoc } from '../store/graphStore'
+import { PROJECT_SEARCH_LABEL } from '../../shared/appMenu'
 
 interface SearchBarProps {
   onClose: () => void
@@ -133,9 +134,11 @@ export function SearchBar({ onClose }: SearchBarProps) {
 
   const navigate = useCallback((result: SearchResult) => {
     onClose()
+    const editor = useSourcePreviewStore.getState()
     const sheetsNow = useSheetStore.getState()
     switch (result.kind) {
       case 'sheet':
+        editor.hide()
         void sheetsNow.openSheet(workspaceId, result.sheetId, { exclusive: true })
         return
       case 'planned':
@@ -148,13 +151,17 @@ export function SearchBar({ onClose }: SearchBarProps) {
         useConversationPreferences.setState({ requested: { workspaceId, threadId: result.threadId } })
         return
       case 'investigation':
-        void apiGetInvestigation(workspaceId, result.investigationId).then(doc => startReplay(doc as InvestigationDoc)).catch(() => {})
+        void apiGetInvestigation(workspaceId, result.investigationId).then(doc => {
+          if (useGraphStore.getState().currentProject?.id !== workspaceId) return
+          editor.hide()
+          startReplay(doc as InvestigationDoc)
+        }).catch(() => {})
         return
     }
     showOnMap(result.nodeId)
     if (result.kind === 'symbol') {
       const { fileId, name, kind, lineStart, lineEnd } = result.symbol
-      useSourcePreviewStore.getState().open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
+      editor.open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
     }
   }, [showOnMap, onClose, workspaceId, startReplay])
 
@@ -183,9 +190,9 @@ export function SearchBar({ onClose }: SearchBarProps) {
       }}
       onWheel={event => event.stopPropagation()}
     >
-      <section className="ambio-search-window" role="dialog" aria-modal="true" aria-label="Search the map">
+      <section className="ambio-search-window" role="dialog" aria-modal="true" aria-label={PROJECT_SEARCH_LABEL}>
         <header className="ambio-search-header">
-          <h2>Find in project</h2>
+          <h2>{PROJECT_SEARCH_LABEL}</h2>
           <button type="button" className="ambio-search-close" onClick={onClose} aria-label="Close search">×</button>
         </header>
 
@@ -198,7 +205,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
             ref={inputRef}
             aria-activedescendant={results[activeIdx] ? `ambio-search-result-${results[activeIdx].id}` : undefined}
             aria-controls="ambio-search-results"
-            aria-label="Search the map"
+            aria-label={PROJECT_SEARCH_LABEL}
             autoComplete="off"
             value={query}
             onChange={event => setQuery(event.target.value)}

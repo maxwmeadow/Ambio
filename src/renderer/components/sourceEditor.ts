@@ -8,7 +8,7 @@ import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirro
 import { bracketMatching, foldGutter, foldKeymap, HighlightStyle, indentOnInput, indentUnit, LanguageDescription, syntaxHighlighting } from '@codemirror/language'
 import { languages } from '@codemirror/language-data'
 import { highlightSelectionMatches, searchKeymap } from '@codemirror/search'
-import { diff } from '@codemirror/merge'
+import { diff, unifiedMergeView } from '@codemirror/merge'
 import { EditorState, StateField, type Extension, type Range, type TransactionSpec } from '@codemirror/state'
 import { Decoration, type DecorationSet, drawSelection, dropCursor, EditorView, highlightActiveLine, highlightActiveLineGutter, highlightSpecialChars, keymap, lineNumbers, rectangularSelection } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
@@ -234,6 +234,29 @@ export function sourceEditorState({ content, range, dynamic, onSave, onChange, o
       }),
       theme,
       dynamic,
+    ],
+  })
+}
+
+/**
+ * One file's change from Review Changes, read only: the file after, with what
+ * it was before shown inline. Long unchanged stretches fold away.
+ */
+export function diffEditorState({ before, after, language }: { before: string; after: string; language: Extension }): EditorState {
+  return EditorState.create({
+    doc: after,
+    extensions: [
+      EditorState.lineSeparator.of(lineSeparatorOf(after || before)),
+      EditorState.readOnly.of(true),
+      lineNumbers(),
+      highlightSpecialChars(),
+      drawSelection(),
+      syntaxHighlighting(darkModern, { fallback: true }),
+      highlightSelectionMatches(),
+      keymap.of([...defaultKeymap, ...searchKeymap]),
+      unifiedMergeView({ original: before, mergeControls: false, gutter: true, collapseUnchanged: { margin: 3, minSize: 8 } }),
+      theme,
+      language,
     ],
   })
 }

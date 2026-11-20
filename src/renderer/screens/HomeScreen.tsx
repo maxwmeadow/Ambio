@@ -24,9 +24,6 @@ interface CommandDeckStatus {
   indexed: boolean
   files: number
   systems: number
-  unreviewedClaims: number
-  unexplained: number
-  unexpected: number
   activeWork: Array<{ id: string; agent?: string; goal: string; startedAt: number }>
   openPlans: number
   pendingProposals: number
@@ -36,7 +33,7 @@ interface CommandDeckStatus {
 const WORKBENCH_CAPABILITIES = [
   { index: '01', title: 'Draw it, and your agent builds it', detail: 'Sketch a change on a sheet and send it as a work order. Ambio checks what was built against what you drew.' },
   { index: '02', title: 'Agents show you the plan first', detail: 'Your agents draw what they intend to build on your map. You approve, correct or reject it before any code moves.' },
-  { index: '03', title: 'Review changes on the map', detail: 'See what an agent changed as systems and relationships, then accept or undo it, instead of reading a 40-file diff.' },
+  { index: '03', title: 'See what every turn changed', detail: 'Each agent turn shows what it did to the map and to the code, side by side, whenever you want to look back.' },
 ] as const
 
 // Mirror of the folder-name sanitiser in main.ts, for the live path preview.
@@ -885,15 +882,6 @@ function ProjectDeckSignals({ status, setupUnfinished }: { status?: CommandDeckS
       label: `${status.activeWork.length} AGENT${status.activeWork.length === 1 ? '' : 'S'} ACTIVE`,
       tone: 'live',
     })
-  }
-  if (status.unreviewedClaims > 0) {
-    signals.push({ label: `${status.unreviewedClaims} TO REVIEW`, tone: 'review' })
-  }
-  if (status.unexplained > 0) {
-    signals.push({ label: `${status.unexplained} UNEXPLAINED`, tone: 'attention' })
-  }
-  if (status.unexpected > 0) {
-    signals.push({ label: `${status.unexpected} DRIFT`, tone: 'attention' })
   }
   if (status.openPlans > 0) {
     signals.push({ label: `${status.openPlans} OPEN PLAN${status.openPlans === 1 ? '' : 'S'}` })

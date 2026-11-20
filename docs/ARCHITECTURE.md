@@ -53,8 +53,8 @@ mirrors it. Excluded files, not only folders, are honoured by a full index.
 
 `Toolbar` keeps selection, Review Changes, Investigations (saved investigations,
 `InvestigationsMenu`), the active sheet name, Search, Fit and Message Agent
-visible. Review Changes uses the existing review-open state for its highlight;
-the shared command toggles review without acknowledging changes on close. The
+visible. Review Changes highlights while its panel is open (`historyStore`);
+the shared command toggles it in Map and in Code. The
 current project's saved display name sits immediately left of the unchanged
 branch control; it follows project changes and truncates long titles with the
 full name on hover. There is no permanent status footer or idle
@@ -352,8 +352,8 @@ current when no panel is watching, and skips any the panel just fetched;
 history and `conversations.json` are rewritten only when they change. Each
 model service has a context window (`chatContextWindow`, provider defaults in
 `CHAT_PROVIDER_DEFAULTS`) that the harness compacts against. Ask pre-allows
-Ambio's read-only MCP tools; Build also pre-allows `start_work` and
-`update_work` and asks for everything else that changes code or the map. A
+`get_architecture`; Propose also pre-allows `edit_sheet` and `edit_systems`;
+Build asks for everything that changes code or the map. A
 Build's request is held by Ambio (`workOrder` in `electron/main.ts`) and given
 as the chat's prompt; when the chat's turn ends its last assistant text is the
 answer (`workOrderEnded`), and a stopped or failed turn releases the request.
@@ -384,7 +384,7 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code
 (`$XDG_CONFIG_HOME/muse/settings.json`, default `~/.config/muse/settings.json`,
 JSON `mcp_servers` with explicit stdio transport). Each gets its own native
-skills plus a stable managed project draw-first block in `AGENTS.md`. Muse
+skills plus a stable managed project rule block in `AGENTS.md`. Muse
 setup adds a separate pointer scoped to Muse when Ambio's generated file
 would shadow authored lower-priority instructions. That choice is frozen at
 setup and excluded from the shared workflow checksum. Other clients neither
@@ -565,7 +565,7 @@ to API-key billing or another account. Setup and live-account validation:
   projection lands. Retained drafts still provide card data for recovery.
   Canvas cards and the paper in the note panel use `NoteMarkdown` to render the
   same body, with the Markdown math pipeline shared by agent replies.
-  `SourcePreviewHost` provides the centered dialog and tab strip for
+  `SourcePreviewHost` provides the shared Code workspace for
   files and notes and keeps inactive panels mounted. Note tabs hold live text
   sessions for the current project session. The persisted annotation body is the Markdown
   source. Edit Markdown opens a live preview alongside the text field. Typing
@@ -620,15 +620,6 @@ to API-key billing or another account. Setup and live-account validation:
   reply re-check them against the indexed code (`codeChecks`: agrees,
   disagrees, map-changed, file-gone), so "the code now matches" is verified by
   Ambio, not reported by the agent.
-  `start_work` hands the agent `mapChanges`: the person's meaning edits since
-  that agent's previous session (or the last week), as claim sentences, with
-  where the code still disagrees, and `decisions`: the person's verdicts with
-  their reasons (`proposal.decided` rows) on planned elements, systems in
-  architecture proposals and proposed infrastructure; an agent's own
-  decisions (`decidedBy: "agent"`) are not journaled as news. Each
-  `update_work` note returns the same briefing for what happened since the
-  agent's previous note, so a verdict given mid-flight reaches it
-  (`internal/api/map_briefing.go`, `recordDecision` in `api/sheets.go`).
   Agents read recent meaning changes with `get_architecture` scope `changes`
   (`GET /api/architecture/changes`).
 - **Roots**: a project can hold several roots (worktrees of one repo); history
@@ -847,29 +838,50 @@ and TF-IDF names; in a folder of repositories, per repository under its
 frame. Agents are asked to author the real tree (`name-architecture`
 prompt) rather than repair clusters.
 
-**Review Changes** (`internal/delta`): aggregate the journal to net effect,
-compact call sites and imports into claims with evidence, rank them, attribute
-them, and classify realisation against sent work orders (MATCHED / FLEXED /
-DRIFTED / MISSING / UNKNOWN).
-Routine deltas remain discoverable through the toolbar without automatically
-raising review invitations. Opening Review Changes refreshes the report and
-holds it steady while open. The panel and canvas share a selected claim ID
-through filtering. Observed claims lead, internal claims show by default when
-they are the only changes, and work-session narration expands beside its claim
-or under other agent activity. Mark reviewed acknowledges the report window.
-The delta compares topology at both window boundaries before describing a
-system dependency as new or gone. Without that evidence it describes the
-recorded link changes.
-Review Changes uses in-panel filter menus with keyboard navigation. Hide seen
-appears when a matching claim is marked seen, and Clear filters appears when
-a filter such as System is active. Its disclosure controls use the same
-`Chevron` and `DisclosureSummary` as the sheet rail and agent work views.
+**Review Changes** is a history of entries, each with a code half and a map
+half; nothing in it is acknowledged (DECISIONS 2026-11-17).
+
+- *Entries and code* (`electron/changeHistory.ts`): before and after every
+  agent turn Ambio runs (`deliver` in `electron/main.ts` for CLI agents, the
+  `turnStarted`/`turnEnded` hooks of `AgentChat`), the checkout's whole working
+  tree is written as a Git tree through a copied index (`GIT_INDEX_FILE`), so
+  the person's index, stash and branches are untouched and shell or script
+  edits are caught. `commit-tree` wraps the two trees as an Ambio-authored
+  before/after pair kept by one ref, `refs/ambio/history/<turn>`, until the
+  turn leaves the 30-day history. Turns are stored per workspace in
+  `~/.ambio/history/<workspace>.json`; a turn still running when Ambio closed
+  ends as interrupted the next time the history is read. Work Ambio did not
+  run is listed as the branch's recent first-parent commits (those made during
+  a turn are left to the turn) and as the uncommitted working tree against
+  HEAD. IPC: `history:list`, `history:files`, `history:versions` (both sides of
+  one file, through the checkout's filters); `history:changed` tells an open
+  panel to read again.
+- *Map* (`internal/api/history.go`): `/api/history/mark` saves the root's
+  architecture snapshot at a turn's start and end (3 s after it, so indexing
+  catches up); `/api/history/map` answers each entry's window of time with a
+  `delta.Summary`. Journal events are filtered to the window minus the spans
+  it excludes (turns, for commits and uncommitted work); snapshots at both ends
+  are compared only for windows without exclusions.
+- *Claims* (`internal/delta`): aggregate the journal to net effect, compact
+  call sites and imports into claims with evidence, rank them, attribute them,
+  and classify realisation against sent work orders (MATCHED / FLEXED /
+  DRIFTED / MISSING / UNKNOWN). The delta compares topology at both window
+  boundaries before describing a system dependency as new or gone. Without
+  that evidence it describes the recorded link changes.
+- *Renderer*: `historyStore` loads the list and the map windows;
+  `ReviewChangesPanel` floats over the Map and replaces `SourceExplorer` in
+  the Code workspace. Selecting an entry hands its summary to
+  `graphStore.showDelta`, which the canvas frames; a file opens a `diff` tab
+  (`sourcePreviewStore.openDiff`, `HistoryDiff`, CodeMirror's unified merge
+  view, read only). Internal claims fold under "Changes inside systems";
+  work-session narration expands beside its claim.
 
 **Work orders** (`internal/api/inbox.go`, `sheet_work.go`): send freezes the
 sheet, build spec and comparison in one transaction → Ambio holds the turn for
 the agent it runs (`holdTurn` in `electron/main.ts`: claim by ID with a
 15-minute lease, renewed every five minutes) → the agent is given the request,
-attachments, sheet and (for a fresh session) the conversation in its prompt
+attachments, sheet (its frozen build plan, notes and context names; the frozen
+JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
 (`electron/directTurn.ts`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
 the claim (`/api/canvas/release`) → structural re-comparison → you accept or
@@ -1139,8 +1151,26 @@ same file IDs to open tabs and keep their own expansion and scroll position.
 Their shared row context menu uses file IDs to reveal the matching row
 in the other view and uses the existing canvas navigation, Properties,
 clipboard and desktop shell actions for each supported item.
-The Code command shows the editor and restores saved file tabs for the current project,
-including an empty editor when there are no tabs.
+Map / Code commands switch the workspace below the shared toolbar. App keeps
+the map mounted and measured, but inert and hidden during Code, and provides
+the `ambio-code-workspace` portal target for `SourcePreviewHost`. The editor
+fills that space with the Systems / Files explorer. The explorer's divider
+resizes by pointer or keyboard and remembers the preferred width in
+`ambio:source-explorer-width`. It narrows when the editor needs space.
+`SourceTabs` renders one strip above the editor with keyboard navigation,
+horizontal scrolling and a menu that appears when tabs overflow. The global
+toolbar anchors one full project search beside Terminal in both views.
+Map results reveal the map, symbols open their source, and conversations open
+in the shared sidebar. Escape does not leave Code, and closing
+the final tab leaves its empty explorer/editor workspace.
+The Code command restores saved file tabs for the current project.
+Toolbar remains the single owner of the existing Terminal / Message agent
+sidebar; both workspaces reserve its animated `--workbench-sidebar-inset`,
+without recreating sidebar contents or terminal processes during a view switch.
+Code uses a flat seam at the shared sidebar edge. Map keeps its panel shadow.
+Ask agent attaches the file or selected lines while retaining Code beside chat.
+App hosts the interruption lane outside the hidden map so decisions remain
+accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
 The primary canvas supplies the editor host with the same note text sessions
 used by the canvas cards, including revision checks, drafts and surface
 editability.
@@ -1180,7 +1210,7 @@ events) touched it in this editor; otherwise it is an agent's when every
 author since the commit was an agent, else unattributed - the journal knows
 files, not lines. Revert replaces a chunk with the committed lines in the
 file's own line break. The outline (`sourceOutline.ts`) maps the indexed
-symbols to positions and through edits, for the breadcrumb and same-file
+symbols to positions and through edits, for the current symbol in the status bar and same-file
 Ctrl+click; other names resolve through `symbolLookup.ts`, and following one
 pushes the current place on `useSourcePreviewStore`'s history for Back. The
 dialog watches its file's record in the graph store: a `file:updated` patch
@@ -1312,11 +1342,8 @@ The optional ID keeps existing clients and older saved recordings compatible.
 
 ## MCP surface
 
-Thirteen tools by default (`get_architecture`, `search_symbols`, `get_symbols`,
-`trace_calls`, `get_data_flow`, `edit_systems`, `edit_infra`, `edit_sheet`,
-`get_build_plan`, `plan_element`, `start_work`, `update_work`,
-`investigation`), `debug_runtime` in the debug
-profile, and four prompts (`name-architecture`, and the
+Five tools (`get_architecture`, `edit_systems`, `edit_infra`, `edit_sheet`,
+`investigation`; DECISIONS 2026-11-19), and four prompts (`name-architecture`, and the
 loop prompts `propose`, `implement`, `review` in `mcp/prompts.ts`). About 80
 legacy tool names still route but are not advertised. Budget and merge rules:
 [MCP_SURFACE.md](MCP_SURFACE.md). Installers for ten agent hosts live in
@@ -1385,22 +1412,34 @@ and `toolListLimit` lowers the list/call threshold for clients that send the
 model fewer tools (Cursor, Windsurf). Antigravity's print mode refuses MCP calls
 it cannot ask about; Ambio does not allow `mcp(ambio-tools/*)` for the person.
 
-Draw-first guidance has one source, `src/shared/agentWorkflow.ts`, used by
-installed mapping and build skills and MCP connection/prompt instructions.
-`electron/agentRules.ts` adds host-specific project rules with hashed managed
-blocks; inspection detects missing/edited rules and uninstall keeps authored
+What agents are told has one source, `src/shared/agentWorkflow.ts`.
+`AGENT_GUIDE` is the MCP server's instructions (`SERVER_INSTRUCTIONS`), and
+Ambio chat and Claude Desktop's project prompt carry it too: check the map
+before a change across systems, keep the map matching the code, draw
+substantial designs on a sheet and stop for approval, build only what is
+approved and bind it after, investigate by running. `AGENT_RULE` is one line
+pointing at those instructions; `electron/agentRules.ts` writes it into
+host-specific project rule files in a hashed managed block, and at launch
+`refreshAgentGuidance` (`electron/agentInstallers.ts`) brings every known
+project's unedited block up to today's rule and removes retired skills beside
+an installed map skill. Ambio chat gets the guide only from the MCP server
+instructions, which OpenCode passes to the model; inspection detects missing/edited rules and uninstall keeps authored
 text and rules still shared by another configured host. `edit_sheet(connect)`
 draws typed planned edges through the existing workspace-scoped sheet API; a
 live system or file not yet on the sheet is added to it, and a planned node
-must already be on that sheet. `plan_element` takes `parent` (a live or planned
-system) and `owns` (existing files/systems moved into the new one);
+must already be on that sheet. `edit_sheet(draw)` takes `parent` (a live or
+planned system) and `owns` (existing files/systems moved into the new one);
 `edit_sheet(move)` and `edit_sheet(rename)` propose moving and renaming existing
-nodes (schema 6-7). The Propose contract (`inboxModel.ts`) tells the agent to
-start from the current map, reuse what exists and draw only the change.
-`get_architecture` counts a system's files including its sub-systems
-(`fileCount`, with `directFileCount`), `system_files` lists sub-systems' files
-with the system holding each, and `neighbors` names a system's children.
-`get_symbols` accepts file paths as well as IDs. Host coverage
+nodes (schema 6-7). `edit_sheet(get)` returns the approved build plan and the
+sheet's notes with it. A turn's prompt (`electron/directTurn.ts`) is the
+request with its mode rule; the conversation so far is added only when the
+agent's own session cannot be resumed.
+Agents read the map by path, never by ID: `mcp/mapOutline.ts` builds one
+index of systems, files and the hosts top-level systems deploy to, and renders
+the outline (breadth-first, a whole level at a time within a budget, files only
+once every system below is shown), lookup by word or file, and one system with
+its links. `mcp/sheetView.ts` renders a sheet as what it changes. Counts
+include sub-systems. Host coverage
 and validation limits are in [testing/AGENTS_DRAW_FIRST.md](testing/AGENTS_DRAW_FIRST.md).
 
 ## Renderer
@@ -1663,8 +1702,7 @@ Finding things by name is one lookup for humans and agents: `⌘K`
 (`components/SearchBar.tsx`, results built in `canvas/searchResults.ts`)
 matches systems, infrastructure and files from the store and asks archd's
 `/api/symbols/search` (`db.SearchSymbols`, ranked exact → prefix → contains)
-for symbols - the same endpoint behind `search_symbols` and the Model
-Explorer's search.
+for symbols - the same endpoint behind the Model Explorer's search.
 The same window also finds what Ambio keeps besides code: sheets (store),
 what is drawn on them and their sticky notes (each open sheet's layer, read
 once when the window opens, plus the Floor's notes), agent conversations

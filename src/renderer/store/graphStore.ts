@@ -25,7 +25,8 @@ import type {
   LivingRelationshipChange,
   DeltaWorkSession,
 } from '../../shared/types'
-import { apiAckDelta, apiGetAgentActions, apiGetDelta } from '../canvas/arcdApi.ts'
+import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
+import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -273,9 +274,9 @@ interface GraphState {
   pendingFileDeletions: Record<string, number>
   finalizeFileDeletion: (id: string, key: number) => void
 
-  // Morning Delta - the net architectural diff accumulated while Ambio was
-  // closed or unattended. Loaded on project open and window focus; never
-  // auto-dismissed, because an unreviewed delta is the reason to open Ambio.
+  // The map changes of the Review Changes entry being looked at, which the
+  // canvas frames. Review Changes is a history, not a queue: nothing here is
+  // acknowledged (DECISIONS 2026-11-17).
   delta: DeltaSummary | null
   activeWorkSessions: DeltaWorkSession[]
 
@@ -293,15 +294,12 @@ interface GraphState {
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
   deltaClaimId: string | null
-  // "Later" set aside the delta without acknowledging it. It stays unreviewed
-  // in archd; only the invitation is hidden, and Review Changes keeps a way
-  // back. Deferral is per delta window - a newer one re-invites on its own.
-  deltaDeferredUntil: number
-  loadDelta: () => Promise<boolean>
-  startDeltaReview: () => void
+  /** The agents working right now, by their own account. */
+  loadActiveWork: () => Promise<void>
+  /** Show an entry's map changes on the canvas, its first change framed; null stops. */
+  showDelta: (summary: DeltaSummary | null, claimId?: string | null) => void
   selectDeltaClaim: (id: string | null) => void
-  deferDelta: () => void
-  endDeltaReview: (acknowledge: boolean) => void
+  endDeltaReview: () => void
   applyWorkSession: (session: DeltaWorkSession) => void
 
   // Runtime layer - live sessions, watches, per-file activity
@@ -402,12 +400,6 @@ interface GraphState {
   getSystem: (id: string) => DbSystem | undefined
 }
 
-// Identity token rather than the promise itself: the cleanup runs inside the
-// promise being created, so it cannot reference that binding before it exists.
-let deltaLoadToken = 0
-let deltaLoadInFlight: { workspaceId: string; token: number; promise: Promise<boolean> } | null = null
-let deltaAckInFlight: { workspaceId: string; promise: Promise<void> } | null = null
-let deltaRefreshPending = false
 
 
 /**
@@ -613,101 +605,22 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   },
   deltaReviewing: false,
   deltaClaimId: null,
-  deltaDeferredUntil: 0,
-  loadDelta: () => {
-    const state = get()
-    const workspaceId = state.currentProject?.id
-    if (!workspaceId) return Promise.resolve(false)
-
-    // A review is a snapshot: do not move its claims or cursor underneath the
-    // reader. Refresh immediately after they leave the review instead.
-    if (state.deltaReviewing) {
-      deltaRefreshPending = true
-      return Promise.resolve(false)
+  loadActiveWork: async () => {
+    const workspaceId = get().currentProject?.id
+    if (!workspaceId) return
+    try {
+      const sessions = await apiGetActiveWork(workspaceId)
+      if (get().currentProject?.id === workspaceId) set({ activeWorkSessions: sessions.filter(session => session.endedAt === 0) })
+    } catch (error) {
+      // Who is working is context, never a blocker for opening the project.
+      console.error('[work] load failed', error)
     }
-    if (deltaAckInFlight?.workspaceId === workspaceId) {
-      deltaRefreshPending = true
-      return deltaAckInFlight.promise.then(() => get().currentProject?.id === workspaceId && get().loadDelta())
-    }
-    if (deltaLoadInFlight?.workspaceId === workspaceId) {
-      return deltaLoadInFlight.promise
-    }
-
-    const token = ++deltaLoadToken
-    const promise = (async () => {
-      try {
-        const summary = await apiGetDelta(workspaceId)
-        const latest = get()
-        // Project switches and reviews can happen while fetch is in flight.
-        if (latest.currentProject?.id !== workspaceId || token !== deltaLoadToken) return false
-        if (latest.deltaReviewing) {
-          deltaRefreshPending = true
-          return false
-        }
-        set({
-          delta: summary.empty ? null : summary,
-          activeWorkSessions: summary.sessions.filter(session => session.endedAt === 0),
-          deltaClaimId: null,
-        })
-        return true
-      } catch (error) {
-        // A delta is a review aid, never a blocker: failing to load one must
-        // not stop the project from opening.
-        console.error('[delta] load failed', error)
-        return false
-      } finally {
-        if (deltaLoadInFlight?.token === token) {
-          deltaLoadInFlight = null
-        }
-      }
-    })()
-    deltaLoadInFlight = { workspaceId, token, promise }
-    return promise
   },
-  startDeltaReview: () => set(state => {
-    const first = state.delta?.claims?.[0]
-    return first ? { deltaReviewing: true, deltaClaimId: first.id, deltaDeferredUntil: 0 } : {}
-  }),
+  showDelta: (summary, claimId) => set(summary
+    ? { delta: summary, deltaReviewing: true, deltaClaimId: claimId ?? summary.claims?.[0]?.id ?? null }
+    : { delta: null, deltaReviewing: false, deltaClaimId: null }),
   selectDeltaClaim: id => set({ deltaClaimId: id }),
-  // Set aside without acknowledging. Pinned to this window's `until`, so work
-  // that lands afterwards produces a new window that invites again.
-  deferDelta: () => set(state => (state.delta
-    ? { deltaDeferredUntil: state.delta.until, deltaReviewing: false, deltaClaimId: null }
-    : {})),
-  endDeltaReview: (acknowledge) => {
-    const { currentProject, delta } = get()
-    // Acknowledge the exact window that was shown - not "now" - so anything
-    // that landed mid-review still appears in the next delta.
-    if (acknowledge && currentProject && delta) {
-      set({ delta: null, deltaReviewing: false, deltaClaimId: null })
-      const workspaceId = currentProject.id
-      // Always read once more after ack: changes that landed while the review
-      // was open belong to the next window and should surface immediately.
-      deltaRefreshPending = true
-      const promise = apiAckDelta(workspaceId, delta.until)
-        .catch(error => {
-          // The server retains the unacknowledged window; the refresh below
-          // will restore it instead of silently losing the review.
-          console.error('[delta] acknowledge failed', error)
-        })
-        .finally(() => {
-          if (deltaAckInFlight?.promise === promise) {
-            deltaAckInFlight = null
-          }
-          if (get().currentProject?.id === workspaceId && deltaRefreshPending) {
-            deltaRefreshPending = false
-            void get().loadDelta()
-          }
-        })
-      deltaAckInFlight = { workspaceId, promise }
-      return
-    }
-    set({ deltaReviewing: false, deltaClaimId: null })
-    if (deltaRefreshPending) {
-      deltaRefreshPending = false
-      void get().loadDelta()
-    }
-  },
+  endDeltaReview: () => set({ delta: null, deltaReviewing: false, deltaClaimId: null }),
   applyWorkSession: (session) => set(state => {
     if (state.currentProject?.id !== session.workspaceId) return state
     const remaining = state.activeWorkSessions.filter(item => item.id !== session.id)
@@ -957,7 +870,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         selectedInfraId: null,
       }
     }
-    deltaRefreshPending = false
     useSheetStore.setState({ workspaceId: project?.id ?? null, floorNotes: [], deletedNoteIds: {}, messages: [], inboxError: null, inboxNextCursor: '', inboxAvailableCount: 0, selectedCanvasIds: [], sheets: [], activeSheetId: null, visibleSheetIds: [], layersById: {}, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [] })
     return {
       currentProject: project,
@@ -986,7 +898,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       observedFileChanges: [],
       deltaReviewing: false,
       deltaClaimId: null,
-      deltaDeferredUntil: 0,
     }
   }),
   setRecentProjects: (ps) => set({ recentProjects: ps }),
@@ -1929,7 +1840,8 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       // they do not emit indexing:complete. delta:ready is the shared terminal
       // event for both paths and closes the explicit beginIndexing boundary.
       store.setIndexingComplete()
-      void store.loadDelta()
+      void store.loadActiveWork()
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(HISTORY_REFRESH))
       break
     case 'investigation:started': {
       const started = msg.payload as { id?: string; name?: string; origin?: string }

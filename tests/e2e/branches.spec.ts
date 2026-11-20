@@ -256,7 +256,7 @@ test('another branch’s work is drawn on the Floor until the lens turns it off'
 
   // File cards mount once their system opens; search flies to one.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/canvas/AmbioCanvas.tsx')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/canvas/AmbioCanvas.tsx')
   await page.getByRole('option').first().click()
   const modified = page.locator('.react-flow__node[data-id="file_canvas"] .ambio-branch-overlay-mark[data-change="modified"]')
   await expect(modified).toBeVisible()
@@ -264,7 +264,7 @@ test('another branch’s work is drawn on the Floor until the lens turns it off'
   // Each search really fits its target now. Inspect the other file explicitly;
   // an offscreen sibling need not remain mounted just to expose its badge.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/store/graphStore.ts')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/store/graphStore.ts')
   await page.getByRole('option').first().click()
   await expect(page.locator('.react-flow__node[data-id="file_store"] .ambio-branch-overlay-mark[data-change="deleted"]')).toBeVisible()
   await page.waitForTimeout(900)

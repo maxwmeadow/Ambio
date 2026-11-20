@@ -1,4 +1,3 @@
-import { Chevron } from './ui/Chevron'
 import React from 'react'
 import { createPortal } from 'react-dom'
 import { unifiedMergeView } from '@codemirror/merge'
@@ -10,7 +9,7 @@ import { apiGetCommittedSource, apiGetFileSource, apiSaveFileSource, type FileSo
 import { fetchFileSymbols } from '../canvas/symbolCache'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { useSourcePreviewStore, type SourcePreviewRequest, type SourceTab } from '../store/sourcePreviewStore'
+import { useSourcePreviewStore, type SourcePreviewRequest } from '../store/sourcePreviewStore'
 import { ago, baselineText, chunkAt, revertSpec, setBaseline } from './sourceChanges'
 import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { codeReference } from './inboxModel'
@@ -18,9 +17,14 @@ import { detectIndent, languageFor, languageName, nameAt, pointedAt, replaceWith
 import { definitionInFile, enclosingSymbols, outlineField, outlineFromSymbols, setOutline, type OutlineSymbol } from './sourceOutline'
 import { resolveSymbol } from './symbolLookup'
 import { NotePreview } from './NotePreview'
-import { noteTitle } from './NoteMarkdown'
 import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../store/sheetStore'
 import { SourceExplorer } from './SourceExplorer'
+import { HistoryDiff } from './HistoryDiff'
+import { ReviewChangesPanel } from './ReviewChangesPanel'
+import { useHistoryStore } from '../store/historyStore'
+import { ErrorBoundary } from './ErrorBoundary'
+import { SourceTabs } from './SourceTabs'
+import { Chevron } from './ui/Chevron'
 
 interface SourcePreviewDialogProps {
   fileId: string
@@ -57,140 +61,70 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
   const workspaceId = useSourcePreviewStore(state => state.workspaceId)
   const activeId = useSourcePreviewStore(state => state.active)
   const visible = useSourcePreviewStore(state => state.visible)
+  const historyOpen = useHistoryStore(state => state.open)
   const active = tabs.find(tab => tab.id === activeId)
   const store = useSourcePreviewStore.getState()
+  const [host, setHost] = React.useState<HTMLElement | null>(null)
+  React.useLayoutEffect(() => { setHost(document.getElementById('ambio-code-workspace')) }, [])
   React.useEffect(() => {
     if (!visible) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return
-      // CodeMirror and context menus get the first chance to handle Escape.
-      if (event.key === 'Escape') store.hide()
-      if (!event.ctrlKey) return
+      // Tab cycling belongs to the editor, never a terminal or chat input.
+      const target = event.target as HTMLElement | null
+      if (!target?.closest('.source-preview-dialog') || !event.ctrlKey) return
       const next = event.key === 'Tab' ? (event.shiftKey ? -1 : 1)
         : event.key === 'PageDown' ? 1 : event.key === 'PageUp' ? -1 : 0
       if (next) {
         event.preventDefault()
         store.cycle(next)
+        if (target.matches('[role="tab"]') && target.closest('.source-preview-tabs')) {
+          document.getElementById(`editor-tab-${useSourcePreviewStore.getState().active}`)?.focus({ preventScroll: true })
+        }
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [visible, store.hide, store.cycle])
-  if (!workspaceId || (!active && !visible)) return null
+  }, [visible, store.cycle])
+  if (!host || !workspaceId || (!active && !visible)) return null
   const label = !active ? 'Code editor' : active.kind === 'note' ? 'Sticky note'
-    : `${active.request.name} in ${active.path ?? active.request.fileId}`
-  const activeEntryId = !active ? null : active.kind === 'note' ? `note:${active.request.noteId}` : active.request.fileId
+    : active.kind === 'diff' ? `Changes to ${active.request.path}`
+      : `${active.request.name} in ${active.path ?? active.request.fileId}`
+  const activeEntryId = !active ? null : active.kind === 'note' ? `note:${active.request.noteId}`
+    : active.kind === 'diff' ? active.request.fileId ?? null : active.request.fileId
   return createPortal(
-    <div className="source-preview-backdrop nodrag nopan nowheel" role="presentation" hidden={!visible}
-      onPointerDown={event => {
-        event.stopPropagation()
-        if (event.target === event.currentTarget) store.hide()
-      }}
-      onWheel={event => event.stopPropagation()}
-      onKeyDown={event => {
-        // Delete and Backspace belong to the focused editor, even in preview mode.
-        if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
-      }}>
-      <section className="source-preview-dialog" role="dialog" aria-modal="true" aria-label={label}>
-        <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
-          layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />
+    <ErrorBoundary resetKey={workspaceId} leave={{ label: 'Back to map', onLeave: store.hide }}>
+      <section className="source-preview-dialog nodrag nopan nowheel" role="region" aria-label={label}
+        hidden={!visible} onPointerDown={event => event.stopPropagation()}
+        onWheel={event => event.stopPropagation()}
+        onKeyDown={event => {
+          if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
+        }}>
+        {/* Review Changes takes the sidebar while it is open; the explorer comes back when it closes. */}
+        {historyOpen ? <ReviewChangesPanel placement="code" />
+          : <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
+            layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />}
         <div className="source-preview-workspace">
-          {active ? <SourceTabs current={active.id} /> : <>
-            <header className="source-preview-header">
-              <span className="source-preview-path">Code</span>
-              <button type="button" autoFocus className="source-preview-close" onClick={store.hide} aria-label="Close code editor">×</button>
-            </header>
-            <div className="source-preview-empty">
-              <p>Choose a file, document or note from the sidebar.</p>
-            </div>
-          </>}
+          <SourceTabs />
+          {!active && <div className="source-preview-empty">
+            <p>Choose a file, document or note from the sidebar.</p>
+          </div>}
           {tabs.map(tab => {
             const selected = tab.id === activeId
             return <div key={tab.id} className="source-preview-panel" role="tabpanel"
               id={`editor-panel-${tab.id}`} aria-labelledby={`editor-tab-${tab.id}`} hidden={!selected}>
               {tab.kind === 'note' ? <NotePreview request={tab.request} tabId={tab.id} active={visible && selected} />
+                : tab.kind === 'diff' ? <HistoryDiff request={tab.request} active={visible && selected} />
                 : <SourcePreviewDialog tabId={tab.id} active={visible && selected} openedAt={tab.openedAt}
                   fileId={tab.request.fileId} workspaceId={tab.request.workspaceId} symbol={tab.request} />}
             </div>
           })}
         </div>
       </section>
-    </div>,
-    document.body,
+    </ErrorBoundary>,
+    host,
   )
 })
-
-/** A tab's label: the file name, with its folder when another open file has the same name. */
-function tabLabels(tabs: Extract<SourceTab, { kind: 'file' }>[], paths: Map<string, string>): Map<string, { name: string; path: string }> {
-  type FileTab = typeof tabs[number]
-  const pathOf = (tab: FileTab) => tab.path ?? paths.get(tab.request.fileId) ?? tab.request.name
-  const nameOf = (path: string) => path.split('/').pop() || path
-  const counts = new Map<string, number>()
-  for (const tab of tabs) counts.set(nameOf(pathOf(tab)), (counts.get(nameOf(pathOf(tab))) ?? 0) + 1)
-  return new Map(tabs.map(tab => {
-    const path = pathOf(tab)
-    const name = nameOf(path)
-    const folder = path.split('/').slice(-2, -1)[0]
-    return [tab.id, { path, name: (counts.get(name) ?? 0) > 1 && folder ? `${name}, ${folder}` : name }]
-  }))
-}
-
-/**
- * The tabs above the editor. They stay open when the editor closes;
- * a tab's × (or a middle-click, or its right-click menu) is what closes one.
- */
-function SourceTabs({ current }: { current: string }) {
-  const tabs = useSourcePreviewStore(state => state.tabs)
-  const dirty = useSourcePreviewStore(state => state.dirty)
-  const files = useGraphStore(state => state.files)
-  const floorNotes = useSheetStore(state => state.floorNotes)
-  const layers = useSheetStore(state => state.layersById)
-  const labels = React.useMemo(() => tabLabels(tabs.filter(tab => tab.kind === 'file'), new Map(files.map(file => [file.id, file.relPath.replace(/\\/g, '/')]))), [tabs, files])
-  const strip = React.useRef<HTMLDivElement>(null)
-  const [menu, setMenu] = React.useState<{ x: number; y: number; entries: ContextMenuEntry[] } | null>(null)
-  const closeMenu = React.useCallback(() => setMenu(null), [])
-  const store = useSourcePreviewStore.getState()
-  React.useEffect(() => {
-    strip.current?.querySelector('[aria-selected="true"]')?.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  }, [current])
-  const openMenu = (event: React.MouseEvent, tab: SourceTab, path?: string) => {
-    event.preventDefault()
-    const others = tabs.filter(other => other.id !== tab.id).map(other => other.id)
-    setMenu({
-      x: event.clientX,
-      y: event.clientY,
-      entries: [
-        { label: 'Close', run: () => store.requestClose([tab.id]) },
-        { label: 'Close Others', disabled: !others.length, run: () => store.requestClose(others) },
-        { label: 'Close All', run: () => store.requestClose(tabs.map(each => each.id)) },
-        ...(path ? ['separator', { label: 'Copy Relative Path', run: () => { if (window.ambio?.copyText) void window.ambio.copyText(path); else void navigator.clipboard?.writeText(path) } }] as ContextMenuEntry[] : []),
-      ],
-    })
-  }
-  return (
-    <div ref={strip} className="source-preview-tabs" role="tablist" aria-label={tabs.some(tab => tab.kind === 'note') ? 'Open files and notes' : 'Open files'}>
-      {menu && createPortal(<ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} label="Tab" />, document.body)}
-      {tabs.map(tab => {
-        const label = labels.get(tab.id)
-        const note = tab.kind === 'note' ? (tab.request.sheetId ? layers[tab.request.sheetId]?.annotations : floorNotes)
-          ?.find(note => note.id === tab.request.noteId) : undefined
-        const name = tab.kind === 'note' && note ? noteTitle(note.body) : label?.name ?? tab.request.name
-        const path = label?.path
-        const selected = tab.id === current
-        return (
-          <div key={tab.id} className={`source-preview-tab${tab.kind === 'note' ? ' source-preview-tab--note' : ''}${selected ? ' source-preview-tab-active' : ''}`} title={path ?? name}
-            onContextMenu={event => openMenu(event, tab, path)}
-            onAuxClick={event => { if (event.button === 1) { event.preventDefault(); store.requestClose([tab.id]) } }}>
-            <button type="button" role="tab" id={`editor-tab-${tab.id}`} aria-controls={`editor-panel-${tab.id}`}
-              aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => store.activate(tab.id)}>{name}</button>
-            {dirty[tab.id] && <span className="source-preview-unsaved" role="img" aria-label="Unsaved changes" />}
-            <button type="button" className="source-preview-tab-close" aria-label={`Close ${name}`} title="Close this tab (middle-click)" onClick={() => store.requestClose([tab.id])}>×</button>
-          </div>
-        )
-      })}
-    </div>
-  )
-}
 
 function displayError(error: unknown): string {
   if (!(error instanceof Error)) return 'Unable to load this source file.'
@@ -260,7 +194,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   const showOnMap = useShowOnMap()
   const history = useSourcePreviewStore(state => state.history)
   const fileRecord = useGraphStore(state => state.files.find(file => file.id === fileId))
-  const systemName = useGraphStore(state => fileRecord?.systemId ? state.systems.find(system => system.id === fileRecord.systemId)?.name : undefined)
 
   React.useEffect(() => {
     const controller = new AbortController()
@@ -288,7 +221,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     })
     void fetchFileSymbols(workspaceId, fileId).then(rows => {
       if (isCurrent()) view.dispatch({ effects: setOutline.of(outlineFromSymbols(view.state.doc, rows)) })
-    }).catch(() => { /* no outline: the breadcrumb shows the file alone */ })
+    }).catch(() => { /* Definition lookup still works across the project. */ })
   }, [fileId, workspaceId])
 
   const save = React.useCallback(async (baseHash?: string): Promise<boolean> => {
@@ -322,8 +255,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   const saveRef = React.useRef(save)
   saveRef.current = save
 
-  /** Close the editor. Only hidden: its files stay open in their tabs for the next file opened. */
-  const requestClose = React.useCallback(() => useSourcePreviewStore.getState().hide(), [])
   /** Step aside, keeping the tabs and their edits for the next time a file opens. */
   const stepAside = React.useCallback((then?: () => void) => {
     useSourcePreviewStore.getState().hide()
@@ -377,7 +308,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
    * Attach what is in front of the person to a message for the agent, as a
    * chip beside it (like a file or sheet), leaving the text for their
    * question: the selected lines, else the lines this viewer was opened at,
-   * else the file itself. Then step aside so the conversation is in view.
+   * else the file itself.
    */
   const attachedLines = (state: EditorState) => {
     const selection = state.selection.main
@@ -390,7 +321,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     if (!view || !source) return
     const lines = attachedLines(view.state)
     window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [codeReference(fileId, source.relPath, lines)] } }))
-    stepAside()
   }
   const askRef = React.useRef(askAgent)
   askRef.current = askAgent
@@ -426,6 +356,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
       entries: [
         { label: name ? `Go to Definition of ${name}` : 'Go to Definition', shortcut: 'F12', disabled: !name, run: () => { if (name) void openDefinition(name, position) } },
         { label: 'Ask Agent About This', shortcut: `${mod}I`, run: askAgent },
+        { label: 'Save', shortcut: `${mod}S`, disabled: !editable || !dirty || status.kind === 'saving', run: () => { void save() } },
         'separator',
         { label: 'Cut', shortcut: `${mod}X`, disabled: !selected || !writable, run: () => {
           copy(selectedText())
@@ -547,17 +478,16 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     if (range) revealLine(view, range.start)
   }, [openedAt, range, slots])
 
-  // In front again: the editor measures itself (it could not while hidden) and takes the keyboard.
-  // A newly opened tab leaves focus on its Close button, as a dialog does.
-  const wasActive = React.useRef(active)
+  // New and returning editors measure and take the keyboard. Tab-strip
+  // navigation keeps its roving focus on the selected tab instead.
   React.useEffect(() => {
     const view = viewRef.current
-    const returning = active && !wasActive.current
-    wasActive.current = active
-    if (!returning || !view) return
+    if (!active || !view) return
     view.requestMeasure()
+    const focused = document.activeElement
+    if (focused?.matches('[role="tab"]') && focused.closest('.source-preview-tabs')) return
     view.focus()
-  }, [active])
+  }, [active, opened])
 
   // The watcher reindexed this file: an agent or another editor wrote it.
   const lastRecord = React.useRef(fileRecord)
@@ -619,11 +549,6 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   }
 
   const title = source?.relPath ?? fileId
-  const lineCount = React.useMemo(() => {
-    if (!source?.content) return 0
-    const lines = source.content.split(/\r\n|\n/)
-    return lines.at(-1) === '' ? lines.length - 1 : lines.length
-  }, [source])
   const indent = React.useMemo(() => source ? detectIndent(source.content).label : '', [source])
   const statusText = !source ? ''
     : !source.editable ? 'read-only: not UTF-8 text'
@@ -632,37 +557,9 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
           : status.kind === 'failed' ? `not saved: ${status.message}`
             : status.kind === 'saved' && !dirty ? 'saved' : ''
 
+  const currentSymbol = cursor.crumbs.at(-1)
+
   return <>
-        <header className="source-preview-header">
-          <div className="source-preview-heading">
-            <div className="source-preview-path" title={title}>
-              <span className="source-preview-path-text">{title}</span>
-              {dirty && <span className="source-preview-unsaved" title="Unsaved changes" role="img" aria-label="Unsaved changes" />}
-            </div>
-            <div className="source-preview-location">
-              {!range ? (source ? `${lineCount} lines` : '')
-                : <>
-                  {symbol.kind ? `${symbol.kind} ${symbol.name}, ` : ''}{range.start === range.end ? `line ${range.start}` : `lines ${range.start}–${range.end}`}
-                  {source && range.start > lineCount && `, past the end of this ${lineCount}-line file; it may have changed since`}
-                </>}
-            </div>
-          </div>
-          <div className="source-preview-actions">
-            {statusText && <span className={`source-preview-status${status.kind === 'failed' ? ' source-preview-status-error' : ''}`} role="status">{statusText}</span>}
-            {history.length > 0 && <button type="button" className="source-preview-button" onClick={() => useSourcePreviewStore.getState().back()} title="Back to where you followed this definition from">Back</button>}
-            {fileRecord && <button type="button" className="source-preview-button" onClick={() => stepAside(() => showOnMap(fileId))} title="Show this file on the map; open files stay open for next time">Show on map</button>}
-            {source && <button type="button" className="source-preview-button" onClick={askAgent} title="Attach the selected lines (or this file) to a message for your agent (Ctrl+I)">Ask agent</button>}
-            {editable && <button type="button" className="source-preview-button" disabled={!dirty || status.kind === 'saving'} onClick={() => { void save() }} title="Save (Ctrl+S)">Save</button>}
-            <button autoFocus className="source-preview-close" onClick={requestClose} aria-label="Close source preview" title="Close the editor; your files stay open in their tabs (Escape)">×</button>
-          </div>
-        </header>
-        {source && (
-          <nav className="source-preview-breadcrumb" aria-label="Where the cursor is">
-            {systemName && fileRecord?.systemId && <><button type="button" onClick={() => stepAside(() => showOnMap(fileRecord.systemId!))} title="Show this system on the map">{systemName}</button><Chevron size={11} /></>}
-            <span>{title.split('/').pop()}</span>
-            {cursor.crumbs.map(crumb => <React.Fragment key={`${crumb.kind}:${crumb.name}:${crumb.from}`}><Chevron size={11} /><button type="button" onClick={() => goTo(crumb.from)} title={`Go to ${crumb.kind} ${crumb.name}`}>{crumb.name}</button></React.Fragment>)}
-          </nav>
-        )}
         {draftOffer && !conflict && (
           <div className="source-preview-bar" role="alert">
             <span>You have unsaved changes to {title} from {ago(draftOffer.savedAt)}{draftOffer.baseHash !== source?.hash ? '; the file has changed since, so saving them will show the differences first' : ''}.</span>
@@ -693,11 +590,24 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
         </div>
         {source && (
           <footer className="source-preview-statusline">
+            {history.length > 0 && <button type="button" onClick={() => useSourcePreviewStore.getState().back()}
+              title="Back to where you followed this definition from"><Chevron direction="left" size={10} />Back</button>}
             <span>Ln {cursor.line}, Col {cursor.column}{cursor.selected ? ` (${cursor.selected} selected)` : ''}</span>
-            <span className="source-preview-notice" aria-live="polite">{notice}</span>
-            <span className="source-preview-statusline-end">{languageName(source.relPath)}</span>
-            <span>{viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}</span>
-            <span>{indent}</span>
+            {currentSymbol && <nav aria-label="Where the cursor is">
+              <button type="button" onClick={() => goTo(currentSymbol.from)}
+                title={cursor.crumbs.map(crumb => crumb.name).join(' / ')}>{currentSymbol.name}</button>
+            </nav>}
+            {range && range.start > (viewRef.current?.state.doc.lines ?? Infinity) && <span className="source-preview-notice">
+              Requested line {range.start} is past the end of the file
+            </span>}
+            {statusText && <span role="status" className="source-preview-notice" data-error={status.kind === 'failed' || undefined}
+              title={statusText}>{statusText}</span>}
+            <span className="source-preview-notice" aria-live="polite" title={notice}>{notice}</span>
+            <div className="source-preview-format" title={`${languageName(source.relPath)}, ${viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}, ${indent}`}>
+              <span>{languageName(source.relPath)}</span>
+              <span>{viewRef.current?.state.lineBreak === '\r\n' ? 'CRLF' : 'LF'}</span>
+              <span>{indent}</span>
+            </div>
           </footer>
         )}
       {menu && <ContextMenu x={menu.x} y={menu.y} entries={menu.entries} onClose={closeMenu} label="Code" />}

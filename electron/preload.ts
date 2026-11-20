@@ -15,6 +15,7 @@ import type { ConnectionTestResult } from './agentConnectionTest'
 export type { ConnectionCheck, ConnectionTestResult } from './agentConnectionTest'
 import type { ChatProvider, ChatProviderInput, ChatConnectionTest, ChatConversation, ChatSnapshot, ChatSendInput } from '../src/shared/agentChat'
 import type { ChatGPTState, ChatGPTModel } from '../src/shared/chatgpt'
+import type { ChangedFile, HistoryFileVersions, HistoryList, HistorySource } from '../src/shared/changeHistory'
 
 // Expose a safe API to the renderer process
 contextBridge.exposeInMainWorld('ambio', {
@@ -45,6 +46,14 @@ contextBridge.exposeInMainWorld('ambio', {
   saveChatProvider: (input: ChatProviderInput): Promise<ChatProvider> => ipcRenderer.invoke('chat:provider-save', input),
   testChatProvider: (input: ChatProviderInput): Promise<ChatConnectionTest> => ipcRenderer.invoke('chat:provider-test', input),
   removeChatProvider: (id: string): Promise<void> => ipcRenderer.invoke('chat:provider-remove', id),
+  changeHistory: (workspaceId: string): Promise<HistoryList> => ipcRenderer.invoke('history:list', workspaceId),
+  onChangeHistory: (callback: (workspaceId: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
+    ipcRenderer.on('history:changed', listener)
+    return () => ipcRenderer.removeListener('history:changed', listener)
+  },
+  changeHistoryFiles: (workspaceId: string, source: HistorySource): Promise<ChangedFile[]> => ipcRenderer.invoke('history:files', workspaceId, source),
+  changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> => ipcRenderer.invoke('history:versions', workspaceId, source, path, previousPath),
   deleteChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:delete', id),
   chatConversations: (workspaceId: string, mappingAttemptId?: string): Promise<ChatConversation[]> => ipcRenderer.invoke('chat:list', workspaceId, mappingAttemptId),
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
@@ -428,6 +437,12 @@ declare global {
       saveChatProvider: (input: ChatProviderInput) => Promise<ChatProvider>
       testChatProvider: (input: ChatProviderInput) => Promise<ChatConnectionTest>
       removeChatProvider: (id: string) => Promise<void>
+      /** Review Changes: agent turns, commits and uncommitted work in the Floor's checkout. */
+      changeHistory: (workspaceId: string) => Promise<HistoryList>
+      /** An agent turn started or ended in this project. */
+      onChangeHistory: (callback: (workspaceId: string) => void) => () => void
+      changeHistoryFiles: (workspaceId: string, source: HistorySource) => Promise<ChangedFile[]>
+      changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string) => Promise<HistoryFileVersions>
       deleteChat: (id: string) => Promise<void>
       chatConversations: (workspaceId: string, mappingAttemptId?: string) => Promise<ChatConversation[]>
       createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => Promise<ChatConversation>

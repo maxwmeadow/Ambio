@@ -1,0 +1,171 @@
+/* Review Changes: a history of turns, commits and uncommitted work.
+   On the Map it is the paper card (.ambio-delta--panel, global.css); in the
+   Code workspace it takes the explorer's place and colours. */
+
+.review-changes .ambio-delta__body { flex: 1; }
+
+.review-changes__day h3 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 12px 4px;
+  border-bottom: 1px solid var(--delta-rule);
+  background: var(--delta-paper);
+  color: var(--delta-muted);
+  font-size: 11px;
+  font-weight: 650;
+}
+.review-changes__day > ol { margin: 0; padding: 0; list-style: none; }
+
+.review-changes__entry { border-bottom: 1px solid #dadcd3; }
+.review-changes__entry[data-selected] { box-shadow: inset 3px 0 var(--delta-accent); }
+.review-changes__entry-head {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 12px 7px 9px;
+  color: inherit;
+  text-align: left;
+}
+.review-changes__entry-head > svg { flex: none; margin-top: 3px; }
+.review-changes__entry-head:hover { background: #3c7d760d; }
+.review-changes__entry-text { display: grid; gap: 2px; min-width: 0; }
+.review-changes__entry-title { font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.review-changes__entry[data-kind='working'] .review-changes__entry-title { font-style: italic; }
+.review-changes__entry-meta,
+.review-changes__entry-counts {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 10px;
+  color: var(--delta-muted);
+  font-size: 11px;
+}
+.review-changes__entry-meta [data-outcome] { color: #8a5a20; }
+.review-changes__entry-meta [data-outcome='failed'] { color: #8b3c32; }
+.review-changes [data-sign='add'] { color: #2d7a3e; }
+.review-changes [data-sign='remove'] { color: #a4433a; }
+
+/* An open entry's contents hang off a rule under its chevron, so they read
+   as belonging to it; inside, the Map and Code labels are the only headings. */
+.review-changes__entry-title { font-size: 13.5px; }
+.review-changes__entry-body {
+  margin: 0 12px 10px 15px;
+  padding: 2px 0 2px;
+  border-left: 2px solid var(--delta-rule);
+}
+.review-changes__entry-body section { padding: 4px 0 2px; }
+.review-changes__entry-body h4 {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 4px 0 2px 12px;
+  color: var(--delta-muted);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.review-changes__entry-body h4 span { font-weight: 600; letter-spacing: 0; }
+.review-changes__quiet { margin: 0; padding: 2px 12px; color: var(--delta-muted); font-size: 12px; }
+
+/* Map changes are rows, not cards: a title and a muted line under it. */
+.review-changes .ambio-delta__claims { margin: 0; padding: 0; list-style: none; }
+.review-changes .ambio-delta__claim { padding: 0 0 3px; border: 0; border-radius: 0 4px 4px 0; background: none; box-shadow: none; }
+.review-changes .ambio-delta__claim[data-active] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
+.review-changes .ambio-delta__claim-head { display: grid; gap: 1px; width: 100%; padding: 5px 12px 2px; color: inherit; text-align: left; }
+.review-changes .ambio-delta__claim-title { font-size: 12.5px; font-weight: 600; line-height: 1.35; overflow-wrap: anywhere; }
+.review-changes .ambio-delta__claim-meta { display: flex; flex-wrap: wrap; gap: 6px; color: var(--delta-muted); font-size: 11.5px; }
+.review-changes .ambio-delta__evidence-toggle { gap: 4px; padding: 1px 12px 2px; color: var(--delta-muted); font-weight: 500; }
+.review-changes .ambio-delta__evidence { margin: 2px 12px 4px; }
+.review-changes__entry-body .ambio-delta__undo-row,
+.review-changes__entry-body .ambio-delta__code-fit { padding-left: 12px; padding-right: 12px; }
+
+/* What the agent said it did, once at the top of its turn. */
+.review-changes__report {
+  display: grid;
+  gap: 3px;
+  margin: 6px 12px 4px;
+  padding: 6px 9px;
+  border-radius: 4px;
+  background: #3c7d760f;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.review-changes__report-by { color: var(--delta-muted); font-size: 11px; font-weight: 600; }
+.review-changes__report p { margin: 0; line-height: 1.4; }
+.review-changes__report ul { margin: 0; padding-left: 15px; }
+
+.review-changes__files { margin: 0; padding: 0; list-style: none; }
+.review-changes__file {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: baseline;
+  gap: 7px;
+  padding: 3px 12px;
+  color: inherit;
+  font-size: 12px;
+  text-align: left;
+}
+.review-changes__file:hover { background: #3c7d7614; }
+.review-changes__status {
+  flex: none;
+  width: 11px;
+  font: 700 11px/1 var(--font-mono);
+}
+.review-changes__status[data-status='added'] { color: #2d7a3e; }
+.review-changes__status[data-status='modified'] { color: #2a6f93; }
+.review-changes__status[data-status='deleted'] { color: #a4433a; }
+.review-changes__status[data-status='renamed'] { color: #7b5aa6; }
+.review-changes__file-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.review-changes__file-folder { flex: 1; min-width: 0; overflow: hidden; color: var(--delta-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
+.review-changes__lines { display: flex; flex: none; gap: 5px; margin-left: auto; font: 11px/1 var(--font-mono); }
+
+.review-changes__entry-actions { display: flex; justify-content: flex-end; padding: 4px 12px 0; }
+.review-changes__problem { display: grid; gap: 8px; justify-items: start; padding: 14px; }
+.review-changes__problem p { margin: 0; }
+.review-changes :is(button, summary):focus-visible { outline: 2px solid var(--delta-accent); outline-offset: -2px; }
+
+/* In the Code workspace: the explorer's place, size and colours. */
+.review-changes--code {
+  --delta-paper: #232d29;
+  --delta-ink: #d6dfd8;
+  --delta-muted: #a1aea7;
+  --delta-rule: #394741;
+  --delta-accent: #84bbaa;
+  display: flex;
+  position: relative;
+  flex: 0 0 300px;
+  min-width: 0;
+  flex-direction: column;
+  border-right: 1px solid #485752;
+  background: var(--delta-paper);
+  color: var(--delta-ink);
+  color-scheme: dark;
+  font: 13px/1.4 var(--font-ui);
+}
+.review-changes--code .ambio-delta__header { min-height: 33px; padding: 0 6px 0 12px; background: #1c2522; box-shadow: inset 0 -1px #394741; }
+.review-changes--code .ambio-delta__header h2 { font-size: 12px; }
+.review-changes--code .ambio-delta__body { min-height: 0; overflow-y: auto; }
+.review-changes--code .review-changes__day h3 { background: #1f2825; }
+.review-changes--code .review-changes__entry { border-bottom-color: #33403b; }
+.review-changes--code :is(.review-changes__entry-head, .review-changes__file, .ambio-delta__claim-head):hover { background: #303e38; }
+.review-changes--code .review-changes__report { background: #2b3733; }
+.review-changes--code .ambio-delta__claim[data-active] { background: #84bbaa1f; }
+.review-changes--code [data-sign='add'],
+.review-changes--code .review-changes__status[data-status='added'] { color: #6cc57f; }
+.review-changes--code [data-sign='remove'],
+.review-changes--code .review-changes__status[data-status='deleted'] { color: #ef7a6e; }
+.review-changes--code .review-changes__status[data-status='modified'] { color: #6fb4dc; }
+.review-changes--code .review-changes__status[data-status='renamed'] { color: #c3a2ea; }
+.review-changes--code .review-changes__entry-meta [data-outcome] { color: #dfc787; }
+.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo) { border-color: #4d5955; background: #263134; color: #e6e1d6; }
+.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo):hover { border-color: #84bbaa; }
+.review-changes--code .ambio-delta__code-fit { color: #dfc787; }
+.review-changes--code :is(.ambio-delta__evidence-detail, .ambio-delta__session-meta) { color: var(--delta-muted); }
+
+/* The diff tab's header. */
+.history-diff-bar > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.history-diff-origin { margin-left: 10px; color: #a1aea7; }

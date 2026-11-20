@@ -1,9 +1,9 @@
 import { dirname, join, resolve } from 'path'
 import os from 'os'
 import fs from 'fs'
-import { DRAW_FIRST_WORKFLOW, DRAW_FIRST_SKILL_DESCRIPTION } from '../src/shared/agentWorkflow.ts'
+import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
-import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, type AgentRuleFile } from './agentRules.ts'
+import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
 import {
   getPlatformPaths,
   getClaudeDesktopConfigCandidates,
@@ -347,8 +347,41 @@ export function inboxSkillPath(mapSkillPath: string): string {
   return join(mapSkillPath, '..', '..', 'ambio-inbox', 'SKILL.md')
 }
 
+/** Where the retired ambio-build skill was installed; removed on install and uninstall (DECISIONS 2026-11-18). */
 export function buildSkillPath(mapSkillPath: string): string {
   return join(mapSkillPath, '..', '..', 'ambio-build', 'SKILL.md')
+}
+
+function removeRetiredSkills(mapSkillPath: string): string[] {
+  const removed: string[] = []
+  for (const retired of [inboxSkillPath(mapSkillPath), buildSkillPath(mapSkillPath)]) {
+    if (!fs.existsSync(retired)) continue
+    fs.rmSync(retired, { force: true })
+    try { fs.rmdirSync(dirname(retired)) } catch { /* not empty or already gone */ }
+    removed.push(retired)
+  }
+  return removed
+}
+
+/**
+ * What an agent is told, brought up to date at launch for every project Ambio
+ * knows: unedited rule blocks get today's rule, and the retired skills beside
+ * an installed map skill go. Setup does the same; this reaches installs made
+ * before the guide shrank without asking anyone to run setup again.
+ */
+export function refreshAgentGuidance(host: HostDescriptor, projectRoots: string[]): string[] {
+  const changed: string[] = []
+  const mapSkill = host.commandPath?.()
+  if (mapSkill && fs.existsSync(mapSkill)) changed.push(...removeRetiredSkills(mapSkill))
+  const seen = new Set<string>()
+  for (const root of projectRoots) {
+    for (const file of [...(host.ruleFiles?.(root) ?? []), ...(host.ruleCleanupFiles?.(root) ?? [])]) {
+      if (seen.has(file.path)) continue
+      seen.add(file.path)
+      try { if (upgradeAgentRule(file)) changed.push(file.path) } catch { /* unreadable or locked: setup can repair it */ }
+    }
+  }
+  return changed
 }
 
 function installAgentSkill(path: string, brief: string): string[] {
@@ -359,14 +392,11 @@ function installAgentSkill(path: string, brief: string): string[] {
     '---',
     '',
     brief,
-    DRAW_FIRST_WORKFLOW,
   ].join('\n')
-  // Agents are no longer handed requests through an inbox, so its skill goes.
-  fs.rmSync(inboxSkillPath(path), { force: true })
-  try { fs.rmdirSync(dirname(inboxSkillPath(path))) } catch { /* not empty or already gone */ }
-  const buildPath = buildSkillPath(path)
-  installCommandFile(buildPath, ['---', 'name: ambio-build', `description: ${DRAW_FIRST_SKILL_DESCRIPTION}`, '---', '', DRAW_FIRST_WORKFLOW].join('\n'))
-  return [installCommandFile(path, instructions), buildPath]
+  // Agents are no longer handed requests through an inbox, and the guide every
+  // agent gets replaced the build workflow, so both skills go.
+  removeRetiredSkills(path)
+  return [installCommandFile(path, instructions)]
 }
 
 function identifiedArgs(args: string[], hostId: string): string[] {
@@ -561,7 +591,7 @@ export function inspectHostConfiguration(
     workflowInstalled: (isDesktopChat || (() => {
       const path = host.commandPath?.(projectRoot)
       return path ? [path, ...(host.additionalCommandPaths?.() ?? [])].every(path =>
-        fs.existsSync(path) && fs.existsSync(buildSkillPath(path))) : false
+        fs.existsSync(path) && !fs.existsSync(buildSkillPath(path))) : false
     })()) && (host.ruleFiles?.(projectRoot) ?? []).every(ruleInstalled),
     workflowPath: host.commandPath?.(projectRoot) ?? null,
     inheritedPaths: [...new Set(inheritedPaths)],
@@ -1157,7 +1187,7 @@ export function buildHosts(
       ...host,
       ruleFiles: (projectRoot?: string) => agentRuleFiles(host.id, projectRoot),
       ruleCleanupFiles: (projectRoot?: string) => agentRuleCleanupFiles(host.id, projectRoot),
-      promptText: host.promptText ? `${host.promptText}\n\n${DRAW_FIRST_WORKFLOW}` : undefined,
+      promptText: host.promptText ? `${host.promptText}\n\n${AGENT_GUIDE}` : undefined,
       install: (command: string, args: string[], brief: string, projectRoot?: string): InstallResult => {
         const result = install(command, args, brief, projectRoot)
         if (!result.ok) return result

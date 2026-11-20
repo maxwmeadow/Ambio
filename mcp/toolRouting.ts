@@ -30,7 +30,10 @@ export interface RoutedCall {
 
 /** Reads: one question ("describe this part of the graph"), many selectors. */
 const ARCHITECTURE_SCOPES: Record<string, string> = {
-  overview: 'get_systems_overview',
+  outline: 'map_outline',
+  overview: 'map_outline',
+  find: 'map_find',
+  system: 'map_system',
   unclassified: 'get_unclassified_files',
   system_files: 'get_system_files',
   systems: 'get_systems_with_files',
@@ -38,7 +41,7 @@ const ARCHITECTURE_SCOPES: Record<string, string> = {
   node: 'get_node',
   neighbors: 'get_neighbors',
   family: 'get_family',
-  cross_dependencies: 'get_cross_system_dependencies',
+  cross_dependencies: 'map_cross',
   dependency_graph: 'get_call_graph',
   infra: 'list_infra',
   infra_for_files: 'get_infra_for_files',
@@ -62,6 +65,8 @@ const SYSTEM_OPS: Record<string, string> = {
   abort: 'abort_architecture_proposal_draft',
   session_status: 'get_architecture_proposal_draft',
   status: 'get_architecture_proposal_draft',
+  // A mapping note; only a mapping session keeps one.
+  note: 'note_work',
   create: 'create_system',
   update: 'update_system',
   delete: 'delete_system',
@@ -89,30 +94,17 @@ const SHEET_OPS: Record<string, string> = {
   move: 'move_on_sheet',
   rename: 'rename_on_sheet',
   remove: 'propose_sheet_removal',
-  restore: 'restore_sheet_removal',
-  annotate: 'annotate_sheet',
-  notes: 'list_notes',
-  edit_note: 'edit_note',
-  delete_note: 'delete_note',
+  draw: 'plan_element',
   connect: 'connect_sheet',
   compare: 'compare_sheet',
   bind: 'bind_sheet',
   apply_nesting: 'apply_sheet_nesting',
-  resolve: 'resolve_sheet',
-  reopen: 'reopen_sheet',
-  export: 'export_sheet_markdown',
-  import: 'import_sheet_markdown',
 }
 
-const RUNTIME_OPS: Record<string, string> = {
-  watch: 'watch_function',
-  unwatch: 'unwatch_function',
-  inject: 'inject_value',
-  cancel_inject: 'cancel_injection',
-  snapshot: 'get_runtime_snapshot',
-  launch: 'launch_target',
-  stop: 'stop_target',
-  log: 'get_target_log',
+/** One note op: a body adds a note, noteId with a body edits it, noteId alone deletes it. */
+function noteTool(args: Record<string, any>): string {
+  if (!args.noteId) return 'annotate_sheet'
+  return args.body !== undefined ? 'edit_note' : 'delete_note'
 }
 
 const INVESTIGATION_OPS: Record<string, string> = {
@@ -151,7 +143,7 @@ function compact(args: Record<string, any>): Record<string, any> {
 export function routeTool(name: string, args: Record<string, any>): RoutedCall | null {
   switch (name) {
     case 'get_architecture': {
-      const scope = (args.scope as string) ?? 'overview'
+      const scope = (args.scope as string) ?? 'outline'
       const tool = ARCHITECTURE_SCOPES[scope]
       if (!tool) throw opError('get_architecture', scope, ARCHITECTURE_SCOPES)
       // One `id`/`ids` pair on the surface, spread onto whatever each legacy
@@ -169,6 +161,9 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
           minWeight: args.minWeight,
           status: args.status,
           repository: scope === 'branches' ? args.repository : undefined,
+          path: args.path,
+          query: args.query,
+          files: args.files,
         }),
       }
     }
@@ -210,31 +205,21 @@ export function routeTool(name: string, args: Record<string, any>): RoutedCall |
     }
 
     case 'edit_sheet': {
+      if (args.op === 'note') {
+        const { op, ...rest } = args
+        return { tool: noteTool(args), args: compact(rest) }
+      }
       const tool = SHEET_OPS[args.op as string]
-      if (!tool) throw opError('edit_sheet', args.op, SHEET_OPS)
-      const { op, ...rest } = args
+      if (!tool) throw opError('edit_sheet', args.op, { ...SHEET_OPS, note: 'note' })
+      const { op, classMembers, ...rest } = args
+      // A class's methods and fields; members elsewhere are files and systems.
+      if (args.op === 'draw') return { tool, args: compact({ ...rest, members: classMembers }) }
       return { tool, args: compact(rest) }
     }
 
     case 'get_build_plan': {
       if (args.id) return { tool: 'get_plan_status', args: { id: args.id } }
       return { tool: 'get_build_spec', args: compact({ sheet: args.sheet }) }
-    }
-
-    case 'update_work': {
-      // Finishing is the last note plus a close, so one tool covers both and
-      // an agent cannot forget which lifecycle call it is on.
-      if (args.done) {
-        return { tool: 'finish_work', args: compact({ summary: args.summary ?? args.note ?? '', sessionId: args.sessionId }) }
-      }
-      return { tool: 'note_work', args: compact({ text: args.note ?? args.summary ?? '', sessionId: args.sessionId }) }
-    }
-
-    case 'debug_runtime': {
-      const tool = RUNTIME_OPS[args.op as string]
-      if (!tool) throw opError('debug_runtime', args.op, RUNTIME_OPS)
-      const { op, ...rest } = args
-      return { tool, args: compact(rest) }
     }
 
     case 'investigation': {
@@ -256,27 +241,16 @@ export function coveredLegacyTools(): string[] {
     ...Object.values(SYSTEM_OPS),
     ...Object.values(INFRA_OPS),
     ...Object.values(SHEET_OPS),
-    ...Object.values(RUNTIME_OPS),
     ...Object.values(INVESTIGATION_OPS),
     'get_function_body', 'get_symbols_for_files',
     'get_call_path', 'get_call_graph_for_files',
     'get_build_spec', 'get_plan_status',
-    'note_work', 'finish_work',
+    'annotate_sheet', 'edit_note', 'delete_note',
   ]
 }
 
 /**
- * Tools that remain their own thing.
- *
- * Each asks a question no other tool asks, so merging them would only grow a
- * discriminated union without removing a decision.
+ * Tools that remain their own thing. None now: reading code is the agent's own
+ * job (search, read), and drawing a plan is a sheet edit (DECISIONS 2026-11-19).
  */
-export const STANDALONE_TOOLS = [
-  'search_symbols',
-  'get_data_flow',
-  'plan_element',
-  'start_work',
-] as const
-
-/** Consolidated tools that only appear when the debug profile is enabled. */
-export const DEBUG_TOOLS = ['debug_runtime'] as const
+export const STANDALONE_TOOLS = [] as const

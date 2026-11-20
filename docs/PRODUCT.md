@@ -44,9 +44,9 @@ and change it, and each sees the other's changes:
 | Artifact | You → agent | Agent → you | Code → both |
 |---|---|---|---|
 | Systems (what belongs to what) | Rename, regroup, nest; can become a work order | `edit_systems` proposals you review | Clustering + live indexing |
-| Sheets (plans) | Draw, send as a work order, review realisation | `edit_sheet` / `plan_element` drafts you confirm | Structural comparison against the live map |
+| Sheets (plans) | Draw, send as a work order, review realisation | `edit_sheet` drafts you confirm | Structural comparison against the live map |
 | Infrastructure | Add, confirm, decide | `edit_infra` records it with evidence | Detection from code and config |
-| Changes | Review Changes; accept or undo | Narrated work sessions (`start_work`, `update_work`) | The structural journal |
+| Changes | Review Changes; accept or undo | Each turn as a work session: your request and the agent's answer, recorded by Ambio | The structural journal |
 | Rules (planned) | "Payments never calls Email directly" | Agents check before and after they work | Drift detection |
 
 Where a row is not yet true in both directions, that gap is work in

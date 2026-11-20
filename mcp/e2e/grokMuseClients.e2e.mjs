@@ -35,7 +35,7 @@ for (const id of ['grok', 'muse']) {
       assert.equal(architecture.isError, false, architecture.text)
       const sheet = await client.callTool('edit_sheet', { op: 'create', name: `${id} proposal`, purpose: 'Verify the connected client can draw' })
       assert.equal(sheet.isError, false, sheet.text)
-      const planned = await client.callTool('plan_element', { sheet: sheet.payload.created.id, name: 'Export service', kind: 'system', notes: 'Waiting for human review' })
+      const planned = await client.callTool('edit_sheet', { op: 'draw', sheet: sheet.payload.created.id, name: 'Export service', kind: 'system', notes: 'Waiting for human review' })
       assert.equal(planned.isError, false, planned.text)
       assert.equal(planned.payload.approvalStatus, 'pending')
       const presence = await fetch(`${apiBase}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)

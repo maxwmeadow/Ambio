@@ -54,6 +54,7 @@ it or saying why in the Done log.
 
 
 
+
 The next things to do, in order. Max reorders this; agents pick from the top.
 The area tag says which part of the code an item touches: when several
 sessions run at once, pick items in **different areas** so branches don't
@@ -140,6 +141,9 @@ Native Git: [docs/GIT_WORKFLOW.md](docs/GIT_WORKFLOW.md) (decided 2026-10-28). S
 
 - ⬜ `delta-live-validation` **Validate Review Changes with a real Antigravity (and Claude Code) session** end to end; the product plan marked it "needs live validation".
 - ⬜ `timeline` **Architecture timeline:** scrub back through the journal to see the map as it was on a day or at a commit, and compare two points. The journal already has the data.
+- ⬜ `history-for-agents` **Agents read the Review Changes history too.** The history (turns, their files and map changes) lives in the app (`electron/changeHistory.ts`); an MCP `get_architecture` scope or `op` that lists recent entries would let an agent see what the previous turn changed. Turn records may need to move into archd for that. (2026-11-17, `claude/review-history`)
+- ⬜ `history-outside-mcp-label` **Name outside MCP clients in the history.** Map edits an outside app makes through Ambio's MCP show in the commit or uncommitted entry of their time with the claim's actor; label them with the client (or "an outside MCP client") as their own entries when the journal records the host. (2026-11-17)
+- ⬜ `history-shared-checkout-edits` **Separate a person's saves from an agent's in a shared-checkout turn.** A turn's code is the checkout's start/end difference, so a file you save during it is counted in it; native edit events (Codex patches, Claude edit results) could mark which files the agent itself touched. (2026-11-17)
 
 ## Canvas and the Floor
 
@@ -270,6 +274,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `unused-map-briefing` archd still builds the "since you last worked here" briefing (`internal/api/map_briefing.go`, `mapChanges`/`decisions`), but nothing sends it since `start_work` was removed and the turn prompt dropped it (DECISIONS 2026-11-19). Remove it, or keep it only if `get_architecture` scope `changes` should carry the person's verdicts. (2026-11-19, turn-sessions)
 - ⬜ `no-inbox-presence-watch` archd still accepts and reports `watchingForMs` / `watchingUntil` on agent presence, and `canvas_outbox.target_host` / `delivery_mode='open'` remain for stored turns. Nothing sets them since the inbox was retired (DECISIONS 2026-11-16); remove them with a schema bump once old data needs no reading. (2026-11-16, no-inbox)
 - ⬜ `canvas-geometry-e2e-main` On main (2727535, Windows) `reviews the proposed system hierarchy` (canvas.spec.ts:1384, node sizes 306.677x210.841 instead of 320x220), both `sheet-authoring.spec.mjs` tests and both `sheet-drop-release.spec.mjs` tests (timeout in `canvasViewportSettled`) fail. Found while checking `no-inbox`; not caused by it. (2026-11-16)
 - ⬜ `no-inbox-observed-checks` Build review shows recorded diffs and map changes but no commands. Show the commands the run actually ran (tool events with an exit code) as checks Ambio observed, so a Build's review has evidence again without agent self-reports (`verify-beyond-structure`). (2026-11-16, no-inbox)
@@ -495,6 +500,15 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 ## Done log
 
 - 2026-11-17 `remote-branches` The branch list shows branches only on a remote after the local ones ("on origin"); choosing one runs `git switch --track` and puts the Floor on it. Found on Max's PersonalWebsite, where two GitHub branches were missing from the picker. Fetches now prune, and the open list reloads when a fetch finishes. (`claude/remote-branches`, `claude/fetch-prune`)
+
+- 2026-11-17 `review-changes-history` Made Review Changes a history of agent turns, commits and uncommitted work, each with its map changes and a code diff; turns are snapshotted at start and end so shell edits count. It opens in Map and in the Code sidebar, and Mark reviewed, Later, seen marks and launcher review counts are gone (DECISIONS 2026-11-17). (`claude/review-history`)
+
+- 2026-11-17 `shared-project-search` Pinned one full project search beside Terminal across Map and Code. Search opens each result in its own view. (`codex/code-workspace`)
+
+- 2026-11-17 `code-workspace-polish` Moved the tabs against the editor, pared back the editor header, added a Map icon, made the file explorer resizable and gave Code a flat seam beside the shared sidebar. (`codex/code-workspace`)
+
+- 2026-11-17 `code-workspace` Code fills the workspace with the existing Systems / Files explorer, project/Git controls, toolbar tabs and compact file search. Map / Code preserves the editor, map camera and shared terminal/agent sidebar; Ask agent keeps Code open. Verified types, build, renderer/unit suite (1,116 passed, 7 skipped), 13 focused desktop checks including live PTY and native notes, plus the Git-toolbar workspace check. (`codex/code-workspace`)
+
 - 2026-11-17 `hosting-deploys` Agents place every shipping top-level system on the host that deploys it, not only the server: the mapping brief says a host holds what it builds, runs or serves (frontend included); the infra summary calls a root deploy "the whole repository" instead of `app`; `session_status` lists `unhosted` top-level systems a host's folders cover; a chunk resend may change only `host`. Found on Max's PersonalWebsite, where Railway held only Static Site Server. (`claude/hosting-deploys`)
 
 - 2026-11-17 `reasoning-map-buttons` Removed Show on map buttons from reasoning and tool details for Ambio chat, connected clients and recorded external activity. (`main`)

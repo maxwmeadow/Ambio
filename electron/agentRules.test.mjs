@@ -3,7 +3,8 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
-import { buildHosts, buildSkillPath, inspectHostConfiguration } from './agentInstallers.ts'
+import { buildHosts, buildSkillPath, inspectHostConfiguration, refreshAgentGuidance } from './agentInstallers.ts'
+import { createHash } from 'node:crypto'
 import { agentRuleFiles, installAgentRule, removeAgentRule, ruleInstalled } from './agentRules.ts'
 import { uninstallAll, uninstallHost } from './agentUninstall.ts'
 
@@ -49,7 +50,7 @@ test('a fixture leaves the inherited XDG config untouched and restores it on cle
   }
 })
 
-test('every supported host receives draw-first guidance and repairs missing project rules', () => {
+test('every supported host receives the Ambio guide and repairs missing project rules', () => {
   const f = fixture()
   try {
     assert.equal(f.hosts.length, 12)
@@ -57,17 +58,14 @@ test('every supported host receives draw-first guidance and repairs missing proj
       const result = host.install('node', ['ambio.mjs'], '# Ambio mapping', f.project)
       assert.ok(result.ok, `${host.id}: ${result.detail}`)
       if (host.commandPath) {
-        const skill = buildSkillPath(host.commandPath(f.project))
-        assert.ok(result.paths.includes(skill), `${host.id} missing build skill`)
-        const contents = fs.readFileSync(skill, 'utf8')
-        assert.match(contents, /description:.*features\/refactors/)
-        assert.match(contents, /Agent-created elements stay pending/)
-        assert.match(contents, /An existing approved plan and explicit build instruction already authorize/)
+        // The guide replaced the build skill; the mapping skill is only the mapping brief.
+        assert.equal(fs.existsSync(buildSkillPath(host.commandPath(f.project))), false, `${host.id} still has the build skill`)
+        assert.doesNotMatch(fs.readFileSync(host.commandPath(f.project), 'utf8'), /Keep the map matching the code/)
       }
       const rules = host.ruleFiles(f.project)
       if (host.id === 'claude-desktop') {
         assert.equal(rules.length, 0)
-        assert.match(host.promptText, /draw structural changes before code/)
+        assert.match(host.promptText, /Keep the map matching the code/)
         continue
       }
       assert.equal(rules.length, host.id === 'windsurf' ? 2 : 1, `${host.id} lacks project instructions`)
@@ -110,7 +108,7 @@ test('edited rules are neither overwritten nor removed, and partial installs rep
     const host = f.hosts.find(host => host.id === 'cursor')
     assert.ok(host.install('node', ['ambio.mjs'], '# Ambio', f.project).ok)
     const rule = host.ruleFiles(f.project)[0]
-    const edited = fs.readFileSync(rule.path, 'utf8').replace('Bug fixes, tests', 'My own policy: bug fixes, tests')
+    const edited = fs.readFileSync(rule.path, 'utf8').replace('This project uses Ambio.', 'My own policy: this project uses Ambio.')
     fs.writeFileSync(rule.path, edited)
     assert.equal(ruleInstalled(rule), false)
     assert.throws(() => installAgentRule(rule), /edited/)
@@ -156,4 +154,31 @@ test('shared AGENTS instructions survive removing one host and clean up after th
       for (const workflow of host.additionalCommandPaths?.() ?? []) assert.equal(fs.existsSync(buildSkillPath(workflow)), false, `${host.id} secondary workflow`)
     }
   } finally { f.cleanup() }
+})
+
+test('launch upgrades an earlier release\'s unedited rule and retired skills, and leaves edited ones', t => {
+  const { project, hosts, cleanup } = fixture()
+  t.after(cleanup)
+  const codex = hosts.find(host => host.id === 'codex')
+  const old = '## Ambio: draw structural changes before code\n\n1. Read the relevant code.\n'
+  const block = payload => `<!-- ambio:draw-first:v1 sha256=${createHash('sha256').update(payload).digest('hex')} -->\r\n${payload.replaceAll('\n', '\r\n')}<!-- /ambio:draw-first -->`
+  const agents = path.join(project, 'AGENTS.md')
+  fs.writeFileSync(agents, `# Team rules\r\n\r\n${block(old)}\r\n\r\nKeep this line.\r\n`)
+  const mapSkill = codex.commandPath()
+  fs.mkdirSync(path.dirname(mapSkill), { recursive: true })
+  fs.mkdirSync(path.dirname(buildSkillPath(mapSkill)), { recursive: true })
+  fs.writeFileSync(mapSkill, 'map')
+  fs.writeFileSync(buildSkillPath(mapSkill), 'build')
+  const changed = refreshAgentGuidance(codex, [project])
+  assert.deepEqual(changed.sort(), [agents, buildSkillPath(mapSkill)].sort())
+  const upgraded = fs.readFileSync(agents, 'utf8')
+  assert.match(upgraded, /^# Team rules\r\n\r\n<!-- ambio:draw-first:v1 sha256=[a-f0-9]{64} -->\r\nThis project uses Ambio\. [^\r\n]+\r\n<!-- \/ambio:draw-first -->\r\n\r\nKeep this line\.\r\n$/)
+  assert.equal(ruleInstalled(agentRuleFiles('codex', project)[0]), true)
+  assert.equal(fs.existsSync(buildSkillPath(mapSkill)), false)
+  assert.deepEqual(refreshAgentGuidance(codex, [project]), [], 'nothing left to change')
+  // A block someone edited keeps their edit.
+  const edited = block(old).replace('Read the relevant code.', 'Read the code twice.')
+  fs.writeFileSync(agents, edited)
+  assert.deepEqual(refreshAgentGuidance(codex, [project]), [])
+  assert.equal(fs.readFileSync(agents, 'utf8'), edited)
 })

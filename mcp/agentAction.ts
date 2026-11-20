@@ -45,7 +45,6 @@ const PLAN_TOOLS = new Set([
 const DEBUG_TOOLS = new Set([
   'watch_function', 'unwatch_function', 'inject_value', 'cancel_injection',
   'get_runtime_snapshot', 'launch_target', 'stop_target', 'get_target_log',
-  'debug_runtime',
   'start_investigation', 'annotate_investigation', 'stop_investigation',
   'list_investigations', 'get_investigation', 'investigation',
 ])
@@ -153,8 +152,9 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
   const op = firstString(args, ['op'])
   switch (tool) {
     case 'get_architecture': {
-      const scope = firstString(args, ['scope']) || 'overview'
-      const about = named(args.id) || (listLength(args.ids) ? plural(listLength(args.ids), 'item') : '')
+      const scope = firstString(args, ['scope']) || 'outline'
+      const files = listLength(args.files)
+      const about = named(args.id) || firstString(args, ['path', 'query']) || (files ? plural(files, 'file') : '') || (listLength(args.ids) ? plural(listLength(args.ids), 'item') : '')
       return about ? `${scope.replace(/_/g, ' ')} of ${about}` : scope.replace(/_/g, ' ')
     }
     case 'edit_systems': {

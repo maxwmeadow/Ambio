@@ -3059,6 +3059,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   useEffect(() => {
     if (!floorEditable || !selectedNodeId) return
     const onDeleteOnFloor = (event: KeyboardEvent) => {
+      if (canvasRootRef.current?.closest('[inert]')) return
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
       const target = event.target as HTMLElement | null
       const tag = target?.tagName?.toLowerCase()
@@ -3086,6 +3087,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     const note = canvasNotes.nodes.find(node => node.id === selectedNodeId && node.data.editable)
     if (!note) return
     const onDeleteNote = (event: KeyboardEvent) => {
+      if (canvasRootRef.current?.closest('[inert]')) return
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
       const target = event.target as HTMLElement | null
       if (target?.closest('input, textarea, [contenteditable="true"]')) return
@@ -3101,6 +3103,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   useEffect(() => {
     if (readOnly || !overlaySheetId || !selectedNodeId) return
     const onDeleteSelectedSheetNode = (event: KeyboardEvent) => {
+      if (canvasRootRef.current?.closest('[inert]')) return
       if (event.key !== 'Delete' && event.key !== 'Backspace') return
       const target = event.target as HTMLElement | null
       const tag = target?.tagName?.toLowerCase()

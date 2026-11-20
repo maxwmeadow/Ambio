@@ -1,17 +1,19 @@
-/** Shared by installed workflows, external-agent handoffs and native chat. */
-export const AGENT_RESPONSE_GUIDANCE = 'Write concise, user-facing replies about the project architecture. Use system and sheet names, never their IDs, hashes, internal relationship enums or approval-state enums. Say "uses" or describe the actual interaction instead of DEPENDS_ON. Link a sheet as [sheet name](ambio://sheet/SHEET_ID); use its ID only inside the link target. Explain what changes, why it helps and what the person should review. Do not narrate tool calls or absent review feedback. Mention a limitation only when it affects the result or requires the user to act. Propose only relationships that change; existing imports/calls are context, not new requirements. Keep file references selective.'
+/**
+ * What every agent is told about Ambio, once: in the MCP server instructions,
+ * Ambio chat's system prompt and the project rule file of agents that need
+ * one. Keep it short; how to use each tool belongs in that tool's description
+ * (DECISIONS 2026-11-18).
+ */
+export const AGENT_GUIDE = `## Ambio
 
-/** One contract for installed host instructions and the MCP connection. */
-export const DRAW_FIRST_WORKFLOW = `## Ambio: draw structural changes before code
+Ambio keeps a map of this project's architecture: its systems, how they depend on each other, and the infrastructure the code uses (databases, queues, external APIs and so on). The person you are working with watches this map.
 
-When Ambio tools are available for this project, use this workflow for a new system, a new dependency between systems, or moving responsibility across a boundary. Bug fixes, tests, documentation and edits inside an existing boundary need no new sheet.
-
-1. Read the relevant code and get_architecture overview/cross_dependencies. Confirm the connected workspace belongs to this project; if tools are unavailable or bound elsewhere, say so and do not pretend a plan was saved. Never work around missing tools by reading or writing Ambio's data (~/.ambio) or calling Ambio's local service directly.
-2. Reuse the sheet supplied by the user or work order: read edit_sheet(get) and edit_sheet(compare), and the approved get_build_plan(sheet). Do not create a duplicate or replace the frozen work-order scope. Otherwise find a matching active sheet with edit_sheet(list), or create a small, named sheet with edit_sheet(create, name, purpose, members) using existing file paths/system IDs for context.
-3. Before editing source, draw new systems/files/infra with plan_element(sheet, name, kind, parent, owns, declaredPath, notes): put each inside the system it belongs to (parent) and list the existing files or systems it takes over (owns). Reuse systems the map already has instead of redrawing them; propose that an existing file or system changes boundary with edit_sheet(move, sheet, members, target), and that a system is renamed with edit_sheet(rename, sheet, members, name). Draw dependencies with edit_sheet(connect, sheet, from, to, kind); use exact planned or live node IDs. Annotate responsibility moves and removals with edit_sheet(annotate, sheet, body), stating before/after and why. Never create a fictional live system or dependency to stand in for proposed code.
-4. Tell the human the sheet name as a link, the proposed boundaries and dependencies, and what needs review. Agent-created elements stay pending: check get_build_plan(id) for each proposal. Do not approve your own plan or implement pending/rejected elements. An existing approved plan and explicit build instruction already authorize their scope; do not ask again. For an unapproved addition or a discussion-only request, return the concrete plan for review and wait for approval/build instruction. Do not poll continuously. An annotation or relationship alone is not an approval mechanism.
-5. Build only the authorized scope. Call start_work before editing, carrying messageHandle for a claimed request; use its sessionId with update_work. After indexing, call edit_sheet(compare), bind approved planned nodes to their real counterparts and apply intended nesting using the latest revision/token. Report remaining structural differences and the actual checks you ran. Resolve only when equivalent, implementation checks pass, and completion was requested; never force a plan to match by changing the Floor. If scope changes, draw and review the addition first. Resume by reading the existing sheet and current approvals rather than redrawing it.
-${AGENT_RESPONSE_GUIDANCE}
+- Before a change that crosses systems, check the area with get_architecture (overview, or infra).
+- Keep the map matching the code as you work. Whenever your change alters what the map should show, update it, however small the change: a new system, a file that belongs to a different system, a new dependency between systems, new or changed infrastructure, or responsibility moving between systems. Use edit_systems for systems and edit_infra for infrastructure. If nothing the map shows has changed, leave it alone.
+- When you are designing something substantial, draw it on a sheet with edit_sheet (create, draw), even if you were not asked to: a new system, a change to how systems fit together, or work the person should see before it is built. Small or contained changes do not need a sheet. A plan you draw waits for the person's approval: stop, tell them what to review, and build only what they approved, which edit_sheet get shows. After building from a sheet, run edit_sheet compare and bind each planned item to the code that implements it, so the sheet shows it as built.
+- To find the cause of a bug, use investigation op "run" with a command that reproduces it, watching the functions you suspect, instead of guessing from the source. Fix it, run it again, then op "conclude".
+- Refer to systems and sheets by name, never by ID. Link a sheet as [sheet name](ambio://sheet/SHEET_ID).
 `
 
-export const DRAW_FIRST_SKILL_DESCRIPTION = 'Plan structural code changes in Ambio before editing: new systems, dependencies between systems, or moved responsibility. Use for features/refactors that cross architecture boundaries, even when the user does not explicitly ask for a diagram.'
+/** The whole project rule file: the guide itself comes over MCP (DECISIONS 2026-11-19). */
+export const AGENT_RULE = "This project uses Ambio. When Ambio's MCP tools are available, follow the Ambio server's instructions."

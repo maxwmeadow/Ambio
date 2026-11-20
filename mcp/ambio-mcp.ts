@@ -22,10 +22,12 @@ import { LOOP_PROMPTS, loopPromptText } from './prompts.ts'
 import { findWorktreeForCwd, type WorktreeContext, type WorktreeRow } from './worktreeContext.ts'
 import fs from 'fs'
 import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
-import { infraGaps, infraSummary } from './infraSummary.ts'
+import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
-import { DRAW_FIRST_WORKFLOW } from '../src/shared/agentWorkflow.ts'
+import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
+import { MapIndex, crossDependencies, systemDetail, type SystemLinks } from './mapOutline.ts'
+import { sheetChanges, type SheetRecord } from './sheetView.ts'
 
 // Helper: UUID generator for system nodes
 function generateUUID(): string {
@@ -36,26 +38,16 @@ function generateUUID(): string {
   })
 }
 
-// Stable for this MCP process. Addressed work can contain several concurrent
-// sessions when one harness shares a connector across chats.
-const workOwnerKey = generateUUID()
 const connectionId = generateUUID()
 const hostArgument = process.argv.find(argument => argument.startsWith('--ambio-host='))
 const agentHostId = (
   process.env.AMBIO_AGENT_HOST ?? hostArgument?.slice('--ambio-host='.length) ?? 'unknown'
 ).trim() || 'unknown'
-interface ActiveWorkSession extends WorktreeContext {
-  id: string
-  workspaceId: string
-  messageId?: string
-}
-
-const activeWorkSessions = new Map<string, ActiveWorkSession>()
 
 const mappingAttemptId = process.env.AMBIO_MAPPING_ATTEMPT ?? ''
 let mappingCommitted = false
-const MAPPING_TOOLS = new Set(['get_architecture', 'search_symbols', 'get_symbols', 'trace_calls', 'get_data_flow', 'edit_systems', 'update_work'])
-const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose'])
+const MAPPING_TOOLS = new Set(['get_architecture', 'edit_systems'])
+const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose', 'note'])
 
 const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
 const DRAFT_SYSTEM_SHAPE = `Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
@@ -109,26 +101,9 @@ function mappingSubmissionResult(proposal: { id: string; round?: { systems?: unk
   }
 }
 
-function workSessionFor(workspaceId: string, sessionId?: string): ActiveWorkSession {
-  if (sessionId) {
-    const session = activeWorkSessions.get(sessionId)
-    if (!session || session.workspaceId !== workspaceId) throw new Error('Unknown sessionId in this MCP connection. Call start_work for this task first.')
-    return session
-  }
-  const sessions = [...activeWorkSessions.values()].filter(session => session.workspaceId === workspaceId)
-  if (sessions.length === 1) return sessions[0]
-  if (sessions.length > 1) throw new Error('Several work sessions are active. Pass the sessionId returned by start_work to update_work.')
-  throw new Error('No active work session in this MCP client - call start_work first')
-}
-
-function soleWorkSession(workspaceId: string): ActiveWorkSession | undefined {
-  const sessions = [...activeWorkSessions.values()].filter(session => session.workspaceId === workspaceId)
-  return sessions.length === 1 ? sessions[0] : undefined
-}
-
 /**
  * Every change to what the architecture says goes through one recorded path,
- * attributed to this agent and its declared work session, so the human sees
+ * attributed to this agent and the turn Ambio is running it in, so the human sees
  * it in Review Changes and can undo it (docs/PRODUCT.md §2).
  */
 interface MeaningEdit {
@@ -145,13 +120,13 @@ async function applyMeaningEdits(workspaceId: string, edits: MeaningEdit[]): Pro
   changes: Array<{ op: string; systemId?: string; changed: boolean }>
   codeFit?: Array<{ summary: string; ask: string }>
 }> {
-  const session = soleWorkSession(workspaceId)
+  // archd finds the turn's session from the systems edited (db.ApplyMeaningEdits).
   const res = await fetch(`${API_BASE}/api/architecture/edits`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       workspaceId,
-      actor: { kind: 'agent', agent: agentHostId, sessionId: session?.id },
+      actor: { kind: 'agent', agent: agentHostId },
       edits,
     }),
   })
@@ -235,6 +210,112 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
   return res.json() as Promise<any[]>
 }
 
+/** The map as one index: systems, files and the hosts top-level systems deploy to. */
+async function loadMap(workspaceId: string): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
+  const [systems, files, hosts, nesting, deploys] = await Promise.all([
+    queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description FROM systems WHERE workspace_id = ?', [workspaceId]),
+    queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
+    queryDb(workspaceId, "SELECT id, name, subtitle FROM infra_nodes WHERE workspace_id = ? AND category = 'platform' AND subtype != 'gateway' AND status != 'dismissed'", [workspaceId]),
+    queryDb(workspaceId, "SELECT node_id AS id, parent_node_id AS parentId FROM floor_layouts WHERE workspace_id = ? AND node_type = 'infra' AND parent_node_type = 'infra'", [workspaceId]),
+    queryDb(workspaceId, "SELECT src, dst FROM dependencies WHERE workspace_id = ? AND src_type = 'system' AND dst_type = 'infra' AND dependency_type = 'DEPLOYS_TO' AND status != 'dismissed'", [workspaceId]),
+  ])
+  const parentOf = new Map(nesting.map((row: any) => [row.id, row.parentId]))
+  const hostIds = new Set(hosts.map((host: any) => host.id))
+  const hostOf = new Map<string, string>()
+  for (const row of deploys) if (hostIds.has(row.dst) && !hostOf.has(row.src)) hostOf.set(row.src, row.dst)
+  const index = new MapIndex({
+    systems, files,
+    hosts: hosts.map((host: any) => ({ ...host, parentId: parentOf.get(host.id) ?? null })),
+    hostOf,
+  })
+  return { index, hostOf }
+}
+
+/** What a system's files import or call across its boundary, and the infrastructure they touch. */
+async function systemLinks(workspaceId: string, index: MapIndex, systemId: string): Promise<SystemLinks> {
+  const inside = new Set(index.subtree(systemId))
+  const marks = [...inside].map(() => '?').join(',')
+  const [code, infra] = await Promise.all([
+    queryDb(workspaceId, `
+      SELECT f1.system_id AS srcSystem, f2.system_id AS dstSystem, SUM(d.weight) AS weight
+      FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+      WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+        AND (f1.system_id IN (${marks}) OR f2.system_id IN (${marks}))
+      GROUP BY f1.system_id, f2.system_id`, [workspaceId, ...inside, ...inside]),
+    queryDb(workspaceId, `
+      SELECT DISTINCT i.name AS name, d.dependency_type AS kind
+      FROM dependencies d JOIN files f ON f.id = d.src JOIN infra_nodes i ON i.id = d.dst
+      WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'infra' AND d.status != 'dismissed' AND i.status != 'dismissed'
+        AND f.system_id IN (${marks})
+      ORDER BY i.name`, [workspaceId, ...inside]),
+  ])
+  // Links are counted against the other system as the outline shows it: the
+  // top-level system holding it, unless it sits inside this one's parent.
+  const uses = new Map<string | null, number>()
+  const usedBy = new Map<string | null, number>()
+  for (const row of code) {
+    const from = inside.has(row.srcSystem), to = inside.has(row.dstSystem)
+    if (from && !to) uses.set(row.dstSystem ?? null, (uses.get(row.dstSystem ?? null) ?? 0) + Number(row.weight))
+    else if (to && !from) usedBy.set(row.srcSystem ?? null, (usedBy.get(row.srcSystem ?? null) ?? 0) + Number(row.weight))
+  }
+  const list = (map: Map<string | null, number>) => [...map].map(([id, weight]) => ({ systemId: id, weight }))
+  return { uses: list(uses), usedBy: list(usedBy), infra }
+}
+
+/** edit_systems names systems by path as well as by ID; the map shows paths, not IDs. */
+const SYSTEM_KEYS = ['systemId', 'parentId', 'sourceSystemId', 'targetSystemId'] as const
+async function systemPathsToIds(workspaceId: string, args: Record<string, any>): Promise<Record<string, any>> {
+  const updates = Array.isArray(args.updates) ? args.updates as Array<Record<string, any>> : []
+  const named = (value: unknown) => typeof value === 'string' && value.trim() !== ''
+  if (!SYSTEM_KEYS.some(key => named(args[key])) && !updates.some(update => SYSTEM_KEYS.some(key => named(update[key])))) return args
+  const { index } = await loadMap(workspaceId)
+  const id = (value: unknown) => named(value) && !index.systems.has(value as string) ? index.resolve(value as string).id : value
+  const resolve = (record: Record<string, any>) => Object.fromEntries(Object.entries(record).map(([key, value]) => [key, (SYSTEM_KEYS as readonly string[]).includes(key) ? id(value) : value]))
+  return { ...resolve(args), ...(updates.length ? { updates: updates.map(resolve) } : {}) }
+}
+
+/** An infrastructure node by ID, name, "name (subtitle)" or service. */
+async function infraIdByName(workspaceId: string, ref: string): Promise<string> {
+  const wanted = ref.trim()
+  const rows = await queryDb(workspaceId, `
+    SELECT id FROM infra_nodes WHERE workspace_id = ?
+      AND (id = ? OR (status != 'dismissed' AND (lower(name) = lower(?) OR lower(service) = lower(?) OR (subtitle != '' AND lower(name || ' (' || subtitle || ')') = lower(?)))))`,
+    [workspaceId, wanted, wanted, wanted, wanted])
+  if (rows.length === 1) return rows[0].id
+  if (rows.length > 1) throw new Error(`"${ref}" names ${rows.length} infrastructure nodes; use "name (subtitle)" as the outline shows it.`)
+  throw new Error(`No infrastructure "${ref}". get_architecture scope "infra" lists it.`)
+}
+
+/** bind's liveId: a file path or system path as well as an ID. */
+async function liveNodeId(workspaceId: string, ref: unknown): Promise<string | undefined> {
+  if (typeof ref !== 'string' || !ref) return undefined
+  const resolved = await resolveModelRef(workspaceId, ref).catch(() => null)
+  return resolved?.fileId ?? resolved?.systemId ?? resolved?.infraId ?? ref
+}
+
+/**
+ * compare as an agent needs it: the revision and token, and each open
+ * difference with the nodeId bind and apply_nesting take. Parents are named,
+ * not given as IDs; the full structure and mappings stay in Ambio.
+ */
+async function compactComparison(workspaceId: string, comparison: { revision: number; token: string; equivalent: boolean; differences?: Array<Record<string, string>>; nodes?: Array<{ id: string; name: string }> }) {
+  const { index } = await loadMap(workspaceId)
+  const files = new Map(index.files.map(file => [file.id, file.path]))
+  const planned = new Map((comparison.nodes ?? []).filter(node => node.id.startsWith('planned:')).map(node => [node.id, `planned ${node.name}`]))
+  const label = (value?: string) => !value ? undefined : index.systems.has(value) ? index.pathOf(value) : files.get(value) ?? planned.get(value) ?? value
+  return {
+    revision: comparison.revision,
+    token: comparison.token,
+    equivalent: comparison.equivalent,
+    differences: (comparison.differences ?? []).map(difference => ({
+      kind: difference.kind, nodeId: difference.nodeId, name: label(difference.nodeId) === difference.nodeId ? difference.name : label(difference.nodeId),
+      ...(difference.expected ? { expected: label(difference.expected) } : {}),
+      ...(difference.actual ? { actual: label(difference.actual) } : {}),
+      detail: difference.detail,
+    })),
+  }
+}
+
 // Helper: send a trace this server assembled to the canvas, so the map animates
 // it and any running investigation records it. /api/call-path broadcasts what it
 // walks; a graph built here from SQL has no other way to reach either.
@@ -277,7 +358,6 @@ async function postAgentAction(
   result: unknown,
   startedAt: number,
   error?: string,
-  session?: ActiveWorkSession,
 ) {
   try {
     // A summary names systems, not ids; a failed lookup only means plainer words.
@@ -295,9 +375,7 @@ async function postAgentAction(
         workspaceId,
         cwd: process.cwd(),
         agent: agentHostId,
-        rootId: session?.rootId,
-        branch: session?.branch,
-        sessionId: session?.id,
+        // archd finds the checkout from cwd and the turn's session from it.
         tool,
         kind: actionKind(tool),
         summary: actionSummary(tool, args, names),
@@ -361,7 +439,10 @@ async function resolveModelRef(
     `SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 2`,
     [workspaceId, ref, norm])
   if (sysRows.length === 1) return { systemId: sysRows[0].id }
-  if (sysRows.length > 1) throw new Error(`Ambiguous system name "${ref}" - pass the system ID`)
+  if (sysRows.length > 1 || (!sysRows.length && ref.includes('>'))) {
+    const { index } = await loadMap(workspaceId)
+    return { systemId: index.resolve(ref).id }
+  }
   const infraRows = await queryDb(workspaceId,
     `SELECT id FROM infra_nodes WHERE workspace_id = ? AND (id = ? OR name = ? OR service = ? OR (subtitle != '' AND name || ' (' || subtitle || ')' = ?)) LIMIT 2`,
     [workspaceId, ref, norm, norm, norm])
@@ -400,29 +481,14 @@ async function moveOnSheet(workspaceId: string, sheetId: string, refs: string[],
 // Sent once at connect and placed in the agent's system prompt by clients that
 // support it. In an agent trial, tool descriptions alone never got a debugging
 // agent to use investigations: Claude Code defers MCP tools, so the agent saw
-// only a bare tool name. These instructions took adoption from none to every
-// run. They lead with what `run` does for the agent, because an agent adopts
-// a tool that helps it, not one that only helps the person watching.
-const SERVER_INSTRUCTIONS = `Ambio maps this codebase's architecture, and the person you are working with is usually watching that map while you work. Ambio can also run code under observation.
-
-${DRAW_FIRST_WORKFLOW}
-
-Sticky notes on the Floor and sheets render Markdown. In edit_sheet annotate/edit_note, write the body as Markdown and use fenced code blocks with a language label for snippets. The notes operation returns the original Markdown source.
-
-When you are asked to find the cause of a bug, a wrong value, a crash, a flaky test or any other unexpected behaviour, debug through the \`investigation\` tool instead of guessing from the source:
-1. op "run" with the \`command\` that reproduces it (a test, a script, the CLI), \`watch\` on the functions you suspect (e.g. ["src/pricing.ts:applyDiscount"], or a whole file), and \`hypothesis\`: your suspicion in one sentence. It opens the case and reports what those functions actually did - arguments, returns, arguments they mutated, state shared between calls, exceptions - and what executed at all. If it refutes your suspicion, run again with the next one. For a bug behind a server, pass \`server\` (e.g. "npm start") and \`port\`, with \`command\` the request that triggers it.
-2. Fix it and op "run" the repro again.
-3. op "conclude" with \`text\` (the root cause), \`fix\`, \`result\` ("confirmed") and \`run\` (the run that verified the fix). That records the verdict and saves the case.
-
-Keep reading and searching files the way you normally do. What you do through \`investigation\` appears on the person's map next to the code it concerns, and anything they say back to you arrives in your tool results.
-
-The map also records what the code depends on - databases, caches, queues, external APIs, LLMs, storage, email, schedulers, feature flags - including in-process stand-ins such as an event bus or an in-memory cache. Ambio proposes these from imports and config; \`get_architecture\` scope "infra" lists each one with the files that implement and use it, what it needs to run, and contract gaps such as a topic published with nobody consuming it - worth checking when a message, job or email silently never happens. When you add a dependency, or learn how code uses one (which table it writes, which topic it publishes, which env var it reads), record it with \`edit_infra\`, and confirm or dismiss proposals once you have read the code.
-
-Every infrastructure node has a profile: what is worth knowing about any resource of its type (a SQL database's tables and columns, a host's services and the variables to set on it), plus what its provider adds. The person reads and fills the same profile, so it is where the two of you keep a shared understanding of the project's infrastructure, including infrastructure that is planned and not set up yet. \`edit_infra\` op "record" with a node id returns the profile: its sections, its settings, and what is already written and by whom. When you add infrastructure, or learn or change something about it, fill in what you know: items with op "contents" (items: [{kind, name, detail: {attribute: value}}]; only the attributes you send change, and null clears one), settings with op "record" (items: [{field, value, revision, state: "planned"|"confirmed", environment?}]; revision 0 for a new value). Read what the person wrote before changing it. Record the names of variables and secrets, never their values.`
+// only a bare tool name. A line in these instructions took adoption from none to every
+// run, so the guide keeps one. Everything else about using a tool belongs in
+// its description (DECISIONS 2026-11-18).
+const SERVER_INSTRUCTIONS = AGENT_GUIDE
 
 const server = new Server(
   { name: 'ambio', version: '0.3.0' },
-  { capabilities: { tools: {}, prompts: {} }, instructions: mappingAttemptId ? 'This is a finite onboarding mapping session. Inspect this project and build its complete architecture tree. Do not modify source or the live map, create sheets, start work sessions, claim requests or reply to canvas. Save notes before submission. edit_systems commit_session or propose is the FINAL action: it atomically completes the mapping request, permanently locks all tools and stops the agent. Do nothing afterward. Ordinary work begins on the canvas after human review.' : SERVER_INSTRUCTIONS }
+  { capabilities: { tools: {}, prompts: {} }, instructions: mappingAttemptId ? 'This is a finite onboarding mapping session. Inspect this project and build its complete architecture tree. Do not modify source or the live map, create sheets, claim requests or reply to canvas. Save notes before submission. edit_systems commit_session or propose is the FINAL action: it atomically completes the mapping request, permanently locks all tools and stops the agent. Do nothing afterward. Ordinary work begins on the canvas after human review.' : SERVER_INSTRUCTIONS }
 )
 
 // ─── MCP Prompts ─────────────────────────────────────────────────────────────
@@ -601,92 +667,31 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map before editing. Scopes: overview | systems | system_files | files | unclassified | node | neighbors | family | cross_dependencies | dependency_graph | infra | infra_for_files | infra_catalog | hotspots | changes | branches (checkouts and overlays; id selects a branch to review).",
+    description: "Read the map. Systems are named by path (\"API > Billing\"). Scopes: outline (default; folds what does not fit; path opens a system or host) | find (query: a word; files: who owns each path) | system (path: what it holds, uses and is used by) | cross_dependencies (totals between systems; path: one system's, with file links) | infra (path: one node in full) | infra_catalog | changes | branches (other branches' work; id picks one).",
     inputSchema: {
       type: 'object',
       properties: {
-        scope: { type: 'string', description: 'What to describe. Defaults to overview.' },
-        id: { type: 'string', description: 'Single system/node/file id, for the scopes that take one' },
-        ids: { type: 'array', items: { type: 'string' }, description: 'Several ids, for systems / infra_for_files' },
-        depth: { type: 'number', description: 'How far to walk, for neighbors / family' },
+        scope: { type: 'string', description: 'Defaults to outline.' },
+        path: { type: 'string', description: 'A system as the map names it, or a host' },
+        query: { type: 'string', description: 'find: a word' },
+        files: { type: 'array', items: { type: 'string' }, description: 'find: file paths' },
+        id: { type: 'string', description: 'branches: the branch to review' },
         limit: { type: 'number' },
-        minWeight: { type: 'number', description: 'cross_dependencies: ignore edges lighter than this' },
-        status: { type: 'string', description: 'infra: filter by confirmed/proposed' },
         repository: { type: 'string', description: 'branches: nested repository folder' },
       },
     },
   },
   {
-    name: 'search_symbols',
-    description: 'Find symbols by name across the workspace.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        query: { type: 'string' },
-        limit: { type: 'number' },
-      },
-      required: ['query'],
-    },
-  },
-  {
-    name: 'get_symbols',
-    description: 'List the symbols in one or more files, or fetch a single function body when you pass file + symbol.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        fileIds: { type: 'array', items: { type: 'string' }, description: 'File IDs or relative paths' },
-        file: { type: 'string', description: 'With `symbol`, returns that function body' },
-        symbol: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'trace_calls',
-    description: "Follow calls through the code: from → to for a path between two files, or fileIds for the call graph around a set of files. Traces animate live on the human's canvas as you run them.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        from: { type: 'string' },
-        to: { type: 'string' },
-        fileIds: { type: 'array', items: { type: 'string' } },
-        direction: { type: 'string', description: 'in | out | both' },
-        depth: { type: 'number' },
-      },
-    },
-  },
-  {
-    name: 'get_data_flow',
-    description: 'Trace where a variable is defined, written and read across files.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        variable: { type: 'string' },
-        file: { type: 'string' },
-        maxFiles: { type: 'number' },
-      },
-      required: ['variable'],
-    },
-  },
-  {
     name: 'edit_systems',
-    description: "Author the architecture map. Name systems by responsibility, not folder. For large maps use begin_session, add_chunk (stable chunkId), then commit_session; session_status resumes after a restart. Small maps may use propose.",
+    description: 'Change the architecture map. Name systems by responsibility, not folder.',
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', description: 'begin_session | add_chunk | label_host | commit_session | abort_session | session_status | propose | create | update | delete | assign | merge | bulk' },
-        sessionId: { type: 'string', description: 'From begin_session' },
-        chunkId: { type: 'string' },
-        systems: {
-          type: 'array',
-          items: { type: 'object' },
-          description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
-        },
-        rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
-        host: { type: 'string', description: 'label_host: host id, name its subtitle' },
-        systemId: { type: 'string' },
+        op: { type: 'string', enum: ['create', 'update', 'delete', 'assign', 'merge', 'bulk'] },
+        systemId: { type: 'string', description: 'The system, by path' },
         name: { type: 'string' },
         description: { type: 'string' },
-        parentId: { type: 'string' },
+        parentId: { type: 'string', description: 'Its parent, by path' },
         fileIds: { type: 'array', items: { type: 'string' }, description: 'assign: files to move into systemId' },
         filePaths: { type: 'array', items: { type: 'string' }, description: 'assign' },
         sourceSystemId: { type: 'string', description: 'merge: system to absorb' },
@@ -698,18 +703,18 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_infra',
-    description: 'Manage infrastructure, setup and code links. Ops: create|update|delete|connect|contents|require|decide|record',
+    description: 'Manage infrastructure, setup and code links. Ops: create|update|delete|connect|contents|require|decide|record. record with a node id returns its profile (sections, settings, who wrote what); the person fills the same profile, so read it before changing it. Record names of variables and secrets, never their values.',
     inputSchema: {
       type: 'object',
       properties: {
         op: { type: 'string' },
-        id: { type: 'string' },
+        id: { type: 'string', description: 'The node, by name as the infra outline shows it' },
         service: { type: 'string', description: 'infra_catalog id or generic/<role>' },
         name: { type: 'string' },
         subtitle: { type: 'string' },
         subtype: { type: 'string' },
         status: { type: 'string' },
-        src: { type: 'string', description: 'file path or system id' },
+        src: { type: 'string', description: 'file path or system path' },
         kind: { type: 'string', description: 'READS|WRITES|PUBLISHES|IMPLEMENTS...' },
         item: { type: 'string', description: 'table/topic/key it is about' },
         evidence: { type: 'string', description: 'file:line' },
@@ -724,147 +729,86 @@ const CORE_TOOLS = [
   },
   {
     name: 'edit_sheet',
-    description: 'Plan sheet changes and manage Markdown notes (annotate, notes, edit_note, delete_note). After building bind, apply_nesting, compare, resolve. export/import Markdown.',
+    description: "Plans on sheets. draw adds a planned system/file/infra/class inside parent (owns moves existing files/systems in); it waits for the person's approval. get returns what the sheet changes, each with its approval: build only what is approved. After building, compare, then bind each planned item to its code and apply_nesting as compare says. note: a Markdown sticky note.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string', enum: ['list','get','create','add','move','rename','remove','restore','annotate','notes','edit_note','delete_note','connect','compare','bind','apply_nesting','resolve','reopen','export','import'] },
-        sheet: { type: 'string', description: 'Sheet ID/name; floor for notes' },
-        includeResolved: { type: 'boolean', description: 'list: include archived resolved sheets' },
-        revision: { type: 'integer', description: 'Expected revision; read notes or compare first' },
-        token: { type: 'string', description: 'compare token for apply_nesting/resolve' },
-        plannedId: { type: 'string', description: 'bind: planned node ID' },
-        liveId: { type: 'string', description: 'bind: live node ID' },
-        nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
-        name: { type: 'string' },
-        purpose: { type: 'string' },
-        members: { type: 'array', items: { type: 'string' }, description: 'File paths or live node IDs (add, move, remove, restore)' },
-        target: { type: 'string' },
-        body: { type: 'string', description: 'Sticky-note Markdown. Fence code blocks.' },
-        noteId: { type: 'string', description: 'Note ID' },
-        parentNodeId: { type: 'string', description: 'Note system; empty for root' },
-        positionX: { type: 'number' }, positionY: { type: 'number' },
-        width: { type: 'number' }, height: { type: 'number' },
-        from: { type: 'string', description: 'connect: planned/live node ID on this sheet' },
+        op: { type: 'string', enum: ['list','get','create','draw','add','move','rename','remove','connect','note','compare','bind','apply_nesting'] },
+        sheet: { type: 'string', description: 'Sheet name or ID; floor for a note on the map' },
+        name: { type: 'string', description: 'create, draw, rename' },
+        purpose: { type: 'string', description: 'create' },
+        kind: { type: 'string', description: 'draw: system | file | infra | class; connect: the relationship' },
+        parent: { type: 'string', description: 'draw: live or planned system it sits in' },
+        owns: { type: 'array', items: { type: 'string' }, description: 'draw: existing files/systems that move into it' },
+        declaredPath: { type: 'string', description: 'draw: where its code will live' },
+        notes: { type: 'string', description: 'draw: what it is for' },
+        classMembers: { type: 'array', items: { type: 'object' }, description: 'draw a class: [{signature, intent}]' },
+        members: { type: 'array', items: { type: 'string' }, description: 'File paths or system paths (create, add, move, rename, remove)' },
+        target: { type: 'string', description: 'move: the system they move into' },
+        from: { type: 'string', description: 'connect: planned item name, system path or file path' },
         to: { type: 'string' },
-        kind: { type: 'string', description: 'connect: relationship, default DEPENDS_ON' },
+        body: { type: 'string', description: 'note: Markdown; fence code blocks' },
+        noteId: { type: 'string' },
+        revision: { type: 'integer', description: 'From get (notes) or compare (bind, apply_nesting)' },
+        token: { type: 'string', description: 'apply_nesting: from compare' },
+        plannedId: { type: 'string', description: 'bind' },
+        liveId: { type: 'string', description: 'bind: the file or system path that implements it' },
+        nodeId: { type: 'string', description: 'apply_nesting: node from compare' },
       },
       required: ['op'],
     },
   },
   {
-    name: 'plan_element',
-    description: 'Before writing structural code, draw a system/file/infra or class onto a sheet, in its parent; owns moves existing files/systems into it. Agent proposals await human approval; read get_build_plan(id) before implementing.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sheet: { type: 'string' },
-        name: { type: 'string' },
-        kind: { type: 'string' },
-        declaredPath: { type: 'string', description: 'Where it will live' },
-        parent: { type: 'string', description: 'Live or planned system it sits in' },
-        owns: { type: 'array', items: { type: 'string' }, description: 'Existing files/systems that move into it' },
-        members: { type: 'array', items: { type: 'object' } },
-        notes: { type: 'string' },
-        shape: { type: 'string' },
-        color: { type: 'string' },
-      },
-      required: ['name'],
-    },
-  },
-  {
-    name: 'get_build_plan',
-    description: 'Read the approved build specification by sheet, or proposal approval/status by id. Pending/rejected elements are not build permission.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        sheet: { type: 'string' },
-        id: { type: 'string' },
-      },
-    },
-  },
-  {
-    name: 'start_work',
-    description: 'Declare work before editing. Use the returned sessionId for update_work.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        goal: { type: 'string', description: 'What you are setting out to do, in one plain sentence' },
-        agent: { type: 'string', description: 'Your name/model, so the human knows who did the work' },
-        focus: { type: 'array', items: { type: 'string' }, description: 'System or file ids you expect to touch' },
-      },
-      required: [],
-    },
-  },
-  {
-    name: 'update_work',
-    description: "Record progress on the session returned by start_work. Pass sessionId when several tasks share a connector. Pass done:true with a summary to close it.",
-    inputSchema: {
-      type: 'object',
-      properties: {
-        note: { type: 'string', description: 'The decision, reason or caveat' },
-        summary: { type: 'string', description: 'With done:true - what changed architecturally' },
-        done: { type: 'boolean', description: 'Close this work session' },
-        sessionId: { type: 'string', description: 'ID returned by start_work; required when several sessions are active' },
-      },
-    },
-  },
-  {
     name: 'investigation',
-    description: "Debug by running code. run executes a repro or tests, observing the functions you watch, and reports what they did: mutated arguments, state shared between calls, repeats, returns, exceptions (JS/TS, Python, Ruby, Go, JVM, C#, PHP, Rust). ops: run conclude start hypothesis verdict note stop case list get. The human watches live and can reply.",
+    description: "Debug by running code. run executes a repro or tests, observing the functions you watch, and reports what they did: mutated arguments, state shared between calls, repeats, returns, exceptions (JS/TS, Python, Ruby, Go, JVM, C#, PHP, Rust). conclude records the root cause; note records a finding. The human watches live and can reply.",
     inputSchema: {
       type: 'object',
       properties: {
-        op: { type: 'string' },
-        name: { type: 'string', description: 'start: the symptom' },
-        text: { type: 'string', description: 'hypothesis, note, verdict reason, root cause' },
+        op: { type: 'string', enum: ['run', 'conclude', 'note'] },
         command: { type: 'string', description: 'run: the repro command' },
         server: { type: 'string', description: 'run: started first (e.g. "npm start"); command exercises it' },
         port: { type: 'number', description: 'server port to wait for' },
         watch: { type: 'array', items: { type: 'string' }, description: '"file.ts:fn", "fn" or a file' },
-        hypothesis: { type: 'string', description: 'suspicion or H1' },
-        result: { type: 'string', description: 'confirmed | refuted | inconclusive' },
-        run: { type: 'string', description: 'e.g. R2' },
+        hypothesis: { type: 'string', description: 'run: what you suspect' },
+        text: { type: 'string', description: 'conclude: the root cause; note: the finding' },
+        result: { type: 'string', description: 'conclude: confirmed | refuted | inconclusive' },
+        run: { type: 'string', description: 'conclude: the run that verified the fix, e.g. R2' },
         fix: { type: 'string' },
         file: { type: 'string' },
         symbol: { type: 'string' },
         cwd: { type: 'string' },
         timeoutSec: { type: 'number' },
-        id: { type: 'string' },
       },
       required: ['op'],
     },
   },
 ]
 
-const DEBUG_PROFILE_TOOLS = [
-  {
-    name: 'debug_runtime',
-    description: 'Live runtime debugging: watch symbols, inject test values, launch and inspect a target. ops: watch | unwatch | inject | cancel_inject | snapshot | launch | stop | log.',
-    inputSchema: {
-      type: 'object',
-      properties: {
-        op: { type: 'string' },
-        file: { type: 'string' },
-        symbol: { type: 'string' },
-        param_name: { type: 'string' },
-        value: {},
-        once: { type: 'boolean' },
-        injectId: { type: 'string' },
-        command: { type: 'string' },
-        cwd: { type: 'string' },
-        language: { type: 'string' },
-        targetId: { type: 'string' },
+// A mapping session drafts the whole map and commits it once. Its ops still
+// route for an agent outside a session (the ambio-map skill), but only a
+// mapping session is shown them.
+const MAPPING_EDIT_SYSTEMS = {
+  description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft), note (save a mapping note); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['begin_session', 'add_chunk', 'label_host', 'commit_session', 'abort_session', 'session_status', 'note', 'propose'] },
+      sessionId: { type: 'string', description: 'From begin_session' },
+      chunkId: { type: 'string' },
+      systems: {
+        type: 'array',
+        items: { type: 'object' },
+        description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
       },
-      required: ['op'],
+      rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
+      host: { type: 'string', description: 'label_host: host id, name its subtitle' },
+      name: { type: 'string' },
+      missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
+      note: { type: 'string', description: 'note: a decision, doubt or caveat about the map, kept with it for the person' },
     },
+    required: ['op'],
   },
-]
-
-// Runtime/investigation tooling is real capability but wrong as a default: a
-// coding agent does not need value injection in its context to write a class.
-// Opt in with AMBIO_MCP_PROFILE=debug.
-const DEBUG_PROFILE_ENABLED = (process.env.AMBIO_MCP_PROFILE ?? '').toLowerCase() === 'debug'
+}
 
 // A run Ambio started names the turn it answers (AMBIO_RUN_MESSAGE_ID). Only
 // that run is offered approve_action: the host calls it, not the model, when
@@ -945,18 +889,8 @@ async function approveAction(args: Record<string, any>, signal?: AbortSignal) {
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
     ...tool,
-    ...(tool.name === 'edit_systems' ? {
-      description: 'Map this project only: begin_session, add_chunk, session_status (check missing source files), abort_session (clear the draft); then commit_session as your FINAL action. Save notes before committing. Submission permanently closes this mapping session and automatically completes the request.',
-      inputSchema: {
-        ...tool.inputSchema,
-        properties: {
-          ...tool.inputSchema.properties,
-          missingOffset: { type: 'integer', minimum: 0, description: 'session_status: next page of missing source files' },
-        },
-      },
-    } : {}),
-    ...(tool.name === 'update_work' ? { description: 'Save a mapping note before submitting: pass note. Do not start a work session or pass done. Mapping commit is the final action.' } : {}),
-  })) : [...(DEBUG_PROFILE_ENABLED ? [...CORE_TOOLS, ...DEBUG_PROFILE_TOOLS] : CORE_TOOLS), ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
+    ...(tool.name === 'edit_systems' ? MAPPING_EDIT_SYSTEMS : {}),
+  })) : [...CORE_TOOLS, ...(RUN_MESSAGE_ID ? [APPROVE_ACTION_TOOL] : [])],
 }))
 
 // ─── Tool execution ────────────────────────────────────────────────────────
@@ -972,19 +906,17 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
 
   const startedAt = Date.now()
   let loggedWorkspaceId = ''
-  let loggedWorkSession: ActiveWorkSession | undefined
 
   try {
     if (mappingAttemptId) {
       if (mappingCommitted) throw new Error('Mapping is committed and this session is permanently closed. Do not start work or call more tools.')
-      if (!MAPPING_TOOLS.has(name) || name === 'edit_systems' && !MAPPING_OPS.has(args.op) || name === 'update_work' && (args.done || !args.note)) {
-        throw new Error('Mapping only: inspect this project, save notes with update_work(note), then submit once with edit_systems. Work sessions and other actions are unavailable.')
+      if (!MAPPING_TOOLS.has(name) || name === 'edit_systems' && (!MAPPING_OPS.has(args.op) || args.op === 'note' && !args.note)) {
+        throw new Error('Mapping only: inspect this project, save notes with edit_systems(op: note), then submit once with edit_systems. Other actions are unavailable.')
       }
       await mappingRequest('')
     }
     const project = await getActiveProject()
     loggedWorkspaceId = project.workspaceId
-    loggedWorkSession = soleWorkSession(project.workspaceId)
     let result: unknown
     // Human messages an investigation endpoint already took off the queue.
     let pendingFromResult: HumanMessage[] | undefined
@@ -995,9 +927,59 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const routed = routeTool(name, args)
     const call = routed?.tool ?? name
     if (routed) args = routed.args
+    if (name === 'edit_systems' && !mappingAttemptId) args = await systemPathsToIds(project.workspaceId, args)
+    if (name === 'edit_infra' && typeof args.id === 'string' && args.id && args.op !== 'create') args = { ...args, id: await infraIdByName(project.workspaceId, args.id) }
 
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
+      case 'map_outline': {
+        const { index } = await loadMap(project.workspaceId)
+        result = index.outline(args.path as string | undefined)
+        break
+      }
+
+      case 'map_find': {
+        const { index } = await loadMap(project.workspaceId)
+        const files = Array.isArray(args.files) ? args.files as string[] : typeof args.files === 'string' ? [args.files] : []
+        result = files.length ? index.owners(files) : index.find(String(args.query ?? ''), Number(args.limit) || 20)
+        break
+      }
+
+      case 'map_cross': {
+        const { index } = await loadMap(project.workspaceId)
+        const at = args.path ? index.resolve(String(args.path)) : undefined
+        if (at) callerArgs.systemId = at.id
+        const pairs = await queryDb(project.workspaceId, `
+          SELECT f1.system_id AS src, f2.system_id AS dst, SUM(d.weight) AS weight, COUNT(*) AS links
+          FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+          WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+            AND f1.system_id IS NOT f2.system_id
+          GROUP BY f1.system_id, f2.system_id`, [project.workspaceId])
+        let fileLinks: any[] = []
+        if (at) {
+          const inside = index.subtree(at.id)
+          const marks = inside.map(() => '?').join(',')
+          fileLinks = await queryDb(project.workspaceId, `
+            SELECT f1.rel_path AS src, f2.rel_path AS dst, d.dependency_type AS kind, d.weight AS weight
+            FROM dependencies d JOIN files f1 ON f1.id = d.src JOIN files f2 ON f2.id = d.dst
+            WHERE d.workspace_id = ? AND d.src_type = 'file' AND d.dst_type = 'file' AND d.status != 'dismissed'
+              AND COALESCE(f1.system_id IN (${marks}), 0) + COALESCE(f2.system_id IN (${marks}), 0) = 1
+            ORDER BY d.weight DESC, f1.rel_path LIMIT ?`, [project.workspaceId, ...inside, ...inside, Math.min(Number(args.limit) || 15, 100)])
+        }
+        result = crossDependencies(index, pairs.map((row: any) => ({ ...row, weight: Number(row.weight), links: Number(row.links) })), at, fileLinks)
+        break
+      }
+
+      case 'map_system': {
+        if (!args.path) throw new Error('scope "system" needs path: the system, as the outline names it')
+        const { index, hostOf } = await loadMap(project.workspaceId)
+        const system = index.resolve(String(args.path))
+        // Logged with the system's ID so the canvas can light up what was read.
+        callerArgs.systemId = system.id
+        result = systemDetail(index, system, await systemLinks(project.workspaceId, index, system.id), index.hostOfSystem(system.id, hostOf))
+        break
+      }
+
       case 'get_systems_overview': {
         await postAgentActivity(project.workspaceId, 'Agent queried systems overview', 'info')
         const sql = `
@@ -1631,7 +1613,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       }
 
       case 'get_cross_system_dependencies': {
-        const systemId = args.systemId as string | undefined
+        const systemId = args.path ? (await loadMap(project.workspaceId)).index.resolve(String(args.path)).id : args.systemId as string | undefined
         const minWeight = args.minWeight ?? 1
         const limit = args.limit ?? 100
         
@@ -2044,79 +2026,12 @@ Steps to execute:
         break
       }
 
-      case 'start_work': {
-        const goal = (typeof args.goal === 'string' && args.goal.trim()) ? args.goal.trim() : 'Work session'
-        const agent = (args.agent as string) ?? ''
-        const focus = (args.focus as string[] | undefined) ?? []
-        const focusSystemIds: string[] = []
-        const focusFileIds: string[] = []
-        const cwd = process.cwd()
-        const worktree = await currentWorktreeContext(project.workspaceId, cwd)
-        for (const ref of focus) {
-          const resolved = await resolveModelRef(project.workspaceId, ref, worktree?.rootId)
-          if (resolved.systemId) focusSystemIds.push(resolved.systemId)
-          else if (resolved.fileId) focusFileIds.push(resolved.fileId)
-          else throw new Error(`Work focus "${ref}" is infrastructure; use a file or system boundary`)
-        }
-        const res = await fetch(`${API_BASE}/api/work/start`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            workspaceId: project.workspaceId,
-            cwd,
-            ownerKey: workOwnerKey,
-            goal,
-            agent,
-            focusSystemIds: [...new Set(focusSystemIds)],
-            focusFileIds: [...new Set(focusFileIds)],
-          }),
-        })
-        if (!res.ok) throw new Error(`start_work failed: ${await res.text()}`)
-        result = await res.json()
-        const session = result as ActiveWorkSession & { mapChanges?: unknown }
-        result = {
-          ...session,
-          sessionId: session.id,
-          instruction: 'Before structural source edits, draw/reuse a sheet and tell the human. Pending/rejected proposals are not build permission. After building, edit_sheet(compare) and report remaining differences.',
-          ...(session.mapChanges ? {
-            mapChangesNote: 'The user changed the architecture map since you last worked here. These are decisions: build on them, and ask before reversing one. codeDisagrees lists where the code does not match them yet; change it only if asked.',
-          } : {}),
-        }
-        for (const [id, active] of activeWorkSessions) {
-          if (active.workspaceId === project.workspaceId && !active.messageId) activeWorkSessions.delete(id)
-        }
-        activeWorkSessions.set(session.id, session)
-        loggedWorkSession = session
-        await postAgentActivity(project.workspaceId, `Working: ${goal}`, 'info')
-        break
-      }
-
+      // A mapping note (edit_systems op note). Agents no longer declare work:
+      // Ambio opens a session for every turn it runs (electron/turnSessions.ts).
       case 'note_work': {
-        if (mappingAttemptId) { await mappingRequest('note', { note: args.text }); result = { status: 'saved', instruction: 'Finish checking the architecture, then commit as the final action.' }; break }
-        const text = args.text as string
-        const session = workSessionFor(project.workspaceId, args.sessionId as string | undefined)
-        loggedWorkSession = session
-        const res = await fetch(`${API_BASE}/api/work/note`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId: project.workspaceId, sessionId: session.id, ownerKey: workOwnerKey, text }),
-        })
-        if (!res.ok) throw new Error(`note_work failed: ${await res.text()}`)
-        result = await res.json()
-        await postAgentActivity(project.workspaceId, `Note: ${text}`, 'info')
-        break
-      }
-
-      case 'finish_work': {
-        const summary = args.summary as string
-        const session = workSessionFor(project.workspaceId, args.sessionId as string | undefined)
-        loggedWorkSession = session
-        const res = await fetch(`${API_BASE}/api/work/finish`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ workspaceId: project.workspaceId, sessionId: session.id, ownerKey: workOwnerKey, summary }),
-        })
-        if (!res.ok) throw new Error(`finish_work failed: ${await res.text()}`)
-        result = await res.json()
-        activeWorkSessions.delete(session.id)
-        await postAgentActivity(project.workspaceId, `Finished: ${summary}`, 'success')
+        if (!mappingAttemptId) throw new Error('Notes are kept only while mapping. Say what you decided in your reply instead.')
+        await mappingRequest('note', { note: args.text ?? args.note })
+        result = { status: 'saved', instruction: 'Finish checking the architecture, then commit as the final action.' }
         break
       }
 
@@ -2368,8 +2283,12 @@ Steps to execute:
           [project.workspaceId, project.workspaceId])) {
           names.set(row.id, row.name)
         }
-        result = infraSummary({
-          nodes: data.nodes ?? [],
+        // A path opens one node in full; without one, the outline.
+        const nodes = data.nodes ?? []
+        const only = args.path ? await infraIdByName(project.workspaceId, String(args.path)) : undefined
+        result = (only ? infraSummary : infraOutline)({
+          only,
+          nodes,
           edges: data.edges ?? [],
           contents: data.contents ?? [],
           requirements: data.requirements ?? [],
@@ -2446,9 +2365,11 @@ Steps to execute:
         if (!infraId) throw new Error('connect needs id: the infra node the file or system uses')
         const src = String(args.src ?? '')
         // A system is named by id or name; anything else is a file path or id.
-        const systems = await queryDb(project.workspaceId,
-          'SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 1',
-          [project.workspaceId, src, src])
+        const systems = src.includes('>')
+          ? [{ id: (await loadMap(project.workspaceId)).index.resolve(src).id }]
+          : await queryDb(project.workspaceId,
+            'SELECT id FROM systems WHERE workspace_id = ? AND (id = ? OR name = ?) LIMIT 1',
+            [project.workspaceId, src, src])
         const srcType = (args.srcType as string) || (systems.length > 0 ? 'system' : 'file')
         let srcId = systems.length > 0 ? systems[0].id : src
         if (srcType === 'file' && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(srcId)) {
@@ -2760,11 +2681,16 @@ Steps to execute:
 
       case 'get_sheet': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
-        const res = await fetch(
-          `${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/context?workspace=${encodeURIComponent(project.workspaceId)}`
-        )
-        if (!res.ok) throw new Error(`get sheet failed: ${await res.text()}`)
-        result = await res.json()
+        const at = (path: string) => fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}${path}?workspace=${encodeURIComponent(project.workspaceId)}`)
+        const [detail, compare, map, infra] = await Promise.all([
+          at(''), at('/compare'), loadMap(project.workspaceId),
+          queryDb(project.workspaceId, 'SELECT id, name FROM infra_nodes WHERE workspace_id = ?', [project.workspaceId]),
+        ])
+        if (!detail.ok) throw new Error(`get sheet failed: ${await detail.text()}`)
+        const files = new Map(map.index.files.map(file => [file.id, file.path]))
+        const infraNames = new Map(infra.map((row: any) => [row.id, row.name]))
+        const nameOf = (id: string) => map.index.systems.has(id) ? map.index.pathOf(id) : files.get(id) ?? infraNames.get(id) ?? ''
+        result = sheetChanges(await detail.json() as SheetRecord, nameOf, compare.ok ? await compare.json() : undefined)
         break
       }
 
@@ -2778,10 +2704,11 @@ Steps to execute:
         if (op !== 'compare' && !Number.isInteger(args.revision)) throw new Error('Read edit_sheet(compare) first and pass its revision')
         const response = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}/${op}?workspace=${encodeURIComponent(project.workspaceId)}`, op === 'compare' ? {} : {
           method: 'POST', headers: { 'Content-Type':'application/json' },
-          body: JSON.stringify({workspaceId:project.workspaceId,revision:args.revision,token:args.token,plannedId:args.plannedId,liveId:args.liveId,nodeId:args.nodeId}),
+          body: JSON.stringify({workspaceId:project.workspaceId,revision:args.revision,token:args.token,plannedId:args.plannedId,liveId:await liveNodeId(project.workspaceId, args.liveId),nodeId:args.nodeId}),
         })
         if (!response.ok) throw new Error(`Sheet ${op} failed: ${await response.text()}`)
         result = await response.json()
+        if (op === 'compare') result = await compactComparison(project.workspaceId, result as any)
         break
       }
 
@@ -2933,19 +2860,26 @@ Steps to execute:
       case 'connect_sheet': {
         const sheetId = await resolveSheetId(project.workspaceId, args.sheet as string)
         if (typeof args.from !== 'string' || typeof args.to !== 'string' || !args.from || !args.to || args.from === args.to) {
-          throw new Error('connect needs distinct from/to node IDs already on this sheet')
+          throw new Error('connect needs distinct from and to: a planned item\'s name, or a system path or file path')
         }
         const kind = (args.kind ?? 'DEPENDS_ON') as string
         if (typeof kind !== 'string' || !/^[A-Z][A-Z_]{0,39}$/.test(kind)) throw new Error('connect kind must be an uppercase relationship type such as DEPENDS_ON or CALLS')
         const context = await fetch(`${API_BASE}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(project.workspaceId)}`)
         if (!context.ok) throw new Error(`Read sheet before connecting: ${await context.text()}`)
-        const sheet = await context.json() as { planned?: Array<{ id: string }>; elements?: Array<{ systemId?: string; fileId?: string; infraId?: string }>; plannedEdges?: Array<Record<string, any>> }
+        const sheet = await context.json() as { planned?: Array<{ id: string; name: string }>; elements?: Array<{ systemId?: string; fileId?: string; infraId?: string }>; plannedEdges?: Array<Record<string, any>> }
         const planned = new Set((sheet.planned ?? []).map(node => node.id))
+        const plannedByName = (name: string) => {
+          const matches = (sheet.planned ?? []).filter(node => node.name.toLowerCase() === name.trim().toLowerCase().replace(/^planned\s+/, ''))
+          return matches.length === 1 ? matches[0].id : undefined
+        }
         const live = new Set((sheet.elements ?? []).flatMap(node => [node.systemId, node.fileId, node.infraId].filter(Boolean)))
         // A live system or file of this project joins the sheet as context when
         // connected; a planned node must already be on this sheet.
-        const endpoint = async (id: string, side: 'src' | 'dst') => {
+        const endpoint = async (ref: string, side: 'src' | 'dst') => {
+          const id = ref.replace(/^planned:/, '')
           if (planned.has(id)) return { [`${side}Planned`]: id }
+          const named = plannedByName(ref)
+          if (named) return { [`${side}Planned`]: named }
           if (live.has(id)) return { [`${side}Live`]: id }
           const resolved = await resolveModelRef(project.workspaceId, id).catch(() => null)
           const liveId = resolved?.fileId ?? resolved?.systemId ?? resolved?.infraId
@@ -3000,7 +2934,7 @@ Steps to execute:
           ...planned,
           ...(moved.length ? { owns: moved.map(element => element.label) } : {}),
           instruction: planned.approvalStatus === 'pending'
-            ? 'Tell the human this sheet name/ID and return the proposal for review. Read get_build_plan(id) on resume; do not implement pending elements or poll continuously.'
+            ? 'This waits for the person. Tell them what to review on the sheet, linked by name, and stop; build it only once edit_sheet get shows it approved.'
             : 'This element is approved.',
         }
         await postAgentActivity(project.workspaceId, `Agent planned element "${args.name}"`, 'success')
@@ -3071,21 +3005,21 @@ Steps to execute:
     // and in the log without anyone remembering to instrument it.
     // Logged under the name the AGENT used, not the legacy name it routed to.
     if (!mappingCommitted) void postAgentAction(
-      project.workspaceId, name, callerArgs, result, startedAt, undefined, loggedWorkSession,
+      project.workspaceId, name, callerArgs, result, startedAt, undefined,
     )
 
+    // Sent once, as compact text: some clients pass structuredContent to the
+    // model beside the text, and indentation is tokens the model pays for.
     if (mappingAttemptId) return {
-      ...(result && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {}),
       content: [{ type: 'text', text: typeof result === 'string' ? result : JSON.stringify(result) }],
     }
     await markToolPresence(project.workspaceId)
     const human = [...(pendingFromResult ?? []), ...(await takeHumanMessages(project.workspaceId))]
     const trailer = humanMessagesText(human)
     return {
-      ...(result && typeof result === 'object' && !Array.isArray(result) ? { structuredContent: result as Record<string, unknown> } : {}),
       content: [{
         type: 'text',
-        text: (typeof result === 'string' ? result : JSON.stringify(result, null, 2)) + trailer,
+        text: (typeof result === 'string' ? result : JSON.stringify(result)) + trailer,
       }],
     }
   } catch (err: unknown) {
@@ -3094,7 +3028,7 @@ Steps to execute:
     // often the most useful entry in the log.
     if (loggedWorkspaceId && !mappingAttemptId) {
       void postAgentAction(
-        loggedWorkspaceId, name, callerArgs, undefined, startedAt, msg, loggedWorkSession,
+        loggedWorkspaceId, name, callerArgs, undefined, startedAt, msg,
       )
     }
     return {

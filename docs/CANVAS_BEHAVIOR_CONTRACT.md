@@ -74,9 +74,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Search and Model Explorer open the Floor for a live target outside the
   current sheet's scope.
   A file chip that names a line, or a symbol chip, opens the source viewer at
-  that line or definition instead, leaving the map where it is. The viewer's
-  Show on map (and its breadcrumb's system) closes it, after asking about
-  unsaved changes, and takes the same flight to the file or system.
+  that line or definition instead, leaving the map where it is. Show on Map
+  in the editor menu takes the same flight to the file and keeps its tab
+  and edits open. The explorer still provides navigation to systems.
 - Initial viewport is `{ x: 0, y: 0, zoom: 0.5 }`, followed by `fitView` with
   `0.14` padding.
 - Automatic live-growth reframes are debounced through classification and
@@ -576,16 +576,28 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   planned files, which have no code to open, keep opening Properties on
   double-click. Double-clicking editable text edits it, as before. (Max,
   2026-11-03.)
-- The code editor keeps one tab per open file, in a strip above it. Closing
-  the editor (Escape, ×, a click outside, Ask agent, Show on map) only hides
-  it: its tabs, unsaved edits included, stay open, and the next file opened
+- Code fills the workspace below the application chrome (Max, 2026-11-17).
+  Systems / Files replaces the Drawings rail. Open tabs form a single row
+  above the code, aligned with the explorer header. Project/Git and Terminal /
+  Message agent remain accessible. Both views share the right panel slot and its
+  animated inset, width and sessions. The sidebar casts a shadow on Map and
+  meets Code at a flat edge. Map stays mounted and measured, but
+  hidden and inert while Code is in front; its keyboard handlers cannot pan
+  or delete a selected node. Map / Code is an explicit view switch. Escape
+  dismisses the focused editor widget, menu, search or sidebar, never Code.
+  Ask agent retains Code beside the conversation. Map and Show on map only
+  hide Code: its tabs, unsaved edits included, stay open, and the next file opened
   from anywhere joins them as another tab. Tabs close only from the tab
   strip: a tab's ×, a middle-click, or its right-click menu (Close, Close
   Others, Close All); a tab with unsaved changes asks first, each in turn.
   Opening an open file (from chat, search, a symbol row or Back) goes to its
   tab at the new lines, keeping its edits; following a definition opens the
   other file in its own tab. Ctrl+Tab / Ctrl+Shift+Tab and Ctrl+PageDown /
-  Ctrl+PageUp switch tabs. Each project's open tabs are kept across restarts.
+  Ctrl+PageUp switch tabs while the editor or its tab strip has focus, without
+  taking terminal/chat input. Arrow keys and Home/End navigate the tab strip;
+  overflowing tabs scroll and reveal a compact open-files chevron. The active
+  tab stays visible when space changes. Closing the final tab leaves an empty
+  Code workspace. Each project's open tabs are kept across restarts.
   Past 12 tabs, the least recently used tab without unsaved changes closes.
   (Max, 2026-11-04.)
 - Editable source uses Dark Modern syntax colors for every indexed source
@@ -594,6 +606,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Colors refresh after edits. CodeMirror's own highlighting covers files
   beyond the live highlighter's size budget.
 - The editor's left sidebar opens on Systems and also has a Files tab.
+  Drag its right edge or use arrow keys on the divider to resize it.
+  The preferred width survives collapse, view switches and restarts. Narrow
+  layouts limit the applied width and restore the preference when space returns.
   Files nests indexed source and documents under their project folders,
   listing folders before files. Each sidebar tab keeps its own expansion
   and scroll position. The same file opens the same editor tab from either.
@@ -613,8 +628,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   map when placed. Systems and folders can expand or collapse a branch,
   systems can open their Properties, and notes can open, show on the map
   or copy their Markdown. Escape closes the menu and returns focus to its row.
-- Right-clicking in the code editor opens its own menu, never the canvas's:
-  Go to Definition, Ask Agent About This, Cut, Copy, Paste, Select All, Find,
+- Right-clicking in the code editor opens its own menu:
+  Go to Definition, Ask Agent About This, Save, Cut, Copy, Paste, Select All, Find,
   Copy Reference, Revert This Change (on a changed line) and Show on Map. A
   right-click outside the selection moves the cursor there first. Escape
   closes the menu and leaves the editor open. (Max, 2026-11-04.)
@@ -934,7 +949,34 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   all-graph wiring. Persistent edges remain focus/selection driven so the
   Floor cannot collapse into a spaghetti graph.
 
-## Morning Delta
+## Review Changes
+
+### A history, not a queue (Max, November 17, 2026)
+
+- Review Changes is a record to look back on. It lists what changed in the
+  Floor's checkout, newest first, grouped by day: one entry per agent turn
+  Ambio ran (Ambio chat and every CLI it starts), the commits that recorded
+  other work, and what is not committed yet. A turn that changed nothing on
+  the map or in the code has no entry.
+- Nothing in it is waiting on you. Opening it marks nothing, closing it (the
+  command again, Escape, or ×) acknowledges nothing, and nothing counts changes
+  as left to review: there is no Mark reviewed, no Later, no seen marks, and
+  the launcher shows no review count.
+- Each entry has two halves. Map lists the claims for that entry's window of
+  time; selecting one frames it on the canvas. Code lists the files it changed
+  with +/- line counts; selecting one opens a read-only diff tab in the Code
+  workspace.
+- A turn's code is the checkout's difference between the turn's start and
+  end, so a script or shell edit counts as much as an edit tool's. In a shared
+  checkout, a file someone else saved during the turn is included; a turn in
+  its own worktree says so.
+- A commit an agent made during one of its turns belongs to that turn and is
+  not listed again. Map changes in a turn's time belong to the turn, never
+  also to a commit or to the uncommitted work around it.
+- The same panel floats over the Map and takes the Code workspace's sidebar
+  (the explorer returns when it closes). In Code, selecting a map change shows
+  the Map with that change framed. The newest entry opens with the panel.
+- On the Map, J and K move between entries.
 
 ### What a delta contains
 
@@ -953,7 +995,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   may place new unclassified peers; authored systems and existing Floor
   layouts remain untouched.
 - Returning focus to an open Ambio window or opening Review Changes refreshes
-  the delta, so new work surfaces without reopening the project.
+  the change history, so new work surfaces without reopening the project.
 
 ### Claims are the unit of review
 
@@ -979,18 +1021,20 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 ### Narration (bidirectional)
 
-- Structural facts alone are thin: topology says what moved, never why. The
-  agent that made the change writes its intent INTO the map via MCP
-  (`start_work` / `note_work` / `finish_work`). With one active session the
-  row inherits it; with parallel sessions, declared file/system scope must
-  select exactly one owner or the row remains unexplained.
+- Structural facts alone are thin: topology says what moved, never why. Every
+  agent turn Ambio runs is a work session Ambio opens and closes itself, with
+  the person's request as its goal and the agent's final answer as its summary
+  (`electron/turnSessions.ts`, DECISIONS 2026-11-18); agents never declare
+  work. With one active session the row inherits it; with parallel sessions,
+  file/system scope must select exactly one owner or the row remains
+  unexplained.
 - A claim shows the agent's own words as its rationale, preferring the closing
-  summary and falling back to the declared goal while work is in flight.
+  summary and falling back to the request while work is in flight.
 - Narration is always optional. An un-narrated agent change still appears and
   is marked UNEXPLAINED - silence about a real change is information, not a
   reason to hide it.
-- Starting new work closes only the same MCP client's session left open, so a
-  crashed agent cannot block narration or evict another agent's live presence.
+- A session Ambio left open when it quit is closed the next time it runs, so a
+  crashed turn cannot block narration or evict another agent's live presence.
 - Burst collapse never merges saves carrying different work-session IDs, and a
   net change spanning multiple sessions never quotes either as its sole cause.
 
@@ -1001,8 +1045,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The toolbar reads left to right as the screen is laid out (Max, November
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
-  Investigations and Code; Search centred in the window while both sides fit; and
-  Terminal | Message Agent, the one right-hand panel slot, last. A one-choice
+  Investigations; then Search the project, Terminal and Message Agent grouped
+  at the right edge. Terminal and Message Agent share one panel slot. A one-choice
   row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The
@@ -1014,9 +1058,14 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   investigations popover under its button (also Tools ▸ Saved
   Investigations…). Recording lives in Tools; an active recording retains a
   visible Stop control.
-- Code opens the editor from the toolbar, View menu or command palette.
-  It restores the project's open tabs or shows the system explorer with an
-  empty editor.
+- Map / Code switches the workspace from the toolbar, View menu or command
+  palette. Code restores the project's open tabs or shows the system explorer
+  with an empty editor. Each switch button has an icon. Search the project
+  keeps the same size and position beside Terminal across both views.
+  Both views search the full project. Symbols open their source,
+  conversations open in the sidebar, and files, systems, sheets, notes and
+  investigations bring their destination on the map into view. Switching views
+  preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
 - The saved project title appears immediately left of the branch control on
@@ -1029,13 +1078,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Workbench architecture drafts use that same lane, become unfinished after
   five minutes without an update, and remain recoverable from Agent →
   Architecture Draft after dismissal. Progress yields to decisions and failures.
-- Routine code changes do not raise Review Changes invitations. Pending review
-  remains reachable from the toolbar, View and command palette, including while
-  new changes arrive. Opening or dismissing an invitation never acknowledges
-  the underlying changes. No permanent footer is required.
-- Review Changes is selected/expanded only while its review is open. Repeating
-  the command closes it without acknowledging changes, just like Escape or
-  Close review; pending updates alone do not select the toolbar button.
+- Code changes never raise Review Changes invitations. Review Changes is
+  reachable from the toolbar, View and command palette, in Map and in Code.
+- Review Changes is selected/expanded only while its panel is open. Repeating
+  the command closes it, just like Escape or ×; new changes alone do not
+  select the toolbar button.
 
 ### Investigation reader and feedback (Max, November 3, 2026)
 
@@ -1138,13 +1185,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Framing is bounded at both ends: a zoom floor so a small subject never lands
   illegibly, and a ceiling so a two-system claim never fills the viewport with
   one box.
-- Reading a delta never acknowledges it. Mark reviewed advances the watermark.
-  Closing the panel or Ambio mid-review leaves the delta waiting.
-- An active review is a stable snapshot. A focus refresh waits until review
-  ends rather than replacing claims or moving the cursor under the reader.
-- Mark reviewed acknowledges the report's full window, including hidden
-  claims. Later changes survive into the next delta, which loads immediately
-  after the acknowledgement completes.
+- Refreshing an open history keeps the selected entry and its framed change;
+  an entry's claims follow its refreshed map changes.
 
 ## Agent visibility
 
@@ -1254,13 +1296,13 @@ the resize SVG remain protected until the harness covers their contracts.
 - Sticky notes render Markdown, including fenced code blocks and inline or
   display LaTeX math, on the canvas and in the editor preview.
   Double-clicking a note (or pressing Enter while it is focused) opens its tab
-  in the same centered code editor dialog as source files. The dialog keeps
+  in the same Code workspace as source files. The workspace keeps
   its size and position when switching between tabs. Opening the same note
   returns to its existing tab. Note and source tabs retain their state when
   switching tabs or hiding the editor.
 - Edit Markdown shows the source alongside a live preview. Typing persists
   serialized updates and blur flushes pending text. Preview or Ctrl/Cmd+Enter
-  returns to the reading view. Escape hides the editor. Empty text is valid.
+  returns to the reading view. Map explicitly leaves Code. Empty text is valid.
   Delete/Backspace removes a selected note on the canvas and edits text normally
   inside the Markdown field. A deleted note disappears while the next layout
   is still being prepared, except when a local draft is kept for recovery.

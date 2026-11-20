@@ -11,15 +11,16 @@ import { RecordingControl } from './RecordingControl'
 import { WindowControls } from './ui/WindowControls'
 import { AppMenuBar } from '../app/AppMenuBar'
 import { AmbioWordmark } from './ui/AmbioBrand'
-import { emitCommand, useCommandHandlers } from '../app/commands'
+import { currentPlatform, emitCommand, useCommandHandlers } from '../app/commands'
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
 import { ErrorBoundary } from './ErrorBoundary'
 import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
-import { COMMANDS } from '../../shared/appMenu'
+import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
+import { useHistoryStore } from '../store/historyStore'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -33,7 +34,7 @@ export function Toolbar({
 }: ToolbarProps) {
   const { getNodes } = useReactFlow()
   const fitView = useCanvasFitView()
-  const reviewingChanges = useGraphStore(s => s.deltaReviewing)
+  const reviewingChanges = useHistoryStore(s => s.open)
   const selectionMode = useGraphStore(s => s.selectionMode)
   const setSelectionMode = useGraphStore(s => s.setSelectionMode)
   const placingNote = useGraphStore(s => s.placingNote)
@@ -85,6 +86,7 @@ export function Toolbar({
   }, [workspaceId])
 
   useCommandHandlers({
+    'view.map': () => useSourcePreviewStore.getState().hide(),
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       setTerminalMounted(true)
@@ -120,9 +122,7 @@ export function Toolbar({
       </div>
 
       <div className="ambio-command-strip">
-        {/* Left to right as the screen is laid out: where you are (over the
-            sheet rail), what you do to the canvas, search in the middle, and
-            the right-hand panels last, above the panel they open. */}
+        {/* Project and view tools on the left, search and panel controls on the right. */}
         <div className="ambio-command-strip__start">
           <div className="ambio-location" aria-label="Where you are">
             {projectName && <div className="ambio-project-readout" aria-label="Current project" title={projectName}>
@@ -138,6 +138,16 @@ export function Toolbar({
 
           <div className="ambio-command-separator" />
 
+          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Workspace view">
+            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} active={!codeOpen} ariaPressed={!codeOpen}>
+              <InboxIcon name="map" size={14} />
+            </ChromeButton>
+            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} active={codeOpen} ariaPressed={codeOpen}>
+              <InboxIcon name="code" size={14} />
+            </ChromeButton>
+          </div>
+
+          {!codeOpen && <>
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Canvas tool" data-onboarding-target="dispatch">
             <ChromeButton
               onClick={() => { setSelectionMode(false); setPlacingNote(false) }}
@@ -188,22 +198,17 @@ export function Toolbar({
               </svg>
             </ChromeButton>
             <InvestigationsMenu workspaceId={workspaceId} trigger />
-            <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label}
-              active={codeOpen} ariaExpanded={codeOpen} ariaHasPopup="dialog">
-              <InboxIcon name="code" size={14} />
-            </ChromeButton>
           </div>
-        </div>
-
-        <div className="ambio-command-group ambio-command-group--search">
-          <ChromeButton onClick={onSearch} label="Search" visualLabel="Search the project…" shortcut="Ctrl+K">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8"/><path d="M21 21l-4.35-4.35"/>
-            </svg>
-          </ChromeButton>
+          </>}
         </div>
 
         <div className="ambio-command-strip__end">
+          <div className="ambio-command-group ambio-command-group--search">
+            <ChromeButton onClick={onSearch} label={PROJECT_SEARCH_LABEL} ariaHasPopup="dialog"
+              shortcut={formatAccelerator(COMMANDS['view.search'].accelerator!, currentPlatform())}>
+              <InboxIcon name="search" size={14} />
+            </ChromeButton>
+          </div>
           {/* One panel slot on the right edge: Terminal or the agent. */}
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Right panel">
             <ChromeButton onClick={() => emitCommand('view.terminal')} label="Terminal" active={terminalOpen} ariaExpanded={terminalOpen}>
@@ -228,7 +233,8 @@ export function Toolbar({
       </header>
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
-      <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-closing={sidebarPresence.closing || undefined}
+      <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-code-view={codeOpen || undefined}
+        data-closing={sidebarPresence.closing || undefined}
         aria-hidden={sidebarPresence.closing || undefined} ref={element => { if (element) element.inert = sidebarPresence.closing || !sidebarPresence.mounted }}>
         <SendToAgentDialog key={workspaceId} isOpen={shownSidebar === 'agent'} onClose={() => setSidebar(null)} onManageConnections={onManageAgentConnections} onResize={resizeSidebar} />
         {terminalMounted && <Suspense fallback={null}><TerminalPanel key={`terminal:${workspaceId}`} workspaceId={workspaceId} open={shownSidebar === 'terminal'} width={sidebarWidth} onResize={resizeSidebar} onClose={() => setSidebar(null)} /></Suspense>}

@@ -18,18 +18,17 @@ test('every work order lands in one stage, matching what the inbox says about it
   assert.deepEqual(workOrderStageCounts(orders, now), { waiting: 3, working: 1, accepted: 1, answered: 1, cancelled: 1 })
 })
 
-test('a question and a proposal carry their contract; a build is the order as written', async () => {
+test('every request goes to the agent as the person wrote it; its mode rule comes with the turn', async () => {
   const { workOrderNote } = await import('./inboxModel.ts')
-  assert.match(workOrderNote('ask', 'Why is checkout slow?'), /^This is a question\..*\n\nWhy is checkout slow\?$/s)
-  assert.match(workOrderNote('propose', 'Add a job queue'), /wait for me to confirm before changing any code\.\n\nAdd a job queue$/)
-  assert.equal(workOrderNote('build', 'Add a job queue'), 'Add a job queue')
+  for (const mode of ['ask', 'propose', 'build']) assert.equal(workOrderNote(mode, 'Add a job queue'), 'Add a job queue')
 })
 
 test('a turn reads as the person wrote it, with the kind of turn it was', async () => {
   const { turnRequest, workOrderNote } = await import('./inboxModel.ts')
   assert.deepEqual(turnRequest({ note: workOrderNote('ask', 'Why is checkout slow?'), mode: 'ask' }), { mode: 'ask', text: 'Why is checkout slow?' })
-  // A turn sent before turns carried their mode is read from its contract.
-  assert.deepEqual(turnRequest({ note: workOrderNote('propose', 'Add a job queue') }), { mode: 'propose', text: 'Add a job queue' })
+  // A turn sent before turns carried their mode is read from the contract it was written with.
+  assert.deepEqual(turnRequest({ note: 'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.\n\nAdd a job queue' }), { mode: 'propose', text: 'Add a job queue' })
+  assert.deepEqual(turnRequest({ note: 'This is a question. Answer it in your reply; do not change code or the architecture map.\n\nWhy?' }), { mode: 'ask', text: 'Why?' })
   assert.deepEqual(turnRequest({ note: 'Add a job queue' }), { mode: 'build', text: 'Add a job queue' })
 })
 

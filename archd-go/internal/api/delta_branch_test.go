@@ -81,36 +81,6 @@ func TestDeltaGETFiltersHistoryAndSessionsByBranch(t *testing.T) {
 	}
 }
 
-func TestDeltaAckAdvancesOnlySelectedRoot(t *testing.T) {
-	server, response := branchDeltaServer(t)
-	payload, err := json.Marshal(map[string]any{
-		"workspaceId": "ws", "rootId": "primary", "branch": "main", "until": 500,
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	request := httptest.NewRequest(http.MethodPost, "/api/delta/ack", bytes.NewReader(payload))
-	server.handleDeltaAck(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("ack status %d: %s", response.Code, response.Body.String())
-	}
-	sqlDB, err := server.dbFor("ws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	primary, err := db.GetDeltaReviewedAtForRoot(sqlDB, "ws", "primary")
-	if err != nil {
-		t.Fatal(err)
-	}
-	branch, err := db.GetDeltaReviewedAtForRoot(sqlDB, "ws", "branch")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if primary != 500 || branch != 0 {
-		t.Fatalf("watermarks after primary ack = primary:%d branch:%d", primary, branch)
-	}
-}
-
 func TestWorkStartResolvesNestedCwdToItsLongestRoot(t *testing.T) {
 	server, response := branchDeltaServer(t)
 	payload, err := json.Marshal(map[string]any{

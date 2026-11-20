@@ -3,6 +3,18 @@
 
 /* One animated value moves the sidebar and its canvas boundary together. A
    content switch does not change that value or restart the animation. */
+.ambio-workspace { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+.ambio-map-workspace { position: absolute; inset: 0; display: flex; overflow: hidden; }
+.ambio-code-workspace, .ambio-workspace-overlays {
+  position: absolute; inset: 0 var(--workbench-sidebar-inset, 0px) 0 0;
+}
+.ambio-code-workspace { display: flex; overflow: hidden; }
+.ambio-code-workspace[hidden] { display: none; }
+.ambio-workspace-overlays { pointer-events: none; }
+.ambio-workspace-overlays > * { pointer-events: auto; }
+
+.ambio-segmented[aria-label='Workspace view'] .ambio-chrome-button__label { display: inline; }
+
 @property --workbench-sidebar-progress { syntax: '<number>'; inherits: true; initial-value: 0; }
 :root {
   --workbench-sidebar-inset: calc(min(var(--workbench-sidebar-width, 560px), 100vw) * var(--workbench-sidebar-progress));
@@ -26,6 +38,10 @@
 .ambio-workbench-sidebar[hidden] { display: none; }
 .ambio-workbench-sidebar > .ambio-inbox, .ambio-workbench-sidebar > .ambio-terminal {
   position: absolute; inset: 0; width: 100%;
+}
+.ambio-workbench-sidebar[data-code-view] > :is(.ambio-inbox, .ambio-terminal) {
+  border-left-color: #485752;
+  box-shadow: none;
 }
 @media (prefers-reduced-motion: reduce) {
   :root[data-workbench-sidebar-state] { animation: none !important; }

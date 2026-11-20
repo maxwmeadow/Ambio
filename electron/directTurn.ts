@@ -1,6 +1,5 @@
 import fs from 'node:fs'
 import { attachmentOf } from '../src/shared/attachments.ts'
-import { AGENT_RESPONSE_GUIDANCE } from '../src/shared/agentWorkflow.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
 
 /**
@@ -48,8 +47,8 @@ const CONTEXT_LIMIT = 60_000
 
 const MODE_RULES: Record<string, string> = {
   ask: 'This is a question. Answer it; do not change files or the architecture map.',
-  propose: 'This is a request for a plan. Do not change files. Draw the plan on an Ambio sheet so the person can review it, and tell them what to review.',
-  build: 'This is a build. Make the change. Ambio records what you change for the person to review, so you do not need to list files or checks; say what you did, what you could not do and anything they should look at.',
+  propose: 'This is a request for a plan. Do not change files. Draw the plan on an Ambio sheet when that would help the person review it; it is not required. Tell them what to review.',
+  build: 'This is a build. Make the change. Ambio records what you change for the person to review, so you do not need to list files or checks. Say what you did, anything you could not do, and any decision you made that they did not ask for.',
 }
 
 /** What a reference on the map or from this computer says, as a line for the agent. */
@@ -90,12 +89,46 @@ function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
   return `${omitted ? `(${omitted} earlier ${omitted === 1 ? 'turn' : 'turns'} left out.)\n\n` : ''}${lines.join('\n\n')}`
 }
 
+/** How many context names a sent sheet lists before it says how many more. */
+const CONTEXT_NAMES = 30
+
+/** A frozen sheet node's live name: a system by its map path, a file by its path. */
+function liveName(node: { name?: string; liveFloor?: { uri?: string; path?: string } }): string {
+  const uri = node.liveFloor?.uri ?? ''
+  if (node.liveFloor?.path) return node.liveFloor.path
+  if (uri.startsWith('sys://')) return uri.slice('sys://'.length).split('/').join(' > ')
+  return node.name ?? uri
+}
+
+/**
+ * A sheet as it was sent, for the prompt: the approved build plan frozen at
+ * send, the sheet's notes and the names of what it shows for context. The
+ * frozen sheet itself (every element with its coordinates, and the build
+ * plan's own copy of it) stays in Ambio; a Floor copy with one change was
+ * tens of thousands of tokens (DECISIONS 2026-11-19). Text that is not a
+ * frozen sheet is passed on as it is.
+ */
+export function sentSheetText(context: string): string {
+  const start = context.indexOf('# Build spec - sheet')
+  if (start < 0) return context
+  const plan = context.slice(start)
+    .replace(/\n## Sheet placement in live Floor context\n```json\n[\s\S]*?\n```\n?/, '\n')
+    .replace(/ Use Sheet containment and the live Floor context to place the design; Ambio reconciles automatically as code appears and the user watches members turn green\./, '')
+    .trim()
+  let frozen: { nodes?: Array<{ planned?: boolean; name?: string; liveFloor?: { uri?: string; path?: string } }>; notes?: Array<{ body?: string; author?: string }> } = {}
+  try { frozen = JSON.parse(context.slice(0, start).trim()) } catch { /* the plan alone still says what to build */ }
+  const parts = [plan]
+  const notes = (frozen.notes ?? []).filter(note => note.body?.trim())
+  if (notes.length) parts.push(`## Notes on the sheet\n\n${notes.map(note => `- ${note.author ? `(${note.author}) ` : ''}${note.body!.trim()}`).join('\n')}`)
+  const names = (frozen.nodes ?? []).filter(node => !node.planned).map(liveName).filter(Boolean)
+  if (names.length) parts.push(`Shown on the sheet for context: ${names.slice(0, CONTEXT_NAMES).join('; ')}${names.length > CONTEXT_NAMES ? `; +${names.length - CONTEXT_NAMES} more` : ''}`)
+  return parts.join('\n\n')
+}
+
 /** The whole prompt for one turn of a conversation, given to the agent directly. */
-export function directTurnPrompt(request: TurnRequest, place: { projectName: string; projectRoot: string; checkoutPath?: string; withConversation: boolean }): string {
-  const parts: string[] = [AGENT_RESPONSE_GUIDANCE]
-  parts.push(place.checkoutPath
-    ? `You are working on "${place.projectName}" in its Git worktree at ${place.checkoutPath} (the project is at ${place.projectRoot}). Keep file operations in the worktree and keep its branch.`
-    : `You are working on "${place.projectName}" at ${place.projectRoot}.`)
+export function directTurnPrompt(request: TurnRequest, place: { withConversation: boolean }): string {
+  // The agent already runs in the project's folder or its worktree, so the prompt does not say where it is.
+  const parts: string[] = []
   if (place.withConversation && request.conversation?.length) parts.push(`## The conversation so far\n\n${earlierTurns(request.conversation, request.conversationOmitted)}`)
   if (request.review?.decision === 'reopened') {
     parts.push(`## Changes requested\n\nThe person reviewed the earlier answer to this request and asked for changes:\n\n${request.review.note}${request.priorReply ? `\n\nThe earlier answer was:\n\n${request.priorReply}` : ''}`)
@@ -104,10 +137,10 @@ export function directTurnPrompt(request: TurnRequest, place: { projectName: str
   const attached = targets(request.selection)
   if (attached.length) parts.push(`## Attached\n\nRead each of these; files and folders may be outside the project.\n\n${attached.join('\n')}`)
   if (request.context?.trim()) {
-    const context = request.context.trim()
+    const context = sentSheetText(request.context.trim())
     const sheet = request.sentSheetName ? ` "${request.sentSheetName}"` : ''
     parts.push(context.length > CONTEXT_LIMIT
-      ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare) and get_build_plan.`
+      ? `## Sheet\n\nThis request carries the sheet${sheet}. It is too large to include here; read it with Ambio's edit_sheet (get, compare).`
       : `## Sheet${sheet}\n\nThe sheet as it was sent with this request. Read edit_sheet(compare) for how the code differs from it now.\n\n${context}`)
   }
   return parts.join('\n\n')

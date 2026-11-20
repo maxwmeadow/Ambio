@@ -3,57 +3,39 @@ import type {
   DbFile,
   DbSystem,
   DeltaSummary,
+  DeltaWorkSession,
   FloorLayout,
   BranchReview,
   CheckoutsSnapshot,
 } from '../../shared/types'
 import { archdWsHttp } from '../archdEndpoint.ts'
 import type { CodeFitFinding } from './codeFit.ts'
+import type { HistoryWindow } from '../../shared/changeHistory.ts'
 
 
-/**
- * Fetching a delta never acknowledges it. The watermark only moves on
- * apiAckDelta, so closing Ambio mid-review leaves the delta waiting.
- */
-export async function apiGetDelta(workspaceId: string, signal?: AbortSignal): Promise<DeltaSummary> {
-  return apiGetDeltaForRoot(workspaceId, undefined, undefined, signal)
-}
-
-export async function apiGetDeltaForRoot(
+/** The map half of each Review Changes entry: what changed in its window of time. */
+export async function apiHistoryMap(
   workspaceId: string,
-  rootId?: string,
-  branch?: string,
+  path: string,
+  windows: HistoryWindow[],
   signal?: AbortSignal,
-): Promise<DeltaSummary> {
-  const params = new URLSearchParams({ workspace: workspaceId })
-  if (rootId) params.set('root', rootId)
-  if (branch) params.set('branch', branch)
-  const res = await fetch(`${archdWsHttp()}/api/delta?${params}`, { signal })
-  if (!res.ok) throw new Error(await res.text() || `Unable to load delta (${res.status})`)
-  return res.json() as Promise<DeltaSummary>
-}
-
-/**
- * Acknowledges up to the moment the reviewed delta was computed - never "now"
- * - so changes that landed while the user was reading survive into the next
- * delta instead of being silently swallowed.
- */
-export async function apiAckDelta(workspaceId: string, until: number): Promise<void> {
-  return apiAckDeltaForRoot(workspaceId, until)
-}
-
-export async function apiAckDeltaForRoot(
-  workspaceId: string,
-  until: number,
-  rootId?: string,
-  branch?: string,
-): Promise<void> {
-  const res = await fetch(`${archdWsHttp()}/api/delta/ack`, {
+): Promise<Record<string, DeltaSummary>> {
+  const res = await fetch(`${archdWsHttp()}/api/history/map`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ workspaceId, rootId, branch, until }),
+    body: JSON.stringify({ workspaceId, path, windows }),
+    signal,
   })
-  if (!res.ok) throw new Error(await res.text() || `Unable to acknowledge delta (${res.status})`)
+  if (!res.ok) throw new Error(await res.text() || `Unable to load map changes (${res.status})`)
+  const body = await res.json() as { windows?: Record<string, DeltaSummary> }
+  return body.windows ?? {}
+}
+
+/** The agents working in a project right now, by their own account. */
+export async function apiGetActiveWork(workspaceId: string, signal?: AbortSignal): Promise<DeltaWorkSession[]> {
+  const res = await fetch(`${archdWsHttp()}/api/work/active?${new URLSearchParams({ workspace: workspaceId })}`, { signal })
+  if (!res.ok) throw new Error(await res.text() || `Unable to load active work (${res.status})`)
+  return (await res.json() as DeltaWorkSession[] | null) ?? []
 }
 
 export async function apiGetCheckouts(

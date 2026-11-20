@@ -34,7 +34,7 @@ import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAmbioEntry } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
@@ -49,6 +49,9 @@ import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
 import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage } from './agentDelivery'
+import { ChangeHistory } from './changeHistory'
+import { TurnSessions } from './turnSessions'
+import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
@@ -1044,6 +1047,40 @@ function setupIPC(): void {
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('Open this project before starting a conversation.')
     return project
   }
+  // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
+  const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
+    onChange: workspaceId => { const contents = mainWindow?.webContents; if (contents && !contents.isDestroyed()) contents.send('history:changed', workspaceId) },
+    markMap: async (workspaceId, rootPath) => {
+      const marked = await archdJson('/api/history/mark', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, path: rootPath }) })
+      return marked.status === 200 && typeof marked.body?.at === 'number' ? marked.body.at : undefined
+    },
+  })
+  // Each turn's work session, which Ambio opens and closes so agents never declare their work.
+  const turnSessions = new TurnSessions((path, body) => archdJson(path, { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify(body) }), join(CONFIG_DIR, 'turn-sessions.json'))
+  // Ambio chat's running turns, by conversation.
+  const chatTurns = new Map<string, { historyId?: string; sessionId?: string }>()
+  /** The checkout the Floor shows, which is the one Review Changes describes. */
+  const focusedCheckout = async (workspaceId: string): Promise<string> => {
+    const project = chatProject(workspaceId)
+    try {
+      const listed = await archdJson(`/api/checkouts?workspace=${encodeURIComponent(workspaceId)}`, { signal: AbortSignal.timeout(10000) })
+      const focused = (listed.body?.checkouts as Array<{ path?: string; isFocused?: boolean }> | undefined)?.find(checkout => checkout.isFocused)?.path
+      if (focused && fs.existsSync(focused)) return focused
+    } catch { /* the project's own folder */ }
+    return project.rootPath
+  }
+  const historySource = (source: unknown): HistorySource => {
+    const value = source as HistorySource | undefined
+    if (value?.kind === 'working') return { kind: 'working' }
+    if ((value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
+    throw new Error('Invalid change.')
+  }
+  ipcMain.handle('history:list', async (_event, workspaceId: string) => changeHistory.list(workspaceId, await focusedCheckout(workspaceId)))
+  ipcMain.handle('history:files', async (_event, workspaceId: string, source: unknown) => changeHistory.files(await focusedCheckout(workspaceId), historySource(source)))
+  ipcMain.handle('history:versions', async (_event, workspaceId: string, source: unknown, path: unknown, previousPath: unknown) => {
+    if (typeof path !== 'string' || (previousPath !== undefined && typeof previousPath !== 'string')) throw new Error('Invalid path.')
+    return changeHistory.versions(workspaceId, await focusedCheckout(workspaceId), historySource(source), path, previousPath as string | undefined)
+  })
   // Ambio chat Builds whose request Ambio holds until the chat's turn ends.
   const chatHolds = new Map<string, Awaited<ReturnType<typeof holdTurn>>>()
   agentChat = new AgentChat({
@@ -1051,6 +1088,20 @@ function setupIPC(): void {
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
     onFileStep: sendAgentFileStep,
+    turnStarted: async (conversation, request, model) => {
+      const [historyId, session] = await Promise.all([
+        changeHistory.begin({ workspaceId: conversation.workspaceId, rootPath: conversation.rootPath, conversationId: conversation.id, title: request, agent: 'Ambio chat', model }),
+        turnSessions.open({ workspaceId: conversation.workspaceId, cwd: conversation.rootPath, agent: 'Ambio chat', goal: request }),
+      ])
+      chatTurns.set(conversation.id, { historyId, sessionId: session.id })
+    },
+    turnEnded: (conversation, outcome, answer) => {
+      const turn = chatTurns.get(conversation.id)
+      chatTurns.delete(conversation.id)
+      if (!turn) return
+      void changeHistory.end(conversation.workspaceId, turn.historyId, outcome)
+      void turnSessions.close(conversation.workspaceId, turn.sessionId, outcome === 'completed' ? answer || 'Finished.' : outcome === 'stopped' ? 'Stopped.' : 'Failed.')
+    },
     mappingCredentials: async (workspaceId, id) => {
       const response = await archdJson(`/api/mapping-attempts/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ workspaceId }) })
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
@@ -1066,7 +1117,7 @@ function setupIPC(): void {
       checkDeliveryMessage(body, project.id, id)
       const held = await holdTurn(project.id, id, 'ambio-chat', `ambio-chat:${conversationId}:${id}`)
       chatHolds.set(`${conversationId}:${id}`, held)
-      return directTurnPrompt(held.request, { projectName: project.name, projectRoot: project.rootPath, withConversation: false })
+      return directTurnPrompt(held.request, { withConversation: false })
     },
     workOrderEnded: async (conversationId, id, answer) => {
       const held = chatHolds.get(`${conversationId}:${id}`)
@@ -1943,9 +1994,11 @@ function setupIPC(): void {
       // everything in the prompt. A continued session already holds the
       // conversation; a fresh one is given it.
       const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
-      const place = { projectName: project.name, projectRoot: project.rootPath, ...(workPath !== project.rootPath ? { checkoutPath: workPath } : {}) }
-      const freshPrompt = held ? directTurnPrompt(held.request, { ...place, withConversation: true }) : prompt
-      if (held) prompt = resume ? directTurnPrompt(held.request, { ...place, withConversation: false }) : freshPrompt
+      // The turn's work session, opened and closed by Ambio.
+      const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
+      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true }) : prompt
+      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false }) : freshPrompt
+      let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
@@ -1996,6 +2049,14 @@ function setupIPC(): void {
       const plan = useAntigravityAcp ? { args: ['acp'], stdin: undefined, sessionId: undefined }
         : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
+      historyId = mapping ? undefined : await changeHistory.begin({
+        workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
+        agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
+      })
+      const endHistory = (state: DeliveryRun['state'], answer = '') => {
+        void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
+        void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
+      }
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
@@ -2004,10 +2065,18 @@ function setupIPC(): void {
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
-        ...(held ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => held.settle(ended.state === 'completed' ? turnAnswer(events) : undefined) } : {}),
+        ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
+          const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          endHistory(ended.state, answer)
+          return held?.settle(answer)
+        } } : {}),
       })
+      // A launch that never ran, or a run that had already happened, records nothing new.
+      if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       return { detail: run.detail, run }
       } catch (error) {
+        void changeHistory.end(project.id, historyId, 'failed')
+        void turnSessions.close(project.id, opened.id, 'Failed.')
         if (held) await held.settle(undefined).catch(() => {})
         throw error
       }
@@ -2555,6 +2624,7 @@ app.whenReady().then(() => {
     const launch = mcpLaunchSpec()
     for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
       try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+      try { refreshAgentGuidance(host, loadRecentProjects().map(project => project.rootPath).filter(Boolean)) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
     }
   }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.

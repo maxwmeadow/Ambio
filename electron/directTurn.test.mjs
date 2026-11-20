@@ -6,13 +6,13 @@ import path from 'node:path'
 import { directTurnPrompt, turnAnswer } from './directTurn.ts'
 import { attachmentReference } from '../src/shared/attachments.ts'
 
-const place = { projectName: 'Shop', projectRoot: path.resolve('shop'), withConversation: true }
+const place = { withConversation: true }
 
 test('a turn gives the agent the request itself, with no inbox to claim or reply through', () => {
   const prompt = directTurnPrompt({ note: 'How does checkout talk to payments?', mode: 'ask' }, place)
   assert.match(prompt, /How does checkout talk to payments\?/)
   assert.match(prompt, /This is a question\. Answer it; do not change files/)
-  assert.ok(prompt.includes(`"Shop" at ${place.projectRoot}`))
+  assert.doesNotMatch(prompt, /You are working on/, 'the agent already runs in the project')
   for (const word of ['get_inbox', 'reply_to_canvas', 'messageHandle', 'work order', 'lease', 'claim']) assert.ok(!prompt.includes(word), word)
 })
 
@@ -52,14 +52,13 @@ test('requested changes, attachments, map references and the sheet travel with t
   const prompt = directTurnPrompt({
     note: 'Build the plan', mode: 'build', selection, sentSheetName: 'Checkout plan', context: '{"sheet":"Checkout plan"}',
     review: { decision: 'reopened', note: 'Keep the old endpoint' }, priorReply: 'I removed the endpoint.',
-  }, { ...place, checkoutPath: path.join(dir, 'worktree') })
+  }, place)
   assert.match(prompt, /asked for changes:\n\nKeep the old endpoint/)
   assert.match(prompt, /The earlier answer was:\n\nI removed the endpoint\./)
   assert.match(prompt, /the pasted log/)
   assert.ok(prompt.includes(`File ${file}`))
   assert.match(prompt, /system "Payments" \(sys-1\)/)
   assert.match(prompt, /## Sheet "Checkout plan"[\s\S]*\{"sheet":"Checkout plan"\}/)
-  assert.ok(prompt.includes(`Git worktree at ${path.join(dir, 'worktree')}`))
 })
 
 test('a sheet too large for the prompt is read with Ambio\'s tools instead', () => {
@@ -76,4 +75,32 @@ test('the answer is the last thing the agent wrote', () => {
     { at: 4, kind: 'thinking', text: 'done' },
   ]), 'Checkout calls payments.')
   assert.equal(turnAnswer([{ at: 1, kind: 'tool', text: 'Read a.ts' }]), '')
+})
+
+test('a turn is the request and its mode rule, with no map briefing or reply guidance', () => {
+  const prompt = directTurnPrompt({ note: 'Add a PATCH route', mode: 'build' }, place)
+  assert.ok(prompt.startsWith('## Request'), prompt)
+  for (const word of ['start_work', 'update_work', 'Since you last worked here', 'Write concise']) assert.ok(!prompt.includes(word), word)
+  assert.match(directTurnPrompt({ note: 'Plan it', mode: 'propose' }, place), /it is not required/)
+})
+
+test('a sent sheet reaches the prompt as its build plan, notes and context names, not its frozen JSON', async () => {
+  const { sentSheetText } = await import('./directTurn.ts')
+  const frozen = JSON.stringify({
+    sheet: { name: 'Export' },
+    nodes: [
+      { id: 's1', type: 'system', name: 'Billing', planned: false, sheet: { x: 10, y: 20, scale: 1 }, liveFloor: { id: 's1', uri: 'sys://Platform API/Billing', layout: { x: 1, y: 2, scale: 1 } } },
+      { id: 'f1', type: 'file', name: 'api/routes.ts', planned: false, sheet: { x: 0, y: 0, scale: 1 }, liveFloor: { id: 'f1', uri: 'file://api/routes.ts', path: 'api/routes.ts' } },
+      { id: 'planned:p1', type: 'system', name: 'CSV Export', planned: true, sheet: { x: 5, y: 5, scale: 1 } },
+    ],
+    notes: [{ body: 'Keep HTTP in the API.', author: 'user' }],
+  })
+  const spec = '# Build spec - sheet "Export" (rev 3)\n\n## Target additions\n\n### system "CSV Export" [PLANNED]\n\n1 element(s) awaiting realization. Use Sheet containment and the live Floor context to place the design; Ambio reconciles automatically as code appears and the user watches members turn green.\n\n## Sheet placement in live Floor context\n```json\n' + frozen + '\n```\n'
+  const text = sentSheetText(`${frozen}\n${spec}`)
+  assert.equal(text, [
+    '# Build spec - sheet "Export" (rev 3)\n\n## Target additions\n\n### system "CSV Export" [PLANNED]\n\n1 element(s) awaiting realization.',
+    '## Notes on the sheet\n\n- (user) Keep HTTP in the API.',
+    'Shown on the sheet for context: Platform API > Billing; api/routes.ts',
+  ].join('\n\n'))
+  assert.equal(sentSheetText('{"sheet":"Checkout plan"}'), '{"sheet":"Checkout plan"}', 'anything else is passed on as it is')
 })
