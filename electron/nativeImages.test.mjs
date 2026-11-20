@@ -1,3 +1,4 @@
+import { claudeOpening } from './claudeAgentSdk.ts'
 import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
@@ -46,13 +47,13 @@ test('an image goes inline as base64; one too large or an SVG stays a path', () 
 test('Claude Code gets attached images as image blocks in its opening message, after the text', () => {
   const { image, notes } = attached()
   const plan = deliveryPlan('claude-code', { command: 'archd', args: [] }, 'ws', 'Check the work order', { attachments: [image, notes] })
-  const content = JSON.parse(plan.stdin).message.content
+  const content = claudeOpening(plan.sdk.prompt, plan.sdk.attachments).message.content
   assert.equal(content[0].type, 'text')
   assert.match(content[0].text, /^Check the work order\n\nThe image the person attached/)
   assert.deepEqual(content[1], { type: 'image', source: { type: 'base64', media_type: 'image/png', data: PNG.toString('base64') } })
   assert.equal(content.length, 2, 'a file is not an image; get_inbox gives it by path')
   // Without images the opening message is the plain prompt, as before.
-  assert.equal(JSON.parse(deliveryPlan('claude-code', { command: 'archd', args: [] }, 'ws', 'p', { attachments: [notes] }).stdin).message.content, 'p')
+  assert.equal(claudeOpening('p', [notes]).message.content, 'p')
 })
 
 test('Codex gets attached images as local image paths in its turn', async t => {

@@ -25,11 +25,11 @@ test("Claude Code's commands and skills are read where it keeps them, the projec
   assert.deepEqual(claudeCommands(scratch(), scratch()), [])
 })
 
-test('Claude Code runs a called command first; Ambio\u2019s request follows as the next message', () => {
+test('Claude Code SDK gets the command separately from the request', () => {
   const plan = deliveryPlan('claude-code', { command: 'archd', args: [] }, 'ws', 'Check the work order', { command: { name: 'deploy', args: 'staging' } })
-  assert.equal(JSON.parse(plan.stdin).message.content, '/deploy staging')
-  assert.equal(JSON.parse(plan.followUp).message.content, 'Check the work order')
-  assert.equal(deliveryPlan('claude-code', { command: 'archd', args: [] }, 'ws', 'p').followUp, undefined)
+  assert.deepEqual(plan.sdk.command, { name: 'deploy', args: 'staging' })
+  assert.equal(plan.sdk.prompt, 'Check the work order')
+  assert.equal(deliveryPlan('claude-code', { command: 'archd', args: [] }, 'ws', 'p').sdk.command, undefined)
 })
 
 test('Codex gets a called skill named in its text and sent beside it', async t => {
