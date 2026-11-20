@@ -3845,12 +3845,49 @@ test('Model Explorer outlines the map, filters it and follows the selection', as
 })
 
 /** Open Review Changes on a history the test supplies (the real one is read from Git by the app). */
-async function showHistory(entries: unknown[], maps: Record<string, unknown>) {
-  await page.evaluate(({ entries, maps }) => (window as any).__ambioHistoryStore.setState({
-    open: true, workspaceId: 'demo', loading: false, error: null, mapError: null, selected: null, commitFiles: {},
+async function showHistory(entries: unknown[], maps: Record<string, unknown>, commitFiles: Record<string, unknown> = {}) {
+  await page.evaluate(({ entries, maps, commitFiles }) => (window as any).__ambioHistoryStore.setState({
+    open: true, workspaceId: 'demo', loading: false, error: null, mapError: null, selected: null, commitFiles, detail: null,
     list: { git: true, rootPath: '/demo', entries }, maps,
-  }), { entries, maps })
+  }), { entries, maps, commitFiles })
 }
+
+test('Review Changes shows a commit as code only, unlike a conversation, and opens its files in Code', async () => {
+  const now = Date.now()
+  const conversation = { kind: 'conversation', id: 'c1', workspaceId: 'demo', rootPath: '/demo', title: 'Add item search',
+    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now - 50000, outcome: 'completed', turns: 1, before: 'a', after: 'b',
+    files: [{ path: 'src/api/routes.js', status: 'modified', additions: 6, deletions: 0 }] }
+  const commit = { kind: 'commit', id: '6dd6d0c1234567890abcdef1234567890abcdef', subject: 'Add PATCH quantity route', author: 'Max', at: now - 30000 }
+  await showHistory([commit, conversation], {}, { [commit.id]: [
+    { path: 'src/api/routes.js', status: 'modified', additions: 6, deletions: 0 },
+    { path: 'src/api/routes.test.js', status: 'added', additions: 65, deletions: 0 },
+  ] })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
+  const commitRow = panel.locator('.review-changes__commit')
+  await expect(commitRow).toContainText('6dd6d0c')
+  await expect(commitRow).toContainText('2 files +71 −0')
+  await expect(commitRow).not.toContainText('map')
+  await expect(commitRow.locator('.review-changes__commit-mark')).toHaveCount(1)
+  // The newest conversation opens with the panel, not the commit above it.
+  await expect(panel.locator('.review-changes__choices')).toHaveCount(1)
+  await expect(commitRow.locator('.review-changes__choices')).toHaveCount(0)
+  await panel.screenshot({ path: 'test-results/review-history-commit.png' })
+
+  await commitRow.locator('.review-changes__entry-head').click()
+  await expect.poll(() => page.evaluate(() => {
+    const store = (window as any).__ambioSourcePreviewStore.getState()
+    return store.visible ? store.tabs.filter((tab: { kind: string }) => tab.kind === 'diff').map((tab: { request: { path: string } }) => tab.request.path) : []
+  })).toEqual(['src/api/routes.js', 'src/api/routes.test.js'])
+  const codePanel = page.locator('.review-changes--code')
+  await expect(codePanel).toContainText('Add PATCH quantity route')
+  await expect(codePanel.locator('.review-changes__file')).toHaveCount(2)
+  await page.evaluate(() => {
+    const preview = (window as any).__ambioSourcePreviewStore.getState()
+    preview.requestClose(preview.tabs.map((tab: { id: string }) => tab.id))
+    preview.hide()
+  })
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
+})
 
 test('Review Changes is a history: each turn shows its map and code changes, and closing acknowledges nothing', async () => {
   const reviewButton = page.getByRole('button', { name: 'Review Changes', exact: true })
