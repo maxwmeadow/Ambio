@@ -173,6 +173,8 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 ## Agents and MCP
 
+- 🚧 `claude-agent-sdk` **Run Claude Code through the Claude Agent SDK and sign in to it from Ambio.** Follow [docs/CLAUDE_SDK_AND_SIGN_IN_PLAN.md](docs/CLAUDE_SDK_AND_SIGN_IN_PLAN.md): the SDK over the person's own installed `claude` (never the bundled binary), parity first, then a Sign in button running `claude auth login`. Shares the sign-in contract with `codex-sign-in` and `antigravity-sign-in`. **Done when** the plan's two Done-when sections hold. **Start** `electron/agentDrivers.ts` `claudeCode`, `electron/agentDelivery.ts` `start()`. (Max, 2026-11-19) (🚧 Codex, codex/claude-agent-sdk, 2026-11-19)
+
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
 - ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
