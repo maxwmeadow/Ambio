@@ -19,7 +19,10 @@ export function useCanvasFitView() {
         options.minZoom ?? state.minZoom, options.maxZoom ?? state.maxZoom, options.padding ?? .1)
       return setViewport(viewport, { duration: options.duration, ease: options.ease, interpolate: options.interpolate })
     }
-    return fitView({ ...options, includeHiddenNodes: true,
-      nodes: options.nodes ?? getNodes().filter(node => !node.hidden || node.data.renderBudgetHidden) })
+    const nodes = options.nodes ?? getNodes().filter(node => !node.hidden || node.data.renderBudgetHidden)
+    // Flow queues a fit until its nodes are measured; with nothing to frame
+    // (a new, empty sheet) that queue never resolves and holds the camera.
+    if (!nodes.length) return Promise.resolve(false)
+    return fitView({ ...options, includeHiddenNodes: true, nodes })
   }, [fitView, getNodes, getInternalNode, setViewport, store])
 }

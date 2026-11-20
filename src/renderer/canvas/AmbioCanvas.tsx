@@ -2936,6 +2936,21 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     return () => cancelAnimationFrame(frame)
   }, [fitView, getInternalNode, getViewport, nodesInitialized, rfNodes, sceneProjectId, overlaySheetId])
 
+  // Flow finishes a queued fit only once every node is measured. A scene with
+  // nothing on it never gets there - a new sheet opened while the Floor's
+  // first fit was still queued left the camera waiting on it - so release it.
+  // A sheet renders its own nodes, so this watches what Flow holds.
+  useEffect(() => {
+    const release = () => {
+      const { nodes, fitViewQueued, fitViewResolver } = reactFlowStore.getState()
+      if ((!fitViewQueued && !fitViewResolver) || nodes.some(node => !node.hidden)) return
+      reactFlowStore.setState({ fitViewQueued: false, fitViewOptions: undefined, fitViewResolver: null })
+      fitViewResolver?.resolve(false)
+    }
+    release()
+    return reactFlowStore.subscribe(release)
+  }, [reactFlowStore])
+
   // Live reframing - as files stream in from the watcher, gently fit the growing
   // graph so new nodes come into view at a sensible zoom, instead of leaving the
   // camera parked on the first node. Skips the initial 0→N population (handled by

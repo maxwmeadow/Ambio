@@ -402,7 +402,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `propose-recorded-runs` **Record a Propose and a Build run for `agents-draw-first`.** Codex Propose runs on kohler (2026-10-19/20) drew sheets before code; a recorded run with today's tools (nesting, moves, renames, review) would close that item's Done when. (2026-10-20)
 - ⬜ `windows-concurrent-check-flakes` **Worktree metadata and MCP proposal-placement fixtures can race under concurrent test load.** Full checks on 2026-10-20 missed worktree metadata and saw a rejected move return to a newly inferred cluster instead of the fixture’s original null parent; both pass in isolation. Related to `unassigned-regrouped`. (2026-10-20, chat/sheet validation)
 
-- ⬜ `branches-e2e-flake` **`mcp/e2e/branches.e2e.mjs` ("an agent reads every branch and reviews one") failed once in a full MCP run and passed alone.** Seen 2026-10-20 on Windows, after the native-branch merge; find what it waits on under load. (2026-10-20, run-needs-install checks) On 2026-11-19, main still hit a timeout, and the second branch test also hit `EBUSY` while removing its temporary checkout. (Codex, native sign-in checks)
 
 New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 
@@ -425,7 +424,6 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 
 - ⬜ `chatgpt-native-live-validation` **Verify ChatGPT sign-in and native plan usage with real accounts on packaged macOS/Windows/Linux.** Check browser consent, completed native Ask/Propose/Build, account-pinned history, renewal, limits, cancellation and revocation. [Windows development results](docs/testing/CHATGPT_WINDOWS_SMOKE.md) verify real-account sign-in, models, Ask/follow-up/tools, Propose, restart persistence, Build with action approvals, accepted review and a follow-up Build. Packaged cross-platform and OS keychain upgrades remain unverified. See [docs/CHATGPT_PLAN.md](docs/CHATGPT_PLAN.md). (2026-10-19, native ChatGPT integration)
 
-- ⬜ `proposal-placement-rejection-e2e` **MCP proposal placement test fails on main `99f8068`.** `mcp/e2e/proposalPlacement.e2e.mjs:94` expects a rejected move to restore a null parent from the initial snapshot, but gets a generated cluster ID. Reproduces on an isolated clean main and the ChatGPT branch; check the live parent versus the fixture snapshot before changing placement behavior. (2026-10-20, main integration checks)
 
 - ⬜ `chatgpt-callback-polish` **Style the browser sign-in callback page.** The loopback page in `electron/chatgptAuth.ts` currently returns plain text. Give success/failure a branded, readable page and a clear return-to-Ambio instruction without exposing callback parameters. (2026-10-19, live sign-in feedback)
 - ⬜ `chatgpt-setup-label` **Setup calls a ChatGPT OAuth connection “Your API key”.** Use the connection's authentication kind in the Ambio chat agent row so subscription users see ChatGPT plan wording. (2026-10-20, Windows live smoke)
@@ -435,11 +433,9 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 - ⬜ `dependency-audit-triage` **Triage the locked dependency audit.** Clean `npm ci` reports 33 advisories (10 moderate, 21 high, 2 critical); verify affected production paths and compatible upgrades before changing dependencies. (2026-10-20, canvas consolidation checks)
 - ⬜ `journal-waits-for-git-lock` **A file change waits (up to 10 s) for a running Git command before it is journaled, and ReindexFile broadcasts after journaling,** so while `git commit` holds `index.lock` with its message editor open, live file updates for that root arrive late. Consider broadcasting before journaling, or journaling asynchronously. `indexer/checkout.go`, `ReindexFile`. (2026-10-20, git-checkout-truth)
 
-- ⬜ `chat-delete-fixture-proxy` **Repair saved-chat deletion E2E fixture setup.** `tests/agent-chat/harness.e2e.mjs` constructs AgentChat without its required proxy, so `npm run test:chat` fails before exercising deletion (`onChatGPTFailure` on undefined). Constructor and fixture are unchanged from main `995f20c`; found in canvas final integration checks, 2026-10-23.
 
 - ⬜ `agent-discovery-packaged-validation` **Validate client discovery in packaged Windows/macOS/Linux launches.** Check clean/installed machines, sparse PATH, custom and inaccessible locations, native/npm installs, extension/desktop-only installs, and persistence across upgrades. [Implementation and Windows fixture evidence](docs/testing/AGENT_DISCOVERY_WINDOWS.md); CLI authentication and actual model/MCP turns remain part of provider smoke validation. (2026-10-23, discovery correction)
 
-- ⬜ `agent-settings-ui-e2e-drift` **Update three UI journeys for the new agent settings presentation.** `agent-chat.spec.ts` expects the provider editor before Add is chosen, `agent-discovery.spec.ts` expects the old Copilot (CLI) label, and `chatgpt.spec.ts` expects old consent wording. All three fail on an unchanged-main `908e488` app build as well as the review-pan branch; found in full UI validation (95 pass, 5 skip), 2026-10-23. Keep assertions for the actual flows; unrelated to canvas pan.
 
 ---
 
@@ -505,17 +501,15 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `antigravity-enterprise-auth` **Evaluate Antigravity's Enterprise, Gemini API key and Agent Platform sign-in.** The Google flow covers personal accounts. (2026-11-19, Antigravity sign-in)
 - ⬜ `antigravity-managed-runtime` **Evaluate a managed Antigravity CLI.** Current runs and sign-in use the installed CLI and its default profile. (2026-11-19, Antigravity sign-in)
 
-- ⬜ `windows-branch-mcp-timeout` **Investigate the branch review MCP request timeout on Windows.** The first `branches.e2e.mjs` test timed out on `main` at `def1c0e` in serial as well as in the parallel sign-in check. (2026-11-19)
-- ⬜ `windows-daemon-suite-timeouts` **Recheck the Go API and live Delve tests on a quiet Windows runner.** The full suite timed out in `internal/api`, and Delve failed to send its initialized event during concurrent sign-in checks. (2026-11-19)
 - ⬜ `agent-turn-retry-receipt` The generic Try again after a failed external turn requests the same message and revision, which returns the old run receipt. Offer an explicit resend that creates a new turn while preserving the failed run. (2026-11-19, Claude sign-in)
 - 👤 `claude-native-sign-in-live-check` Complete the browser flow with a Claude account on Windows and macOS, check the terminal sees the same account, then sign out. The stand-in tests cover submit, cancel and logout, and a real Windows CLI confirmed piped login reaches Anthropic's page. (2026-11-19)
 - ⬜ `claude-sdk-live-controls` After the SDK migration, change model and permission mode in a live Claude session with `setModel` and `setPermissionMode`. (2026-11-19)
 - ⬜ `claude-sdk-catalog` After the SDK migration, use `supportedModels()` and `supportedCommands()` for Claude's model and command lists. (2026-11-19)
 - ⬜ `claude-sdk-usage` After the SDK migration, check plan limits from the SDK instead of running `claude -p /usage`. (2026-11-19)
-- ⬜ `windows-e2e-preexisting` **Ten Playwright specs fail on Windows on main (be52a29) as well:** canvas.spec "presents project navigation as a desktop workbench launcher", "project chrome stays quiet and chat uses the reclaimed footer space", "Delete on a sheet proposes removing live code", "asking a question tells the agent not to change anything" (the note lacks its "This is a question." preamble), "setup maps a codebase with an agent Ambio runs and follows it live"; notes.spec; sheet-authoring.spec (drag and click); sheet-drop-release.spec (drop and resize). "drags a root node fluidly" is flaky under the full run. (2026-11-20)
 
 ## Done log
 
+- 2026-11-20 `e2e-clean` Every suite passes on Windows, twice: types, unit, Ambio chat, MCP end-to-end, the Go daemon and Playwright (the four skipped are the opt-in scale benchmarks). Fixed a stuck camera fit on an empty sheet; brought ten Playwright specs up to date with Review Changes history, scoped sheets, the project search label, Ask turns, the shared turn card in mapping and the `note` op; made the root-node drag and container drop wait for the opening camera fit; and let the linked-worktree watcher test ignore Windows' late report of its own fixture commit. (`claude/fix-e2e`)
 - 2026-11-20 `approve-action-retire` Removed the MCP `approve_action` tool and the `AMBIO_RUN_MESSAGE_ID` variable that offered it; Claude asks through the Agent SDK, and Codex runs no longer see a tool meant for Claude's host. (`claude/retire-approve-action`)
 - 2026-11-20 `claude-agent-sdk` Claude Code runs through the Claude Agent SDK over the installed executable, with permissions and questions through `canUseTool`; the SDK is approved by name under MPL-2.0 and its platform binaries are not packaged. Live parity passed on Windows. (`claude/native-sign-in`)
 - 2026-11-19 `claude-native-sign-in` Added Claude Code's own sign-in and account status to Settings, its guide and signed-out turns. The TypeScript SDK migration is pending a packaging decision. (`codex/claude-agent-sdk`)

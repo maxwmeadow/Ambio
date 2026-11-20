@@ -91,7 +91,7 @@ async function revealFileNode(nodeId: string) {
 const SENDS_A_MESSAGE = new Set([
   'a map change the code disagrees with offers the work order that makes it match',
   'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
-  'asking a question tells the agent not to change anything',
+  'asking a question sends an Ask turn, so the agent is told not to change anything',
 ])
 
 test.beforeEach(async ({}, testInfo) => {
@@ -1318,7 +1318,7 @@ test('presents project navigation as a desktop workbench launcher', async () => 
   await expect(openCodebase).toBeVisible()
   await expect(page.getByText('Draw it, and your agent builds it')).toBeVisible()
   await expect(page.getByText('Agents show you the plan first')).toBeVisible()
-  await expect(page.getByText('Review changes on the map')).toBeVisible()
+  await expect(page.getByText('See what every turn changed')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open logs' })).toHaveCount(0)
   await expect(page.locator('button button')).toHaveCount(0)
 
@@ -2996,6 +2996,9 @@ test('supports click, pane deselection, and partial lasso selection', async () =
 
 test('drags a root node fluidly and keeps its persisted final frame', async () => {
   const node = page.locator('.react-flow__node[data-id="sys_shared"]')
+  // Measured during the opening camera fit, the box is stale: the press misses
+  // the node and the fit's own movement looks like the drag.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const before = await node.boundingBox()
   expect(before).not.toBeNull()
   if (!before) return
@@ -3028,6 +3031,7 @@ test('persists a container reparenting drop as one layout batch', async () => {
 
   const source = page.locator('.react-flow__node[data-id="sys_shared"]')
   const target = page.locator('.react-flow__node[data-id="sys_canvas"]')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const sourceBox = await source.boundingBox()
   const targetBox = await target.boundingBox()
   expect(sourceBox).not.toBeNull()
@@ -4291,7 +4295,7 @@ test('project chrome stays quiet and chat uses the reclaimed footer space', asyn
   await expect(project).toHaveAttribute('title', longName)
   await expect(project.locator('strong')).toHaveText(longName)
   expect(await project.locator('strong').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
-  for (const name of ['Review Changes', 'Search', 'Fit view']) {
+  for (const name of ['Review Changes', 'Search the project', 'Fit view']) {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(900)
@@ -4506,6 +4510,12 @@ test('Delete on a sheet proposes removing live code, listed and restorable', asy
   page.on('request', request => {
     if (request.url().includes('/removals/sys_shared') && request.method() === 'DELETE') restored = true
   })
+  // A sheet shows only its own scope, so this one holds Shared Types as a member.
+  await page.route(/\/api\/sheets\/sheet_new\?/, route => route.fulfill({ json: {
+    sheet: { id: 'sheet_new', workspaceId: 'demo', name: 'New system', purpose: '', kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 2, updatedAt: 2 },
+    elements: [{ id: 'member_shared', sheetId: 'sheet_new', systemId: 'sys_shared', fileId: null, infraId: null, symbolRef: null, label: 'Shared Types', positionX: 0, positionY: 0, width: null, height: null }],
+    annotations: [], planned: [], plannedEdges: [], layouts: [], removals: [],
+  } }))
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 900, y: 600 } })
   await page.getByRole('menuitem', { name: 'New System Here…' }).click()
   await expect(page.locator('.react-flow__node[data-id^="planned:"]').first()).toBeVisible()
@@ -4721,8 +4731,8 @@ test('an agent\'s own questions are answered with its choices or in the user\'s 
   await expect(card).toHaveCount(0)
 })
 
-test('asking a question tells the agent not to change anything', async () => {
-  let sent: { note?: string } | undefined
+test('asking a question sends an Ask turn, so the agent is told not to change anything', async () => {
+  let sent: { note?: string; mode?: string } | undefined
   await page.route(/\/api\/canvas\/send$/, async route => {
     sent = route.request().postDataJSON()
     await route.fulfill({ json: { ...sent, workspaceId: 'demo', status: 'queued', createdAt: 5 } })
@@ -4734,7 +4744,10 @@ test('asking a question tells the agent not to change anything', async () => {
   await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Why does checkout call the MCP server?')
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
-  await expect.poll(() => sent?.note).toMatch(/^This is a question\. .*\n\nWhy does checkout call the MCP server\?$/s)
+  // The turn keeps what the person wrote; Ambio adds the Ask rule to the
+  // agent's prompt when it starts the turn (electron/directTurn.ts).
+  await expect.poll(() => sent?.mode).toBe('ask')
+  expect(sent?.note).toBe('Why does checkout call the MCP server?')
 })
 
 test('New System Here draws a planned system on a new sheet, ready to send', async () => {
@@ -4805,21 +4818,22 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
     ipcMain.handle('agent:deliver', (_event, request) => { state.delivered.push(request); return { detail: 'Agent launched.' } })
     ipcMain.removeHandler('agent:delivery-runs')
     const root = 'C:\\work\\demo'
-    ipcMain.handle('agent:delivery-runs', () => state.delivered.map(request => ({ key: 'mapping-run', workspaceId: request.workspaceId, messageId: request.messageId, revision: 'initial', hostId: request.hostId, rootPath: root, state: 'running', detail: 'Agent launched.', logPath: '', startedAt: 1 })))
+    // Real times: the turn card says when a run has gone quiet for a minute.
+    const started = Date.now()
+    ipcMain.handle('agent:delivery-runs', () => state.delivered.map(request => ({ key: 'mapping-run', workspaceId: request.workspaceId, messageId: request.messageId, revision: 'initial', hostId: request.hostId, rootPath: root, state: 'running', detail: 'Agent launched.', logPath: '', startedAt: started })))
     ipcMain.removeHandler('agent:delivery-events')
     // Events arrive while the run goes on, the way the runner keeps them: an
     // item with an id (a tool call, the text being written) is updated in
     // place, so a later read can change a row that was already read.
-    const started = Date.now()
     const log = [
-      [0, { at: 5, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'inProgress' }],
-      [0, { at: 6, id: 'live:1', kind: 'text', text: 'I will look at the', live: true }],
-      [1200, { at: 7, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'completed' }],
-      [1200, { at: 8, id: 'live:1', kind: 'text', text: 'I will look at the architecture first, then read the entry point.' }],
-      [1200, { at: 9, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'inProgress' }],
-      [2500, { at: 10, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'completed' }],
-      [2500, { at: 11, id: 'claude:c', kind: 'tool', text: 'Subagent · Grep · TODO', status: 'completed' }],
-      [2500, { at: 12, id: 'claude:d', kind: 'tool', text: 'Bash · npm test', status: 'failed', exitCode: 1, output: 'one test failed' }],
+      [0, { at: started + 5, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'inProgress' }],
+      [0, { at: started + 6, id: 'live:1', kind: 'text', text: 'I will look at the', live: true }],
+      [1200, { at: started + 7, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'completed' }],
+      [1200, { at: started + 8, id: 'live:1', kind: 'text', text: 'I will look at the architecture first, then read the entry point.' }],
+      [1200, { at: started + 9, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'inProgress' }],
+      [2500, { at: started + 10, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'completed' }],
+      [2500, { at: started + 11, id: 'claude:c', kind: 'tool', text: 'Subagent · Grep · TODO', status: 'completed' }],
+      [2500, { at: started + 12, id: 'claude:d', kind: 'tool', text: 'Bash · npm test', status: 'failed', exitCode: 1, output: 'one test failed' }],
     ] as const
     ipcMain.handle('agent:delivery-events', (_event, _workspace, _key, after: number) => {
       const events: Array<{ id?: string }> = []
@@ -4908,26 +4922,30 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
   await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
-  await expect(activity).toContainText('Claude Code CLI is mapping the project')
-  await expect(activity).toContainText('get_architecture')
+  // The run is the agent's turn card, as in the conversation.
+  const card = activity.locator('.ambio-turn')
+  await expect(card).toHaveAttribute('aria-label', /^Claude Code CLI working/)
+  const steps = activity.locator('.ambio-turn__tool')
+  await expect(steps.filter({ hasText: 'Get architecture' })).toHaveCount(1)
   // A later event shows up without leaving the step, with the project's own path.
-  await expect(activity).toContainText('Read, src/app.ts', { timeout: 10_000 })
+  const read = steps.filter({ has: page.locator('.ambio-turn__tool-name', { hasText: /^app\.ts$/ }) })
+  await expect(read).toHaveCount(1, { timeout: 10_000 })
+  await expect(read.locator('.ambio-turn__target')).toHaveText('src')
   // Rows already shown are updated in place: the text being written becomes
   // the whole message, and a tool call shows how it went.
-  const rows = activity.getByRole('listitem')
-  await expect(rows.filter({ hasText: 'I will look at the architecture first' })).toHaveCount(1)
-  await expect(activity.locator('.ambio-map-activity__speech--live')).toHaveCount(0)
-  await expect(rows.filter({ hasText: 'get_architecture' })).toContainText('done')
-  // Each agent's tools get their own badge, a subagent's work is marked, and a failure is said.
-  const tests = rows.filter({ hasText: 'npm test' })
-  await expect(tests.locator('.ambio-map-activity__badge')).toHaveText('Run')
-  await expect(tests).toContainText('failed, exit 1')
-  await expect(tests).toHaveAttribute('data-status', 'failed')
-  const grep = rows.filter({ hasText: 'TODO' })
-  await expect(grep.locator('.ambio-map-activity__badge')).toHaveText('Search')
-  await expect(grep.locator('.ambio-map-activity__subagent')).toHaveText('Subagent')
-  await expect(rows.filter({ hasText: 'C:\\work\\demo' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Claude Code CLI is mapping this project' })).toBeVisible()
+  await expect(activity.locator('li[data-kind="text"]').filter({ hasText: 'I will look at the architecture first' })).toHaveCount(1)
+  await expect(activity.locator('li[data-live="true"]')).toHaveCount(0)
+  await expect(steps.filter({ hasText: 'Get architecture' }).locator('.ambio-turn__state')).toHaveCount(0)
+  // Each step says what kind of work it was, a subagent's work is marked, and a failure is said.
+  const tests = steps.filter({ hasText: 'npm test' })
+  await expect(tests.locator('.ambio-turn__verb')).toHaveText('Run')
+  await expect(tests.locator('.ambio-turn__state[data-failed]')).toHaveText('failed, exit 1')
+  const grep = steps.filter({ hasText: 'TODO' })
+  await expect(grep.locator('.ambio-turn__verb')).toHaveText('Search')
+  await expect(grep.locator('.ambio-turn__subagent')).toHaveText('Subagent')
+  await expect(activity).not.toContainText('C:\\work\\demo')
+  await expect(card).not.toContainText('Nothing new for')
+  await expect(page.getByRole('heading', { name: 'Project mapping with Claude Code CLI' })).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Agent setup steps' }).getByRole('tab')).toHaveCount(3)
   await expect(page.getByRole('tablist', { name: 'Agent setup steps' })).not.toContainText('restart', { ignoreCase: true })
   await expect(mascot).toHaveCount(0)
@@ -4938,7 +4956,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   mappingAttempt.state = 'submitted'
   mappingAttempt.proposalId = 'mapping-ui'
   mappingAttempt.systemCount = 7
-  await expect(activity).toContainText('Map submitted — closing the agent session')
+  await expect(activity).toContainText('Map submitted. Closing the agent session.')
   await expect(activity).toContainText('7 systems')
   await expect(page.getByRole('tab', { name: 'Map project' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Review architecture' })).toHaveCount(0)
@@ -4956,7 +4974,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await page.screenshot({ path: 'test-results/setup-mapping-settled.png' })
   await page.getByRole('tab', { name: /Map project/ }).click()
   await expect(page.getByRole('heading', { name: 'Project mapping is complete' })).toBeVisible()
-  await expect(activity).toContainText('finished its run')
+  await expect(activity).toContainText('Mapping session finished')
   await page.getByRole('tab', { name: /Review$/ }).click()
   const mappedProposal = {
     id: 'mapping-ui', workspaceId: 'demo', currentRevision: 1,

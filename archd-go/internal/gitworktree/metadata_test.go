@@ -41,6 +41,19 @@ func TestMetadataWatcherIgnoresAStatusInALinkedWorktree(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = watcher.Close() })
+	// Windows can report the fixture's own commit (its branch ref) after the
+	// watcher starts. Let that settle so only the status below is observed.
+	for quiet := time.After(500 * time.Millisecond); ; {
+		select {
+		case <-watcher.Changes():
+			quiet = time.After(500 * time.Millisecond)
+			continue
+		case err := <-watcher.Errors():
+			t.Fatalf("watch Git metadata: %v", err)
+		case <-quiet:
+		}
+		break
+	}
 
 	// A tracked file with a new timestamp: status refreshes the index.
 	later := time.Now().Add(time.Minute)
