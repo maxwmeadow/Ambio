@@ -3,6 +3,7 @@ import { createContext, useContext, useEffect, useRef, useState, type ReactNode 
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
 import type { ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
+import { AgentSignIn } from './AgentSignIn'
 import { AgentMessageContent } from './AgentMessageContent'
 import { InboxIcon } from './InboxIcon'
 import { inputSummary, isGenericTool, projectPath, statusLabel, STEP_VERBS, stepsSummary, toolActivityLabel, toolRow, toolWords } from './agentActivity'
@@ -28,6 +29,7 @@ export interface WorkItem {
   output?: string
   diff?: string
   fileTargets?: AgentFileTarget[]
+  signIn?: DeliveryEvent['signIn']
   runId?: string
   /** Still being written; the caret follows it. */
   live?: boolean
@@ -42,7 +44,7 @@ const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'ru
 export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0, runId?: string): WorkItem[] =>
   events.map((event, index) => {
     const failedTool = event.kind === 'error' && !!event.id
-    return { key: event.id ?? `${event.at}:${offset + index}`, kind: failedTool ? 'tool' : event.kind, text: event.text, status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode, input: event.input, output: event.output, diff: event.diff, live: event.live, fileTargets: event.fileTargets, runId }
+    return { key: event.id ?? `${event.at}:${offset + index}`, kind: failedTool ? 'tool' : event.kind, text: event.text, status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode, input: event.input, output: event.output, diff: event.diff, live: event.live, fileTargets: event.fileTargets, signIn: event.signIn, runId }
   })
 
 export const chatWorkItems = (parts: ChatPart[]): WorkItem[] =>
@@ -252,6 +254,7 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
   // left the answer under the open work, and dropping its closing text made
   // the last run of steps the one under way again, so it sprang back open.
   const folded = !!answer
+  const signIn = !working ? work.find(item => item.signIn)?.signIn : undefined
   return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     <div className="ambio-inbox__reply-heading">
       <InboxIcon name="agent" size={16} /><strong>{agent}</strong>
@@ -267,6 +270,7 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
         {status && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
         {(footer || actions) && <div className="ambio-turn__footer">{actions}{footer}</div>}
       </>}
+    {signIn && <AgentSignIn hostId={signIn} compact />}
     {answer && <AgentMessageContent text={answer.text} mapLinks={mapLinks} />}
   </section>
 }

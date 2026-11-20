@@ -1,5 +1,8 @@
 import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { AgentSignIn } from './agentSignIn'
+import { codexSignIn } from './codexSignIn'
+import type { AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
 import { brandImage } from './branding'
@@ -96,6 +99,7 @@ const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep)
 let agentChat: AgentChat | undefined
+let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
@@ -971,6 +975,7 @@ function createWindow(): void {
     terminalGeneration++
     terminals.close()
     mainWindow = null
+    void agentSignIn?.cancelAll()
   })
   mainWindow.webContents.on('did-start-loading', () => {
     terminalGeneration++
@@ -1812,6 +1817,33 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  const signIn = new AgentSignIn({
+    codex: codexSignIn({
+      launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
+      openBrowser: url => shell.openExternal(url),
+      hasActiveRun: () => deliveryRunner.hasActiveHost('codex'),
+    }),
+  }, state => {
+    if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('agent-sign-in:changed', state)
+  })
+  agentSignIn = signIn
+  const signInHandler = <T extends unknown[]>(channel: string, action: (hostId: AgentSignInHost, ...args: T) => unknown) => {
+    ipcMain.handle(`agent-sign-in:${channel}`, (event, hostId: AgentSignInHost, ...args: T) => {
+      const frame = event.senderFrame
+      const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+      const page = frame?.url ? new URL(frame.url) : undefined
+      if (page) { page.search = ''; page.hash = '' }
+      const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
+      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Sign-in requires the Ambio workbench.')
+      if (!CLI_CLIENTS.some(client => client.id === hostId)) throw new Error('Unknown sign-in client.')
+      return action(hostId, ...args)
+    })
+  }
+  signInHandler('status', (hostId, refresh?: boolean) => signIn.status(hostId, refresh === true))
+  signInHandler('start', (hostId, method?: 'device-code') => signIn.start(hostId, method))
+  signInHandler('submit-code', (hostId, code: string) => signIn.submitCode(hostId, code))
+  signInHandler('cancel', hostId => signIn.cancel(hostId))
+  signInHandler('sign-out', hostId => signIn.signOut(hostId))
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
     () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
@@ -1853,9 +1885,21 @@ function setupIPC(): void {
     if (!client) return { ok: false, detail: 'Unknown runnable client.' }
     const result = await dialog.showOpenDialog({ title: `Locate the executable for ${client.label}`, properties: ['openFile', 'showHiddenFiles'] })
     if (result.canceled || !result.filePaths.length) return { ok: false, detail: 'Cancelled.' }
-    return setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    const selected = await setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    if (selected.ok && hostId === 'codex') {
+      await signIn.cancel(hostId)
+      signIn.invalidate(hostId)
+    }
+    return selected
   })
-  ipcMain.handle('agent:clear-executable', (_event, hostId: string) => clearExecutableOverride(CONFIG_DIR, hostId))
+  ipcMain.handle('agent:clear-executable', async (_event, hostId: string) => {
+    const cleared = clearExecutableOverride(CONFIG_DIR, hostId)
+    if (cleared.ok && hostId === 'codex') {
+      await signIn.cancel(hostId)
+      signIn.invalidate(hostId)
+    }
+    return cleared
+  })
   const mappingRecoveryBefore = Date.now()
   const mappingRecoveries = new Map<string, Promise<void>>()
   const recoverMappingAttempts = (workspaceId: string): Promise<void> => {
@@ -2057,6 +2101,7 @@ function setupIPC(): void {
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
+      if (request.hostId === 'codex' && signIn.isSigningOut('codex')) throw new Error('Wait until Codex signs out before starting a turn.')
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
@@ -2660,7 +2705,7 @@ app.on('before-quit', event => {
   if (!chatShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { chatShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -2673,7 +2718,7 @@ app.on('before-quit', event => {
 const shutdownOnSignal = () => {
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { stopArchd(); process.exit(0) })
+  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

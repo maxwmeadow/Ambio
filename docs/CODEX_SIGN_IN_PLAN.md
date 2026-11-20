@@ -1,6 +1,6 @@
 # Codex: sign in from Ambio through the App Server
 
-Status: planned (Max, 2026-11-19). One of three parallel plans; the others are
+Status: implementation on `codex/codex-sign-in` is ready for an interactive Windows account check (plan by Max, 2026-11-19). One of three parallel plans; the others are
 [CLAUDE_SDK_AND_SIGN_IN_PLAN.md](CLAUDE_SDK_AND_SIGN_IN_PLAN.md) and
 [ANTIGRAVITY_SIGN_IN_PLAN.md](ANTIGRAVITY_SIGN_IN_PLAN.md). They share the
 sign-in contract at the end of this file.
@@ -152,6 +152,11 @@ work; the checks in `AGENTS.md` pass.
 - `CHANGELOG.md` (Unreleased): "Sign in to Codex with ChatGPT from Ambio".
 - `WORK.md`: remove the item, add a Done log line; anything noticed goes to
   the Inbox.
+
+For branch reconciliation, the implementation adds optional `canSignOut` and
+`canUseDeviceCode` state fields. A provider reports `canSignOut` for the
+current account, and the browser flow requests device code through
+`start(hostId, 'device-code')`.
 
 ---
 

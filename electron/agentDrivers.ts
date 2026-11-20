@@ -1,3 +1,4 @@
+import { CODEX_SIGN_IN_MESSAGE } from './codexProtocol.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import { delimiter, join } from 'node:path'
@@ -533,7 +534,13 @@ const codex: AgentDriver = {
     const message = parse(line)
     if (!message) return NOTHING
     if (message.type === 'thread.started' && typeof message.thread_id === 'string') return { sessionId: message.thread_id, events: [] }
-    if (message.type === 'turn.failed' || message.type === 'error') return { events: [{ kind: 'error', text: prose(String(message.error?.message ?? message.message ?? 'The turn failed.')) }] }
+    if (message.type === 'turn.failed' || message.type === 'error') {
+      const text = String(message.error?.message ?? message.message ?? 'The turn failed.')
+      if (message.type === 'turn.failed' && /^unexpected status 401 Unauthorized:/i.test(text)) {
+        return { events: [{ kind: 'error', text: CODEX_SIGN_IN_MESSAGE, signIn: 'codex' }] }
+      }
+      return { events: [{ kind: 'error', text: prose(text) }] }
+    }
     const item = message.type === 'item.completed' || message.type === 'item.started' ? message.item : undefined
     if (!item) return NOTHING
     const finished = message.type === 'item.completed'

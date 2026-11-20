@@ -10,6 +10,36 @@ controls follow-up is on `codex/unify-codex`, branched from local
 The pre-merge corrections are on `codex/unify-codex-fixes`, from local
 `trial/unify-all` (`50b85c7`).
 
+## Native ChatGPT sign-in on Windows
+
+On 2026-11-19, the standalone `codex-cli 0.162.1` generated the v2 account
+schemas. With a temporary `CODEX_HOME` and file-backed credentials, Ambio read
+signed-out status, received a browser login URL on `auth.openai.com`, and
+canceled back to signed-out status. With both Codex callback ports occupied,
+Ambio received a device code and canceled that flow too. Terminal
+`codex login status` reported signed out in the same isolated profile. In a
+second isolated profile, `account/logout` removed a synthetic API-key login
+created by the CLI, and the terminal then reported signed out.
+
+A signed-out App Server turn failed with
+`httpConnectionFailed.httpStatusCode: 401`. Exec produced a terminal
+`turn.failed` event with an unauthorized response. Both routes now offer
+sign-in after the failed turn. Tests with a fake server cover matching login
+completion, account and plan display, cancellation, fallback and sign-out.
+An Electron smoke check with fixture IPC confirmed the Settings card can
+start sign-in, show a device code and Copy, and return to Sign in on cancel.
+
+Interactive Windows qualification still needs a ChatGPT account. In an
+isolated profile, complete sign-in from Settings → Agents, confirm the
+account through `codex login status`, run a Build turn, then sign out from
+Ambio and confirm the terminal reports signed out.
+
+Type checking, the unit suite, the app build and Go vet passed. The broader
+Windows runs had Go API, linked-worktree watcher, MCP branch review and
+agent-delivery Playwright failures. The MCP branch review and Playwright
+failures reproduced on main. The MCP mapping and Go Delve checks passed
+on a targeted rerun.
+
 ## Behavior
 
 - New Codex conversations use the installed CLI's App Server. This inherits the

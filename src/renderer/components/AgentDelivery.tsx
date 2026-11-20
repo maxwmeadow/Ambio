@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { AgentSignIn } from './AgentSignIn'
 import { createPortal } from 'react-dom'
 import { CHAT_DELIVERY, DESTINATION_GUIDE, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
@@ -385,6 +386,7 @@ function DestinationGuide({ name, guideId, accessHost, picker, intro, onClose, o
         {!intro && <button type="button" className="ambio-guide__close" aria-label="Close" onClick={onClose}><InboxIcon name="close" size={14} /></button>}</header>
       <div className="ambio-guide__picker"><span>Agent</span>{picker}</div>
       {accessHost && <div className="ambio-guide__access"><AgentAccessChoices host={accessHost} /></div>}
+      {guideId === 'codex' && <AgentSignIn hostId="codex" />}
       <DestinationGuideBody guideId={guideId} />
       <footer className="ambio-guide__footer">
         {intro

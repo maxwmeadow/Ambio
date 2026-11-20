@@ -995,6 +995,16 @@ memory) and are answered in the panel (`store/agentPermissionStore.ts`).
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
 App Server. The connection initializes with Ambio's own client identity, then
 starts or resumes a provider thread in the conversation's existing checkout.
+
+Codex sign-in uses a separate stdio process in `codexSignIn.ts` and the
+shared provider registry in `agentSignIn.ts`. The account process uses the
+selected CLI and Codex's own profile. It opens the ChatGPT authorization page
+and can switch to a device code when the browser callback is blocked or the
+person asks for a code. Codex stores its credentials and reports the
+account and plan. An in-memory status cache is shared across Settings →
+Agents, the agent guide and turns that report an authentication error. Sign-out
+is available once Ambio-launched Codex turns across all projects have finished.
+
 Each run owns one process; subsequent runs resume that provider thread. Receipts
 pin the connection per conversation (legacy receipts mean exec); exec is an
 explicit choice for a new conversation. Native errors never replay a prompt

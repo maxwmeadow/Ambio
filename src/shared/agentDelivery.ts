@@ -155,6 +155,8 @@ export interface DeliveryEvent {
   text: string
   /** Text the agent is still writing; replaced as it grows and dropped when the message is complete. */
   live?: boolean
+  /** On an error: the agent is signed out; the turn offers its sign-in. */
+  signIn?: import('./agentSignIn').AgentSignInHost
 }
 
 export interface DeliveryRequest {
@@ -300,7 +302,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     ],
   },
   codex: {
-    need: ['Codex installed on this computer and signed in. Nothing needs to be open.'],
+    need: ['Codex installed on this computer.'],
     how: [...STARTED('Codex'), 'Send corrections while it works. Send /review to have Codex review your current changes and report its findings here.'],
     can: [
       'Ask and Propose: can read and run anything to answer, and is told not to change files.',
