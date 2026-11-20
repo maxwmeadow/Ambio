@@ -22,6 +22,15 @@ Windows, `agy` 1.5.8, 2026-11-19. [Google Antigravity's ACP authentication refer
   verification after the CLI exits, invalid links and codes, cancellation
   of the process tree, timeout, and signed-out failures in ACP and print.
 
+## Real signed-out status probe
+
+Windows, agy 1.5.13. Ambio's provider reported signed in for the normal
+Windows profile. The same provider reported signed out after 1.15 seconds
+with a temporary home and the CLI's SSH environment, well before the
+15-second fallback. The status call did not request a browser. Starting
+sign-in in that environment delivered the Google URL to a stub browser
+opener, reached the code prompt, and returned signed out after cancellation.
+
 ## Live acceptance pending
 
 Starting with a signed-out default profile on Windows, open Settings → Agents,
