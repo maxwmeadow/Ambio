@@ -5,7 +5,10 @@ import { layoutForSceneNode } from './sheetFromSelection.ts'
 
 type SheetScene = Pick<FloorModel, 'systems' | 'files' | 'infraNodes' | 'dependencies' | 'layouts'>
 
-/** Keep the live context referenced by visible sheets and the contents of its systems. */
+/**
+ * Keep the live context referenced by visible sheets and the contents of its
+ * containers: systems, and infrastructure with what it hosts.
+ */
 export function scopeSheetScene(
   model: SheetScene,
   members: Iterable<string>,
@@ -15,23 +18,26 @@ export function scopeSheetScene(
 ): SheetScene {
   const ids = new Set(members)
   if (ids.size === 0) return { systems: [], files: [], infraNodes: [], dependencies: [], layouts: [] }
-  const systemIds = new Set(model.systems.map(system => system.id))
+  const containerIds = new Set([...model.systems.map(system => system.id), ...model.infraNodes.map(infra => infra.id)])
   const layouts = new Map(model.layouts.map(layout => [layout.nodeId, layout]))
   const children = new Map<string, string[]>()
-  const addChild = (id: string, parentId: string | null) => {
-    if (!parentId || !systemIds.has(parentId)) return
+  const addChild = (id: string, parentId: string | null | undefined) => {
+    if (!parentId || !containerIds.has(parentId)) return
     const siblings = children.get(parentId)
     if (siblings) siblings.push(id)
     else children.set(parentId, [id])
   }
   for (const system of model.systems) {
     addChild(system.id, system.parentId)
-    addChild(system.id, layouts.get(system.id)?.parentNodeId ?? null)
+    addChild(system.id, layouts.get(system.id)?.parentNodeId)
   }
   for (const file of model.files) {
     addChild(file.id, file.systemId)
-    addChild(file.id, layouts.get(file.id)?.parentNodeId ?? null)
+    addChild(file.id, layouts.get(file.id)?.parentNodeId)
   }
+  for (const infra of model.infraNodes) addChild(infra.id, layouts.get(infra.id)?.parentNodeId)
+  // Hosting the Floor places from RUNS_ON/DEPLOYS_TO but has not saved yet.
+  for (const node of floorNodes) addChild(node.id, node.parentId)
   // Set iteration also visits entries added while walking the descendants.
   for (const id of ids) {
     for (const child of children.get(id) ?? []) ids.add(child)
