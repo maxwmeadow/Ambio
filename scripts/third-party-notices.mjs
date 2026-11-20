@@ -62,13 +62,31 @@ function licenseTexts(dir) {
     .map(name => fs.readFileSync(path.join(dir, name), 'utf8').trim())
 }
 
+/** Whole npm packages omitted by the root package's Electron Builder file list. */
+export function npmPackageExcluded(name, files) {
+  const patterns = Array.isArray(files) ? files : [files]
+  return patterns.some(pattern => {
+    // Ignore an exclusion for a specific file or subfolder. The package can
+    // still ship, and still needs its license checked.
+    const directory = typeof pattern === 'string' && /^!(node_modules\/.*)\/\*\*(?:\/\*)?$/.exec(pattern)
+    return !!directory && path.posix.matchesGlob(`node_modules/${name}`, directory[1])
+  })
+}
+
 function npmPackages() {
+  const { build } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
   const tree = JSON.parse(execFileSync('npm', ['ls', '--omit=dev', '--all', '--json'], {
     cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, shell: process.platform === 'win32',
   }))
   const found = new Map()
   const walk = node => {
     for (const [name, child] of Object.entries(node.dependencies ?? {})) {
+      if (npmPackageExcluded(name, build?.files)) {
+        // A dependency of an excluded package may still be copied by the
+        // packager (for example, from the top-level node_modules).
+        walk(child)
+        continue
+      }
       const key = `${name}@${child.version}`
       if (found.has(key)) continue
       const dir = path.join(ROOT, 'node_modules', name)

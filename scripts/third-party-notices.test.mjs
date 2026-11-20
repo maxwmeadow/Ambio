@@ -1,7 +1,8 @@
+import fs from 'node:fs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { licenseAllowed, packageAllowed } from './third-party-notices.mjs'
+import { licenseAllowed, npmPackageExcluded, packageAllowed } from './third-party-notices.mjs'
 
 test('license policy accepts permitted licenses and expressions', () => {
   assert.ok(licenseAllowed('MIT'))
@@ -29,4 +30,14 @@ test('a package under other terms ships only when approved by name', () => {
   assert.ok(packageAllowed({ name: '@anthropic-ai/claude-agent-sdk', license: 'SEE LICENSE IN README.md' }))
   assert.equal(packageAllowed({ name: '@anthropic-ai/claude-agent-sdk-win32-x64', license: 'SEE LICENSE IN README.md' }), false)
   assert.equal(packageAllowed({ name: 'something-else', license: 'SEE LICENSE IN README.md' }), false)
+})
+
+test('notices exclude only packages omitted by the Electron Builder file list', () => {
+  const { build } = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const binary = '@anthropic-ai/claude-agent-sdk-win32-x64'
+  assert.ok(npmPackageExcluded(binary, build.files))
+  assert.ok(npmPackageExcluded('@anthropic-ai/claude-agent-sdk-darwin-arm64', build.files))
+  assert.equal(npmPackageExcluded('@anthropic-ai/claude-agent-sdk', build.files), false)
+  assert.equal(npmPackageExcluded(binary, [`!node_modules/${binary}/vendor/**`]), false)
+  assert.equal(npmPackageExcluded(binary, [`!node_modules/${binary}/claude.exe`]), false)
 })

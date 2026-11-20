@@ -13,6 +13,8 @@ import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravi
 import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
 import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
+import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type ClaudeSdkStream } from './claudeAgentSdk.ts'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
@@ -229,10 +231,9 @@ export interface RunInput {
   sessionId?: string; resumed?: boolean
   /** Written to stdin; undefined closes it without a prompt. */
   stdin?: string
-  /** Sent to a streaming host when its first turn ends, instead of closing it (DriverPlan.followUp). */
-  followUp?: string
+  sdk?: ClaudeSdkPlan
   /** Started instead when a continued session will not start: the same turn, fresh. */
-  fresh?: () => { args: string[]; stdin?: string; sessionId?: string }
+  fresh?: () => DriverPlan
   /** Run the turn as an Agent Client Protocol session with these MCP servers. */
   acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'strictResume' | 'steering' | 'onPermission' | 'attachments' | 'command'>
   transport?: 'acp' | 'print'
@@ -252,8 +253,7 @@ const STREAM_STOP_GRACE = 5000
  * A turn that has ended takes no more answers: whatever it still has waiting
  * on the permission desk (a permission card, a question) is released as a
  * refusal and its card goes away. Codex and ACP turns also drop their own
- * waits; Claude Code's are held by Ambio's MCP server, which cannot tell that
- * its turn was stopped, so this covers every host.
+ * waits, while this releases the pending cards in archd for every host.
  */
 async function releaseTurnQuestions(run: DeliveryRun): Promise<void> {
   if (!run.messageId) return
@@ -274,13 +274,12 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
 /** Launch receipts are written before spawn. A retry after a crash never silently
  * executes the same request again. Ambio's claim on the request fences its reply. */
 export class DeliveryRunner {
+  private starting = new Map<string, DeliveryRun>()
   private live = new Map<string, { child: ChildProcess; run: DeliveryRun }>()
   private acp = new Map<string, AcpClient | MuseClient>()
   private mappingContinuations = new Map<string, () => void>()
-  /** Streaming hosts whose turn is still open to messages (AgentDriver.stream). */
-  private streams = new Map<string, { send(id: string, text: string): Promise<void>; interrupt(): void; close(): void }>()
-  /** What a streaming run sends when its first turn ends (RunInput.followUp). */
-  private followUps = new Map<string, string>()
+  /** Streaming hosts whose turn is still open to messages. */
+  private streams = new Map<string, { send(id: ReturnType<typeof randomUUID>, text: string): Promise<void>; interrupt(): void; close(): void }>()
   private codex = new Map<string, CodexAppServer>()
   private directory: string
   private spawnProcess: typeof spawn
@@ -412,7 +411,8 @@ export class DeliveryRunner {
     })
   }
   hasActiveHost(hostId: string): boolean {
-    if ([...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
+    if ([...this.starting.values()].some(run => run.hostId === hostId) ||
+        [...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
     return this.savedRuns().some(run => {
       if (run.hostId !== hostId || !run.pid || !['starting', 'running', 'stopping'].includes(run.state)) return false
       try { process.kill(run.pid, 0); return true }
@@ -423,7 +423,7 @@ export class DeliveryRunner {
     return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
       // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
       const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
-      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
+      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
       return run
     })
   }
@@ -461,7 +461,7 @@ export class DeliveryRunner {
   }
   assertRootAvailable(rootPath: string): void {
     const root = fs.realpathSync(rootPath)
-    if ([...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An external agent is working in this project. Stop it or wait before starting integrated chat.')
+    if ([...this.starting.values()].some(run => run.rootPath === root) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An external agent is working in this project. Stop it or wait before starting integrated chat.')
     if (!fs.existsSync(this.directory)) return
     for (const file of fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
       let run: DeliveryRun
@@ -477,7 +477,7 @@ export class DeliveryRunner {
     const prior = this.list(input.workspaceId).find(run => run.key === key)
     if (prior && prior.state !== 'launch-failed') return Promise.resolve(prior)
     const rootPath = fs.realpathSync(input.rootPath)
-    if ([...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === rootPath)) throw new Error('An Ambio-launched agent is already running in this project. Stop it or wait for its result first.')
+    if ([...this.starting.values()].some(run => run.rootPath === rootPath) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === rootPath)) throw new Error('An Ambio-launched agent is already running in this project. Stop it or wait for its result first.')
     for (const previous of this.list(input.workspaceId)) {
       if (previous.state !== 'interrupted' || !previous.pid) continue
       try { process.kill(previous.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
@@ -511,33 +511,35 @@ export class DeliveryRunner {
       const fail = (error: Error) => { run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`; this.live.delete(key); this.save(run); settle() }
       // Without a plan from a driver, the prompt goes to stdin as it always has.
       const stdin = 'stdin' in input ? input.stdin : input.hostId === 'copilot-cli' ? undefined : input.prompt
-      this.launch(input, run, { args: input.args, stdin, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
+      this.launch(input, run, { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
     })
   }
 
   /** One attempt at a turn. A continued session that will not start is tried once more, fresh. */
-  private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
+  private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
     const key = run.key
     const rootPath = run.rootPath
-    {
-      let child: ChildProcess
-      let childEnv: NodeJS.ProcessEnv = process.env
-      try {
-        const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
-        // The run message id is Claude Code's permission hook (mcpEnvironment);
-        // a mapping turn carries it as its request binding on every host.
-        if (input.hostId !== 'claude-code') delete env.AMBIO_RUN_MESSAGE_ID
-        if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token, AMBIO_RUN_MESSAGE_ID: input.messageId })
-        input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
-        childEnv = env
-        child = this.spawnProcess(input.launcher.command, [...input.launcher.args, ...attempt.args], { cwd: rootPath, env, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-      } catch (error) {
-        if (input.mapping) void mappingAttemptState(input.workspaceId, input.mapping.attempt.id, 'cancel')
-          .then(() => mappingAttemptState(input.workspaceId, input.mapping!.attempt.id, 'settle'))
-          .then(() => fail(error as Error), cleanupError => fail(new Error(`${String(error)}; ${String(cleanupError)}`)))
-        else fail(error as Error)
-        return
-      }
+    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
+    delete env.AMBIO_RUN_MESSAGE_ID
+    if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token, AMBIO_RUN_MESSAGE_ID: input.messageId })
+    const launchFailed = (error: unknown) => {
+      this.starting.delete(key)
+      const reason = error instanceof Error ? error : new Error(String(error))
+      if (input.mapping) void mappingAttemptState(input.workspaceId, input.mapping.attempt.id, 'cancel')
+        .then(() => mappingAttemptState(input.workspaceId, input.mapping!.attempt.id, 'settle'))
+        .then(() => fail(reason), cleanupError => fail(new Error(`${reason.message}; ${String(cleanupError)}`)))
+      else fail(reason)
+    }
+    const spawnChild = (args: string[], childEnv: NodeJS.ProcessEnv) => this.spawnProcess(
+      input.launcher.command, [...input.launcher.args, ...args],
+      { cwd: rootPath, env: childEnv, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+    )
+    let sdkStream: ClaudeSdkStream | undefined
+    let sdkOutput: (message: SDKMessage) => { ended?: boolean; failed?: boolean } = () => ({})
+    let sdkError: (error: unknown) => void = launchFailed
+    let sdkClosed: () => void = () => {}
+    const attach = (child: ChildProcess, childEnv: NodeJS.ProcessEnv) => {
+      this.starting.delete(key)
       this.live.set(key, { child, run })
       let resolveFinished!: () => void
       const finished = new Promise<void>(resolve => { resolveFinished = resolve })
@@ -568,11 +570,9 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
-      let signInRequired = false
       const reportedFileSteps = new Map<string, string>()
       const report = (event: Omit<DeliveryEvent, 'at'>) => {
-        if (superseded || (signInRequired && event.signIn)) return
-        if (event.signIn) signInRequired = true
+        if (superseded) return
         reported++
         if (event.kind !== 'error' || event.signIn) spoke = true
         if (event.signIn) this.onSignInRequired?.(event.signIn)
@@ -632,25 +632,26 @@ export class DeliveryRunner {
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
       // Messages sent into a streaming host's turn, until it takes each in.
       const waiting = new Map<string, { text: string; resolve(): void; reject(error: Error): void }>()
+      const askPermission: AskPermission = async (question, signal) => {
+        if (input.mapping || run.state !== 'running' || signal.aborted) return false
+        try {
+          const asking = !!question.questions?.length
+          const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
+            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
+          })
+          if (!response.ok) return false
+          const result = await response.json()
+          if (!asking) return result.decision === 'allow'
+          return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
+        } catch { return false }
+      }
       const codex = input.codex ? new CodexAppServer({
         ...protocolTurn, ...input.codex,
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
         onUsage: usage => { run.usage = usage; this.save(run) },
-        approve: async (question, signal) => {
-          if (input.mapping || run.state !== 'running' || signal.aborted) return false
-          try {
-            const asking = !!question.questions?.length
-            const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
-              body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
-            })
-            if (!response.ok) return false
-            const result = await response.json()
-            if (!asking) return result.decision === 'allow'
-            return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
-          } catch { return false }
-        },
+        approve: askPermission,
       }) : undefined
       const protocol = codex ?? acp
       // Text the agent is still writing (DriverOutput.partial) is one activity
@@ -662,6 +663,51 @@ export class DeliveryRunner {
         clearTimeout(writingTimer); writingTimer = undefined
         if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing), live: true })
       }
+      let sdkFailure = false
+      let sdkEnded = false
+      let signInRequired = false
+      const readOutput = (output: ReturnType<AgentDriver['read']>) => {
+        // One sign-in action per turn, however many ways the host says so.
+        const read = signInRequired ? { ...output, events: output.events.filter(event => !event.signIn) } : output
+        if (read.events.some(event => event.signIn)) signInRequired = true
+        if (read.sessionId) session(read.sessionId)
+        if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.partial && !superseded) {
+          writingId ||= `live:${++writings}`
+          writing = `${writing}${read.partial}`.slice(0, PROSE_MAX)
+          writingTimer ??= setTimeout(flushWriting, 250)
+        }
+        // A whole message replaces the text that was arriving piece by piece.
+        let events = read.events
+        if (writingId && (events.length || read.ended)) {
+          clearTimeout(writingTimer); writingTimer = undefined
+          const whole = events.findIndex(event => event.kind === 'text')
+          if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
+          else if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
+          writing = ''; writingId = ''
+        }
+        // A streaming host ends a stopped turn as an error; Stop already says what happened.
+        for (const event of events) if (!(read.ended && event.kind === 'error' && attempt.sdk && run.state === 'stopping')) report(event)
+        const sent = read.delivered ? waiting.get(read.delivered) : undefined
+        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
+      }
+      sdkOutput = message => {
+        const read = input.driver!.readMessage!(message)
+        if (read.ended) sdkEnded = true
+        const failed = read.events.some(event => event.kind === 'error')
+        if (failed) sdkFailure = true
+        readOutput(read)
+        return { ended: read.ended, failed }
+      }
+      sdkError = error => {
+        if (run.state !== 'stopping' && !sdkFailure) report({ kind: 'error', text: error instanceof Error ? error.message : String(error) })
+        sdkFailure = true
+      }
+      sdkClosed = () => {
+        this.streams.delete(key)
+        if (run.canSteer) { run.canSteer = false; this.save(run) }
+        releaseQuestions()
+      }
       const understand = (chunk: Buffer) => {
         if (!input.driver && !protocol) return
         pending += decoder.write(chunk)
@@ -670,36 +716,7 @@ export class DeliveryRunner {
         if (pending.length > 1024 * 1024) pending = ''
         for (const line of lines) {
           if (protocol) { protocol.receive(line); continue }
-          let read: ReturnType<AgentDriver['read']>
-          try { read = input.driver!.read(line) } catch { continue }
-          if (read.sessionId) session(read.sessionId)
-          if (read.usage) { run.usage = read.usage; this.save(run) }
-          if (read.partial && !superseded) {
-            writingId ||= `live:${++writings}`
-            writing = `${writing}${read.partial}`.slice(0, PROSE_MAX)
-            writingTimer ??= setTimeout(flushWriting, 250)
-          }
-          // A whole message replaces the text that was arriving piece by piece.
-          let events = read.events
-          if (writingId && (events.length || read.ended)) {
-            clearTimeout(writingTimer); writingTimer = undefined
-            const whole = events.findIndex(event => event.kind === 'text')
-            if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
-            else if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
-            writing = ''; writingId = ''
-          }
-          // A streaming host ends a stopped turn as an error; Stop already says what happened.
-          for (const event of events) if (!(read.ended && event.kind === 'error' && input.driver!.stream && run.state === 'stopping')) report(event)
-          const sent = read.delivered ? waiting.get(read.delivered) : undefined
-          if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
-          // What was already sent is still answered; nothing more is taken.
-          if (read.ended) {
-            // A command the person ran has finished: Ambio's request is next, in the same session.
-            const followUp = this.followUps.get(key)
-            this.followUps.delete(key)
-            if (followUp !== undefined && !signInRequired) { try { child.stdin?.write(followUp) } catch { /* close reports the failure */ } }
-            else this.streams.get(key)?.close()
-          }
+          try { readOutput(input.driver!.read(line)) } catch { /* ignore an unrecognized message */ }
         }
       }
       // Some hosts explain a turn that went nowhere on their error output.
@@ -747,7 +764,8 @@ export class DeliveryRunner {
         })
         return () => { if (buffered) line(buffered + text.end() + '\n') }
       }
-      const flushStdout = capture(child.stdout, understand)
+      // The SDK reads a Claude run's stdout itself; Ambio only logs it.
+      const flushStdout = capture(child.stdout, attempt.sdk ? () => {} : understand)
       const flushStderr = capture(child.stderr, understandError)
       child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
       child.once('error', error => {
@@ -793,31 +811,29 @@ export class DeliveryRunner {
             if (!pauseMapping()) finish()
           }
           void protocol.run().then(turned, failed)
-        } else if (input.driver?.stream) {
-          const stream = input.driver.stream
-          let open = true
-          const write = (line: string) => { try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ } }
-          // The turn is over (or stopped): nothing it asked can be answered now.
-          const close = () => { if (!open) return; open = false; this.streams.delete(key); this.followUps.delete(key); if (run.canSteer) { run.canSteer = false; this.save(run) }; releaseQuestions(); try { child.stdin?.end() } catch { /* already gone */ } }
-          run.canSteer = true; this.save(run)
-          this.streams.set(key, {
-            send: (id, text) => new Promise<void>((resolve, reject) => {
-              if (!open) { reject(new Error('This turn has finished. Send it as the next turn.')); return }
-              waiting.set(id, { text, resolve, reject })
-              try { fs.appendFileSync(run.logPath, `\n[Ambio] Sent into this turn: ${text}\n`) } catch { /* the log is best effort */ }
-              write(stream.message(text, id))
-            }),
-            interrupt: () => { if (open) write(stream.interrupt()); close() },
-            close,
-          })
-          if (input.followUp) this.followUps.set(key, input.followUp)
-          child.stdin?.write(attempt.stdin ?? '')
+        } else if (attempt.sdk) {
+          if (sdkStream) {
+            const stream = sdkStream
+            run.canSteer = true
+            this.save(run)
+            this.streams.set(key, {
+              send: (id, text) => new Promise<void>((resolve, reject) => {
+                waiting.set(id, { text, resolve, reject })
+                try { fs.appendFileSync(run.logPath, `\n[Ambio] Sent into this turn: ${text}\n`) } catch { /* the log is best effort */ }
+                stream.send(id, text)
+              }),
+              interrupt: stream.interrupt,
+              close: stream.close,
+            })
+          }
         } else child.stdin?.end(attempt.stdin)
         settle()
       })
       child.once('close', async (code, signal) => {
         try {
         if (mappingTimer) clearInterval(mappingTimer)
+        sdkStream?.close()
+        await sdkStream?.done
         // A last line with no newline is still something the agent said.
         flushStdout()
         flushStderr()
@@ -856,7 +872,7 @@ export class DeliveryRunner {
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
-        } else if (attempt.resumed && code !== 0 && !spoke && !signInRequired && input.fresh) {
+        } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
           // the same turn fresh: Ambio still hands it the conversation.
@@ -867,7 +883,7 @@ export class DeliveryRunner {
           this.save(run); this.rememberSession(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
-          this.launch(input, run, { args: fresh.args, stdin: fresh.stdin, resumed: false }, settle, fail)
+          this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
         } else if (acp && acpStopReason === undefined && !spoke && input.fresh) {
           // The agent could not hold an ACP session at all (an older version,
@@ -878,7 +894,7 @@ export class DeliveryRunner {
           this.save(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
-          this.launch(input, run, { args: fresh.args, stdin: fresh.stdin, resumed: false }, settle, fail)
+          this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
         } else if (printSignIn) {
           run.state = 'failed'; run.detail = antigravitySignInError().text
@@ -891,10 +907,13 @@ export class DeliveryRunner {
             : acpError ? `The agent could not run this turn: ${acpError}`
               : acpStopReason ? `The agent stopped early (${acpStopReason}). Send the message again to retry.`
                 : `Agent exited ${signal ?? code} before finishing the turn. Check its output, then send again.`
+        } else if (attempt.sdk && (sdkFailure || !sdkEnded)) {
+          run.state = 'failed'
+          run.detail = 'The agent could not finish this turn. See its output before sending again.'
         } else {
           // A host can exit cleanly having been stopped from doing anything;
           // when it said so and nothing else, that is a failed turn.
-          const blocked = signInRequired || (code === 0 && !spoke && reported > 0)
+          const blocked = code === 0 && !spoke && reported > 0
           run.state = code === 0 && !blocked ? 'completed' : 'failed'
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
@@ -909,7 +928,32 @@ export class DeliveryRunner {
           if (this.finished.get(key) === finished) this.finished.delete(key)
         }
       })
+      return { askPermission }
     }
+    try {
+      input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
+      const startProtocol = input.driver?.startProtocol
+      if (!attempt.sdk || !startProtocol) {
+        attach(spawnChild(attempt.args, env), env)
+        return
+      }
+      this.starting.set(key, run)
+      const plan = attempt.sdk
+      let askPermission: AskPermission | undefined
+      void checkClaudeVersion(input.launcher, rootPath, env).then(() => startProtocol({
+        plan, executable: input.launcher.command, cwd: rootPath, env,
+        ...(input.mapping ? {} : { ask: (question, signal) => askPermission?.(question, signal) ?? Promise.resolve(false) }),
+        spawn: options => {
+          const child = spawnChild(options.args, options.env)
+          askPermission = attach(child, options.env).askPermission
+          return child
+        },
+        onMessage: message => sdkOutput(message),
+        onError: error => sdkError(error),
+        onClosed: () => sdkClosed(),
+        onStream: stream => { sdkStream = stream },
+      })).catch(error => sdkError(error))
+    } catch (error) { launchFailed(error) }
   }
   async stop(workspaceId: string, key: string): Promise<void> {
     const entry = this.live.get(key)

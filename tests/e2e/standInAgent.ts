@@ -12,7 +12,7 @@ import path from 'node:path'
 export function standInAgentEnv(): Record<string, string> {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-stand-in-'))
   const bin = path.join(home, 'bin')
-  const source = 'process.exit(0)'
+  const source = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-agent-sdk.cjs'), 'utf8')
   const script = path.join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
   fs.mkdirSync(path.dirname(script), { recursive: true })
   fs.writeFileSync(script, source)

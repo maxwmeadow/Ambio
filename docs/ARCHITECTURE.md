@@ -955,14 +955,20 @@ driver per started host: how to start a turn, continue the host's session,
 apply the turn's mode as permissions, and read its output. The runner stores
 host sessions per conversation and a run's activity events; `acpClient.ts`
 drives hosts that speak the Agent Client Protocol and `museClient.ts` drives
-Muse MSP sessions. A driver with a `stream` (Claude Code, `--input-format
-stream-json`) keeps the host's stdin open while its turn runs, Stop sends an
-interrupt and waits up to five seconds for the host to end its own turn before
-killing it, and stdin is closed when the driver reads the end of the turn
-(`ended`), so anything already sent is still answered. Every host that takes a
+Muse MSP sessions. Claude Code runs through the Claude Agent SDK
+(`claudeAgentSdk.ts`) over the person's installed executable, never the SDK's
+own copy: `pathToClaudeCodeExecutable` is always set and the runner spawns the
+process itself through `spawnClaudeCodeProcess`, so the pid in the receipt, the
+raw log and the hidden console window stay the runner's. The opening message
+and anything sent mid-turn go into the SDK's input queue; Stop calls the SDK's
+`interrupt()` and closes the queue, so anything already sent is still answered.
+`checkClaudeVersion` refuses Claude Code older than `MINIMUM_CLAUDE_VERSION`.
+The SDK library ships under its own terms (approved by name in
+`scripts/third-party-notices.mjs`); its per-platform Claude Code packages are
+left out of the app by `build.files` and skipped by the notices. Every host that takes a
 message mid-turn goes through one `DeliveryRunner.steer`
 (`agent:delivery-steer`), allowed while the run's `canSteer` is set: a Claude
-Code stream resolves when the host echoes the message back (`delivered`),
+Code message resolves when the SDK replays it (`delivered`),
 Codex sends `turn/steer` with the active turn as precondition, and an ACP agent
 steers its session. Each accepted message is recorded as a `sent` event and
 shown as "You · …". Activity events may carry a stable `id`; a later event
@@ -972,8 +978,8 @@ saved at most every 250 ms as it grows and replaced in place by the whole
 message. The permission desk (`archd-go/internal/api/agent_permission.go`)
 holds both kinds of waiting request: permission (allow or deny) and the
 agent's own questions (answered with choices or the user's words; Claude's
-AskUserQuestion through `approve_action`, which Claude is given at every
-access level, and Codex's `item/tool/requestUserInput` through its runner callback).
+AskUserQuestion through the SDK's `canUseTool` callback, answered in
+`updatedInput.answers` at every access level, and Codex's `item/tool/requestUserInput` through its runner callback).
 Codex questions wait ten minutes, map text-keyed desk answers back to provider
 question IDs, and refuse unanswered or cancelled requests with a request error
 rather than a fabricated answer. The runner releases a turn's waiting requests when that turn
@@ -987,8 +993,8 @@ on the run like Codex's (per turn, not a thread total). A driver's `access` list
 remembered per agent by `AgentAccess.tsx` and chosen with `AgentAccessChoices`
 in the agent's guide or Settings → Agents; nothing is preselected, and the
 composer sends nothing while `useAgentAccess` reports `needsChoice`);
-`claudePermissions` maps them to Claude's permission modes and its prompt
-tool, and native Codex maps Ask me to `on-request` with the human reviewer,
+`claudeSdkOptions` maps them to Claude's permission modes, with `canUseTool`
+posting to the desk below full access, and native Codex maps Ask me to `on-request` with the human reviewer,
 qualified Auto to `on-request` with `auto_review`, and Full access to `never`. An exec Codex conversation offers no choice and refuses one. A started
 agent's permission questions wait in archd (`api/agent_permission.go`, in
 memory) and are answered in the panel (`store/agentPermissionStore.ts`).

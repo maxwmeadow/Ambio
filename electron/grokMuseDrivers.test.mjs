@@ -261,7 +261,7 @@ test('only Claude Code MCP bindings enable the approve_action permission hook', 
   for (const host of ['codex', 'copilot-cli', 'devin-cli', 'antigravity-cli', 'grok', 'muse']) {
     assert.deepEqual(mcpEnvironment(host, 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws' })
   }
-  assert.deepEqual(mcpEnvironment('claude-code', 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws', AMBIO_RUN_MESSAGE_ID: 'turn' })
+  assert.deepEqual(mcpEnvironment('claude-code', 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws' })
 })
 
 for (const method of ['session/new', 'session/load', 'session/resume']) {

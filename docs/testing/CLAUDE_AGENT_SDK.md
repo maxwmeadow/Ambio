@@ -13,11 +13,33 @@ with installed Claude Code 2.1.322.
   followed by an error result containing the same sign-in message.
 - The stand-in covered the SDK handshake, streaming text, steering,
   interrupt and the handoff from a slash command to the requested turn.
-- The release audit rejected both `@anthropic-ai/claude-agent-sdk` and
-  its optional Windows package. The TypeScript SDK is published under
+- Licensing: the SDK is under
   [Anthropic's commercial terms](https://github.com/anthropics/claude-agent-sdk-typescript/blob/main/LICENSE.md).
-  The prototype is held on `codex/claude-agent-sdk-prototype` pending a
-  decision about how to distribute or supply the SDK.
+  After the MPL-2.0 relicense it is approved by name in the notices check,
+  and its per-platform Claude Code packages are excluded by `build.files`
+  and skipped by the check.
+
+## Parity on the merged branch
+
+Windows, 2026-11-20, Claude Code 2.1.322 and SDK 0.3.329, on
+`claude/native-sign-in` with the three sign-in providers merged. A live
+probe in temporary projects (its own permission desk and MCP peer) passed:
+
+- a turn stopped before any output, then the next turn (Claude had no
+  session to resume, so Ambio started it fresh with the conversation);
+- an attached image with a slash command run before the request;
+- a subagent's tool calls shown as the subagent's;
+- Ask and Propose refused file edits;
+- the person's own project MCP server loaded beside Ambio's;
+- AskUserQuestion through the desk, a correction sent mid-turn recorded as
+  `sent`, a receipt read after a simulated restart reporting the live pid as
+  interrupted, no console window, Stop, then a resumed turn;
+- the version floor refusing 2.1.321.
+
+Packaging: a Windows installer built from the prototype contained the SDK
+library and no `claude-agent-sdk-<platform>` package (`asar list`). The
+earlier size baseline was packed from a checkout with stray build logs, so
+it is not a fair before/after comparison.
 
 ## Native sign-in
 
