@@ -1,0 +1,217 @@
+import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { promisify } from 'node:util'
+import type { CanUseTool, Options, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
+import type { AgentAccess } from '../src/shared/agentDelivery.ts'
+import { commandLine, type CommandCall } from '../src/shared/agentCommands.ts'
+import type { Attachment } from '../src/shared/attachments.ts'
+import { attachedImagesNote, inlineImage } from './attachments.ts'
+
+// The installed executable is deliberately independent of the SDK package.
+// This is the oldest Claude Code version Ambio verifies with its pinned SDK.
+export const MINIMUM_CLAUDE_VERSION = '2.1.322'
+
+type ClaudeOptions = Pick<Options, 'sessionId' | 'resume' | 'includePartialMessages' | 'model' | 'effort'
+  | 'permissionMode' | 'allowDangerouslySkipPermissions' | 'allowedTools' | 'disallowedTools'
+  | 'mcpServers' | 'mcpServersDelivery' | 'strictMcpConfig' | 'systemPrompt' | 'extraArgs'>
+
+export interface ClaudeSdkPlan {
+  options: ClaudeOptions
+  prompt: string
+  command?: CommandCall
+  attachments?: Attachment[]
+}
+
+export function claudeSdkOptions(
+  turn: { resume?: string; mode: string; access?: AgentAccess; mapping?: unknown; model?: string; effort?: string },
+  sessionId: string | undefined,
+  mcpServers: Options['mcpServers'],
+): ClaudeOptions {
+  const permissionMode = turn.mapping ? 'bypassPermissions'
+    : turn.access === 'ask' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
+  const efforts: NonNullable<Options['effort']>[] = ['low', 'medium', 'high', 'xhigh', 'max']
+  return {
+    ...(turn.resume ? { resume: turn.resume } : { sessionId }),
+    includePartialMessages: true,
+    model: turn.model,
+    effort: efforts.find(effort => effort === turn.effort),
+    permissionMode,
+    ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
+    ...(turn.mapping ? {} : { allowedTools: ['mcp__ambio'] }),
+    ...(turn.mode === 'build' ? {} : { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }),
+    mcpServers,
+    mcpServersDelivery: 'argv',
+    strictMcpConfig: !!turn.mapping,
+    systemPrompt: { type: 'preset', preset: 'claude_code' },
+    // The SDK passes through replay messages, but the CLI only sends them
+    // when explicitly requested. Their UUIDs acknowledge steering messages.
+    extraArgs: { 'replay-user-messages': null },
+  }
+}
+
+export async function checkClaudeVersion(
+  launcher: { command: string; args: string[] }, cwd: string, env: NodeJS.ProcessEnv,
+): Promise<void> {
+  const { stdout } = await promisify(execFile)(launcher.command, [...launcher.args, '--version'], {
+    cwd, env, windowsHide: true, timeout: 10000,
+  })
+  const version = /\b(\d+\.\d+\.\d+)\b/.exec(stdout)?.[1]
+  const minimum = MINIMUM_CLAUDE_VERSION.split('.').map(Number)
+  const difference = version?.split('.').map((part, index) => Number(part) - minimum[index]).find(part => part !== 0)
+  if (!version || (difference ?? 0) < 0) throw new Error(`Update Claude Code to version ${MINIMUM_CLAUDE_VERSION} or later.`)
+}
+
+export interface PermissionQuestion {
+  title: string
+  detail: string
+  kind: string
+  questions?: Array<{
+    question: string; header?: string; multiSelect?: boolean
+    options?: Array<{ label: string; description?: string }>
+  }>
+}
+
+export type AskPermission = (question: PermissionQuestion, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
+
+export function claudeCanUseTool(ask: AskPermission): CanUseTool {
+  return async (name, input, { signal }) => {
+    if (name === 'AskUserQuestion') {
+      const questions = (Array.isArray(input.questions) ? input.questions : []).slice(0, 8).map(item => ({
+        question: String(item?.question ?? '').slice(0, 1000),
+        ...(item?.header ? { header: String(item.header).slice(0, 120) } : {}),
+        options: (Array.isArray(item?.options) ? item.options : []).slice(0, 12).map((option: Record<string, unknown>) => ({
+          label: String(option?.label ?? '').slice(0, 200),
+          ...(option?.description ? { description: String(option.description).slice(0, 1000) } : {}),
+        })),
+        multiSelect: !!item?.multiSelect,
+      }))
+      const first = questions[0]
+      if (first && !signal.aborted) {
+        const answer = await ask({ title: (first.header || first.question).slice(0, 400), kind: 'question', detail: '', questions }, signal)
+        if (!signal.aborted && typeof answer === 'object') return { behavior: 'allow', updatedInput: { ...input, answers: answer.answers } }
+      }
+      return { behavior: 'deny', message: 'The user did not answer. Continue without it, or ask in your reply.' }
+    }
+    const target = input.command ?? input.file_path ?? input.path
+    const detail = typeof target === 'string' && target ? target : JSON.stringify(input)
+    const allowed = !signal.aborted && await ask({ title: `Use ${name.slice(0, 120)}`, kind: 'execute', detail: detail.slice(0, 5000) }, signal)
+    return allowed === true && !signal.aborted ? { behavior: 'allow', updatedInput: input }
+      : { behavior: 'deny', message: 'The user did not allow this. Do not retry it; continue without it or say what you could not do.' }
+  }
+}
+
+type MessageId = ReturnType<typeof randomUUID>
+
+function userMessage(content: SDKUserMessage['message']['content'], uuid: MessageId = randomUUID()): SDKUserMessage {
+  return { type: 'user', message: { role: 'user', content }, uuid, session_id: '', parent_tool_use_id: null }
+}
+
+export function claudeOpening(text: string, attachments: Attachment[] = []): SDKUserMessage {
+  const images = attachments.flatMap(item => {
+    const image = item.kind === 'image' && inlineImage(item.path)
+    if (!image) return []
+    const mime = image.mimeType
+    return mime === 'image/png' || mime === 'image/jpeg' || mime === 'image/gif' || mime === 'image/webp'
+      ? [{ type: 'image', source: { type: 'base64', media_type: mime, data: image.data } } as const] : []
+  })
+  return userMessage(images.length ? [{ type: 'text', text: text + attachedImagesNote(images.length) }, ...images] : text)
+}
+
+/** An input stream stays open for corrections until the current turn ends. */
+class ClaudeInput {
+  private pending: SDKUserMessage[] = []
+  private wake?: () => void
+  private closed = false
+
+  send(message: SDKUserMessage): void {
+    if (this.closed) return
+    this.pending.push(message)
+    this.wake?.()
+  }
+
+  close(): void {
+    this.closed = true
+    this.pending.length = 0
+    this.wake?.()
+  }
+
+  async *[Symbol.asyncIterator](): AsyncGenerator<SDKUserMessage> {
+    while (!this.closed) {
+      const message = this.pending.shift()
+      if (message) yield message
+      else {
+        await new Promise<void>(resolve => { this.wake = resolve })
+        this.wake = undefined
+      }
+    }
+  }
+}
+
+let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined
+
+export interface ClaudeSdkStream {
+  send(id: MessageId, text: string): void
+  interrupt(): void
+  close(): void
+  done: Promise<void>
+}
+
+export async function startClaudeSdk(config: {
+  plan: ClaudeSdkPlan
+  executable: string
+  cwd: string
+  env: NodeJS.ProcessEnv
+  ask?: AskPermission
+  spawn(options: SpawnOptions): ChildProcessWithoutNullStreams
+  onMessage(message: SDKMessage): { ended?: boolean; failed?: boolean }
+  onClosed(): void
+  onError(error: unknown): void
+  onStream(stream: ClaudeSdkStream): void
+}): Promise<void> {
+  const { query } = await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))
+  const input = new ClaudeInput()
+  const opening = claudeOpening(config.plan.prompt, config.plan.attachments)
+  let followUp = config.plan.command ? opening : undefined
+  input.send(config.plan.command ? userMessage(commandLine(config.plan.command)) : opening)
+  const session = query({
+    prompt: input,
+    options: {
+      ...config.plan.options,
+      cwd: config.cwd, env: config.env,
+      pathToClaudeCodeExecutable: config.executable, spawnClaudeCodeProcess: config.spawn,
+      ...(config.ask ? { canUseTool: claudeCanUseTool(config.ask) } : {}),
+    },
+  })
+  let open = true
+  const close = () => {
+    if (!open) return
+    open = false
+    input.close()
+    config.onClosed()
+  }
+  const interrupt = () => {
+    if (!open) return
+    followUp = undefined
+    // Let the CLI acknowledge interrupt before stdin closes.
+    void session.interrupt().catch(() => {}).finally(close)
+  }
+  const done = (async () => {
+    try {
+      for await (const message of session) {
+        const outcome = config.onMessage(message)
+        if (!outcome.ended) continue
+        if (followUp && !outcome.failed) {
+          input.send(followUp)
+          followUp = undefined
+        } else close()
+      }
+    } catch (error) { config.onError(error) }
+    finally { close() }
+  })()
+  config.onStream({
+    send: (id, text) => input.send(userMessage(text, id)),
+    interrupt,
+    close,
+    done,
+  })
+}

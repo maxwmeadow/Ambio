@@ -49,6 +49,9 @@ import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
 import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage } from './agentDelivery'
+import { AgentSignInRegistry } from './agentSignIn'
+import { ClaudeSignIn } from './claudeSignIn'
+import type { AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChangeHistory } from './changeHistory'
 import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
@@ -1127,14 +1130,19 @@ function setupIPC(): void {
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
-  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+  const trustedMainHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
       const frame = event.senderFrame
       const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
       const page = frame ? new URL(frame.url) : undefined
       if (page) { page.search = ''; page.hash = '' }
       const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
+      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted request.')
+      return handler(...args)
+    })
+  }
+  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+    trustedMainHandler(channel, (...args) => {
       if (IS_E2E && channel !== 'chatgpt:state') throw new Error('Live ChatGPT operations are disabled in automated app tests.')
       return handler(...args)
     })
@@ -1812,6 +1820,19 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  const agentSignIn = new AgentSignInRegistry({
+    'claude-code': new ClaudeSignIn(
+      () => availableTargets().find(target => target.id === 'claude-code')?.launcher,
+      url => shell.openExternal(url),
+      () => deliveryRunner.hasActiveHost('claude-code'),
+    ),
+  }, state => { if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('agent-sign-in:changed', state) })
+  trustedMainHandler('agent-sign-in:status', (hostId: AgentSignInHost, refresh?: boolean) => agentSignIn.status(hostId, refresh === true))
+  trustedMainHandler('agent-sign-in:start', (hostId: AgentSignInHost) => agentSignIn.start(hostId))
+  trustedMainHandler('agent-sign-in:submit-code', (hostId: AgentSignInHost, code: string) => agentSignIn.submitCode(hostId, code))
+  trustedMainHandler('agent-sign-in:cancel', (hostId: AgentSignInHost) => agentSignIn.cancel(hostId))
+  trustedMainHandler('agent-sign-in:sign-out', (hostId: AgentSignInHost) => agentSignIn.signOut(hostId))
+  app.once('before-quit', () => agentSignIn.cancelAll())
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
     () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
@@ -1853,9 +1874,17 @@ function setupIPC(): void {
     if (!client) return { ok: false, detail: 'Unknown runnable client.' }
     const result = await dialog.showOpenDialog({ title: `Locate the executable for ${client.label}`, properties: ['openFile', 'showHiddenFiles'] })
     if (result.canceled || !result.filePaths.length) return { ok: false, detail: 'Cancelled.' }
-    return setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    const selected = setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    const signIn = agentDriver(hostId)?.signIn
+    if (signIn) void agentSignIn.status(signIn, true)
+    return selected
   })
-  ipcMain.handle('agent:clear-executable', (_event, hostId: string) => clearExecutableOverride(CONFIG_DIR, hostId))
+  ipcMain.handle('agent:clear-executable', (_event, hostId: string) => {
+    const cleared = clearExecutableOverride(CONFIG_DIR, hostId)
+    const signIn = agentDriver(hostId)?.signIn
+    if (signIn) void agentSignIn.status(signIn, true)
+    return cleared
+  })
   const mappingRecoveryBefore = Date.now()
   const mappingRecoveries = new Map<string, Promise<void>>()
   const recoverMappingAttempts = (workspaceId: string): Promise<void> => {
@@ -2057,9 +2086,10 @@ function setupIPC(): void {
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
+      if (agentSignIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
-        args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
+        args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         codexTransport,
         ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),

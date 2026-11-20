@@ -7,6 +7,7 @@ import { AgentAccessChoices } from './AgentAccess'
 import type { ModelServiceSetupRequest } from '../modelServiceNavigation'
 import { archdApi } from '../archdEndpoint.ts'
 import { agentConnectionState, sortAgentConnections, type AgentConnectionState, type AgentPresenceEntry } from './agentConnectionsModel.ts'
+import { AgentSignIn } from './AgentSignIn'
 import '../styles/agentConnections.css'
 
 const STATE_LABEL: Record<AgentConnectionState, string> = {
@@ -199,6 +200,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
         {host.modality === 'cli' && executableDetails(target, host.id)}
         {host.modality === 'cli' && accessDetails(target)}
+        {category === 'run' && target?.signIn && <AgentSignIn key={target.signIn} hostId={target.signIn} />}
 
         {expanded && (
           <div className="ambio-agent-connections__details">
@@ -326,10 +328,11 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
             {companions.filter(target => target.id === selected.run).map(target => <li key={target.id} className="ambio-agent-connections__host" data-state={target.available ? 'installed' : 'missing'} data-agent-host={target.id}>
               <div className="ambio-agent-connections__summary">
                 <ConnectorLogo clientId={target.id} />
-                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? 'CLI found, sign in before running' : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
+                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? 'CLI found' : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
               </div>
               {executableDetails(target, target.id)}
               {accessDetails(target)}
+              {category === 'run' && target.signIn && <AgentSignIn key={target.signIn} hostId={target.signIn} />}
               {notes[target.id] && <p className="ambio-agent-connections__note" role="status">{notes[target.id].text}</p>}
             </li>)}
           </ul>

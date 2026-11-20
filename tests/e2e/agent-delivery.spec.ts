@@ -13,14 +13,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
   fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Delivery fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   const fakeAgent = 'const fs=require("fs");const host=process.env.AMBIO_AGENT_HOST;const prompt=host==="copilot-cli"?process.argv[process.argv.indexOf("--prompt")+1]:fs.readFileSync(0,"utf8");fs.writeFileSync("captured-"+host+".json",JSON.stringify({args:process.argv.slice(2),prompt,cwd:process.cwd(),workspace:process.env.AMBIO_WORKSPACE_ID}));fs.writeSync(1,"Fixture agent started");process.exit(host==="copilot-cli"?7:0)'
-  // Claude Code reads its turn as stream-json and is sent nothing more after
-  // its result. With steer.flag in the project, the stand-in keeps working
-  // after its first message: it takes later messages in and answers them
-  // until Stop interrupts it.
-  const fakeClaude = 'const fs=require("fs");const out=v=>console.log(JSON.stringify(v));let first=true;require("readline").createInterface({input:process.stdin}).on("line",line=>{const m=JSON.parse(line);'
-    + 'if(m.type==="control_request"){out({type:"result",is_error:true,subtype:"error_during_execution"});return}if(m.type!=="user")return;out({type:"user",isReplay:true,uuid:m.uuid,message:m.message});'
-    + 'if(first){first=false;fs.writeFileSync("captured-claude-code.json",JSON.stringify({args:process.argv.slice(2),prompt:m.message.content,cwd:process.cwd(),workspace:process.env.AMBIO_WORKSPACE_ID}));if(fs.existsSync("steer.flag")){out({type:"assistant",message:{content:[{type:"text",text:"Working on the fixture."}]}});return}out({type:"result",is_error:false,result:"ok"});return}'
-    + 'out({type:"assistant",message:{content:[{type:"text",text:"Heard: "+m.message.content}]}})}).on("close",()=>process.exit(0))'
+  const fakeClaude = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-agent-sdk.cjs'), 'utf8')
   const scripts: Record<string, string> = { claude: '@anthropic-ai/claude-code/cli.js', codex: '@openai/codex/bin/codex.js', copilot: '@github/copilot/index.js' }
   for (const [name, entry] of Object.entries(scripts)) {
     const script = path.join(bin, 'node_modules', entry)
@@ -247,7 +240,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         expect(actual.args[actual.args.indexOf('--effort') + 1]).toBe('xhigh')
         // Ask me: Claude's own default mode, its questions answered in Ambio.
         expect(actual.args[actual.args.indexOf('--permission-mode') + 1]).toBe('default')
-        expect(actual.args[actual.args.indexOf('--permission-prompt-tool') + 1]).toBe('mcp__ambio__approve_action')
+        expect(actual.args).not.toContain('--permission-prompt-tool')
+        expect(actual.args).toContain('--replay-user-messages')
       }
       // The agent is given the request itself: no work-order ID to look up, nothing to claim or reply through.
       expect(actual.prompt).toContain(`Handle only the ${host} fixture.`)

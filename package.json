@@ -41,6 +41,7 @@
     "test:chat:built": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/agent-chat/*.e2e.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.329",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",
@@ -233,7 +234,11 @@
           "to": "agent"
         }
       ]
-    }
+    },
+    "files": [
+      "**/*",
+      "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+    ]
   },
   "engines": {
     "node": ">=20.19.0"
