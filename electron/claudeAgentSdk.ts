@@ -168,6 +168,7 @@ export async function startClaudeSdk(config: {
   onError(error: unknown): void
   onStream(stream: ClaudeSdkStream): void
 }): Promise<void> {
+  if (!config.executable) throw new Error('Could not find the installed Claude Code executable.')
   const { query } = await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))
   const input = new ClaudeInput()
   const opening = claudeOpening(config.plan.prompt, config.plan.attachments)
