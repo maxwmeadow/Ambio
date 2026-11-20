@@ -4,6 +4,11 @@ import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
 import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
+import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError } from './codexProtocol.ts'
+
+export class CodexAuthError extends Error {
+  constructor() { super(CODEX_SIGN_IN_MESSAGE) }
+}
 
 type Activity = Omit<DeliveryEvent, 'at'>
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -100,6 +105,7 @@ export class CodexAppServer {
   private closed = false
   private cancelled = false
   private accepting = false
+  private authReported = false
   private initialized?: Promise<void>
   private completion?: { resolve: (status: string) => void; reject: (error: Error) => void }
   private items = new Map<string, Activity>()
@@ -129,7 +135,7 @@ export class CodexAppServer {
 
   initialize(): Promise<void> {
     return this.initialized ??= (async () => {
-      const result = await this.request('initialize', { clientInfo: { name: 'ambio', title: 'Ambio', version: '0.1.0' }, ...(this.turn.reviewer === 'auto_review' ? { capabilities: { experimentalApi: true } } : {}) })
+      const result = await this.request('initialize', { clientInfo: CODEX_CLIENT_INFO, ...(this.turn.reviewer === 'auto_review' ? { capabilities: { experimentalApi: true } } : {}) })
       this.userAgent = String(result.userAgent ?? 'Codex App Server')
       this.turn.onServer?.(this.userAgent)
       this.turn.send(JSON.stringify({ method: 'initialized', params: {} }))
@@ -194,7 +200,7 @@ export class CodexAppServer {
 
   private async startTurn(method: string, params: unknown): Promise<string> {
     if (this.closed || this.cancelled) throw new Error('The Codex session is closed.')
-    this.turnId = ''; this.accepting = true
+    this.turnId = ''; this.accepting = true; this.authReported = false
     const completed = new Promise<string>((resolve, reject) => { this.completion = { resolve, reject } })
     // A server can finish before the start response arrives. Install the waiter first.
     void completed.catch(() => {})
@@ -231,6 +237,12 @@ export class CodexAppServer {
 
   private abortApprovals(): void { for (const controller of this.approvals.values()) controller.abort(); this.approvals.clear() }
 
+  private reportAuthError(): void {
+    if (this.authReported) return
+    this.authReported = true
+    this.turn.onEvent({ kind: 'error', text: CODEX_SIGN_IN_MESSAGE, signIn: 'codex' })
+  }
+
   receive(line: string): void {
     if (this.closed) return
     let message: any
@@ -240,7 +252,7 @@ export class CodexAppServer {
       const waiting = this.pending.get(message.id)
       if (!waiting) return
       clearTimeout(waiting.timer); this.pending.delete(message.id)
-      if (message.error) waiting.reject(new Error(String(message.error.message ?? 'Codex refused the request.')))
+      if (message.error) waiting.reject(codexAuthError(message.error) ? new CodexAuthError() : new Error(String(message.error.message ?? 'Codex refused the request.')))
       else waiting.resolve(message.result ?? {})
       return
     }
@@ -263,10 +275,12 @@ export class CodexAppServer {
       this.accepting = false; this.turn.onReady?.(false)
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
-      if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
+      if (codexAuthError(params.turn?.error)) this.reportAuthError()
+      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
       this.completion?.resolve(params.turn?.status ?? 'failed')
     } else if (message.method === 'error') {
-      this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
+      if (!params.willRetry && codexAuthError(params.error)) this.reportAuthError()
+      else this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
     } else if (message.method === 'thread/tokenUsage/updated') {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last

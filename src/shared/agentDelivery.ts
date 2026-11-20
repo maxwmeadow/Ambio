@@ -60,6 +60,8 @@ export interface DeliveryHost {
   executablePath?: string
   executableOverride?: string
   discoveryError?: string
+  /** The registered native sign-in provider for this CLI. */
+  signIn?: import('./agentSignIn').AgentSignInHost
   /** The access levels this agent can be run at; unset runs it with full access only. */
   access?: AgentAccess[]
   /** The levels are still being found out (Codex's server is asked once); read the list again shortly. */
@@ -155,6 +157,8 @@ export interface DeliveryEvent {
   text: string
   /** Text the agent is still writing; replaced as it grows and dropped when the message is complete. */
   live?: boolean
+  /** On an error: the agent is signed out; the turn offers its sign-in. */
+  signIn?: import('./agentSignIn').AgentSignInHost
 }
 
 export interface DeliveryRequest {
@@ -300,7 +304,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     ],
   },
   codex: {
-    need: ['Codex installed on this computer and signed in. Nothing needs to be open.'],
+    need: ['Codex installed on this computer.'],
     how: [...STARTED('Codex'), 'Send corrections while it works. Send /review to have Codex review your current changes and report its findings here.'],
     can: [
       'Ask and Propose: can read and run anything to answer, and is told not to change files.',

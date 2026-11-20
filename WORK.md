@@ -174,6 +174,7 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 ## Agents and MCP
 
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
+- 🚧 `codex-sign-in` **Sign in to Codex with ChatGPT from Ambio through the App Server's own login.** Follow [docs/CODEX_SIGN_IN_PLAN.md](docs/CODEX_SIGN_IN_PLAN.md): `account/login/start` with device code as fallback, shared with the terminal's `codex`; Ambio chat's ChatGPT connection stays separate. **Done when** the plan's Done-when holds. **Start** `electron/codexAppServer.ts`. (Max, 2026-11-19) (🚧 Codex, codex/codex-sign-in, 2026-11-19). Isolated Windows checks confirmed signed-out status, browser and device-code start, and cancellation. The interactive ChatGPT login and signed-in Build check remain.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
 - ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
 - ⬜ `legacy-tool-names` **Remove the ~80 legacy MCP tool names** after checking `agent_actions` that nothing still calls them.
@@ -399,7 +400,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `propose-recorded-runs` **Record a Propose and a Build run for `agents-draw-first`.** Codex Propose runs on kohler (2026-10-19/20) drew sheets before code; a recorded run with today's tools (nesting, moves, renames, review) would close that item's Done when. (2026-10-20)
 - ⬜ `windows-concurrent-check-flakes` **Worktree metadata and MCP proposal-placement fixtures can race under concurrent test load.** Full checks on 2026-10-20 missed worktree metadata and saw a rejected move return to a newly inferred cluster instead of the fixture’s original null parent; both pass in isolation. Related to `unassigned-regrouped`. (2026-10-20, chat/sheet validation)
 
-- ⬜ `branches-e2e-flake` **`mcp/e2e/branches.e2e.mjs` ("an agent reads every branch and reviews one") failed once in a full MCP run and passed alone.** Seen 2026-10-20 on Windows, after the native-branch merge; find what it waits on under load. (2026-10-20, run-needs-install checks)
+- ⬜ `branches-e2e-flake` **`mcp/e2e/branches.e2e.mjs` ("an agent reads every branch and reviews one") failed once in a full MCP run and passed alone.** Seen 2026-10-20 on Windows, after the native-branch merge; find what it waits on under load. (2026-10-20, run-needs-install checks) On 2026-11-19, main still hit a timeout, and the second branch test also hit `EBUSY` while removing its temporary checkout. (Codex, native sign-in checks)
 
 New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 
@@ -496,6 +497,10 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `outside-agent-fixture-chat-banner` The recorded external activity desktop fixture shows a chat:list “Open this project before starting a conversation” banner while its mocked history renders. Give the fixture a matching chat project. (2026-11-17, reasoning buttons)
 
 - ⬜ `mapping-recover-stopped-state` **`mappingCompletion.e2e.mjs` "launcher closes a mapping process…" fails on main (Windows).** After `recoverMappings`, the recovered run's state is `interrupted`, not `stopped` (line 120). Seen 2026-11-17 at `848f559`, three runs. (2026-11-17, hosting-deploys checks)
+
+- ⬜ `native-sign-in-renderer-guidance` The three native sign-in plans cite `src/renderer/CLAUDE.md`, which is local to the main checkout and ignored by Git. Copies are in the provider worktrees for this review. Point future worktrees at checked-in guidance when the plans are reconciled. (Codex, 2026-11-19)
+
+- ⬜ `agent-delivery-intro-windows` The Playwright agent delivery test cannot find the initial Claude Code guide on Windows at `tests/e2e/agent-delivery.spec.ts:108`. Reproduced on main and during Codex sign-in verification. (Codex, 2026-11-19)
 
 ## Done log
 

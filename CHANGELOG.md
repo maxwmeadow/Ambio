@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
+
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer
   and switches the Floor to it. The list updates when Ambio finishes

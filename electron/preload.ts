@@ -6,6 +6,7 @@ import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatu
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
@@ -34,6 +35,18 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => ipcRenderer.removeListener('terminal:event', handler)
     },
   } satisfies TerminalBridge,
+  agentSignIn: {
+    status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),
+    start: (hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:start', hostId, method),
+    submitCode: (hostId: AgentSignInHost, code: string): Promise<void> => ipcRenderer.invoke('agent-sign-in:submit-code', hostId, code),
+    cancel: (hostId: AgentSignInHost): Promise<void> => ipcRenderer.invoke('agent-sign-in:cancel', hostId),
+    signOut: (hostId: AgentSignInHost): Promise<void> => ipcRenderer.invoke('agent-sign-in:sign-out', hostId),
+    onChanged: (callback: (state: AgentSignInState) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: AgentSignInState) => callback(state)
+      ipcRenderer.on('agent-sign-in:changed', listener)
+      return () => ipcRenderer.removeListener('agent-sign-in:changed', listener)
+    },
+  },
   getChatGPTState: (): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:state'),
   signInChatGPT: (id?: string): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:sign-in', id),
   cancelChatGPTSignIn: (): Promise<void> => ipcRenderer.invoke('chatgpt:cancel-sign-in'),
@@ -425,6 +438,14 @@ declare global {
   interface Window {
     ambio: {
       terminal: TerminalBridge
+      agentSignIn: {
+        status(hostId: AgentSignInHost): Promise<AgentSignInState>
+        start(hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState>
+        submitCode(hostId: AgentSignInHost, code: string): Promise<void>
+        cancel(hostId: AgentSignInHost): Promise<void>
+        signOut(hostId: AgentSignInHost): Promise<void>
+        onChanged(callback: (state: AgentSignInState) => void): () => void
+      }
       getChatGPTState: () => Promise<ChatGPTState>
       signInChatGPT: (id?: string) => Promise<ChatGPTState>
       cancelChatGPTSignIn: () => Promise<void>

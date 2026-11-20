@@ -10,7 +10,7 @@ import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess,
 import { DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
-import { CodexAppServer, type CodexAppServerTurn } from './codexAppServer.ts'
+import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
@@ -276,12 +276,15 @@ export class DeliveryRunner {
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
   private onFileStep?: (step: AgentFileStep) => void
+  private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
-    onFileStep?: (step: AgentFileStep) => void) {
+    onFileStep?: (step: AgentFileStep) => void,
+    onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
     this.onFileStep = onFileStep
+    this.onSignInRequired = onSignInRequired
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -386,17 +389,29 @@ export class DeliveryRunner {
     fs.writeFileSync(`${this.file(run.key)}.tmp`, JSON.stringify(run), { mode: 0o600 })
     fs.renameSync(`${this.file(run.key)}.tmp`, this.file(run.key))
   }
-  list(workspaceId: string): DeliveryRun[] {
+  private savedRuns(): DeliveryRun[] {
     if (!fs.existsSync(this.directory)) return []
     return fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).flatMap(name => {
       try {
-        const saved = JSON.parse(fs.readFileSync(join(this.directory, name), 'utf8')) as DeliveryRun
-        if (saved.workspaceId !== workspaceId) return []
-        // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
-        const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
-        if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key)) return [{ ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }]
-        return [run]
+        const saved = JSON.parse(fs.readFileSync(join(this.directory, name), 'utf8')) as DeliveryRun | null
+        return saved ? [saved] : []
       } catch { return [] }
+    })
+  }
+  hasActiveHost(hostId: string): boolean {
+    if ([...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
+    return this.savedRuns().some(run => {
+      if (run.hostId !== hostId || !run.pid || !['starting', 'running', 'stopping'].includes(run.state)) return false
+      try { process.kill(run.pid, 0); return true }
+      catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' }
+    })
+  }
+  list(workspaceId: string): DeliveryRun[] {
+    return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
+      // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
+      const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
+      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
+      return run
     })
   }
   async recoverMappings(workspaceId: string): Promise<void> {
@@ -550,7 +565,8 @@ export class DeliveryRunner {
       const report = (event: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
         reported++
-        if (event.kind !== 'error') spoke = true
+        if (event.kind !== 'error' || event.signIn) spoke = true
+        if (event.signIn) this.onSignInRequired?.(event.signIn)
         const at = Date.now()
         const targets = scopedFileTargets(rootPath, event.fileTargets)
         const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined
@@ -719,7 +735,7 @@ export class DeliveryRunner {
           }
           const failed = (error: unknown): void => {
             acpError = error instanceof Error ? error.message : String(error)
-            report({ kind: 'error', text: acpError })
+            report({ kind: 'error', text: acpError, ...(error instanceof CodexAuthError ? { signIn: 'codex' } : {}) })
             if (!pauseMapping()) finish()
           }
           const turned = (outcome: AcpOutcome): void => {

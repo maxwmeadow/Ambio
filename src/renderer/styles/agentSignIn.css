@@ -1,0 +1,33 @@
+.ambio-agent-sign-in {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.ambio-agent-sign-in__row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ambio-agent-sign-in__row a,
+.ambio-agent-sign-in__link {
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.ambio-agent-sign-in__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+}
+
+.ambio-agent-sign-in--compact {
+  margin: 6px 0;
+}
