@@ -254,7 +254,8 @@ export function diffEditorState({ before, after, language }: { before: string; a
       syntaxHighlighting(darkModern, { fallback: true }),
       highlightSelectionMatches(),
       keymap.of([...defaultKeymap, ...searchKeymap]),
-      unifiedMergeView({ original: before, mergeControls: false, gutter: true, collapseUnchanged: { margin: 3, minSize: 8 } }),
+      // Changed lines are tinted; marking every changed word as well underlined whole files.
+      unifiedMergeView({ original: before, mergeControls: false, gutter: true, highlightChanges: false, collapseUnchanged: { margin: 3, minSize: 8 } }),
       theme,
       language,
     ],

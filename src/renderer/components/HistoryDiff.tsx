@@ -55,21 +55,20 @@ export function HistoryDiff({ request, active }: { request: DiffRequest; active:
       : versions.binary ? 'This is a binary file, so there are no lines to compare.'
         : versions.tooLarge ? 'This file is too large to compare here.' : ''
 
+  // What changed and who changed it are in the Review Changes sidebar beside
+  // the tab; the tab itself is just the code.
   return <>
-    <div className="source-preview-bar history-diff-bar">
-      <span>
-        <strong>{STATUS_WORDS[request.status]}</strong> {request.previousPath ? <>{request.previousPath} to {request.path}</> : request.path}
-        <span className="history-diff-origin">{request.origin}</span>
-      </span>
-      {openFile && <button type="button" className="source-preview-button" onClick={openFile}>Open file</button>}
-    </div>
-    <div className="source-preview-code" aria-busy={!versions && !error}>
+    <div className="source-preview-code" aria-busy={!versions && !error}
+      aria-label={`${STATUS_WORDS[request.status]} ${request.previousPath ? `${request.previousPath} to ${request.path}` : request.path}`}>
       {message && <div className={`source-preview-message${error ? ' source-preview-error' : ''}`}>{message}</div>}
       <div ref={hostRef} className="source-preview-editor" hidden={!!message} />
     </div>
     <footer className="source-preview-statusline">
       <span>Read only</span>
-      <div className="source-preview-format"><span>{languageName(request.path)}</span></div>
+      <div className="source-preview-format">
+        {openFile && <button type="button" className="history-diff-open" onClick={openFile} title="Open the file as it is now">Open file</button>}
+        <span>{languageName(request.path)}</span>
+      </div>
     </footer>
   </>
 }

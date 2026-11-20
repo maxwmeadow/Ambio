@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
 	"sort"
@@ -25,6 +26,7 @@ import (
 	"sync"
 	"time"
 
+	"ambio.local/archd/internal/activity"
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/indexer"
 	"ambio.local/archd/internal/infradetect"
@@ -101,8 +103,12 @@ func (s *Server) handleInfra(w http.ResponseWriter, r *http.Request) {
 		s.writeInfraList(w, sqlDB, workspaceID)
 
 	case http.MethodPost:
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		var n db.InfraNode
-		if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
+		var by struct {
+			CreatedBy string `json:"createdBy"`
+		}
+		if err != nil || json.Unmarshal(raw, &n) != nil || json.Unmarshal(raw, &by) != nil {
 			jsonError(w, "bad request", 400)
 			return
 		}
@@ -119,9 +125,18 @@ func (s *Server) handleInfra(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), 404)
 			return
 		}
+		existed := false
+		if n.ID != "" {
+			if old, err := db.GetInfraNode(sqlDB, n.ID); err == nil && old != nil {
+				existed = true
+			}
+		}
 		if err := db.UpsertInfraNode(sqlDB, &n); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
+		}
+		if !existed && n.Status == "confirmed" {
+			journalInfraNode(sqlDB, n, db.EventInfraCreated, infraEdgeActor(by.CreatedBy))
 		}
 		s.broadcastPatch("infra:upserted", n)
 		jsonOK(w, n)
@@ -191,6 +206,7 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 			n.Subtype = *body.Subtype
 		}
 		statusChanged := false
+		wasConfirmed := n.Status == "confirmed"
 		if body.Status != nil {
 			if !validDecision(*body.Status) {
 				jsonError(w, "status must be proposed|confirmed|dismissed", 400)
@@ -215,6 +231,14 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 		if err := db.UpsertInfraNode(sqlDB, n); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
+		}
+		// A detected node joins the map when it is confirmed, and leaves it when dismissed.
+		if isConfirmed := n.Status == "confirmed"; isConfirmed != wasConfirmed {
+			kind := db.EventInfraCreated
+			if !isConfirmed {
+				kind = db.EventInfraDeleted
+			}
+			journalInfraNode(sqlDB, *n, kind, infraEdgeActor(body.DecidedBy))
 		}
 		if statusChanged && n.Status != "proposed" {
 			// Deciding a node decides what detection proposed about it; a
@@ -241,9 +265,13 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), 404)
 			return
 		}
+		removed, _ := db.GetInfraNode(sqlDB, id)
 		if err := db.DeleteInfraNode(sqlDB, id); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
+		}
+		if removed != nil && removed.Status == "confirmed" {
+			journalInfraNode(sqlDB, *removed, db.EventInfraDeleted, activity.ActorFor(workspaceID))
 		}
 		s.broadcastPatch("infra:deleted", map[string]string{"id": id, "workspaceId": workspaceID})
 		jsonOK(w, map[string]string{"deleted": id})

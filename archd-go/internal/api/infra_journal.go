@@ -87,3 +87,18 @@ func infraEdgeActor(createdBy string) string {
 	}
 	return "human"
 }
+
+// journalInfraNode records a piece of infrastructure joining or leaving the
+// map, so Review Changes can say "New infrastructure: Amazon DynamoDB".
+func journalInfraNode(sqlDB *sql.DB, node db.InfraNode, kind, actor string) {
+	name := node.Name
+	if node.Subtitle != "" {
+		name += " (" + node.Subtitle + ")"
+	}
+	if err := db.RecordStructuralEvent(sqlDB, db.StructuralEvent{
+		WorkspaceID: node.WorkspaceID, Actor: actor, Kind: kind, SubjectID: node.ID, SubjectLabel: name,
+		SessionID: db.ActiveWorkSessionIDForRootEntities(sqlDB, node.WorkspaceID, "", node.ID),
+	}); err != nil {
+		log.Printf("[infra] journal %s: %v", kind, err)
+	}
+}

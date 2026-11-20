@@ -1639,8 +1639,10 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
     if (!deltaReviewing || !delta) return ids
     for (const file of files) ids.add(file.id)
     for (const system of systems) ids.add(system.id)
+    // New infrastructure in Review Changes frames its node too.
+    for (const infra of liveInfraNodes) ids.add(infra.id)
     return ids
-  }, [files, systems, deltaReviewing, delta])
+  }, [files, systems, liveInfraNodes, deltaReviewing, delta])
   const deltaReview = useMemo(
     () => buildDeltaReview(deltaReviewing ? delta : null, deltaKnownNodeIds),
     [delta, deltaReviewing, deltaKnownNodeIds],

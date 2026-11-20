@@ -42,6 +42,10 @@ const (
 	// Code started or stopped using a piece of infrastructure (delta/infra.go).
 	EventInfraLinked   = "infra.linked"
 	EventInfraUnlinked = "infra.unlinked"
+	// A piece of infrastructure joined the map (added, or a detected one
+	// confirmed) or left it (deleted, or dismissed).
+	EventInfraCreated = "infra.created"
+	EventInfraDeleted = "infra.deleted"
 )
 
 // updateCollapseWindowMs mirrors the activity burst window: repeated saves of
