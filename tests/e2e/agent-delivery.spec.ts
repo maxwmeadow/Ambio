@@ -108,7 +108,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await beginLogin()
     await intro.getByRole('textbox', { name: 'Code from the sign-in page' }).fill('fixture-code')
     await intro.getByRole('button', { name: 'Continue', exact: true }).click()
-    await expect(intro.getByText('Signed in as fixture@example.com, Pro plan')).toBeVisible()
+    await expect(intro.getByText('Signed in as fixture@example.com', { exact: true })).toBeVisible()
+    await expect(intro.getByText('Pro plan', { exact: true })).toBeVisible()
     await intro.getByRole('radio', { name: /^Auto/ }).check()
     await confirm()
     // The agent menu lists Ambio chat and every agent Ambio runs, in Ambio's own menu.
@@ -363,7 +364,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Agents', exact: true }).click()
     await settings.getByRole('button', { name: 'Ambio runs it', exact: true }).click()
     await settings.getByRole('button', { name: /^Claude Code CLI/ }).click()
-    await expect(settings.getByText('Signed in as fixture@example.com, Pro plan')).toBeVisible()
+    await expect(settings.getByText('Signed in as fixture@example.com', { exact: true })).toBeVisible()
+    await expect(settings.getByText('Pro plan', { exact: true })).toBeVisible()
     await settings.getByRole('button', { name: 'Sign out', exact: true }).click()
     await expect(settings.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
 

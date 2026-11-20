@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react'
 import type { AgentSignInHost, AgentSignInState } from '../../shared/agentSignIn'
-import { signInControls, signInStatusText } from './agentSignInModel'
+import { signInControls, signInPlanText, signInStatusText } from './agentSignInModel'
 import '../styles/agentSignIn.css'
 
 /** Compact cards offer recovery for a failed turn until its agent is signed in. */
-export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; compact?: boolean }) {
+export function AgentSignIn({ hostId, surface }: { hostId: AgentSignInHost; surface: 'settings' | 'guide' | 'turn' }) {
+  const compact = surface === 'turn'
   const [state, setState] = useState<AgentSignInState>({ hostId, phase: 'checking' })
   const [code, setCode] = useState('')
   const [copied, setCopied] = useState(false)
@@ -41,7 +42,8 @@ export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; comp
   if (!api || state.hostId !== hostId) return null
   const controls = signInControls(state, compact)
   if (!controls.visible) return null
-  const status = signInStatusText(state)
+  const status = signInStatusText(state, compact)
+  const plan = signInPlanText(state)
   const run = async (action: () => Promise<unknown>) => {
     setError('')
     setBusy(true)
@@ -50,32 +52,42 @@ export function AgentSignIn({ hostId, compact }: { hostId: AgentSignInHost; comp
     finally { setBusy(false) }
   }
 
-  return <div className={`ambio-agent-sign-in${compact ? ' ambio-agent-sign-in--compact' : ''}`}>
-    <div className="ambio-agent-sign-in__row">
-      {status && <span role="status">{status}</span>}
-      {controls.start && <button type="button" disabled={busy} className="ambio-settings__button" onClick={() => void run(() => api.start(hostId))}>{controls.start}</button>}
-      {controls.signOut && <button type="button" disabled={busy} className="ambio-settings__button" onClick={() => void run(() => api.signOut(hostId))}>Sign out</button>}
-      {controls.cancel && <button type="button" disabled={busy} className="ambio-settings__button" onClick={() => void run(() => api.cancel(hostId))}>Cancel</button>}
+  return <div className={`ambio-agent-sign-in ambio-agent-sign-in--${surface}`} data-phase={state.phase}>
+    <div className="ambio-agent-sign-in__summary">
+      {status && <div role="status" className="ambio-agent-sign-in__status">
+        <span>{status}</span>
+        {plan && <small>{plan}</small>}
+      </div>}
+      {controls.start && <button type="button" disabled={busy} className="ambio-agent-sign-in__button ambio-agent-sign-in__button--primary" onClick={() => void run(() => api.start(hostId))}>{controls.start}</button>}
+      {controls.signOut && <button type="button" disabled={busy} className="ambio-agent-sign-in__button" onClick={() => void run(() => api.signOut(hostId))}>Sign out</button>}
+      {controls.cancel && <button type="button" disabled={busy} className="ambio-agent-sign-in__button" onClick={() => void run(() => api.cancel(hostId))}>Cancel</button>}
     </div>
-    {controls.url && <div className="ambio-agent-sign-in__row">
-      <a href={controls.url} target="_blank" rel="noreferrer">Open sign-in page</a>
-      {controls.useDeviceCode && <button type="button" disabled={busy} className="ambio-agent-sign-in__link" onClick={() => void run(() => api.start(hostId, 'device-code'))}>Use a code instead</button>}
+    {(controls.url || controls.userCode || controls.acceptsCode) && <div className="ambio-agent-sign-in__details">
+      {controls.url && <div className="ambio-agent-sign-in__links">
+        <a className="ambio-agent-sign-in__link" href={controls.url} target="_blank" rel="noreferrer">Open sign-in page</a>
+        {controls.useDeviceCode && <button type="button" disabled={busy} className="ambio-agent-sign-in__link" onClick={() => void run(() => api.start(hostId, 'device-code'))}>Use a code instead</button>}
+      </div>}
+      {controls.userCode && <div className="ambio-agent-sign-in__device">
+        <span>Enter this code on the sign-in page</span>
+        <div className="ambio-agent-sign-in__code-row">
+          <code className="ambio-agent-sign-in__code">{controls.userCode}</code>
+          <button type="button" disabled={busy} className="ambio-agent-sign-in__button" onClick={() => void run(async () => {
+            await navigator.clipboard.writeText(controls.userCode!)
+            setCopied(true)
+          })}>{copied ? 'Copied' : 'Copy'}</button>
+        </div>
+      </div>}
+      {controls.acceptsCode && <form className="ambio-agent-sign-in__code-row" onSubmit={event => {
+        event.preventDefault()
+        void run(() => api.submitCode(hostId, code))
+      }}>
+        <label className="ambio-agent-sign-in__field">
+          <span>Code from the sign-in page</span>
+          <input value={code} autoComplete="off" spellCheck={false} onChange={event => setCode(event.target.value)} />
+        </label>
+        <button type="submit" disabled={busy || !code.trim()} className="ambio-agent-sign-in__button ambio-agent-sign-in__button--primary">Continue</button>
+      </form>}
     </div>}
-    {controls.userCode && <div className="ambio-agent-sign-in__row">
-      <span>Enter this code on the sign-in page</span>
-      <code>{controls.userCode}</code>
-      <button type="button" className="ambio-settings__button" onClick={() => void run(async () => {
-        await navigator.clipboard.writeText(controls.userCode!)
-        setCopied(true)
-      })}>{copied ? 'Copied' : 'Copy'}</button>
-    </div>}
-    {controls.acceptsCode && <form className="ambio-agent-sign-in__row" onSubmit={event => {
-      event.preventDefault()
-      void run(() => api.submitCode(hostId, code))
-    }}>
-      <label>Code from the sign-in page <input value={code} autoComplete="off" spellCheck={false} onChange={event => setCode(event.target.value)} /></label>
-      <button type="submit" disabled={busy || !code.trim()} className="ambio-settings__button">Continue</button>
-    </form>}
-    {error && <span role="alert">{error}</span>}
+    {error && <p role="alert" className="ambio-agent-sign-in__error">{error}</p>}
   </div>
 }

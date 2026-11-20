@@ -270,7 +270,7 @@ export function AgentTurnCard({ agent, working, startedAt, lastAt, items, rootPa
         {status && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
         {(footer || actions) && <div className="ambio-turn__footer">{actions}{footer}</div>}
       </>}
-    {signIn && <AgentSignIn hostId={signIn} compact />}
+    {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && <AgentMessageContent text={answer.text} mapLinks={mapLinks} />}
   </section>
 }

@@ -14,13 +14,18 @@ export function signInControls(state: AgentSignInState, compact = false) {
   }
 }
 
-export function signInStatusText(state: AgentSignInState): string | undefined {
+export function signInStatusText(state: AgentSignInState, compact = false): string | undefined {
   switch (state.phase) {
     case 'checking': return 'Checking sign-in…'
     case 'starting': return 'Starting sign-in…'
     case 'waiting': return state.message ?? 'Finish signing in on the page that opened.'
     case 'verifying': return 'Confirming sign-in…'
-    case 'signedIn': return [state.account ? `Signed in as ${state.account}` : state.message ?? 'Signed in', state.plan && (/\bplan$/i.test(state.plan) ? state.plan : `${state.plan} plan`)].filter(Boolean).join(', ')
+    case 'signedIn': return state.account ? `Signed in as ${state.account}` : state.message ?? 'Signed in'
+    case 'signedOut': return state.message ?? (compact ? undefined : 'Signed out')
     default: return state.message
   }
+}
+
+export function signInPlanText({ phase, plan }: AgentSignInState): string | undefined {
+  if (phase === 'signedIn' && plan) return /\bplan$/i.test(plan) ? plan : `${plan} plan`
 }

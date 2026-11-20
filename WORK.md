@@ -516,6 +516,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-20 `native-sign-in-style` Restyled Claude Code, Codex and Antigravity sign-in across agent Settings, guides and failed turns. Verified the Windows delivery flow and narrow code-entry layouts. (`codex/native-sign-in-style`)
+
 - 2026-11-20 `approve-action-retire` Removed the MCP `approve_action` tool and the `AMBIO_RUN_MESSAGE_ID` variable that offered it; Claude asks through the Agent SDK, and Codex runs no longer see a tool meant for Claude's host. (`claude/retire-approve-action`)
 - 2026-11-20 `claude-agent-sdk` Claude Code runs through the Claude Agent SDK over the installed executable, with permissions and questions through `canUseTool`; the SDK is approved by name under MPL-2.0 and its platform binaries are not packaged. Live parity passed on Windows. (`claude/native-sign-in`)
 - 2026-11-19 `claude-native-sign-in` Added Claude Code's own sign-in and account status to Settings, its guide and signed-out turns. The TypeScript SDK migration is pending a packaging decision. (`codex/claude-agent-sdk`)

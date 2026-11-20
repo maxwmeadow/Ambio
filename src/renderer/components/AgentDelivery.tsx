@@ -387,7 +387,7 @@ function DestinationGuide({ name, guideId, accessHost, signInHost, picker, intro
         {!intro && <button type="button" className="ambio-guide__close" aria-label="Close" onClick={onClose}><InboxIcon name="close" size={14} /></button>}</header>
       <div className="ambio-guide__picker"><span>Agent</span>{picker}</div>
       {accessHost && <div className="ambio-guide__access"><AgentAccessChoices host={accessHost} /></div>}
-      {signInHost && <AgentSignIn hostId={signInHost} />}
+      {signInHost && <AgentSignIn hostId={signInHost} surface="guide" />}
       <DestinationGuideBody guideId={guideId} />
       <footer className="ambio-guide__footer">
         {intro

@@ -200,7 +200,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
         {host.modality === 'cli' && executableDetails(target, host.id)}
         {host.modality === 'cli' && accessDetails(target)}
-        {category === 'run' && target?.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} />}
+        {category === 'run' && target?.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}
 
         {expanded && (
           <div className="ambio-agent-connections__details">
@@ -332,7 +332,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
               </div>
               {executableDetails(target, target.id)}
               {accessDetails(target)}
-              {category === 'run' && target.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} />}
+              {category === 'run' && target.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}
               {notes[target.id] && <p className="ambio-agent-connections__note" role="status">{notes[target.id].text}</p>}
             </li>)}
           </ul>

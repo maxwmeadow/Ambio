@@ -1,11 +1,15 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { signInControls, signInStatusText } from './agentSignInModel.ts'
+import { signInControls, signInPlanText, signInStatusText } from './agentSignInModel.ts'
 
 test('sign-in controls follow the provider state and capabilities', () => {
   const state = (phase, extra) => ({ hostId: 'codex', phase, ...extra })
   const signedIn = state('signedIn', { account: 'person@example.test', plan: 'Plus', canSignOut: true })
-  assert.equal(signInStatusText(signedIn), 'Signed in as person@example.test, Plus plan')
+  assert.equal(signInStatusText(signedIn), 'Signed in as person@example.test')
+  assert.equal(signInPlanText(signedIn), 'Plus plan')
+  assert.equal(signInPlanText({ ...signedIn, plan: 'Max plan' }), 'Max plan')
+  assert.equal(signInStatusText(state('signedOut')), 'Signed out')
+  assert.equal(signInStatusText(state('signedOut'), true), undefined)
   assert.equal(signInControls(signedIn).signOut, true)
   assert.equal(signInControls(signedIn).visible, true)
   assert.equal(signInControls(signedIn, true).visible, false)
