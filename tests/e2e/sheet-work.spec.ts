@@ -1,10 +1,22 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { agentMenu, skipAgentGuides } from './agentGuides'
 import { START_STAND_IN, standInAgentEnv } from './standInAgent'
+import { mkdirSync, mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+/** Electron's own storage, separate per launch: a conversation an earlier
+ * spec left open must not decide which one this panel shows. */
+function ownAppData(): Record<string, string> {
+  const root = mkdtempSync(join(tmpdir(), 'ambio-sheet-work-'))
+  const dirs = { APPDATA: join(root, 'Roaming'), LOCALAPPDATA: join(root, 'Local') }
+  for (const dir of Object.values(dirs)) mkdirSync(dir, { recursive: true })
+  return dirs
+}
 
 test('work-order review distinguishes the sent sheet from a later revision', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...ownAppData(), AMBIO_E2E: '1' } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -60,7 +72,8 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     await expect(panel.getByText('Checkout original, revision 4')).toBeVisible()
     await expect(panel.getByText(/Current sheet is revision 5/)).toBeVisible()
     await expect(panel.getByText('Current sheet structure')).toBeVisible()
-    await expect(panel.getByText('1 structural difference')).toBeVisible()
+    // The message box compares the attached sheet too; this is the review's.
+    await expect(details.getByText('1 structural difference')).toBeVisible()
     await expect(panel.getByText('1 sent-plan structural difference')).toBeVisible()
     await panel.getByRole('button', { name: /1 sent-plan structural difference/ }).click()
     await expect(panel.getByText('The sent parent is not present in the live architecture')).toBeVisible()
@@ -83,7 +96,7 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
 
 test('sheet attachment follows live differences, survives Floor navigation, and archives/restores', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, ...ownAppData(), AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
