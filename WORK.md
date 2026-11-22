@@ -173,6 +173,7 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 
 ## Agents and MCP
 
+- 🚧 `chat-project-instructions` **Ambio chat reads the project's instructions.** `OPENCODE_DISABLE_PROJECT_CONFIG` also stops OpenCode loading the project's `AGENTS.md`/`CLAUDE.md`, and each Ambio agent's `prompt` replaces OpenCode's own coding prompt, so Ambio chat starts every conversation knowing nothing about the project. Every other agent Ambio runs loads its own files natively. **Done when:** a new Ambio chat conversation follows the project's `AGENTS.md` (or `CLAUDE.md`), keeps OpenCode's coding prompt, and still ignores the project's `opencode.json`. **Start:** `electron/agentChat.ts` (`chatAgentConfig`, `launch`). (🚧 Claude, claude/chat-project-context, 2026-11-21)
 - ⬜ `mcp-tool-steering` **Make agents actually use the tools.** Measure how often each host calls Ambio tools unprompted; tune descriptions, prompts and installed instructions/hooks. Pairs with `agents-draw-first`.
 - ⬜ `mcp-eval-harness` **An evaluation harness:** the same tasks with and without Ambio on a lab project (like the infra L4 eval: time, cost, reads, correctness). Needed to prove value and to publish `benchmark-public`.
 - ⬜ `more-hosts` **Installers for more agent hosts:** Kiro, Cline, Roo Code, Amp, OpenCode, Continue. Check which support MCP config files and hooks.
