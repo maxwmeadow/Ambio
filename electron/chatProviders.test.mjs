@@ -6,7 +6,7 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { ChatProviders, providerUrl } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
-import { chatAgentConfig, normalizeChatMessages } from './agentChat.ts'
+import { chatAgentConfig, chatInstructionFiles, chatSystemPrompt, normalizeChatMessages } from './agentChat.ts'
 import { chatContextWindow } from '../src/shared/agentChat.ts'
 
 const secure = { available: () => true, encrypt: value => Buffer.from(`encrypted:${value}`), decrypt: value => value.toString().slice(10) }
@@ -82,6 +82,26 @@ test('Ask denies shell, edits, delegation and all unknown tools; Build requests 
   // Ambio records a Build's answer itself; there is no inbox to claim or reply through.
   assert.equal(build.ambio_get_inbox, undefined); assert.equal(build.ambio_reply_to_canvas, undefined)
   assert.equal(build.ambio_edit_sheet, undefined); assert.equal(build.ambio_edit_systems, undefined)
+})
+
+test('chat agents keep the OpenCode coding prompt and carry the Ambio rules per message', () => {
+  for (const [mode, mapping] of [['ask'], ['propose'], ['build'], ['propose', true]]) assert.equal(chatAgentConfig(mode, mapping).prompt, undefined)
+  assert.match(chatSystemPrompt('ask'), /read-only discussion/)
+  assert.match(chatSystemPrompt('build'), /user-authorized scope/)
+  assert.match(chatSystemPrompt('ask', true), /FINAL action/)
+})
+
+test('the project instruction file is the first OpenCode would read, by absolute path', t => {
+  const root = fixture(t)
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'AGENTS.md')])
+  fs.writeFileSync(path.join(root, 'CONTEXT.md'), 'context')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CONTEXT.md')])
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'claude')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CLAUDE.md')])
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'agents')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'AGENTS.md')])
+  fs.rmSync(path.join(root, 'AGENTS.md')); fs.mkdirSync(path.join(root, 'AGENTS.md'))
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CLAUDE.md')], 'a folder is not an instruction file')
 })
 
 test('every Ambio tool the chat agents pre-allow is one the MCP server advertises', () => {

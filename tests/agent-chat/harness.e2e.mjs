@@ -25,6 +25,10 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   // treat a path through the link as outside the project.
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-harness-')))
   const root = path.join(directory, 'project'); fs.mkdirSync(root); fs.writeFileSync(path.join(root, 'hello.txt'), 'original')
+  // The project's instructions reach the model; its own OpenCode config does not.
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'Project rule: fixture-agents-marker')
+  fs.writeFileSync(path.join(root, 'opencode-rule.md'), 'Project config rule: fixture-opencode-config-marker')
+  fs.writeFileSync(path.join(root, 'opencode.json'), JSON.stringify({ instructions: ['opencode-rule.md'] }))
   const requests = []
   const fileSteps = []
   const model = createServer(async (req, res) => {
@@ -67,6 +71,11 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.match(JSON.stringify(result.messages), /Hello from the configured model service/)
   const firstRequest = requests.find(request => JSON.stringify(request.messages).includes('hello-turn'))
   assert.ok(firstRequest)
+  const system = JSON.stringify(firstRequest.messages.filter(message => message.role === 'system'))
+  assert.match(system, /You are (?:OpenCode|opencode)/, 'OpenCode keeps its own coding prompt')
+  assert.match(system, /fixture-agents-marker/, 'the project AGENTS.md is read')
+  assert.match(system, /read-only discussion/, 'the Ask rules go with the message')
+  assert.doesNotMatch(system, /fixture-opencode-config-marker/, 'the project opencode.json is ignored')
   const askTools = (firstRequest.tools ?? []).map(tool => tool.function.name)
   assert.equal(askTools.includes('write'), false); assert.equal(askTools.includes('bash'), false); assert.equal(askTools.includes('task'), false); assert.equal(askTools.includes('ambio_edit_sheet'), false)
   assert.ok(askTools.includes('ambio_get_architecture'), 'Read-only MCP tool is available')

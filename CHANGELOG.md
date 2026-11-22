@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio chat now reads your project's `AGENTS.md` (or `CLAUDE.md`) and
+  keeps its built-in coding guidance, so a new conversation starts out
+  knowing how the project works.
 - The branch list also shows branches that are only on GitHub or another
   remote, marked "on origin". Choosing one checks it out on this computer
   and switches the Floor to it. The list updates when Ambio finishes
