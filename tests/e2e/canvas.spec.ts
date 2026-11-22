@@ -5006,6 +5006,28 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   await expect(prose.locator('.ambio-inbox__code')).toContainText('from .query_builder import build_query')
   await expect(prose.locator('.ambio-inbox__code')).toContainText('python')
   await expect(prose.locator('.ambio-inbox__file-link')).toHaveText([`${file}:5–9`, file, file, file])
+  // The index updating under a reply (an agent saving files) keeps its chips
+  // as they are: the same elements, in the same place, never plain code for a moment.
+  const placed = () => prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => { const box = el.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.y), Math.round(box.width)] }))
+  const where = await placed()
+  await prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.forEach(el => { (el as any).__kept = true }))
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => { const store = (window as any).__ambioGraphStore; store.setState({ files: store.getState().files.map((file: object) => ({ ...file })) }) })
+    await page.waitForTimeout(60)
+  }
+  expect(await prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => !!(el as any).__kept))).toEqual([true, true, true, true])
+  expect(await placed()).toEqual(where)
+  // Inline code and a chip take the same room, so one becoming the other moves nothing.
+  expect(await prose.evaluate(el => {
+    const sample = document.createElement('code'); sample.textContent = 'x'
+    el.querySelector('p')!.appendChild(sample)
+    const link = el.querySelector('p .ambio-inbox__file-link, li .ambio-inbox__file-link')!
+    const [code, chip] = [getComputedStyle(sample), getComputedStyle(link)]
+    const box = (style: CSSStyleDeclaration) => ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'borderLeftWidth', 'borderRightWidth', 'borderTopWidth', 'borderBottomWidth'].map(side => style[side as any])
+    const same = JSON.stringify(box(code)) === JSON.stringify(box(chip))
+    sample.remove()
+    return same
+  })).toBe(true)
   // A chip inside a bold phrase keeps the phrase's type and weight, so the title reads as one.
   const titled = prose.locator('strong').last()
   expect(await titled.locator('.ambio-inbox__file-link').evaluate(el => {

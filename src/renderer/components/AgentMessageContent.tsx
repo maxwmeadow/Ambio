@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useShallow } from 'zustand/react/shallow'
@@ -89,7 +89,22 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
   const byPath = useMemo(() => new Map(files.map(file => [file.relPath.replace(/\\/g, '/'), file.id])), [files])
   const paths = useMemo(() => new Set(byPath.keys()), [byPath])
   const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
-  const components: Components = useMemo(() => ({
+  // The components read the map as it is now through a ref, so they stay the
+  // same components however often the index updates. New ones would remount
+  // every chip in the reply, which then flashed back to plain code and
+  // reflowed the text each time a file was saved.
+  const latest = useRef({ root, byPath, paths, references, workspaceId, showOnMap })
+  latest.current = { root, byPath, paths, references, workspaceId, showOnMap }
+  const components = useMemo(() => componentsFor(latest), [])
+  return <div className="ambio-inbox__prose">
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
+  </div>
+}
+
+type MessageContext = { root?: string; byPath: Map<string, string>; paths: Set<string>; references: Array<{ id: string; name: string; type: 'sheet' | 'system' }>; workspaceId: string; showOnMap?: (id: string) => void }
+
+function componentsFor(latest: { current: MessageContext }): Components {
+  return {
     h1: ({ children }) => <h4>{children}</h4>,
     h2: ({ children }) => <h4>{children}</h4>,
     h3: ({ children }) => <h4>{children}</h4>,
@@ -97,6 +112,7 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
     h5: ({ children }) => <h4>{children}</h4>,
     h6: ({ children }) => <h4>{children}</h4>,
     a: ({ href, children }) => {
+      const { root, byPath, paths, references, workspaceId, showOnMap } = latest.current
       const code = href ? codeReferenceFromAmbioHref(href) : null
       if (code) {
         const label = textOf(children).trim() || code.relPath
@@ -128,8 +144,5 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
       return <CodeBlock text={textOf(children).replace(/\n$/, '')} language={/language-([\w+#.-]+)/.exec(className)?.[1]} />
     },
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
-  }), [root, byPath, paths, references, workspaceId, showOnMap])
-  return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
-  </div>
+  }
 }

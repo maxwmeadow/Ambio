@@ -37,13 +37,25 @@ export async function resolveSymbol(workspaceId: string, text: string, hints: Fi
   return pickSymbol(candidate, hits, containers, hints)
 }
 
+/**
+ * The last answer for each chip, kept across remounts and index updates, so a
+ * chip that was a link stays one while it is asked again instead of turning
+ * back into plain code and moving the text around it.
+ */
+const lastHits = new Map<string, SymbolHit | null>()
+
 export function useResolvedSymbol(workspaceId: string, text: string, hints: FileHints, relPaths: ReadonlySet<string>, projectRoot?: string): SymbolHit | null {
-  const [found, setFound] = useState<SymbolHit | null>(null)
-  const files = useGraphStore(state => state.files)
   const hintKey = `${hints.nearby.join('\n')}\u0000${hints.message.join('\n')}`
+  const key = `${workspaceId}\u0000${text}\u0000${hintKey}`
+  const [found, setFound] = useState<SymbolHit | null>(() => lastHits.get(key) ?? null)
+  const files = useGraphStore(state => state.files)
   useEffect(() => {
     let current = true
-    void resolveSymbol(workspaceId, text, hints, relPaths, projectRoot).then(hit => { if (current) setFound(hit) })
+    void resolveSymbol(workspaceId, text, hints, relPaths, projectRoot).then(hit => {
+      if (lastHits.size > 2000) lastHits.clear()
+      lastHits.set(key, hit)
+      if (current) setFound(hit)
+    })
     return () => { current = false }
     // hints is rebuilt each render; hintKey is its content.
     // eslint-disable-next-line react-hooks/exhaustive-deps
