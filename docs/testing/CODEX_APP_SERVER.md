@@ -57,9 +57,10 @@ on a targeted rerun.
 - A process serves one Ambio run. Later messages use `thread/resume`, the same
   provider thread and the same conversation checkout. Resume errors are reported
   without substituting a fresh thread or replaying potentially executed work.
-- The composer accepts **Send correction** while a provider turn is live, with
-  its exact turn ID as a precondition. Successful acknowledgement records the
-  correction in the run; failure preserves the draft. Stop sends `turn/interrupt`
+- The composer queues follow-ups beneath the active turn. **Steer now** on a
+  queued message sends into the active provider turn using its exact turn ID.
+  Acknowledgement records the correction in the run. If delivery is uncertain,
+  the queued message waits for the person to check it. Stop sends `turn/interrupt`
   before terminating the process tree after a bounded grace period.
 - The shared **AgentAccessChoices** (the agent's guide and Settings → Agents) is
   the only access picker; nothing is preselected (DECISIONS 2026-11-05). Ask me selects `on-request` with a human reviewer; Auto selects

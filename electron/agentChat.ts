@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { CHAT_MODES, chatContextWindow, chatModels, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import type { ChatProviders } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
@@ -121,6 +121,8 @@ function chatFileTargets(part: Json, root: string) {
 export function normalizeChatMessages(messages: Json[], root?: string): ChatMessage[] {
   return messages.filter(item => ['user', 'assistant'].includes(item.info?.role)).map(item => ({
     id: item.info.id, role: item.info.role,
+    ...(typeof item.info.time?.created === 'number' ? { createdAt: item.info.time.created } : {}),
+    ...(typeof item.info.time?.completed === 'number' ? { completedAt: item.info.time.completed } : {}),
     ...(item.info.role === 'user' && CHAT_MODES.includes(String(item.info.agent).replace(/^ambio-/, '') as ChatMode) ? { mode: String(item.info.agent).replace(/^ambio-/, '') as ChatMode } : {}),
     parts: (item.parts ?? []).flatMap((part: Json) => {
       if (part.type === 'text' && !part.ignored && !part.synthetic) {
@@ -130,15 +132,37 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
       }
       if (part.type === 'reasoning') {
         const text = hideTitle(String(part.text ?? '')).text
-        return text.trim() ? [{ id: part.id, kind: 'reasoning', text }] : []
+        const live = typeof part.time?.start === 'number' && part.time.end == null
+        return text.trim() ? [{ id: part.id, kind: 'reasoning', text, ...(live ? { live } : {}) }] : []
       }
       if (part.type === 'tool') {
         const files = root ? chatFileTargets(part, root) : []
-        return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: [part.state?.title, part.state?.input ? JSON.stringify(part.state.input, null, 2) : '', part.state?.output, part.state?.error].filter(Boolean).join('\n').slice(0, 60000), ...(files.length ? { fileTargets: files } : {}) }]
+        const input = part.state?.input
+        const target = [input?.command, input?.query, input?.pattern, part.state?.title].find(value => typeof value === 'string' && value.trim())
+        return [{ id: part.id, kind: 'tool', tool: part.tool, state: part.state?.status, text: String(part.state?.output ?? part.state?.error ?? '').slice(0, 60000),
+          ...(target ? { toolTarget: target.slice(0, 2000) } : {}), ...(input && Object.keys(input).length ? { input: JSON.stringify(input, null, 2).slice(0, 8000) } : {}),
+          ...(files.length ? { fileTargets: files } : {}) }]
       }
       return []
     }),
   }))
+}
+
+/** Keep the local transcript of a stopped turn when the harness history is fetched again. */
+function retainStoppedTurns(previous: ChatMessage[], fresh: ChatMessage[]): ChatMessage[] {
+  if (!previous.some(message => message.stopped)) return fresh
+  const messages = [...fresh]
+  for (let i = 0; i < previous.length; i++) {
+    if (!previous[i].stopped) continue
+    let next = i + 1
+    while (next < previous.length && previous[next].role === 'assistant') next++
+    const index = messages.findIndex(message => message.id === previous[i].id)
+    const following = index < 0 ? -1 : messages.findIndex((message, at) => at > index && message.role === 'user')
+    const anchor = index < 0 ? messages.findIndex(message => message.id === previous[next]?.id) : index
+    messages.splice(anchor < 0 ? messages.length : anchor, index < 0 ? 0 : (following < 0 ? messages.length : following) - index, ...previous.slice(i, next))
+    i = next - 1
+  }
+  return messages
 }
 
 /** Durable conversation metadata is separate from work-order status. The
@@ -156,12 +180,13 @@ export class AgentChat {
   private endRecordedTurn(conversation: ChatConversation, outcome: 'completed' | 'stopped' | 'failed') {
     if (!this.recordedTurns.delete(conversation.id)) return
     const last = [...(this.history.get(conversation.id) ?? [])].reverse().find(message => message.role === 'assistant')
-    const answer = (last?.parts ?? []).flatMap(part => part.kind === 'text' ? [part.text] : []).join('\n').trim()
+    const answer = chatMessageAnswer(last)
     this.options.turnEnded?.(conversation, outcome, answer)
   }
   private closed = false
   private options: ChatManagerOptions
   private sending = new Set<string>()
+  private stopping = new Set<string>()
   // Both the renderer and the monitor ask for snapshots of a running turn.
   // The monitor skips any the renderer fetched within the last interval.
   private polled = new Map<string, number>()
@@ -451,6 +476,9 @@ export class AgentChat {
   }
   async snapshot(id: string): Promise<ChatSnapshot> {
     const conversation = this.get(id)
+    const updatedAt = conversation.updatedAt
+    const wasInterrupted = conversation.state === 'interrupted'
+    if (this.stopping.has(id)) return this.cached(id)
     this.polled.set(id, Date.now())
     if (conversation.mappingAttemptId) {
       const attempt = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId)
@@ -479,6 +507,7 @@ export class AgentChat {
     }
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
     const [messages, permissions, questions, status] = await Promise.all([this.call(runtime, `/session/${id}/message`), this.call(runtime, '/permission'), this.call(runtime, '/question'), this.call(runtime, '/session/status')])
+    if (this.stopping.has(id) || conversation.updatedAt !== updatedAt || !wasInterrupted && conversation.state === 'interrupted') return this.cached(id)
     const normalized = normalizeChatMessages(messages, conversation.rootPath)
     const named = conversation.titled || conversation.mappingAttemptId ? undefined : chatTitle(messages)
     if (named) {
@@ -498,14 +527,17 @@ export class AgentChat {
         else runtime.liveText.delete(partId)
       } else if (shown.trim()) message.parts.push({ id: partId, kind: 'text', text: shown })
     }
-    const safe = JSON.parse(this.options.providers.redact(JSON.stringify(normalized))) as ChatMessage[]
+    const safe = retainStoppedTurns(this.history.get(id) ?? [], JSON.parse(this.options.providers.redact(JSON.stringify(normalized))) as ChatMessage[])
     this.history.set(id, safe)
     this.writeJson(this.historyFile(id), safe)
     const approvals = permissions.filter((item: Json) => item.sessionID === id).map(({ id: requestId, permission, patterns }: Json) => ({ id: requestId, permission, patterns }))
     const pendingQuestions = questions.filter((item: Json) => item.sessionID === id).map(({ id: requestId, questions: items }: Json) => ({ id: requestId, questions: items }))
     const busy = status[id]?.type === 'busy' || status[id]?.type === 'retry'
     if (!busy) for (const [partId, streamed] of runtime.liveText) if (streamed.sessionID === id) runtime.liveText.delete(partId)
+    const oldState = conversation.state
     const wasActive = ['working', 'waiting'].includes(conversation.state)
+    let nextState = conversation.state
+    let nextError = conversation.error
     if (['working', 'waiting'].includes(conversation.state) && !this.sending.has(id)) {
       const lastAssistant = [...messages].reverse().find((item: Json) => item.info?.role === 'assistant')?.info
       const failed = lastAssistant?.time?.created >= conversation.updatedAt ? lastAssistant.error : undefined
@@ -513,18 +545,21 @@ export class AgentChat {
       // An idle harness with no reply for this turn has dropped it, for example
       // after a provider error that never produced an assistant message.
       const stalled = !busy && !completed && !failed && Date.now() - conversation.updatedAt > STALL_AFTER
-      conversation.state = approvals.length || pendingQuestions.length ? 'waiting' : stalled ? 'failed' : busy || !completed && !failed ? 'working' : failed ? 'failed' : 'idle'
-      if (failed) conversation.error = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
-      else if (stalled) conversation.error = 'The agent stopped without replying. Check your service settings, then send again.'
-      else if (completed && !busy) conversation.error = undefined
+      nextState = approvals.length || pendingQuestions.length ? 'waiting' : stalled ? 'failed' : busy || !completed && !failed ? 'working' : failed ? 'failed' : 'idle'
+      if (failed) nextError = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
+      else if (stalled) nextError = 'The agent stopped without replying. Check your service settings, then send again.'
+      else if (completed && !busy) nextError = undefined
     }
-    // A Build turn that has ended is answered with what the agent last wrote.
-    if (wasActive && conversation.workOrderId && !['working', 'waiting'].includes(conversation.state)) {
+    const ended = wasActive && !['working', 'waiting'].includes(nextState)
+    // Settle the Build before publishing an idle state to a waiting follow-up.
+    if (ended && conversation.workOrderId) {
       const last = [...safe].reverse().find(item => item.role === 'assistant')
-      const answer = conversation.state === 'idle' ? last?.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n\n').trim() : undefined
-      void this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, answer || undefined).catch(() => {})
+      const answer = nextState === 'idle' ? chatMessageAnswer(last) : undefined
+      await this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, answer || undefined).catch(() => {})
+      if (this.stopping.has(id) || conversation.updatedAt !== updatedAt || conversation.state !== oldState) return this.cached(id)
     }
-    if (wasActive && !['working', 'waiting'].includes(conversation.state)) this.endRecordedTurn(conversation, conversation.state === 'idle' ? 'completed' : conversation.state === 'interrupted' ? 'stopped' : 'failed')
+    conversation.state = nextState; conversation.error = nextError
+    if (ended) this.endRecordedTurn(conversation, nextState === 'idle' ? 'completed' : nextState === 'interrupted' ? 'stopped' : 'failed')
     if (conversation.mappingAttemptId && !['working','waiting'].includes(conversation.state)) {
       const ended = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'cancel')
       await this.stopRuntime(runtime)
@@ -540,11 +575,19 @@ export class AgentChat {
     if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 32000 || !CHAT_MODES.includes(input.mode)) throw new Error('Enter a message of up to 32,000 characters.')
     if (input.mode === 'build' && !input.workOrderId) throw new Error('Build requires an addressed Ambio work order.')
     const conversation = this.get(input.conversationId)
+    const requestId = input.requestId
+    if (requestId !== undefined && (typeof requestId !== 'string' || !/^[a-f0-9-]{36}$/i.test(requestId))) throw new Error('Invalid message receipt.')
+    const alreadySent = () => {
+      const receipt = requestId ? conversation.sendReceipts?.[requestId] : undefined
+      if (receipt === 'submitted') throw new Error('This follow-up may already have been sent. Check the transcript before sending again.')
+      return receipt === 'acknowledged'
+    }
+    if (alreadySent()) return
     if (conversation.mappingAttemptId) {
       const attempt = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId)
       if (attempt.state !== 'mapping' || input.mode !== 'propose' || input.workOrderId || (this.history.get(conversation.id)?.length ?? 0) > 0) throw new Error('Mapping is a single finite turn. Start ordinary work on the canvas after review.')
     }
-    if (['working', 'waiting'].includes(conversation.state)) throw new Error('Wait for this turn or stop it before sending another message.')
+    if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('Wait for this turn or stop it before sending another message.')
     const provider = this.options.providers.get(conversation.providerId)
     if (!provider.hasKey && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname)) throw new Error(provider.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Model services to continue.' : 'Re-enter your API key in Model services to continue.')
     // A turn may use any model the service offers; the conversation remembers the last one.
@@ -556,9 +599,10 @@ export class AgentChat {
     // Repeat after startup, which can yield to another sender.
     this.assertRootAvailable(conversation.rootPath, conversation.id)
     this.options.assertExternalIdle(conversation.rootPath)
-    if (['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
+    if (alreadySent()) return
+    if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
     conversation.model = model
-    conversation.mode = input.mode; conversation.state = 'working'; conversation.error = undefined; conversation.updatedAt = Date.now()
+    conversation.mode = input.mode; conversation.state = 'working'; conversation.error = undefined; conversation.workOrderId = undefined; conversation.updatedAt = Date.now()
     this.sending.add(conversation.id)
     // A new conversation is titled by its first request until the agent names it in its reply.
     const naming = conversation.title === 'New conversation' && !conversation.titled && !conversation.mappingAttemptId
@@ -576,8 +620,13 @@ export class AgentChat {
         await this.options.turnStarted?.(conversation, input.text, model)
         this.recordedTurns.add(conversation.id)
       }
+      if (requestId) {
+        conversation.sendReceipts = { ...conversation.sendReceipts, [requestId]: 'submitted' }
+        this.persist()
+      }
       submitted = true
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, { agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`, model: { providerID: `ambio-${provider.id}`, modelID: model }, parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])] })
+      if (requestId && conversation.sendReceipts) conversation.sendReceipts[requestId] = 'acknowledged'
       this.persist()
     } catch (error) {
       // A lost acknowledgement does not prove that the prompt was rejected.
@@ -594,6 +643,14 @@ export class AgentChat {
   }
   async stop(id: string) {
     const conversation = this.get(id)
+    if (this.stopping.has(id)) throw new Error('This turn is already stopping.')
+    this.stopping.add(id)
+    try { await this.stopTurn(conversation) }
+    finally { this.stopping.delete(id) }
+  }
+  private async stopTurn(conversation: ChatConversation) {
+    const id = conversation.id
+    const wasActive = ['working', 'waiting'].includes(conversation.state)
     let revokeError: unknown
     if (conversation.mappingAttemptId) {
       try {
@@ -605,7 +662,10 @@ export class AgentChat {
     if (runtime) {
       if (conversation.mappingAttemptId && runtime.mappingAttemptId !== conversation.mappingAttemptId) throw new Error('This mapping session no longer owns the active runtime.')
       if (conversation.mappingAttemptId) await this.stopRuntime(runtime)
-      else await this.call(runtime, `/session/${id}/abort`, {})
+      else {
+        await this.call(runtime, `/session/${id}/abort`, {})
+        if (wasActive) await this.saveStoppedTurn(conversation, runtime)
+      }
     }
     else if (conversation.mappingAttemptId) {
       await this.recoverMapping(conversation.workspaceId, conversation.mappingAttemptId)
@@ -620,9 +680,41 @@ export class AgentChat {
     }
     if (revokeError) throw revokeError
     if (conversation.mappingAttemptId) await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'settle')
-    if (conversation.workOrderId && ['working', 'waiting'].includes(conversation.state)) void this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, undefined).catch(() => {})
-    conversation.state = 'interrupted'; conversation.error = 'Stopped. Changes already made remain available for review.'; this.persist()
+    if (conversation.workOrderId && wasActive) await this.options.workOrderEnded?.(conversation.id, conversation.workOrderId, undefined).catch(() => {})
+    conversation.state = 'interrupted'; conversation.error = undefined; this.persist()
     this.endRecordedTurn(conversation, 'stopped')
+  }
+  private async saveStoppedTurn(conversation: ChatConversation, runtime: Runtime) {
+    const id = conversation.id
+    const previous = this.history.get(id) ?? []
+    let fresh = previous
+    try {
+      const raw = await this.call(runtime, `/session/${id}/message`)
+      const messages = normalizeChatMessages(raw, conversation.rootPath)
+      fresh = retainStoppedTurns(previous, JSON.parse(this.options.providers.redact(JSON.stringify(messages))) as ChatMessage[])
+    } catch { /* keep the last transcript the person saw */ }
+    const user = fresh.findLast(message => message.role === 'user' && (message.createdAt ?? 0) >= conversation.updatedAt)
+      ?? previous.findLast(message => message.role === 'user' && (message.createdAt ?? 0) >= conversation.updatedAt)
+    if (!user) return
+    const index = fresh.findIndex(message => message.id === user.id)
+    const oldIndex = previous.findIndex(message => message.id === user.id)
+    const last = new Map(fresh.slice(index < 0 ? fresh.length : index + 1).map(message => [message.id, message]))
+    // A cancelled stream can omit its last partial parts. Keep everything already shown.
+    const replies = oldIndex < 0 ? [] : previous.slice(oldIndex + 1).map(message => {
+      const updated = last.get(message.id)
+      if (!updated) return message
+      last.delete(message.id)
+      const parts = new Map(updated.parts.map(part => [part.id, part]))
+      const seen = message.parts.map(part => {
+        const next = parts.get(part.id)
+        parts.delete(part.id)
+        return next && (part.kind === 'tool' || next.text.length >= part.text.length) ? next : part
+      })
+      return { ...updated, parts: [...seen, ...parts.values()] }
+    })
+    const stopped = [...fresh.slice(0, index < 0 ? fresh.length : index), { ...user, stopped: true }, ...replies, ...last.values()]
+    this.history.set(id, stopped)
+    this.writeJson(this.historyFile(id), stopped)
   }
   async approve(id: string, requestId: string, allow: boolean) {
     const snapshot = await this.snapshot(id)

@@ -434,7 +434,7 @@ export class DeliveryRunner {
     return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
       // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
       const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
-      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
+      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
       return run
     })
   }
@@ -586,6 +586,7 @@ export class DeliveryRunner {
       }
       const report = (written: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
+        if (run.state === 'stopping' && written.kind === 'error' && !written.id) return
         // Every word the agent writes passes here, so the title it was asked
         // for is taken out once, before anything stores or shows the text.
         let event = written
@@ -883,6 +884,7 @@ export class DeliveryRunner {
         for (const message of waiting.values()) message.reject(new Error('The agent exited before it took this message in.'))
         waiting.clear()
         clearTimeout(writingTimer)
+        if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
         this.codex.delete(key)
         this.live.delete(key)
         if (input.mapping) {
@@ -950,11 +952,11 @@ export class DeliveryRunner {
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
         }
-        this.save(run)
         if (input.ended) {
           try { await input.ended({ ...run }, this.events(run.workspaceId, key)) }
           catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
         }
+        this.save(run)
         } finally {
           resolveFinished()
           if (this.finished.get(key) === finished) this.finished.delete(key)

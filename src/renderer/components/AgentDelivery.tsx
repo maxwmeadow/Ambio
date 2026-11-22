@@ -102,8 +102,11 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     return () => { active = false; clearTimeout(timer) }
   }, [workspaceId, isOpen, rootPath])
   // `place` is the turn's own: only a conversation's first Build can ask for a worktree.
-  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> = {}) => {
-    if (!destination || lock.current) return
+  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> = {}, reportFailure = false) => {
+    if (!destination || lock.current) {
+      if (reportFailure) throw new Error('Another message is being sent.')
+      return
+    }
     lock.current = true; setBusy(messageId)
     try {
       const result = await window.ambio.deliverWorkOrder({ workspaceId, messageId, hostId: destination, ...(model ? { model } : {}), ...options, where: place })
@@ -111,15 +114,24 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       // A run says where it stands on its turn; the notice is for routes that need the user.
       setNotice(result.run ? '' : result.detail)
       if (result.run) setRuns(items => [...items.filter(item => item.key !== result.run!.key), result.run!])
+      if (reportFailure && (!result.run || result.run.state === 'launch-failed')) throw new Error(result.detail)
     } catch (error) {
+      if (reportFailure) throw error
       if (workspace.current === workspaceId) setNotice(`Message saved; the agent did not start. ${error instanceof Error ? error.message : String(error)}`)
     } finally { lock.current = false; setBusy('') }
   }
   const stop = async (run: DeliveryRun) => {
     try {
       await window.ambio.stopDeliveryRun(workspaceId, run.key)
-      if (workspace.current === workspaceId) setRuns(await window.ambio.listDeliveryRuns(workspaceId))
-    } catch (error) { if (workspace.current === workspaceId) setNotice(String(error)) }
+      if (workspace.current === workspaceId) {
+        const [runsNow, finished] = await Promise.all([window.ambio.listDeliveryRuns(workspaceId), window.ambio.listDeliveryEvents(workspaceId, run.key, 0)])
+        if (workspace.current === workspaceId) {
+          seen.current = { ...seen.current, [run.key]: Object.assign(finished, { settled: true }) }
+          setEvents(seen.current); setRuns(runsNow)
+        }
+      }
+      return true
+    } catch (error) { if (workspace.current === workspaceId) setNotice(String(error)); return false }
   }
   return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, notice, setNotice, busy, deliver, stop, where, setWhere }
 }

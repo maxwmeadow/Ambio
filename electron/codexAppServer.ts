@@ -301,7 +301,10 @@ export class CodexAppServer {
       const old = this.items.get(id)
       const delta = String(params.delta ?? '')
       if (message.method.endsWith('outputDelta')) this.update(id, { kind: 'tool', text: old?.text ?? 'Shell', ...old, output: ((old?.output ?? '') + delta).slice(-16000) })
-      else this.update(id, { kind: message.method.includes('reasoning') ? 'thinking' : 'text', text: ((old?.text ?? '') + delta).slice(0, 64000) })
+      else {
+        const reasoning = message.method === 'item/reasoning/summaryTextDelta'
+        this.update(id, { kind: reasoning ? 'thinking' : 'text', text: ((old?.text ?? '') + delta).slice(0, 64000), ...(reasoning ? { live: true } : {}) })
+      }
     } else if (message.method === 'item/started' || message.method === 'item/completed') this.item(params.item, message.method === 'item/completed')
   }
 

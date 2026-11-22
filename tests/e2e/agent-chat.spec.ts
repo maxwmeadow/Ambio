@@ -12,6 +12,7 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
   fs.writeFileSync(path.join(root, 'app.ts'), 'export const app = true\n')
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Chat fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   const requests: any[] = []
+  let finishHeldTurn: (() => void) | undefined
   const service = createServer(async (req, res) => {
     expect(req.headers.authorization).toBe('Bearer fixture-ui-key')
     if (req.url === '/v1/models') { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify({ data: [{ id: 'fixture-model' }] })); return }
@@ -25,6 +26,15 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     if (JSON.stringify(last)?.includes('Explain this architecture.') && !request.messages?.some((message: { role: string }) => message.role === 'tool')) {
       delta({ role: 'assistant', tool_calls: [{ index: 0, id: 'call_app_read', type: 'function', function: { name: 'read', arguments: JSON.stringify({ filePath: path.join(root, 'app.ts') }) } }] })
       delta({}, 'tool_calls'); res.end('data: [DONE]\n\n'); return
+    }
+    if (JSON.stringify(last)?.includes('What should we change next?')) {
+      emit('Considering the next change.')
+      finishHeldTurn = () => { emit('', 'stop'); res.end('data: [DONE]\n\n') }
+      return
+    }
+    if (JSON.stringify(last)?.includes('Hold a partial reply.')) {
+      emit('This partial reply should stay.')
+      return
     }
     emit('Your UI depends on ')
     const timer = setTimeout(() => { emit('Storage.'); emit('', 'stop'); res.end('data: [DONE]\n\n') }, 1500)
@@ -96,6 +106,13 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await expect(inbox.getByRole('button', { name: /Show .*on map/ })).toHaveCount(0)
     await expect(messages).toContainText('Your UI depends on', { timeout: 30000 })
     await expect(messages).toContainText('Your UI depends on Storage.')
+    const completed = messages.locator('.ambio-turn[data-state="answered"]').first()
+    const worked = completed.locator('.ambio-turn__fold > summary')
+    await expect(worked).toHaveText(/Worked for .+, 1 step/)
+    if (!await completed.locator('.ambio-turn__fold').evaluate(details => (details as HTMLDetailsElement).open)) await worked.click()
+    await expect(completed.locator('.ambio-turn__work > li[data-kind="tool"] .ambio-turn__tool')).toContainText('app.ts')
+    await expect(completed.locator('.ambio-turn__steps-toggle')).toHaveCount(0)
+    await expect(completed.getByText('Your UI depends on Storage.', { exact: true })).toHaveCount(1)
     await expect(inbox.getByText('Recent file activity', { exact: true })).toHaveCount(0)
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
     await page.evaluate(filePath => {
@@ -119,7 +136,29 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await expect(inbox.locator('.ambio-chat__status')).toHaveCount(0)
     await composer.fill('What should we change next?')
     await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
-    await expect(inbox.locator('.ambio-chat__reply')).toHaveCount(2, { timeout: 30000 })
+    await expect(messages.getByText('Considering the next change.')).toBeVisible({ timeout: 30000 })
+    await composer.fill('Send after the current reply.')
+    await inbox.getByRole('button', { name: 'Queue next message' }).click()
+    const queue = inbox.getByRole('list', { name: 'Queued messages' })
+    await expect(queue).toContainText('Send after the current reply.')
+    const sent = (text: string) => requests.filter(request => JSON.stringify(request.messages.filter((message: { role: string }) => message.role === 'user').at(-1)).includes(text))
+    expect(sent('Send after the current reply.')).toHaveLength(0)
+    finishHeldTurn!()
+    const later = messages.locator('article').filter({ hasText: 'Send after the current reply.' })
+    await expect(later.getByText('Your UI depends on Storage.')).toBeVisible({ timeout: 30000 })
+    expect(sent('Send after the current reply.')).toHaveLength(1)
+    await expect(queue).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0)
+
+    // Ambio chat interrupts the current request before it submits the correction.
+    await composer.fill('Hold a partial reply.')
+    await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
+    await expect(messages.getByText('This partial reply should stay.')).toBeVisible()
+    await composer.fill('Start a different approach now.')
+    await inbox.getByRole('button', { name: 'Queue next message' }).click()
+    await queue.getByRole('button', { name: 'Steer now', exact: true }).click()
+    await expect(messages.locator('.ambio-turn[data-state="stopped"]')).toContainText('This partial reply should stay.')
+    await expect(messages.locator('article').filter({ hasText: 'Start a different approach now.' }).getByText('Your UI depends on Storage.')).toBeVisible({ timeout: 30000 })
     await expect(inbox.locator('.ambio-chat__status')).toHaveCount(0)
     expect(requests.some(request => JSON.stringify(request.messages).includes('Explain this architecture.'))).toBe(true)
     const profiles = await page.evaluate(() => window.ambio.chatProviders())
@@ -136,6 +175,7 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     // The latest conversation opens where it was left, history included.
     await expect(page.getByLabel('Messages')).toContainText('What should we change next?', { timeout: 30000 })
     await expect(page.getByLabel('Messages')).toContainText('Your UI depends on Storage.')
+    await expect(page.locator('.ambio-turn[data-state="stopped"]')).toContainText('This partial reply should stay.')
     await page.getByRole('button', { name: /^Conversation:/ }).click()
     const conversationRow = page.locator('.ambio-inbox__conversation-row').filter({ hasText: 'Explain this architecture.' })
     await expect(conversationRow).toBeVisible()

@@ -115,9 +115,17 @@ Reusable tasks, server lifecycle and agent terminal controls remain tracked in
 Conversation presentation (`store/conversationPreferences.ts`) stores custom
 names and read watermarks per workspace/thread in renderer local storage.
 Unread replies drive the toolbar badge. `inboxModel.ts` treats any answered turn
-as complete. `WorkOrderReview` offers optional inspection of attributed journal
-entries, recorded delivery patches, agent reports and sent-plan comparisons.
-Accepting or reopening a submission remains an explicit action. Notification clicks carry the
+as complete. Review Changes shows recorded code and map changes by conversation.
+`AgentTurnDetails` displays sent-plan comparisons, session notes and saved
+reports or feedback. Send feedback as a new message in the same conversation.
+All delivery clients and Ambio chat render through `AgentTurnCard`. A finished
+turn presents its final answer once. The activity disclosure opens to the
+ordered reasoning, interim updates and tool calls reported by the client.
+Only consecutive tool calls are grouped. Individual calls show their recorded
+input, output or diff when available. Copilot's print fallback reads its JSON
+stream to keep tool calls and results in the same timeline. Ambio chat reads
+elapsed time from the harness timestamps and keeps older transcripts readable.
+Notification clicks carry the
 workspace and thread through preload, opening the project and exact conversation.
 Native chat lists refresh from saved metadata while the panel is closed, without
 starting the harness. Rename is presentation only; deletion removes the native
@@ -882,9 +890,11 @@ attachments, sheet (its frozen build plan, notes and context names; the frozen
 JSON stays in Ambio) and (for a fresh session) the conversation in its prompt
 (`electron/directTurn.ts`) → when the run completes, its last text is recorded as
 the reply (`/api/canvas/reply`); a run that stops or fails without one releases
-the claim (`/api/canvas/release`) → structural re-comparison → you accept or
-request changes from what Ambio recorded. There is no inbox tool (DECISIONS
-2026-11-16); results agents reported before then stay labelled unverified.
+the claim (`/api/canvas/release`). Ambio compares the sent structure with the
+live architecture. Review Changes groups recorded edits by conversation.
+Agents receive feedback as a follow-up turn. The old app review records remain
+readable, and results agents previously reported stay labelled as agent reports.
+The MCP inbox tools were retired in the 2026-11-16 decision.
 
 **Delivery** (`electron/agentDelivery.ts`, `AgentDelivery.tsx`): the send panel
 lists only agents Ambio runs, and Ambio chat. Claude Code, Codex, Copilot CLI, Antigravity CLI,
@@ -894,8 +904,8 @@ refused by `agent:deliver`. A second Send of a turn that already has a run
 returns that run. The main process verifies the
 registered project and current request state, holds the turn, supplies
 workspace-bound MCP config, and records launch receipts/output under
-`~/.ambio/delivery/`. Receipts prevent duplicate execution across retries/reloads;
-review revisions permit another run. One managed run edits a root at a time.
+`~/.ambio/delivery/`. Receipts prevent duplicate execution across retries and
+reloads. One managed run edits a root at a time.
 The runner's `ended` hook hands the finished run and its events back so Ambio
 can record the answer or release the turn. Runs edit the existing
 graph root unless a first Build asks for its own worktree (see the checkouts section
@@ -968,8 +978,19 @@ message mid-turn goes through one `DeliveryRunner.steer`
 (`agent:delivery-steer`), allowed while the run's `canSteer` is set: a Claude
 Code message resolves when the SDK replays it (`delivered`),
 Codex sends `turn/steer` with the active turn as precondition, and an ACP agent
-steers its session. Each accepted message is recorded as a `sent` event and
-shown as "You · …". Activity events may carry a stable `id`; a later event
+steers its session. Each accepted message is recorded as a `sent` event in
+the transcript. Ambio chat and routes without live steering stop the active
+turn and send the correction as a new message in the same conversation.
+The composer shares one slot for Send and Stop. The CLI turn card appears as
+soon as Send is pressed, with the same message ID through save and launch.
+During an active turn, Send queues the follow-up in the transcript with a
+Steer now action under its text. `SendToAgentDialog` saves queued
+messages and their destinations per workspace. It dispatches in conversation
+order after the preceding turn settles. It runs while the project is open,
+including when its panel is hidden, and reloads the queue when the project reopens.
+Edits and removals are available until dispatch starts. CLI work-order and
+launch receipts and integrated chat's persisted request IDs prevent replay
+after a lost acknowledgement. Activity events may carry a stable `id`; a later event
 with the same id replaces the earlier one when read. Codex uses it for its
 provider items, and text a driver reads as `partial` becomes one `live:N` item,
 saved at most every 250 ms as it grows and replaced in place by the whole
@@ -1060,23 +1081,36 @@ Codex activity keeps stable item identities for streamed updates, bounded comman
 output and diffs; the runner compacts repeated snapshots without a count cutoff
 on either stable or ordinary events. Above 2,000 cached items, the adapter evicts
 completed items only after flushing them, keeping active output available while
-the whole history stays on disk. Quiet-run timing uses the newest timestamp
-across stable items. Child collaboration and tool items carry
+the whole history stays on disk. A silent turn shows Waiting for an update in
+its header only when the newest activity is over a minute old and no step is
+running, waiting, or streaming. Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambio chat parts become
 `WorkItem`s that stream into the reply card while the agent works, then fold into a "Worked for …"
-disclosure (with usage and the run's output) above the answer. Within the stream the agent's messages
-lead and each run of thinking and tool calls between them is one `stepsSummary` line that opens to
-every step. Drivers keep prose whole (`prose()` in `agentDrivers.ts`, a 64,000-character runaway guard)
+disclosure (with usage and the run's output) above the answer. The agent's messages lead and each run
+of thinking and tool calls starts collapsed. For streamed reasoning or a tool reported as running,
+a highlight passes through the collapsed summary or the active row when it is
+expanded. Reduced motion and forced colors use still text. Completed steps keep
+their plain summary. The disclosure opens on request or when you
+follow a file activity link. Stopped CLI turns keep their run card and events
+regardless of work-order status. Integrated chat saves the stopped turn's
+partial history before allowing another prompt and reuses that transcript when
+it loads history from the harness. The stopped label sits in the turn header.
+Work-order metadata and feedback live inside the activity disclosure. Review
+Changes presents the code and map evidence.
+Drivers keep prose whole (`prose()` in `agentDrivers.ts`, a 64,000-character runaway guard)
 and clip only one-line tool labels, at 1,000 characters. A turn in a worktree is told the checkout to edit
 and the project it belongs to.
 Driver events are `text`, `tool`, `error` and `thinking`; the turn shows the
 latest few while it works. Thinking comes from Claude Code's `thinking` blocks
 (when the model fills them), Codex's reasoning summaries
 (`model_reasoning_summary="auto"`), Cursor's streamed `thinking` events and ACP
-`agent_thought_chunk` updates, each tidied to one line (`thought`). Antigravity
-CLI 1.4 reports only a count of thinking tokens. A driver can also `follow`
+`agent_thought_chunk` updates. ACP keeps each streamed thought or reply under a
+stable ID and settles it when the next kind of activity begins. Tool calls
+update by the provider's ID, including Antigravity print, Cursor, Muse and
+Codex exec calls with no file target. Antigravity CLI 1.4 print mode reports
+only a count of thinking tokens. A driver can also `follow`
 what its host records outside its output: on the legacy exec route, in code mode (codex-cli 0.165) Codex
 works through JavaScript `exec` snippets, and one that only works on data in
 memory prints nothing on `--json`, so `codexTranscript.ts` tails the session's

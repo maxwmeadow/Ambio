@@ -1162,6 +1162,13 @@ export const useSheetStore = create<SheetState>((set, get) => ({
       }),
     })
     if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
+    // Keep the acknowledged turn visible if the history refresh is still catching up.
+    const saved = await res.json().catch(() => null) as CanvasMessage | null
+    if (saved?.id === id && saved.workspaceId === workspaceId) {
+      set(state => state.workspaceId === workspaceId && !state.messages.some(message => message.id === id)
+        ? { messages: [...state.messages, saved] }
+        : state)
+    }
     await refreshInbox(workspaceId)
   },
 }))
@@ -1428,12 +1435,6 @@ async function loadInbox(workspaceId: string, before: string): Promise<void> {
 
 export async function cancelInboxMessage(workspaceId: string, msgId: string): Promise<void> {
   const response = await fetch(`${archdApi()}/api/canvas/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, msgId }) })
-  if (!response.ok) throw new Error(await response.text())
-  await refreshInbox(workspaceId)
-}
-
-export async function reviewInboxMessage(workspaceId: string, msgId: string, reviewId: string, decision: 'accepted' | 'reopened', note = ''): Promise<void> {
-  const response = await fetch(`${archdApi()}/api/canvas/review`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, msgId, reviewId, decision, note }) })
   if (!response.ok) throw new Error(await response.text())
   await refreshInbox(workspaceId)
 }

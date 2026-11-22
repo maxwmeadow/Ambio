@@ -151,6 +151,7 @@ for (const resume of [undefined, 'known', 'gone']) {
     assert.equal(runner.session('ws', 'thread', 'muse'), run.sessionId)
     const events = runner.events('ws', run.key)
     assert.deepEqual(events.map(event => [event.kind,event.text]), [['tool','ambio.get_inbox'],['tool','read_file'],['text','Done.']])
+    assert.equal(events.find(event => event.id === 'muse:t').status, 'completed')
     assert.deepEqual(events.find(event => event.id === 'muse:r').fileTargets, [{ path: path.join(fs.realpathSync(root), 'app.ts'), operation: 'read' }])
     const requests = fs.readFileSync(path.join(root,'requests.jsonl'),'utf8').trim().split('\n').map(JSON.parse)
     const start = requests.find(request => request.method === 'session/start')

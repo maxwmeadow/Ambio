@@ -263,13 +263,14 @@ test('Antigravity 1.4 reports each step as it happens: tools when they start, te
   assert.equal(driver.read(line('init', { cwd: 'C:\\proj' })).sessionId, conversation)
   assert.deepEqual(driver.read(line('step_update', { step_index: 0, state: 'DONE', step_type: 'user_input' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'Get-ChildItem' } } })).events,
-    [{ kind: 'tool', text: 'run_command · Get-ChildItem' }])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command' })).events, [])
+    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'inProgress' }])
+  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command' })).events,
+    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'completed' }])
   // An MCP call names its server, tool and arguments the way agy 1.5 writes them.
   const mcpCall = (Arguments, ServerName = 'ambio') => line('step_update', { step_index: 5, state: 'ACTIVE', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName, ToolName: 'edit_systems', Arguments } } })
-  assert.deepEqual(driver.read(mcpCall({ op: 'abort_session', sessionId: 's' })).events, [{ kind: 'tool', text: 'Ambio · edit_systems · abort_session' }])
-  assert.deepEqual(driver.read(mcpCall({ op: 'add_chunk', chunkId: 'chunk_1', systems: [] })).events, [{ kind: 'tool', text: 'Ambio · edit_systems · add_chunk' }])
-  assert.deepEqual(driver.read(mcpCall({}, 'other')).events, [{ kind: 'tool', text: 'edit_systems' }])
+  assert.deepEqual(driver.read(mcpCall({ op: 'abort_session', sessionId: 's' })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · abort_session', status: 'inProgress' }])
+  assert.deepEqual(driver.read(mcpCall({ op: 'add_chunk', chunkId: 'chunk_1', systems: [] })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · add_chunk', status: 'inProgress' }])
+  assert.deepEqual(driver.read(mcpCall({}, 'other')).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'edit_systems', status: 'inProgress' }])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Files in the current dir' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'ectory.' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: '\n' })).events,
@@ -597,4 +598,18 @@ test('every agent Ambio runs gets Ambio tools beside Ambio, and a mapping turn d
   // ACP and Muse agents (Antigravity, Grok, Windsurf's Devin, Muse) get it in their session from main.ts through toolsServer.
   assert.deepEqual(toolsServer({ tools, hostId: 'devin-cli', cwd: '/proj' }), { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=devin-cli'], env: { AMBIO_TOOLS_CWD: '/proj' } })
   assert.equal(toolsServer({ tools, hostId: 'grok', cwd: '/proj', mapping }), undefined)
+})
+test('Copilot print mode reports tool calls in place and streams the final answer', () => {
+  const driver = agentDriver('copilot-cli')
+  const read = (type, data) => driver.read(JSON.stringify({ type, data }))
+  const callId = 'copilot-print-test'
+  const [started] = read('tool.execution_start', { toolCallId: callId, toolName: 'view', arguments: { path: 'first.txt' } }).events
+  assert.equal(started.status, 'inProgress')
+  assert.match(started.text, /first\.txt/)
+  const [completed] = read('tool.execution_complete', { toolCallId: callId, success: true, result: { content: 'alder\n' } }).events
+  assert.equal(completed.id, started.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.output, 'alder')
+  assert.equal(read('assistant.message_delta', { deltaContent: 'alder' }).partial, 'alder')
+  assert.deepEqual(read('assistant.message', { content: 'alder/cedar' }).events, [{ kind: 'text', text: 'alder/cedar' }])
 })

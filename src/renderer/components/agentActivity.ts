@@ -130,14 +130,87 @@ export function statusLabel(status: string): string {
 
 const plural = (count: number, one: string, many: string) => count === 1 ? one : many.replace('#', String(count))
 
+type SummaryStep = { kind: string; text: string; status?: string; live?: boolean; fileTargets?: AgentFileTarget[] }
+
+type TimelineItem = { key: string; kind: string; text: string }
+type ActivityBlock<T extends TimelineItem> = { kind: 'item'; item: T } | { kind: 'group'; key: string; items: T[] }
+
+/** Finished turns leave text in the timeline and group only adjacent tool calls. */
+export function activityBlocks<T extends TimelineItem>(items: readonly T[], working = false): ActivityBlock<T>[] {
+  const blocks: ActivityBlock<T>[] = []
+  for (const item of items) {
+    const last = blocks.at(-1)
+    if (item.kind === 'tool' || (working && item.kind === 'thinking')) {
+      if (last?.kind === 'group') last.items.push(item)
+      else blocks.push({ kind: 'group', key: `steps:${item.key}`, items: [item] })
+    } else blocks.push({ kind: 'item', item })
+  }
+  return working ? blocks : blocks.map(block => block.kind === 'group' && block.items.length === 1
+    ? { kind: 'item', item: block.items[0] } : block)
+}
+
+/** Remove the streamed copy of the answer and keep any later tool or status events. */
+export function activityBeforeAnswer<T extends TimelineItem>(items: T[], answer: string | undefined): T[] {
+  if (!answer?.trim()) return items
+  const closingText = items.findLastIndex(item => item.kind === 'text' && !!item.text.trim())
+  let text = ''
+  const expected = answer.trim()
+  for (let index = closingText; index >= 0 && items[index].kind === 'text'; index--) {
+    const part = items[index].text.trim()
+    if (part) text = text ? `${part}\n\n${text}` : part
+    if (text === expected) return [...items.slice(0, index), ...items.slice(closingText + 1)]
+    if (text.length >= expected.length) break
+  }
+  return items
+}
+
+function stepBadge(item: SummaryStep): ActivityBadge {
+  const operation = item.fileTargets?.[0]?.operation
+  return operation ? operation === 'read' ? 'Read' : 'Edit' : toolRow(item.text).badge
+}
+
+const CALL_COUNTS: Record<ActivityBadge, [string, string]> = {
+  Run: ['command', 'commands'], Read: ['read', 'reads'], List: ['folder listed', 'folders listed'],
+  Search: ['search', 'searches'], Edit: ['edit', 'edits'], Web: ['fetch', 'fetches'], Agent: ['subagent call', 'subagent calls'],
+  Ambio: ['Ambio call', 'Ambio calls'], Tool: ['tool call', 'tool calls'],
+}
+
+export function toolGroupSummary(items: SummaryStep[]): { title: string; detail?: string } {
+  const counts = new Map<ActivityBadge, number>()
+  for (const item of items) {
+    const badge = stepBadge(item)
+    counts.set(badge, (counts.get(badge) ?? 0) + 1)
+  }
+  const failed = items.filter(item => item.status && /fail|declin|error/i.test(item.status)).length
+  const title = counts.size === 1 && counts.has('Read') ? `${items.length} files read` : `${items.length} tool calls`
+  const breakdown = counts.size === 1 && counts.has('Read') ? []
+    : [...counts].map(([badge, count]) => `${count} ${CALL_COUNTS[badge][count === 1 ? 0 : 1]}`)
+  if (failed) breakdown.push(`${failed} failed`)
+  return { title, detail: breakdown.join(', ') || undefined }
+}
+
+const LIVE_STEP_LABELS: Record<ActivityBadge, string> = {
+  Run: 'Running a command…', Read: 'Reading files…', Edit: 'Editing files…', Search: 'Searching…',
+  List: 'Listing files…', Web: 'Fetching a page…', Agent: 'Using a subagent…', Ambio: 'Using Ambio…', Tool: 'Using a tool…',
+}
+
+/** The latest reasoning or tool step that the agent reports is still active. */
+export function liveStepsSummary(items: SummaryStep[]): string | undefined {
+  const live = items.findLast(isLiveStep)
+  if (live) return live.kind === 'thinking' ? 'Thinking…' : LIVE_STEP_LABELS[stepBadge(live)]
+}
+
+export function isLiveStep(item: SummaryStep): boolean {
+  return item.kind === 'thinking' ? !!item.live : item.kind === 'tool' && statusLabel(item.status ?? '') === 'running'
+}
+
 /** A run of steps in a few words, the way a person would sum it up: "Thought, ran 3 commands and read 2 files". */
-export function stepsSummary(items: Array<{ kind: string; text: string; status?: string; fileTargets?: AgentFileTarget[] }>): string {
+export function stepsSummary(items: SummaryStep[]): string {
   const counts = new Map<string, number>()
   let thought = false
   for (const item of items) {
     if (item.kind === 'thinking') { thought = true; continue }
-    const operation = item.fileTargets?.[0]?.operation
-    const badge = operation ? operation === 'read' ? 'Read' : 'Edit' : toolRow(item.text).badge
+    const badge = stepBadge(item)
     counts.set(badge, (counts.get(badge) ?? 0) + 1)
   }
   const parts = [

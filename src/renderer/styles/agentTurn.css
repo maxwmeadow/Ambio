@@ -1,8 +1,8 @@
 /* An agent's turn: its work streams into the reply card, then folds above the answer. */
 .ambio-turn .ambio-inbox__reply-heading { gap: 7px; }
 .ambio-turn__working { margin-left: auto; color: #4f6f61; font: 600 10px var(--font-ui, sans-serif); letter-spacing: 0; }
+.ambio-turn[data-state='stopped'] .ambio-turn__working { color: #5c6b63; }
 .ambio-turn__starting { margin: 2px 0 6px; color: #6b7a72; font-size: 12px; font-style: italic; }
-.ambio-turn__quiet { margin: 6px 0 0; color: #7a5b2e; font-size: 11px; }
 
 /* The work itself: no box of its own, the same type as the conversation. */
 .ambio-turn .ambio-turn__work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 4px; padding: 0; border: 0; background: none; list-style: none; }
@@ -19,10 +19,25 @@
 /* A run of steps between messages: one quiet line that opens to every step.
    No status lights: a finished step says nothing, a running or failed one says so in words. */
 .ambio-turn__steps { margin: 1px 0; }
-.ambio-turn .ambio-turn__steps-toggle { display: inline-flex; align-items: center; gap: 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
+.ambio-turn .ambio-turn__steps-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
+.ambio-turn__group-counts { color: #64776d; font-size: 11px; }
 .ambio-turn .ambio-turn__steps-toggle:hover:not(:disabled) { color: #2f6a5d; }
 .ambio-turn__steps-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
 .ambio-turn__steps-toggle > svg { flex: none; }
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  .ambio-turn__steps-toggle[aria-expanded='false'] > [data-live='true'],
+  .ambio-turn__step-reveal[data-open='true'] .ambio-turn__tool-name[data-live='true'],
+  .ambio-turn__step-reveal[data-open='true'] .ambio-turn__thinking > [data-live='true'] {
+    background: linear-gradient(90deg, currentColor 40%, #5b7267 50%, currentColor 60%) 100% 0 / 300% 100% no-repeat;
+    background-clip: text;
+    -webkit-text-fill-color: transparent;
+    animation: ambio-turn-shimmer 4s linear 450ms infinite;
+  }
+}
+@keyframes ambio-turn-shimmer {
+  0% { background-position: 100% 0; }
+  32%, 100% { background-position: 0 0; }
+}
 .ambio-turn__step-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; margin: 4px 0 4px 5px; padding: 2px 0 2px 10px; border-left: 2px solid #d1d8ce; list-style: none; }
 /* Open at once (the view follows the growing turn on its next update); closing
    eases the rows shut, then hides them from focus and assistive technology. */
@@ -34,11 +49,11 @@
 .ambio-turn .ambio-turn__work .ambio-turn__step-list > li { min-width: 0; overflow: visible; color: inherit; font: 11.5px/1.5 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
 
 /* Thinking reads as the agent's own words, in full contrast, set apart only by its label. */
-.ambio-turn__thinking { padding: 1px 0 3px; }
-.ambio-turn__thinking > span { display: block; margin-bottom: 1px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
+.ambio-turn__thinking, .ambio-turn__update { padding: 1px 0 3px; }
+.ambio-turn__thinking > span, .ambio-turn__update > span { display: block; margin-bottom: 1px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .04em; }
 /* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
-.ambio-turn__thinking .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
-.ambio-turn__thinking .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
+.ambio-turn__thinking .ambio-inbox__prose, .ambio-turn__update .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
+.ambio-turn__thinking .ambio-inbox__prose p, .ambio-turn__update .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
 
 /* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. */
 .ambio-turn__tool { display: grid; grid-template-columns: 10px 50px minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: #33433d; font: 11.5px/1.5 var(--font-ui, sans-serif); text-align: left; }
@@ -73,6 +88,7 @@ button.ambio-turn__tool:focus-visible { outline: 2px solid #69a799; outline-offs
 .ambio-turn__fold[open] > .ambio-turn__work { margin-top: 8px; padding-left: 10px; border-left: 2px solid #d1d8ce; }
 .ambio-turn__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; color: #6b7a72; font-size: 11px; }
 .ambio-turn__fold > .ambio-turn__footer { padding-left: 12px; }
+.ambio-turn__footer > .ambio-inbox__review { flex-basis: 100%; min-width: 0; }
 .ambio-turn .ambio-inbox__turn-status[data-state='ended'] { margin: 8px 0 0; padding: 6px 9px; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -80,8 +80,10 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
     if (args[1].endsWith('/prompt_async')) throw new Error('Fixture lost acknowledgement')
     return result
   }
-  await assert.rejects(manager.send({ conversationId: acknowledged.id, text: 'acknowledgement-turn', mode: 'ask' }), /acknowledgement was lost/)
+  const uncertain = { conversationId: acknowledged.id, text: 'acknowledgement-turn', mode: 'ask', requestId: '00000000-0000-4000-8000-000000000001' }
+  await assert.rejects(manager.send(uncertain), /acknowledgement was lost/)
   manager.call = originalCall
+  await assert.rejects(manager.send(uncertain), /may already have been sent/)
   await assert.rejects(manager.send({ conversationId: acknowledged.id, text: 'duplicate-turn', mode: 'ask' }), /Wait for this turn/)
   await until(manager, acknowledged.id, value => value.conversation.state === 'idle')
   assert.equal(manager.cached(acknowledged.id).messages.filter(message => message.role === 'user').length, 1)
@@ -115,7 +117,9 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'original')
   assert.ok(ended.some(item => item.conversationId === build.id && item.id === 'fixture-work-order'), 'the ended Build is reported')
   const allowed = await manager.create('fixture', profile.id)
-  await manager.send({ conversationId: allowed.id, text: 'approval-turn', mode: 'build', workOrderId: 'fixture-work-order' })
+  const queuedBuild = { conversationId: allowed.id, text: 'approval-turn', mode: 'build', workOrderId: 'fixture-work-order', requestId: '00000000-0000-4000-8000-000000000002' }
+  await manager.send(queuedBuild)
+  await manager.send(queuedBuild)
   const allowedRequest = await until(manager, allowed.id, value => value.approvals.length)
   await manager.approve(allowed.id, allowedRequest.approvals[0].id, true)
   await until(manager, allowed.id, value => value.conversation.state === 'idle')
@@ -129,8 +133,11 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   await manager.stop(conversation.id)
   assert.equal(manager.cached(conversation.id).conversation.state, 'interrupted')
   const count = requests.length; await manager.close(); manager = makeManager()
+  await manager.send(queuedBuild)
   const restored = await manager.snapshot(conversation.id)
   assert.ok(restored.messages.length >= 5); assert.equal(restored.conversation.state, 'interrupted')
+  assert.ok(restored.messages.some(message => message.stopped))
+  assert.match(JSON.stringify(restored.messages), /Starting a long response/)
   await sleep(200); assert.equal(requests.length, count, 'Restart does not resend a turn')
   const recovery = makeManager()
   await assert.rejects(recovery.snapshot(conversation.id), /previous integrated agent is still running/)

@@ -44,6 +44,8 @@ export interface ChatConversation {
   mappingAttemptId?: string
   /** The agent named the conversation; its title is no longer the first request. */
   titled?: boolean
+  /** Follow-up receipts recorded before submission so a queue can recover safely. */
+  sendReceipts?: Record<string, 'submitted' | 'acknowledged'>
 }
 export interface ChatPart {
   id: string
@@ -52,10 +54,22 @@ export interface ChatPart {
   kind: 'text' | 'tool' | 'reasoning'
   text: string
   tool?: string
+  toolTarget?: string
+  input?: string
   state?: string
+  /** The harness is still streaming this reasoning part. */
+  live?: boolean
 }
 /** mode is the kind of turn a user message started, when the harness recorded it. */
-export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; mode?: ChatMode }
+export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; mode?: ChatMode; createdAt?: number; completedAt?: number; stopped?: boolean }
+
+/** A model can return its final answer in several adjacent text parts. */
+export function chatMessageAnswer(message: ChatMessage | undefined): string {
+  const parts = message?.parts ?? []
+  let start = parts.length
+  while (start > 0 && parts[start - 1].kind === 'text') start--
+  return parts.slice(start).map(part => part.text.trim()).filter(Boolean).join('\n\n')
+}
 export interface ChatApproval { id: string; permission: string; patterns: string[] }
 export interface ChatQuestion {
   id: string
@@ -68,7 +82,7 @@ export interface ChatSnapshot {
   questions: ChatQuestion[]
 }
 /** model picks one of the service's models for this turn; unset keeps the conversation's. */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; workOrderId?: string; model?: string }
+export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; workOrderId?: string; model?: string; requestId?: string }
 
 /** The models a conversation on this service can use, its default first. */
 export function chatModels(provider: Pick<ChatProvider, 'model' | 'models'>): string[] {

@@ -35,22 +35,8 @@ async function openMockProject(fixture: 'commerce' | 'service' | 'operations', h
     if (url.pathname === '/api/canvas/history') body = { messages: [...orders].reverse(), nextCursor: '', availableCount: orders.filter(order => order.status === 'queued').length }
     if (url.pathname === '/api/canvas/send') {
       const sent = route.request().postDataJSON()
-      if (!orders.some(order => order.id === sent.id)) orders.push({ ...sent, status: 'queued', createdAt: Date.now() })
+      if (!orders.some(order => order.id === sent.id)) orders.push({ ...sent, threadId: sent.threadId || sent.id, status: 'queued', createdAt: Date.now() })
       body = orders.find(order => order.id === sent.id)
-    }
-    if (url.pathname === '/api/canvas/review') {
-      const review = route.request().postDataJSON()
-      const order = orders.find(item => item.id === review.msgId)
-      if (order) {
-        order.review = { id: review.reviewId, decision: review.decision, note: review.note, createdAt: Date.now() }
-        order.reviews = [...(order.reviews ?? []), order.review]
-        if (review.decision === 'reopened') {
-          order.priorReplies = [...(order.priorReplies ?? []), order.reply]
-          delete order.reply
-          order.status = 'queued'
-        }
-      }
-      body = { message: order }
     }
     if (url.pathname === '/api/canvas/cancel') {
       const cancel = route.request().postDataJSON()
@@ -75,7 +61,7 @@ async function openInbox(page: Page) {
   return page.getByRole('complementary', { name: 'Agent inbox' })
 }
 
-test('Harbor Checkout: sheet request, linked work, structural match, submission and acceptance', async () => {
+test('Harbor Checkout: sheet request, linked work and structural match', async () => {
   test.setTimeout(90000)
   const mock = await openMockProject('commerce')
   try {
@@ -106,19 +92,18 @@ test('Harbor Checkout: sheet request, linked work, structural match, submission 
     orders[0].status = 'answered'; orders[0].sessions[0].endedAt = Date.now(); orders[0].sessions[0].summary = 'Checkout flow implemented.'
     orders[0].reply = { body: 'Checkout flow is implemented and the sheet is resolved.', agent: 'Codex', createdAt: Date.now(), result: { changedFiles: ['src/checkout/retry.ts'], checks: [{ command: 'npm test -- checkout', outcome: 'passed' }], remaining: [] } }
     orders[0].changes = [{ kind: 'file.updated', subjectLabel: 'retry.ts', count: 1, at: Date.now() }]
-    await expect(inbox.getByRole('button', { name: 'View changes' })).toBeVisible({ timeout: 12000 })
+    await expect(inbox.locator('.ambio-turn__fold > summary')).toBeVisible({ timeout: 12000 })
     await page.screenshot({ path: 'test-results/work-order-commerce-ready.png' })
-    await inbox.getByRole('button', { name: 'View changes' }).click()
-    await expect(inbox.getByRole('button', { name: 'Accept result' })).toBeVisible({ timeout: 12000 })
+    await inbox.locator('.ambio-turn__fold > summary').click()
+    await inbox.getByRole('button', { name: 'Turn details', exact: true }).click()
     await expect(inbox.getByText('Sent structure matches the live architecture')).toBeVisible()
-    await expect(inbox.getByText('Map changes')).toBeVisible()
+    await expect(inbox.getByText('Map changes', { exact: true })).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
     await page.screenshot({ path: 'test-results/work-order-commerce-review.png' })
-    await inbox.getByRole('button', { name: 'Accept result' }).click()
-    await expect(inbox.getByText('Accepted', { exact: true }).first()).toBeVisible()
   } finally { await mock.app.close() }
 })
 
-test('Northstar API: selected systems, failed check, feedback, second attempt and acceptance', async () => {
+test('Northstar API: following up in chat keeps the original response', async () => {
   test.setTimeout(90000)
   const mock = await openMockProject('service', 720)
   try {
@@ -140,23 +125,22 @@ test('Northstar API: selected systems, failed check, feedback, second attempt an
     orders[0].status = 'answered'
     orders[0].sessions = [{ id: 'api-1', agent: 'Claude Code', goal: 'Add timeout response', notes: [], startedAt: Date.now(), endedAt: Date.now(), summary: 'Response added; one check failed.' }]
     orders[0].reply = { body: 'Added the timeout response. The integration check still fails.', agent: 'Claude Code', createdAt: Date.now(), result: { changedFiles: ['api/timeout.ts'], checks: [{ command: 'npm run test:integration', outcome: 'failed' }], remaining: ['Fix integration check'] } }
-    await expect(inbox.getByRole('button', { name: 'View changes' })).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: 'View changes' }).click()
+    await expect(inbox.locator('.ambio-turn__fold > summary')).toBeVisible({ timeout: 12000 })
+    await inbox.locator('.ambio-turn__fold > summary').click()
+    await inbox.getByRole('button', { name: 'Turn details', exact: true }).click()
     await expect(inbox.getByText(/npm run test:integration.*failed/)).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: 'Request changes' }).click()
-    await inbox.getByLabel('What needs to change?').fill('Fix the integration check before I accept this.')
-    await inbox.getByRole('button', { name: 'Reopen work order' }).click()
-    await expect(inbox.locator('.ambio-inbox__turn-status')).toContainText('Changes requested.')
-    orders[0].status = 'delivered'; orders[0].agent = 'Codex'; orders[0].leaseExpiresAt = Date.now() + 60000
-    orders[0].sessions.push({ id: 'api-2', agent: 'Codex', goal: 'Fix integration check', notes: [{ ts: Date.now(), text: 'Reproduced the failure.' }], startedAt: Date.now(), endedAt: 0 })
-    await expect(inbox.getByRole('region', { name: 'Work progress: Fix integration check' })).toBeVisible({ timeout: 12000 })
-    orders[0].status = 'answered'; orders[0].sessions[1].endedAt = Date.now(); orders[0].reply = { body: 'The timeout response and integration check now pass.', agent: 'Codex', createdAt: Date.now(), result: { checks: [{ command: 'npm run test:integration', outcome: 'passed' }] } }
+    await expect(inbox.getByRole('button', { name: 'Request changes' })).toHaveCount(0)
+    await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Fix the integration check and run it again.')
+    await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
+    await expect.poll(() => orders.length).toBe(2)
+    expect(orders[1].id).not.toBe(orders[0].id)
+    expect(orders[1].threadId).toBe(orders[0].threadId)
+    orders[1].status = 'answered'
+    orders[1].reply = { body: 'The timeout response and integration check now pass.', agent: 'Codex', createdAt: Date.now() }
     await expect(inbox.getByText('The timeout response and integration check now pass.')).toBeVisible({ timeout: 12000 })
-    await inbox.getByRole('button', { name: 'View changes' }).click()
-    await expect(inbox.getByText('Earlier submissions')).toBeVisible()
+    await expect(inbox.getByText('Added the timeout response. The integration check still fails.')).toBeVisible()
+    await expect(inbox.getByText('Fix the integration check and run it again.')).toBeVisible()
     await page.screenshot({ path: 'test-results/work-order-service-review.png' })
-    await inbox.getByRole('button', { name: 'Accept result' }).click()
-    await expect(inbox.getByText('Accepted', { exact: true }).first()).toBeVisible()
   } finally { await mock.app.close() }
 })
 
@@ -175,9 +159,10 @@ test('Relay Operations: project question without files, then cancellation of a s
     expect(JSON.parse(orders[0].selection)).toEqual([])
     expect(orders[0].sheetId).toBeNull()
     orders[0].status = 'answered'; orders[0].reply = { body: 'The incident route goes through the API and SQLite audit store.', agent: 'Codex', createdAt: Date.now() }
+    orders[0].changes = [{ kind: 'file.updated', subjectLabel: 'incidents.ts', count: 1, at: Date.now() }]
     await expect(inbox.getByText('The incident route goes through the API and SQLite audit store.')).toBeVisible({ timeout: 12000 })
     await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
-    await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
+    await expect(inbox.locator('.ambio-turn__fold')).toHaveCount(0)
     await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Investigate the old job queue.')
     await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(2)
@@ -187,7 +172,7 @@ test('Relay Operations: project question without files, then cancellation of a s
     await inbox.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => orders.length).toBe(3)
     await expect.poll(() => orders[1].status).toBe('cancelled')
-    await expect(inbox.getByText('Cancelled', { exact: true }).first()).toBeVisible()
+    await expect(inbox.getByText('Stopped', { exact: true }).first()).toBeVisible()
     await page.screenshot({ path: 'test-results/work-order-operations.png' })
   } finally { await mock.app.close() }
 })

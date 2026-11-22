@@ -103,9 +103,20 @@ test('context windows default per provider and reject values the harness cannot 
 })
 
 test('message normalization renders text, the model\'s reasoning and tool activity while excluding synthetic context', () => {
-  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [{ id: 'a', type: 'text', text: 'Hello' }, { id: 'b', type: 'reasoning', text: 'Checking the map first' }, { id: 'e', type: 'reasoning', text: '  ' }, { id: 'c', type: 'text', text: 'injected', synthetic: true }, { id: 'd', type: 'tool', tool: 'read', state: { status: 'completed', output: 'source' } }] }])
-  // Reasoning is shown collapsed in the transcript; an empty one is left out.
-  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text]), [['text', 'Hello'], ['reasoning', 'Checking the map first'], ['tool', 'source']])
+  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [
+    { id: 'a', type: 'text', text: 'Hello' },
+    { id: 'b', type: 'reasoning', text: 'Checking the map first', time: { start: 1, end: 2 } },
+    { id: 'e', type: 'reasoning', text: '  ' },
+    { id: 'c', type: 'text', text: 'injected', synthetic: true },
+    { id: 'd', type: 'tool', tool: 'read', state: { status: 'completed', output: 'source' } },
+    { id: 'f', type: 'reasoning', text: 'Checking the source', time: { start: 3 } },
+  ] }])
+  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text, part.live]), [
+    ['text', 'Hello', undefined],
+    ['reasoning', 'Checking the map first', undefined],
+    ['tool', 'source', undefined],
+    ['reasoning', 'Checking the source', true],
+  ])
 })
 
 test('Ambio chat takes the conversation title out of replies and reasoning, and reads it once', () => {

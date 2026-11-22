@@ -101,7 +101,9 @@ export class MuseClient {
       const files = item.kind === 'toolCall' ? museFileTargets(item) : []
       const label = String(item.tool ?? item.toolName ?? item.name ?? 'Muse tool').slice(0, 400)
       this.items.set(item.itemId, { kind: item.kind, text: item.kind === 'toolCall' ? label : item.text ?? '', ...(files.length ? { fileTargets: files } : {}) })
-      if (item.kind === 'toolCall') this.turn.onEvent({ kind: 'tool', text: label, ...(files.length ? { id: `muse:${item.itemId}`, status: 'inProgress', fileTargets: files } : {}) })
+      if (item.kind === 'toolCall') this.turn.onEvent({ kind: 'tool', text: label,
+        ...(item.itemId ? { id: `muse:${item.itemId}`, status: item.status ?? 'inProgress' } : {}),
+        ...(files.length ? { fileTargets: files } : {}) })
     }
     if (message.method === 'item/delta') {
       const current = this.items.get(params.itemId)
@@ -114,8 +116,9 @@ export class MuseClient {
       if (item.kind === 'toolCall') {
         const files = current?.fileTargets ?? museFileTargets(item)
         const label = String(item.tool ?? item.toolName ?? item.name ?? current?.text ?? 'Muse tool').slice(0, 400)
-        if (files.length) this.turn.onEvent({ id: `muse:${item.itemId}`, kind: 'tool', text: label, status: item.status, fileTargets: files })
-        else if (!current) this.turn.onEvent({ kind: 'tool', text: label })
+        if (item.itemId || !current) this.turn.onEvent({ kind: 'tool', text: label,
+          ...(item.itemId ? { id: `muse:${item.itemId}`, status: item.status ?? 'completed' } : {}),
+          ...(files.length ? { fileTargets: files } : {}) })
         if (item.status === 'failed') this.turn.onEvent({ kind: 'error', text: String(item.error?.message ?? 'Muse tool failed.').slice(0, 1200) })
       }
       this.items.delete(item.itemId)

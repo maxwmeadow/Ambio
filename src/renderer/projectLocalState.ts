@@ -29,6 +29,7 @@ const KEYS = [
   (id: string) => `ambio:setup-mapping:${id}`,
   // Where agents Ambio starts work: here or their own worktree.
   (id: string) => `delivery_where_${id}`,
+  (id: string) => `ambio:agent-queue:${id}`,
   // Which other checkouts the Floor draws (store/checkoutStore.ts).
   (id: string) => `checkout_lens_${id}`,
   // Removed in favor of ProjectConfig.creationSource. Keep deleting the old

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { projectPath, statusLabel, stepsSummary, toolRow } from './agentActivity.ts'
+import { activityBeforeAnswer, activityBlocks, liveStepsSummary, projectPath, statusLabel, stepsSummary, toolGroupSummary, toolRow } from './agentActivity.ts'
 
 test('every agent\'s tool rows get the badge for what the tool does', () => {
   // Claude Code, Codex and an ACP agent name the same kinds of tool differently.
@@ -47,6 +47,16 @@ test('statuses read the same for every agent', () => {
     ['running', 'running', 'waiting', 'done', 'failed', 'declined', 'cancelled'])
 })
 
+test('only streaming reasoning and running tools get a live step summary', () => {
+  const thought = { kind: 'thinking', text: 'Checking the project' }
+  const command = { kind: 'tool', text: 'Shell · npm test', status: 'in_progress' }
+  const read = { kind: 'tool', text: 'Read · app.ts', status: 'running' }
+  assert.equal(liveStepsSummary([thought, { ...command, status: 'pending' }, { ...read, status: 'completed' }]), undefined)
+  assert.equal(liveStepsSummary([{ ...thought, live: true }]), 'Thinking…')
+  assert.equal(liveStepsSummary([command, read]), 'Reading files…')
+  assert.equal(liveStepsSummary([command, { ...read, status: 'completed' }]), 'Running a command…')
+})
+
 test('a run of steps is summed up in words, without separators', () => {
   const thinking = { kind: 'thinking', text: 'Looking around' }
   const tool = (text, status) => ({ kind: 'tool', text, ...(status ? { status } : {}) })
@@ -70,4 +80,32 @@ test('MCP tools read the same whichever agent named them', async () => {
   assert.deepEqual(toolRow('File ../notes/SKILL.md'), { badge: 'Read', tool: '../notes/SKILL.md', target: '' })
   assert.equal(toolWords('get_architecture'), 'Get architecture')
   assert.equal(toolWords('Bash'), 'Bash')
+})
+
+test('finished activity leaves thinking, updates and single calls visible between tool groups', () => {
+  const item = (key, kind, text = key) => ({ key, kind, text })
+  const thinking = item('thinking', 'thinking')
+  const read = item('read', 'tool', 'Read · src/a.ts')
+  const run = item('run', 'tool', 'Shell · npm test')
+  const moreThinking = item('next thought', 'thinking')
+  const single = item('edit', 'tool')
+  const update = item('update', 'text')
+  const result = activityBlocks([thinking, read, run, moreThinking, single, update])
+  assert.deepEqual(result, [
+    { kind: 'item', item: thinking }, { kind: 'group', key: 'steps:read', items: [read, run] },
+    { kind: 'item', item: moreThinking }, { kind: 'item', item: single }, { kind: 'item', item: update },
+  ])
+  assert.deepEqual(toolGroupSummary(result[1].items), { title: '2 tool calls', detail: '1 read, 1 command' })
+  assert.equal(activityBlocks([thinking, read, run], true).length, 1)
+})
+
+test('only the final answer is removed from work, including multi-part answers and later diagnostics', () => {
+  const update = { key: 'update', kind: 'text', text: 'Checking both paths.' }
+  const tool = { key: 'tool', kind: 'tool', text: 'Read file' }
+  const first = { key: 'closing-1', kind: 'text', text: 'Found both paths.' }
+  const second = { key: 'closing-2', kind: 'text', text: 'No edits.' }
+  const diagnostic = { key: 'error', kind: 'error', text: 'Provider warning' }
+  assert.deepEqual(activityBeforeAnswer([update, tool, first, second, diagnostic], 'Found both paths.\n\nNo edits.'), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], first.text), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, first], update.text), [update, tool, first])
 })

@@ -275,8 +275,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(destination.menu.getByRole('group', { name: 'Built into Ambio' })).toBeVisible()
     await destination.close()
     // Earlier turns whose runs ended unanswered were withdrawn when the next message went.
-    const unanswered = orders.slice(0, -1).filter(order => order.status !== 'answered').length
-    await expect(inbox.locator('.ambio-inbox__turn-status[data-state="stopped"]')).toHaveCount(unanswered)
+    expect(orders.slice(0, -1).every(order => ['answered', 'cancelled'].includes(order.status))).toBe(true)
     const firstMessageId = orders.at(-1).id
     const modifiedAt = fs.statSync(path.join(root, 'captured-copilot-cli.json')).mtimeMs
     await page.evaluate(messageId => window.ambio.deliverWorkOrder({ workspaceId: 'demo', messageId, hostId: 'copilot-cli' }), firstMessageId)
@@ -291,9 +290,10 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await inbox.locator('form').getByRole('button', { name: 'Start Claude Code CLI' }).click()
     await expect(inbox.locator('.ambio-inbox__activity').last()).toContainText('Working on the fixture.')
     await expect(box).toBeEnabled()
-    await expect(box).toHaveAttribute('placeholder', 'Send a correction while Claude Code CLI works…')
+    await expect(box).toHaveAttribute('placeholder', 'Write a follow-up…')
     await box.fill('Also check the tests.')
     await box.press('Enter')
+    await inbox.getByRole('list', { name: 'Queued messages' }).getByRole('button', { name: 'Steer now', exact: true }).click()
     await expect(inbox.locator('.ambio-inbox__activity').last().locator('li[data-kind="sent"]')).toContainText('Also check the tests.')
     await expect(inbox.locator('.ambio-inbox__activity').last()).toContainText('Heard: Also check the tests.')
     await expect(box).toHaveValue('')
@@ -303,7 +303,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     await expect(inbox.locator('.ambio-turn').last().getByRole('status')).toContainText('Working')
     await inbox.locator('.ambio-turn').last().screenshot({ path: 'test-results/turn-steered.png' })
     await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
-    await expect(inbox.locator('.ambio-inbox__turn-status[data-state="stopped"]').last()).toHaveText('Cancelled')
+    await expect(inbox.locator('.ambio-turn[data-state="stopped"]').last().getByRole('status')).toHaveText('Stopped')
+    await expect(inbox.locator('.ambio-turn[data-state="stopped"]').last()).toContainText('Heard: Also check the tests.')
     fs.rmSync(path.join(root, 'steer.flag'))
     // Once the agent answers, its work folds into one line above the answer.
     Object.assign(orders.at(-1), { status: 'answered', reply: { agent: 'claude-code', body: 'Fixture answer: the tests pass.', createdAt: Date.now() } })

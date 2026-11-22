@@ -39,8 +39,12 @@ const mapping = !!process.env.AMBIO_MAPPING_ATTEMPT
 // A later conversation (after the steered one) ends its turn after the edit.
 const steeredBefore = () => fs.existsSync(process.env.AMBIO_AGY_CAPTURE) && fs.readFileSync(process.env.AMBIO_AGY_CAPTURE, 'utf8').includes('"steering"')
 const usage = { inputTokens: 100, outputTokens: 7, cachedReadTokens: 0, thoughtTokens: 2, totalTokens: 107 }
+const activityGate = process.env.AMBIO_AGY_ACTIVITY_GATE
+async function waitForActivity(phase) {
+  while (activityGate && !fs.existsSync(`${activityGate}-${phase}`)) await new Promise(resolve => setTimeout(resolve, 25))
+}
 const reader = lines.createInterface({ input: process.stdin })
-reader.on('line', line => {
+reader.on('line', async line => {
   const { id, method, params, result } = JSON.parse(line)
   // What agy 1.5.6 declares: it takes images and embedded resources in a prompt.
   if (method === 'initialize') return send({ id, result: { protocolVersion: 1, agentCapabilities: { sessionCapabilities: { resume: {} }, promptCapabilities: { image: true, audio: false, embeddedContext: true } } } })
@@ -91,6 +95,13 @@ reader.on('line', line => {
     // location, an Ambio call titled "Run mcp_ambio_…", and a read that fails.
     const skill = path.join(require('node:os').homedir(), '.gemini', 'config', 'skills', 'ambio-inbox', 'SKILL.md')
     update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'The fixture needs one approved line; checking what Ambio knows first.' } })
+    if (activityGate) {
+      await waitForActivity('think')
+      update({ sessionUpdate: 'tool_call', toolCallId: 'check', kind: 'execute', title: 'Run fixture check', status: 'in_progress' })
+      await waitForActivity('tool')
+      update({ sessionUpdate: 'tool_call_update', toolCallId: 'check', status: 'completed' })
+      await waitForActivity('continue')
+    }
     update({ sessionUpdate: 'tool_call', toolCallId: 'skill', kind: 'read', title: 'File ../../.gemini/config/skills/ambio-inbox/SKILL.md', status: 'in_progress', locations: [{ path: skill }] })
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'skill', status: 'completed' })
     update({ sessionUpdate: 'tool_call', toolCallId: 'arch', kind: 'execute', title: 'Run mcp_ambio_get_architecture', status: 'in_progress', rawInput: { op: 'overview' } })

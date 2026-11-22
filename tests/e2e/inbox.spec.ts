@@ -25,20 +25,6 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
         if (loseResponse) { loseResponse = false; await route.abort('failed'); return }
         body = messages[0]
       }
-      if (url.endsWith('/api/canvas/review')) {
-        const review = route.request().postDataJSON()
-        const message = messages.find(item => item.id === review.msgId)
-        if (message) {
-          message.review = { id: review.reviewId, decision: review.decision, note: review.note, createdAt: Date.now() }
-          message.reviews = [...(message.reviews ?? []), message.review]
-          if (review.decision === 'reopened') {
-            message.priorReplies = [...(message.priorReplies ?? []), message.reply]
-            delete message.reply
-            message.status = 'queued'
-          }
-        }
-        body = { message }
-      }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
     await page.evaluate(() => {
@@ -94,30 +80,24 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     messages[0].sessions[0].summary = 'Explained the API boundary.'
     messages[0].reply = { body: String.raw`They communicate through the project API. Lookup changes from $O(\text{hash})$ to \(O(1)\).`, agent: 'Test agent', createdAt: Date.now(), result: { changedFiles: ['src/project-api.ts'], checks: [{ command: 'npm test', outcome: 'passed' }], remaining: ['Confirm timeout behavior'] } }
     messages[0].changes = [{ kind: 'file.updated', subjectLabel: 'project-api.ts', count: 1, at: Date.now() }]
+    messages[0].review = { id: 'saved-feedback', decision: 'reopened', note: 'Include the timeout path.', createdAt: Date.now() }
+    messages[0].priorReplies = [{ agent: 'Test agent', body: 'Earlier explanation.', createdAt: Date.now() }]
     await expect(panel.getByText('They communicate through the project API.')).toBeVisible({ timeout: 10000 })
     await expect(panel.locator('.ambio-inbox__prose .katex-html')).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
-    await panel.getByRole('button', { name: 'View changes' }).click()
+    await expect(panel.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+    await panel.locator('.ambio-turn__fold > summary').click()
+    await panel.getByRole('button', { name: 'Turn details', exact: true }).click()
     await expect(panel.getByText('Explained the API boundary.')).toBeVisible()
-    await expect(panel.getByText('Map changes')).toBeVisible()
-    await expect(panel.locator('.ambio-inbox__review-changes li')).toHaveText('Changed project-api.ts')
+    await expect(panel.getByText('Map changes', { exact: true })).toHaveCount(0)
     await expect(panel.getByText('Agent report')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Accept result' })).toBeVisible()
-    await panel.getByRole('button', { name: 'Request changes' }).click()
-    await panel.getByLabel('What needs to change?').fill('Include the timeout path.')
-    await panel.getByRole('button', { name: 'Reopen work order' }).click()
-    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Changes requested.')
+    await expect(panel.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Request changes' })).toHaveCount(0)
     await expect(panel.getByText('Include the timeout path.')).toBeVisible()
-    await expect(panel.locator('.ambio-inbox__turn-status').getByRole('button', { name: START_STAND_IN })).toBeVisible()
-    messages[0].status = 'answered'
-    messages[0].reply = { body: 'The timeout path also uses the project API.', agent: 'Test agent', createdAt: Date.now() }
-    await expect(panel.getByText('The timeout path also uses the project API.')).toBeVisible({ timeout: 10000 })
-    await panel.getByRole('button', { name: 'View changes' }).click()
-    await panel.getByRole('button', { name: 'Accept result' }).click()
-    await expect(panel.getByText('Accepted', { exact: true }).first()).toBeVisible()
+    await expect(panel.getByText('Earlier submissions')).toBeVisible()
     await page.reload()
     await page.getByRole('button', { name: 'Message agent', exact: true }).click()
-    await expect(page.getByText('The timeout path also uses the project API.')).toBeVisible()
+    await expect(panel.getByText('They communicate through the project API.')).toBeVisible()
     await page.screenshot({ path: 'test-results/inbox-complete.png' })
     // A remembered sheet can disappear between sessions. Show it clearly and
     // require the user to remove it before creating a new request.
@@ -170,6 +150,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     const turn = panel.locator('.ambio-turn').filter({ hasText: 'The canvas is drawn by' })
     await expect(turn).toContainText('Cursor')
     await turn.getByText(/Worked for/).click()
+    await turn.getByRole('button', { name: /2 tool calls/, expanded: false }).click()
     await expect(turn.locator('.ambio-turn__step-list > li')).toHaveCount(2)
     await expect(turn.locator('.ambio-turn__step-list > li').last()).toContainText('Get architecture')
 
@@ -179,6 +160,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     await expect(line).toContainText(/Codex.*is working outside Ambio/)
     await expect(line).toContainText('1 step')
     await line.click()
+    await outside.getByRole('button', { name: 'Used Ambio', expanded: false }).click()
     const step = outside.locator('.ambio-turn__step-list > li')
     await expect(step).toContainText('Edit systems')
     await expect(step).toContainText('Put 2 files in Canvas Renderer')

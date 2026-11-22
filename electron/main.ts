@@ -2164,6 +2164,7 @@ function setupIPC(): void {
       })
       // A launch that never ran, or a run that had already happened, records nothing new.
       if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
+      if (run.state === 'launch-failed') await held?.settle(undefined)
       return { detail: run.detail, run }
       } catch (error) {
         void changeHistory.end(project.id, historyId, 'failed')

@@ -7,6 +7,27 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Finished agent turns show one reply and one activity disclosure. Open
+  **Worked for…** to see thinking, progress updates and tool calls in order.
+  Consecutive calls fold together. This also applies to Ambio chat and
+  Copilot CLI's print fallback.
+
+- Message agent drops per-turn Accept result and Request changes controls.
+  Send feedback as a follow-up in the conversation. Turn details still show
+  sent sheet comparisons and saved feedback.
+
+- Antigravity reasoning appears as it streams. Running tool calls shimmer in
+  Message agent, including long calls with no output yet.
+
+- Message agent uses one button for Send and Stop. CLI turns show Starting as
+  soon as you send. During a turn, Send queues the follow-up below the agent's
+  activity. Use Steer now on the queued message to send it immediately.
+  Stopped turns keep their messages and activity. Review Changes shows what
+  changed across turns.
+
+- In Message agent, thinking and tool details start collapsed for every agent.
+  A subtle highlight passes through the live activity text. Click the summary to open the details.
+
 - Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
 - Sign in to Antigravity with Google from Ambio.
 - Sign in to Claude Code from Settings → Agents, its guide, or a failed turn.

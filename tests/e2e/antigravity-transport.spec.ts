@@ -11,6 +11,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   test.setTimeout(120000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-ui-'))
   const root = path.join(home, 'project'), capture = path.join(home, 'capture.jsonl')
+  const activityGate = path.join(home, 'activity')
   fs.mkdirSync(root); fs.mkdirSync(path.join(home, '.ambio'))
   const fixture = path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs')
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Antigravity fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
@@ -19,7 +20,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(path.join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
-  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
+  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_ACTIVITY_GATE: activityGate, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
   const captured = () => fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   try {
     const page = await app.firstWindow()
@@ -34,7 +35,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
         const held = url.pathname === '/api/canvas/claim' ? runtime.agyOrders[JSON.parse(String(init?.body)).messageId] : undefined
         if (url.pathname === '/api/canvas/claim') return new Response(JSON.stringify(held ? { messages: [{ ...held, leaseToken: 'held' }] } : { error: 'not found' }), { status: held ? 200 : 409 })
         if (url.pathname === '/api/canvas/context') return new Response(JSON.stringify({ text: '', nextOffset: -1 }))
-        if (url.pathname === '/api/canvas/reply' || url.pathname === '/api/canvas/release') return new Response('{}')
+        if (url.pathname === '/api/canvas/reply') { runtime.agyReply = JSON.parse(String(init?.body)).body; return new Response('{}') }
+        if (url.pathname === '/api/canvas/release') return new Response('{}')
         if (url.pathname === '/api/agent/permission') {
           const body = JSON.parse(String(init?.body))
           runtime.agyPermission = { ...body, id: 'permission-1', askedAt: Date.now(), expiresAt: Date.now() + 110000 }
@@ -129,6 +131,24 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
     await expect.poll(() => captured().some(item => item.transport === 'acp')).toBe(true)
     await expect.poll(() => captured().find(item => item.blocks)?.blocks).toEqual(['text', 'image'])
+    await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
+    const activeTurn = panel.getByRole('region', { name: 'Antigravity CLI working' })
+    const thinking = activeTurn.getByRole('button', { name: 'Thinking…', exact: true })
+    await expect(thinking.locator('[data-live]')).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    fs.writeFileSync(`${activityGate}-think`, '')
+    const running = activeTurn.getByRole('button', { name: 'Running a command…', exact: true })
+    await expect(running.locator('[data-live]')).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    await running.click()
+    const command = activeTurn.locator('.ambio-turn__tool-name').filter({ hasText: 'fixture check' })
+    await expect(command).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    await page.clock.setFixedTime(new Date(Date.now() + 120000))
+    await expect(activeTurn.getByRole('status')).toHaveText(/Working for 2 min/)
+    await expect(command).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    fs.writeFileSync(`${activityGate}-tool`, '')
+    await expect(command).toHaveCSS('animation-name', 'none')
+    await expect(activeTurn.getByRole('status')).toHaveText('Waiting for an update')
+    await page.clock.setFixedTime(new Date())
+    fs.writeFileSync(`${activityGate}-continue`, '')
     // The command ran first, then Ambio's request in the same session.
     const order = captured().filter(item => item.command || item.blocks).map(item => item.command ?? 'request')
     expect(order).toEqual(['/plan Fix the fixture', 'request'])
@@ -166,7 +186,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await page.screenshot({ path: 'test-results/turn-antigravity-steps.png' })
     await expect(textbox).toBeEnabled()
     await textbox.fill('Use the corrected instruction')
-    await panel.getByRole('button', { name: 'Send correction', exact: true }).click()
+    await panel.getByRole('button', { name: 'Queue next message', exact: true }).click()
+    await panel.getByRole('list', { name: 'Queued messages' }).getByRole('button', { name: 'Steer now', exact: true }).click()
     await expect.poll(() => captured().some(item => item.steering === 'Use the corrected instruction')).toBe(true)
     await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).at(-1)?.state).toBe('completed')
     const runs = await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))
@@ -178,6 +199,22 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     expect(events.some(event => 'content' in event)).toBe(false)
     // Three prompts used tokens: the /plan command, the request and the correction.
     expect(runs[0].usage).toMatchObject({ inputTokens: 300, outputTokens: 21 })
+    await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Corrected fixture reply.')
+    orders[0].status = 'answered'
+    orders[0].reply = { body: 'Corrected fixture reply.', agent: 'antigravity-cli', createdAt: Date.now() }
+    const finished = panel.locator('.ambio-turn[data-state="answered"]').first()
+    const disclosure = finished.locator('.ambio-turn__fold > summary')
+    await expect(disclosure).toHaveText(/Worked for .* steps/)
+    await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
+    await expect(finished.locator('.ambio-turn__thinking')).toBeHidden()
+    await disclosure.click()
+    await expect(finished.locator('.ambio-turn__work > li').first()).toContainText('The fixture needs one approved line')
+    await expect(finished.locator('.ambio-turn__thinking')).toBeVisible()
+    const calls = finished.getByRole('button', { name: /tool calls/ }).first()
+    await expect(calls).toHaveAttribute('aria-expanded', 'false')
+    await calls.click()
+    await expect(finished.getByText('fixture check', { exact: true })).toBeVisible()
+    await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
     await expect(panel.getByText('300 input, 21 output tokens')).toBeVisible()
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]
     expect(server.env).toEqual([{ name: 'AMBIO_WORKSPACE_ID', value: 'demo' }])

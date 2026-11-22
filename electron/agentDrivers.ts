@@ -438,7 +438,7 @@ export function thinkingEvents(text: unknown): DriverOutput['events'] {
 
 /** Cursor streams thinking in pieces; each session's is said whole when it completes. */
 const cursorThinking = new Map<string, string>()
-const antigravityFileSteps = new Map<string, Omit<DeliveryEvent, 'at'>>()
+const antigravityToolSteps = new Map<string, Omit<DeliveryEvent, 'at'>>()
 
 const codex: AgentDriver = {
   resumable: true,
@@ -525,7 +525,10 @@ const codex: AgentDriver = {
         ...(item.id ? { id: item.id } : {}), status: !finished ? 'inProgress' : item.exit_code === 0 ? 'completed' : 'failed',
         ...(files.length ? { fileTargets: files } : {}) }] }
     }
-    if (item.type === 'mcp_tool_call' && !finished) return { events: [{ kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server ?? 'MCP'} · ${item.tool ?? 'tool'}` }] }
+    if (item.type === 'mcp_tool_call' && (item.id || !finished)) return { events: [{
+      kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server ?? 'MCP'} · ${item.tool ?? 'tool'}`,
+      ...(item.id ? { id: item.id, status: item.status ?? (finished ? item.error ? 'failed' : 'completed' : 'inProgress') } : {}),
+    }] }
     if (item.type === 'file_change' && finished && Array.isArray(item.changes)) return { events: [{ kind: 'tool', text: `Edit · ${clip(item.changes.map((change: any) => change?.path).filter(Boolean).join(', '), 1000)}`, ...(item.status ? { status: item.status } : {}), fileTargets: patchFileTargets(item.changes) }] }
     return NOTHING
   },
@@ -544,10 +547,10 @@ const COPILOT_IMAGE = /\.(png|jpe?g|gif|webp|heic|heif)$/i
 /** Attached images for Copilot's print mode; ACP turns get them from acpPrompt. */
 const copilotImages = (turn: DriverTurn) => (turn.attachments ?? []).filter(item => item.kind === 'image' && COPILOT_IMAGE.test(item.path))
 
+const copilotCalls = new Map<string, Omit<DeliveryEvent, 'at'>>()
+
 const copilotCli: AgentDriver = {
-  // Copilot's print mode does not report the session it ran in. Its ACP
-  // server (a public preview) keeps sessions, so that is tried first and
-  // print mode is what a turn falls back to.
+  // ACP keeps sessions, so it is tried first. Print mode is the fallback.
   resumable: true,
   // Copilot's ACP server does not load MCP servers a client names in
   // session/new (copilot 1.0.98: the session had none of Ambio's tools), so
@@ -561,12 +564,36 @@ const copilotCli: AgentDriver = {
         ...modelFlag(turn),
         '--additional-mcp-config', JSON.stringify({ mcpServers: mcpServers(turn, { tools: ['*'] }) }),
         ...copilotAccess(turn),
-        '--no-ask-user',
+        '--no-ask-user', '--output-format', 'json',
       ],
     }
   },
   read(line) {
-    return line.trim() ? { events: [{ kind: 'text', text: prose(line) }] } : NOTHING
+    const message = parse(line)
+    if (!message) return line.trim() ? { events: [{ kind: 'text', text: prose(line) }] } : NOTHING
+    const data = message.data ?? {}
+    if (message.type === 'assistant.message_delta' && typeof data.deltaContent === 'string') return { partial: data.deltaContent, events: [] }
+    if (message.type === 'assistant.message' && typeof data.content === 'string' && data.content.trim()) return { events: [{ kind: 'text', text: prose(data.content) }] }
+    if (typeof data.toolCallId !== 'string') return NOTHING
+    const id = `copilot:${data.toolCallId}`
+    if (message.type === 'tool.execution_start') {
+      const name = typeof data.toolName === 'string' ? data.toolName : 'Tool'
+      const title = [name, toolTarget(data.arguments)].filter(Boolean).join(' · ')
+      const targets = nativeFileTargets(name === 'view' ? 'read' : name, data.arguments)
+      const input = data.arguments && Object.keys(data.arguments).length ? keep(JSON.stringify(data.arguments, null, 2), 8000) : undefined
+      const event = { id, kind: 'tool' as const, text: title, status: 'inProgress', input, fileTargets: targets }
+      if (copilotCalls.size >= 500) copilotCalls.delete(copilotCalls.keys().next().value!)
+      copilotCalls.set(id, event)
+      return { events: [event] }
+    }
+    if (message.type === 'tool.execution_complete') {
+      const call = copilotCalls.get(id)
+      if (!call) return NOTHING
+      copilotCalls.delete(id)
+      const output = data.result?.content ?? data.error?.message
+      return { events: [{ ...call, status: data.success === false ? 'failed' : 'completed', ...(typeof output === 'string' ? { output: keep(output, 16000) } : {}) }] }
+    }
+    return NOTHING
   },
 }
 
@@ -616,8 +643,8 @@ const cursorCli: AgentDriver = {
       const files = nativeFileTargets(name, call[name]?.args)
       if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
       const result = call[name]?.result
-      if (!files.length || !result || (result.success === undefined && !result.error)) return { sessionId, events: [] }
-      return { sessionId, events: [{ kind: 'tool', text, id, status: result.error || result.success === false ? 'failed' : 'completed', fileTargets: files }] }
+      if (!id && (!files.length || !result || (result.success === undefined && !result.error))) return { sessionId, events: [] }
+      return { sessionId, events: [{ kind: 'tool', text, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
     }
     if (message.type === 'result' && message.is_error) return { sessionId, events: [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] }
     return { sessionId, events: [] }
@@ -685,16 +712,16 @@ const antigravityCli: AgentDriver = {
     if (event !== 'step_update') return { sessionId, events: [] }
     const kind = String(payload.step_type ?? payload.type ?? '')
     const state = String(payload.state ?? payload.status ?? '')
-    // A step is reported once, when it begins (or when nothing says it has a state).
+    // A step without a reported phase still has a label in the transcript.
     const beginning = !state || /^active$|start|pending|running/i.test(state)
     if (kind === 'tool') {
       const stepId = sessionId && Number.isInteger(payload.step_index) ? `agy:${sessionId}:${payload.step_index}` : undefined
       if (!beginning) {
-        const started = stepId ? antigravityFileSteps.get(stepId) : undefined
+        const started = stepId ? antigravityToolSteps.get(stepId) : undefined
         if (!started || !stepId) return { sessionId, events: [] }
-        antigravityFileSteps.delete(stepId)
         const failed = !!payload.error || !!payload.tool_info?.error || /fail|error|cancel|reject/i.test(state)
         const status = failed ? 'failed' : /^(done|completed|success)$/i.test(state) ? 'completed' : undefined
+        if (status) antigravityToolSteps.delete(stepId)
         return { sessionId, events: status ? [{ ...started, status }] : [] }
       }
       let name = String(payload.tool_name ?? payload.tool_info?.name ?? payload.tool?.name ?? payload.name ?? 'tool')
@@ -716,10 +743,14 @@ const antigravityCli: AgentDriver = {
       }
       const event: Omit<DeliveryEvent, 'at'> = { kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }
       const files = nativeFileTargets(name, parameters)
-      if (stepId && files.length) {
-        if (antigravityFileSteps.size >= 500) antigravityFileSteps.delete(antigravityFileSteps.keys().next().value!)
-        event.id = stepId; event.status = 'inProgress'; event.fileTargets = files
-        antigravityFileSteps.set(stepId, event)
+      if (stepId) {
+        if (antigravityToolSteps.size >= 500) antigravityToolSteps.delete(antigravityToolSteps.keys().next().value!)
+        const prior = antigravityToolSteps.get(stepId)
+        event.id = stepId
+        if (prior && !parameters) event.text = prior.text
+        event.status = /pending/i.test(state) ? 'pending' : state ? 'inProgress' : prior?.status
+        if (files.length || prior?.fileTargets) event.fileTargets = files.length ? files : prior?.fileTargets
+        antigravityToolSteps.set(stepId, event)
       }
       return { sessionId, events: [event] }
     }
