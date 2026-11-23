@@ -62,6 +62,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   opening and closing, revealing the live map with no empty strip or final
   width jump. One shared animation progress drives both edges. Reduced motion
   skips the animation.
+  The workbench map pans horizontally as its width changes, keeping the same
+  map point at the center at the current zoom. A camera move already in progress
+  finishes before the accumulated width adjustment is applied. The saved Floor
+  view follows the same width changes while a sheet is open.
   The terminal has a single compact control bar and no footer.
   Opening either sidebar hides the other; terminal shells
   and scrollback remain alive while hidden. Ctrl+` toggles the terminal on every

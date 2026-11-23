@@ -51,6 +51,7 @@ import { BudgetedSystemNode as SystemNode, BudgetedFileNode as FileNode, Budgete
 import { RenderBudgetContext, useCanvasRenderBudget } from './useCanvasRenderBudget'
 import { useCanvasFrameTiming } from './useCanvasFrameTiming'
 import { useCanvasFitView } from './useCanvasFitView'
+import { useCanvasResizeCamera } from './useCanvasResizeCamera'
 import { canvasScene, canonicalInternalNode } from './scene/canonicalScene'
 import { stampBooleanOverlay, stampRuntimeOverlay } from './nodeOverlays'
 import { CanvasMiniMap } from './CanvasMiniMap'
@@ -404,6 +405,7 @@ function isUnplaced(item: { positionX: number; positionY: number; width?: number
 
 interface AmbioCanvasProps {
   readOnly?: boolean
+  keepCenterOnResize?: boolean
   reviewScene?: {
     id: string
     workspaceId: string
@@ -496,7 +498,7 @@ function pushFloorLayoutUndo(
   if (entry) pushUndo(entry)
 }
 
-export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCanvasProps = {}) {
+export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, reviewScene, binScene }: AmbioCanvasProps = {}) {
   recordCanvasRender()
   const reviewMode = reviewScene !== undefined
   const binMode = binScene !== undefined
@@ -924,6 +926,11 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   const liveOverlaySheetId = useSheetStore(s => s.activeSheetId)
   const overlaySheetId = isolatedScene ? null : liveOverlaySheetId
   const floorViewportRef = useRef<{ projectId: string; viewport: Viewport } | null>(null)
+  const shiftSavedFloorViewport = useCallback((dx: number) => {
+    const savedFloor = floorViewportRef.current
+    if (savedFloor) savedFloor.viewport.x += dx
+  }, [])
+  const resizeCameraHandlers = useCanvasResizeCamera(canvasRootRef, keepCenterOnResize, shiftSavedFloorViewport)
   const pendingSheetFitRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     pendingSheetFitRef.current = overlaySheetId
@@ -4495,6 +4502,7 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
         onNodeDrag={readOnly ? undefined : onNodeDrag}
         onNodeDragStop={readOnly ? undefined : onNodeDragStop}
         onMove={onMove}
+        {...resizeCameraHandlers}
         minZoom={MIN_CANVAS_ZOOM}
         maxZoom={MAX_CANVAS_ZOOM}
         defaultViewport={INITIAL_VIEWPORT}

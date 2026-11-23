@@ -292,6 +292,81 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('keeps the same map point centered as the shared sidebar changes width', async () => {
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const frame = () => canvas.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { width, x: (width / 2 - transform.e) / transform.a,
+      y: (height / 2 - transform.f) / transform.a, zoom: transform.a }
+  })
+  const before = await frame()
+  const expectSameView = async (widthMatches: (width: number) => boolean) => {
+    await expect.poll(async () => {
+      const view = await frame()
+      return {
+        unexpectedWidth: widthMatches(view.width) ? null : { before: before.width, now: view.width }, zoom: view.zoom,
+        horizontalOffset: Math.round((view.x - before.x) * view.zoom),
+        verticalOffset: Math.round((view.y - before.y) * view.zoom),
+      }
+    }).toEqual({ unexpectedWidth: null, zoom: before.zoom, horizontalOffset: 0, verticalOffset: 0 })
+  }
+
+  const messageAgent = page.getByRole('button', { name: 'Message agent', exact: true })
+  const agent = page.getByRole('complementary', { name: 'Agent inbox' })
+  await messageAgent.click()
+  await expect(agent).toBeVisible()
+  const opening = await page.evaluateHandle(() => document.documentElement.getAnimations().find(
+    (animation): animation is CSSAnimation => animation instanceof CSSAnimation && animation.animationName === 'ambioWorkbenchSidebarIn',
+  )!)
+  await opening.evaluate(animation => {
+    animation.pause()
+    animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+  })
+  await expectSameView(width => width < before.width - 50)
+  const midway = await frame()
+  // Release the script-seeked fill before exercising a real closing animation.
+  await opening.evaluate(animation => { animation.finish(); animation.cancel() })
+  await opening.dispose()
+  await expectSameView(width => width < midway.width - 5)
+
+  const opened = await frame()
+  const handle = (await agent.getByRole('separator', { name: 'Resize the agent panel' }).boundingBox())!
+  const resizeY = handle.y + handle.height / 2
+  await page.mouse.move(handle.x + handle.width / 2, resizeY)
+  await page.mouse.down()
+  await page.mouse.move(handle.x - 60, resizeY)
+  await page.mouse.up()
+  await expectSameView(width => width < opened.width)
+  const resized = await frame()
+
+  const terminal = page.getByRole('button', { name: 'Terminal', exact: true })
+  await terminal.click()
+  await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeVisible()
+  await expectSameView(width => width === resized.width)
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
+  await expect(canvas).toBeHidden()
+  await terminal.click()
+  await expect(page.locator('.ambio-workbench-sidebar')).toBeHidden()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expectSameView(width => width === before.width)
+
+  // The Floor keeps its framing if the sidebar changes while a sheet is active.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', /.+/)
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await messageAgent.click()
+  await expect(agent).toBeVisible()
+  await expect.poll(async () => (await frame()).width).toBe(resized.width)
+  await drawings.getByRole('button', { name: /The Floor/ }).click()
+  await expectSameView(width => width === resized.width)
+  await agent.getByRole('button', { name: 'Close agent inbox' }).click()
+  await expectSameView(width => width === before.width)
+})
+
 test('infrastructure properties lead with service details and open their source', async () => {
   await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore

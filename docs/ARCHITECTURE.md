@@ -103,7 +103,10 @@ restarting the container animation or overlapping panels. Exiting contents are
 inert. One registered CSS progress value drives both the sidebar translation
 and canvas inset on each frame, so the map fills the area revealed during exit
 and gives space back during entry without an empty strip. Reduced motion skips
-these animations.
+these animations. `useCanvasResizeCamera` observes the workbench canvas width
+and translates the React Flow viewport by half the width delta. It applies any
+pending shift after an active camera move and keeps the saved Floor viewport in
+sync while a sheet is showing.
 Both resize handles update the same width. Terminal tabs scroll horizontally
 within the top bar while the actions stay visible. Long labels truncate with
 their full text on hover. Selecting a tab or resizing the sidebar brings the

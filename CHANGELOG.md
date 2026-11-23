@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The map keeps the same spot centered at the current zoom when you open,
+  close, or resize the Message Agent and Terminal sidebars.
+
 - Messages to an agent no longer have an Ask, Propose or Build choice. Write
   what you want and the agent works out whether to answer, plan or make the
   change; how much it may do is set by its access level. Type /plan to have it

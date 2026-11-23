@@ -1147,7 +1147,7 @@ export default function App() {
           {/* REVISION 2: sheets are layers over the live canvas, not separate
               views - AmbioCanvas renders the base layer + active sheet overlay. */}
           <ErrorBoundary>
-            <AmbioCanvas />
+            <AmbioCanvas keepCenterOnResize />
           </ErrorBoundary>
           {unmapped && <aside className="ambio-unmapped-project" aria-label="Unmapped project">
             <div><strong>This project is unmapped</strong><p>Indexed source files are in Unsorted.</p></div>
