@@ -1115,9 +1115,13 @@ agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambio chat parts become
 `WorkItem`s that stream into the reply card while the agent works, then fold into a "Worked for …"
-disclosure (with usage and the run's output) above the answer. The live timeline
-groups adjacent tool calls and gives each thought its own collapsed disclosure.
-Single calls appear directly. The active thought or running tool shimmers. A
+disclosure (with usage and the run's output) above the answer. The same timeline
+opens automatically under Working while the agent runs. Thinking appears inline,
+adjacent tools share a disclosure, and single calls appear directly. The active
+thought or running tool shimmers. Ambio keeps unclassified trailing text until a
+later step establishes it as an update or turn completion confirms it as the
+reply. The work disclosure animates closed before Ambio progressively reveals
+the confirmed reply. Saved turns and reduced-motion views show it immediately. A
 collapsed tool group names the latest running call in its summary and an open
 group shimmers on the running rows. Reduced motion and forced colors use still
 text. The disclosure opens on request or when you

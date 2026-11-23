@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agent turns open their Working timeline automatically and show thinking
+  inline. When the turn finishes, the timeline closes before the reply appears.
+
 - The map keeps the same spot centered at the current zoom when you open,
   close, or resize the Message Agent and Terminal sidebars.
 

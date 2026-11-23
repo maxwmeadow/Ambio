@@ -16,7 +16,7 @@
 .ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: #548b75; animation: ambio-inbox-caret 1s steps(2) infinite; }
 
-/* Each thought and group of consecutive calls can open independently. */
+/* Consecutive calls share a disclosure. Thinking stays inline in the timeline. */
 .ambio-turn__steps { margin: 1px 0; }
 .ambio-turn .ambio-turn__steps-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
 .ambio-turn__group-counts { min-width: 0; color: #64776d; font-size: 11px; overflow-wrap: anywhere; }
@@ -25,7 +25,7 @@
 .ambio-turn__steps-toggle > svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ambio-turn__steps-toggle[aria-expanded='false'] > [data-live='true'],
-  .ambio-turn__thought > summary > [data-live='true'],
+  .ambio-turn__thinking > [data-live='true'],
   .ambio-turn__work > li[data-kind='tool'] .ambio-turn__tool-name[data-live='true'],
   .ambio-turn__step-reveal[data-open='true'] .ambio-turn__tool-name[data-live='true'] {
     background: linear-gradient(90deg, currentColor 40%, #5b7267 50%, currentColor 60%) 100% 0 / 300% 100% no-repeat;
@@ -50,7 +50,6 @@
 
 /* Thinking reads as the agent's own words, in full contrast, set apart only by its label. */
 .ambio-turn__thinking, .ambio-turn__update { padding: 1px 0 3px; }
-.ambio-turn__thought > .ambio-turn__thinking { padding-inline-start: 18px; }
 .ambio-turn__thinking > span, .ambio-turn__update > span { display: block; margin-bottom: 1px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .04em; }
 /* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
 .ambio-turn__thinking .ambio-inbox__prose, .ambio-turn__update .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
@@ -80,15 +79,16 @@ button.ambio-turn__tool:focus-visible { outline: 2px solid #69a799; outline-offs
 .ambio-turn__tool-detail h4 { margin: 0 0 2px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
 .ambio-turn__tool-detail pre { margin: 0; padding: 6px 8px; max-height: 300px; overflow: auto; border-left: 2px solid #d1d8ce; background: #ecede5; color: #26332e; white-space: pre-wrap; overflow-wrap: anywhere; font: 10.5px/1.5 var(--font-mono, monospace); }
 
-/* Once answered, the work is one line above the answer. */
+/* The work opens while the turn runs and folds above the answer. */
 .ambio-turn__fold { margin: -2px 0 8px; padding-bottom: 6px; border-bottom: 1px dashed #d1d8ce; }
 .ambio-turn__fold > summary { display: inline-flex; align-items: center; gap: 6px; color: #5c6b63; font: 600 11px var(--font-ui, sans-serif); cursor: pointer; list-style: none; }
 .ambio-turn__fold > summary::-webkit-details-marker { display: none; }
 .ambio-turn__fold > summary:hover { color: #2f6a5d; }
 .ambio-turn__fold > summary:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
-.ambio-turn__fold[open] > .ambio-turn__work { margin-top: 8px; padding-left: 10px; border-left: 2px solid #d1d8ce; }
+.ambio-turn__fold-body { display: flow-root; }
+.ambio-turn__fold-body > .ambio-turn__work { margin-top: 8px; padding-left: 10px; border-left: 2px solid #d1d8ce; }
 .ambio-turn__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-top: 6px; color: #6b7a72; font-size: 11px; }
-.ambio-turn__fold > .ambio-turn__footer { padding-left: 12px; }
+.ambio-turn__fold-body > .ambio-turn__footer { padding-left: 12px; }
 .ambio-turn__footer > .ambio-inbox__review { flex-basis: 100%; min-width: 0; }
 .ambio-turn .ambio-inbox__turn-status[data-state='ended'] { margin: 8px 0 0; padding: 6px 9px; }
 

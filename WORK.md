@@ -512,6 +512,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-23 `agent-working-disclosure` Use one auto-open Working disclosure, show live thinking inline, and close the timeline before revealing the confirmed answer. (`main`)
 - 2026-11-23 `sidebar-camera-center` Keep the workbench map centered at its current zoom as the shared agent and terminal sidebar opens, closes or resizes. The saved Floor view also follows width changes made on a sheet. (`main`)
 - 2026-11-23 `open-unmapped-project` Open Folder and Open Codebase enter Files in Code and let archd index in the background. The unmapped Floor shows Unsorted and opens the existing mapping and review flow through Map Project. Windows E2E covers keeping edits through setup and reopening the workspace. (`main`)
 - 2026-11-23 `desktop-open-files` File → Open File, CLI and native launches open exact text files in Code, including standalone files and text outside the index. NSIS, macOS document roles and AppImage desktop integration advertise Ambio as an editor. Windows tests cover install, uninstall, cold and warm launches and conflicting saves. (`main`)

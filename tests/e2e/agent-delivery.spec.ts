@@ -289,14 +289,18 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     await box.fill('Handle the steering fixture.')
     await inbox.locator('form').getByRole('button', { name: 'Start Claude Code CLI' }).click()
-    await expect(inbox.locator('.ambio-inbox__activity').last()).toContainText('Working on the fixture.')
+    const latestRunText = (messageId: string) => page.evaluate(async id => {
+      const run = (await window.ambio.listDeliveryRuns('demo')).find(item => item.messageId === id)
+      return run ? (await window.ambio.listDeliveryEvents('demo', run.key)).map(event => event.text) : []
+    }, messageId)
+    await expect.poll(() => latestRunText(orders.at(-1).id)).toContain('Working on the fixture.')
     await expect(box).toBeEnabled()
     await expect(box).toHaveAttribute('placeholder', 'Write a follow-up…')
     await box.fill('Also check the tests.')
     await box.press('Enter')
     await inbox.getByRole('list', { name: 'Queued messages' }).getByRole('button', { name: 'Steer now', exact: true }).click()
     await expect(inbox.locator('.ambio-inbox__activity').last().locator('li[data-kind="sent"]')).toContainText('Also check the tests.')
-    await expect(inbox.locator('.ambio-inbox__activity').last()).toContainText('Heard: Also check the tests.')
+    await expect.poll(() => latestRunText(orders.at(-1).id)).toContain('Heard: Also check the tests.')
     await expect(box).toHaveValue('')
     await page.locator('.ambio-inbox__compose').screenshot({ path: 'test-results/composer-steering.png' })
     // The work streams in the agent's own card, in the conversation's type, not a status box.

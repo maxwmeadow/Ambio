@@ -136,7 +136,14 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await expect(inbox.locator('.ambio-chat__status')).toHaveCount(0)
     await composer.fill('What should we change next?')
     await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
-    await expect(messages.getByText('Considering the next change.')).toBeVisible({ timeout: 30000 })
+    const latestCachedText = () => page.evaluate(async () => {
+      const [session] = await window.ambio.chatConversations('demo')
+      if (!session) return ''
+      return (await window.ambio.cachedChat(session.id)).messages.at(-1)?.parts.map(part => part.text).join('\n') ?? ''
+    })
+    await expect.poll(latestCachedText, { timeout: 30000 }).toContain('Considering the next change.')
+    await expect(messages.getByText('Considering the next change.')).toHaveCount(0)
+    await expect(messages.locator('.ambio-turn[data-state="working"] .ambio-turn__fold')).toHaveJSProperty('open', true)
     await composer.fill('Send after the current reply.')
     await inbox.getByRole('button', { name: 'Queue next message' }).click()
     const queue = inbox.getByRole('list', { name: 'Queued messages' })
@@ -153,7 +160,8 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     // Ambio chat interrupts the current request before it submits the correction.
     await composer.fill('Hold a partial reply.')
     await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
-    await expect(messages.getByText('This partial reply should stay.')).toBeVisible()
+    await expect.poll(latestCachedText, { timeout: 30000 }).toContain('This partial reply should stay.')
+    await expect(messages.getByText('This partial reply should stay.')).toHaveCount(0)
     await composer.fill('Start a different approach now.')
     await inbox.getByRole('button', { name: 'Queue next message' }).click()
     await queue.getByRole('button', { name: 'Steer now', exact: true }).click()

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activityBeforeAnswer, activityBlocks, isLiveStep, projectPath, statusLabel, toolGroupSummary, toolRow } from './agentActivity.ts'
+import { activityBeforeAnswer, activityBlocks, activityWhileWorking, isLiveStep, projectPath, statusLabel, toolGroupSummary, toolRow } from './agentActivity.ts'
 
 test('every agent\'s tool rows get the badge for what the tool does', () => {
   // Claude Code, Codex and an ACP agent name the same kinds of tool differently.
@@ -93,4 +93,14 @@ test('only the final answer is removed from work, including multi-part answers a
   assert.deepEqual(activityBeforeAnswer([update, tool, first, second, diagnostic], 'Found both paths.\n\nNo edits.'), [update, tool, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], first.text), [update, tool, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first], update.text), [update, tool, first])
+})
+
+test('a later step releases buffered prose into the live timeline as an update', () => {
+  const thought = { key: 'thought', kind: 'thinking', text: 'Check both files.' }
+  const text = { key: 'text', kind: 'text', text: 'I found the files.' }
+  const tool = { key: 'tool', kind: 'tool', text: 'Read both files' }
+  const correction = { key: 'steer', kind: 'sent', text: 'Use the test folder.' }
+  assert.deepEqual(activityWhileWorking([thought, text]), [thought])
+  assert.deepEqual(activityWhileWorking([thought, text, correction]), [thought, correction])
+  assert.deepEqual(activityWhileWorking([thought, text, tool]), [thought, text, tool])
 })

@@ -136,15 +136,16 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect.poll(() => captured().find(item => item.blocks)?.blocks).toEqual(['text', 'image'])
     await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
     const activeTurn = panel.getByRole('region', { name: 'Antigravity CLI working' })
-    const thought = activeTurn.locator('.ambio-turn__thought').first()
-    const thinking = thought.locator('summary')
-    await expect(thinking).toHaveText('Thinking…')
-    await expect(thought.locator('.ambio-turn__thinking')).toBeHidden()
+    const work = activeTurn.locator('.ambio-turn__fold')
+    await expect(work.locator(':scope > summary')).toHaveText('Working…')
+    await expect(work).toHaveJSProperty('open', true)
+    const thinking = work.locator('.ambio-turn__thinking').first()
+    await expect(thinking).toContainText('The fixture needs one approved line')
     await expect(thinking.locator('[data-live]')).toHaveCSS('animation-name', 'ambio-turn-shimmer')
     fs.writeFileSync(`${activityGate}-think`, '')
     const command = activeTurn.locator('.ambio-turn__tool-name').filter({ hasText: 'fixture check' })
     await expect(command).toBeVisible()
-    await expect(thinking).toHaveText('Thought')
+    await expect(thinking.locator('[data-live]')).toHaveCount(0)
     await expect(command).toHaveCSS('animation-name', 'ambio-turn-shimmer')
     await page.clock.setFixedTime(new Date(Date.now() + 120000))
     await expect(activeTurn.getByRole('status')).toHaveText(/Working for 2 min/)
@@ -161,9 +162,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const liveRows = activeTurn.locator('.ambio-turn__work > li')
     await expect.poll(() => liveRows.evaluateAll(rows => rows.map(row => row.getAttribute('data-kind')))).toEqual(['thinking', 'tool', 'thinking', 'steps'])
     await expect(command).toBeVisible()
-    const secondThought = liveRows.nth(2).locator('details')
-    await expect(secondThought.getByText('The first command finished.', { exact: false })).toBeHidden()
-    await secondThought.locator('summary').click()
+    const secondThought = liveRows.nth(2)
+    await expect(secondThought.locator('details')).toHaveCount(0)
     await expect(secondThought.getByText('The first command finished.', { exact: false })).toBeVisible()
     await expect(liveRows.last().getByRole('button', { name: /4 tool calls/ })).toHaveAttribute('aria-expanded', 'false')
     expect(await app.evaluate(() => (globalThis as any).agyPermission.messageId)).toBe(orders[0].id)
@@ -213,12 +213,34 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     // Three prompts used tokens: the /goal command, the request and the correction.
     expect(runs[0].usage).toMatchObject({ inputTokens: 300, outputTokens: 21 })
     await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Corrected fixture reply.')
+    const turnCard = panel.locator('.ambio-turn').first()
+    await expect(turnCard.getByText('Corrected fixture reply.')).toHaveCount(0)
+    await turnCard.evaluate(card => {
+      const fold = card.querySelector<HTMLDetailsElement>('.ambio-turn__fold')!
+      const body = fold.querySelector('.ambio-turn__fold-body')!
+      const presentation = { animatedClose: false, firstText: '', answeredWhileOpen: false }
+      Object.assign(window, { presentation })
+      const observer = new MutationObserver(() => {
+        const text = card.querySelector(':scope > .ambio-inbox__prose')?.textContent?.trim()
+        if (!text) return
+        presentation.firstText = text
+        presentation.answeredWhileOpen = fold.open
+        observer.disconnect()
+      })
+      observer.observe(card, { childList: true, subtree: true, characterData: true })
+      const watch = () => {
+        presentation.animatedClose ||= body.getAnimations().some(animation => animation.playState === 'running')
+        if (card.isConnected && !presentation.firstText) requestAnimationFrame(watch)
+      }
+      requestAnimationFrame(watch)
+    })
     orders[0].status = 'answered'
     orders[0].reply = { body: 'Corrected fixture reply.', agent: 'antigravity-cli', createdAt: Date.now() }
     const finished = panel.locator('.ambio-turn[data-state="answered"]').first()
     const disclosure = finished.locator('.ambio-turn__fold > summary')
     await expect(disclosure).toHaveText(/Worked for .* steps/)
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
+    await expect.poll(() => page.evaluate(() => (window as any).presentation)).toEqual({ animatedClose: true, firstText: 'Corrected', answeredWhileOpen: false })
     await expect(finished.locator('.ambio-turn__thinking')).toHaveCount(2)
     await expect(finished.locator('.ambio-turn__thinking').first()).toBeHidden()
     await disclosure.click()
@@ -226,9 +248,11 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(finished.locator('.ambio-turn__thinking').first()).toBeVisible()
     await expect(finished.getByText('fixture check', { exact: true })).toBeVisible()
     const calls = finished.getByRole('button', { name: /tool calls/ }).first()
-    await expect(calls).toHaveAttribute('aria-expanded', 'false')
-    await calls.click()
+    await expect(calls).toHaveAttribute('aria-expanded', 'true')
     await expect(finished.locator('.ambio-turn__step-list').first()).toBeVisible()
+    await calls.click()
+    await expect(finished.locator('.ambio-turn__step-list').first()).toBeHidden()
+    await expect(finished.locator('.ambio-turn__fold')).toHaveJSProperty('open', true)
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
     await expect(panel.getByText('300 input, 21 output tokens')).toBeVisible()
     const server = captured().find(item => item.mcpServers)?.mcpServers[0]

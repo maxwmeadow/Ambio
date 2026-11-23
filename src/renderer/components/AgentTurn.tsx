@@ -1,12 +1,12 @@
 import { Chevron, DisclosureSummary } from './ui/Chevron'
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
 import type { ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
 import { AgentMessageContent } from './AgentMessageContent'
 import { InboxIcon } from './InboxIcon'
-import { activityBeforeAnswer, activityBlocks, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
+import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
 
 /**
@@ -62,8 +62,7 @@ export function elapsed(ms: number): string {
 }
 
 /**
- * The timeline stays in order as it streams. Thoughts can open individually
- * during the turn and are visible when opening a finished turn.
+ * The same timeline streams live and remains available on the finished turn.
  */
 function AgentWork({ items, rootPath, working = false, mapLinks }: { items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
   if (!items.length) return null
@@ -79,17 +78,12 @@ function AgentWork({ items, rootPath, working = false, mapLinks }: { items: Work
 function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; rootPath?: string; working: boolean; mapLinks?: boolean }) {
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
-    case 'thinking': {
-      const content = <AgentMessageContent text={item.text} mapLinks={false} />
-      if (!working) return <div className="ambio-turn__thinking"><span>Thinking</span>{content}</div>
-      return <details className="ambio-turn__thought">
-        <DisclosureSummary className="ambio-turn__steps-toggle"><span data-live={item.live ? 'true' : undefined}>{item.live ? 'Thinking…' : 'Thought'}</span></DisclosureSummary>
-        <div className="ambio-turn__thinking">{content}</div>
-      </details>
-    }
+    case 'thinking': return <div className="ambio-turn__thinking">
+      <span data-live={working && item.live ? 'true' : undefined}>Thinking</span>
+      <AgentMessageContent text={item.text} mapLinks={false} />
+    </div>
     case 'text': {
-      const content = <AgentMessageContent text={item.text} mapLinks={mapLinks} />
-      return working ? content : <div className="ambio-turn__update"><span>Update</span>{content}</div>
+      return <div className="ambio-turn__update"><span>Update</span><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
     case 'sent': return <p><small>You</small>{item.text}</p>
     case 'error': return <p>{toolActivityLabel(projectPath(item.text, rootPath))}</p>
@@ -145,6 +139,25 @@ function withoutVerb(name: string, verb: string): string {
 function sameFile(a: string, b: string): boolean {
   const last = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop()?.toLowerCase() ?? ''
   return /\./.test(last(a)) && last(a) === last(b)
+}
+
+/** Reveal confirmed reply text progressively after the work has closed. */
+function TurnAnswer({ text, reveal, mapLinks }: { text: string; reveal: boolean; mapLinks?: boolean }) {
+  const [end, setEnd] = useState(reveal ? 0 : text.length)
+  useEffect(() => {
+    if (!reveal) return
+    const boundaries = Array.from(text.matchAll(/\S+\s*/gu), match => match.index + match[0].length)
+    const stride = Math.max(1, Math.ceil(boundaries.length / 36))
+    let count = stride
+    setEnd(boundaries[count - 1] ?? text.length)
+    const timer = setInterval(() => {
+      count += stride
+      setEnd(boundaries[count - 1] ?? text.length)
+      if (count >= boundaries.length) clearInterval(timer)
+    }, 25)
+    return () => clearInterval(timer)
+  }, [text, reveal])
+  return <AgentMessageContent text={reveal ? text.slice(0, end) : text} mapLinks={mapLinks} />
 }
 
 /**
@@ -218,12 +231,13 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, working, stopped, stopping, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
+export function AgentTurnCard({ agent, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
   agent: string
   className?: string
   working: boolean
   stopped?: boolean
   stopping?: boolean
+  completed?: boolean
   startedAt?: number
   /** The latest sign of life, for how long the work took. */
   lastAt?: number
@@ -244,38 +258,71 @@ export function AgentTurnCard({ agent, working, stopped, stopping, startedAt, la
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [working])
-  // The answer is said once: the closing text that repeats it stays out of the folded work.
-  const work = activityBeforeAnswer(items, answer?.text)
+  const hasAnswer = !!answer
+  const [answerMode, setAnswerMode] = useState<'pending' | 'reveal' | 'ready'>(working ? 'pending' : 'ready')
   const focus = useContext(FileStepFocusContext)
   const fold = useRef<HTMLDetailsElement>(null)
+  const foldBody = useRef<HTMLDivElement>(null)
+  // Keep unclassified trailing prose out of the work until a later step makes
+  // it an update or the completed turn confirms it is the answer.
+  const work = hasAnswer ? activityBeforeAnswer(items, answer.text)
+    : working || completed && answerMode === 'pending' ? activityWhileWorking(items) : items
   const containsFocus = work.some(item => isFocusedStep(item, focus))
-  useEffect(() => { if (containsFocus && fold.current) fold.current.open = true }, [focus, containsFocus, working])
+  useLayoutEffect(() => {
+    if (!working) return
+    if (fold.current) fold.current.open = true
+    setAnswerMode('pending')
+  }, [working])
+  useEffect(() => { if (containsFocus && fold.current) fold.current.open = true }, [focus, containsFocus])
+  useLayoutEffect(() => {
+    if (working || !hasAnswer || answerMode !== 'pending') return
+    const disclosure = fold.current
+    const body = foldBody.current
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const finish = () => {
+      if (disclosure) {
+        if (body?.contains(document.activeElement)) disclosure.querySelector('summary')?.focus({ preventScroll: true })
+        disclosure.open = false
+      }
+      setAnswerMode(reduced ? 'ready' : 'reveal')
+    }
+    if (!disclosure?.open || !body?.offsetHeight || reduced) { finish(); return }
+    body.style.overflow = 'hidden'
+    const collapse = body.animate([{ height: `${body.offsetHeight}px` }, { height: '0px' }],
+      { duration: 220, easing: 'ease-out', fill: 'forwards' })
+    void collapse.finished.then(finish, () => {})
+    return () => { collapse.cancel(); body.style.removeProperty('overflow') }
+  }, [working, hasAnswer, answerMode])
   const steps = work.filter(item => item.kind === 'tool').length
   const took = startedAt ? elapsed((working ? now : lastAt ?? startedAt) - startedAt) : ''
   const workedFor = startedAt !== undefined && lastAt !== undefined ? elapsed(lastAt - startedAt) : ''
   const quietFor = lastAt ? now - lastAt : 0
   const waitingForUpdate = working && !answer && !stopping && quietFor > 60000 &&
-    !work.some(item => isLiveStep(item) || item.kind === 'text' && item.live || item.kind === 'tool' && statusLabel(item.status ?? '') === 'waiting')
+    !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live || item.kind === 'tool' && statusLabel(item.status ?? '') === 'waiting')
   const summary = [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
-  // Move the work above the answer as soon as it arrives.
-  const folded = !!answer
+  // The same disclosure stays mounted through the handoff, allowing its
+  // live contents to fold closed instead of disappearing on completion.
+  const hasWork = work.length > 0 || !!footer
+  const showDisclosure = working || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
   const signIn = !working ? work.find(item => item.signIn)?.signIn : undefined
   return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     <div className="ambio-inbox__reply-heading">
       <InboxIcon name="agent" size={16} /><strong>{agent}</strong>
       {(working || stopped) && <span className="ambio-turn__working" role="status" title={waitingForUpdate ? `Last update ${elapsed(quietFor)} ago` : undefined}>{stopped ? 'Stopped' : stopping ? 'Stopping…' : waitingForUpdate ? 'Waiting for an update' : took ? `Working for ${took}` : 'Working'}</span>}
-      {answer?.onCopy && !working && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
+      {answer?.onCopy && !working && answerMode !== 'pending' && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
     </div>
-    {folded
-      ? (work.length > 0 || footer) && <details ref={fold} className="ambio-turn__fold"><DisclosureSummary>{summary}</DisclosureSummary><AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />{footer && <div className="ambio-turn__footer">{footer}</div>}</details>
-      : <>
+    {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
+      <DisclosureSummary>{working ? 'Working…' : summary}</DisclosureSummary>
+      <div ref={foldBody} className="ambio-turn__fold-body">
         <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
-        {working && !work.length && <p className="ambio-turn__starting">Starting…</p>}
-        {status && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
-        {(footer || actions) && <div className="ambio-turn__footer">{actions}{footer}</div>}
-      </>}
+        {working && !items.length && <p className="ambio-turn__starting">Starting…</p>}
+        {footer && <div className="ambio-turn__footer">{footer}</div>}
+      </div>
+    </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
+    {status && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
+    {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
-    {answer && <AgentMessageContent text={answer.text} mapLinks={mapLinks} />}
+    {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
   </section>
 }
 
@@ -310,7 +357,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
     {/* The raw log is for after the fact; while it works, the stream is the output. */}
     {!working && <button type="button" className="ambio-inbox__turn-link" onClick={() => window.ambio.showInFolder(run.logPath)}>Show output</button>}
   </>
-  return <AgentTurnCard agent={label} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
+  return <AgentTurnCard agent={label} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={details ? <>{footer}{details}</> : footer}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

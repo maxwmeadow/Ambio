@@ -162,6 +162,12 @@ export function activityBeforeAnswer<T extends TimelineItem>(items: T[], answer:
   return items
 }
 
+/** Until the turn completes, trailing prose may become its answer. A later step makes it an update. */
+export function activityWhileWorking<T extends TimelineItem>(items: T[]): T[] {
+  const lastStep = items.findLastIndex(item => item.kind === 'tool' || item.kind === 'thinking')
+  return items.filter((item, index) => index <= lastStep || item.kind !== 'text')
+}
+
 function stepBadge(item: SummaryStep): ActivityBadge {
   const operation = item.fileTargets?.[0]?.operation
   return operation ? operation === 'read' ? 'Read' : 'Edit' : toolRow(item.text).badge
