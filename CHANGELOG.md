@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio chat now reads your project's `AGENTS.md`, `CLAUDE.md`, or `CONTEXT.md`
+  and keeps its built-in coding guidance, so a new conversation starts out
+  knowing how the project works.
+
 - Opening an empty sheet while the Floor is still framing no longer leaves
   the camera waiting on the old view.
 

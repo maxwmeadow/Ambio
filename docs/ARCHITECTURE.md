@@ -359,7 +359,13 @@ history and `conversations.json` are rewritten only when they change. Each
 model service has a context window (`chatContextWindow`, provider defaults in
 `CHAT_PROVIDER_DEFAULTS`) that the harness compacts against. Ask pre-allows
 `get_architecture`; Propose also pre-allows `edit_sheet` and `edit_systems`;
-Build asks for everything that changes code or the map. A
+Build asks for everything that changes code or the map. The chat agents set
+no `prompt`, which would replace OpenCode's own coding prompt; Ambio's rules
+for the mode go with each message as its `system` text (`chatSystemPrompt`).
+`OPENCODE_DISABLE_PROJECT_CONFIG` keeps the project's `opencode.json` out but
+also stops OpenCode finding the project's instruction file, so the config
+names it by absolute path (`chatInstructionFiles`: the first of `AGENTS.md`,
+`CLAUDE.md`, `CONTEXT.md`, as OpenCode chooses). A
 Build's request is held by Ambio (`workOrder` in `electron/main.ts`) and given
 as the chat's prompt; when the chat's turn ends its last assistant text is the
 answer (`workOrderEnded`), and a stopped or failed turn releases the request.
