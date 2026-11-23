@@ -23,6 +23,7 @@ import { findWorktreeForCwd, type WorktreeContext, type WorktreeRow } from './wo
 import fs from 'fs'
 import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
 import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
+import { infraCatalog, nearestServices, type CatalogCategory, type CatalogService } from './infraCatalog.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
@@ -275,6 +276,21 @@ async function systemPathsToIds(workspaceId: string, args: Record<string, any>):
 }
 
 /** An infrastructure node by ID, name, "name (subtitle)" or service. */
+async function infraRegistry(): Promise<{ categories: CatalogCategory[]; services: CatalogService[] }> {
+  const res = await fetch(`${API_BASE}/api/registry/services`)
+  if (!res.ok) throw new Error(`registry fetch failed: ${await res.text()}`)
+  const data = await res.json() as { categories?: CatalogCategory[] | null; services?: CatalogService[] | null }
+  return { categories: data.categories ?? [], services: data.services ?? [] }
+}
+
+/** Rejects an unknown service id here, naming the closest ones, so the agent need not read the catalog. */
+async function checkInfraService(service: unknown): Promise<void> {
+  if (typeof service !== 'string' || !service) return
+  const { services } = await infraRegistry()
+  if (services.some(s => s.id === service)) return
+  throw new Error(`Unknown service "${service}". Closest: ${nearestServices(services, service).join(', ')}. get_architecture {scope:"infra_catalog", query} finds others.`)
+}
+
 async function infraIdByName(workspaceId: string, ref: string): Promise<string> {
   const wanted = ref.trim()
   const rows = await queryDb(workspaceId, `
@@ -667,13 +683,13 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Systems are named by path (\"API > Billing\"). Scopes: outline (default; folds what does not fit; path opens a system or host) | find (query: a word; files: who owns each path) | system (path: what it holds, uses and is used by) | cross_dependencies (totals between systems; path: one system's, with file links) | infra (path: one node in full) | infra_catalog | changes | branches (other branches' work; id picks one).",
+    description: "Read the map. Systems are named by path (\"API > Billing\"). Scopes: outline (default; folds what does not fit; path opens a system or host) | find (query: a word; files: who owns each path) | system (path: what it holds, uses and is used by) | cross_dependencies (totals between systems; path: one system's, with file links) | infra (path: one node in full) | infra_catalog (query: product or role) | changes | branches (other branches' work; id picks one).",
     inputSchema: {
       type: 'object',
       properties: {
         scope: { type: 'string', description: 'Defaults to outline.' },
         path: { type: 'string', description: 'A system as the map names it, or a host' },
-        query: { type: 'string', description: 'find: a word' },
+        query: { type: 'string', description: 'find, infra_catalog: a word' },
         files: { type: 'array', items: { type: 'string' }, description: 'find: file paths' },
         id: { type: 'string', description: 'branches: the branch to review' },
         limit: { type: 'number' },
@@ -716,7 +732,7 @@ const CORE_TOOLS = [
         status: { type: 'string' },
         src: { type: 'string', description: 'file path or system path' },
         kind: { type: 'string', description: 'READS|WRITES|PUBLISHES|IMPLEMENTS...' },
-        item: { type: 'string', description: 'table/topic/key it is about' },
+        item: { type: 'string', description: 'table/topic/key it is about; record: read that one in full' },
         evidence: { type: 'string', description: 'file:line' },
         items: { type: 'array', items: { type: 'object' }, description: 'contents, require or record entries' },
         implementations: { type: 'array', items: { type: 'object' }, description: '[{environment,kind,ref}]' },
@@ -2183,9 +2199,11 @@ Steps to execute:
 
       // ── Infra layer (docs/INFRA.md Phase I1) ─────────────────────────
       case 'list_infra_services': {
-        const res = await fetch(`${API_BASE}/api/registry/services`)
-        if (!res.ok) throw new Error(`registry fetch failed: ${await res.text()}`)
-        result = await res.json()
+        result = infraCatalog({
+          ...await infraRegistry(),
+          query: typeof args.query === 'string' ? args.query : undefined,
+          limit: typeof args.limit === 'number' ? args.limit : undefined,
+        })
         break
       }
 
@@ -2224,6 +2242,7 @@ Steps to execute:
 
       case 'create_infra_node': {
         const label = (args.name as string) || (args.service as string) || (args.category as string) || 'infra node'
+        await checkInfraService(args.service)
         await postAgentActivity(project.workspaceId, `Agent creating infra node "${label}"`, 'info')
         const res = await fetch(`${API_BASE}/api/infra`, {
           method: 'POST',
@@ -2249,6 +2268,7 @@ Steps to execute:
       }
 
       case 'update_infra_node': {
+        await checkInfraService(args.service)
         const res = await fetch(`${API_BASE}/api/infra/${encodeURIComponent(args.id as string)}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
@@ -2340,10 +2360,18 @@ Steps to execute:
           // The profile says what could be known; the items say what is.
           const listing = await fetch(`${API_BASE}/api/infra?workspace=${encodeURIComponent(project.workspaceId)}`)
           const contents = listing.ok ? ((await listing.json()) as { contents?: Array<Record<string, unknown>> | null }).contents ?? [] : []
+          const own = contents.filter(item => item.infraId === args.id)
+          // A database's tables each carry columns, keys and indexes: past a
+          // handful, list the names and let item open one.
+          const wanted = typeof args.item === 'string' && args.item ? own.filter(item => item.name === args.item) : own
+          if (args.item && wanted.length === 0) throw new Error(`No item "${args.item}" on this node. Items: ${own.map(item => item.name).join(', ') || 'none'}`)
+          const full = wanted.length <= 10
           result = {
             ...(result as Record<string, unknown>),
-            items: contents.filter(item => item.infraId === args.id)
-              .map(({ kind, name, detail, evidence, source }) => ({ kind, name, detail, evidence, source })),
+            items: full
+              ? wanted.map(({ kind, name, detail, evidence, source }) => ({ kind, name, detail, evidence, source }))
+              : wanted.map(({ kind, name }) => ({ kind, name })),
+            ...(full ? {} : { itemDetail: `${wanted.length} items, names only. Pass item (its name) to read one in full.` }),
             write: 'Items: edit_infra {op:"contents", id, items:[{kind, name, detail:{attribute: value}}]}. Settings: edit_infra {op:"record", id, items:[{field, value, revision, state}]}. In an item, detail._by names who wrote each attribute; the rest came from the code.',
           }
         }
@@ -2430,16 +2458,26 @@ Steps to execute:
         const body = await res.json() as {
           since: number; changes: Array<Record<string, unknown>>; codeDisagrees?: Array<{ where: string; toFix: string }>
         }
+        // A week of changes can run to hundreds, each naming every file it
+        // moved: newest first, a few files each, and a count of the rest.
+        const limit = Math.max(1, Math.floor(Number(args.limit) || 20))
+        const newest = [...body.changes].sort((a, b) => Number(b.ts) - Number(a.ts))
+        const someOf = (list: unknown, max: number) => {
+          const items = Array.isArray(list) ? list as string[] : []
+          return items.length > max ? [...items.slice(0, max), `+${items.length - max} more`] : items.length ? items : undefined
+        }
+        const disagrees = body.codeDisagrees ?? []
         result = {
           since: body.since,
-          changes: body.changes.map(change => ({
+          changes: newest.slice(0, limit).map(change => ({
             kind: change.kind, subject: change.subjectLabel, from: change.fromLabel || undefined,
             to: change.toLabel || undefined, by: change.actor === 'human' ? 'the user' : (change.agent || change.actor),
-            files: change.fileLabels, at: change.ts,
+            files: someOf(change.fileLabels, 5), at: change.ts,
           })),
-          ...(body.codeDisagrees?.length ? { codeDisagrees: body.codeDisagrees } : {}),
+          ...(newest.length > limit ? { more: `${newest.length - limit} older changes; raise limit to see them` } : {}),
+          ...(disagrees.length ? { codeDisagrees: disagrees.slice(0, 10), ...(disagrees.length > 10 ? { moreDisagree: disagrees.length - 10 } : {}) } : {}),
           note: 'Moves and renames by the user are decisions: build on them, and ask before reversing one.' +
-            (body.codeDisagrees?.length
+            (disagrees.length
               ? ' codeDisagrees lists where the code does not yet match those decisions; fix them only when asked.'
               : ''),
         }
@@ -2595,8 +2633,16 @@ Steps to execute:
       case 'list_sheets': {
         const res = await fetch(`${API_BASE}/api/sheets?workspace=${encodeURIComponent(project.workspaceId)}`)
         if (!res.ok) throw new Error(`sheets list failed: ${await res.text()}`)
-        const sheets = await res.json() as Array<{ resolvedAt?: number }>
-        result = (sheets ?? []).filter(sheet => args.includeResolved || !sheet.resolvedAt)
+        const sheets = await res.json() as Array<{ id: string; name: string; purpose?: string | null; createdBy?: string; updatedAt?: number; resolvedAt?: number }>
+        // The name and id (for an ambio://sheet link); viewports and workspace are not the agent's.
+        result = (sheets ?? []).filter(sheet => args.includeResolved || !sheet.resolvedAt).map(sheet => ({
+          id: sheet.id,
+          name: sheet.name,
+          ...(sheet.purpose ? { purpose: sheet.purpose } : {}),
+          by: sheet.createdBy,
+          updatedAt: sheet.updatedAt,
+          ...(sheet.resolvedAt ? { resolvedAt: sheet.resolvedAt } : {}),
+        }))
         break
       }
 
@@ -2747,7 +2793,9 @@ Steps to execute:
           ...(removing ? {} : { body: JSON.stringify({ revision: args.revision, body: args.body, positionX: args.positionX, positionY: args.positionY, width: args.width, height: args.height, parentNodeId: args.parentNodeId, updatedBy: 'agent' }) }),
         })
         if (!res.ok) throw new Error(`Note ${removing ? 'delete' : 'edit'} failed: ${await res.text()}`)
-        result = await res.json()
+        // The agent wrote the body; echoing it back costs as much again.
+        const saved = await res.json() as { id?: string; revision?: number }
+        result = removing ? saved : { noteId: saved.id ?? args.noteId, revision: saved.revision }
         break
       }
       case 'annotate_sheet': {
@@ -2774,7 +2822,8 @@ Steps to execute:
           }),
         })
         if (!res.ok) throw new Error(`annotate failed: ${await res.text()}`)
-        result = await res.json()
+        const note = await res.json() as { id: string; revision?: number }
+        result = { noteId: note.id, revision: note.revision }
         break
       }
 

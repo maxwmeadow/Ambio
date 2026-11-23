@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agents use far fewer tokens when adding infrastructure. They search the
+  service catalog instead of reading all of it, and a mistyped service gets
+  the closest matches back.
+
 - Finished agent turns show one reply and one activity disclosure. Open
   **Worked for…** to see thinking, progress updates and tool calls in order.
   Consecutive calls fold together. This also applies to Ambio chat and

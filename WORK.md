@@ -517,6 +517,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-23 `mcp-result-budget` `infra_catalog` lists roles, or the services matching `query`, instead of the whole registry (about 40,000 tokens to 300). Unknown `service` ids are rejected with the closest ids. `changes`, `record` items, sheet `list` and `note` results are capped or trimmed. (`claude/mcp-token-budget`)
 - 2026-11-20 `finished-agent-turn-timeline` One activity disclosure reveals ordered thinking, updates, standalone tools and grouped consecutive calls for every agent. Ambio chat uses its recorded message timestamps and labels tool targets where available. (`main`)
 - 2026-11-20 `retire-turn-approval-controls` Removed Accept result and Request changes from Message agent. Feedback goes through the conversation, and Turn details keeps sent-plan comparisons and saved review history readable. (`main`)
 - 2026-11-20 `live-agent-tool-status` Streamed ACP reasoning in place, kept running and completed tool phases for generic CLI tools, and moved the quiet label to the turn header only when the agent has reported no active step. (`main`)

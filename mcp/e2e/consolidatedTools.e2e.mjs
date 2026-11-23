@@ -307,21 +307,22 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
 test('infra catalog and creation route correctly', async () => {
   // The service must exist in the registry, so read the catalog rather than
   // guessing a name - guessing is what a real agent would get wrong too.
-  const catalog = await client.callTool('get_architecture', { scope: 'infra_catalog' })
-  assert.equal(catalog.isError, false, catalog.text)
-  const services = Array.isArray(catalog.payload)
-    ? catalog.payload
-    : catalog.payload?.services ?? []
-  assert.ok(services.length > 0, `registry returned no services: ${catalog.text}`)
-  const service = services[0]
+  const roles = await client.callTool('get_architecture', { scope: 'infra_catalog' })
+  assert.equal(roles.isError, false, roles.text)
+  assert.match(roles.text, /^database {2}\d+ services/m)
+  assert.ok(roles.text.length < 4000, `the role list stays small: ${roles.text.length} chars`)
 
-  const created = await client.callTool('edit_infra', {
-    op: 'create',
-    name: 'HarnessInfra',
-    service: service.id ?? service.service ?? service.name,
-    category: service.category,
-  })
+  const catalog = await client.callTool('get_architecture', { scope: 'infra_catalog', query: 'postgres' })
+  assert.equal(catalog.isError, false, catalog.text)
+  const service = catalog.text.split('\n').map(line => line.split(/\s+/)[0]).find(id => id.includes('/'))
+  assert.ok(service, `no service matched: ${catalog.text}`)
+
+  const created = await client.callTool('edit_infra', { op: 'create', name: 'HarnessInfra', service })
   assert.equal(created.isError, false, created.text)
+
+  const unknown = await client.callTool('edit_infra', { op: 'create', name: 'Wrong', service: 'postgresql/postgress' })
+  assert.equal(unknown.isError, true)
+  assert.match(unknown.text, /Closest: postgresql\/postgres/)
 })
 
 test('agent setup plans are visible in infrastructure reads', async () => {
