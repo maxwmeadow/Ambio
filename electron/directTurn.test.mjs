@@ -8,29 +8,35 @@ import { attachmentReference } from '../src/shared/attachments.ts'
 
 const place = { withConversation: true }
 
-test('a turn gives the agent the request itself, with no inbox to claim or reply through', () => {
-  const prompt = directTurnPrompt({ note: 'How does checkout talk to payments?', mode: 'ask' }, place)
-  assert.match(prompt, /How does checkout talk to payments\?/)
-  assert.match(prompt, /This is a question\. Answer it; do not change files/)
-  assert.doesNotMatch(prompt, /You are working on/, 'the agent already runs in the project')
-  for (const word of ['get_inbox', 'reply_to_canvas', 'messageHandle', 'work order', 'lease', 'claim']) assert.ok(!prompt.includes(word), word)
+test('a turn is exactly what the person wrote: no inbox, no mode, no reply format', () => {
+  for (const note of ['How does checkout talk to payments?', 'Add a retry to the payment client']) {
+    const prompt = directTurnPrompt({ note, mode: 'build' }, place)
+    assert.equal(prompt, note)
+  }
+  const prompt = directTurnPrompt({ note: 'Add a retry', mode: 'build' }, place)
+  for (const word of ['get_inbox', 'reply_to_canvas', 'messageHandle', 'work order', 'lease', 'claim', 'This is a', '## Request', 'You are working on', 'Say what you did']) assert.ok(!prompt.includes(word), word)
 })
 
-test('a build is told Ambio records its changes, so it does not report checks', () => {
-  const prompt = directTurnPrompt({ note: 'Add a retry to the payment client', mode: 'build' }, place)
-  assert.match(prompt, /Ambio records what you change/)
-  assert.match(prompt, /do not need to list files or checks/)
+test('a request that starts with a command keeps its heading, so it never reads as a second command', () => {
+  assert.equal(directTurnPrompt({ note: '/goal Fix the fixture', mode: 'build' }, place), '## Request' + String.fromCharCode(10, 10) + '/goal Fix the fixture')
+})
+
+test('only /plan and Codex review say anything before the request', () => {
+  const plan = directTurnPrompt({ note: 'Split the store into its own system', mode: 'propose' }, place)
+  assert.match(plan, /^Plan this first, without changing any files\. Draw the plan on an Ambio sheet[^\n]*\n\nSplit the store into its own system$/)
+  assert.match(directTurnPrompt({ note: 'Review the changes', mode: 'ask' }, place), /^Answer this without changing any files\.\n\nReview the changes$/)
 })
 
 test('a fresh session is given the conversation so far; a continued one is not', () => {
   const request = {
-    note: 'And refunds?', mode: 'ask',
-    conversation: [{ mode: 'ask', request: 'How does checkout work?', reply: 'Checkout calls the payment client.', agent: 'codex' }],
+    note: 'And refunds?', mode: 'build',
+    conversation: [{ mode: 'build', request: 'How does checkout work?', reply: 'Checkout calls the payment client.', agent: 'codex' }],
     conversationOmitted: 2,
   }
   const fresh = directTurnPrompt(request, place)
   assert.match(fresh, /## The conversation so far/)
-  assert.match(fresh, /They asked \(ask\): How does checkout work\?/)
+  assert.match(fresh, /They asked: How does checkout work\?/)
+  assert.match(fresh, /## Request\n\nAnd refunds\?/, 'after earlier turns the request has a heading')
   assert.match(fresh, /codex answered: Checkout calls the payment client\./)
   assert.match(fresh, /2 earlier turns left out/)
   assert.ok(fresh.indexOf('How does checkout work?') < fresh.indexOf('And refunds?'))
@@ -77,11 +83,11 @@ test('the answer is the last thing the agent wrote', () => {
   assert.equal(turnAnswer([{ at: 1, kind: 'tool', text: 'Read a.ts' }]), '')
 })
 
-test('a turn is the request and its mode rule, with no map briefing or reply guidance', () => {
+test('a turn carries no map briefing or reply guidance, and an earlier plan turn says it was one', () => {
   const prompt = directTurnPrompt({ note: 'Add a PATCH route', mode: 'build' }, place)
-  assert.ok(prompt.startsWith('## Request'), prompt)
   for (const word of ['start_work', 'update_work', 'Since you last worked here', 'Write concise']) assert.ok(!prompt.includes(word), word)
-  assert.match(directTurnPrompt({ note: 'Plan it', mode: 'propose' }, place), /it is not required/)
+  const after = directTurnPrompt({ note: 'Go ahead', mode: 'build', conversation: [{ mode: 'propose', request: 'Split the store', reply: 'Drew it.' }] }, place)
+  assert.match(after, /They asked for a plan: Split the store/)
 })
 
 test('a sent sheet reaches the prompt as its build plan, notes and context names, not its frozen JSON', async () => {

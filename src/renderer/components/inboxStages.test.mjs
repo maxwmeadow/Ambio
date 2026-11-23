@@ -18,14 +18,15 @@ test('every work order lands in one stage, matching what the inbox says about it
   assert.deepEqual(workOrderStageCounts(orders, now), { waiting: 3, working: 1, accepted: 1, answered: 1, cancelled: 1 })
 })
 
-test('every request goes to the agent as the person wrote it; its mode rule comes with the turn', async () => {
-  const { workOrderNote } = await import('./inboxModel.ts')
-  for (const mode of ['ask', 'propose', 'build']) assert.equal(workOrderNote(mode, 'Add a job queue'), 'Add a job queue')
+test('only a /plan turn is labelled; any other turn is just what the person wrote', async () => {
+  const { turnLabel } = await import('./inboxModel.ts')
+  assert.deepEqual(['ask', 'propose', 'build', undefined].map(turnLabel), ['', 'Plan', '', ''])
 })
 
 test('a turn reads as the person wrote it, with the kind of turn it was', async () => {
-  const { turnRequest, workOrderNote } = await import('./inboxModel.ts')
-  assert.deepEqual(turnRequest({ note: workOrderNote('ask', 'Why is checkout slow?'), mode: 'ask' }), { mode: 'ask', text: 'Why is checkout slow?' })
+  const { turnRequest } = await import('./inboxModel.ts')
+  assert.deepEqual(turnRequest({ note: 'Why is checkout slow?', mode: 'ask' }), { mode: 'ask', text: 'Why is checkout slow?' })
+  assert.deepEqual(turnRequest({ note: 'Split the store', mode: 'propose' }), { mode: 'propose', text: 'Split the store' })
   // A turn sent before turns carried their mode is read from the contract it was written with.
   assert.deepEqual(turnRequest({ note: 'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.\n\nAdd a job queue' }), { mode: 'propose', text: 'Add a job queue' })
   assert.deepEqual(turnRequest({ note: 'This is a question. Answer it in your reply; do not change code or the architecture map.\n\nWhy?' }), { mode: 'ask', text: 'Why?' })
@@ -33,12 +34,12 @@ test('a turn reads as the person wrote it, with the kind of turn it was', async 
 })
 
 test('requests that share a thread are one conversation, newest conversation first', async () => {
-  const { conversations, workOrderNote } = await import('./inboxModel.ts')
+  const { conversations } = await import('./inboxModel.ts')
   const now = 1000
   const threads = conversations([
     { id: 'b2', threadId: 'b1', note: 'Build it.', mode: 'build', status: 'queued', createdAt: 40 },
     { id: 'a1', note: 'An older, separate question', status: 'answered', createdAt: 10 },
-    { id: 'b1', threadId: 'b1', note: workOrderNote('ask', 'Where is retry handled?\nIn the worker?'), mode: 'ask', status: 'answered', createdAt: 20 },
+    { id: 'b1', threadId: 'b1', note: 'Where is retry handled?\nIn the worker?', mode: 'ask', status: 'answered', createdAt: 20 },
     { id: 'b3', threadId: 'b1', note: 'Never mind', status: 'cancelled', createdAt: 50 },
   ], now)
   assert.deepEqual(threads.map(thread => thread.id), ['b1', 'a1'])
@@ -60,7 +61,8 @@ test('the conversation menu counts conversations by where each stands', async ()
 test('a mapping turn reads as its title, not its brief', async () => {
   const { turnRequest, requestText, MAPPING_CONTRACT, MAPPING_TITLE } = await import('./inboxModel.ts')
   const note = `${MAPPING_CONTRACT}\n\n# Ambio - map this codebase's architecture\n...`
-  assert.deepEqual(turnRequest({ note, mode: 'propose' }), { mode: 'propose', text: MAPPING_TITLE })
+  // Mapping is not a /plan turn, so it carries no Plan label.
+  assert.deepEqual(turnRequest({ note, mode: 'propose' }), { mode: 'build', text: MAPPING_TITLE })
   assert.equal(requestText(note), MAPPING_TITLE)
   assert.equal(requestText('Why is checkout slow?'), 'Why is checkout slow?')
 })

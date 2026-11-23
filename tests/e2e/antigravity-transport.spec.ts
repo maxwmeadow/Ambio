@@ -85,17 +85,20 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await textbox.fill('/')
     const commands = panel.getByRole('listbox', { name: 'Commands' })
     await expect(commands.locator('.ambio-inbox__picker-label')).toHaveText(['Ambio', 'Antigravity CLI'])
-    await expect(commands.getByRole('option', { name: /\/plan/ })).toBeVisible()
+    // Antigravity also offers /plan; Ambio's /plan uses that plan mode, so it is listed once.
+    await expect(commands.getByRole('option', { name: /^\/plan/ })).toHaveCount(1)
     expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
     await page.screenshot({ path: 'test-results/slash-commands.png' })
     // Ambio's commands act at once and are not sent.
-    await textbox.fill('/as')
+    await expect(commands.getByRole('option', { name: /^\/(ask|propose|build)\b/ })).toHaveCount(0)
+    // /plan asks for a plan first, for the next message only; its chip takes it back.
+    await textbox.fill('/plan')
     await textbox.press('Enter')
     await expect(textbox).toHaveValue('')
-    await expect(panel.locator('.ambio-inbox__mode-button')).toContainText('Ask')
-    await textbox.fill('/build')
-    await textbox.press('Enter')
-    await expect(panel.locator('.ambio-inbox__mode-button')).toContainText('Build')
+    const plan = panel.getByRole('button', { name: 'Plan first. Remove' })
+    await expect(plan).toBeVisible()
+    await plan.click()
+    await expect(plan).toHaveCount(0)
     // /mcp opens Settings at the MCP servers every agent gets.
     await textbox.fill('/mcp')
     await textbox.press('Enter')
@@ -124,9 +127,9 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await page.keyboard.press('Escape')
     await expect(usage).toHaveCount(0)
     // The agent's command goes with the message and runs before the request.
-    await textbox.fill('/pl')
+    await textbox.fill('/go')
     await textbox.press('Enter')
-    await expect(textbox).toHaveValue('/plan ')
+    await expect(textbox).toHaveValue('/goal ')
     await textbox.pressSequentially('Fix the fixture')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
     await expect.poll(() => captured().some(item => item.transport === 'acp')).toBe(true)
@@ -153,7 +156,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     fs.writeFileSync(`${activityGate}-continue`, '')
     // The command ran first, then Ambio's request in the same session.
     const order = captured().filter(item => item.command || item.blocks).map(item => item.command ?? 'request')
-    expect(order).toEqual(['/plan Fix the fixture', 'request'])
+    expect(order).toEqual(['/goal Fix the fixture', 'request'])
     await expect.poll(() => app.evaluate(() => !!(globalThis as any).agyPermission)).toBe(true)
     const liveRows = activeTurn.locator('.ambio-turn__work > li')
     await expect.poll(() => liveRows.evaluateAll(rows => rows.map(row => row.getAttribute('data-kind')))).toEqual(['thinking', 'tool', 'thinking', 'steps'])
@@ -207,7 +210,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     expect(events.filter(event => event.kind === 'text').map(event => [event.id?.startsWith('live:'), event.text, event.live])).toEqual([[true, 'Corrected fixture reply.', undefined]])
     expect(events.filter(event => event.id === 'edit')).toHaveLength(1)
     expect(events.some(event => 'content' in event)).toBe(false)
-    // Three prompts used tokens: the /plan command, the request and the correction.
+    // Three prompts used tokens: the /goal command, the request and the correction.
     expect(runs[0].usage).toMatchObject({ inputTokens: 300, outputTokens: 21 })
     await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Corrected fixture reply.')
     orders[0].status = 'answered'

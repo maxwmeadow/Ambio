@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Messages to an agent no longer have an Ask, Propose or Build choice. Write
+  what you want and the agent works out whether to answer, plan or make the
+  change; how much it may do is set by its access level. Type /plan to have it
+  plan first and wait for your go-ahead, for that message only.
+
 - Open folders directly in Code and map them later. The unmapped Floor keeps
   indexed source in Unsorted and offers Map Project.
 - Open UTF-8 files directly in Ambio from File → Open File, the command line,

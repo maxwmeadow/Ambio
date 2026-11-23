@@ -88,10 +88,11 @@ type CanvasMessage struct {
 	WorkspaceID  string `json:"workspaceId"`
 	DeliveryMode string `json:"deliveryMode"`
 	// ThreadID groups conversation turns: the first turn's ID, or chat:<native
-	// session> for Build work orders belonging to a built-in conversation.
+	// session> for the work orders of a built-in conversation's turns.
 	ThreadID string `json:"threadId"`
-	// Mode is what this turn asks for: "ask", "propose" or "build". Empty on
-	// messages from before turns carried it.
+	// Mode is "build" for an ordinary turn and "propose" for one sent with
+	// /plan (DECISIONS 2026-11-23); "ask" is only on turns from before then,
+	// and on Codex's /review. Empty on messages from before turns carried it.
 	Mode string `json:"mode"`
 	// TargetHost limits an open turn to sessions of one host (the one the
 	// user told to watch); empty means any watching session may take it.

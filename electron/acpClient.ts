@@ -84,8 +84,8 @@ export function grokRequestTimeout(method: string): number | undefined {
     : ['session/new', 'session/load', 'session/resume'].includes(method) ? 120000 : 30000
 }
 
-// A question or a proposal may look, run commands and talk to Ambio; it may
-// not edit the project's files. A build is allowed everything it asks for.
+// A /plan turn may look, run commands and talk to Ambio; it may not edit the
+// project's files. Any other turn is allowed everything it asks for.
 // ACP names what a tool call does, so the rule is on the kind.
 const CHANGES_THE_PROJECT = new Set(['edit', 'delete', 'move'])
 

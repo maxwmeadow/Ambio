@@ -74,27 +74,17 @@ export function workOrderStageCounts(messages: Array<Parameters<typeof workOrder
 }
 
 /**
- * What kind of work order this is (WORK send-dialog-modes). Asking, asking
- * for a plan and ordering a build are different contracts; the contract is
- * written into the order itself, so every host and agent reads it the same
- * way. A build says nothing extra: it is what a work order already is.
+ * What a turn is, as stored with it. There is no choice of mode
+ * (DECISIONS 2026-11-23): every turn the person sends is 'build', the agent
+ * working out from the request whether to answer, plan or change code, and
+ * what it may do is the agent's access level. 'propose' is a turn sent with
+ * /plan, which asks for a plan first and holds the agent to reading.
+ * 'ask' remains only for turns from before, and for Codex's /review.
  */
 export type WorkOrderMode = 'ask' | 'propose' | 'build'
 
-export const WORK_ORDER_MODES: Array<{ mode: WorkOrderMode; label: string; hint: string }> = [
-  { mode: 'ask', label: 'Ask', hint: 'A question: the agent answers and changes nothing' },
-  { mode: 'propose', label: 'Propose', hint: 'The agent draws a plan on a sheet and waits for you' },
-  { mode: 'build', label: 'Build', hint: 'The agent does the work' },
-]
-
-// The mode rule each turn carries (electron/directTurn.ts) says what Ask and
-// Propose mean, so the request goes to the agent as the person wrote it
-// (DECISIONS 2026-11-19).
-const MODE_CONTRACT: Record<WorkOrderMode, string> = {
-  ask: '',
-  propose: '',
-  build: '',
-}
+/** How a turn is labelled in the conversation: only a /plan turn says what it was. */
+export const turnLabel = (mode: WorkOrderMode | undefined): string => mode === 'propose' ? 'Plan' : ''
 
 /** Contracts earlier versions wrote into turns, still recognised when reading them back. */
 const PAST_CONTRACTS: Partial<Record<WorkOrderMode, string[]>> = {
@@ -105,16 +95,6 @@ const PAST_CONTRACTS: Partial<Record<WorkOrderMode, string[]>> = {
     'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.'],
 }
 
-export function workOrderNote(mode: WorkOrderMode, note: string): string {
-  const contract = MODE_CONTRACT[mode]
-  return contract ? `${contract}\n\n${note}` : note
-}
-
-/**
- * A turn as the person wrote it: the request without the contract that was
- * written into it for the agent, and what kind of turn it was. A turn from
- * before turns carried their mode is read from its contract.
- */
 /**
  * What a mapping turn is, ahead of the brief. A Propose turn's usual contract
  * asks for a sheet; a mapping writes a proposed map with edit_systems, which
@@ -138,10 +118,15 @@ export function requestText(text: string): string {
   return text.startsWith(MAPPING_CONTRACT) ? MAPPING_TITLE : text
 }
 
+/**
+ * A turn as the person wrote it, and what it was stored as. Turns from older
+ * versions carried a contract in their text; it is taken off here. A mapping
+ * turn reads as its title and is labelled as nothing in particular.
+ */
 export function turnRequest(message: { note: string; mode?: string }): { mode: WorkOrderMode; text: string } {
-  if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'propose', text: MAPPING_TITLE }
+  if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'build', text: MAPPING_TITLE }
   for (const mode of ['ask', 'propose'] as const) {
-    for (const contract of [MODE_CONTRACT[mode], ...(PAST_CONTRACTS[mode] ?? [])].filter(Boolean)) {
+    for (const contract of PAST_CONTRACTS[mode] ?? []) {
       const prefix = `${contract}\n\n`
       if (message.note.startsWith(prefix)) return { mode, text: message.note.slice(prefix.length) }
     }

@@ -27,7 +27,8 @@ gone. Stored turns and answers from that time stay readable.
    answer it.
 3. **The agent is given everything in its prompt** (`electron/directTurn.ts`):
    the response guidance, where to work (the project or its worktree), what the
-   turn may do (Ask, Propose or Build), the request, requested changes when the
+   turn is for only when it was sent with /plan (DECISIONS 2026-11-23), the
+   request, requested changes when the
    person reopened an earlier answer, the attachments (paths to read, pasted text
    in full, map references by name), and the sheet as sent (a sheet over 60,000
    characters is named and read with `edit_sheet` and `get_build_plan`). A host
@@ -72,13 +73,14 @@ sheet"); nothing in Message agent waits for it.
 A request is a turn in a conversation. `canvas_outbox.thread_id` groups turns
 (the first turn's own ID) and `mode` records what the turn asks for: `ask`,
 `propose` or `build`. A message from before threads is a conversation of one.
-Built-in chat keeps its conversation in Electron and groups its work orders
-under `chat:<native session ID>`. Its first addressed Build can create that
-reserved thread without a prior inbox turn; later Builds continue it. Other
-unknown thread IDs, open requests and non-Build turns cannot create one this way.
+Built-in chat keeps its conversation in Electron and sends each turn to the
+chat directly; the work orders its older Build turns created are grouped under
+`chat:<native session ID>`, a reserved thread only an addressed Build could
+start. Other unknown thread IDs and open requests cannot create one this way.
 The panel shows one conversation at a time; the composer continues it, and
-**New conversation** starts another. The mode is chosen per turn, so asking,
-asking for a plan and ordering the build are three turns of one conversation.
+**New conversation** starts another. There is no mode to choose: the agent
+works out from each message whether to answer, plan or build, and /plan asks
+for a plan first for one message (`mode: propose`).
 
 **Ambio keeps the conversation, not the host.** Not every host can continue
 its own session, so a turn that starts a fresh one is given the earlier turns
@@ -149,15 +151,14 @@ Code `--permission-mode bypassPermissions`, Codex `--sandbox
 danger-full-access`, Copilot CLI `--yolo`, Antigravity CLI
 `--dangerously-skip-permissions`, Cursor CLI `--force`, Grok `--sandbox off`,
 Muse MSP `allowAll` with its configured sandbox, and ACP agents other than Antigravity have every
-request approved. Antigravity ACP routes its requests to the human permission desk (2026-11-04). Ask and Propose may run commands but lose file editing where
+request approved. Antigravity ACP routes its requests to the human permission desk (2026-11-04). A /plan turn may run commands but loses file editing where
 the agent allows it: Claude Code `--disallowedTools Edit,Write,…`, Codex's
 read-only sandbox (except on Windows, where it cannot start a shell; decision
 2026-10-20), Copilot `--deny-tool write`, Cursor's ask/plan modes, ACP
-edit/delete/move refused. Antigravity print mode has nothing narrower, so its Ask and
-Propose also skip permissions and rely on the turn's contract. Grok uses its
-read-only sandbox plus ACP edit refusals for Ask/Propose; Muse relies on the
-turn's no-edit contract for those modes. Each guide says
-this.
+edit/delete/move refused. Antigravity print mode has nothing narrower, so its
+/plan turns also skip permissions and rely on the plan instruction. Grok uses its
+read-only sandbox plus ACP edit refusals for /plan; Muse relies on the plan
+instruction. Each guide says this.
 
 Claude Code alone offers access levels so far (decision 2026-11-04), sent
 as `DeliveryRequest.access` and refused for an agent that does not list it
@@ -218,7 +219,7 @@ system or terminal of its own. Grok additionally authenticates using an
 advertised headless method. Handshake/session construction is bounded for ACP hosts. Antigravity additionally applies model/thinking config before prompting, supports qualified mid-turn corrections, retains structured bounded tool/diff detail, and uses abortable human permission requests. Its process stays alive through steered replacements even if the original prompt resolves first. See [the assessment](testing/AGENT_TRANSPORT_ASSESSMENT.md) for model access and validation. Muse uses its published
 Session Protocol instead (`electron/museClient.ts`), with the same runner,
 per-session MCP identity, saved conversations, events and stop behavior.
-Its Ask/Propose restriction is prompt-based. Build uses `allowAll` approval
+Its /plan restriction is prompt-based. Any other turn uses `allowAll` approval
 mode while keeping Muse’s configured sandbox/profile and project trust.
 
 **Watching (opt-in).** A user can tell a session they already have open to
@@ -241,7 +242,7 @@ VS Code and Cursor document a link that opens their chat with a prompt in it
 for those two the first handoff is placed in the chat instead of pasted
 (`chatDeepLink`). Seen in VS Code (2026-10-15): the first time it asks to
 allow GitHub Copilot to open the link, then opens Copilot Chat with the
-handoff filled in, in Ask mode for an Ask turn, and waits for the user to
+handoff filled in, and waits for the user to
 send it. Opened on its own, the link does not bring VS Code forward; Deliver
 opens the project first, which does. Cursor's link is unconfirmed. The remaining hosts
 document no such route, and the clipboard handoff remains theirs.

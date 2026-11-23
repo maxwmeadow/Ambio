@@ -1139,8 +1139,6 @@ function setupIPC(): void {
     if (typeof path !== 'string' || (previousPath !== undefined && typeof previousPath !== 'string')) throw new Error('Invalid path.')
     return changeHistory.versions(workspaceId, await focusedCheckout(workspaceId), historySource(source), path, previousPath as string | undefined)
   })
-  // Ambio chat Builds whose request Ambio holds until the chat's turn ends.
-  const chatHolds = new Map<string, Awaited<ReturnType<typeof holdTurn>>>()
   agentChat = new AgentChat({
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
@@ -1167,22 +1165,6 @@ function setupIPC(): void {
       return response.body as MappingBinding
     },
     assertExternalIdle: root => deliveryRunner.assertRootAvailable(root),
-    // Ambio chat continues its own session, so a Build is given its request
-    // without the conversation, which the chat already has.
-    workOrder: async (project, id, conversationId) => {
-      if (typeof id !== 'string' || id.length > 256) throw new Error('Invalid work order.')
-      const { status, body } = await archdJson(`/api/canvas/message?workspace=${encodeURIComponent(project.id)}&messageId=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10000) })
-      if (status !== 200) throw new Error('This work order is unavailable.')
-      checkDeliveryMessage(body, project.id, id)
-      const held = await holdTurn(project.id, id, 'ambio-chat', `ambio-chat:${conversationId}:${id}`)
-      chatHolds.set(`${conversationId}:${id}`, held)
-      return directTurnPrompt(held.request, { withConversation: false })
-    },
-    workOrderEnded: async (conversationId, id, answer) => {
-      const held = chatHolds.get(`${conversationId}:${id}`)
-      chatHolds.delete(`${conversationId}:${id}`)
-      await held?.settle(answer)
-    },
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
@@ -2171,7 +2153,7 @@ function setupIPC(): void {
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
       const codexTransport = request.hostId === 'codex' ? pinnedCodex ?? request.codexTransport ?? 'app-server' : undefined
       const nativeCodex = codexTransport === 'app-server'
-      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('Native Codex review requires an Ask turn over App Server.')
+      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or

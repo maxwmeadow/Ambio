@@ -173,17 +173,12 @@
 .ambio-inbox__compose textarea::placeholder { color: #949e96; }
 .ambio-inbox__compose-tools { display: flex; align-items: center; gap: 8px; padding: 4px 8px 8px; }
 .ambio-inbox__compose-tools > span { flex: 1; color: #77867b; font: 9px var(--font-mono, monospace); }
-.ambio-inbox__mode { position: relative; flex: none; }
+/* What a message does beyond being sent: Plan (from /plan) and Worktree. */
+.ambio-inbox__mode { position: relative; display: flex; flex: none; gap: 4px; }
 .ambio-inbox .ambio-inbox__mode-button { display: inline-flex; align-items: center; gap: 5px; height: 28px; padding: 0 9px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #2b3833; font: 600 11px var(--font-ui, sans-serif); cursor: pointer; }
-.ambio-inbox .ambio-inbox__mode-button:hover:not(:disabled), .ambio-inbox .ambio-inbox__mode-button[aria-expanded='true'] { border-color: #3c7d76; background: #dfeae6; }
-.ambio-inbox .ambio-inbox__mode-button svg { transform: rotate(-90deg); }
-.ambio-inbox__mode-menu { position: absolute; z-index: 9; right: 0; bottom: calc(100% + 8px); width: 270px; padding: 4px; background: #e9e8e0; border: 1px solid #596b60; box-shadow: 4px 4px 0 #182b1e59; }
-.ambio-inbox .ambio-inbox__mode-menu button { display: grid; grid-template-columns: minmax(0, 1fr) 16px; column-gap: 8px; align-items: center; width: 100%; padding: 7px 9px; border: 0; background: transparent; color: var(--inbox-ink); text-align: left; cursor: pointer; }
-.ambio-inbox .ambio-inbox__mode-menu button:hover, .ambio-inbox .ambio-inbox__mode-menu button:focus-visible { background: #d2ded2; outline: none; }
-.ambio-inbox .ambio-inbox__mode-menu button[aria-checked='true'] { background: #dfeae6; }
-.ambio-inbox__mode-menu strong { grid-column: 1; font: 600 12px var(--font-ui, sans-serif); }
-.ambio-inbox__mode-menu small { grid-column: 1; color: #5c6b63; font: 11px/1.4 var(--font-ui, sans-serif); }
-.ambio-inbox__mode-menu svg { grid-column: 2; grid-row: 1 / span 2; color: #2f6a5d; }
+.ambio-inbox .ambio-inbox__mode-button:hover:not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
+.ambio-inbox .ambio-inbox__mode-button[data-on] { border-color: #3c7d76; background: #dfeae6; color: #1f4f43; }
+.ambio-inbox .ambio-inbox__mode-button svg { color: #5c6b63; }
 .ambio-inbox .ambio-inbox__send { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #285e53; box-shadow: inset 1px 1px #6caaa0, inset -1px -1px #23473f; color: white; background: #3c7d76; }
 .ambio-inbox .ambio-inbox__send:hover:not(:disabled) { background: #2b655a; color: white; }
 .ambio-inbox .ambio-inbox__send:disabled { color: #899a90; background: #d8dfd5; border-color: #a0ada1; box-shadow: inset 1px 1px #eef0e8; opacity: 1; }
@@ -335,7 +330,6 @@
 .ambio-inbox__conversation-menu small { color: #5c6b63; font: 10px/1.4 var(--font-mono, monospace); }
 /* Each turn says what kind of turn it was. */
 .ambio-inbox__turn-mode { margin-left: 7px; padding: 1px 5px; border: 1px solid #9fb3a9; color: #4a5f55; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; }
-.ambio-inbox__turn-mode[data-mode='ask'] { border-color: #8aa5b8; color: #3a5a70; }
 .ambio-inbox__turn-mode[data-mode='propose'] { border-color: #b9a36c; color: #6d5718; }
 /* What a running agent is doing, under the turn it answers. */
 .ambio-inbox__activity { display: grid; flex-basis: 100%; gap: 3px; margin: 0; padding: 6px 8px; border-left: 2px solid #548b75; background: #e8eee5; list-style: none; }
@@ -604,8 +598,6 @@
 .react-flow__node[data-proposal]::after, .react-flow__node[data-sheet-change]::after { content: none; }
 .ambio-sheet-change-badge { position: absolute; right: 6px; bottom: 5px; z-index: 5; pointer-events: none; padding: 2px 5px; border-left: 2px solid #a27a37; background: #f4f0e7; color: #6c5938; font: 500 10px/1.3 var(--font-ui, sans-serif); transform: scale(calc(1 / var(--ambio-zoom, 1))); transform-origin: bottom right; opacity: clamp(0, calc((var(--sheet-frame-width, 220) * var(--ambio-zoom, 1) - 75) / 45), 1); }
 /* The worktree choice sits under the request types, set apart as an option of Build. */
-.ambio-inbox .ambio-inbox__mode-menu .ambio-inbox__mode-option { margin-top: 4px; border-top: 1px solid #c9cbbf; }
-.ambio-inbox .ambio-inbox__mode-menu .ambio-inbox__mode-option[aria-checked='true'] { background: transparent; }
 .ambio-planned-file-members { margin: 10px 0; }
 .ambio-planned-file-members h4 { font: 11px var(--font-mono); color: var(--inspector-ink); margin: 5px 0; }
 .ambio-planned-file-members .ambio-inspector-field { flex: 1; min-width: 0; }

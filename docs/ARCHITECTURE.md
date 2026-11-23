@@ -159,8 +159,9 @@ and keeps internal identifiers out of prose while preserving code blocks.
 Ambio chat is one destination in the agent panel's picker (`@chat:<service>`),
 beside CLI/editor delivery. Its conversations are listed with the work-order
 threads; `useAgentChat` and `ChatTranscript` (`AgentChatPanel.tsx`) supply the
-sending and the streamed transcript, and a Build turn's work order carries the
-thread `chat:<conversation>` so it is shown inside that conversation. `electron/agentChat.ts` manages one authenticated
+sending and the streamed transcript. Every turn goes to the chat directly with
+what was attached (DECISIONS 2026-11-23); work orders an older Build turn created
+carry the thread `chat:<conversation>` and are still shown inside it. `electron/agentChat.ts` manages one authenticated
 loopback OpenCode server per project, persistent harness sessions, streamed text,
 tool activity, questions, approvals and cancellation. The pinned platform binary
 is copied to `out/agent` by `scripts/build-agent.mjs` and packaged as a resource.
@@ -193,15 +194,15 @@ existing account (bounded handshake); each session receives explicit Ambio
 host and workspace identity. Every protocol carries its request in the prompt;
 a mapping turn's MCP server also gets the attempt and its scoped credential
 (`mcpEnvironment` in `agentDrivers.ts`).
-Ask/Propose use the read-only sandbox and
-refuse ACP file-edit permissions. Build uses the unrestricted profile.
+A /plan turn uses the read-only sandbox and
+refuses ACP file-edit permissions. Any other turn uses the unrestricted profile.
 Muse Code runs `muse serve` through `museClient.ts`, implementing Meta's
 published MSP v1: initialize, session start/resume with MCP overrides, model
 selection, item events, turn completion and interruption. A resumed session
 must match the project root. Interactive native requests fail visibly rather
-than hanging. Muse Ask/Propose rely on the work-order prompt's restriction;
-there is no claim of an enforced read-only sandbox for those modes.
-Grok Linux Ask/Propose require executable `bwrap` before spawn; a failed native
+than hanging. A Muse /plan turn relies on the prompt's instruction; there is
+no claim of an enforced read-only sandbox for it.
+A Grok /plan turn on Linux requires executable `bwrap` before spawn; a failed native
 sandbox reports installation/user-namespace recovery without widening access.
 Grok initialization/authentication use 30s deadlines, while session new/load/
 resume allow 120s for MCP startup. Startup timeouts do not trigger a second
@@ -346,8 +347,8 @@ Launch receipts and verified process creation times support crash recovery;
 recovery revokes before killing and never resends inference. Unverified processes
 leave Review locked. An interrupted bootstrap with no process receipt is cancelled
 on the next startup recovery. A failed launch is cancelled and settled. Ordinary
-Ask/Propose/Build permissions and resumable canvas conversations retain their
-existing behavior. Progress comes from CLI events or cached native history;
+turn permissions and resumable canvas conversations retain their existing
+behavior. Progress comes from CLI events or cached native history;
 submitted counts and timing come from the durable mapping attempt.
 
 `electron/chatProviders.ts` keeps provider metadata and OS-encrypted keys under
@@ -464,7 +465,7 @@ The proxy accepts a missing upstream Content-Type because Electron can omit it
 for live OAuth streams; it labels the validated downstream response as SSE.
 An explicitly different content type is rejected, and successful inference
 still requires valid events ending in `response.completed`. Existing OpenCode
-tools, Ask/Propose/Build permissions, approvals, streaming history and cancellation
+tools, turn and /plan permissions, approvals, streaming history and cancellation
 remain the execution path. Codex is not used. Plan credentials never fall back
 to API-key billing or another account. Setup and live-account validation:
 [CHATGPT_PLAN.md](CHATGPT_PLAN.md).
@@ -975,9 +976,10 @@ catalog and expose errors without letting late results overwrite newer scans.
 
 **Conversations** (`db/inbox.go`, `SendToAgentDialog.tsx`, `inboxModel.ts`):
 a request is a turn in a thread (`canvas_outbox.thread_id`, `mode`).
-Built-in conversations use `chat:<native session ID>` for their Build work
-orders; `db.EnqueueCanvasMessage` allows an addressed Build to start that
-reserved thread because earlier Ask/Propose turns live in Electron.
+Built-in conversations used `chat:<native session ID>` for the work orders of
+their older Build turns; `db.EnqueueCanvasMessage` allows an addressed one to
+start that reserved thread. Chat turns now go to the chat directly
+(DECISIONS 2026-11-23).
 The claim Ambio makes for a turn returns the thread's earlier turns
 (`db.InboxConversation`); a turn that starts a fresh host session is given them
 in its prompt, so context does not depend on the host. `electron/agentDrivers.ts` holds one
@@ -1080,7 +1082,7 @@ The composer sends acknowledged corrections with the active provider turn as
 a precondition. Stop first interrupts, then terminates the process tree if it
 does not exit. Full access (the default) preserves the recorded full-access
 policy. Ask me and Auto, chosen in the shared access menu, select a project
-sandbox for Build and read-only for Ask/Propose. The qualified Windows profile
+sandbox for an ordinary turn and read-only for a /plan turn. The qualified Windows profile
 uses the restricted-token unelevated sandbox; failures never widen access or
 retry with the retired `untrusted` policy. Native initialization supplies the
 version for minimum Auto qualification (semantic version >= 0.162.1); unknown
@@ -1190,7 +1192,7 @@ passes Antigravity's permission requests to the existing daemon permission desk,
 and cancels pending waits on Stop/process exit. The shared access menu offers
 Ask me (requests go to the permission desk) and Full access (the client answers
 them itself); a print conversation offers no level and main refuses any but full
-access there. Ask/Propose still refuse requested file edits; vendor permission
+access there. A /plan turn still refuses requested file edits; vendor permission
 rules may allow actions without a callback. Other agents retain their current
 approval policies. Qualified Antigravity ACP runs
 accept composer corrections through the running session, retaining the process
@@ -1503,7 +1505,7 @@ Every client gets it, by how that client takes MCP servers:
   Muse), which offer the model only servers the session names. Cursor CLI reads
   its installed config. `AMBIO_TOOLS_CWD` carries the turn's folder.
 - Ambio chat: its harness config names it, and `<ambio-tools>_*` asks in every
-  mode; Ask and Propose can allow those calls (`isAmbioToolsPermission`).
+  turn; a /plan turn can allow those calls (`isAmbioToolsPermission`).
 
 Runs and Ambio chat always get the bridge (with no servers it lists nothing),
 so a long session picks up servers added later. Tool names stay within 46

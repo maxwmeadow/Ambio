@@ -95,7 +95,7 @@ export function recommendedAgentAccess(levels: AgentAccess[]): AgentAccess | und
 /** Where an agent words a level its own way. */
 export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAccess, string>> | undefined {
   return hostId === 'codex' ? {
-    ask: 'Codex works inside the project sandbox and asks here when an action needs more access. Ask and Propose stay read-only.',
+    ask: 'Codex works inside the project sandbox and asks here when an action needs more access. A /plan turn stays read-only.',
     auto: 'Codex keeps the same sandbox; its native safety reviewer decides requests for more access. Routine actions inside the sandbox run without review.',
   } : undefined
 }
@@ -272,12 +272,12 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   grok: {
     need: ['Grok Build CLI installed and signed in with grok login. Nothing needs to be open.'],
     how: STARTED('Grok Build CLI'),
-    can: ['Ask and Propose: runs in Grok’s read-only sandbox; file-edit requests are refused.', 'Build: full access to files and commands, with its reply returned for review.', FULL_ACCESS],
+    can: ['Full access to files and commands; it works out from your message whether to answer, plan or make the change.', '/plan: runs in Grok’s read-only sandbox and draws a plan for you to approve; file-edit requests are refused.', FULL_ACCESS],
   },
   muse: {
     need: ['Muse Code CLI installed and signed in. Nothing needs to be open.'],
     how: STARTED('Muse Code CLI'),
-    can: ['Ask and Propose: is instructed to read and draw plans without changing project files; Muse’s configured permissions still apply.', 'Build: runs without approval prompts, within Muse’s configured sandbox and project trust settings, then returns its reply for review.'],
+    can: ['Runs without approval prompts, within Muse’s configured sandbox and project trust settings; it works out from your message whether to answer, plan or make the change.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
   },
   [CHAT_DELIVERY]: {
     need: ['A ChatGPT plan connection or a model service with your own API key, added once in Settings \u2192 Agents. Nothing else to install or open.'],
@@ -287,17 +287,16 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
       'A conversation keeps the model it started with; start a new conversation to use another.',
     ],
     can: [
-      'Ask: explains your code and map without changing anything.',
-      'Propose: draws the change on your map for you to approve.',
-      'Build: changes your code, asking you before each action, and hands the result back for review.',
+      'Answers questions, plans, or changes your code, as your message asks, asking you before each change it makes.',
+      '/plan: draws the change on your map for you to approve, without changing code.',
     ],
   },
   'claude-code': {
     need: ['Claude Code installed on this computer. Sign in here or in Settings → Agents.'],
     how: STARTED('Claude Code'),
     can: [
-      'Ask and Propose: reads your code and map and can run commands, with its file-editing tools switched off.',
-      'Build: edits files and runs commands, then hands the result back for review.',
+      'Edits files and runs commands as your message asks, at the access level you choose.',
+      '/plan: reads your code and map and can run commands, with its file-editing tools switched off, and draws a plan for you to approve.',
       'You choose how much it may do without asking: Ask me, Allow edits, Auto (Claude’s own safety check) or Full access. Its questions appear in the conversation; no answer within about two minutes is a no.',
       'While it works you can send it more: your message joins the turn under way.',
       'It uses the MCP servers you set up in Claude Code as well as Ambio’s.',
@@ -307,17 +306,17 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     need: ['Codex installed on this computer.'],
     how: [...STARTED('Codex'), 'Send corrections while it works. Send /review to have Codex review your current changes and report its findings here.'],
     can: [
-      'Ask and Propose: can read and run anything to answer, and is told not to change files.',
-      'Build: full access with no sandbox. It edits files and runs any command without asking, then hands the result back for review.',
-      'You choose how much it may do without asking. At Ask me, Build uses a project sandbox and asks here for extra access; Ask and Propose keep their platform-specific restrictions.',
+      'Full access with no sandbox: it edits files and runs any command without asking, doing what your message asks.',
+      '/plan: can read and run anything, and is told to plan without changing files; outside Windows it also runs in a read-only sandbox.',
+      'You choose how much it may do without asking. At Ask me it uses a project sandbox and asks here for extra access; a /plan turn keeps its restrictions.',
     ],
   },
   'copilot-cli': {
     need: ['GitHub Copilot CLI installed on this computer and signed in to GitHub. Nothing needs to be open.'],
     how: STARTED('Copilot CLI'),
     can: [
-      'Ask and Propose: can use every tool except writing files.',
-      'Build: full access to tools, files and the web without asking, then hands the result back for review.',
+      'Full access to tools, files and the web without asking, doing what your message asks.',
+      '/plan: can use every tool except writing files while it plans.',
       FULL_ACCESS,
     ],
   },
@@ -326,7 +325,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     how: STARTED('Antigravity CLI'),
     can: [
       'Models offered by the interactive connection use it automatically in a new conversation. It supports thinking controls, approval requests, corrections while working, and tool details. Your Antigravity permission settings still apply.',
-      'Other models and existing CLI conversations keep full access without permission prompts. Ask and Propose tell the agent not to change files; that instruction is not a sandbox.',
+      'Other models and existing CLI conversations keep full access without permission prompts. /plan tells the agent not to change files; that instruction is not a sandbox.',
       'A conversation keeps its connection. To move from the interactive connection to another model, start a new conversation.',
     ],
   },
@@ -334,8 +333,8 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     need: ['Cursor\u2019s CLI installed on this computer and signed in.', 'Ambio added to Cursor once, from Settings \u2192 Agents.'],
     how: STARTED('Cursor CLI'),
     can: [
-      'Ask and Propose: works in Cursor\u2019s read-only modes.',
-      'Build: edits files and runs commands without asking, then hands the result back for review.',
+      'Edits files and runs commands without asking, doing what your message asks.',
+      '/plan: works in Cursor\u2019s plan mode, which does not change files.',
       FULL_ACCESS,
     ],
   },
@@ -343,8 +342,8 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     need: ['Devin CLI installed on this computer and signed in. Nothing needs to be open.'],
     how: STARTED('Devin CLI'),
     can: [
-      'Ask and Propose: can run commands; any change to your files is refused.',
-      'Build: everything it asks to do is approved without asking you, and the result comes back for review.',
+      'Everything it asks to do is approved without asking you, and it does what your message asks.',
+      '/plan: can run commands while it plans; any change to your files is refused.',
       FULL_ACCESS,
     ],
   },

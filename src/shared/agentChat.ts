@@ -1,6 +1,12 @@
 export type ChatProviderKind = 'openai' | 'anthropic' | 'google' | 'compatible'
+/**
+ * What a chat turn is. Every turn is 'build': the agent works out whether to
+ * answer, plan or change code (DECISIONS 2026-11-23). 'propose' is a /plan
+ * turn, which may not change files. 'ask' is only in conversations from before.
+ */
 export type ChatMode = 'ask' | 'propose' | 'build'
-export const CHAT_MODES: ChatMode[] = ['ask', 'propose', 'build']
+/** The kinds of turn that can be sent now. */
+export const CHAT_MODES: ChatMode[] = ['propose', 'build']
 export interface ChatProvider {
   id: string
   name: string
@@ -39,7 +45,6 @@ export interface ChatConversation {
   updatedAt: number
   state: 'idle' | 'working' | 'waiting' | 'interrupted' | 'failed'
   error?: string
-  workOrderId?: string
   /** Setup mapping is a finite, non-resumable session. */
   mappingAttemptId?: string
   /** The agent named the conversation; its title is no longer the first request. */
@@ -82,7 +87,7 @@ export interface ChatSnapshot {
   questions: ChatQuestion[]
 }
 /** model picks one of the service's models for this turn; unset keeps the conversation's. */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; workOrderId?: string; model?: string; requestId?: string }
+export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; requestId?: string }
 
 /** The models a conversation on this service can use, its default first. */
 export function chatModels(provider: Pick<ChatProvider, 'model' | 'models'>): string[] {

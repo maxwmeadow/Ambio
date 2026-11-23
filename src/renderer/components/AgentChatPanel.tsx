@@ -5,7 +5,7 @@ import { AgentTurnCard, chatWorkItems } from './AgentTurn'
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { useSheetStore, type CanvasMessage } from '../store/sheetStore'
-import { inboxStatus, requestText, WORK_ORDER_MODES, workOrderNote } from './inboxModel'
+import { inboxStatus, requestText, turnLabel } from './inboxModel'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { isAmbioToolsPermission } from '../../shared/toolServers'
 import type { ChatTurnDraft } from './agentMessageQueue'
@@ -40,13 +40,6 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
   const selectedId = useRef(activeId)
   selectedId.current = activeId
   const lastStates = useRef(new Map<string, string>())
-  const pendingKey = `ambio:chat-order:${workspaceId}`
-  // A Build turn's work order keeps its id across retries, so a lost
-  // acknowledgement never creates a second one.
-  const pendingOrder = useRef<{ id: string; fingerprint: string } | null>(null)
-  useEffect(() => {
-    try { const saved = JSON.parse(localStorage.getItem(pendingKey) ?? 'null'); pendingOrder.current = saved && typeof saved.id === 'string' && typeof saved.fingerprint === 'string' ? saved : null } catch { pendingOrder.current = null }
-  }, [pendingKey])
   const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure))
   const reload = useCallback(async () => {
     if (!workspaceId || !window.ambio?.chatProviders) return
@@ -56,7 +49,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
       if (generation.current !== request) return
       for (const thread of threads) {
         const previous = lastStates.current.get(thread.id)
-        if (previous && ['working', 'waiting'].includes(previous) && thread.state === 'idle' && !thread.workOrderId && !document.hasFocus()) void window.ambio.notify({ title: `New reply: ${useConversationPreferences.getState().items[conversationKey(workspaceId, thread.id)]?.title || thread.title}`, body: 'Open the conversation to read it.', tag: `chat:${thread.id}`, workspaceId, threadId: thread.id })
+        if (previous && ['working', 'waiting'].includes(previous) && thread.state === 'idle' && !document.hasFocus()) void window.ambio.notify({ title: `New reply: ${useConversationPreferences.getState().items[conversationKey(workspaceId, thread.id)]?.title || thread.title}`, body: 'Open the conversation to read it.', tag: `chat:${thread.id}`, workspaceId, threadId: thread.id })
         lastStates.current.set(thread.id, thread.state)
       }
       setProviders(services); setConversations(threads)
@@ -102,7 +95,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
   }, [activeId, running])
 
   /** Send one turn; starts the conversation when there is none. Returns its id. */
-  const send = async ({ conversationId, providerId, text, mode, selection, sheetId, codeFitFileIds, model }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
+  const send = async ({ conversationId, providerId, text, mode, selection, sheetId, model }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
     if (lock.current) {
       if (requestId) throw new Error('Another message is being sent.')
       return null
@@ -115,27 +108,14 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
         id = conversation.id
         setConversations(items => [conversation, ...items])
       }
-      let message = text; let workOrderId: string | undefined
-      if (mode === 'build') {
-        // A build is a work order like any other, so its changes are reviewed the same way.
-        if (text.length > 15000) throw new Error('Build requests can contain up to 15,000 characters. Shorten the request.')
-        const fingerprint = JSON.stringify([id, text, selection, sheetId])
-        if (requestId) workOrderId = requestId
-        else {
-          if (pendingOrder.current?.fingerprint !== fingerprint) pendingOrder.current = { id: crypto.randomUUID(), fingerprint }
-          workOrderId = pendingOrder.current.id
-          try { localStorage.setItem(pendingKey, JSON.stringify(pendingOrder.current)) } catch { /* in-memory retry remains safe */ }
-        }
-        await useSheetStore.getState().sendToAgent(workspaceId, workOrderNote('build', text), selection, sheetId, workOrderId, codeFitFileIds, { threadId: chatThreadId(id), mode: 'build' })
-      } else if (selection.length || sheetId) {
+      // A turn goes to the chat as the person wrote it, with what they attached
+      // (DECISIONS 2026-11-23); Ambio records its changes for Review Changes.
+      let message = text
+      if (selection.length || sheetId) {
         message += `${CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
       }
       if (message.length > 32000) throw new Error('This message and its attached context exceed 32,000 characters. Shorten the message or remove the attachment.')
-      await window.ambio.sendChat({ conversationId: id, text: message, mode, workOrderId, model, requestId })
-      if (!requestId) {
-        pendingOrder.current = null
-        try { localStorage.removeItem(pendingKey) } catch { /* acknowledged in memory */ }
-      }
+      await window.ambio.sendChat({ conversationId: id, text: message, mode, model, requestId })
       const value = await window.ambio.cachedChat(id)
       if (!requestId || selectedId.current === id) setSnapshot(value)
       setConversations(items => items.map(item => item.id === id ? value.conversation : item))
@@ -179,7 +159,7 @@ export type AgentChatState = ReturnType<typeof useAgentChat>
 const CONTEXT_MARK = '\n\nAttached Ambio context (read-only):\n'
 const HANDOFF = /^Check Ambio work order ([\w-]+) for project[^\n]*\n\n/
 
-/** What the person wrote, and the work order a Build turn created, from what the agent was sent. */
+/** What the person wrote, and the work order an older Build turn created, from what the agent was sent. */
 export function chatUserTurn(text: string): { text: string; workOrderId?: string } {
   const handoff = HANDOFF.exec(text)
   const body = handoff ? text.slice(handoff[0].length) : text
@@ -216,7 +196,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
-        {said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{mode && <span className="ambio-inbox__turn-mode" data-mode={mode}>{WORK_ORDER_MODES.find(item => item.mode === mode)?.label}</span>}</span><p>{said.text}</p></div>}
+        {said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
         {order && <>

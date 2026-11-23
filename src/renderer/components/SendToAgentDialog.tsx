@@ -6,7 +6,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { InboxSheetPicker } from './InboxSheetPicker'
@@ -110,7 +110,9 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       useConversationPreferences.setState({ requested: null })
     }
   }, [isOpen, graph.workspaceId, requestedConversation])
-  const [mode, setMode] = useState<WorkOrderMode>('build')
+  // Every turn is just the request; /plan asks for a plan first, for the next message only (DECISIONS 2026-11-23).
+  const [planNext, setPlanNext] = useState(false)
+  const mode: WorkOrderMode = planNext ? 'propose' : 'build'
   const [pickerOpen, setPickerOpen] = useState(false)
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
@@ -398,7 +400,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }
   const queuedForThread = queue.filter(item => item.threadId === currentThreadId && item.id !== launching?.message.id)
   const clearDraft = () => {
-    setNote(''); setCodeFitFileIds([]); setAttachedCode(() => [])
+    setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); setPlanNext(false)
     nearBottom.current = true
   }
   const chatDraft = (): ChatTurnDraft => ({
@@ -408,7 +410,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
     const codexReview = codexTransport === 'app-server' && text === '/review'
     const mode = codexReview ? 'ask' : requestMode
-    const note = workOrderNote(mode, codexReview ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : text)
+    const note = codexReview ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : text
     return { note, mode, codexReview, command: codexReview ? undefined : commandCall(text, agentCommands) ?? undefined }
   }
   const deliveryDraft = (text: string, active = false): DeliveryTurnDraft => {
@@ -571,7 +573,10 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
   // agent's go with the message and run before the request.
   const typed = caseTarget ? null : typedCommand(note)
-  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
+  // An agent's command with the name of one of Ambio's is left out: Ambio's
+  // /plan already uses the agent's own plan mode, and two of one name confuse.
+  const agentOwn = agentCommands.filter(command => !AMBIO_COMMANDS.some(ambio => ambio.name === command.name))
+  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
     ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
     ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
@@ -585,7 +590,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
     setNote('')
     const name = row.name as AmbioCommandName
-    if (name === 'ask' || name === 'propose' || name === 'build') setMode(name)
+    if (name === 'plan') setPlanNext(true)
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
     else if (name === 'attach') { setPickerOpen(true); return }
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
@@ -700,7 +705,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           const opening = launching?.message.id === message.id ? launching : undefined
           const events = run ? delivery.events[run.key] : undefined
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU<span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{WORK_ORDER_MODES.find(item => item.mode === turnRequest(message).mode)?.label}</span>{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>
           {(() => {
@@ -850,7 +855,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           onSetUpChat={() => window.dispatchEvent(new Event(OPEN_MODEL_SERVICES))}
           fixed={chatCurrent ? { label: chatAgentLabel(chatProvider, chatCurrent.model), guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
-          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><WorkOrderModeMenu mode={mode} disabled={locked || inProgress && !hasDraft} onChange={value => { setMode(value); textarea.current?.focus() }}
+          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={worktreeOffered ? { on: delivery.where === 'worktree', onChange: on => delivery.setWhere(on ? 'worktree' : 'here') } : undefined} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}
           <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
@@ -925,37 +930,21 @@ function PermissionCard({ request, hostLabel }: { request: AgentPermissionReques
 
 /** What is being asked for, as one button beside Send that opens the choices. */
 /**
- * The request type. On a conversation's first turn to an agent Ambio starts,
- * Build can also take a worktree of its own (GIT_AND_PROJECT_SHAPES stage 4).
+ * What this message does beyond being sent: a plan first (set with /plan, for
+ * this message only), and, on a conversation's first turn to an agent Ambio
+ * starts, a worktree of its own (GIT_AND_PROJECT_SHAPES stage 4).
  */
-function WorkOrderModeMenu({ mode, disabled, onChange, worktree }: { mode: WorkOrderMode; disabled: boolean; onChange: (mode: WorkOrderMode) => void; worktree?: { on: boolean; onChange: (on: boolean) => void } }) {
-  const [open, setOpen] = useState(false)
-  const anchor = useRef<HTMLDivElement>(null)
-  const current = WORK_ORDER_MODES.find(item => item.mode === mode) ?? WORK_ORDER_MODES[0]
-  const ownWorktree = mode === 'build' && !!worktree?.on
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-  return <div ref={anchor} className="ambio-inbox__mode" onKeyDown={event => {
-    if (event.key === 'Escape' && open) { event.stopPropagation(); event.nativeEvent.stopImmediatePropagation(); setOpen(false) }
-  }}>
-    <button type="button" className="ambio-inbox__mode-button" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
-      aria-label={`Request type: ${ownWorktree ? `${current.label} in its own worktree` : current.label}`} title={ownWorktree ? `${current.hint} In a worktree of its own on an ambio/ branch.` : current.hint} onClick={() => setOpen(!open)}>
-      {ownWorktree ? `${current.label}, worktree` : current.label}<InboxIcon name="chevron" size={11} />
-    </button>
-    {open && <div className="ambio-inbox__mode-menu" role="menu" aria-label="What you are asking for">
-      {WORK_ORDER_MODES.map(item => <button key={item.mode} type="button" role="menuitemradio" aria-checked={mode === item.mode} aria-label={item.label}
-        autoFocus={mode === item.mode} onClick={() => { onChange(item.mode); setOpen(false) }}>
-        <strong>{item.label}</strong><small>{item.hint}</small>{mode === item.mode && <InboxIcon name="check" size={13} />}
-      </button>)}
-      {worktree && <button type="button" role="menuitemcheckbox" aria-checked={worktree.on} className="ambio-inbox__mode-option"
-        title="Lets several agents work at once. Apply or discard its work from the branch menu."
-        onClick={() => { worktree.onChange(!worktree.on); onChange('build'); setOpen(false) }}>
-        <strong>Build in its own worktree</strong><small>On a new ambio/ branch, leaving this checkout alone.</small>{worktree.on && <InboxIcon name="check" size={13} />}
-      </button>}
-    </div>}
+function TurnOptions({ plan, onClearPlan, disabled, worktree }: { plan: boolean; onClearPlan: () => void; disabled: boolean; worktree?: { on: boolean; onChange: (on: boolean) => void } }) {
+  if (!plan && !worktree) return null
+  return <div className="ambio-inbox__mode">
+    {plan && <button type="button" className="ambio-inbox__mode-button" data-on="true" disabled={disabled} onClick={onClearPlan}
+      aria-label="Plan first. Remove" title="The agent plans this and waits for your go-ahead before changing anything. Click to send it as an ordinary message.">
+      Plan<InboxIcon name="close" size={10} />
+    </button>}
+    {worktree && <button type="button" className="ambio-inbox__mode-button" aria-pressed={worktree.on} data-on={worktree.on || undefined} disabled={disabled}
+      onClick={() => worktree.onChange(!worktree.on)}
+      title="Works in a worktree of its own on a new ambio/ branch, leaving this checkout alone, so several agents can work at once. Apply or discard its work from the branch menu.">
+      Worktree
+    </button>}
   </div>
 }

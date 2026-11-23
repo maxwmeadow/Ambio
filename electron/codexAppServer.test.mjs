@@ -28,7 +28,7 @@ function fixture(t, overrides = {}, handle = () => undefined) {
 async function running(f) { const outcome = f.client.run(); await tick(); return { outcome } }
 
 test('native launch preserves MCP, model, mapping credential and host identity without exec flags', () => {
-  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'ask', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
+  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'build', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
   assert.equal(args[0], 'app-server')
   assert.ok(args.some(arg => arg.startsWith('mcp_servers={') && arg.includes('"AMBIO_API_TOKEN"="scoped-token"')))
   assert.ok(!args.some(arg => arg.includes('AMBIO_RUN_MESSAGE_ID')))
@@ -76,9 +76,9 @@ test('resume is exact and failure never creates a replacement thread or starts a
   assert.ok(!f.sent.some(m => ['turn/start', 'thread/start'].includes(m.method)))
 })
 
-test('Ask/Propose preserve platform sandbox and refuse file approval; scoped command approvals expire', async t => {
+test('a /plan turn preserves the platform sandbox and refuses file approval; scoped command approvals expire', async t => {
   let signal, answer
-  const f = fixture(t, { mode: 'ask', approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
+  const f = fixture(t, { mode: 'propose', approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
   const { outcome } = await running(f)
   assert.equal(f.sent.find(m => m.method === 'thread/start').params.sandbox, codexSandbox('ask'))
   f.request('item/fileChange/requestApproval')

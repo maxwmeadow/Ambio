@@ -200,10 +200,9 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await expect.poll(() => captured().prompt ?? '').toContain('Fixture native review found no issues')
     await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
     await page.screenshot({ path: 'test-results/codex-native-review.png' })
-    // Auto uses the native reviewer, retaining an Ask's read-only sandbox.
+    // Auto uses the native reviewer, retaining a /plan turn's read-only sandbox.
     await setAgentAccess(inbox, 'Codex CLI', 'Auto')
-    await inbox.getByRole('button', { name: /^Request type/ }).click()
-    await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
+    await composer.fill('/plan'); await composer.press('Enter')
     await composer.fill('Use automatic review for this check'); await send.click()
     await expect.poll(() => captured().setup.approvalsReviewer).toBe('auto_review')
     expect(captured().setup.sandbox).toBe('read-only')

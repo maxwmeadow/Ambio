@@ -87,8 +87,8 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     // Ambio chat works differently from the others, so it is introduced too.
     await expect(intro).toContainText('A conversation keeps the model it started with')
     await intro.getByRole('button', { name: 'Got it' }).click()
-    await inbox.getByRole('button', { name: /^Request type/ }).click()
-    await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
+    // There is no choice of mode: the message is sent as it is.
+    await expect(inbox.getByRole('button', { name: /^Request type/ })).toHaveCount(0)
     const composer = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     const messages = inbox.getByLabel('Messages')
     await page.evaluate(filePath => {

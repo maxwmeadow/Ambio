@@ -46,10 +46,15 @@ const PASTED_TEXT_LIMIT = 200_000
 /** Longest sheet context put in a prompt; a larger sheet is read with Ambio's tools. */
 const CONTEXT_LIMIT = 60_000
 
-const MODE_RULES: Record<string, string> = {
-  ask: 'This is a question. Answer it; do not change files or the architecture map.',
-  propose: 'This is a request for a plan. Do not change files. Draw the plan on an Ambio sheet when that would help the person review it; it is not required. Tell them what to review.',
-  build: 'This is a build. Make the change. Ambio records what you change for the person to review, so you do not need to list files or checks. Say what you did, anything you could not do, and any decision you made that they did not ask for.',
+/**
+ * A turn goes to the agent as the person wrote it, with nothing telling it
+ * what kind of work it is: it works out whether to answer, plan or change
+ * code (DECISIONS 2026-11-23). Only a /plan turn (mode 'propose') and
+ * Codex's /review (mode 'ask') say anything first.
+ */
+const LEAD_INS: Record<string, string> = {
+  ask: 'Answer this without changing any files.',
+  propose: 'Plan this first, without changing any files. Draw the plan on an Ambio sheet when that helps them review it, then tell them what to look at and wait for their go-ahead.',
 }
 
 /** What a reference on the map or from this computer says, as a line for the agent. */
@@ -82,7 +87,7 @@ function targets(selection?: string): string[] {
 
 function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
   const lines = turns.map(turn => {
-    const asked = `They asked${turn.mode ? ` (${turn.mode})` : ''}: ${turn.request.trim()}`
+    const asked = `They asked${turn.mode === 'propose' ? ' for a plan' : ''}: ${turn.request.trim()}`
     const answered = turn.reply ? `\n${turn.agent ? `${turn.agent} answered` : 'Answered'}: ${turn.reply.trim()}${turn.replyTruncated ? ' [shortened]' : ''}` : '\n(No answer.)'
     const reviewed = turn.review === 'reopened' ? `\nThey asked for changes: ${turn.reviewNote ?? ''}` : turn.review === 'accepted' ? '\nThey accepted it.' : ''
     return `${asked}${answered}${reviewed}`
@@ -134,7 +139,12 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
   if (request.review?.decision === 'reopened') {
     parts.push(`## Changes requested\n\nThe person reviewed the earlier answer to this request and asked for changes:\n\n${request.review.note}${request.priorReply ? `\n\nThe earlier answer was:\n\n${request.priorReply}` : ''}`)
   }
-  parts.push(`## Request\n\n${MODE_RULES[request.mode ?? 'build'] ?? MODE_RULES.build}\n\n${request.note.trim()}`)
+  const lead = LEAD_INS[request.mode ?? '']
+  const asked = lead ? `${lead}\n\n${request.note.trim()}` : request.note.trim()
+  // The request on its own reads as the person typed it. After earlier turns it
+  // needs a heading, and so does one that starts with "/": a command the person
+  // called has already gone first, and the request must not read as another.
+  parts.push(parts.length || asked.startsWith('/') ? `## Request\n\n${asked}` : asked)
   const attached = targets(request.selection)
   if (attached.length) parts.push(`## Attached\n\nRead each of these; files and folders may be outside the project.\n\n${attached.join('\n')}`)
   if (request.context?.trim()) {

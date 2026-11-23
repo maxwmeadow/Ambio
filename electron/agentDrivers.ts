@@ -237,13 +237,14 @@ function toolTarget(input: unknown): string {
 }
 
 // Agents Ambio runs are given as much access as each one allows: nobody is at
-// their keyboard to approve a step, and a refused step ends the turn. A build
-// runs unrestricted. Ask and Propose may run any command (searching, listing,
-// tests) but have their file-editing tools switched off where the agent can
-// do that; the turn's contract tells them not to change anything. Each
-// destination's guide says what this means for it. Claude Code also runs at
-// the access level the user chooses; full access is its
-// default too.
+// their keyboard to approve a step, and a refused step ends the turn. A turn
+// is not told what kind of work it is (DECISIONS 2026-11-23): the agent works
+// out from the request whether to answer, plan or change code, at the access
+// level the person chose where the agent offers levels. A /plan turn (mode
+// 'propose') may run any command (searching, listing, tests) but has its
+// file-editing tools switched off where the agent can do that, and is told to
+// plan without changing anything. Each destination's guide says what this
+// means for it.
 
 // Each tool call is one activity item (`claude:<tool_use id>`): its result
 // replaces it with how it went, a command's output and exit code, and an
@@ -537,7 +538,7 @@ const codex: AgentDriver = {
   follow: session => followCodexTranscript(session),
 }
 
-/** Copilot CLI: everything for a build; every tool but writing files otherwise. */
+/** Copilot CLI: everything for a turn; every tool but writing files for a /plan turn. */
 const copilotAccess = (turn: DriverTurn): string[] => turn.mode === 'build'
   ? ['--yolo']
   : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
@@ -680,7 +681,7 @@ const antigravityCli: AgentDriver = {
       // The folder is named as the workspace: print mode otherwise has none,
       // and the project's .agents/mcp_config.json is never loaded.
       // Its print mode cannot ask, so without this any command ends the turn.
-      // Nothing narrower exists: Ask and Propose rely on the turn's contract.
+      // Nothing narrower exists: a /plan turn relies on its instruction.
       args: ['-p', turn.prompt, '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions', ...(turn.cwd ? ['--add-dir', turn.cwd] : []), ...(turn.resume ? ['--conversation', turn.resume] : []), ...modelFlag(turn)],
       // Closed at once: agy reads stdin even when the prompt is an argument.
       stdin: undefined,
@@ -798,7 +799,7 @@ const DRIVERS: Record<string, AgentDriver> = {
       const found = (env[pathKey] ?? '').split(delimiter).filter(Boolean).some(directory => {
         try { const file = join(directory, 'bwrap'); fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile() } catch { return false }
       })
-      if (!found) throw new Error('Grok Ask, Propose and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again. Ambio has kept the read-only sandbox enabled.')
+      if (!found) throw new Error('Grok /plan turns and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again. Ambio has kept the read-only sandbox enabled.')
     },
     plan: turn => ({ args: ['--sandbox', turn.mode === 'build' ? 'off' : 'read-only', 'agent', '--no-leader', ...modelFlag(turn), 'stdio'] }),
     readError: line => /bwrap.*(?:failed|not found)|could not apply.*sandbox|Refusing to start.*(?:unprotected|protections missing)/i.test(line)
@@ -844,12 +845,12 @@ export const DRIVER_CLI_NAMES: Record<string, string[]> = {
 }
 
 /**
- * Codex's sandbox for a turn. A question or a proposal runs any command but
- * cannot write (read-only); a build has full access. On Windows Codex's
- * read-only sandbox cannot start a shell at all ("helper_unknown_error: setup
- * refresh had errors"), which left a question or a proposal unable to read a
- * single source file, so there every mode runs with full access and the turn's
- * instructions - not the sandbox - keep a question or proposal from editing.
+ * Codex's sandbox for a turn. A /plan turn (or Codex's own /review) runs any
+ * command but cannot write (read-only); any other turn has full access. On
+ * Windows Codex's read-only sandbox cannot start a shell at all
+ * ("helper_unknown_error: setup refresh had errors"), which left a plan unable
+ * to read a single source file, so there every turn runs with full access and
+ * the plan's instruction - not the sandbox - keeps it from editing.
  */
 export function codexSandbox(mode: string | undefined, platform: NodeJS.Platform = process.platform): 'read-only' | 'danger-full-access' {
   return mode === 'build' || platform === 'win32' ? 'danger-full-access' : 'read-only'

@@ -91,7 +91,7 @@ async function revealFileNode(nodeId: string) {
 const SENDS_A_MESSAGE = new Set([
   'a map change the code disagrees with offers the work order that makes it match',
   'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
-  'asking a question sends an Ask turn, so the agent is told not to change anything',
+  'a message goes as written; /plan asks for a plan first, for that message only',
 ])
 
 test.beforeEach(async ({}, testInfo) => {
@@ -4617,10 +4617,10 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
 
-  // The most recent conversation is open, with both of its turns and what kind each was.
+  // The most recent conversation is open, with both of its turns. Only a /plan turn is labelled, so these are not.
   await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
-  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Ask', 'Build'])
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveCount(0)
   await expect(inbox).not.toContainText('Add 2 and 3')
 
   // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
@@ -4734,23 +4734,33 @@ test('an agent\'s own questions are answered with its choices or in the user\'s 
   await expect(card).toHaveCount(0)
 })
 
-test('asking a question sends an Ask turn, so the agent is told not to change anything', async () => {
-  let sent: { note?: string; mode?: string } | undefined
+test('a message goes as written; /plan asks for a plan first, for that message only', async () => {
+  const sent: Array<{ note?: string; mode?: string }> = []
   await page.route(/\/api\/canvas\/send$/, async route => {
-    sent = route.request().postDataJSON()
-    await route.fulfill({ json: { ...sent, workspaceId: 'demo', status: 'queued', createdAt: 5 } })
+    const body = route.request().postDataJSON()
+    sent.push(body)
+    await route.fulfill({ json: { ...body, workspaceId: 'demo', status: 'queued', createdAt: 5 + sent.length } })
   })
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
   await agentMenu(inbox).choose('claude-code')
-  await inbox.getByRole('button', { name: /^Request type:/ }).click()
-  await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
-  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Why does checkout call the MCP server?')
-  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
-  // The turn keeps what the person wrote; Ambio adds the Ask rule to the
-  // agent's prompt when it starts the turn (electron/directTurn.ts).
-  await expect.poll(() => sent?.mode).toBe('ask')
-  expect(sent?.note).toBe('Why does checkout call the MCP server?')
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  await expect(inbox.getByRole('button', { name: /^Request type/ })).toHaveCount(0)
+  await box.fill('/plan')
+  await box.press('Enter')
+  await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toBeVisible()
+  await box.fill('Split checkout into its own system')
+  await box.press('Enter')
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]).toMatchObject({ note: 'Split checkout into its own system', mode: 'propose' })
+  await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toHaveCount(0)
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+  // The next message is ordinary again: sent exactly as typed, and not labelled.
+  await box.fill('Go ahead with that')
+  await box.press('Enter')
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]).toMatchObject({ note: 'Go ahead with that', mode: 'build' })
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
 })
 
 test('New System Here draws a planned system on a new sheet, ready to send', async () => {
@@ -5026,7 +5036,11 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   await expect(prose.locator('.ambio-inbox__file-link')).toHaveText([`${file}:5–9`, file, file, file])
   // The index updating under a reply (an agent saving files) keeps its chips
   // as they are: the same elements, in the same place, never plain code for a moment.
-  const placed = () => prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => { const box = el.getBoundingClientRect(); return [Math.round(box.x), Math.round(box.y), Math.round(box.width)] }))
+  // Measured from the reply's own corner, so the panel settling into place is not mistaken for text moving.
+  const placed = () => prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => {
+    const box = el.getBoundingClientRect(), frame = el.closest('.ambio-inbox__prose')!.getBoundingClientRect()
+    return [Math.round(box.x - frame.x), Math.round(box.y - frame.y), Math.round(box.width)]
+  }))
   const where = await placed()
   await prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.forEach(el => { (el as any).__kept = true }))
   for (let i = 0; i < 5; i++) {
