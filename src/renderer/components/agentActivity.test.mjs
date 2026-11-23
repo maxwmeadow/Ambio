@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activityBeforeAnswer, activityBlocks, liveStepsSummary, projectPath, statusLabel, stepsSummary, toolGroupSummary, toolRow } from './agentActivity.ts'
+import { activityBeforeAnswer, activityBlocks, isLiveStep, projectPath, statusLabel, toolGroupSummary, toolRow } from './agentActivity.ts'
 
 test('every agent\'s tool rows get the badge for what the tool does', () => {
   // Claude Code, Codex and an ACP agent name the same kinds of tool differently.
@@ -47,27 +47,13 @@ test('statuses read the same for every agent', () => {
     ['running', 'running', 'waiting', 'done', 'failed', 'declined', 'cancelled'])
 })
 
-test('only streaming reasoning and running tools get a live step summary', () => {
+test('only streaming reasoning and running tools are marked live', () => {
   const thought = { kind: 'thinking', text: 'Checking the project' }
   const command = { kind: 'tool', text: 'Shell · npm test', status: 'in_progress' }
   const read = { kind: 'tool', text: 'Read · app.ts', status: 'running' }
-  assert.equal(liveStepsSummary([thought, { ...command, status: 'pending' }, { ...read, status: 'completed' }]), undefined)
-  assert.equal(liveStepsSummary([{ ...thought, live: true }]), 'Thinking…')
-  assert.equal(liveStepsSummary([command, read]), 'Reading files…')
-  assert.equal(liveStepsSummary([command, { ...read, status: 'completed' }]), 'Running a command…')
-})
-
-test('a run of steps is summed up in words, without separators', () => {
-  const thinking = { kind: 'thinking', text: 'Looking around' }
-  const tool = (text, status) => ({ kind: 'tool', text, ...(status ? { status } : {}) })
-  assert.equal(stepsSummary([thinking]), 'Thought')
-  assert.equal(stepsSummary([tool('Bash · npm test')]), 'Ran a command')
-  assert.equal(stepsSummary([thinking, tool('Bash · npm test'), tool('Shell · ls'), tool('Read · src/a.ts'), tool('Read · src/b.ts')]), 'Thought, ran 2 commands and read 2 files')
-  // Repeated verbs are said once.
-  assert.equal(stepsSummary([tool('Auto review · approved'), tool('Subagent · Main agent · spawnAgent → Reviewer')]), 'Used a tool and a subagent')
-  assert.equal(stepsSummary([tool('Ambio · get_inbox · 5ac8'), tool('Ambio · get_architecture · overview')]), 'Used Ambio 2 times')
-  assert.equal(stepsSummary([tool('Bash · npm test', 'failed')]), 'Ran a command, one failed')
-  assert.doesNotMatch(stepsSummary([thinking, tool('Edit · a.ts'), tool('Grep · TODO')]), /·/)
+  assert.equal([thought, { ...command, status: 'pending' }, { ...read, status: 'completed' }].some(isLiveStep), false)
+  assert.equal(isLiveStep({ ...thought, live: true }), true)
+  assert.deepEqual([command, read].filter(isLiveStep), [command, read])
 })
 
 test('MCP tools read the same whichever agent named them', async () => {
@@ -82,7 +68,7 @@ test('MCP tools read the same whichever agent named them', async () => {
   assert.equal(toolWords('Bash'), 'Bash')
 })
 
-test('finished activity leaves thinking, updates and single calls visible between tool groups', () => {
+test('activity leaves thinking, updates and single calls in order between tool groups', () => {
   const item = (key, kind, text = key) => ({ key, kind, text })
   const thinking = item('thinking', 'thinking')
   const read = item('read', 'tool', 'Read · src/a.ts')
@@ -96,7 +82,6 @@ test('finished activity leaves thinking, updates and single calls visible betwee
     { kind: 'item', item: moreThinking }, { kind: 'item', item: single }, { kind: 'item', item: update },
   ])
   assert.deepEqual(toolGroupSummary(result[1].items), { title: '2 tool calls', detail: '1 read, 1 command' })
-  assert.equal(activityBlocks([thinking, read, run], true).length, 1)
 })
 
 test('only the final answer is removed from work, including multi-part answers and later diagnostics', () => {

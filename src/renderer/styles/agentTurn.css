@@ -16,18 +16,18 @@
 .ambio-turn .ambio-turn__work > li[data-live='true']::after { content: none; }
 .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { content: '▍'; margin-left: 1px; color: #548b75; animation: ambio-inbox-caret 1s steps(2) infinite; }
 
-/* A run of steps between messages: one quiet line that opens to every step.
-   No status lights: a finished step says nothing, a running or failed one says so in words. */
+/* Each thought and group of consecutive calls can open independently. */
 .ambio-turn__steps { margin: 1px 0; }
 .ambio-turn .ambio-turn__steps-toggle { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 2px 0; color: #4f5f58; font: 500 12px var(--font-ui, sans-serif); text-align: left; }
-.ambio-turn__group-counts { color: #64776d; font-size: 11px; }
+.ambio-turn__group-counts { min-width: 0; color: #64776d; font-size: 11px; overflow-wrap: anywhere; }
 .ambio-turn .ambio-turn__steps-toggle:hover:not(:disabled) { color: #2f6a5d; }
 .ambio-turn__steps-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
 .ambio-turn__steps-toggle > svg { flex: none; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
   .ambio-turn__steps-toggle[aria-expanded='false'] > [data-live='true'],
-  .ambio-turn__step-reveal[data-open='true'] .ambio-turn__tool-name[data-live='true'],
-  .ambio-turn__step-reveal[data-open='true'] .ambio-turn__thinking > [data-live='true'] {
+  .ambio-turn__thought > summary > [data-live='true'],
+  .ambio-turn__work > li[data-kind='tool'] .ambio-turn__tool-name[data-live='true'],
+  .ambio-turn__step-reveal[data-open='true'] .ambio-turn__tool-name[data-live='true'] {
     background: linear-gradient(90deg, currentColor 40%, #5b7267 50%, currentColor 60%) 100% 0 / 300% 100% no-repeat;
     background-clip: text;
     -webkit-text-fill-color: transparent;
@@ -50,6 +50,7 @@
 
 /* Thinking reads as the agent's own words, in full contrast, set apart only by its label. */
 .ambio-turn__thinking, .ambio-turn__update { padding: 1px 0 3px; }
+.ambio-turn__thought > .ambio-turn__thinking { padding-inline-start: 18px; }
 .ambio-turn__thinking > span, .ambio-turn__update > span { display: block; margin-bottom: 1px; color: #5f6f67; font: 700 9px var(--font-mono, monospace); letter-spacing: .04em; }
 /* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
 .ambio-turn__thinking .ambio-inbox__prose, .ambio-turn__update .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }

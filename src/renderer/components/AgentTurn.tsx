@@ -6,7 +6,7 @@ import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActiv
 import { AgentSignIn } from './AgentSignIn'
 import { AgentMessageContent } from './AgentMessageContent'
 import { InboxIcon } from './InboxIcon'
-import { activityBeforeAnswer, activityBlocks, inputSummary, isGenericTool, isLiveStep, liveStepsSummary, projectPath, statusLabel, STEP_VERBS, stepsSummary, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
+import { activityBeforeAnswer, activityBlocks, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
 
 /**
@@ -62,15 +62,15 @@ export function elapsed(ms: number): string {
 }
 
 /**
- * Live runs keep their activity folded by default. Opening a finished turn
- * reveals its thinking and updates directly, with consecutive calls grouped.
+ * The timeline stays in order as it streams. Thoughts can open individually
+ * during the turn and are visible when opening a finished turn.
  */
 function AgentWork({ items, rootPath, working = false, mapLinks }: { items: WorkItem[]; rootPath?: string; working?: boolean; mapLinks?: boolean }) {
   if (!items.length) return null
   return <ol className="ambio-inbox__activity ambio-turn__work" aria-label="What the agent is doing">
-    {activityBlocks(items, working).map(block => block.kind === 'group'
-      ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} working={!!working} /></li>
-      : <li key={block.item.key} data-kind={block.item.kind} data-live={working && block.item.live ? 'true' : undefined}>
+    {activityBlocks(items).map(block => block.kind === 'group'
+      ? <li key={block.key} data-kind="steps"><AgentSteps items={block.items} rootPath={rootPath} working={working} /></li>
+      : <li key={block.item.key} data-kind={block.item.kind} data-live={working && block.item.kind === 'text' && block.item.live ? 'true' : undefined}>
         <TimelineEntry item={block.item} rootPath={rootPath} working={working} mapLinks={mapLinks} />
       </li>)}
   </ol>
@@ -78,8 +78,15 @@ function AgentWork({ items, rootPath, working = false, mapLinks }: { items: Work
 
 function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; rootPath?: string; working: boolean; mapLinks?: boolean }) {
   switch (item.kind) {
-    case 'tool':
-    case 'thinking': return <ActivityStep item={item} rootPath={rootPath} revealed working={working} />
+    case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
+    case 'thinking': {
+      const content = <AgentMessageContent text={item.text} mapLinks={false} />
+      if (!working) return <div className="ambio-turn__thinking"><span>Thinking</span>{content}</div>
+      return <details className="ambio-turn__thought">
+        <DisclosureSummary className="ambio-turn__steps-toggle"><span data-live={item.live ? 'true' : undefined}>{item.live ? 'Thinking…' : 'Thought'}</span></DisclosureSummary>
+        <div className="ambio-turn__thinking">{content}</div>
+      </details>
+    }
     case 'text': {
       const content = <AgentMessageContent text={item.text} mapLinks={mapLinks} />
       return working ? content : <div className="ambio-turn__update"><span>Update</span>{content}</div>
@@ -89,31 +96,27 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
   }
 }
 
-function ActivityStep({ item, rootPath, revealed, working }: { item: WorkItem; rootPath?: string; revealed: boolean; working: boolean }) {
-  return item.kind === 'thinking'
-    ? <div className="ambio-turn__thinking"><span data-live={working && item.live ? 'true' : undefined}>Thinking</span><AgentMessageContent text={item.text} mapLinks={false} /></div>
-    : <ToolLine item={item} rootPath={rootPath} revealed={revealed} working={working} />
-}
-
-/** One run of steps: a summary line, and every step in full beneath it. */
+/** A group of consecutive tool calls with its details available in place. */
 function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?: string; working: boolean }) {
   const [open, setOpen] = useState(false)
   const focus = useContext(FileStepFocusContext)
   const containsFocus = items.some(item => isFocusedStep(item, focus))
   useEffect(() => { if (containsFocus) setOpen(true) }, [focus, containsFocus])
-  const live = working ? liveStepsSummary(items) : undefined
-  const summary = working ? { title: live ?? stepsSummary(items) } : toolGroupSummary(items)
+  const running = working ? items.findLast(isLiveStep) : undefined
+  const summary = toolGroupSummary(items)
   return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined}>
     <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
       <Chevron size={11} expanded={open} />
-      <span data-live={live ? 'true' : undefined}>{summary.title}</span>
-      {summary.detail && <span className="ambio-turn__group-counts">{summary.detail}</span>}
+      <span>{summary.title}</span>
+      {running && !open
+        ? <span className="ambio-turn__group-counts" data-live="true">{toolActivityLabel(projectPath(running.text, rootPath))}</span>
+        : summary.detail && <span className="ambio-turn__group-counts">{summary.detail}</span>}
     </button>
     {/* Closing eases the run shut instead of dropping everything below it at once. */}
     <div className="ambio-turn__step-reveal" data-open={open ? 'true' : undefined}><div>
       <ol className="ambio-turn__step-list">
         {items.map(item => <li key={item.key} data-kind={item.kind}>
-          <ActivityStep item={item} rootPath={rootPath} revealed={open} working={working} />
+          <ToolLine item={item} rootPath={rootPath} revealed={open} working={working} />
         </li>)}
       </ol>
     </div></div>

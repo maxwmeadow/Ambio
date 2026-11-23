@@ -11,6 +11,9 @@ in the app as "What's New" after updating, so write it for users.
   service catalog instead of reading all of it, and a mistyped service gets
   the closest matches back.
 
+- Live agent activity shows each thought and group of tool calls in order.
+  Running calls stay visible as the agent moves between thinking and tools.
+
 - Finished agent turns show one reply and one activity disclosure. Open
   **Worked for…** to see thinking, progress updates and tool calls in order.
   Consecutive calls fold together. This also applies to Ambio chat and

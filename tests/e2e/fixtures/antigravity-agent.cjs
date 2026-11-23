@@ -101,6 +101,7 @@ reader.on('line', async line => {
       await waitForActivity('tool')
       update({ sessionUpdate: 'tool_call_update', toolCallId: 'check', status: 'completed' })
       await waitForActivity('continue')
+      update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'The first command finished. Now I can read the files and check the architecture.' } })
     }
     update({ sessionUpdate: 'tool_call', toolCallId: 'skill', kind: 'read', title: 'File ../../.gemini/config/skills/ambio-inbox/SKILL.md', status: 'in_progress', locations: [{ path: skill }] })
     update({ sessionUpdate: 'tool_call_update', toolCallId: 'skill', status: 'completed' })

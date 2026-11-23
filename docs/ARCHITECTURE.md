@@ -1088,11 +1088,12 @@ agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
 renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambio chat parts become
 `WorkItem`s that stream into the reply card while the agent works, then fold into a "Worked for …"
-disclosure (with usage and the run's output) above the answer. The agent's messages lead and each run
-of thinking and tool calls starts collapsed. For streamed reasoning or a tool reported as running,
-a highlight passes through the collapsed summary or the active row when it is
-expanded. Reduced motion and forced colors use still text. Completed steps keep
-their plain summary. The disclosure opens on request or when you
+disclosure (with usage and the run's output) above the answer. The live timeline
+groups adjacent tool calls and gives each thought its own collapsed disclosure.
+Single calls appear directly. The active thought or running tool shimmers. A
+collapsed tool group names the latest running call in its summary and an open
+group shimmers on the running rows. Reduced motion and forced colors use still
+text. The disclosure opens on request or when you
 follow a file activity link. Stopped CLI turns keep their run card and events
 regardless of work-order status. Integrated chat saves the stopped turn's
 partial history before allowing another prompt and reuses that transcript when
