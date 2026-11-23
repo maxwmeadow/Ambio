@@ -32,6 +32,7 @@ interface Props {
   fileCount: number
   indexing: boolean
   blankProject: boolean
+  optionalMapping?: boolean
   backLabel?: string
   onComplete: () => void
   onReview: () => void
@@ -51,7 +52,7 @@ const CODEBASE_STEPS: Array<{ id: SetupStep; label: string }> = [
 ]
 
 export function ConnectAgentScreen({
-  project, fileCount, indexing, blankProject, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
+  project, fileCount, indexing, blankProject, optionalMapping = false, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
 }: Props) {
   // Reopening the project returns to the step it was left on.
   const [activeStep, setActiveStepState] = useState<SetupStep>(() => {
@@ -494,7 +495,7 @@ export function ConnectAgentScreen({
             ) : (
               <span />
             )}
-            <button type="button" onClick={() => setConfirmSkipOpen(true)}>Open canvas without mapping</button>
+            <button type="button" onClick={() => setConfirmSkipOpen(true)}>{optionalMapping ? 'Continue without mapping' : 'Open canvas without mapping'}</button>
           </footer>
         )}
       </main>
@@ -511,7 +512,7 @@ export function ConnectAgentScreen({
           >
             <div className="ambio-remove-modal__head">
               <span className="ambio-remove-modal__kicker">OPEN WITHOUT MAPPING</span>
-              <h3 id="skip-mapping-title">Are you sure?</h3>
+              <h3 id="skip-mapping-title">{optionalMapping ? 'Return to the workspace?' : 'Are you sure?'}</h3>
               <button
                 type="button"
                 className="ambio-remove-modal__close"
@@ -523,7 +524,7 @@ export function ConnectAgentScreen({
             </div>
 
             <p className="ambio-remove-modal__body">
-              Opening the canvas without mapping is not the intended experience and is not recommended. Ambio works best when an agent maps your architecture first so your systems and components are understood.
+              {optionalMapping ? 'You can map this project later from the canvas.' : 'You can work in this project and map it later.'}
             </p>
 
             <div className="ambio-remove-modal__actions">
@@ -540,11 +541,11 @@ export function ConnectAgentScreen({
                 className="ambio-remove-modal__danger"
                 onClick={() => {
                   setConfirmSkipOpen(false)
-                  if (mappingRun) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingWarning(String(error)))
+                  if (mappingRun && !readyForReview) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingWarning(String(error)))
                   else onSkip()
                 }}
               >
-                Open without mapping
+                {optionalMapping ? 'Return to workspace' : 'Open without mapping'}
               </button>
             </div>
           </div>

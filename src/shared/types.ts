@@ -180,6 +180,8 @@ export interface ProjectConfig {
   // Explicitly distinguishes "reviewed and include everything" (an empty
   // ignoredPaths array) from "the source-boundary decision has never run".
   sourceBoundariesReviewedAt?: number
+  /** Opened directly in Code with indexing defaults, independently of map review. */
+  openedForCode?: boolean
   /** Durable entry marker. Reopening a project never repeats initial agent/review gates. */
   workbenchOpenedAt?: number
   /**

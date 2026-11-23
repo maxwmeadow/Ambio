@@ -540,6 +540,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 onChange={value => update({ developerMenu: value })}
               />
               <CliInstallRow />
+              <AppImageIntegrationRow />
               <PathRow label="Settings folder" path={paths?.config} onOpen={() => void window.ambio?.openAppPath('config')} />
             </>
           )}
@@ -608,7 +609,7 @@ function CliInstallRow() {
     <div className="ambio-settings__row">
       <div>
         <strong>Command-line launcher</strong>
-        <small>{result?.detail ?? 'Open any folder from a terminal with: ambio .'}</small>
+        <small>{result?.detail ?? 'Open a folder with ambio . or a file with ambio path/to/file.'}</small>
       </div>
       {result?.manual ? (
         <button type="button" className="ambio-settings__button" onClick={() => void window.ambio?.copyText(result.manual!)}>Copy</button>
@@ -619,6 +620,26 @@ function CliInstallRow() {
       )}
     </div>
   )
+}
+
+function AppImageIntegrationRow() {
+  const [status, setStatus] = useState<Awaited<ReturnType<Window['ambio']['desktopIntegration']>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (window.ambio?.platform === 'linux') void window.ambio.desktopIntegration?.().then(setStatus).catch(() => {})
+  }, [])
+  if (!status?.available) return null
+  return <div className="ambio-settings__row">
+    <div>
+      <strong>Desktop integration</strong>
+      <small>{status.detail ?? 'Show Ambio in your application launcher and Open With menu.'}</small>
+    </div>
+    <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => {
+      setBusy(true)
+      void window.ambio.desktopIntegration(!status.enabled).then(setStatus)
+        .catch(error => setStatus({ ...status, detail: String(error) })).finally(() => setBusy(false))
+    }}>{status.enabled ? 'Remove' : 'Enable'}</button>
+  </div>
 }
 
 /** Undo every agent install. Two clicks, because it reaches into other tools' settings. */

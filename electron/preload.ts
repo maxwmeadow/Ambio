@@ -11,6 +11,8 @@ import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
 import type { ClientUsage } from '../src/shared/agentUsage'
+import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
+import type { DesktopIntegrationStatus } from './desktopIntegration'
 import type { ConnectionTestResult } from './agentConnectionTest'
 
 export type { ConnectionCheck, ConnectionTestResult } from './agentConnectionTest'
@@ -274,13 +276,17 @@ contextBridge.exposeInMainWorld('ambio', {
   pasteIntoFocus: (): Promise<void> => ipcRenderer.invoke('clipboard:paste'),
 
   // Opening from outside: `ambio .`, dock drops, links, dropped folders.
-  takeOpenRequest: (): Promise<ProjectConfig | null> => ipcRenderer.invoke('app:take-open-request'),
+  takeOpenRequest: (): Promise<EditorOpenRequest[]> => ipcRenderer.invoke('app:take-open-request'),
   onOpenRequest: (callback: () => void) => {
     const handler = () => callback()
     ipcRenderer.on('app:open-request', handler)
     return () => { ipcRenderer.removeListener('app:open-request', handler) }
   },
-  openPath: (path: string): Promise<void> => ipcRenderer.invoke('app:open-path', path),
+  openEditorFiles: (): Promise<void> => ipcRenderer.invoke('editor:open-dialog'),
+  openDroppedFiles: (files: File[]): Promise<void> => ipcRenderer.invoke('editor:open-dropped', files.map(file => webUtils.getPathForFile(file)).filter(Boolean)),
+  listEditorDirectory: (workspaceId: string, directory: string): Promise<EditorDirectoryEntry[]> => ipcRenderer.invoke('editor:list', workspaceId, directory),
+  readEditorFile: (workspaceId: string, file: EditorFile): Promise<FileSource> => ipcRenderer.invoke('editor:read', workspaceId, file),
+  saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string): Promise<SaveSourceResult> => ipcRenderer.invoke('editor:save', workspaceId, file, content, hash),
   /** The filesystem path of a dropped File (Electron no longer puts it on File). */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }): Promise<Attachment> =>
@@ -292,6 +298,7 @@ contextBridge.exposeInMainWorld('ambio', {
   listAgentCommands: (workspaceId: string, hostId: string): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId),
   listAgentUsage: (hostId?: string): Promise<ClientUsage[]> => ipcRenderer.invoke('agent:usage', hostId),
   installCli: (): Promise<{ ok: boolean; path?: string; manual?: string; detail: string }> => ipcRenderer.invoke('cli:install'),
+  desktopIntegration: (enabled?: boolean): Promise<DesktopIntegrationStatus> => ipcRenderer.invoke('app:desktop-integration', enabled),
   takeWhatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:take-whats-new'),
   whatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:whats-new'),
   clearAllData: (): Promise<boolean> => ipcRenderer.invoke('app:clear-all-data'),
@@ -562,9 +569,13 @@ declare global {
       onOpenRecent: (callback: (projectId: string) => void) => () => void
       copyText: (text: string) => Promise<void>
       pasteIntoFocus: () => Promise<void>
-      takeOpenRequest: () => Promise<ProjectConfig | null>
+      takeOpenRequest: () => Promise<EditorOpenRequest[]>
       onOpenRequest: (callback: () => void) => () => void
-      openPath: (path: string) => Promise<void>
+      openEditorFiles: () => Promise<void>
+      openDroppedFiles: (files: File[]) => Promise<void>
+      listEditorDirectory: (workspaceId: string, directory: string) => Promise<EditorDirectoryEntry[]>
+      readEditorFile: (workspaceId: string, file: EditorFile) => Promise<FileSource>
+      saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string) => Promise<SaveSourceResult>
       pathForFile: (file: File) => string
       saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }) => Promise<Attachment>
       describeAttachments: (paths: string[]) => Promise<Attachment[]>
@@ -574,6 +585,7 @@ declare global {
       listAgentCommands: (workspaceId: string, hostId: string) => Promise<AgentCommand[]>
       listAgentUsage: (hostId?: string) => Promise<ClientUsage[]>
       installCli: () => Promise<{ ok: boolean; path?: string; manual?: string; detail: string }>
+      desktopIntegration: (enabled?: boolean) => Promise<DesktopIntegrationStatus>
       takeWhatsNew: () => Promise<{ version: string; notes: string } | null>
       whatsNew: () => Promise<{ version: string; notes: string } | null>
       clearAllData: () => Promise<boolean>

@@ -94,9 +94,16 @@ Ambio checks GitHub Releases for new versions. On Windows and Linux (AppImage)
 updates download in the background and install when you restart; on macOS
 Ambio tells you when a new version is available.
 
-Open a project from a terminal with `ambio .` (install the command from
-Settings → Advanced), by dropping a folder on the window or dock icon, or from
-an `ambio://open?path=/absolute/path` link.
+Use **File → Open Folder** to start in Code. When you want an architecture
+view, switch to Map and choose **Map Project**. Ambio keeps indexed source in
+Unsorted until it has a home.
+
+Use **File → Open File**, drop a file onto the window, or pick Ambio from your
+file manager’s **Open With** menu to edit a UTF-8 file. On Linux, enable
+**Settings → Advanced → Desktop integration** from the AppImage first.
+Install the command-line launcher from the same settings page to open a folder
+with `ambio .` or a file with `ambio path/to/file`. Ambio also accepts
+`ambio://open?path=/absolute/path` links.
 
 Everything Ambio knows about your code stays on your machine - see
 [PRIVACY.md](PRIVACY.md).
@@ -204,7 +211,8 @@ Binary media, PDFs, images, generated output, dependencies, and unknown formats 
 3. **Remove the app:**
    - **macOS** - quit Ambio and drag it from Applications to the Trash.
    - **Windows** - Settings → Apps → Installed apps → Ambio → Uninstall.
-   - **Linux** - delete the AppImage.
+   - **Linux** - if you enabled Desktop integration, remove it from Settings →
+     Advanced, then delete the AppImage.
 4. If you installed the `ambio` command, delete the `ambio` link it made (in
    `~/.local/bin`, `~/bin`, `/opt/homebrew/bin` or `/usr/local/bin`), or on
    Windows remove `%USERPROFILE%\.ambio\bin` from your PATH.

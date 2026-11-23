@@ -25,8 +25,11 @@ import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './file
 import { estimateScope } from './scopeEstimate'
 import { skipReasons } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
-import { parseAmbioUrl, parseLaunchArgs, type LaunchRequest } from './launchRequests'
+import { parseAmbioUrl, parseLaunchRequests, type LaunchRequest } from './launchRequests'
+import { containsEditorPath, EditorFiles } from './editorFiles'
+import type { EditorFile, EditorOpenRequest } from '../src/shared/editorFiles'
 import { installCliLauncher } from './cliLauncher'
+import { appImageDesktopIntegration } from './desktopIntegration'
 import { changelogSection, shouldShowWhatsNew } from './whatsNew'
 import { applyApplicationMenu, runMenuRole, type MenuState } from './appMenu'
 import { clampZoom, normalizeSettings, patchSettings, UI_ZOOM_STEP, type AppSettings } from '../src/shared/appSettings'
@@ -34,7 +37,7 @@ import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
-import { dirname, join } from 'path'
+import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
 import fs from 'fs'
@@ -68,6 +71,7 @@ import {
   findProjectByRoot,
   importedProjectConfig,
   listTrash,
+  sameProjectRoot,
   migrateIndexedProjectLifecycle,
   purgeExpiredTrash,
   restoreTrash,
@@ -90,6 +94,7 @@ const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL
 const IS_DEV = !!DEV_SERVER_URL
 const IS_E2E = process.env.AMBIO_E2E === '1'
 const IS_E2E_HOME = process.env.AMBIO_E2E_HOME === '1'  // route straight to the launcher for capture
+const IS_E2E_EDITOR_OPEN = IS_E2E && process.env.AMBIO_E2E_OPEN_PATHS === '1'
 const CONFIG_DIR = join(os.homedir(), '.ambio')
 // The app was called Axiom until 2026-10: move its folder over once, before
 // anything reads projects or settings (archd renames the map files inside).
@@ -211,7 +216,7 @@ function refreshApplicationMenu(): void {
   if (process.platform === 'darwin' && app.dock) {
     app.dock.setMenu(Menu.buildFromTemplate(recent.slice(0, 8).map(project => ({
       label: project.name,
-      click: () => { void handleLaunchRequest({ kind: 'project', projectId: project.id }, 'cli') },
+      click: () => { handleLaunchRequests([{ kind: 'project', projectId: project.id }]) },
     }))))
   }
   if (process.platform === 'win32' && app.isPackaged) {
@@ -308,48 +313,75 @@ function registerFolder(rootPath: string): ProjectConfig {
 // Windows jump list and ambio:// links all arrive here. A path inside a known
 // project opens that project; a new folder is added like File → Open Folder.
 
-let pendingOpen: ProjectConfig | null = null
+const editorFiles = new EditorFiles()
+const pendingOpen: EditorOpenRequest[] = []
+let launchQueue = Promise.resolve()
 
-async function resolveLaunchRequest(request: LaunchRequest, confirmNewFolders: boolean): Promise<ProjectConfig | null> {
+function linuxDesktopIntegration(action?: 'enable' | 'disable' | 'refresh') {
+  return appImageDesktopIntegration({
+    executable: process.platform === 'linux' && app.isPackaged ? process.env.APPIMAGE : undefined,
+    home: os.homedir(), dataHome: process.env.XDG_DATA_HOME,
+    icon: join(process.resourcesPath, 'branding', 'icon.png'),
+  }, action)
+}
+
+async function resolveLaunchRequest(request: LaunchRequest): Promise<EditorOpenRequest | null> {
   const projects = loadRecentProjects()
-  if (request.kind === 'project') return projects.find(project => project.id === request.projectId) ?? null
-  let folder = request.path
-  try {
-    if (!fs.statSync(folder).isDirectory()) folder = dirname(folder)
-  } catch {
-    return null
+  if (request.kind === 'project') {
+    const project = projects.find(entry => entry.id === request.projectId)
+    return project ? { project } : null
   }
-  // The most specific known project containing the path wins.
-  const owner = projects
-    .filter(project => isInside(folder, [project.rootPath]))
-    .sort((left, right) => right.rootPath.length - left.rootPath.length)[0]
-  if (owner) return owner
-  if (confirmNewFolders && mainWindow) {
-    // A link from a web page or another app may not be the user's idea.
+  let path: string
+  let stat: fs.Stats
+  try {
+    path = await fs.promises.realpath(request.path)
+    stat = await fs.promises.stat(path)
+  } catch { return null }
+  if (!stat.isDirectory() && !stat.isFile()) return null
+
+  // A path belongs to the narrowest known project that contains its real path.
+  let owner: { project: ProjectConfig; root: string } | undefined
+  for (const project of projects) {
+    if (!project.rootPath) continue
+    if (!containsEditorPath(project.rootPath, request.path) && !containsEditorPath(project.rootPath, path)) continue
+    try {
+      const root = await fs.promises.realpath(project.rootPath)
+      if (!containsEditorPath(root, path)) continue
+      if (!owner || root.length > owner.root.length) owner = { project, root }
+    } catch { /* project was moved or deleted */ }
+  }
+  if (request.fromLink && !owner && mainWindow) {
     const answer = await dialog.showMessageBox(mainWindow, {
       type: 'question',
       buttons: ['Open', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
-      message: 'Open this folder in Ambio?',
-      detail: folder,
+      message: stat.isDirectory() ? 'Open this folder in Ambio?' : 'Open this file in Ambio?',
+      detail: path,
     })
     if (answer.response !== 0) return null
   }
-  return registerFolder(folder)
+  if (stat.isDirectory()) return { project: owner?.project ?? registerFolder(path) }
+  if (owner) return { project: owner.project, file: { kind: 'project', path, relPath: relative(owner.root, path) } }
+  return { project: null, file: editorFiles.select(path) }
 }
 
-async function handleLaunchRequest(request: LaunchRequest | null, source: 'cli' | 'link' | 'drop'): Promise<void> {
-  if (!request) return
-  const config = await resolveLaunchRequest(request, source === 'link')
-  if (!config) return
-  pendingOpen = config
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    mainWindow.webContents.send('app:open-request')
-  }
+function handleLaunchRequests(requests: readonly LaunchRequest[]): void {
+  if (!requests.length) return
+  launchQueue = launchQueue.then(async () => {
+    for (const request of requests) {
+      const target = await resolveLaunchRequest(request)
+      if (target) pendingOpen.push(target)
+    }
+    if (!pendingOpen.length) return
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+    if (!IS_E2E) {
+      if (mainWindow?.isMinimized()) mainWindow.restore()
+      mainWindow?.show()
+      mainWindow?.focus()
+    }
+    mainWindow?.webContents.send('app:open-request')
+  }).catch(error => console.error('[main] could not open the launch target', error))
 }
 
 // ─── App settings ────────────────────────────────────────────────────────────
@@ -923,6 +955,7 @@ function createWindow(): void {
     const rendererUrl = new URL(DEV_SERVER_URL)
     if (IS_E2E) rendererUrl.searchParams.set('e2e', '1')
     if (IS_E2E_HOME) rendererUrl.searchParams.set('home', '1')
+    if (IS_E2E_EDITOR_OPEN) rendererUrl.searchParams.set('editorLaunch', '1')
     if (IS_E2E && process.env.AMBIO_E2E_FIXTURE) rendererUrl.searchParams.set('fixture', process.env.AMBIO_E2E_FIXTURE)
     if (IS_E2E && process.env.AMBIO_E2E_ROOT) rendererUrl.searchParams.set('root', process.env.AMBIO_E2E_ROOT)
     mainWindow.loadURL(rendererUrl.toString())
@@ -930,7 +963,7 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(
       join(__dirname, '../renderer/index.html'),
-      IS_E2E ? { query: { e2e: '1', ...(IS_E2E_HOME ? { home: '1' } : {}), ...(process.env.AMBIO_E2E_FIXTURE ? { fixture: process.env.AMBIO_E2E_FIXTURE } : {}), ...(process.env.AMBIO_E2E_ROOT ? { root: process.env.AMBIO_E2E_ROOT } : {}) } } : undefined,
+      IS_E2E ? { query: { e2e: '1', ...(IS_E2E_HOME ? { home: '1' } : {}), ...(IS_E2E_EDITOR_OPEN ? { editorLaunch: '1' } : {}), ...(process.env.AMBIO_E2E_FIXTURE ? { fixture: process.env.AMBIO_E2E_FIXTURE } : {}), ...(process.env.AMBIO_E2E_ROOT ? { root: process.env.AMBIO_E2E_ROOT } : {}) } } : undefined,
     )
   }
 
@@ -1246,8 +1279,12 @@ function setupIPC(): void {
 
   // Open a specific project path directly
   ipcMain.handle('project:open', async (_event, config: ProjectConfig) => {
+    const registered = loadRecentProjects().find(project => project.id === config?.id)
+    if (!registered || typeof config.rootPath !== 'string' || !sameProjectRoot(registered.rootPath, config.rootPath)) {
+      throw new Error('Choose or import the project folder first.')
+    }
     // Opening a project is the clearest signal it is recent again.
-    const currentConfig = refreshProjectDiskState({ ...config, openedAt: Date.now(), hiddenFromRecents: false })
+    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: false })
     upsertRecentProject(currentConfig)
     fs.mkdirSync(DATA_DIR, { recursive: true })
     fs.writeFileSync(
@@ -1343,11 +1380,9 @@ function setupIPC(): void {
 
   // File → Open Recent → Clear Recently Opened: hides every project from the
   // recent list. Nothing is deleted; "Show all" on the launcher still has them.
-  // The renderer collects whatever is waiting to open (see handleLaunchRequest).
-  ipcMain.handle('app:take-open-request', () => {
-    const config = pendingOpen
-    pendingOpen = null
-    return config
+  ipcMain.handle('app:take-open-request', async () => {
+    await launchQueue
+    return pendingOpen.splice(0)
   })
   ipcMain.handle('app:take-whats-new', () => {
     const notes = pendingWhatsNew
@@ -1412,6 +1447,8 @@ function setupIPC(): void {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) }
     }
   })
+  ipcMain.handle('app:desktop-integration', (_event, enabled?: boolean) =>
+    linuxDesktopIntegration(typeof enabled === 'boolean' ? enabled ? 'enable' : 'disable' : undefined))
 
   // A folder or file dropped on the window.
   // What a message brings from outside the map (src/shared/attachments.ts):
@@ -1440,9 +1477,39 @@ function setupIPC(): void {
     if (failure) throw new Error(failure)
   })
 
-  ipcMain.handle('app:open-path', (_event, path: string) => {
-    if (typeof path !== 'string' || !path) return
-    void handleLaunchRequest({ kind: 'path', path }, 'drop')
+  const checkEditorSender = (event: Electron.IpcMainInvokeEvent) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('File access requires the Ambio workbench.')
+    }
+  }
+  const editorRoot = (workspaceId: string) => {
+    if (!activeProject || activeProject.id !== workspaceId) return null
+    return loadRecentProjects().find(project => project.id === workspaceId)?.rootPath ?? null
+  }
+  ipcMain.handle('editor:open-dialog', async event => {
+    checkEditorSender(event)
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Open File', defaultPath: activeProject?.rootPath, properties: ['openFile', 'multiSelections'],
+    })
+    if (!result.canceled) handleLaunchRequests(result.filePaths.map(path => ({ kind: 'path', path })))
+  })
+  ipcMain.handle('editor:open-dropped', (event, paths: string[]) => {
+    checkEditorSender(event)
+    if (!Array.isArray(paths)) return
+    handleLaunchRequests(paths.filter(path => typeof path === 'string' && isAbsolute(path)).map(path => ({ kind: 'path', path })))
+  })
+  ipcMain.handle('editor:list', (event, workspaceId: string, directory: string) => {
+    checkEditorSender(event)
+    const root = editorRoot(workspaceId)
+    return root ? editorFiles.list(root, directory) : []
+  })
+  ipcMain.handle('editor:read', (event, workspaceId: string, file: EditorFile) => {
+    checkEditorSender(event)
+    return editorFiles.read(file, editorRoot(workspaceId))
+  })
+  ipcMain.handle('editor:save', (event, workspaceId: string, file: EditorFile, content: string, hash: string) => {
+    checkEditorSender(event)
+    return editorFiles.save(file, editorRoot(workspaceId), content, hash)
   })
 
   ipcMain.handle('project:clear-recent', () => {
@@ -2637,29 +2704,30 @@ until they do.
 // One Ambio per machine. A second copy would start a second archd that loses
 // the race for the local ports and leaves one window silently disconnected.
 // Launching again instead brings the existing window forward.
-const hasInstanceLock = IS_E2E || app.requestSingleInstanceLock()
+const hasInstanceLock = IS_E2E && !IS_E2E_EDITOR_OPEN || app.requestSingleInstanceLock()
 if (!hasInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv, workingDirectory) => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    // `ambio <folder>` or an ambio:// link while Ambio is already running.
-    const request = parseLaunchArgs(argv, workingDirectory, [app.getAppPath()])
-    void handleLaunchRequest(request, argv.some(argument => argument.startsWith('ambio:')) ? 'link' : 'cli')
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+    if (!IS_E2E) {
+      if (mainWindow?.isMinimized()) mainWindow.restore()
+      mainWindow?.show()
+      mainWindow?.focus()
+    }
+    handleLaunchRequests(parseLaunchRequests(argv, workingDirectory, [app.getAppPath()]))
   })
 }
 
 // macOS delivers dock drops and links as events, possibly before ready.
 app.on('open-file', (event, path) => {
   event.preventDefault()
-  void app.whenReady().then(() => handleLaunchRequest({ kind: 'path', path }, 'drop'))
+  void app.whenReady().then(() => handleLaunchRequests([{ kind: 'path', path }]))
 })
 app.on('open-url', (event, url) => {
   event.preventDefault()
-  void app.whenReady().then(() => handleLaunchRequest(parseAmbioUrl(url), 'link'))
+  const request = parseAmbioUrl(url)
+  if (request) void app.whenReady().then(() => handleLaunchRequests([{ ...request, fromLink: true }]))
 })
 if (app.isPackaged && !IS_E2E) app.setAsDefaultProtocolClient('ambio')
 
@@ -2667,7 +2735,7 @@ app.whenReady().then(() => {
   if (!hasInstanceLock) return
   // The capability stays in main; only requests to our fixed loopback daemon
   // receive it. Page scripts never receive the token through IPC or URLs.
-  if (!IS_E2E) session.defaultSession.webRequest.onBeforeSendHeaders(
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) session.defaultSession.webRequest.onBeforeSendHeaders(
     // archd answers HTTP on both ports: the renderer's symbol and agent-lane
     // requests go to the WebSocket port (arcdApi.ts, symbolCache.ts), and
     // without the token there they fail as 401 and files show "No symbols".
@@ -2693,7 +2761,7 @@ app.whenReady().then(() => {
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
   try { purgeExpiredTrash(DATA_DIR) } catch (error) { console.error('[main] trash purge failed', error) }
-  createWindow()
+  if (!mainWindow) createWindow()
   if (!IS_E2E) {
     if (process.platform === 'darwin') app.dock?.setIcon(brandImage('icon.png'))
     const trayImage = brandImage(process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png')
@@ -2710,6 +2778,7 @@ app.whenReady().then(() => {
     tray.on('double-click', revealWindow)
   }
   setupIPC()
+  if (!IS_E2E) linuxDesktopIntegration('refresh')
   // Agents launch whichever Ambio last wrote their `ambio` entry; point the
   // ones that launch an Ambio server at this one, as Ambio tools already is.
   if (!IS_E2E) {
@@ -2725,12 +2794,11 @@ app.whenReady().then(() => {
   }
   refreshApplicationMenu()
   initUpdates(() => mainWindow, app.isPackaged && !IS_E2E, () => readAppSettings().checkForUpdates)
-  if (!IS_E2E) void startOrAttachArchd()
-  // Launched as `ambio <folder>` or through a link (Windows/Linux pass both
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) void startOrAttachArchd()
+  // Launched as `ambio <path>` or through a link (Windows/Linux pass both
   // on the command line). Development passes the app directory; skip it.
-  if (app.isPackaged && !IS_E2E) {
-    const request = parseLaunchArgs(process.argv, process.cwd(), [app.getAppPath()])
-    void handleLaunchRequest(request, process.argv.some(argument => argument.startsWith('ambio:')) ? 'link' : 'cli')
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) {
+    handleLaunchRequests(parseLaunchRequests(process.argv, process.cwd(), [app.getAppPath()]))
   }
 
   app.on('activate', () => {

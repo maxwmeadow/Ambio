@@ -25,10 +25,12 @@ import { useHistoryStore } from '../store/historyStore'
 import { ErrorBoundary } from './ErrorBoundary'
 import { SourceTabs } from './SourceTabs'
 import { Chevron } from './ui/Chevron'
+import { editorPathKey, MAX_EDITOR_FILE_BYTES, STANDALONE_EDITOR, type EditorFile, type SaveSourceResult } from '../../shared/editorFiles'
 
 interface SourcePreviewDialogProps {
   fileId: string
   workspaceId: string
+  diskFile?: EditorFile
   /** A symbol (with its kind), or a plain line range someone pointed at (without). */
   symbol: { name: string; kind?: string; lineStart: number; lineEnd?: number; wholeFile?: boolean }
   tabId: string
@@ -39,7 +41,7 @@ interface SourcePreviewDialogProps {
 }
 
 /** Larger files open read-only; archd refuses to save them from Ambio. */
-const MAX_EDITABLE = 8 << 20
+const MAX_EDITABLE = MAX_EDITOR_FILE_BYTES
 
 /** The lines to highlight and open at; none when the file itself was opened. */
 function highlightedRange(symbol: SourcePreviewDialogProps['symbol']): { start: number; end: number } | null {
@@ -92,8 +94,9 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
       : `${active.request.name} in ${active.path ?? active.request.fileId}`
   const activeEntryId = !active ? null : active.kind === 'note' ? `note:${active.request.noteId}`
     : active.kind === 'diff' ? active.request.fileId ?? null : active.request.fileId
+  const standalone = workspaceId === STANDALONE_EDITOR
   return createPortal(
-    <ErrorBoundary resetKey={workspaceId} leave={{ label: 'Back to map', onLeave: store.hide }}>
+    <ErrorBoundary resetKey={workspaceId} leave={{ label: standalone ? 'Back to projects' : 'Back to map', onLeave: store.hide }}>
       <section className="source-preview-dialog nodrag nopan nowheel" role="region" aria-label={label}
         hidden={!visible} onPointerDown={event => event.stopPropagation()}
         onWheel={event => event.stopPropagation()}
@@ -101,12 +104,13 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
           if (event.key === 'Delete' || event.key === 'Backspace') event.stopPropagation()
         }}>
         {/* Review Changes takes the sidebar while it is open; the explorer comes back when it closes. */}
-        {historyOpen ? <ReviewChangesPanel placement="code" />
+        {!standalone && (historyOpen ? <ReviewChangesPanel placement="code" />
           : <SourceExplorer key={workspaceId} workspaceId={workspaceId} activeId={activeEntryId}
-            layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />}
+            activeFile={active?.kind === 'file' ? active.request.diskFile : undefined}
+            layers={layers} onOpenNote={onOpenNote} canShowFileOnMap={canShowFileOnMap} />)}
         <div className="source-preview-workspace">
           <SourceTabs />
-          {!active && <div className="source-preview-empty">
+          {!active && !standalone && <div className="source-preview-empty">
             <p>Choose a file, document or note from the sidebar.</p>
           </div>}
           {tabs.map(tab => {
@@ -116,7 +120,7 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
               {tab.kind === 'note' ? <NotePreview request={tab.request} tabId={tab.id} active={visible && selected} />
                 : tab.kind === 'diff' ? <HistoryDiff request={tab.request} active={visible && selected} />
                 : <SourcePreviewDialog tabId={tab.id} active={visible && selected} openedAt={tab.openedAt}
-                  fileId={tab.request.fileId} workspaceId={tab.request.workspaceId} symbol={tab.request} />}
+                  fileId={tab.request.fileId} diskFile={tab.request.diskFile} workspaceId={tab.request.workspaceId} symbol={tab.request} />}
             </div>
           })}
         </div>
@@ -132,7 +136,7 @@ function displayError(error: unknown): string {
     const payload = JSON.parse(error.message) as { error?: string }
     return payload.error || error.message
   } catch {
-    return error.message
+    return error.message.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '')
   }
 }
 
@@ -168,7 +172,7 @@ function withPath(source: FileSource, fileId: string): FileSource {
   return { ...source, relPath: relPath.replace(/\\/g, '/') }
 }
 
-export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active, openedAt }: SourcePreviewDialogProps) {
+export function SourcePreviewDialog({ fileId, workspaceId, diskFile, symbol, tabId, active, openedAt }: SourcePreviewDialogProps) {
   const [source, setSource] = React.useState<FileSource | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [dirty, setDirty] = React.useState(false)
@@ -190,22 +194,27 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   const { wholeFile, lineStart, lineEnd, kind } = symbol
   const range = React.useMemo(() => highlightedRange({ name: '', wholeFile, lineStart, lineEnd, kind }), [wholeFile, lineStart, lineEnd, kind])
   const editable = !!source && source.editable && source.content.length <= MAX_EDITABLE
-  const storageKey = draftKey(workspaceId, fileId)
+  const storageKey = draftKey(diskFile?.kind === 'standalone' ? STANDALONE_EDITOR : workspaceId, fileId)
   const showOnMap = useShowOnMap()
   const history = useSourcePreviewStore(state => state.history)
-  const fileRecord = useGraphStore(state => state.files.find(file => file.id === fileId))
+  const diskPath = diskFile?.kind === 'project' ? editorPathKey(diskFile.path) : null
+  const fileRecord = useGraphStore(state => state.files.find(file => file.id === fileId || diskPath && editorPathKey(file.path) === diskPath))
+  const indexedFileId = diskFile ? fileRecord?.id : fileId
+  const readSource = React.useCallback((signal?: AbortSignal) => diskFile
+    ? window.ambio.readEditorFile(workspaceId, diskFile)
+    : apiGetFileSource(fileId, workspaceId, signal), [diskFile, fileId, workspaceId])
 
   React.useEffect(() => {
     const controller = new AbortController()
     setSource(null)
     setError(null)
-    void apiGetFileSource(fileId, workspaceId, controller.signal)
-      .then(loaded => setSource(withPath(loaded, fileId)))
+    void readSource(controller.signal)
+      .then(loaded => { if (!controller.signal.aborted) setSource(withPath(loaded, fileId)) })
       .catch(fetchError => {
-        if (!(fetchError instanceof DOMException && fetchError.name === 'AbortError')) setError(displayError(fetchError))
+        if (!controller.signal.aborted) setError(displayError(fetchError))
       })
     return () => controller.abort()
-  }, [fileId, workspaceId])
+  }, [fileId, readSource])
 
   const say = React.useCallback((text: string) => {
     setNotice(text)
@@ -214,15 +223,16 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
 
   /** The comparison with the last commit, and the outline, for the text as it is now. */
   const refreshContext = React.useCallback((view: EditorView, isCurrent: () => boolean) => {
-    void apiGetCommittedSource(fileId, workspaceId).then(committed => {
+    if (!indexedFileId) return
+    void apiGetCommittedSource(indexedFileId, workspaceId).then(committed => {
       if (!isCurrent() || !committed.repository) return
       const text = baselineText(committed.tracked ? committed.content : '', view.state.lineBreak)
       view.dispatch({ effects: setBaseline.of({ text, tracked: committed.tracked, authors: committed.authors ?? [] }) })
-    })
-    void fetchFileSymbols(workspaceId, fileId).then(rows => {
+    }).catch(() => { /* The editor can still open when Git is unavailable. */ })
+    void fetchFileSymbols(workspaceId, indexedFileId).then(rows => {
       if (isCurrent()) view.dispatch({ effects: setOutline.of(outlineFromSymbols(view.state.doc, rows)) })
     }).catch(() => { /* Definition lookup still works across the project. */ })
-  }, [fileId, workspaceId])
+  }, [indexedFileId, workspaceId])
 
   const save = React.useCallback(async (baseHash?: string): Promise<boolean> => {
     const view = viewRef.current
@@ -232,13 +242,19 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     if (!baseHash && baseRef.current.text && text.eq(baseRef.current.text)) return true
     setStatus({ kind: 'saving' })
     // sliceDoc joins lines with the file's own separator; doc.toString() would turn CRLF into LF.
-    const result = await apiSaveFileSource(fileId, workspaceId, view.state.sliceDoc(), baseHash ?? baseRef.current.hash)
+    const hash = baseHash ?? baseRef.current.hash
+    let result: SaveSourceResult
+    try {
+      result = diskFile
+        ? await window.ambio.saveEditorFile(workspaceId, diskFile, view.state.sliceDoc(), hash)
+        : await apiSaveFileSource(fileId, workspaceId, view.state.sliceDoc(), hash)
+    } catch (error) { result = { status: 'failed', error: displayError(error) } }
     if (result.status === 'saved') {
       baseRef.current = { hash: result.source.hash, text }
       // Typing during the save leaves those keystrokes unsaved.
       const stillDirty = !view.state.doc.eq(text)
       setDirty(stillDirty)
-      if (!stillDirty) writeDraft(storageKey, null)
+      writeDraft(storageKey, stillDirty ? { content: view.state.sliceDoc(), baseHash: result.source.hash, savedAt: Date.now() } : null)
       setConflict(null)
       setShowDiff(false)
       setStatus({ kind: 'saved' })
@@ -251,7 +267,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     }
     setStatus({ kind: 'failed', message: result.error })
     return false
-  }, [editable, fileId, workspaceId, storageKey])
+  }, [diskFile, editable, fileId, workspaceId, storageKey])
   const saveRef = React.useRef(save)
   saveRef.current = save
 
@@ -273,7 +289,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   /** This file at a position, for Back to return to. */
   const here = (position: number): SourcePreviewRequest => {
     const line = viewRef.current ? viewRef.current.state.doc.lineAt(position).number : range?.start ?? 1
-    return { fileId, workspaceId, name: source?.relPath ?? symbol.name, lineStart: line, lineEnd: line }
+    return { fileId, diskFile, workspaceId, name: source?.relPath ?? symbol.name, lineStart: line, lineEnd: line }
   }
 
   const goTo = (position: number) => {
@@ -293,11 +309,12 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
       else goTo(local.from)
       return
     }
+    if (diskFile?.kind === 'standalone') { say(`No definition of ${name} found in this file.`); return }
     const paths = new Set(useGraphStore.getState().files.map(file => file.relPath.replace(/\\/g, '/')))
     const root = useGraphStore.getState().currentProject?.rootPath
     const found = await resolveSymbol(workspaceId, name, { nearby: [source.relPath], message: [] }, paths, root, true)
     if (!found) { say(`No single definition of ${name} found in the project.`); return }
-    if (found.fileId === fileId) { goTo(view.state.doc.line(Math.min(found.lineStart, view.state.doc.lines)).from); return }
+    if (found.fileId === indexedFileId) { goTo(view.state.doc.line(Math.min(found.lineStart, view.state.doc.lines)).from); return }
     const from = here(position)
     useSourcePreviewStore.getState().follow({ fileId: found.fileId, workspaceId, name: found.name, kind: found.kind, lineStart: found.lineStart, lineEnd: found.lineEnd }, from)
   }
@@ -318,9 +335,9 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   }
   const askAgent = () => {
     const view = viewRef.current
-    if (!view || !source) return
+    if (!view || !source || !indexedFileId) return
     const lines = attachedLines(view.state)
-    window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [codeReference(fileId, source.relPath, lines)] } }))
+    window.dispatchEvent(new CustomEvent('ambio:open-agent-dispatch', { detail: { code: [codeReference(indexedFileId, source.relPath, lines)] } }))
   }
   const askRef = React.useRef(askAgent)
   askRef.current = askAgent
@@ -355,7 +372,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
       y: event.clientY,
       entries: [
         { label: name ? `Go to Definition of ${name}` : 'Go to Definition', shortcut: 'F12', disabled: !name, run: () => { if (name) void openDefinition(name, position) } },
-        { label: 'Ask Agent About This', shortcut: `${mod}I`, run: askAgent },
+        ...(indexedFileId ? [{ label: 'Ask Agent About This', shortcut: `${mod}I`, run: askAgent }] : []),
         { label: 'Save', shortcut: `${mod}S`, disabled: !editable || !dirty || status.kind === 'saving', run: () => { void save() } },
         'separator',
         { label: 'Cut', shortcut: `${mod}X`, disabled: !selected || !writable, run: () => {
@@ -374,7 +391,7 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
           if (spec) view.dispatch(spec)
           view.focus()
         } }] : []),
-        ...(fileRecord ? ['separator' as const, { label: 'Show on Map', run: () => stepAside(() => showOnMap(fileId)) }] : []),
+        ...(fileRecord ? ['separator' as const, { label: 'Show on Map', run: () => stepAside(() => showOnMap(fileRecord.id)) }] : []),
       ],
     })
   }
@@ -391,12 +408,19 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   }
 
   const draftTimer = React.useRef(0)
+  function flushDraft(view: EditorView) {
+    if (!draftTimer.current) return
+    window.clearTimeout(draftTimer.current)
+    draftTimer.current = 0
+    const { hash, text } = baseRef.current
+    writeDraft(storageKey, text && !view.state.doc.eq(text) ? { content: view.state.sliceDoc(), baseHash: hash, savedAt: Date.now() } : null)
+  }
   const onChange = (state: EditorState) => {
     const changed = !state.doc.eq(baseRef.current.text!)
     setDirty(changed)
     window.clearTimeout(draftTimer.current)
     draftTimer.current = window.setTimeout(() => {
-      writeDraft(storageKey, changed ? { content: state.sliceDoc(), baseHash: baseRef.current.hash, savedAt: Date.now() } : null)
+      if (viewRef.current) flushDraft(viewRef.current)
     }, 600)
   }
   const onChangeRef = React.useRef(onChange)
@@ -442,19 +466,29 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
     viewRef.current = view
     if (range) revealLine(view, range.start)
     let current = true
-    refreshContext(view, () => current)
+    if (!diskFile) refreshContext(view, () => current)
     const draft = readDraft(storageKey)
     if (draft && draft.content !== source.content && editable) setDraftOffer(draft)
     else if (draft) writeDraft(storageKey, null)
     return () => {
       current = false
-      window.clearTimeout(draftTimer.current)
+      flushDraft(view)
       view.destroy()
       viewRef.current = null
     }
     // Only a newly opened file makes a new editor.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opened])
+
+  // A disk tab can open while the project is indexing. Add the map's context
+  // when its file record arrives, keeping the same editor instance and buffer.
+  React.useEffect(() => {
+    const view = viewRef.current
+    if (!diskFile || !opened || !view) return
+    let current = true
+    refreshContext(view, () => current)
+    return () => { current = false }
+  }, [diskFile, opened, refreshContext])
 
   const languagePath = source?.relPath
   const indexedLanguage = source?.language
@@ -492,24 +526,38 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   // The watcher reindexed this file: an agent or another editor wrote it.
   const lastRecord = React.useRef(fileRecord)
   React.useEffect(() => {
-    if (lastRecord.current === fileRecord) return
+    if (!diskFile && lastRecord.current === fileRecord) return
     lastRecord.current = fileRecord
     const view = viewRef.current
-    if (!view || !fileRecord) return
+    if (!view || (diskFile ? !active : !fileRecord)) return
     let current = true
-    void apiGetFileSource(fileId, workspaceId).then(disk => withPath(disk, fileId)).then(disk => {
-      if (!current || disk.hash === baseRef.current.hash) return
-      if (dirtyRef.current) {
-        setConflict({ current: disk, onSave: false })
-        return
-      }
-      adoptDiskVersion(view, disk)
-      setSource(disk)
-      say(`${disk.relPath} changed on disk; showing it now.`)
-      refreshContext(view, () => current)
-    }).catch(() => { /* the save check still guards against overwriting it */ })
-    return () => { current = false }
-  }, [fileRecord, fileId, workspaceId, refreshContext, say])
+    let pending = false
+    const refresh = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const disk = withPath(await readSource(), fileId)
+        if (!current || disk.hash === baseRef.current.hash) return
+        if (dirtyRef.current) {
+          setConflict({ current: disk, onSave: false })
+          return
+        }
+        adoptDiskVersion(view, disk)
+        setSource(disk)
+        say(`${disk.relPath} changed on disk; showing it now.`)
+        refreshContext(view, () => current)
+      } catch { /* The save check still guards against overwriting it. */ }
+      finally { pending = false }
+    }
+    void refresh()
+    const timer = diskFile ? window.setInterval(() => { if (document.hasFocus()) void refresh() }, 2500) : undefined
+    if (diskFile) window.addEventListener('focus', refresh)
+    return () => {
+      current = false
+      window.clearInterval(timer)
+      window.removeEventListener('focus', refresh)
+    }
+  }, [active, diskFile, fileRecord, fileId, opened, readSource, refreshContext, say])
 
   React.useEffect(() => {
     viewRef.current?.dispatch({ effects: slots.diff.reconfigure(showDiff && conflict ? unifiedMergeView({ original: conflict.current.content, mergeControls: false, gutter: true }) : []) })
@@ -543,6 +591,8 @@ export function SourcePreviewDialog({ fileId, workspaceId, symbol, tabId, active
   }
 
   const finishLeaving = (then: () => void) => {
+    window.clearTimeout(draftTimer.current)
+    draftTimer.current = 0
     writeDraft(storageKey, null)
     setLeaving(null)
     then()

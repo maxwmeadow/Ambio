@@ -14,6 +14,13 @@ export function projectHasEnteredWorkbench(
   return (project.workbenchOpenedAt ?? 0) > 0 || (project.reviewCompletedAt ?? 0) > 0
 }
 
+export function projectAwaitsMapping(
+  project: Pick<ProjectConfig, 'openedForCode' | 'reviewCompletedAt'> | null | undefined,
+  hasAuthoredArchitecture: boolean,
+): boolean {
+  return !!project?.openedForCode && !project.reviewCompletedAt && !hasAuthoredArchitecture
+}
+
 /**
  * Setup was started and never finished: the app was closed, or the user left
  * the steps, before an agent was connected (a new project) or the map was

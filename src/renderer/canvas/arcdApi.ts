@@ -11,6 +11,7 @@ import type {
 import { archdWsHttp } from '../archdEndpoint.ts'
 import type { CodeFitFinding } from './codeFit.ts'
 import type { HistoryWindow } from '../../shared/changeHistory.ts'
+import type { FileSource, SaveSourceResult } from '../../shared/editorFiles'
 
 
 /** The map half of each Review Changes entry: what changed in its window of time. */
@@ -180,17 +181,7 @@ export async function apiFocusCheckout(workspaceId: string, rootId: string): Pro
   if (!res.ok) throw new Error(await res.text() || `Unable to show that checkout (${res.status})`)
 }
 
-export interface FileSource {
-  fileId: string
-  relPath: string
-  language: string
-  lineCount: number
-  content: string
-  /** SHA-256 of the bytes on disk; a save names it so a stale edit is refused. */
-  hash: string
-  /** False when the file is not UTF-8 text and so cannot be edited faithfully. */
-  editable: boolean
-}
+export type { FileSource, SaveSourceResult } from '../../shared/editorFiles'
 
 export async function apiGetFileSource(fileId: string, workspaceId: string, signal?: AbortSignal): Promise<FileSource> {
   const res = await fetch(`${archdWsHttp()}/api/files/${encodeURIComponent(fileId)}/source?workspace=${encodeURIComponent(workspaceId)}`, { signal })
@@ -223,12 +214,6 @@ export async function apiGetCommittedSource(fileId: string, workspaceId: string,
   if (!res.ok) return { repository: false, tracked: false, content: '', authors: [] }
   return res.json() as Promise<CommittedSource>
 }
-
-export type SaveSourceResult =
-  | { status: 'saved'; source: FileSource }
-  /** The file changed on disk since it was opened; nothing was written. */
-  | { status: 'conflict'; current: FileSource }
-  | { status: 'failed'; error: string }
 
 /** Write an edit made against the file whose hash is baseHash. */
 export async function apiSaveFileSource(fileId: string, workspaceId: string, content: string, baseHash: string): Promise<SaveSourceResult> {

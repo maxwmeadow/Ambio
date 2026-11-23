@@ -27,6 +27,8 @@ import type {
 } from '../../shared/types'
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
+import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
+import { projectAwaitsMapping } from '../../shared/projectLifecycle.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -1100,7 +1102,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // animation is for: telling you where to look.
           // "Nobody placed it" includes a clusterer's guess: a system_id that
           // points at a withheld inferred system is not a place on the canvas.
-          if (fxKind === 'enter' && !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository')) {
+          const waitingForMap = fxKind === 'enter' && projectAwaitsMapping(state.currentProject, state.systems.some(isAuthoredSystem))
+          if (fxKind === 'enter' && (waitingForMap ? isCanvasSourceFile(file)
+            : !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository'))) {
             return { files, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
           }
           scheduleFxExpiry(file.id, key)

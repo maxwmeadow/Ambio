@@ -28,6 +28,7 @@ export type CommandId =
   | 'edit.undo'
   | 'edit.redo'
   | 'project.open'
+  | 'project.openFile'
   | 'project.reveal'
   | 'project.exportMap'
   | 'project.importMap'
@@ -75,6 +76,7 @@ export type CommandId =
   | 'agent.connect'
   | 'agent.mcpServers'
   | 'agent.guidedSetup'
+  | 'project.map'
   | 'help.shortcuts'
   | 'help.whatsNew'
   | 'help.guide'
@@ -114,6 +116,8 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'edit.redo': { id: 'edit.redo', label: 'Redo', accelerator: 'CmdOrCtrl+Shift+Z' },
   'project.new': { id: 'project.new', label: 'New Project…', accelerator: 'CmdOrCtrl+N' },
   'project.open': { id: 'project.open', label: 'Open Folder…', accelerator: 'CmdOrCtrl+O' },
+  'project.openFile': { id: 'project.openFile', label: 'Open File…', accelerator: 'CmdOrCtrl+Alt+O' },
+  'project.map': { id: 'project.map', label: 'Map Project…', needsProject: true },
   'project.reveal': { id: 'project.reveal', label: 'Reveal Project Folder', needsProject: true },
   'project.exportMap': { id: 'project.exportMap', label: 'Export Map…', needsProject: true },
   'project.importMap': { id: 'project.importMap', label: 'Import Map…' },
@@ -246,8 +250,8 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'file', label: 'File', entries: [
-      command('project.new'), command('project.open'), { kind: 'recent' }, separator,
-      command('project.settings'), command('project.reindex'), command('project.stopIndexing'), command('project.reveal'), separator,
+      command('project.new'), command('project.open'), command('project.openFile'), { kind: 'recent' }, separator,
+      command('project.settings'), command('project.map'), command('project.reindex'), command('project.stopIndexing'), command('project.reveal'), separator,
       command('project.exportMap'), command('project.importMap'), separator, command('project.close'),
       ...(mac ? [] : [separator, command('app.settings'), separator, role('quit', 'Exit', 'Alt+F4')]),
     ],

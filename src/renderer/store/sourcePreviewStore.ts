@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type { NoteAutosave } from '../canvas/noteAutosave'
 import type { ChangeStatus, HistorySource } from '../../shared/changeHistory'
+import type { EditorFile } from '../../shared/editorFiles'
 
 /**
  * The one source viewer anything in the app can open at a line: a chat
@@ -9,6 +10,8 @@ import type { ChangeStatus, HistorySource } from '../../shared/changeHistory'
  */
 export interface SourcePreviewRequest {
   fileId: string
+  /** A file opened from disk, which may have no architecture index entry. */
+  diskFile?: EditorFile
   workspaceId: string
   /** What the viewer is about: the symbol's or reference's name. */
   name: string
@@ -139,7 +142,7 @@ function readSaved(workspaceId: string): Partial<State> {
 }
 function writeSaved(state: State) {
   if (!state.workspaceId) return
-  const tabs = state.tabs.filter(tab => tab.kind === 'file')
+  const tabs = state.tabs.filter((tab): tab is FileTab => tab.kind === 'file' && tab.request.diskFile?.kind !== 'standalone')
   try {
     if (!tabs.length) storage()?.removeItem(savedKey(state.workspaceId))
     else {
@@ -156,7 +159,10 @@ function show(current: State, tab: SourceTab): Partial<State> {
   const { id } = tab
   let tabs = state.tabs.some(existing => existing.id === id)
     ? state.tabs.map(existing => existing.id !== id ? existing
-      : tab.kind === 'file' && existing.kind === 'file' ? { ...tab, path: existing.path } : tab)
+      : tab.kind === 'file' && existing.kind === 'file' ? {
+        ...tab, path: existing.path,
+        request: existing.request.diskFile ? { ...tab.request, diskFile: existing.request.diskFile } : tab.request,
+      } : tab)
     : [...state.tabs, tab]
   let recent = [...state.recent.filter(other => other !== id), id]
   while (tabs.length > MAX_SOURCE_TABS) {

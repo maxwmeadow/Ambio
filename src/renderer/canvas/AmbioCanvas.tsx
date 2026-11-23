@@ -60,6 +60,7 @@ import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType, InfraContent } from '../../shared/types'
 import { isCanvasSourceFile } from '../../shared/fileKinds'
+import { projectAwaitsMapping } from '../../shared/projectLifecycle'
 import { BINNED_FILE_MIME, CanvasBins } from '../components/CanvasBins'
 import { createLooseFileLookup, partitionCanvasFiles } from './binModel'
 import { dropOnFloorAt, registerFloorDropTarget, systemAtFloorPoint } from './binDropBridge'
@@ -589,7 +590,10 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   // The scene's own systems (the proposal's, during review); bin mode empties
   // its scene's systems on purpose, so it answers from the live Floor.
   const homeSystems = binScene ? liveSystems : systems
-  const shownSystemIds = useMemo(() => new Set(homeSystems.map(system => system.id)), [homeSystems])
+  const currentProject = useGraphStore(s => s.currentProject)
+  const waitingForMap = !reviewScene && projectAwaitsMapping(currentProject,
+    liveSystems.some(system => system.source === 'user' || system.source === 'agent'))
+  const shownSystemIds = useMemo(() => new Set(homeSystems.filter(system => !waitingForMap || system.kind !== 'repository').map(system => system.id)), [homeSystems, waitingForMap])
   const fileBelongsOnFloor = useCallback(
     (file: DbFile) => (!!file.systemId && shownSystemIds.has(file.systemId)) || looseFileIds.has(file.id),
     [looseFileIds, shownSystemIds],
@@ -600,12 +604,8 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
       : fileBelongsOnFloor,
   }), [binSourceFiles, reviewPlacedFileIds, fileBelongsOnFloor])
 
-  // An unclassified file only belongs in a bin once there is an architecture to
-  // be unclassified FROM. Before anyone has authored one, every file is
-  // unplaced - binning them all would empty the map and hide the whole project
-  // behind a tray, which is the opposite of "the map is always complete".
-  // Repository frames are where files live, not an authored architecture.
-  const binsHoldUnclassified = !binMode && systems.some(system => system.kind !== 'repository')
+  // A Code-first project exposes unplaced files through the bin from the start.
+  const binsHoldUnclassified = !binMode && (waitingForMap || systems.some(system => system.kind !== 'repository'))
   const files = useMemo(
     () => sceneFiles === binSourceFiles && !reviewPlacedFileIds
       ? binsHoldUnclassified ? bins.placed : bins.source
@@ -620,7 +620,6 @@ export function AmbioCanvas({ readOnly = false, reviewScene, binScene }: AmbioCa
   // relationships onto the canvas on demand (docs/INFRA.md, "Canvas
   // placement"). There is no good automatic place for a database on a map of
   // code.
-  const currentProject = useGraphStore(s => s.currentProject)
   const infraConfirmation = useGraphStore(s => s.infraConfirmation)
   const infraDetailsWorkspaceId = useGraphStore(s => s.infraDetailsWorkspaceId)
   const hostingEvidenceReady = !currentProject || infraDetailsWorkspaceId === currentProject.id

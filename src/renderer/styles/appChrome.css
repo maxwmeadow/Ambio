@@ -707,3 +707,33 @@
   background: #f1efe8;
   color: #1f2a26;
 }
+.ambio-project-workbench,
+.ambio-standalone-code {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+.ambio-project-workbench[data-covered] { visibility: hidden; }
+.ambio-project-surface { position: fixed; inset: 0; z-index: 100; overflow: auto; }
+.ambio-standalone-actions { display: flex; gap: 8px; padding: 6px 12px; background: #202521; }
+.ambio-unmapped-project {
+  position: absolute;
+  top: 16px;
+  left: 50%;
+  z-index: 5;
+  transform: translateX(-50%);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 20px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  padding: 12px 14px;
+  border: 1px solid #45544a;
+  border-radius: 8px;
+  color: #e4e9e2;
+  background: #252e28;
+  box-shadow: 0 4px 16px #0004;
+}
+.ambio-unmapped-project p { margin: 4px 0 0; color: #b5c0b8; font-size: 12px; }

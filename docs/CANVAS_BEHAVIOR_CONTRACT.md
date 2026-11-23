@@ -611,7 +611,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Drag its right edge or use arrow keys on the divider to resize it.
   The preferred width survives collapse, view switches and restarts. Narrow
   layouts limit the applied width and restore the preference when space returns.
-  Files nests indexed source and documents under their project folders,
+  Files browses project directories and includes text outside the index,
   listing folders before files. Each sidebar tab keeps its own expansion
   and scroll position. The same file opens the same editor tab from either.
 - Systems browses the live system hierarchy, with loose
@@ -659,10 +659,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   path for meaning edits, so where a node sits and what it belongs to never
   disagree. A refused edit rolls the layout back with an explanation.
 - Rearranging within the same parent is presentation and records nothing.
-- Inferred (cluster) systems are not drawn, so their files sit at the top
-  level (in a folder of repositories, in their repository's frame); moving
-  one there changes nothing. Repository frames are drawn, but are not an
-  authored architecture: alone they do not send new files to Unsorted.
+- Inferred (cluster) systems are not drawn. A Code-first project awaiting
+  mapping keeps their files in Unsorted. The legacy entry flow places them at
+  the top level or in their repository frame. Moving a file within the same
+  container is presentation. Repository frames describe checkout boundaries.
 - A live system's title is renamable in place.
 - Every meaning edit confirms itself with a notice that offers Undo, and
   appears in Review Changes attributed to you.
@@ -1151,6 +1151,12 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 ### First-run payoff
 
+- Opening a new codebase goes directly to Code with Files selected. The local
+  index starts in the background. On the unmapped Floor, source without an
+  authored system or hand-placed layout waits in Unsorted, including files
+  under inferred repository frames. Map Project starts the existing source
+  scope, agent mapping and review flow for that workspace. Returning from
+  setup or review preserves open editor tabs, unsaved text and the Floor.
 - The initial review shows the real repository materializing as the baseline;
   it never substitutes sample data or calls the baseline a change.
 - Mapping Review shows how many indexed source files the proposal covers.

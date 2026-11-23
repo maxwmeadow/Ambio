@@ -23,8 +23,8 @@
     "test:renderer": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.mjs\" \"mcp/**/*.test.mjs\" \"electron/**/*.test.mjs\" \"adapters/**/*.test.mjs\" \"scripts/**/*.test.mjs\"",
     "test:mcp": "npm run build:archd && npm run build:adapters && npm run test:mcp:built",
     "test:mcp:built": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"mcp/e2e/*.e2e.mjs\"",
-    "test:e2e": "npm run build && playwright test",
-    "test:e2e:update": "npm run build && playwright test --update-snapshots",
+    "test:e2e": "npm run build:archd && npm run build && playwright test",
+    "test:e2e:update": "npm run build:archd && npm run build && playwright test --update-snapshots",
     "preview": "electron-vite preview",
     "prepackage": "npm run build:archd && npm run build:mcp && npm run notices && npm run build:agent",
     "package": "electron-vite build && electron-builder",
@@ -112,6 +112,9 @@
         ]
       }
     ],
+    "nsis": {
+      "include": "resources/windows/open-with.nsh"
+    },
     "mac": {
       "icon": "resources/branding/icon.icns",
       "category": "public.app-category.developer-tools",
@@ -158,6 +161,33 @@
             "LSItemContentTypes": [
               "public.folder"
             ]
+          },
+          {
+            "CFBundleTypeName": "Source and text files",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.source-code",
+              "public.plain-text",
+              "public.json",
+              "public.xml",
+              "public.yaml",
+              "public.html",
+              "public.css",
+              "net.daringfireball.markdown",
+              "com.ambio.typescript-source"
+            ]
+          }
+        ],
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.ambio.typescript-source",
+            "UTTypeDescription": "TypeScript source code",
+            "UTTypeConformsTo": ["public.source-code"],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": ["ts", "tsx", "mts", "cts"],
+              "public.mime-type": "application/typescript"
+            }
           }
         ]
       }
@@ -201,6 +231,35 @@
     },
     "linux": {
       "icon": "resources/branding/icon.png",
+      "category": "Development;IDE",
+      "mimeTypes": [
+        "text/plain",
+        "text/markdown",
+        "text/html",
+        "text/css",
+        "text/javascript",
+        "application/javascript",
+        "application/typescript",
+        "text/vnd.trolltech.linguist",
+        "application/x-tiled-tsx",
+        "application/json",
+        "application/xml",
+        "application/yaml",
+        "text/x-python",
+        "text/x-go",
+        "text/rust",
+        "text/x-csrc",
+        "text/x-c++src",
+        "text/x-chdr",
+        "text/x-c++hdr",
+        "text/x-java",
+        "application/x-ruby",
+        "application/x-php",
+        "text/x-csharp",
+        "application/x-shellscript",
+        "application/sql",
+        "application/toml"
+      ],
       "target": [
         "AppImage"
       ],
@@ -237,6 +296,8 @@
     },
     "files": [
       "**/*",
+      "!test-results/**",
+      "!playwright-report/**",
       "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ]
   },

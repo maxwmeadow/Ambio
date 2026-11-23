@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Open folders directly in Code and map them later. The unmapped Floor keeps
+  indexed source in Unsorted and offers Map Project.
+- Open UTF-8 files directly in Ambio from File → Open File, the command line,
+  desktop drops or the desktop’s Open With menu. Code browses project files on
+  disk and opens loose files in standalone tabs. On Linux, enable Desktop
+  integration in the AppImage’s Advanced settings to add Ambio to Open With.
+
 - Ambio chat now reads your project's `AGENTS.md`, `CLAUDE.md`, or `CONTEXT.md`
   and keeps its built-in coding guidance, so a new conversation starts out
   knowing how the project works.

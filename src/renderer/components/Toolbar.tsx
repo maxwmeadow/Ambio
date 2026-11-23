@@ -27,10 +27,11 @@ const TerminalPanel = lazy(() => import('./TerminalPanel'))
 interface ToolbarProps {
   onSearch: () => void
   onManageAgentConnections: () => void
+  covered?: boolean
 }
 
 export function Toolbar({
-  onSearch, onManageAgentConnections,
+  onSearch, onManageAgentConnections, covered = false,
 }: ToolbarProps) {
   const { getNodes } = useReactFlow()
   const fitView = useCanvasFitView()
@@ -85,7 +86,7 @@ export function Toolbar({
     return () => clearInterval(timer)
   }, [workspaceId])
 
-  useCommandHandlers({
+  useCommandHandlers(covered ? {} : {
     'view.map': () => useSourcePreviewStore.getState().hide(),
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
@@ -104,11 +105,11 @@ export function Toolbar({
   })
 
   useEffect(() => {
-    void window.ambio?.setTitleBarHeight?.(34)
     const openDispatch = () => setSidebar('agent')
     window.addEventListener('ambio:open-agent-dispatch', openDispatch)
     return () => window.removeEventListener('ambio:open-agent-dispatch', openDispatch)
   }, [])
+  useEffect(() => { if (!covered) void window.ambio?.setTitleBarHeight?.(34) }, [covered])
 
   return (
     <>
