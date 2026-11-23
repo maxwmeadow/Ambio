@@ -1120,8 +1120,10 @@ opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active
 thought or running tool shimmers. Ambio keeps unclassified trailing text until a
 later step establishes it as an update or turn completion confirms it as the
-reply. The work disclosure animates closed before Ambio progressively reveals
-the confirmed reply. Saved turns and reduced-motion views show it immediately. A
+reply. The work disclosure keeps trailing prose out throughout its closing
+animation, including when saved replies arrive ahead of activity snapshots.
+Afterward, Ambio progressively reveals the confirmed reply. Saved turns and
+reduced-motion views show it immediately. A
 collapsed tool group names the latest running call in its summary and an open
 group shimmers on the running rows. Reduced motion and forced colors use still
 text. The disclosure opens on request or when you

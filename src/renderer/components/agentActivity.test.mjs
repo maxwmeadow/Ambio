@@ -91,6 +91,8 @@ test('only the final answer is removed from work, including multi-part answers a
   const second = { key: 'closing-2', kind: 'text', text: 'No edits.' }
   const diagnostic = { key: 'error', kind: 'error', text: 'Provider warning' }
   assert.deepEqual(activityBeforeAnswer([update, tool, first, second, diagnostic], 'Found both paths.\n\nNo edits.'), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, { ...first, live: true }, diagnostic], 'Found both paths. More detail.'), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], 'Found both paths. More detail.'), [update, tool, first, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], first.text), [update, tool, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first], update.text), [update, tool, first])
 })

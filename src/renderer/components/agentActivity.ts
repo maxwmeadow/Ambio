@@ -130,7 +130,7 @@ export function statusLabel(status: string): string {
 
 type SummaryStep = { kind: string; text: string; status?: string; live?: boolean; fileTargets?: AgentFileTarget[] }
 
-type TimelineItem = { key: string; kind: string; text: string }
+type TimelineItem = { key: string; kind: string; text: string; live?: boolean }
 type ActivityBlock<T extends TimelineItem> = { kind: 'item'; item: T } | { kind: 'group'; key: string; items: T[] }
 
 /** Only adjacent tool calls share a group. Thinking and updates keep their place in the timeline. */
@@ -152,14 +152,16 @@ export function activityBeforeAnswer<T extends TimelineItem>(items: T[], answer:
   if (!answer?.trim()) return items
   const closingText = items.findLastIndex(item => item.kind === 'text' && !!item.text.trim())
   let text = ''
+  let partial = -1
   const expected = answer.trim()
   for (let index = closingText; index >= 0 && items[index].kind === 'text'; index--) {
     const part = items[index].text.trim()
     if (part) text = text ? `${part}\n\n${text}` : part
     if (text === expected) return [...items.slice(0, index), ...items.slice(closingText + 1)]
+    if (items[closingText].live && expected.startsWith(text)) partial = index
     if (text.length >= expected.length) break
   }
-  return items
+  return partial < 0 ? items : [...items.slice(0, partial), ...items.slice(closingText + 1)]
 }
 
 /** Until the turn completes, trailing prose may become its answer. A later step makes it an update. */

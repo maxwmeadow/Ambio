@@ -263,10 +263,11 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
   const focus = useContext(FileStepFocusContext)
   const fold = useRef<HTMLDetailsElement>(null)
   const foldBody = useRef<HTMLDivElement>(null)
-  // Keep unclassified trailing prose out of the work until a later step makes
-  // it an update or the completed turn confirms it is the answer.
-  const work = hasAnswer ? activityBeforeAnswer(items, answer.text)
-    : working || completed && answerMode === 'pending' ? activityWhileWorking(items) : items
+  // The saved reply can arrive before the final activity snapshot. Keep
+  // unclassified trailing prose out of the disclosure until it closes.
+  const replyWork = activityBeforeAnswer(items, answer?.text)
+  const work = working || answerMode === 'pending' && (completed || hasAnswer)
+    ? activityWhileWorking(replyWork) : replyWork
   const containsFocus = work.some(item => isFocusedStep(item, focus))
   useLayoutEffect(() => {
     if (!working) return

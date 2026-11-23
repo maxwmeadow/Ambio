@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Fixed a brief flash of reply text while the Working timeline closes.
+
 - Agent turns open their Working timeline automatically and show thinking
   inline. When the turn finishes, the timeline closes before the reply appears.
 
