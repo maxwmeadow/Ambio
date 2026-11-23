@@ -1638,6 +1638,8 @@ controls, rejected prototypes and the remaining keyboard frame-budget miss.
 See the [final adoption follow-up](testing/CANVAS_FINAL_ADOPTION.md).
 `useCanvasFitView.ts` fits canonical bounds when nodes are not adopted; search
 waits for accepted preparation before using a target's current measurement.
+An empty scene skips new fits and releases any fit React Flow was waiting to
+measure, so switching from the Floor to an empty sheet frees the camera.
 Drop/initial-fit controllers have canonical geometry fallbacks. Resize snapshots
 include unadopted children and apply their compensation through the normal
 controlled-node callback. Only active resize owners need remain adopted.

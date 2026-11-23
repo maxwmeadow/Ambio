@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Opening an empty sheet while the Floor is still framing no longer leaves
+  the camera waiting on the old view.
+
 - Agents use far fewer tokens when adding infrastructure. They search the
   service catalog instead of reading all of it, and a mistyped service gets
   the closest matches back.

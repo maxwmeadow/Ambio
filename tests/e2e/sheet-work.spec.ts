@@ -60,7 +60,8 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     await expect(panel.getByText('Checkout original, revision 4')).toBeVisible()
     await expect(panel.getByText(/Current sheet is revision 5/)).toBeVisible()
     await expect(panel.getByText('Current sheet structure')).toBeVisible()
-    await expect(panel.getByText('1 structural difference')).toBeVisible()
+    // The message box compares the attached sheet too; this is the review's.
+    await expect(details.getByText('1 structural difference')).toBeVisible()
     await expect(panel.getByText('1 sent-plan structural difference')).toBeVisible()
     await panel.getByRole('button', { name: /1 sent-plan structural difference/ }).click()
     await expect(panel.getByText('The sent parent is not present in the live architecture')).toBeVisible()

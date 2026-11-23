@@ -79,6 +79,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   and edits open. The explorer still provides navigation to systems.
 - Initial viewport is `{ x: 0, y: 0, zoom: 0.5 }`, followed by `fitView` with
   `0.14` padding.
+  If the scene becomes empty while a fit is pending, the request settles
+  without moving the camera and later fits can proceed.
 - Automatic live-growth reframes are debounced through classification and
   animate pan and zoom as one camera move. A pending reframe yields while the
   user is navigating instead of being discarded or fighting manual movement.

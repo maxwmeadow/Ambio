@@ -40,7 +40,8 @@ export function canvasViewportSettled() {
     const store = fiber.memoizedProps?.value
     if (typeof store?.getState === 'function' && store.getState().domNode === element) {
       const state = store.getState()
-      if (!state.nodesInitialized || state.fitViewQueued || state.fitViewResolver) return false
+      // Flow never marks an empty canvas initialized; it has nothing to measure.
+      if ((!state.nodesInitialized && state.nodes.length > 0) || state.fitViewQueued || state.fitViewResolver) return false
       const w = window as any, signature = state.transform.join(',')
       if (w.__canvasSettledSample?.element !== element || w.__canvasSettledSample.signature !== signature) {
         w.__canvasSettledSample = { element, signature, at: performance.now() }

@@ -236,7 +236,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       await route.fallback()
     })
     await editor.fill('My draft')
-    const agent = await harness.client.callTool('edit_sheet', { op: 'edit_note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
+    const agent = await harness.client.callTool('edit_sheet', { op: 'note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
     expect(agent.isError, agent.text).toBe(false); await publish(agent.payload); releaseDraft()
     await expect(editor).toHaveValue('My draft')
     await expect(dialog.getByRole('button', { name: 'Keep my text', exact: true })).toBeVisible()
@@ -269,7 +269,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await dialog.getByRole('menuitem', { name: 'Open Note', exact: true }).click()
     await expect(dialog.getByText('Read-only')).toBeVisible()
     const floorEdit = await harness.client.callTool('edit_sheet', {
-      op: 'edit_note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
+      op: 'note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
     })
     expect(floorEdit.isError, floorEdit.text).toBe(false)
     await publish(floorEdit.payload)
