@@ -36,6 +36,53 @@ function withTimersOff(fn) {
   try { return fn() } finally { globalThis.setTimeout = original }
 }
 
+test('a live system reparent drops its old layout and preserves matching or hosted layouts', () => {
+  const parent = { ...authored, id: 'sys-parent' }
+  const rootLayout = {
+    workspaceId: 'ws', nodeId: authored.id, nodeType: 'system',
+    parentNodeId: null, parentNodeType: null, containmentKind: 'root',
+    positionX: 120, positionY: 80, width: 300, height: 200, scale: 1, interiorScale: 1, updatedAt: 0,
+  }
+  const matchingLayout = { ...rootLayout, parentNodeId: parent.id, parentNodeType: 'system', containmentKind: 'part_of' }
+  const hostedLayout = { ...rootLayout, parentNodeId: 'infra-host', parentNodeType: 'infra', containmentKind: 'hosted_by' }
+  const unrelatedLayout = { ...rootLayout, nodeId: parent.id }
+  const cases = [
+    { layout: rootLayout, keep: false },
+    { layout: matchingLayout, keep: true },
+    { layout: hostedLayout, keep: true },
+  ]
+  for (const { layout, keep } of cases) {
+    useGraphStore.getState().applySnapshot({
+      workspaceId: 'ws', systems: [authored, parent], files: [], infraNodes: [], dependencies: [],
+      floorLayouts: [layout, unrelatedLayout],
+    })
+    useGraphStore.getState().applyDbPatch({ type: 'system:upserted', payload: { ...authored, parentId: parent.id } })
+    const state = useGraphStore.getState()
+    assert.equal(state.systems.find(system => system.id === authored.id).parentId, parent.id)
+    assert.deepEqual(state.floorLayouts, keep ? [layout, unrelatedLayout] : [unrelatedLayout])
+  }
+})
+
+test('file assignment patches restore the files of a newly adopted system', () => {
+  const file = { id: 'refund', systemId: inferred.id }
+  useGraphStore.getState().applySnapshot({
+    workspaceId: 'ws', systems: [authored, inferred], files: [file], infraNodes: [], dependencies: [], floorLayouts: [],
+  })
+  assert.equal(useGraphStore.getState().files[0].systemId, null)
+  assert.ok(inferred.id in useGraphStore.getState().withheldSystemHomes)
+
+  withTimersOff(() => {
+    useGraphStore.getState().applyDbPatch({
+      type: 'system:upserted', payload: { ...inferred, source: 'agent', parentId: authored.id },
+    })
+    assert.equal(inferred.id in useGraphStore.getState().withheldSystemHomes, false)
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: file.id, systemId: inferred.id } })
+  })
+  const state = useGraphStore.getState()
+  assert.equal(state.systems.find(system => system.id === inferred.id).parentId, authored.id)
+  assert.equal(state.files[0].systemId, inferred.id)
+})
+
 test('files an agent builds wait in Unsorted, even when the clusterer guessed a system', () => {
   useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored, inferred], files: [], infraNodes: [], dependencies: [], floorLayouts: [] })
   withTimersOff(() => {

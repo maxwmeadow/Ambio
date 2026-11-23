@@ -509,9 +509,12 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `copilot-delivery-fixture-flake` On Windows, `agent-delivery.spec.ts` once timed out with the Copilot fixture still recording the initial ACP launch during the 8s prompt check. Both the original revision and the working branch passed the rerun. (2026-11-20, live-agent-activity)
 - ⬜ `codex-native-notes-fixture` The streaming screenshot from the passing Windows Codex desktop fixture showed a “Could not load notes” notice. Check the daemon route stub for loading Floor notes. (2026-11-20, live-agent-activity)
 - ⬜ `desktop-open-files-native-qa` Qualify Finder Open With on an installed macOS bundle and open a source file from an integrated AppImage on a Linux desktop. Windows installer registration and installed launches passed. Ubuntu GIO accepted the generated desktop entry and forwarded exact file paths. (2026-11-23, casual development)
+- ⬜ `adopted-ancestor-file-projection` Files in a still-inferred child can keep their previous projected home live after its ancestor is adopted. Compare the live patches with a fresh snapshot for this hierarchy. (2026-11-23, live reparenting)
+- ⬜ `hosted-system-reparent-persistence` The live Floor keeps infrastructure hosting geometry when a system is reparented, but archd's reparent deletes the saved row. Check which hosting placements should survive reload. (2026-11-23, live reparenting)
 
 ## Done log
 
+- 2026-11-23 `floor-live-reparent-adopt` Live system reparenting drops stale Floor geometry and preserves matching drag previews and live hosting layouts. When an inferred system is adopted, archd restores its existing file memberships on the Floor. (claude/review-changes-sentences)
 - 2026-11-23 `review-changes-sentences` Review Changes map rows read as verb-first sentences with a terse second line ("from File"); no signs, arrows or strikethrough. archd passes the files and systems an ungroup moved, so an empty removed system says only "Removed", and the claim reads "X removed" rather than "ungrouped". (claude/review-changes-sentences)
 - 2026-11-23 `agent-working-disclosure` Use one auto-open Working disclosure, show live thinking inline, and close the timeline before revealing the confirmed answer. (`main`)
 - 2026-11-23 `sidebar-camera-center` Keep the workbench map centered at its current zoom as the shared agent and terminal sidebar opens, closes or resizes. The saved Floor view also follows width changes made on a sheet. (`main`)

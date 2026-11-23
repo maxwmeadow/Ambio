@@ -1060,12 +1060,26 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const systems = exists
             ? state.systems.map(s => s.id === sys.id ? sys : s)
             : [...state.systems, sys]
+          let withheldSystemHomes = state.withheldSystemHomes
+          if (sys.id in withheldSystemHomes) {
+            withheldSystemHomes = { ...withheldSystemHomes }
+            delete withheldSystemHomes[sys.id]
+          }
+          // Reparenting discards geometry relative to the previous parent.
+          // Keep a drag's optimistic layout when it already uses the new parent.
+          const staleLayout = state.floorLayouts.find(layout =>
+            layout.nodeType === 'system' && layout.nodeId === sys.id &&
+            layout.parentNodeType !== 'infra' && layout.containmentKind !== 'hosted_by' &&
+            layout.parentNodeId !== (sys.parentId ?? null))
+          const floorLayouts = staleLayout
+            ? state.floorLayouts.filter(layout => layout !== staleLayout)
+            : state.floorLayouts
           // A brand-new system materializes in; an update to an existing one is
           // silent (its files carry the visible edit signal).
-          if (exists) return { systems }
+          if (exists) return { systems, withheldSystemHomes, floorLayouts }
           const key = nextFxKey()
           scheduleFxExpiry(sys.id, key)
-          return { systems, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
+          return { systems, withheldSystemHomes, floorLayouts, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
         }
         case 'system:deleted': {
           const { id } = patch.payload as { id: string }

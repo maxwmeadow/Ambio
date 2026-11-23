@@ -80,6 +80,9 @@ type MeaningResult struct {
 	UpsertedSystems  []System               `json:"upsertedSystems"`
 	DeletedSystemIDs []string               `json:"deletedSystemIds"`
 	Assignments      []FileAssignmentChange `json:"assignments"`
+	// AdoptedSystemFiles restores existing memberships in the live graph when
+	// inferred systems become visible. These files did not change owners.
+	AdoptedSystemFiles []FileAssignmentChange `json:"-"`
 	// CodeFit lists where the code now disagrees with the map (code_fit.go).
 	// Filled in by the caller after the batch commits.
 	CodeFit []CodeFitFinding `json:"codeFit,omitempty"`
@@ -125,6 +128,7 @@ type meaningBatch struct {
 	systems     map[string]*System
 	result      *MeaningResult
 	upserted    map[string]bool
+	adopted     []string
 	// undoing is the journal row an inverse edit reverses, recorded on the
 	// new row so a review can pair the two.
 	undoing int64
@@ -215,6 +219,9 @@ func withMeaningBatch(
 		if system, ok := batch.systems[id]; ok {
 			result.UpsertedSystems = append(result.UpsertedSystems, *system)
 		}
+	}
+	if err := batch.collectAdoptedSystemFiles(); err != nil {
+		return MeaningResult{}, err
 	}
 	if err := tx.Commit(); err != nil {
 		return MeaningResult{}, err
@@ -579,8 +586,34 @@ func (b *meaningBatch) adopt(systemID string) error {
 			if err := b.writeSystem(system); err != nil {
 				return err
 			}
+			b.adopted = append(b.adopted, system.ID)
 		}
 		id = system.ParentID
+	}
+	return nil
+}
+
+func (b *meaningBatch) collectAdoptedSystemFiles() error {
+	if len(b.adopted) == 0 {
+		return nil
+	}
+	assigned := make(map[string]bool, len(b.result.Assignments))
+	for _, assignment := range b.result.Assignments {
+		assigned[assignment.FileID] = true
+	}
+	for _, id := range b.adopted {
+		if b.systems[id] == nil {
+			continue
+		}
+		files, err := b.systemFileIDs(id)
+		if err != nil {
+			return err
+		}
+		for _, fileID := range files {
+			if !assigned[fileID] {
+				b.result.AdoptedSystemFiles = append(b.result.AdoptedSystemFiles, FileAssignmentChange{FileID: fileID, SystemID: &id})
+			}
+		}
 	}
 	return nil
 }
@@ -657,26 +690,30 @@ func (b *meaningBatch) moveFile(fileID string, target *string) error {
 	return nil
 }
 
-// emptyInto moves a system's files and child systems to target (nil = out of
-// every system / top level) and reports what moved, for undo.
-func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+func (b *meaningBatch) systemFileIDs(systemID string) ([]string, error) {
 	rows, err := b.tx.Query(`
 		SELECT f.id FROM files f JOIN roots r ON r.id = f.root_id
-		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, system.ID, b.workspaceID)
+		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, systemID, b.workspaceID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	defer rows.Close()
 	files := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		files = append(files, id)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return files, rows.Err()
+}
+
+// emptyInto moves a system's files and child systems to target (nil = out of
+// every system / top level) and reports what moved, for undo.
+func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+	files, err := b.systemFileIDs(system.ID)
+	if err != nil {
 		return nil, nil, err
 	}
 	for _, fileID := range files {

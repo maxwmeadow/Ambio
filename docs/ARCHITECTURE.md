@@ -633,6 +633,11 @@ to API-key billing or another account. Setup and live-account validation:
   `/api/systems` and `/api/files/:id/assign` routes funnel meaning changes
   through the same path and refuse them without an actor; geometry (position,
   size, colour) stays presentation and is never journaled.
+  The daemon sends `system:upserted` before `file:assigned` patches. On adoption,
+  the file patches also restore existing memberships hidden by the renderer's
+  inferred-system projection. Code fit checks files whose ownership changed.
+  The renderer clears stale system layouts on a parent mismatch, preserving
+  drag layouts that already match and infrastructure hosting on the live Floor.
   Review Changes turns these rows into claims ("billing.ts moved from Orders to
   Payments", "Auth merged into Identity"), collapsed to net effect, each with
   the event IDs that produced it. The panel's Map rows use `canvasChanges.ts`

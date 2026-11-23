@@ -231,10 +231,12 @@ func (s *Server) broadcastMeaning(workspaceID string, result db.MeaningResult) {
 	for _, system := range result.UpsertedSystems {
 		s.broadcastPatch("system:upserted", system)
 	}
-	for _, assignment := range result.Assignments {
-		s.broadcastPatch("file:assigned", map[string]any{
-			"fileId": assignment.FileID, "systemId": assignment.SystemID, "workspaceId": workspaceID,
-		})
+	for _, assignments := range [][]db.FileAssignmentChange{result.Assignments, result.AdoptedSystemFiles} {
+		for _, assignment := range assignments {
+			s.broadcastPatch("file:assigned", map[string]any{
+				"fileId": assignment.FileID, "systemId": assignment.SystemID, "workspaceId": workspaceID,
+			})
+		}
 	}
 	for _, id := range result.DeletedSystemIDs {
 		s.broadcastPatch("system:deleted", map[string]string{"id": id, "workspaceId": workspaceID})

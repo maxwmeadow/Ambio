@@ -662,11 +662,16 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Ownership is recorded before the layout is saved, through the one recorded
   path for meaning edits, so where a node sits and what it belongs to never
   disagree. A refused edit rolls the layout back with an explanation.
+- A live reparent uses the system's new owner when its saved layout points
+  at the old parent. A drag layout already in the new parent and visual
+  infrastructure hosting stay in place on the live Floor.
 - Rearranging within the same parent is presentation and records nothing.
 - Inferred (cluster) systems are not drawn. A Code-first project awaiting
   mapping keeps their files in Unsorted. The legacy entry flow places them at
   the top level or in their repository frame. Moving a file within the same
   container is presentation. Repository frames describe checkout boundaries.
+  When a meaning edit adopts an inferred system, it appears with its existing
+  files on the live Floor.
 - A live system's title is renamable in place.
 - Every meaning edit confirms itself with a notice that offers Undo, and
   appears in Review Changes attributed to you.

@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The Floor updates immediately when an agent nests a system. Previously
+  placed systems move into their new parent, and newly adopted systems show
+  their existing files.
+
 - Review Changes reads each map change as a sentence, such as "Moved
   routes.test.js to HTTP Interface", with where it came from underneath. A
   removed system no longer says "ungrouped"; it says what moved out of it, or

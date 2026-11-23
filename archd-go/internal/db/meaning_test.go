@@ -129,6 +129,32 @@ func TestPlacingAFileInAnInferredSystemAdoptsIt(t *testing.T) {
 	}
 }
 
+func TestNestingAnInferredSystemReportsItsExistingFiles(t *testing.T) {
+	sqlDB := meaningFixture(t)
+	actor := MeaningActor{Kind: "agent", Agent: "codex"}
+	result, err := ApplyMeaningEdits(sqlDB, "ws", actor, []MeaningEdit{
+		{Op: MeaningNest, SystemID: "orders", ParentID: strPtr("payments")},
+		{Op: MeaningNest, SystemID: "refunds", ParentID: strPtr("payments")},
+		{Op: MeaningAssign, FileIDs: []string{"loose"}, SystemID: "refunds"},
+	})
+	must(t, err)
+	if len(result.AdoptedSystemFiles) != 1 {
+		t.Fatalf("want one existing file restored for the live map, got %+v", result.AdoptedSystemFiles)
+	}
+	file := result.AdoptedSystemFiles[0]
+	if file.FileID != "refund" || file.SystemID == nil || *file.SystemID != "refunds" {
+		t.Fatalf("wrong membership for adopted system: %+v", file)
+	}
+	if len(result.Assignments) != 1 || result.Assignments[0].FileID != "loose" {
+		t.Fatalf("only the explicit assignment should run code fit: %+v", result.Assignments)
+	}
+	stored, err := GetSystem(sqlDB, "refunds")
+	must(t, err)
+	if stored.Source != "agent" || stored.ParentID == nil || *stored.ParentID != "payments" {
+		t.Fatalf("system was not adopted under payments: %+v", stored)
+	}
+}
+
 func TestRenameAndNestKeepTheTreeConsistent(t *testing.T) {
 	sqlDB := meaningFixture(t)
 	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{
