@@ -42,6 +42,9 @@ in the app as "What's New" after updating, so write it for users.
 - In Message agent, thinking and tool details start collapsed for every agent.
   A subtle highlight passes through the live activity text. Click the summary to open the details.
 
+- Claude Code, Codex, and Antigravity sign-in controls now fit their agent
+  guides, Settings cards, and failed turns.
+
 - Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
 - Sign in to Antigravity with Google from Ambio.
 - Sign in to Claude Code from Settings → Agents, its guide, or a failed turn.

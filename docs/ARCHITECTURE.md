@@ -1031,9 +1031,9 @@ one-time code to the CLI through stdin. The CLI stores the account, so
 terminal sessions and Ambio share it. `claude auth logout` is available for
 CLI-managed accounts while no Claude turn is active across projects.
 `electron/agentSignIn.ts` keeps one active flow per client and caches status
-for a minute. Settings, the guide and a signed-out turn use the same
-`AgentSignIn` component. A failed turn still needs an explicit resend after
-sign-in.
+for a minute. The shared `AgentSignIn` component adapts its layout for
+Settings, the agent guide and signed-out turns. Account and plan appear on
+separate lines. A failed turn still needs an explicit resend after sign-in.
 
 New Codex conversations use `codexAppServer.ts` over the installed CLI's stdio
 App Server. The connection initializes with Ambio's own client identity, then
