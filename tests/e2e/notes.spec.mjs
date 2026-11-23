@@ -48,7 +48,16 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       return snapshot
     }
     const command = id => page.evaluate(id => window.dispatchEvent(new CustomEvent('ambio:command', { detail: id })), id)
-    const publish = note => page.evaluate(note => window.__ambioGraphStore.getState().applyDbPatch({ type: 'annotation:upserted', payload: note }), note)
+    const publishAgentNote = async result => {
+      expect(result.isError, result.text).toBe(false)
+      const { noteId, revision } = result.payload
+      // The write returns a receipt. Publish the saved note as the daemon's event payload.
+      const response = await harnessFetch(`${harness.apiBase}/api/annotations/${noteId}?workspace=demo`)
+      expect(response.ok).toBe(true)
+      const note = await response.json()
+      expect(note.revision).toBe(revision)
+      await page.evaluate(note => window.__ambioGraphStore.getState().applyDbPatch({ type: 'annotation:upserted', payload: note }), note)
+    }
     await page.reload()
     const snapshot = await nativeScene()
     const owner = page.locator(`.react-flow__node[data-id="${ownerId}"]`)
@@ -237,7 +246,8 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     })
     await editor.fill('My draft')
     const agent = await harness.client.callTool('edit_sheet', { op: 'note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
-    expect(agent.isError, agent.text).toBe(false); await publish(agent.payload); releaseDraft()
+    await publishAgentNote(agent)
+    releaseDraft()
     await expect(editor).toHaveValue('My draft')
     await expect(dialog.getByRole('button', { name: 'Keep my text', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Keep my text', exact: true }).click()
@@ -271,8 +281,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     const floorEdit = await harness.client.callTool('edit_sheet', {
       op: 'note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
     })
-    expect(floorEdit.isError, floorEdit.text).toBe(false)
-    await publish(floorEdit.payload)
+    await publishAgentNote(floorEdit)
     await expect(dialog.getByRole('heading', { name: 'Agent follow-up' })).toBeVisible()
     await command('view.map')
     await page.screenshot({ path: 'test-results/sticky-notes-native.png' })
