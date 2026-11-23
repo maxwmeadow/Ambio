@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Review Changes reads each map change as a sentence, such as "Moved
+  routes.test.js to HTTP Interface", with where it came from underneath. A
+  removed system no longer says "ungrouped"; it says what moved out of it, or
+  nothing when it was empty.
+
 - Agent turns open their Working timeline automatically and show thinking
   inline. When the turn finishes, the timeline closes before the reply appears.
 

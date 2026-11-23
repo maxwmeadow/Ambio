@@ -635,7 +635,10 @@ to API-key billing or another account. Setup and live-account validation:
   size, colour) stays presentation and is never journaled.
   Review Changes turns these rows into claims ("billing.ts moved from Orders to
   Payments", "Auth merged into Identity"), collapsed to net effect, each with
-  the event IDs that produced it. `POST /api/architecture/undo` reverses them
+  the event IDs that produced it. The panel's Map rows use `canvasChanges.ts`
+  to turn those changes into verb-first sentences. An ungroup carries the file
+  and system IDs it moved so the row can describe the former contents.
+  `POST /api/architecture/undo` reverses meaning edits
   (`internal/db/meaning_undo.go`): the inverse is itself a recorded edit that
   names the row it reverses, it is refused with 409 when later work would be
   overwritten, and an edit and its undo in the same window cancel out.

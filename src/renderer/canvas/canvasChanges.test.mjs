@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { canvasChanges, canvasSummary } from './canvasChanges.ts'
+import { canvasChanges, canvasSummary, changeSentence } from './canvasChanges.ts'
 
 const summary = {
   since: 0, until: 10, edges: [{ srcId: 'a', dstId: 'b', change: 'added' }], counts: {}, sessions: [], empty: false,
@@ -22,23 +22,35 @@ const summary = {
   infra: [{ srcId: 'f_items', infraId: 'infra_dynamo', change: 'added' }],
 }
 
-test('only what appears, changes or leaves on the canvas is listed, grouped and in order', () => {
-  const rows = canvasChanges(summary).map(row => [row.group, row.change, row.name, row.detail ?? ''])
+test('only what appears, changes or leaves on the canvas is listed, grouped, in order and as sentences', () => {
+  const rows = canvasChanges(summary).map(row => [row.group, row.change, changeSentence(row), row.detail ?? ''])
   assert.deepEqual(rows, [
-    ['systems', 'added', 'Inventory Item Search', '1 file grouped into it'],
-    ['systems', 'added', 'Items', ''],
-    ['systems', 'changed', 'Storage', 'renamed from Store'],
-    ['files', 'added', 'items.py', 'in Items'],
-    ['files', 'added', 'test_items.py', 'not in a system yet'],
-    ['files', 'changed', 'routes.py', 'HTTP → Items'],
-    ['files', 'removed', 'low_stock.py', 'from Items'],
-    ['infrastructure', 'added', 'Amazon DynamoDB', ''],
+    ['systems', 'added', 'Added Inventory Item Search', 'with 1 file'],
+    ['systems', 'added', 'Added Items', ''],
+    ['systems', 'changed', 'Renamed Store to Storage', ''],
+    ['files', 'added', 'Added items.py in Items', ''],
+    ['files', 'added', 'Added test_items.py', 'not in a system yet'],
+    ['files', 'changed', 'Moved routes.py to Items', 'from HTTP'],
+    ['files', 'removed', 'Deleted low_stock.py from Items', ''],
+    ['infrastructure', 'added', 'Added Amazon DynamoDB', ''],
   ])
 })
 
 test('a new file is shown in the system it is in now', () => {
   const rows = canvasChanges(summary, id => id === 'f_loose' ? 'Tests' : undefined)
-  assert.equal(rows.find(row => row.name === 'test_items.py').detail, 'in Tests')
+  assert.equal(changeSentence(rows.find(row => row.name === 'test_items.py')), 'Added test_items.py in Tests')
+})
+
+test('a removed system says what moved out of it, and nothing when it was empty', () => {
+  const removed = meaning => canvasChanges({ ...summary, systems: [], files: [], infraNodes: [], meaning: [meaning] })[0]
+  const empty = removed({ kind: 'ungrouped', subjectId: 'sys_file', subjectLabel: 'File', actor: 'agent', eventIds: [1], undoable: true })
+  assert.deepEqual([changeSentence(empty), empty.detail], ['Removed File', undefined])
+  const full = removed({ kind: 'ungrouped', subjectId: 'sys_api', subjectLabel: 'API', toId: 'sys_backend', toLabel: 'Backend', fileIds: ['a', 'b'], systemIds: ['c'], actor: 'agent', eventIds: [2], undoable: true })
+  assert.equal(full.detail, '1 system and 2 files moved into Backend')
+  const top = removed({ kind: 'ungrouped', subjectId: 'sys_api', subjectLabel: 'API', fileIds: ['a'], actor: 'agent', eventIds: [3], undoable: true })
+  assert.equal(top.detail, '1 file moved to the top level')
+  const merged = removed({ kind: 'merged', subjectId: 'sys_restock', subjectLabel: 'Restock', toId: 'sys_rem', toLabel: 'Reminders', fileIds: ['a', 'b'], actor: 'agent', eventIds: [4], undoable: true })
+  assert.deepEqual([changeSentence(merged), merged.detail], ['Merged Restock into Reminders', 'with 2 files'])
 })
 
 test('the canvas frames these rows in place of archd\'s claims, and meaning edits keep their undo', () => {
@@ -47,6 +59,6 @@ test('the canvas frames these rows in place of archd\'s claims, and meaning edit
   assert.ok(!framed.claims.some(claim => /depends on|now uses/.test(claim.title)))
   assert.deepEqual(framed.claims.find(claim => claim.title === 'Items').focusSystemIds, ['sys_items'])
   assert.deepEqual(framed.claims.find(claim => claim.title === 'Amazon DynamoDB').focusFileIds, ['infra_dynamo'])
-  assert.deepEqual(canvasChanges(summary).find(row => row.name === 'Storage').undoEventIds, [9])
+  assert.deepEqual(canvasChanges(summary).find(row => row.verb === 'Renamed').undoEventIds, [9])
   assert.deepEqual(canvasChanges(null), [])
 })

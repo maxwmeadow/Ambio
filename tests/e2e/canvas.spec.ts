@@ -4021,11 +4021,12 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await expect(panel).not.toContainText('Mark reviewed')
   await panel.screenshot({ path: 'test-results/review-history-list.png' })
 
-  // Map is what changed on the canvas, grouped, one line each, and nothing about dependencies.
+  // Map is what changed on the canvas, grouped, a sentence each, and nothing about dependencies.
   await mapChoice.click()
   const groups = panel.locator('.review-changes__canvas-group')
   await expect(groups.locator('h4')).toHaveText(['Systems', 'Files', 'Infrastructure'])
-  await expect(panel.locator('.review-changes__canvas')).toHaveText([/\+\s*Payments/, /\+\s*charge\.ts\s*in Payments/, /~\s*AmbioCanvas\.tsx\s*Canvas Renderer → Shared Types/, /\+\s*Stripe/])
+  await expect(panel.locator('.review-changes__canvas')).toHaveText([/^Added\s*Payments/, /^Added\s*charge\.ts in Payments/, /^Moved\s*AmbioCanvas\.tsx to Shared Types\s*from Canvas Renderer/, /^Added\s*Stripe/])
+  await expect(panel).not.toContainText('→')
   await expect(panel).not.toContainText(coupling.title)
   await expect(panel).not.toContainText('Evidence')
   await expect(panel.locator('.review-changes__detail-head')).not.toContainText(/^Map/i)
@@ -4037,7 +4038,7 @@ test('Review Changes is a history: each turn shows its map and code changes, and
 
   await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
-    .toContain('- Changed AmbioCanvas.tsx (Canvas Renderer → Shared Types)')
+    .toContain('- Moved AmbioCanvas.tsx to Shared Types (from Canvas Renderer)')
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
     .toContain('- Changed `src/renderer/canvas/AmbioCanvas.tsx` (+3 −1)')
 

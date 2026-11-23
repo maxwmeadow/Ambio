@@ -968,8 +968,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   command again, Escape, or ×) acknowledges nothing, and nothing counts changes
   as left to review: there is no Mark reviewed, no Later, no seen marks, and
   the launcher shows no review count.
-- Each entry has two halves. Map lists the claims for that entry's window of
-  time; selecting one frames it on the canvas. Code lists the files it changed
+- Each entry has two halves. Map lists changes for that entry's window of
+  time as verb-first sentences, with a short second line when there is more
+  to say. Selecting a change frames it on the canvas. Code lists the files it changed
   with +/- line counts; selecting one opens a read-only diff tab in the Code
   workspace.
 - A turn's code is the checkout's difference between the turn's start and
