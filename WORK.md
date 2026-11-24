@@ -509,6 +509,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `copilot-delivery-fixture-flake` On Windows, `agent-delivery.spec.ts` once timed out with the Copilot fixture still recording the initial ACP launch during the 8s prompt check. Both the original revision and the working branch passed the rerun. (2026-11-20, live-agent-activity)
 - ⬜ `codex-native-notes-fixture` The streaming screenshot from the passing Windows Codex desktop fixture showed a “Could not load notes” notice. Check the daemon route stub for loading Floor notes. (2026-11-20, live-agent-activity)
 - ⬜ `desktop-open-files-native-qa` Qualify Finder Open With on an installed macOS bundle and open a source file from an integrated AppImage on a Linux desktop. Windows installer registration and installed launches passed. Ubuntu GIO accepted the generated desktop entry and forwarded exact file paths. (2026-11-23, casual development)
+- ⬜ `canvas-spec-failures-2026-11-24` Four `tests/e2e/canvas.spec.ts` tests fail on Windows at `24c385ab` (before and after `floor-close-departure-gaps`): proposal hierarchy review (stable geometry, line 1998), nested proposal compressed context (camera `scale(0.` expected, 3388), inbox conversation (`Answered 2` never appears, 4727), and Code sidebar camera (x offset by 280px, 5704). (2026-11-24)
 
 ## Done log
 
