@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Click the project name in the toolbar to switch projects from Map or Code.
+
 - Fixed a brief flash of reply text while the Working timeline closes.
 
 - Agent turns open their Working timeline automatically and show thinking

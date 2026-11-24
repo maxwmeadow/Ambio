@@ -1,0 +1,83 @@
+import { useEffect, useId, useRef, useState } from 'react'
+import type { ProjectConfig } from '../../shared/types'
+import { requestOpenRecent } from '../app/commands'
+import { Chevron } from './ui/Chevron'
+
+export function ProjectSwitcher({ workspaceId, projectName }: { workspaceId: string; projectName: string }) {
+  const panelId = useId()
+  const trigger = useRef<HTMLButtonElement>(null)
+  const panel = useRef<HTMLDivElement>(null)
+  const [open, setOpen] = useState(false)
+  const [projects, setProjects] = useState<ProjectConfig[] | 'loading' | 'error'>('loading')
+
+  useEffect(() => {
+    const popup = panel.current
+    if (!popup) return
+    popup.popover = 'auto'
+    const syncOpen = () => setOpen(popup.matches(':popover-open'))
+    const dismiss = () => { if (popup.matches(':popover-open')) popup.hidePopover() }
+    popup.addEventListener('toggle', syncOpen)
+    window.addEventListener('resize', dismiss)
+    return () => {
+      popup.removeEventListener('toggle', syncOpen)
+      window.removeEventListener('resize', dismiss)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!open) return
+    let active = true
+    void window.ambio.listRecentProjects().then(list => {
+      if (active) setProjects(list.filter(project => !project.rootMissing).sort((a, b) =>
+        (b.openedAt ?? 0) - (a.openedAt ?? 0) || a.name.localeCompare(b.name)))
+    }).catch(() => { if (active) setProjects('error') })
+    return () => { active = false }
+  }, [open])
+
+  const close = () => {
+    panel.current?.hidePopover()
+    trigger.current?.focus()
+  }
+
+  const toggle = () => {
+    const popup = panel.current, button = trigger.current
+    if (!popup || !button) return
+    if (popup.matches(':popover-open')) { close(); return }
+    const anchor = button.getBoundingClientRect()
+    setProjects('loading')
+    popup.style.top = `${anchor.bottom + 6}px`
+    popup.style.maxHeight = `${Math.min(360, window.innerHeight - anchor.bottom - 14)}px`
+    popup.showPopover()
+    popup.style.left = `${Math.max(8, Math.min(anchor.left, window.innerWidth - popup.offsetWidth - 8))}px`
+    popup.focus()
+  }
+
+  const available = Array.isArray(projects) ? projects : []
+  const current = available.find(project => project.id === workspaceId)
+  const others = available.filter(project => project.id !== workspaceId)
+  return <>
+    <button ref={trigger} type="button" className="ambio-chrome-button ambio-project-button"
+      title={projectName} aria-label={`Switch project, ${projectName}`} aria-haspopup="dialog"
+      aria-expanded={open} aria-controls={panelId} onClick={toggle}>
+      <span className="ambio-project-button__label"><span>Project</span><strong>{projectName}</strong></span>
+      <Chevron direction="down" />
+    </button>
+    <div ref={panel} id={panelId} className="ambio-project-switcher" role="dialog" aria-labelledby={`${panelId}-title`} tabIndex={-1}
+      onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close() } }}>
+      <h2 id={`${panelId}-title`}>Switch project</h2>
+      <div className="ambio-project-switcher__list">
+        <button type="button" aria-current="true" title={current?.rootPath} onClick={close}>
+          <span><strong>{projectName}</strong>{current && <small>{current.rootPath}</small>}</span>
+          <span className="ambio-project-switcher__current">Current</span>
+        </button>
+        {others.map(project => <button type="button" key={project.id} title={project.rootPath} onClick={() => {
+          close()
+          requestOpenRecent(project.id)
+        }}><span><strong>{project.name}</strong><small>{project.rootPath}</small></span></button>)}
+        {projects === 'loading' && <p role="status">Loading projects…</p>}
+        {projects === 'error' && <p role="status">Could not load projects.</p>}
+        {Array.isArray(projects) && others.length === 0 && <p>No other available projects.</p>}
+      </div>
+    </div>
+  </>
+}

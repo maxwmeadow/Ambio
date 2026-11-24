@@ -71,11 +71,12 @@ The AppImage offers a per-user desktop entry in Settings → Advanced.
 `InvestigationsMenu`), the active sheet name, Search, Fit and Message Agent
 visible. Review Changes highlights while its panel is open (`historyStore`);
 the shared command toggles it in Map and in Code. The
-current project's saved display name sits immediately left of the unchanged
-branch control; it follows project changes and truncates long titles with the
-full name on hover. There is no permanent status footer or idle
-indexing label. On the Floor, its name appears only in the left rail, with no
-duplicate toolbar label or reserved space. `shared/appMenu.ts` supplies Tools
+current project's saved display name is a `ProjectSwitcher` button just left
+of the branch control. It follows project changes and truncates long titles
+with the full name on hover. Opening it reads the project registry and choosing
+a project uses the same `App` navigation as File's Open Recent. There is no
+permanent status footer or idle indexing label. The Floor name appears only in
+the left rail. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
 draft recovery, and Help → Setup Guide for the opt-in legacy tutorial.
 `panelStore` remembers only

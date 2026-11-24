@@ -2553,7 +2553,7 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 32px;
 }
 
-.ambio-location > :first-child { border-left: 0; padding-left: 2px; }
+.ambio-location > :first-child:not(.ambio-project-button) { border-left: 0; padding-left: 2px; }
 
 /* A row of buttons where one choice is made: joined into one control. */
 .ambio-segmented { gap: 0; }
@@ -2648,34 +2648,95 @@ a { color: var(--accent); text-decoration: none; }
   font-weight: 700;
 }
 
-.ambio-project-readout {
-  display: flex;
+.ambio-project-button {
   flex: 0 1 auto;
-  flex-direction: column;
-  justify-content: center;
-  min-width: 0;
+  justify-content: space-between;
+  min-width: 48px;
   max-width: clamp(120px, 18vw, 240px);
-  height: 32px;
-  padding: 0 10px;
-  border-left: 1px solid #a3aaa6;
-  color: #6b7671;
-  -webkit-app-region: no-drag;
+  gap: 9px;
+  margin-right: 4px;
+  text-align: left;
+  cursor: pointer;
 }
 
-.ambio-project-readout span {
+.ambio-project-button[aria-expanded='true'] {
+  border-color: var(--workbench-accent-strong);
+  background: #cddfd9;
+  color: #245d55;
+}
+
+.ambio-project-button:focus-visible {
+  outline: 2px solid var(--workbench-accent-strong);
+  outline-offset: 1px;
+}
+
+.ambio-project-button__label { display: flex; flex-direction: column; min-width: 0; }
+.ambio-project-button__label > span {
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
-.ambio-project-readout strong {
+.ambio-project-button strong {
   overflow: hidden;
   color: var(--workbench-ink);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.ambio-project-switcher {
+  display: none;
+  position: fixed;
+  inset: auto;
+  width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #858d89;
+  border-radius: 2px;
+  background: #f6f4ed;
+  color: var(--workbench-ink);
+  box-shadow: 2px 4px 12px #26332f32;
+  -webkit-app-region: no-drag;
+}
+
+.ambio-project-switcher:popover-open { display: flex; flex-direction: column; }
+.ambio-project-switcher > h2 {
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid #b2b9b2;
+  background: var(--workbench-chrome);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ambio-project-switcher__list { overflow-y: auto; padding: 4px; }
+.ambio-project-switcher__list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ambio-project-switcher__list > button[aria-current='true'],
+.ambio-project-switcher__list > button:hover { background: #e1ebe7; }
+.ambio-project-switcher__list > button:focus-visible { outline: 1px solid var(--workbench-accent-strong); outline-offset: -1px; }
+.ambio-project-switcher__list > button > span { min-width: 0; }
+.ambio-project-switcher__list strong,
+.ambio-project-switcher__list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-project-switcher__list strong { font-size: 12px; }
+.ambio-project-switcher__list small,
+.ambio-project-switcher__current { color: #46534f; font-family: var(--font-mono); font-size: 10px; }
+.ambio-project-switcher__list p { margin: 0; padding: 7px; color: #46534f; font-size: 11px; }
 
 .ambio-command-group--search .ambio-chrome-button {
   width: clamp(180px, 17vw, 240px);
