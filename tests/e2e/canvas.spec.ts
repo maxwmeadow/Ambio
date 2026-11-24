@@ -3128,6 +3128,58 @@ test('persists a container reparenting drop as one layout batch', async () => {
   expect(recordedNest).toEqual({ op: 'nest', systemId: 'sys_shared', parentId: 'sys_canvas' })
 })
 
+test('an agent-nested Floor system is saved at its fitted size and reopens that way', async () => {
+  const writes: Array<{ nodeId: string; parentNodeId: string | null; width: number; height: number }> = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().includes('/api/layout/batch')) {
+      writes.push(...request.postDataJSON().layouts)
+    }
+  })
+  const grouped = await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const parent = { ...state.systems[0], id: 'sys_fit_group', name: 'Fit group', parentId: null,
+      source: 'agent', positionX: 0, positionY: 0, width: null, height: null }
+    const child = { ...parent, id: 'sys_fit_child', name: 'Fit child' }
+    const file = { ...state.files[0], id: 'file_fit_child', systemId: child.id, relPath: 'fit.js' }
+    const childLayout = { workspaceId: parent.workspaceId, nodeId: child.id, nodeType: 'system', parentNodeId: null,
+      parentNodeType: null, containmentKind: 'root', positionX: 3000, positionY: 200, width: 600, height: 440,
+      scale: 1, interiorScale: 1, updatedAt: 0 }
+    const fileLayout = { ...childLayout, nodeId: file.id, nodeType: 'file', parentNodeId: child.id,
+      parentNodeType: 'system', containmentKind: 'part_of', positionX: 12, positionY: 35, width: 220, height: 110 }
+    store.setState({ systems: [...state.systems, child], files: [...state.files, file],
+      floorLayouts: [...state.floorLayouts, childLayout, fileLayout] })
+    store.getState().applyDbPatch({ type: 'system:upserted', payload: parent })
+    return { ...child, parentId: parent.id }
+  })
+  await expect.poll(() => writes.find(row => row.nodeId === grouped.parentId)).toMatchObject({ width: 320, height: 220 })
+
+  await page.evaluate(system => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'system:upserted', payload: system }), grouped)
+  await expect.poll(() => writes.find(row => row.nodeId === grouped.id && row.parentNodeId === grouped.parentId))
+    .toMatchObject({ width: 320, height: 220 })
+  const child = page.locator(`.react-flow__node[data-id="${grouped.id}"]`)
+  const revealNested = async () => {
+    const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+    await depth.press('Home')
+    await depth.press('ArrowDown')
+    await depth.press('ArrowDown')
+    await page.getByRole('button', { name: 'Fit view' }).click()
+  }
+  await revealNested()
+  await expect(child).toHaveCSS('width', '320px')
+
+  const snapshot = await page.evaluate(() => {
+    const { currentProject, systems, files, dependencies, infraNodes, floorLayouts } = (window as any).__ambioGraphStore.getState()
+    return { workspaceId: currentProject.id, systems, files, dependencies, infraNodes, floorLayouts }
+  })
+  await page.reload()
+  await expect(page.locator('.ambio-toolbar')).toBeVisible()
+  await page.evaluate(data => (window as any).__ambioGraphStore.getState().applySnapshot(data), snapshot)
+  await revealNested()
+  await expect(child).toHaveCSS('width', '320px')
+  await expect(child).toHaveCSS('height', '220px')
+})
+
 test('Floor edits to meaning are recorded: Delete ungroups a system, its title renames it', async () => {
   const sent: unknown[] = []
   page.on('request', request => {

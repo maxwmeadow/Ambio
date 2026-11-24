@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Automatically placed Floor systems fit their contents when nested, and new
+  empty systems start compact. The layout stays consistent after refresh.
+
 - The Floor updates immediately when an agent nests a system. Previously
   placed systems move into their new parent, and newly adopted systems show
   their existing files.

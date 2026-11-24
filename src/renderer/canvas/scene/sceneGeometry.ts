@@ -7,6 +7,7 @@ import type { FloorSceneDescriptor } from '../floorSceneProjection'
 
 export type GeometrySystem = Pick<DbSystem, 'id' | 'parentId' | 'positionX' | 'positionY' | 'width' | 'height'> & {
   inferredRepository?: boolean
+  autoSize?: boolean
 }
 export type GeometryFile = Pick<DbFile, 'id' | 'systemId' | 'positionX' | 'positionY' | 'width' | 'height'>
 export type GeometryInfra = Pick<DbInfraNode, 'id' | 'category' | 'positionX' | 'positionY'>
@@ -20,7 +21,7 @@ export function numericGeometryInput(...args: Parameters<typeof numericGeometryI
   const steps = numericGeometryInputSteps(...args)
   for (;;) { const result = steps.next(); if (result.done) return result.value }
 }
-export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = [], repairRepositoryOverlaps = false): Generator<void, FloorGeometryInput> {
+export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[], infraNodes: DbInfraNode[], dependencies: DbDependency[], layouts: FloorLayout[], placements: Map<string, GeneratedPlacement>, notes: GeometryFile[] = [], repairRepositoryOverlaps = false, sizeUnplacedSystems = false): Generator<void, FloorGeometryInput> {
   const authored = new Set<string>()
   let work = 0
   for (const row of layouts) {
@@ -33,6 +34,7 @@ export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[],
       id, parentId, positionX: authored.has(id) ? 0 : positionX, positionY: authored.has(id) ? 0 : positionY,
       width: authored.has(id) ? null : width, height: authored.has(id) ? null : height,
       inferredRepository: repairRepositoryOverlaps && kind === 'repository' && source === 'cluster',
+      autoSize: sizeUnplacedSystems && !authored.has(id) && width == null && height == null,
     })
     if ((++work & 255) === 0) yield
   }
@@ -814,9 +816,11 @@ export function* prepareFloorGeometrySteps(
 
   const geometryById = new Map<string, ReturnType<typeof normalizeGeometry>>()
   const occupiedByParent = new Map<string | null, Array<{ x: number; y: number; width: number; height: number }>>()
+  const minimumSystemSize = { width: 320, height: 220 }
+  const autoSize = (id: string) => systemsById.get(id)?.autoSize && !layoutsById.has(id)
   const defaultSize = (id: string) => {
     const system = systemsById.get(id)
-    if (system) return { width: system.width ?? 620, height: system.height ?? 420 }
+    if (system) return autoSize(id) ? minimumSystemSize : { width: system.width ?? 620, height: system.height ?? 420 }
     const file = filesById.get(id)
     if (file) return { width: file.width ?? BASE_FILE_W, height: file.height ?? BASE_FILE_H }
     const infra = infraById.get(id)
@@ -848,22 +852,78 @@ export function* prepareFloorGeometrySteps(
   // than what it holds and post-hoc growth never creates sibling overlap.
   const freshPackPositions = new Map<string, { x: number; y: number }>()
   const freshPackSizes = new Map<string, { width: number; height: number }>()
+  const automaticPositions = new Map<string, { x: number; y: number }>()
   const incomingFrames = new Set([...reparented].map(id => parentById.get(id)).filter((id): id is string => !!id))
-  if (fresh || incomingFrames.size) {
+  const framesToPack = new Set(incomingFrames)
+  if (!fresh) {
+    for (const system of systems) {
+      if ((++work & 255) === 0) yield
+      if (autoSize(system.id) && siblingsByParent.has(system.id)) framesToPack.add(system.id)
+    }
+  }
+  if (fresh || framesToPack.size) {
     const sizeOf = (id: string) => {
       const size = freshPackSizes.get(id) ?? layoutsById.get(id) ?? defaultSize(id)
       const scale = layoutsById.get(id)?.scale ?? 1
       return { width: size.width * scale, height: size.height * scale }
     }
     const packedFrames = new Set<string>()
-    const packContainer = (containerId: string) => {
+    function* packContainer(containerId: string): Generator<void> {
       if (packedFrames.has(containerId)) return
       packedFrames.add(containerId)
       const children = siblingsByParent.get(containerId) ?? []
       for (const childId of children) {
-        if (fresh || incomingFrames.has(childId)) packContainer(childId)
+        if ((++work & 255) === 0) yield
+        if (fresh || framesToPack.has(childId)) yield* packContainer(childId)
       }
       if (children.length === 0) return
+      if (!fresh && autoSize(containerId)) {
+        // Size the frame before it competes for space in its parent's layout.
+        // Keep existing child coordinates and give new children the normal gap.
+        const occupied: Array<{ x: number; y: number; width: number; height: number }> = []
+        const unplaced: Array<{ id: string; width: number; height: number }> = []
+        for (const id of children) {
+          if ((++work & 255) === 0) yield
+          const size = sizeOf(id)
+          const repacked = incomingFrames.has(id) && freshPackSizes.has(id)
+          const saved = reparented.has(id) || repacked ? undefined : layoutsById.get(id)
+          const node = systemsById.get(id) ?? filesById.get(id) ?? infraById.get(id)
+          const remembered = generatedPlacements.get(id)
+          if (saved) {
+            occupied.push({ x: saved.positionX, y: saved.positionY, ...size })
+          } else if (!reparented.has(id) && !repacked && (node?.positionX || node?.positionY)) {
+            occupied.push({ x: node.positionX ?? 0, y: node.positionY ?? 0, ...size })
+          } else if (remembered?.parentId === containerId && (!repacked || remembered.arranged)) {
+            occupied.push({ x: remembered.x, y: remembered.y, ...size })
+          } else {
+            unplaced.push({ id, ...size })
+          }
+        }
+        let worldScale = 1
+        for (let parent = parentById.get(containerId); parent; parent = parentById.get(parent)) {
+          if ((++work & 255) === 0) yield
+          const row = layoutsById.get(parent)
+          worldScale *= (row?.scale ?? 1) * (row?.interiorScale ?? 1)
+        }
+        // Reserve the full tab even when the final height is still unknown.
+        const insets = frameContentInsets(Infinity, depthOf(containerId), worldScale)
+        for (const item of unplaced) {
+          if ((++work & 255) === 0) yield
+          const position = placeIncoming(item, occupied, {
+            baseGap: FRAME_ITEM_GAP, origin: { x: insets.left, y: insets.top },
+          })
+          automaticPositions.set(item.id, position)
+          occupied.push({ ...position, width: item.width, height: item.height })
+        }
+        const size = { ...minimumSystemSize }
+        for (const child of occupied) {
+          if ((++work & 255) === 0) yield
+          size.width = Math.max(size.width, child.x + child.width + insets.right)
+          size.height = Math.max(size.height, child.y + child.height + insets.bottom)
+        }
+        freshPackSizes.set(containerId, size)
+        return
+      }
       // An occupied frame keeps its authored children. Incoming nodes find
       // space in the existing frame through the normal incremental path.
       if (children.some(child => layoutsById.has(child) && !reparented.has(child))) return
@@ -877,7 +937,7 @@ export function* prepareFloorGeometrySteps(
       const depth = depthOf(containerId)
       let insets = frameContentInsets(420, depth)
       for (let round = 0; round < 4; round++) {
-        insets = frameContentInsets(Math.max(220, packed.height + insets.top + insets.bottom), depth)
+        insets = frameContentInsets(Math.max(minimumSystemSize.height, packed.height + insets.top + insets.bottom), depth)
       }
       for (const childId of children) {
         const position = packed.positions.get(childId)!
@@ -887,13 +947,13 @@ export function* prepareFloorGeometrySteps(
         })
       }
       freshPackSizes.set(containerId, {
-        width: Math.max(320, packed.width + insets.left + insets.right),
-        height: Math.max(220, packed.height + insets.top + insets.bottom),
+        width: Math.max(minimumSystemSize.width, packed.width + insets.left + insets.right),
+        height: Math.max(minimumSystemSize.height, packed.height + insets.top + insets.bottom),
       })
     }
-    for (const parentKey of fresh ? siblingsByParent.keys() : incomingFrames) {
+    for (const parentKey of fresh ? siblingsByParent.keys() : framesToPack) {
       if ((++work & 255) === 0) yield
-      if (parentKey) packContainer(parentKey)
+      if (parentKey) yield* packContainer(parentKey)
     }
   }
   const initialGraphLayout = fresh
@@ -967,7 +1027,7 @@ export function* prepareFloorGeometrySteps(
       } else {
         // A node indexed after the initial layout was persisted clusters in
         // beside its siblings instead of landing on a blind grid.
-        const spot = placeIncoming(
+        const spot = automaticPositions.get(id) ?? placeIncoming(
           { id, width: size.width * (saved?.scale ?? 1), height: size.height * (saved?.scale ?? 1) },
           occupied,
           {

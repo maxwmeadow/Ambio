@@ -333,6 +333,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   child sticking out is repaired the same way when it is next drawn.
 - Child positions and sizes convert through the parent's **content** scale;
   the parent's own box converts through its own world scale.
+- An automatically placed Floor system without saved dimensions starts at
+  `320 x 220`. Before placement, it fits its contents from the deepest systems
+  up, keeping valid child layouts and placing new children with the normal
+  frame gap and tab clearance. The same geometry is used live and on refresh.
 - Every layout write replaces a whole row, so `interiorScale` is mandatory on
   `FloorLayout` - a writer that is not about compression must carry it through.
 - Node shells fill the live frame synchronously. Shell geometry must not trail

@@ -638,6 +638,10 @@ to API-key billing or another account. Setup and live-account validation:
   inferred-system projection. Code fit checks files whose ownership changed.
   The renderer clears stale system layouts on a parent mismatch, preserving
   drag layouts that already match and infrastructure hosting on the live Floor.
+  The Floor geometry worker fits systems without saved dimensions around
+  their children before sibling placement. It keeps positioned children and
+  fills free space with unplaced ones. A generated empty system starts at
+  `320 x 220`, and incremental Floor persistence saves the fitted geometry.
   Review Changes turns these rows into claims ("billing.ts moved from Orders to
   Payments", "Auth merged into Identity"), collapsed to net effect, each with
   the event IDs that produced it. The panel's Map rows use `canvasChanges.ts`

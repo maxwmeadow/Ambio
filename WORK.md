@@ -514,6 +514,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-24 `floor-unplaced-system-sizing` Fit automatic Floor system frames around their children before sibling placement, keeping valid child layouts. Start empty automatic frames at the compact Floor minimum and cover nesting, persistence and refresh. (claude/review-changes-sentences)
 - 2026-11-23 `floor-live-reparent-adopt` Live system reparenting drops stale Floor geometry and preserves matching drag previews and live hosting layouts. When an inferred system is adopted, archd restores its existing file memberships on the Floor. (claude/review-changes-sentences)
 - 2026-11-23 `review-changes-sentences` Review Changes map rows read as verb-first sentences with a terse second line ("from File"); no signs, arrows or strikethrough. archd passes the files and systems an ungroup moved, so an empty removed system says only "Removed", and the claim reads "X removed" rather than "ungrouped". (claude/review-changes-sentences)
 - 2026-11-23 `agent-working-disclosure` Use one auto-open Working disclosure, show live thinking inline, and close the timeline before revealing the confirmed answer. (`main`)

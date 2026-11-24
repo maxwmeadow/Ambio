@@ -975,6 +975,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
   const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
     repairRepositoryOverlaps: !isolatedScene,
+    sizeUnplacedSystems: !isolatedScene,
     systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies: floorDependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
   }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, floorDependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
