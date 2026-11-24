@@ -50,7 +50,7 @@ export function scopeSheetScene(
     const node = floor.get(id)
     let layout = layouts.get(id)
     if (!layout && node && !moves.has(id)) {
-      layout = { ...layoutForSceneNode(node, floor.get(node.parentId ?? '')), workspaceId, updatedAt: 0 }
+      layout = { ...layoutForSceneNode(node, floor.get(node.parentId ?? '')), workspaceId, updatedAt: 0, placedBy: 'hand' }
     }
     if (!layout) continue
     if (layout.parentNodeId && !ids.has(layout.parentNodeId)) {

@@ -512,6 +512,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-24 `floor-close-departure-gaps` Floor layout rows record who placed them (`placed_by`, schema v19, older rows count as hand). When a member leaves a frame by any route, archd slides the Ambio-placed members into the gap in reading order and shrinks Ambio-sized frames up to the first hand-sized one, in the same transaction; meaning Undo and placement Undo restore the rows exactly. (`claude/awesome-blackburn-46fecf`)
+
 - 2026-11-23 `agent-reply-handoff-flash` Keep the streamed copy of the reply hidden through the Working disclosure’s closing animation, even when conversation history refreshes before activity catches up. (`main`)
 - 2026-11-23 `agent-working-disclosure` Use one auto-open Working disclosure, show live thinking inline, and close the timeline before revealing the confirmed answer. (`main`)
 - 2026-11-23 `sidebar-camera-center` Keep the workbench map centered at its current zoom as the shared agent and terminal sidebar opens, closes or resizes. The saved Floor view also follows width changes made on a sheet. (`main`)

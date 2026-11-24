@@ -1,9 +1,9 @@
-import type { FloorLayout } from '../../shared/types'
+import type { FloorLayout, FloorNodeType, FloorPlacedBy } from '../../shared/types'
 
 const indexes = new WeakMap<FloorLayout[], Map<string, number>>()
 const keyOf = (row: FloorLayout) => `${row.nodeType}:${row.nodeId}`
 const geometryFields = ['workspaceId', 'nodeId', 'nodeType', 'parentNodeId', 'parentNodeType', 'containmentKind',
-  'positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale'] as const
+  'positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale', 'placedBy'] as const
 
 /** A save echo is not a new layout. Backend timestamps stay authoritative in
  * SQLite; a timestamp-only echo must not repack the renderer's scene. */
@@ -23,6 +23,16 @@ export function mergeFloorLayoutUpdates(current: FloorLayout[], updates: readonl
   if (!next) return current
   indexes.set(next, nextIndex ?? index)
   return next
+}
+
+/**
+ * Who placed a row Ambio is about to write. A node Ambio places for the first
+ * time is Ambio's; a row it only grows or compresses to fit a newcomer keeps
+ * whoever placed it, so fitting never turns your placement into Ambio's.
+ */
+export function placedByForAutoWrite(current: readonly FloorLayout[]): (nodeType: FloorNodeType, nodeId: string) => FloorPlacedBy {
+  const byKey = new Map(current.map(row => [`${row.nodeType}:${row.nodeId}`, row.placedBy]))
+  return (nodeType, nodeId) => byKey.get(`${nodeType}:${nodeId}`) ?? 'auto'
 }
 
 /** Preserve both collection and entity identities for unchanged parent echoes. */

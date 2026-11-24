@@ -233,15 +233,22 @@ export async function apiSaveFileSource(fileId: string, workspaceId: string, con
   return { status: 'failed', error: body?.error || `Unable to save (${res.status})` }
 }
 
-export async function apiSaveFloorLayouts(workspaceId: string, layouts: Omit<FloorLayout, 'workspaceId' | 'updatedAt'>[]): Promise<FloorLayout[]> {
+export interface FloorLayoutSaveResult {
+  /** The rows as saved, with any rows a departure's gap closing moved. */
+  layouts: FloorLayout[]
+  /** Rows the gap closing moved or shrank, as they were, for Undo. */
+  reflowedBefore: FloorLayout[]
+}
+
+export async function apiSaveFloorLayouts(workspaceId: string, layouts: Omit<FloorLayout, 'workspaceId' | 'updatedAt'>[]): Promise<FloorLayoutSaveResult> {
   const res = await fetch(`${archdWsHttp()}/api/layout/batch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspaceId, layouts }),
   })
   if (!res.ok) throw new Error(await res.text())
-  const result = await res.json() as { revision: number; layouts: FloorLayout[] }
-  return result.layouts
+  const result = await res.json() as { revision: number; layouts: FloorLayout[]; reflowedBefore?: FloorLayout[] }
+  return { layouts: result.layouts, reflowedBefore: result.reflowedBefore ?? [] }
 }
 
 export type MeaningEdit =

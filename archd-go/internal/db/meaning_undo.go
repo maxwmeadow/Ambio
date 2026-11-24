@@ -42,6 +42,9 @@ type undoDetail struct {
 	ParentID       *string  `json:"parentId"`
 	MovedFileIDs   []string `json:"movedFileIds"`
 	MovedSystemIDs []string `json:"movedSystemIds"`
+	// LayoutsBefore are the Floor rows the edit's departures changed, as they
+	// were (meaningBatch.closeGaps). Undo writes them back.
+	LayoutsBefore []FloorLayout `json:"layoutsBefore"`
 }
 
 type undoEvent struct {
@@ -64,9 +67,25 @@ func UndoMeaningEvents(
 		}
 		for _, ev := range events {
 			b.undoing = ev.ID
+			before, err := loadLayoutRows(b.tx, b.workspaceID)
+			if err != nil {
+				return err
+			}
 			if err := b.undo(ev); err != nil {
 				return err
 			}
+			// The inverse edit is a departure of its own; close that gap, then
+			// put back exactly what the edit's departure moved.
+			reflow, err := reflowDepartures(b.tx, b.workspaceID, before)
+			if err != nil {
+				return err
+			}
+			b.recordLayouts(reflow.after)
+			restored, err := restoreLayoutRows(b.tx, b.workspaceID, ev.detail.LayoutsBefore)
+			if err != nil {
+				return err
+			}
+			b.recordLayouts(restored)
 			b.result.Changes = append(b.result.Changes, MeaningChange{Op: "undo", SystemID: ev.SubjectID, Changed: true})
 		}
 		b.undoing = 0

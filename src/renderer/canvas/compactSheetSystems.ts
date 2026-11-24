@@ -155,7 +155,7 @@ export function compactSheetSystems(systems: DbSystem[], files: DbFile[], layout
         parentNodeId: id, parentNodeType: 'system', containmentKind: 'part_of',
         positionX: insets.left / interiorScale + position.x, positionY: insets.top / interiorScale + position.y,
         width: previous?.width ?? node?.width ?? 220, height: previous?.height ?? node?.height ?? 110,
-        scale: previous?.scale ?? 1, interiorScale: previous?.interiorScale ?? 1, updatedAt: previous?.updatedAt ?? 0,
+        scale: previous?.scale ?? 1, interiorScale: previous?.interiorScale ?? 1, placedBy: previous?.placedBy ?? 'auto', updatedAt: previous?.updatedAt ?? 0,
       })
     }
   }

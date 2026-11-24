@@ -239,6 +239,9 @@ func (s *Server) broadcastMeaning(workspaceID string, result db.MeaningResult) {
 	for _, id := range result.DeletedSystemIDs {
 		s.broadcastPatch("system:deleted", map[string]string{"id": id, "workspaceId": workspaceID})
 	}
+	if len(result.Layouts) > 0 {
+		s.broadcastPatch("floor:layouts", &db.FloorLayoutBatchResult{Layouts: result.Layouts}, workspaceID)
+	}
 }
 
 // meaningEditsBetween turns a full system write from an older caller into the

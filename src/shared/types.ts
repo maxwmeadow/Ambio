@@ -390,6 +390,7 @@ export interface InfraPolicies {
 
 export type FloorNodeType = 'system' | 'file' | 'infra' | 'note'
 export type LayoutContainmentKind = 'root' | 'part_of' | 'hosted_by'
+export type FloorPlacedBy = 'auto' | 'hand'
 
 /** Visual Floor geometry, intentionally independent from semantic ownership. */
 export interface FloorLayout {
@@ -417,6 +418,13 @@ export interface FloorLayout {
    * daemon still normalizes a missing value to 1 for older clients.
    */
   interiorScale: number
+  /**
+   * Who set this position and size. `hand`: you dragged or resized it, and
+   * Ambio never moves it. `auto`: Ambio placed it, so it closes up when a
+   * member leaves its frame (archd layout_reflow.go). Required for the same
+   * reason as `interiorScale`: a write replaces the whole row.
+   */
+  placedBy: FloorPlacedBy
   updatedAt: number
 }
 

@@ -216,6 +216,8 @@ test('root nodes use the same collision placement as framed children', () => {
   const settled = plan.updates.find(update => update.nodeId === 'dragged')
   assert.ok(settled.positionX !== 100 || settled.positionY !== 100)
   assert.deepEqual(plan.updates.map(update => update.nodeId), ['dragged'])
+  // Where you let go is yours: a later departure never slides it.
+  assert.equal(settled.placedBy, 'hand')
 })
 
 test('a fragmented same-parent collision performs a deterministic sibling repack', () => {

@@ -86,13 +86,13 @@ func migrateNoteLayouts(database *sql.DB) error {
 // same atomic layout batches used by every other canvas node.
 func GetNoteLayout(database Reader, a Annotation) (*FloorLayout, error) {
 	var row FloorLayout
-	query := `SELECT workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at FROM floor_layouts WHERE workspace_id=? AND node_type='note' AND node_id=?`
+	query := `SELECT workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,'hand' FROM floor_layouts WHERE workspace_id=? AND node_type='note' AND node_id=?`
 	args := []any{a.WorkspaceID, "note:" + a.ID}
 	if a.SheetID != nil {
 		query = strings.Replace(query, "FROM floor_layouts", "FROM sheet_layouts", 1) + " AND sheet_id=?"
 		args = append(args, *a.SheetID)
 	}
-	err := database.QueryRow(query, args...).Scan(&row.WorkspaceID, &row.NodeID, &row.NodeType, &row.ParentNodeID, &row.ParentNodeType, &row.ContainmentKind, &row.PositionX, &row.PositionY, &row.Width, &row.Height, &row.Scale, &row.InteriorScale, &row.UpdatedAt)
+	err := database.QueryRow(query, args...).Scan(&row.WorkspaceID, &row.NodeID, &row.NodeType, &row.ParentNodeID, &row.ParentNodeType, &row.ContainmentKind, &row.PositionX, &row.PositionY, &row.Width, &row.Height, &row.Scale, &row.InteriorScale, &row.UpdatedAt, &row.PlacedBy)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}

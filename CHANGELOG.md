@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- When a system or file leaves a frame, the members Ambio placed close up
+  behind it and the frame tightens around what is left, so no empty hole
+  remains. Anything you placed or sized yourself stays exactly where it is,
+  and Undo puts everything back.
+
 - Fixed a brief flash of reply text while the Working timeline closes.
 
 - Agent turns open their Working timeline automatically and show thinking
