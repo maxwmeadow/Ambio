@@ -513,6 +513,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-25 `drawings-header-sheet-count` Remove the overlay sheet count from the Drawings header. (`main`)
 - 2026-11-25 `dictation-restore-composer` Bring back the editable composer as soon as recording stops and complete transcription in the background. (`main`)
 - 2026-11-24 `dictation-waveform` Replace the recording indicator and composer toolbar with a live microphone waveform and dictation controls during capture. (`main`)
 - 2026-11-24 `live-dictation` Show on-device transcription in the composer while recording. Finish commits the transcript and Cancel restores the draft. (`main`)

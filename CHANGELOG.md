@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Simplified the Drawings header by removing the sheet count.
+
 - Click the project name in the toolbar to switch projects from Map or Code.
 
 - Dictate messages with the microphone beside Send. A waveform shows your

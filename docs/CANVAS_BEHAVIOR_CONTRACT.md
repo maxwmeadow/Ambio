@@ -1090,6 +1090,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
+- The rail header reads Drawings.
 - The saved project title is a switcher button immediately left of the branch
   control on Map and Code. It opens the available registered projects and marks
   the current one. Long titles truncate with the full name on hover. Changing

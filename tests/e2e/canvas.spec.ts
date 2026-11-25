@@ -2686,6 +2686,7 @@ test('preserves sheet rail hierarchy, layer visibility, and Floor navigation', a
   const runtime = rail.getByRole('button', { name: 'Runtime Draft', exact: true })
   const expand = rail.getByRole('button', { name: 'Expand Runtime Draft' })
 
+  await expect(rail.locator('.ambio-sheet-rail__titlebar')).toHaveText('Drawings')
   await expect(rail.getByText('Live model', { exact: true })).toBeVisible()
   await expect(rail.getByText('Overlay sheets', { exact: true })).toBeVisible()
   await expect(rail.getByText('STR', { exact: true })).toHaveCount(0)

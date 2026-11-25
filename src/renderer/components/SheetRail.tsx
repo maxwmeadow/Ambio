@@ -393,12 +393,7 @@ export function SheetRail() {
 
   return (
     <aside className="ambio-sheet-rail" aria-label="Drawings">
-      <header className="ambio-sheet-rail__titlebar">
-        <span>Drawings</span>
-        <span className="ambio-sheet-rail__title-meta" aria-label={`${activeSheets.length} overlay sheets`}>
-          {String(activeSheets.length).padStart(2, '0')} SHEETS
-        </span>
-      </header>
+      <header className="ambio-sheet-rail__titlebar">Drawings</header>
 
       <div className="ambio-sheet-rail__section-label">
         <span>Live model</span>
