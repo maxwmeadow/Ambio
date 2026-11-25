@@ -31,14 +31,6 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
   // Whether a new conversation's Build gets a worktree of its own
   // (GIT_AND_PROJECT_SHAPES stage 4), remembered per project; registered in
   // projectLocalState.
-  const [where, setWhereState] = useState<'here' | 'worktree'>('here')
-  useEffect(() => {
-    try { setWhereState(localStorage.getItem(`delivery_where_${workspaceId}`) === 'worktree' ? 'worktree' : 'here') } catch { setWhereState('here') }
-  }, [workspaceId])
-  const setWhere = (next: 'here' | 'worktree') => {
-    setWhereState(next)
-    try { localStorage.setItem(`delivery_where_${workspaceId}`, next) } catch { /* this window only, then */ }
-  }
   const lock = useRef(false)
   const workspace = useRef(workspaceId)
   workspace.current = workspaceId
@@ -133,7 +125,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       return true
     } catch (error) { if (workspace.current === workspaceId) setNotice(String(error)); return false }
   }
-  return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, notice, setNotice, busy, deliver, stop, where, setWhere }
+  return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, notice, setNotice, busy, deliver, stop }
 }
 
 export function deliveryAction(host?: DeliveryHost, hostId = ''): string {

@@ -10,6 +10,7 @@ import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignI
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
+import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
 import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
 import type { DesktopIntegrationStatus } from './desktopIntegration'
@@ -22,6 +23,12 @@ import type { ChangedFile, HistoryFileVersions, HistoryList, HistorySource } fro
 
 // Expose a safe API to the renderer process
 contextBridge.exposeInMainWorld('ambio', {
+  dictation: {
+    begin: id => ipcRenderer.invoke('dictation:begin', id),
+    captured: id => ipcRenderer.invoke('dictation:captured', id),
+    transcribe: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:transcribe', id, samples, vocabulary),
+    cancel: id => ipcRenderer.invoke('dictation:cancel', id),
+  } satisfies DictationBridge,
   terminal: {
     profiles: () => ipcRenderer.invoke('terminal:profiles'),
     locateProfile: () => ipcRenderer.invoke('terminal:locate-profile'),
@@ -468,6 +475,7 @@ declare global {
       selectChatGPTModel: (slug: string) => Promise<ChatGPTState>
       manageChatGPTUsage: () => Promise<void>
       chatProviders: () => Promise<ChatProvider[]>
+      dictation: DictationBridge
       saveChatProvider: (input: ChatProviderInput) => Promise<ChatProvider>
       testChatProvider: (input: ChatProviderInput) => Promise<ChatConnectionTest>
       removeChatProvider: (id: string) => Promise<void>

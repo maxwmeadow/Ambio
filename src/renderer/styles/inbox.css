@@ -179,6 +179,14 @@
 .ambio-inbox .ambio-inbox__mode-button:hover:not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
 .ambio-inbox .ambio-inbox__mode-button[data-on] { border-color: #3c7d76; background: #dfeae6; color: #1f4f43; }
 .ambio-inbox .ambio-inbox__mode-button svg { color: #5c6b63; }
+.ambio-inbox .ambio-inbox__dictate { display: grid; place-items: center; flex: none; width: 32px; height: 28px; margin-left: auto; border: 1px solid #a9b0ac; background: #f7f6f1; color: #365a50; }
+.ambio-inbox .ambio-inbox__mode + .ambio-inbox__dictate { margin-left: 0; }
+.ambio-inbox .ambio-inbox__dictate:hover:not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
+.ambio-inbox .ambio-inbox__dictate[data-recording],
+.ambio-inbox .ambio-inbox__dictate[data-recording]:hover { border-color: #a3453a; background: #f3ded8; color: #963a30; }
+.ambio-inbox__dictation-status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 4px 12px; color: var(--inbox-ink); font: 11px var(--font-ui, sans-serif); }
+.ambio-inbox__dictation-status[data-recording] > span::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #a3453a; }
+.ambio-inbox__dictation-status > [role='alert'] { color: #963a30; }
 .ambio-inbox .ambio-inbox__send { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #285e53; box-shadow: inset 1px 1px #6caaa0, inset -1px -1px #23473f; color: white; background: #3c7d76; }
 .ambio-inbox .ambio-inbox__send:hover:not(:disabled) { background: #2b655a; color: white; }
 .ambio-inbox .ambio-inbox__send:disabled { color: #899a90; background: #d8dfd5; border-color: #a0ada1; box-shadow: inset 1px 1px #eef0e8; opacity: 1; }

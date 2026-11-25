@@ -27,7 +27,7 @@ const KEYS = [
   DELIVERY_HOST_KEY,
   SETUP_STEP_KEY,
   (id: string) => `ambio:setup-mapping:${id}`,
-  // Where agents Ambio starts work: here or their own worktree.
+  // Older releases saved Worktree per project. Remove that legacy preference.
   (id: string) => `delivery_where_${id}`,
   (id: string) => `ambio:agent-queue:${id}`,
   // Which other checkouts the Floor draws (store/checkoutStore.ts).

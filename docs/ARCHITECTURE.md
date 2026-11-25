@@ -1010,6 +1010,15 @@ the transcript. Ambio chat and routes without live steering stop the active
 turn and send the correction as a new message in the same conversation.
 The composer shares one slot for Send and Stop. The CLI turn card appears as
 soon as Send is pressed, with the same message ID through save and launch.
+
+The Dictate button opens an audio-only permission request from the trusted
+renderer. An AudioWorklet captures up to 60 seconds of mono PCM, and Electron
+pipes its WAV representation to a bundled `whisper.cpp` child process. Builds
+verify and bundle the quantized multilingual Whisper Base and Silero speech
+detector weights. Transcription runs offline and returns an editable draft.
+Ambio holds recordings in memory and discards them on cancellation, close,
+or conversation changes. `/worktree` sets the launch destination for an
+eligible new Build draft. The draft shows a removable Worktree chip.
 During an active turn, Send queues the follow-up in the transcript with a
 Steer now action under its text. `SendToAgentDialog` saves queued
 messages and their destinations per workspace. It dispatches in conversation

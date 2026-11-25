@@ -4,6 +4,7 @@ import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
+import { dictationWav } from '../../electron/dictation'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
@@ -92,14 +93,22 @@ const SENDS_A_MESSAGE = new Set([
   'a map change the code disagrees with offers the work order that makes it match',
   'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
   'a message goes as written; /plan asks for a plan first, for that message only',
+  '/worktree configures an eligible new conversation',
 ])
+const DICTATION_TEST = 'dictation opens and releases the microphone, preserving the draft on cancellation or silence'
 
 test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
+  const args = ['.']
+  if (testInfo.title === DICTATION_TEST) {
+    const audio = join(isolated.home, 'silence.wav')
+    writeFileSync(audio, dictationWav(new Int16Array(16_000)))
+    args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}`)
+  }
   app = await electron.launch({
-    args: ['.'],
+    args,
     env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
   page = await app.firstWindow()
@@ -4836,6 +4845,58 @@ test('a message goes as written; /plan asks for a plan first, for that message o
   await expect.poll(() => sent.length).toBe(2)
   expect(sent[1]).toMatchObject({ note: 'Go ahead with that', mode: 'build' })
   await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+})
+
+test(DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const getUnrequestedMicrophone = () => page.evaluate(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach(track => track.stop())
+      return 'granted'
+    } catch (error) { return (error as DOMException).name }
+  })
+  await box.fill('Keep this draft.')
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(inbox.getByText('Recording…')).toBeVisible()
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(inbox.getByText('Recording…')).toHaveCount(0)
+  await expect(box).toHaveValue('Keep this draft.')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(inbox.getByText('Recording…')).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
+  await expect(box).toHaveValue('Keep this draft.')
+})
+
+test('/worktree configures an eligible new conversation', async () => {
+  await page.route(/\/api\/checkouts\?/, route => route.fulfill({ json: {
+    workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [{
+      rootId: 'root_demo', path: '/code/ambio', branch: 'main', headState: 'commit',
+      isPrimary: true, isFocused: true, changedFiles: 0, ahead: 0, behind: 0, agents: [], overlay: [],
+    }],
+  } }))
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('ambio:checkouts-changed'))
+    window.dispatchEvent(new Event('ambio:open-agent-dispatch'))
+  })
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  await agentMenu(inbox).choose('claude-code')
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const chip = inbox.getByRole('button', { name: 'Worktree. Remove' })
+  await expect(chip).toHaveCount(0)
+  await box.fill('/worktree')
+  await expect(inbox.getByRole('option', { name: /^\/worktree/ })).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('')
+  await expect(chip).toBeVisible()
+  await chip.click()
+  await expect(chip).toHaveCount(0)
 })
 
 test('New System Here draws a planned system on a new sheet, ready to send', async () => {

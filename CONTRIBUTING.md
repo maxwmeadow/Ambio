@@ -12,8 +12,8 @@ contains before pasting.
 ## Development setup
 
 Everything you need to build and run Ambio is in the
-[README](README.md#development-setup): Node (see `.nvmrc`), Go, Git and a C
-toolchain.
+[README](README.md#development-setup): Node (see `.nvmrc`), Go, Git, CMake
+and a C/C++ toolchain.
 
 ```bash
 npm install

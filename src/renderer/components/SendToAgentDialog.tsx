@@ -35,9 +35,11 @@ import { UsagePanel } from './UsagePanel'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
+import { useComposerDictation } from './useComposerDictation'
 import '../styles/inbox.css'
 
 const NO_TITLES: Record<string, string> = {}
+const NOTE_LIMIT = 16_000
 const sendError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
@@ -112,6 +114,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }, [isOpen, graph.workspaceId, requestedConversation])
   // Every turn is just the request; /plan asks for a plan first, for the next message only (DECISIONS 2026-11-23).
   const [planNext, setPlanNext] = useState(false)
+  const [worktreeNext, setWorktreeNext] = useState(false)
   const mode: WorkOrderMode = planNext ? 'propose' : 'build'
   const [pickerOpen, setPickerOpen] = useState(false)
   // The / menu: the highlighted row, and whether Escape put it away for this command.
@@ -315,8 +318,9 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
-  const worktreeOffered = !!runHost && canWorktree && !current
-  const where = worktreeOffered && mode === 'build' ? delivery.where : 'here'
+  const worktreeOffered = !!runHost && canWorktree && !currentThreadId && mode === 'build' && !locked
+  const where = worktreeOffered && worktreeNext ? 'worktree' : 'here'
+  useLayoutEffect(() => { setWorktreeNext(false) }, [graph.workspaceId, currentThreadId])
   const chatVersion = chat.snapshot ? `${chat.snapshot.conversation.state}:${chat.snapshot.approvals.length}:${chat.snapshot.questions.length}:${chat.snapshot.messages.map(message => `${message.id}:${message.parts.map(part => `${part.text.length}${part.state ?? ''}`).join(',')}`).join('|')}` : ''
   const messageVersion = shown.map(message => `${message.id}:${message.status}:${message.reply?.createdAt ?? ''}:${message.review?.id ?? ''}:${message.sessions?.map(session => `${session.id}:${session.endedAt}:${session.notes.length}`).join(',') ?? ''}`).join('|')
   // A turn under way grows as its agent works; the view follows it while the person is at the bottom.
@@ -378,6 +382,31 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // What goes with the message: the map selection, then attached code it does not already hold.
   const outgoing = [...selection, ...attachedCode.filter(ref => !selection.includes(ref))]
   const effectiveSelection = retry.current?.selection ?? outgoing
+  const dictationScope = isOpen && graph.workspaceId && !locked && (!caseTarget || caseAvailable)
+    ? JSON.stringify([graph.workspaceId, currentThreadId, caseTarget?.id])
+    : ''
+  const vocabulary = [graph.name, ...outgoing.filter(ref => !attachmentOf(ref)).slice(0, 8).map(ref => referenceTarget(ref).label)].filter(Boolean).join(', ')
+  const dictation = useComposerDictation(dictationScope, vocabulary, (transcript, selection) => {
+    const input = textarea.current
+    if (!input) return
+    const draft = input.value
+    const sameDraft = draft === selection.text
+    const before = draft.slice(0, sameDraft ? selection.start : draft.length)
+    const after = sameDraft ? draft.slice(selection.end) : ''
+    const prefix = before && !/\s$/.test(before) ? ' ' : ''
+    const suffix = after && !/^[\s.,!?;:)]/.test(after) ? ' ' : ''
+    const available = NOTE_LIMIT - before.length - after.length - prefix.length - suffix.length
+    if (available <= 0) return 'The draft is full. Shorten it before dictating again.'
+    const inserted = prefix + transcript.slice(0, available).trimEnd() + suffix
+    setNote(before + inserted + after)
+    setCommandsDismissed(true)
+    requestAnimationFrame(() => {
+      if (textarea.current !== input) return
+      input.focus()
+      input.setSelectionRange(before.length + inserted.length, before.length + inserted.length)
+    })
+    return transcript.length > available ? 'Only part of the transcript fit in the draft.' : undefined
+  })
 
   const openTurn = shown.findLast(message => runWorking(latestRun(message.id)))
   const openRun = openTurn ? latestRun(openTurn.id) : undefined
@@ -400,7 +429,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }
   const queuedForThread = queue.filter(item => item.threadId === currentThreadId && item.id !== launching?.message.id)
   const clearDraft = () => {
-    setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); setPlanNext(false)
+    setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); setPlanNext(false); setWorktreeNext(false)
     nearBottom.current = true
   }
   const chatDraft = (): ChatTurnDraft => ({
@@ -578,19 +607,20 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const agentOwn = agentCommands.filter(command => !AMBIO_COMMANDS.some(ambio => ambio.name === command.name))
   const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
-    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
+    ...matchCommands(typed, AMBIO_COMMANDS.filter(command => command.name !== 'worktree' || worktreeOffered), by).map(command => ({ ...command, ambio: true })),
     ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
   ]
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
+  const commandsOpen = typed !== null && !dictation.status && !commandsDismissed && commandRows.length > 0
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
     setNote('')
     const name = row.name as AmbioCommandName
-    if (name === 'plan') setPlanNext(true)
+    if (name === 'plan') { setPlanNext(true); setWorktreeNext(false) }
+    else if (name === 'worktree') setWorktreeNext(true)
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
     else if (name === 'attach') { setPickerOpen(true); return }
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
@@ -601,6 +631,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (dictation.status) return
     if (caseTarget) {
       if (sendLock.current || sendingCase || !note.trim()) return
       if (!caseAvailable) { setError('This investigation has ended or changed. Your draft is kept.'); return }
@@ -784,7 +815,10 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
         chat: toChat ? { service: chatProvider?.name ?? 'this service', auth: chatProvider?.auth, keyMissing: !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl) } : undefined }))}
       {!caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
-      <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined}
+      <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
+        if (event.key !== 'Escape' || !dictation.status) return
+        event.preventDefault(); event.stopPropagation(); dictation.cancel(); textarea.current?.focus()
+      }}
         // Files and folders dropped on the message box go with the message.
         onDragOver={event => { if (caseTarget || locked || !event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropping(true) }}
         onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false) }}
@@ -804,11 +838,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictation.status} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
-            if (caseTarget) return
+            if (caseTarget || dictation.status) return
             const files = [...event.clipboardData.files]
             if (files.length) { event.preventDefault(); void attachTransfer(files).catch(attachFailed); return }
             const text = event.clipboardData.getData('text/plain')
@@ -816,8 +850,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
             event.preventDefault()
             void window.ambio.saveAttachment(graph.workspaceId, { kind: 'text', text }).then(item => attachOutside([item]), attachFailed)
           }}
-          maxLength={16000} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          maxLength={NOTE_LIMIT} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
+          if (dictation.status || event.nativeEvent.isComposing || event.keyCode === 229) return
           if (commandsOpen) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
@@ -830,6 +864,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
           if (!caseTarget && event.key === '@' && (event.currentTarget.selectionStart === 0 || /\s/.test(note[event.currentTarget.selectionStart - 1]))) { event.preventDefault(); setPickerOpen(true) }
         }} />
+        {(dictation.status || dictation.error) && <div className="ambio-inbox__dictation-status" data-recording={dictation.status === 'recording' || undefined}>
+          <span role={dictation.error ? 'alert' : 'status'}>{dictation.error || (dictation.status === 'recording' ? 'Recording…' : dictation.status === 'starting' ? 'Starting microphone…' : 'Transcribing on this device…')}</span>
+          <button type="button" className="ambio-inbox__icon" aria-label={dictation.error ? 'Dismiss dictation message' : 'Cancel dictation'}
+            title={dictation.error ? 'Dismiss' : 'Cancel dictation (Esc)'} onClick={() => { if (dictation.error) dictation.dismissError(); else dictation.cancel(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
+        </div>}
         {!caseTarget && toChat && chatProvider?.auth === 'chatgpt' && <div className="ambio-chat__plan">Using ChatGPT plan, <button type="button" onClick={() => void window.ambio.manageChatGPTUsage()}>Manage usage</button></div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`}>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
@@ -855,11 +894,21 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           onSetUpChat={() => window.dispatchEvent(new Event(OPEN_MODEL_SERVICES))}
           fixed={chatCurrent ? { label: chatAgentLabel(chatProvider, chatCurrent.model), guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
-          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
-          worktree={worktreeOffered ? { on: delivery.where === 'worktree', onChange: on => delivery.setWhere(on ? 'worktree' : 'here') } : undefined} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}
+          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || !!dictation.status || inProgress && !hasDraft}
+          worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}
+          <button className="ambio-inbox__dictate" type="button" data-recording={dictation.status === 'recording' || undefined}
+            aria-label={dictation.status === 'recording' ? 'Finish dictation' : 'Dictate'} title={dictation.status === 'recording' ? 'Finish dictation' : 'Dictate on this device'}
+            disabled={!dictationScope || dictation.status === 'starting' || dictation.status === 'transcribing'}
+            onClick={() => {
+              const input = textarea.current
+              if (dictation.status === 'recording') dictation.finish()
+              else if (input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
+            }}>
+            <InboxIcon name={dictation.status === 'recording' ? 'stop' : 'mic'} size={16} />
+          </button>
           <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
-            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
+            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.status || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
             onClick={stopButton ? () => { if (!sendLock.current && !stopping) void stopCurrent() } : undefined}>
             <InboxIcon name={stopButton ? 'stop' : retry.current && !sending ? 'retry' : 'send'} size={stopButton ? 15 : 19} />
           </button>
@@ -928,23 +977,21 @@ function PermissionCard({ request, hostLabel }: { request: AgentPermissionReques
   </section>
 }
 
-/** What is being asked for, as one button beside Send that opens the choices. */
 /**
  * What this message does beyond being sent: a plan first (set with /plan, for
  * this message only), and, on a conversation's first turn to an agent Ambio
  * starts, a worktree of its own (GIT_AND_PROJECT_SHAPES stage 4).
  */
-function TurnOptions({ plan, onClearPlan, disabled, worktree }: { plan: boolean; onClearPlan: () => void; disabled: boolean; worktree?: { on: boolean; onChange: (on: boolean) => void } }) {
+function TurnOptions({ plan, onClearPlan, disabled, worktree, onClearWorktree }: { plan: boolean; onClearPlan: () => void; disabled: boolean; worktree: boolean; onClearWorktree: () => void }) {
   if (!plan && !worktree) return null
   return <div className="ambio-inbox__mode">
     {plan && <button type="button" className="ambio-inbox__mode-button" data-on="true" disabled={disabled} onClick={onClearPlan}
       aria-label="Plan first. Remove" title="The agent plans this and waits for your go-ahead before changing anything. Click to send it as an ordinary message.">
       Plan<InboxIcon name="close" size={10} />
     </button>}
-    {worktree && <button type="button" className="ambio-inbox__mode-button" aria-pressed={worktree.on} data-on={worktree.on || undefined} disabled={disabled}
-      onClick={() => worktree.onChange(!worktree.on)}
-      title="Works in a worktree of its own on a new ambio/ branch, leaving this checkout alone, so several agents can work at once. Apply or discard its work from the branch menu.">
-      Worktree
+    {worktree && <button type="button" className="ambio-inbox__mode-button" data-on="true" disabled={disabled}
+      onClick={onClearWorktree} aria-label="Worktree. Remove" title="Start this conversation in its own worktree. Click to use the current checkout.">
+      Worktree<InboxIcon name="close" size={10} />
     </button>}
   </div>
 }

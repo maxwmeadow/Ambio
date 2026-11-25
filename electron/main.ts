@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -147,6 +148,17 @@ process.on('uncaughtException', error => console.error('[main] uncaught exceptio
 process.on('unhandledRejection', reason => console.error('[main] unhandled rejection:', reason))
 
 let mainWindow: BrowserWindow | null = null
+const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
+
+function isMainRenderer(contents: Electron.WebContents | null, url: string | undefined, isMainFrame: boolean): boolean {
+  if (contents !== mainWindow?.webContents || !isMainFrame || !url) return false
+  const page = new URL(url)
+  page.search = ''
+  page.hash = ''
+  return DEV_SERVER_URL
+    ? page.origin === new URL(DEV_SERVER_URL).origin
+    : page.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
+}
 let spellingMenuId = 0
 let spellingMenu: { id: number; word: string; suggestions: string[] } | undefined
 function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
@@ -1011,6 +1023,7 @@ function createWindow(): void {
     console.error(`[main] renderer failed to load: ${code} ${desc} url=${url}`)
   })
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     console.error('[main] renderer process gone:', details.reason, details.exitCode)
@@ -1020,12 +1033,14 @@ function createWindow(): void {
   })
 
   mainWindow.on('closed', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     mainWindow = null
     void agentSignIn?.cancelAll()
   })
   mainWindow.webContents.on('did-start-loading', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
   })
@@ -1171,14 +1186,24 @@ function setupIPC(): void {
   const trustedMainHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
       const frame = event.senderFrame
-      const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
-      const page = frame ? new URL(frame.url) : undefined
-      if (page) { page.search = ''; page.hash = '' }
-      const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
+      if (!isMainRenderer(event.sender, frame?.url, frame === event.sender.mainFrame)) throw new Error('Untrusted app request.')
       return handler(...args)
     })
   }
+  trustedMainHandler('dictation:begin', async (id: unknown) => {
+    dictation.begin(id)
+    try {
+      if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) {
+        throw new Error('Microphone access is off. Allow Ambio in System Settings → Privacy & Security → Microphone.')
+      }
+    } catch (error) {
+      dictation.cancel(id)
+      throw error
+    }
+  })
+  trustedMainHandler('dictation:captured', (id: unknown) => dictation.captured(id))
+  trustedMainHandler('dictation:transcribe', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary))
+  trustedMainHandler('dictation:cancel', (id: unknown) => dictation.cancel(id))
   const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     trustedMainHandler(channel, (...args) => {
       if (IS_E2E && channel !== 'chatgpt:state') throw new Error('Live ChatGPT operations are disabled in automated app tests.')
@@ -1391,6 +1416,7 @@ function setupIPC(): void {
       detail: 'Every project map, layout, sheet and change history, your settings, and the logs are deleted from this computer, and Ambio restarts. Your code is not touched. Agent connections stay until you remove them in Settings → Agents.',
     })
     if (answer.response !== 0) return false
+    dictation.reset()
     chatgpt.cancelSignIn()
     quitting = true
     await agentChat?.close()
@@ -2736,9 +2762,15 @@ app.whenReady().then(() => {
       callback({ requestHeaders: details.requestHeaders })
     },
   )
-  // Ambio needs no camera, microphone, location, notifications or similar.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  // The composer opens its microphone stream during a user-initiated capture.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const media = 'mediaTypes' in details ? details.mediaTypes : undefined
+    callback(permission === 'media' && dictation.wantsMicrophone && media?.length === 1 && media[0] === 'audio'
+      && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
+  })
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && dictation.wantsMicrophone && details.mediaType === 'audio'
+    && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
 
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
@@ -2798,6 +2830,7 @@ app.on('window-all-closed', () => {
 
 let chatShutdownComplete = false
 app.on('before-quit', event => {
+  dictation.reset()
   terminals.close()
   if (!chatShutdownComplete) {
     event.preventDefault()
@@ -2813,6 +2846,7 @@ app.on('before-quit', event => {
 })
 
 const shutdownOnSignal = () => {
+  dictation.reset()
   terminals.close()
   quitting = true
   void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { stopArchd(); process.exit(0) })
