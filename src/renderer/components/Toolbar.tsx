@@ -15,6 +15,7 @@ import { currentPlatform, emitCommand, useCommandHandlers } from '../app/command
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
+import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
 import { usePresence } from './ui/usePresence'
 import { InboxIcon } from './InboxIcon'
@@ -126,10 +127,7 @@ export function Toolbar({
         {/* Project and view tools on the left, search and panel controls on the right. */}
         <div className="ambio-command-strip__start">
           <div className="ambio-location" aria-label="Where you are">
-            {projectName && <div className="ambio-project-readout" aria-label="Current project" title={projectName}>
-              <span>Project</span>
-              <strong>{projectName}</strong>
-            </div>}
+            {projectName && <ProjectSwitcher key={workspaceId} workspaceId={workspaceId} projectName={projectName} />}
             {/* Boundaried: a malformed checkouts response once blanked the whole
                 workbench through the panel this replaced. */}
             <ErrorBoundary fallback={null}>

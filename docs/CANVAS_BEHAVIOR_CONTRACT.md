@@ -1090,10 +1090,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
-- The saved project title appears immediately left of the branch control on
-  both surfaces (Max, November 3). Long titles truncate with the full name on
-  hover; changing the project or its name updates the readout. The branch
-  control retains its existing appearance and behavior.
+- The saved project title is a switcher button immediately left of the branch
+  control on Map and Code. It opens the available registered projects and marks
+  the current one. Long titles truncate with the full name on hover. Changing
+  the project or its name updates the button.
 - Reads lasting over 1.5 seconds show progress and Stop in the interruption
   lane; quick reads stay quiet. Interrupted live updates show a useful recovery
   notice after 3 seconds. Completion and reconnection clear their notices.

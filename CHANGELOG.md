@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Click the project name in the toolbar to switch projects from Map or Code.
+
 - Dictate messages with the microphone beside Send. A waveform shows your
   microphone input while words appear in the draft. Stop brings back the
   composer immediately while Ambio recognizes the last words on your device.

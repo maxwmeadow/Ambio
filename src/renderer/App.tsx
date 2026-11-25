@@ -929,7 +929,7 @@ export default function App() {
     }
   }, [])
 
-  // File → Open Recent, from the native menu or the title-bar menu.
+  // The toolbar switcher and both File menus share the project open flow.
   useOpenRecent(projectId => {
     void (async () => {
       const project = (await window.ambio?.listRecentProjects())?.find(candidate => candidate.id === projectId)

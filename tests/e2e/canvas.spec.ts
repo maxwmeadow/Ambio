@@ -4363,7 +4363,7 @@ test('a pasted Markdown spec becomes a draft sheet, and a sheet copies out as Ma
 })
 
 test('project chrome stays quiet and chat uses the reclaimed footer space', async () => {
-  const project = page.getByLabel('Current project', { exact: true })
+  const project = page.getByRole('button', { name: /^Switch project,/ })
   await expect(project).toContainText('Ambio Canvas Fixture')
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar.png' })
   await expect(page.getByRole('contentinfo', { name: 'Application status' })).toHaveCount(0)
@@ -4396,6 +4396,35 @@ test('project chrome stays quiet and chat uses the reclaimed footer space', asyn
     return Math.abs(600 - box!.y - box!.height)
   }).toBeLessThan(2)
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar-narrow.png' })
+})
+
+test('the toolbar project title switches projects from Map and Code', async () => {
+  const title = page.getByRole('button', { name: 'Switch project, Ambio Canvas Fixture' })
+  const picker = page.getByRole('dialog', { name: 'Switch project' })
+  const other = picker.getByRole('button', { name: /^shopfront/ })
+  await title.press('Enter')
+  await expect(title).toHaveAttribute('aria-expanded', 'true')
+  await expect(picker.getByRole('button', { name: /^Ambio Canvas Fixture/ })).toHaveAttribute('aria-current', 'true')
+  await expect(other).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(title).toBeFocused()
+
+  await title.click()
+  await expect(other).toBeVisible()
+  await page.keyboard.press('Tab')
+  await page.keyboard.press('Tab')
+  await expect(other).toBeFocused()
+  await page.keyboard.press('Enter')
+  const switchedTitle = page.getByRole('button', { name: 'Switch project, shopfront' })
+  await expect(switchedTitle).toBeVisible()
+  await expect(picker).toBeHidden()
+  await expect(page.getByRole('button', { name: 'Code', exact: true })).toHaveAttribute('aria-pressed', 'true')
+
+  await switchedTitle.click()
+  await picker.getByRole('button', { name: /^Ambio Canvas Fixture/ }).click()
+  await expect(title).toBeVisible()
+  await expect(picker).toBeHidden()
 })
 
 test('long project reads expose progress and Stop, then disappear on completion', async () => {
@@ -5802,7 +5831,7 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await expect(page.locator('.ambio-sheet-rail')).toBeHidden()
   await expect(toolbar.getByRole('group', { name: 'Canvas tool' })).toHaveCount(0)
-  await expect(toolbar.getByLabel('Current project')).toBeVisible()
+  await expect(toolbar.getByRole('button', { name: /^Switch project,/ })).toBeVisible()
   await expect(code).toHaveAttribute('aria-pressed', 'true')
   const area = (await page.locator('.ambio-workspace').boundingBox())!
   const full = (await workspace.boundingBox())!
