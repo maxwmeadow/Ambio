@@ -7,9 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Dictate messages with the microphone beside Send. Words appear in your
-  draft as you speak, with transcription running on your device. Use /worktree to
-  start an eligible new conversation in its own checkout.
+- Dictate messages with the microphone beside Send. A waveform shows your
+  microphone input while words appear in the draft. Transcription runs on your
+  device. Use /worktree to start an eligible new conversation in its own checkout.
 - When a system or file leaves a frame, the members Ambio placed close up
   behind it and the frame tightens around what is left, so no empty hole
   remains. Anything you placed or sized yourself stays exactly where it is,

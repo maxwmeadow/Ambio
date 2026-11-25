@@ -6,6 +6,7 @@ import captureModule from './dictationCapture.worklet.js?worker&url'
 
 export type DictationSelection = { text: string; start: number; end: number }
 type CaptureRequest = 'preview' | 'finish'
+type AudioCapture = { analyser: AnalyserNode; request(kind: CaptureRequest): Promise<Int16Array> }
 type Run = {
   id: string
   controller: AbortController
@@ -13,12 +14,12 @@ type Run = {
   vocabulary: string
   preview: string
   timer?: number
-  capture?: (kind: CaptureRequest) => Promise<Int16Array>
+  capture?: AudioCapture
 }
-type Status = 'starting' | 'recording' | 'transcribing'
+type Phase = { status: 'starting' | 'transcribing' } | { status: 'recording'; analyser: AnalyserNode }
 const PREVIEW_INTERVAL_MS = 1250
 
-async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => void) {
+async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => void): Promise<AudioCapture> {
   const { signal } = run.controller
   if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone capture is unavailable.')
   const stream = await navigator.mediaDevices.getUserMedia({
@@ -53,13 +54,15 @@ async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => 
       const { id, samples } = event.data
       if (samples instanceof Int16Array) pending.get(id)?.(samples)
     }
-    context.createMediaStreamSource(stream).connect(processor)
+    const analyser = context.createAnalyser()
+    analyser.fftSize = 1024
+    context.createMediaStreamSource(stream).connect(analyser).connect(processor)
     // Pull samples through the graph. The processor's output is silent.
     processor.connect(context.destination)
     await context.resume()
     signal.throwIfAborted()
     if (!stream.active) throw new Error('The microphone disconnected.')
-    return async (kind: CaptureRequest) => {
+    const requestSamples = async (kind: CaptureRequest) => {
       try {
         const waiting = AbortSignal.any([signal, AbortSignal.timeout(2_000)])
         waiting.throwIfAborted()
@@ -81,6 +84,7 @@ async function captureAudio(run: Run, onLimit: () => void, onDeviceEnded: () => 
         if (kind === 'finish') stop()
       }
     }
+    return { analyser, request: requestSamples }
   } catch (error) {
     stop()
     throw error
@@ -105,7 +109,7 @@ export function useComposerDictation(
   vocabulary: string,
   insert: (text: string, selection: DictationSelection) => string | undefined,
 ) {
-  const [status, setStatus] = useState<Status>()
+  const [phase, setPhase] = useState<Phase>()
   const [error, setError] = useState('')
   const [preview, setPreview] = useState<{ text: string; selection: DictationSelection }>()
   const active = useRef<Run>()
@@ -120,13 +124,13 @@ export function useComposerDictation(
   }
 
   useLayoutEffect(() => {
-    setStatus(undefined)
+    setPhase(undefined)
     setError('')
     setPreview(undefined)
     const onVisibilityChanged = () => {
       if (!document.hidden || !active.current) return
       release(active.current)
-      setStatus(undefined)
+      setPhase(undefined)
       setPreview(undefined)
     }
     document.addEventListener('visibilitychange', onVisibilityChanged)
@@ -139,7 +143,7 @@ export function useComposerDictation(
   const end = (run: Run, message = '') => {
     if (active.current !== run) return
     release(run)
-    setStatus(undefined)
+    setPhase(undefined)
     setError(message)
     setPreview(undefined)
   }
@@ -150,7 +154,7 @@ export function useComposerDictation(
       if (active.current !== run || !capture) return
       const stillRecording = () => active.current === run && run.capture === capture
       try {
-        const samples = await capture('preview')
+        const samples = await capture.request('preview')
         if (!stillRecording()) return
         const text = await window.ambio.dictation.preview(run.id, samples, run.vocabulary)
         if (stillRecording() && text && text !== run.preview) {
@@ -170,9 +174,9 @@ export function useComposerDictation(
     if (active.current !== run || !capture) return
     run.capture = undefined
     window.clearTimeout(run.timer)
-    setStatus('transcribing')
+    setPhase({ status: 'transcribing' })
     try {
-      const samples = await capture('finish')
+      const samples = await capture.request('finish')
       if (active.current !== run) return
       const text = await window.ambio.dictation.transcribe(run.id, samples, run.vocabulary)
       if (active.current !== run) return
@@ -194,13 +198,13 @@ export function useComposerDictation(
     }
     active.current = run
     setError('')
-    setStatus('starting')
+    setPhase({ status: 'starting' })
     try {
       await window.ambio.dictation.begin(run.id)
       run.controller.signal.throwIfAborted()
       run.capture = await captureAudio(run, () => { void finish(run) }, () => end(run, 'The microphone disconnected.'))
       if (active.current === run) {
-        setStatus('recording')
+        setPhase({ status: 'recording', analyser: run.capture.analyser })
         schedulePreview(run)
       }
     } catch (error) {
@@ -209,7 +213,7 @@ export function useComposerDictation(
   }
 
   return {
-    status, error, preview, start,
+    phase, error, preview, start,
     finish: () => { if (active.current) void finish(active.current) },
     cancel: () => { if (active.current) end(active.current) },
     dismissError: () => setError(''),

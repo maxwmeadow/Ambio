@@ -4856,6 +4856,8 @@ test(DICTATION_TEST, async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
   const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const attach = inbox.getByRole('button', { name: 'Attach context', exact: true })
   const getUnrequestedMicrophone = () => page.evaluate(async () => {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
@@ -4866,13 +4868,15 @@ test(DICTATION_TEST, async () => {
   await box.fill('Keep this draft.')
   expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
   await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
-  await expect(inbox.getByText('Recording…')).toBeVisible()
+  await expect(waveform).toBeVisible()
+  await expect(attach).toHaveCount(0)
   expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
   await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
-  await expect(inbox.getByText('Recording…')).toHaveCount(0)
+  await expect(waveform).toHaveCount(0)
+  await expect(attach).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
   await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
-  await expect(inbox.getByText('Recording…')).toBeVisible()
+  await expect(waveform).toBeVisible()
   await inbox.getByRole('button', { name: 'Finish dictation' }).click()
   await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
@@ -4884,6 +4888,7 @@ test(LIVE_DICTATION_TEST, async () => {
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
   const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
   const start = async () => {
     await box.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(10, 17))
     await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
@@ -4892,8 +4897,15 @@ test(LIVE_DICTATION_TEST, async () => {
   const draft = 'Beginning replace ending'
   await box.fill(draft)
   await start()
+  await expect(waveform).toBeVisible()
+  // A row above the center dots acquires ink only when the microphone has signal.
+  await expect.poll(() => waveform.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')
+    const pixels = context?.getImageData(0, Math.floor(canvas.height * 0.35), canvas.width, 1).data
+    return pixels?.some((value, index) => index % 4 === 3 && value > 0)
+  })).toBe(true)
   await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
-  await expect(inbox.getByText('Recording…')).toBeVisible()
+  await expect(waveform).toBeVisible()
   await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
   expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
   await inbox.getByRole('button', { name: 'Cancel dictation' }).click()

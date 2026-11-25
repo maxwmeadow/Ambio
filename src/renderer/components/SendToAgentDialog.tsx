@@ -36,6 +36,7 @@ import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCom
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
 import { useComposerDictation, type DictationSelection } from './useComposerDictation'
+import { DictationWaveform } from './DictationWaveform'
 import '../styles/inbox.css'
 
 const NO_TITLES: Record<string, string> = {}
@@ -412,6 +413,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     })
     return next.truncated ? 'Only part of the transcript fit in the draft.' : undefined
   })
+  const dictationPhase = dictation.phase
+  const cancelDictation = () => { dictation.cancel(); textarea.current?.focus() }
   // Keep revisable words in the textarea until Finish commits the draft.
   const liveDictation = dictation.preview && dictatedDraft(note, dictation.preview.text, dictation.preview.selection)
   const liveAtEnd = !!liveDictation && liveDictation.caret === liveDictation.value.length
@@ -624,7 +627,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !dictation.status && !commandsDismissed && commandRows.length > 0
+  const commandsOpen = typed !== null && !dictationPhase && !commandsDismissed && commandRows.length > 0
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
@@ -642,7 +645,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (dictation.status) return
+    if (dictationPhase) return
     if (caseTarget) {
       if (sendLock.current || sendingCase || !note.trim()) return
       if (!caseAvailable) { setError('This investigation has ended or changed. Your draft is kept.'); return }
@@ -827,8 +830,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
         chat: toChat ? { service: chatProvider?.name ?? 'this service', auth: chatProvider?.auth, keyMissing: !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl) } : undefined }))}
       {!caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
       <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
-        if (event.key !== 'Escape' || !dictation.status) return
-        event.preventDefault(); event.stopPropagation(); dictation.cancel(); textarea.current?.focus()
+        if (event.key !== 'Escape' || !dictationPhase) return
+        event.preventDefault(); event.stopPropagation(); cancelDictation()
       }}
         // Files and folders dropped on the message box go with the message.
         onDragOver={event => { if (caseTarget || locked || !event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropping(true) }}
@@ -849,11 +852,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictation.status} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictationPhase} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
-            if (caseTarget || dictation.status) return
+            if (caseTarget || dictationPhase) return
             const files = [...event.clipboardData.files]
             if (files.length) { event.preventDefault(); void attachTransfer(files).catch(attachFailed); return }
             const text = event.clipboardData.getData('text/plain')
@@ -862,7 +865,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
             void window.ambio.saveAttachment(graph.workspaceId, { kind: 'text', text }).then(item => attachOutside([item]), attachFailed)
           }}
           maxLength={NOTE_LIMIT} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
-          if (dictation.status || event.nativeEvent.isComposing || event.keyCode === 229) return
+          if (dictationPhase || event.nativeEvent.isComposing || event.keyCode === 229) return
           if (commandsOpen) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
@@ -875,13 +878,21 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
           if (!caseTarget && event.key === '@' && (event.currentTarget.selectionStart === 0 || /\s/.test(note[event.currentTarget.selectionStart - 1]))) { event.preventDefault(); setPickerOpen(true) }
         }} />
-        {(dictation.status || dictation.error) && <div className="ambio-inbox__dictation-status" data-recording={dictation.status === 'recording' || undefined}>
-          <span role={dictation.error ? 'alert' : 'status'}>{dictation.error || (dictation.status === 'recording' ? 'Recording…' : dictation.status === 'starting' ? 'Starting microphone…' : 'Finalizing transcript…')}</span>
-          <button type="button" className="ambio-inbox__icon" aria-label={dictation.error ? 'Dismiss dictation message' : 'Cancel dictation'}
-            title={dictation.error ? 'Dismiss' : 'Cancel dictation (Esc)'} onClick={() => { if (dictation.error) dictation.dismissError(); else dictation.cancel(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
+        {dictation.error && <div className="ambio-inbox__dictation-error">
+          <span role="alert">{dictation.error}</span>
+          <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
+            onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}
         {!caseTarget && toChat && chatProvider?.auth === 'chatgpt' && <div className="ambio-chat__plan">Using ChatGPT plan, <button type="button" onClick={() => void window.ambio.manageChatGPTUsage()}>Manage usage</button></div>}
-        <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`}>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
+        <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
+          {dictationPhase ? <>
+            <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
+              <InboxIcon name="close" size={16} />
+            </button>
+            {dictationPhase.status === 'recording'
+              ? <DictationWaveform analyser={dictationPhase.analyser} />
+              : <div className="ambio-inbox__dictation-progress" role="status">{dictationPhase.status === 'starting' ? 'Starting microphone…' : 'Finalizing transcript…'}</div>}
+          </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
           {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
             {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
@@ -905,21 +916,21 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
           onSetUpChat={() => window.dispatchEvent(new Event(OPEN_MODEL_SERVICES))}
           fixed={chatCurrent ? { label: chatAgentLabel(chatProvider, chatCurrent.model), guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
-          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || !!dictation.status || inProgress && !hasDraft}
-          worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}
-          <button className="ambio-inbox__dictate" type="button" data-recording={dictation.status === 'recording' || undefined}
-            aria-label={dictation.status === 'recording' ? 'Finish dictation' : 'Dictate'} title={dictation.status === 'recording' ? 'Finish dictation' : 'Dictate on this device'}
-            disabled={!dictationScope || dictation.status === 'starting' || dictation.status === 'transcribing'}
+          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
+          worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
+          <button className="ambio-inbox__dictate" type="button"
+            aria-label={dictationPhase ? 'Finish dictation' : 'Dictate'} title={dictationPhase ? 'Finish dictation' : 'Dictate on this device'}
+            disabled={!dictationScope} aria-disabled={dictationPhase && dictationPhase.status !== 'recording' || undefined}
             onClick={() => {
               const input = textarea.current
-              if (dictation.status === 'recording') dictation.finish()
-              else if (input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
+              if (dictationPhase?.status === 'recording') dictation.finish()
+              else if (!dictationPhase && input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
             }}>
-            <InboxIcon name={dictation.status === 'recording' ? 'stop' : 'mic'} size={16} />
+            <InboxIcon name={dictationPhase ? 'stop' : 'mic'} size={16} />
           </button>
           <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
-            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.status || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
+            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictationPhase || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
             onClick={stopButton ? () => { if (!sendLock.current && !stopping) void stopCurrent() } : undefined}>
             <InboxIcon name={stopButton ? 'stop' : retry.current && !sending ? 'retry' : 'send'} size={stopButton ? 15 : 19} />
           </button>
