@@ -135,6 +135,8 @@ export function buildProposalPreviewModel(
       height: layout.height,
       scale: layout.scale,
       interiorScale: layout.interiorScale,
+      // Approving a proposal saves these rows as Ambio's placement.
+      placedBy: 'auto',
       updatedAt: layout.updatedAt ?? proposal.createdAt ?? 0,
     }]
   })

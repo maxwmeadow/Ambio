@@ -31,9 +31,11 @@ test('plans an optimistic Floor resize and compensates direct children', () => {
   assert.deepEqual(plan.updates[0], {
     nodeId: 'system', nodeType: 'system', parentNodeId: null, parentNodeType: null,
     containmentKind: 'root', positionX: 10, positionY: 20,
-    width: 700, height: 500, scale: 1, interiorScale: 1,
+    width: 700, height: 500, scale: 1, interiorScale: 1, placedBy: 'hand',
   })
   assert.equal(plan.updates[1].positionX, 90)
+  // Compensating a child for the moved edge does not make it yours.
+  assert.equal(plan.updates[1].placedBy, 'auto')
   assert.equal(plan.updates[1].positionY, 100)
   assert.equal(plan.optimisticLayouts[0].workspaceId, 'workspace')
   assert.equal(plan.optimisticLayouts[0].updatedAt, 1234)
@@ -84,12 +86,32 @@ test('the canonical resize planner includes child compensation for Sheet nodes',
     {
       nodeId: 'planned:parent', nodeType: 'system', parentNodeId: null, parentNodeType: null,
       containmentKind: 'root', positionX: 5, positionY: 10,
-      width: 360, height: 240, scale: 1, interiorScale: 1,
+      width: 360, height: 240, scale: 1, interiorScale: 1, placedBy: 'hand',
     },
     {
       nodeId: 'live-child', nodeType: 'system', parentNodeId: 'planned:parent', parentNodeType: 'system',
       containmentKind: 'part_of', positionX: 35, positionY: 40,
-      width: 100, height: 50, scale: 1, interiorScale: 1,
+      width: 100, height: 50, scale: 1, interiorScale: 1, placedBy: 'auto',
     },
   ])
+})
+
+test('a resized frame is hand sized, and its children keep whoever placed them', () => {
+  const parent = node('system')
+  const mine = node('mine', { parentId: 'system' })
+  const ambio = node('ambio', { parentId: 'system' })
+  const saved = (nodeId, placedBy) => ({
+    workspaceId: 'workspace', nodeId, nodeType: 'file', parentNodeId: 'system', parentNodeType: 'system',
+    containmentKind: 'part_of', positionX: 20, positionY: 30, width: 100, height: 50, scale: 1, interiorScale: 1,
+    placedBy, updatedAt: 1,
+  })
+  const plan = planCanvasResize({
+    workspaceId: 'workspace', nodeId: 'system', node: parent,
+    start: { x: 0, y: 0, width: 620, height: 420, children: new Map([['mine', { x: 20, y: 30 }], ['ambio', { x: 20, y: 90 }]]) },
+    end: { x: 10, y: 0, width: 610, height: 420 },
+    nodes: [parent, mine, ambio],
+    systemIds: new Set(['system']), fileIds: new Set(['mine', 'ambio']), infraIds: new Set(),
+    floorLayouts: [saved('mine', 'hand'), saved('ambio', 'auto')],
+  })
+  assert.deepEqual(plan.updates.map(update => [update.nodeId, update.placedBy]), [['system', 'hand'], ['mine', 'hand'], ['ambio', 'auto']])
 })

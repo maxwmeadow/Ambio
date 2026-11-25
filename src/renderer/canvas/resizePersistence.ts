@@ -94,6 +94,8 @@ export function planCanvasResize({
     // Resizing a frame changes how much room it has, never how much it
     // compresses what it holds. Preserve the existing value verbatim.
     interiorScale: previousInteriorScale(floorLayouts, nodeId, nodeType, node),
+    // You set this size, so a departure from the frame never shrinks it.
+    placedBy: 'hand',
   }
 
   // Children are stored in the frame's CONTENT space, so their compensation
@@ -121,6 +123,9 @@ export function planCanvasResize({
       height: childPrevious?.height ?? Number(childNode.style?.height ?? childNode.measured?.height ?? 1) / Math.max(0.0001, childWorldScale),
       scale: childOwnScale,
       interiorScale: childPrevious?.interiorScale ?? Number(childData.interiorScale ?? 1),
+      // Compensating an edge drag keeps the child where it was on screen; it
+      // does not change who placed it.
+      placedBy: childPrevious?.placedBy ?? 'auto',
     }]
   })
 

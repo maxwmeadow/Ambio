@@ -10,6 +10,10 @@ in the app as "What's New" after updating, so write it for users.
 - Dictate messages with the microphone beside Send. Ambio transcribes speech
   on your device and puts the text in your draft for review. Use /worktree to
   start an eligible new conversation in its own checkout.
+- When a system or file leaves a frame, the members Ambio placed close up
+  behind it and the frame tightens around what is left, so no empty hole
+  remains. Anything you placed or sized yourself stays exactly where it is,
+  and Undo puts everything back.
 
 - Fixed a brief flash of reply text while the Working timeline closes.
 

@@ -331,6 +331,22 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   unchanged. Only the frame that received new children may grow (or compress,
   hemmed in by neighbours); frames above it never move. A saved layout with a
   child sticking out is repaired the same way when it is next drawn.
+- A frame closes gaps that departures leave among the members Ambio placed;
+  positions you set are never moved. Every Floor layout row records who placed
+  it (`placedBy`): a hand drag or resize writes `hand`; Ambio's own placement
+  (a newcomer's free slot, fitting a frame to its contents, tidy, an approved
+  proposal) writes `auto`, and fitting a row you placed keeps it `hand`. Rows
+  saved before this existed count as `hand`. When a member leaves a frame by
+  any route (an agent reparenting, ungrouping or deleting it, a file
+  reassignment, a drag out, or its geometry being forgotten), archd slides the
+  `auto` members back into the free space in reading order, never past the
+  member before them and within the frame's current width, using the frame
+  gap and anchored at the members' original top-left (which already clears the
+  tab). Then an `auto` frame shrinks to fit what it holds, anchored at its
+  children's top-left like the inward shrink above, and the same repeats up the
+  ancestors until the first frame sized by hand. It happens in the departure's
+  own transaction, so live clients and a refresh draw the same layout, and
+  Undo restores every row it moved exactly.
 - Child positions and sizes convert through the parent's **content** scale;
   the parent's own box converts through its own world scale.
 - Every layout write replaces a whole row, so `interiorScale` is mandatory on

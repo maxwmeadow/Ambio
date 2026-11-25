@@ -11,7 +11,7 @@ import { absoluteRects, nodeSize } from './folderAnchors.ts'
  * picked it too.
  */
 export type SheetMember = { fileId: string } | { systemId: string } | { infraId: string }
-export type SheetMemberLayout = Omit<FloorLayout, 'workspaceId' | 'updatedAt'>
+export type SheetMemberLayout = Omit<FloorLayout, 'workspaceId' | 'updatedAt' | 'placedBy'>
 
 export function sheetSelectionLayouts(members: SheetMember[], nodes: readonly Node[]): SheetMemberLayout[] {
   if (!members.length) return []

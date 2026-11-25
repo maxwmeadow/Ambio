@@ -11,6 +11,17 @@ type LayoutRow = Omit<FloorLayout, 'workspaceId' | 'updatedAt'>
 
 const key = (row: Pick<FloorLayout, 'nodeType' | 'nodeId'>) => `${row.nodeType}:${row.nodeId}`
 
+/**
+ * A move out of a frame can make archd close the gap it left among the
+ * members Ambio placed (layout_reflow.go). Undo has to put those rows back too,
+ * or the node returns to a spot a neighbour has slid into. A row the gesture
+ * wrote itself keeps the gesture's own before.
+ */
+export function undoRowsWithReflow<T extends Pick<FloorLayout, 'nodeType' | 'nodeId'>>(before: T[], reflowedBefore: readonly T[] = []): T[] {
+  const known = new Set(before.map(key))
+  return [...before, ...reflowedBefore.filter(row => !known.has(key(row)))]
+}
+
 export function layoutUndoEntry(input: {
   label: string
   before: LayoutRow[]

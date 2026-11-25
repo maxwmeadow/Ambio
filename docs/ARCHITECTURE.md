@@ -544,6 +544,16 @@ to API-key billing or another account. Setup and live-account validation:
   interior was compressed by incoming placement, and its descendants, so
   inherited scaling cannot pull children beneath their fixed title bands.
   Authored sheet and Floor geometry remain authoritative.
+  Floor layout rows carry `placed_by` ('hand' or 'auto', schema v19; older rows
+  are 'hand'). `db/layout_reflow.go` closes the gap a departing member leaves
+  among the 'auto' members of its frame and shrinks 'auto' frames up the
+  ancestor chain. Every route that removes a member from a frame snapshots the
+  rows first and reflows in the same transaction: `applyFloorLayoutBatch`,
+  `RemoveFloorLayouts`, and each meaning edit (`ApplyMeaningEdits`). A meaning
+  edit keeps the rows as they were on its journal row (`layoutsBefore`), which
+  `UndoMeaningEvents` writes back; a layout batch returns them as
+  `reflowedBefore` for the renderer's placement Undo. Meaning results carry the
+  changed rows as `layouts`, broadcast as `floor:layouts`.
   `SheetRail` places persistent contents beneath each expandable sheet row.
   `loadSheetContents` caches a layer without changing visibility or editing
   target; content navigation opens its sheet. Normal row clicks open exclusively;

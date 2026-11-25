@@ -72,7 +72,8 @@ import { commitMeaningEdits } from './meaningActions.ts'
 import { FloorEditContext, type FloorEdits } from './floorEditContext'
 import { NewSheetDialog } from '../components/NewSheetDialog'
 import { useCommandHandlers } from '../app/commands'
-import { layoutUndoEntry } from './layoutUndo'
+import { layoutUndoEntry, undoRowsWithReflow } from './layoutUndo'
+import { placedByForAutoWrite } from '../store/floorLayoutUpdates'
 import { pushUndo } from './undoStack'
 import { CanvasContextMenu, type CanvasContextTarget } from './CanvasContextMenu'
 import { openFileCode } from './openFileCode'
@@ -1135,6 +1136,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             ?? (infra?.category === 'platform' ? PLATFORM_FRAME_SIZE.height : infra ? INFRA_CARD_SIZE.height : BASE_FILE_H),
           scale: element.scale ?? previous?.scale ?? 1,
           interiorScale: previous?.interiorScale ?? 1,
+          placedBy: previous?.placedBy ?? 'hand',
           updatedAt: 0,
         })
       }
@@ -1162,6 +1164,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             ? 420 : nodeType === 'infra' ? (metadata.category === 'platform' ? PLATFORM_FRAME_SIZE.height : INFRA_CARD_SIZE.height) : BASE_FILE_H),
           scale: planned.scale ?? 1,
           interiorScale: 1,
+          placedBy: 'hand',
           updatedAt: 0,
         })
       }
@@ -1896,6 +1899,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       height: BASE_FILE_H,
       scale: 1,
       interiorScale: 1,
+      placedBy: 'hand' as const,
     }
     useGraphStore.setState(state => ({
       floorLayouts: [
@@ -2373,6 +2377,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / Math.max(0.0001, worldScale),
             scale: previous?.scale ?? Number((child.data as any).frameScale ?? 1),
             interiorScale: previous?.interiorScale ?? Number((child.data as any).interiorScale ?? 1),
+            placedBy: 'auto' as const,
           }
         })
         await saveReviewLayouts(updates)
@@ -2422,6 +2427,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             // Tidy rearranges a frame's contents; it says nothing about how the
             // children themselves compress theirs. Carry it through unchanged.
             interiorScale: previous?.interiorScale ?? Number((child.data as any).interiorScale ?? 1),
+            // Tidy is Ambio arranging, so the frame closes up behind what leaves.
+            placedBy: 'auto' as const,
           }
         })
         await apiSaveFloorLayouts(workspaceId, updates)
@@ -2605,8 +2612,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     useGraphStore.setState(state => ({
       floorLayouts: replaceFloorLayouts(state.floorLayouts, plan.optimisticLayouts, plan.changedKeys),
     }))
-    void apiSaveFloorLayouts(workspaceId, plan.updates).then(() => {
-      pushFloorLayoutUndo(workspaceId, 'Resize', plan.previousLayouts, plan.updates)
+    void apiSaveFloorLayouts(workspaceId, plan.updates).then(saved => {
+      pushFloorLayoutUndo(workspaceId, 'Resize', undoRowsWithReflow(plan.previousLayouts, saved.reflowedBefore), plan.updates)
     }).catch(error => {
       console.error('[AmbioCanvas] floor resize failed', error)
       useGraphStore.setState(state => ({
@@ -2687,6 +2694,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       infra: new Set(infraNodes.map(infra => infra.id)),
     }
 
+    const placedByOf = placedByForAutoWrite(floorLayouts)
     const serializeFloorNode = (node: Node): Omit<FloorLayout, 'workspaceId' | 'updatedAt'> => {
       const nodeType: FloorNodeType = node.type === 'note' ? 'note' : persistence().systems.has(node.id)
         ? 'system' : persistence().files.has(node.id) ? 'file' : 'infra'
@@ -2710,6 +2718,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         height: Number(node.style?.height ?? node.measured?.height ?? 1) / Math.max(0.0001, worldScale),
         scale: ownScale,
         interiorScale: Number((node.data as any).interiorScale ?? 1),
+        // Ambio is placing or fitting this node. A row you placed stays
+        // yours when Ambio only grows or compresses it to fit a newcomer.
+        placedBy: placedByOf(nodeType, node.id),
       }
     }
 
@@ -4102,10 +4113,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
                 restoreLayouts()
                 return
               }
-              return apiSaveFloorLayouts(workspaceId, plan.updates).then(() => {
+              return apiSaveFloorLayouts(workspaceId, plan.updates).then(saved => {
                 // A drop into another system is a meaning edit with its own
                 // undo; only a plain move is undone as placement.
-                if (meaningEdits.length === 0) pushFloorLayoutUndo(workspaceId, 'Move', plan.previousLayouts, plan.updates)
+                if (meaningEdits.length === 0) pushFloorLayoutUndo(workspaceId, 'Move', undoRowsWithReflow(plan.previousLayouts, saved.reflowedBefore), plan.updates)
               }).catch(error => {
                 console.error('[AmbioCanvas] floor group drop failed', error)
                 restoreLayouts()

@@ -59,6 +59,6 @@ test('an unplaced nested member follows its Floor world geometry when its parent
   assert.deepEqual(scoped.systems, [])
   assert.deepEqual(scoped.layouts, [{
     nodeId: 'outside-file', nodeType: 'file', parentNodeId: null, parentNodeType: null, containmentKind: 'root',
-    positionX: -42, positionY: 160, width: 220, height: 110, scale: 0.5, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0,
+    positionX: -42, positionY: 160, width: 220, height: 110, scale: 0.5, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0, placedBy: 'hand',
   }])
 })

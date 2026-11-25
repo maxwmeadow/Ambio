@@ -27,7 +27,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 18 // 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 19 // 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -715,6 +715,10 @@ func migrate(db *sql.DB) error {
 		-- crowded frame compress its interior without its own chrome reacting.
 		interior_scale    REAL NOT NULL DEFAULT 1 CHECK(interior_scale > 0),
 		updated_at        INTEGER NOT NULL,
+		-- Who set this position and size: 'hand' (you dragged or resized it) or
+		-- 'auto' (Ambio placed it). Only Ambio's placements close up when a
+		-- member leaves a frame (layout_reflow.go); yours never move.
+		placed_by         TEXT NOT NULL DEFAULT 'hand' CHECK(placed_by IN ('auto','hand')),
 		PRIMARY KEY(workspace_id, node_type, node_id)
 	);
 	CREATE INDEX IF NOT EXISTS floor_layouts_parent
@@ -927,6 +931,9 @@ func migrate(db *sql.DB) error {
 		`ALTER TABLE infra_nodes ADD COLUMN subtitle TEXT NOT NULL DEFAULT ''`,
 		// Subtitles a mapping agent gives the hosts it uses, {hostId: subtitle}.
 		`ALTER TABLE architecture_proposal_drafts ADD COLUMN host_labels TEXT NOT NULL DEFAULT '{}'`,
+		// Who placed a Floor layout row. Rows from before default to 'hand', so
+		// nothing already on someone's map moves.
+		`ALTER TABLE floor_layouts ADD COLUMN placed_by TEXT NOT NULL DEFAULT 'hand' CHECK(placed_by IN ('auto','hand'))`,
 	} {
 		if _, err := db.Exec(col); err != nil {
 			// "duplicate column name" means the column already exists - safe to ignore
