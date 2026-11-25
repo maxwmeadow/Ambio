@@ -413,7 +413,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     })
     return next.truncated ? 'Only part of the transcript fit in the draft.' : undefined
   })
-  const dictationPhase = dictation.phase
+  const waitingForTranscript = dictation.phase?.status === 'transcribing'
+  const dictationPhase = waitingForTranscript ? undefined : dictation.phase
   const cancelDictation = () => { dictation.cancel(); textarea.current?.focus() }
   // Keep revisable words in the textarea until Finish commits the draft.
   const liveDictation = dictation.preview && dictatedDraft(note, dictation.preview.text, dictation.preview.selection)
@@ -627,7 +628,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !dictationPhase && !commandsDismissed && commandRows.length > 0
+  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && commandRows.length > 0
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
@@ -645,7 +646,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
-    if (dictationPhase) return
+    if (dictation.phase) return
     if (caseTarget) {
       if (sendLock.current || sendingCase || !note.trim()) return
       if (!caseAvailable) { setError('This investigation has ended or changed. Your draft is kept.'); return }
@@ -852,7 +853,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictationPhase} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictationPhase} onChange={event => {
+          // An edit takes ownership of the visible draft before the final result arrives.
+          if (waitingForTranscript) dictation.cancel()
+          setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false)
+        }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
@@ -891,7 +896,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
             </button>
             {dictationPhase.status === 'recording'
               ? <DictationWaveform analyser={dictationPhase.analyser} />
-              : <div className="ambio-inbox__dictation-progress" role="status">{dictationPhase.status === 'starting' ? 'Starting microphone…' : 'Finalizing transcript…'}</div>}
+              : <div className="ambio-inbox__dictation-progress" role="status">Starting microphone…</div>}
           </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
           {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
@@ -920,17 +925,17 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
             aria-label={dictationPhase ? 'Finish dictation' : 'Dictate'} title={dictationPhase ? 'Finish dictation' : 'Dictate on this device'}
-            disabled={!dictationScope} aria-disabled={dictationPhase && dictationPhase.status !== 'recording' || undefined}
+            disabled={!dictationScope || waitingForTranscript} aria-disabled={dictationPhase?.status === 'starting' || undefined}
             onClick={() => {
               const input = textarea.current
-              if (dictationPhase?.status === 'recording') dictation.finish()
-              else if (!dictationPhase && input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
+              if (dictationPhase?.status === 'recording') { dictation.finish(); input?.focus() }
+              else if (!dictation.phase && input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
             }}>
             <InboxIcon name={dictationPhase ? 'stop' : 'mic'} size={16} />
           </button>
           <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
-            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictationPhase || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
+            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.phase || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
             onClick={stopButton ? () => { if (!sendLock.current && !stopping) void stopCurrent() } : undefined}>
             <InboxIcon name={stopButton ? 'stop' : retry.current && !sending ? 'retry' : 'send'} size={stopButton ? 15 : 19} />
           </button>

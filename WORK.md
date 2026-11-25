@@ -513,6 +513,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-25 `dictation-restore-composer` Bring back the editable composer as soon as recording stops and complete transcription in the background. (`main`)
 - 2026-11-24 `dictation-waveform` Replace the recording indicator and composer toolbar with a live microphone waveform and dictation controls during capture. (`main`)
 - 2026-11-24 `live-dictation` Show on-device transcription in the composer while recording. Finish commits the transcript and Cancel restores the draft. (`main`)
 - 2026-11-24 `floor-close-departure-gaps` Floor layout rows record who placed them (`placed_by`, schema v19, older rows count as hand). When a member leaves a frame by any route, archd slides the Ambio-placed members into the gap in reading order and shrinks Ambio-sized frames up to the first hand-sized one, in the same transaction; meaning Undo and placement Undo restore the rows exactly. (`claude/awesome-blackburn-46fecf`)

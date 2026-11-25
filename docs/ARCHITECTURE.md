@@ -1026,8 +1026,9 @@ renderer. An AudioWorklet captures up to 60 seconds of mono PCM, and Electron
 streams previews by piping snapshots to the bundled `whisper.cpp` process.
 While recording, an analyser in the same audio graph drives the waveform in
 place of the composer toolbar. Each preview replaces the previous one without
-saving it to the draft. Only one preview decodes at a time. Stopping cancels
-any pending preview and finalizes the complete clip into editable text. Builds verify and
+saving it to the draft. Only one preview decodes at a time. Stopping restores
+the editable composer while the full clip decodes. Editing during this pass
+keeps the visible draft and cancels the pending result. Builds verify and
 bundle the quantized multilingual Whisper Base and Silero speech detector
 weights. Transcription runs offline.
 Ambio holds recordings in memory and discards them on cancellation, close,

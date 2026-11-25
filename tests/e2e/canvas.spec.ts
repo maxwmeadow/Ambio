@@ -4880,6 +4880,27 @@ test(DICTATION_TEST, async () => {
   await inbox.getByRole('button', { name: 'Finish dictation' }).click()
   await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
+
+  // Hold the final result so the normal composer has to appear while decoding is pending.
+  const finalResultEvent = 'test:release-dictation-result'
+  await app.evaluate(({ ipcMain }, event) => {
+    ipcMain.removeHandler('dictation:transcribe')
+    ipcMain.handle('dictation:transcribe', () => new Promise<string>(resolve => {
+      ipcMain.once(event, () => resolve('Late transcript'))
+    }))
+  }, finalResultEvent)
+  const dictate = inbox.getByRole('button', { name: 'Dictate', exact: true })
+  await dictate.click()
+  await expect(waveform).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), finalResultEvent)).toBe(1)
+  await expect(attach).toBeVisible()
+  await expect(box).toBeEditable()
+  await expect(inbox.getByText('Finalizing transcript…')).toHaveCount(0)
+  await box.fill('My edited draft.')
+  await app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, finalResultEvent)
+  await expect(dictate).toBeEnabled()
+  await expect(box).toHaveValue('My edited draft.')
 })
 
 test(LIVE_DICTATION_TEST, async () => {
@@ -4915,6 +4936,7 @@ test(LIVE_DICTATION_TEST, async () => {
   await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
   await inbox.getByRole('button', { name: 'Finish dictation' }).click()
   await expect(box).toBeEditable({ timeout: 16_000 })
+  await expect(inbox.getByRole('button', { name: 'Dictate', exact: true })).toBeEnabled({ timeout: 16_000 })
   await expect(box).toHaveValue(visibleSpeech)
   expect((await box.inputValue()).match(/fellow america/gi)).toHaveLength(1)
 })
