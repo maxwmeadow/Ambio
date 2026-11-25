@@ -1829,6 +1829,14 @@ not focused, a pickup or a reply becomes a system notification
 (`store/workOrderNotice.ts` decides, `app:notify` in `electron/main.ts`
 shows it, gated by the `workOrderNotifications` setting).
 
+## Renderer development server
+
+`electron.vite.config.ts` keeps Vite's detected workspace root in the renderer
+dev server's filesystem allow list and adds the resolved directories for IBM
+Plex Sans, JetBrains Mono and KaTeX. This lets Vite serve their font assets
+when a Git worktree resolves dependencies through a shared `node_modules`.
+Packaged builds bundle those assets locally.
+
 ## Tests and CI
 
 - `npm run typecheck` - TypeScript with incremental state in `node_modules/.cache`.
