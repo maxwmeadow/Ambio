@@ -96,16 +96,20 @@ const SENDS_A_MESSAGE = new Set([
   '/worktree configures an eligible new conversation',
 ])
 const DICTATION_TEST = 'dictation opens and releases the microphone, preserving the draft on cancellation or silence'
+const LIVE_DICTATION_TEST = 'dictation shows words while recording and only commits them on finish'
 
 test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
   const args = ['.']
-  if (testInfo.title === DICTATION_TEST) {
-    const audio = join(isolated.home, 'silence.wav')
-    writeFileSync(audio, dictationWav(new Int16Array(16_000)))
-    args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}`)
+  if (testInfo.title === DICTATION_TEST || testInfo.title === LIVE_DICTATION_TEST) {
+    const audio = testInfo.title === LIVE_DICTATION_TEST
+      // The opening of whisper.cpp's JFK sample at the revision in build-dictation.mjs.
+      ? join(__dirname, '../fixtures/dictation-jfk.wav')
+      : join(isolated.home, 'silence.wav')
+    if (testInfo.title === DICTATION_TEST) writeFileSync(audio, dictationWav(new Int16Array(16_000)))
+    args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}%noloop`)
   }
   app = await electron.launch({
     args,
@@ -4872,6 +4876,35 @@ test(DICTATION_TEST, async () => {
   await inbox.getByRole('button', { name: 'Finish dictation' }).click()
   await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
   await expect(box).toHaveValue('Keep this draft.')
+})
+
+test(LIVE_DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  test.setTimeout(65_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const start = async () => {
+    await box.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(10, 17))
+    await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  }
+  const visibleSpeech = /^Beginning .*fellow america.* ending$/i
+  const draft = 'Beginning replace ending'
+  await box.fill(draft)
+  await start()
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await expect(inbox.getByText('Recording…')).toBeVisible()
+  await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(box).toHaveValue(draft)
+
+  await start()
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(box).toBeEditable({ timeout: 16_000 })
+  await expect(box).toHaveValue(visibleSpeech)
+  expect((await box.inputValue()).match(/fellow america/gi)).toHaveLength(1)
 })
 
 test('/worktree configures an eligible new conversation', async () => {

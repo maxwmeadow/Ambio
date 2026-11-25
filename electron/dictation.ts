@@ -25,7 +25,7 @@ export function dictationWav(samples: Int16Array): Buffer {
   return bytes
 }
 
-type DictationRun = { id: string; phase: 'microphone' | 'captured' | 'transcribing'; controller: AbortController }
+type DictationRun = { id: string; phase: 'microphone' | 'captured' | 'transcribing'; controller: AbortController; preview?: AbortController }
 
 export class Dictation {
   private readonly executable: string
@@ -65,18 +65,26 @@ export class Dictation {
   }
 
   reset(): void {
+    this.run?.preview?.abort()
     this.run?.controller.abort()
     this.run = undefined
   }
 
-  async transcribe(id: unknown, samples: unknown, vocabulary: unknown): Promise<string> {
+  async transcribe(id: unknown, samples: unknown, vocabulary: unknown, mode: 'preview' | 'final' = 'final'): Promise<string> {
     const run = this.run
     if (!run || run.id !== id || run.phase !== 'captured') throw new Error('This dictation session has ended.')
     if (!(samples instanceof Int16Array) || samples.length > DICTATION_MAX_SAMPLES
       || typeof vocabulary !== 'string' || vocabulary.length > DICTATION_MAX_HINT_LENGTH) {
       throw new Error('Invalid dictation audio.')
     }
-    run.phase = 'transcribing'
+    const preview = mode === 'preview'
+    if (preview && run.preview) throw new Error('A dictation preview is already running.')
+    const controller = preview ? new AbortController() : run.controller
+    if (preview) run.preview = controller
+    else {
+      run.phase = 'transcribing'
+      run.preview?.abort()
+    }
     try {
       if (!samples.length) return ''
       const args = [
@@ -85,11 +93,17 @@ export class Dictation {
         '-m', basename(this.model), '-f', '-', '-of', 'transcript', '-l', 'auto', '-t', String(Math.min(6, availableParallelism())),
         '--no-gpu', '--no-prints', '--no-timestamps', '--vad', '--vad-model', basename(this.vad),
       ]
+      if (preview) {
+        // Whisper encodes 50 frames per second. Give short previews room
+        // around the speech without encoding a padded 30 seconds each time.
+        const context = Math.min(1500, Math.max(256, Math.ceil(samples.length / 320) + 128))
+        args.push('-ac', String(context), '-bs', '1', '-bo', '1', '-nf')
+      }
       if (vocabulary.trim()) args.push('--prompt', vocabulary.replace(/[\u0000-\u001f\u007f]/g, ' '))
       const wav = dictationWav(samples)
       if (this.accelerated) {
         try {
-          return await transcribeWith(this.accelerated, args, wav, run.controller.signal)
+          return await transcribeWith(this.accelerated, args, wav, controller.signal)
         } catch (error) {
           const failure = error as NodeJS.ErrnoException & { signal?: string }
           if (failure.signal !== 'SIGILL' && (Number(failure.code) >>> 0) !== 0xc000001d) throw error
@@ -97,15 +111,16 @@ export class Dictation {
           this.accelerated = undefined
         }
       }
-      return await transcribeWith(this.executable, args, wav, run.controller.signal)
+      return await transcribeWith(this.executable, args, wav, controller.signal)
     } catch (error) {
       // Process diagnostics can include the project vocabulary.
       const failure = error as { killed?: boolean }
-      throw new Error(failure.killed && !run.controller.signal.aborted
+      throw new Error(failure.killed && !controller.signal.aborted
         ? 'Local transcription timed out. Try a shorter recording.'
         : 'Local transcription failed. Try recording again.')
     } finally {
-      if (this.run === run) this.run = undefined
+      if (preview) run.preview = undefined
+      else if (this.run === run) this.run = undefined
     }
   }
 }

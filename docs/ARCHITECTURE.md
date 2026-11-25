@@ -1023,9 +1023,12 @@ soon as Send is pressed, with the same message ID through save and launch.
 
 The Dictate button opens an audio-only permission request from the trusted
 renderer. An AudioWorklet captures up to 60 seconds of mono PCM, and Electron
-pipes its WAV representation to a bundled `whisper.cpp` child process. Builds
-verify and bundle the quantized multilingual Whisper Base and Silero speech
-detector weights. Transcription runs offline and returns an editable draft.
+streams previews by piping snapshots to the bundled `whisper.cpp` process.
+Each preview replaces the previous one in the composer without saving it to
+the draft. Only one preview decodes at a time. Stopping cancels any pending
+preview and finalizes the complete clip into editable text. Builds verify and
+bundle the quantized multilingual Whisper Base and Silero speech detector
+weights. Transcription runs offline.
 Ambio holds recordings in memory and discards them on cancellation, close,
 or conversation changes. `/worktree` sets the launch destination for an
 eligible new Build draft. The draft shows a removable Worktree chip.

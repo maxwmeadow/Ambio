@@ -513,6 +513,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-24 `live-dictation` Show on-device transcription in the composer while recording. Finish commits the transcript and Cancel restores the draft. (`main`)
 - 2026-11-24 `floor-close-departure-gaps` Floor layout rows record who placed them (`placed_by`, schema v19, older rows count as hand). When a member leaves a frame by any route, archd slides the Ambio-placed members into the gap in reading order and shrinks Ambio-sized frames up to the first hand-sized one, in the same transaction; meaning Undo and placement Undo restore the rows exactly. (`claude/awesome-blackburn-46fecf`)
 - 2026-11-24 `worktree-dev-fonts` Serve IBM Plex Sans, JetBrains Mono and KaTeX fonts when the renderer dev server resolves them through a shared dependency install outside the worktree. (`main`)
 - 2026-11-24 `composer-dictation` Added on-device microphone dictation to Message Agent with bundled Whisper and Silero models. Moved the Worktree control to /worktree for eligible new conversations. (`codex/local-dictation`)

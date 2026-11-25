@@ -4,10 +4,10 @@ class DictationCapture extends AudioWorkletProcessor {
     super()
     this.samples = new Int16Array(options.processorOptions.maxSamples)
     this.offset = 0
-    this.port.onmessage = () => {
+    this.port.onmessage = ({ data: { id, kind } }) => {
       const samples = this.samples.slice(0, this.offset)
-      this.samples = new Int16Array(0)
-      this.port.postMessage(samples, [samples.buffer])
+      if (kind === 'finish') this.samples = new Int16Array(0)
+      this.port.postMessage({ id, samples }, [samples.buffer])
     }
   }
 

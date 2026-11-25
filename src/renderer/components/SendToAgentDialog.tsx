@@ -35,12 +35,24 @@ import { UsagePanel } from './UsagePanel'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
-import { useComposerDictation } from './useComposerDictation'
+import { useComposerDictation, type DictationSelection } from './useComposerDictation'
 import '../styles/inbox.css'
 
 const NO_TITLES: Record<string, string> = {}
 const NOTE_LIMIT = 16_000
 const sendError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+function dictatedDraft(draft: string, transcript: string, selection: DictationSelection) {
+  const sameDraft = draft === selection.text
+  const before = draft.slice(0, sameDraft ? selection.start : draft.length)
+  const after = sameDraft ? draft.slice(selection.end) : ''
+  const prefix = before && !/\s$/.test(before) ? ' ' : ''
+  const suffix = after && !/^[\s.,!?;:)]/.test(after) ? ' ' : ''
+  const available = NOTE_LIMIT - before.length - after.length - prefix.length - suffix.length
+  if (available <= 0) return
+  const inserted = prefix + transcript.slice(0, available).trimEnd() + suffix
+  return { value: before + inserted + after, caret: before.length + inserted.length, truncated: transcript.length > available }
+}
 
 export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
   const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
@@ -389,24 +401,23 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const dictation = useComposerDictation(dictationScope, vocabulary, (transcript, selection) => {
     const input = textarea.current
     if (!input) return
-    const draft = input.value
-    const sameDraft = draft === selection.text
-    const before = draft.slice(0, sameDraft ? selection.start : draft.length)
-    const after = sameDraft ? draft.slice(selection.end) : ''
-    const prefix = before && !/\s$/.test(before) ? ' ' : ''
-    const suffix = after && !/^[\s.,!?;:)]/.test(after) ? ' ' : ''
-    const available = NOTE_LIMIT - before.length - after.length - prefix.length - suffix.length
-    if (available <= 0) return 'The draft is full. Shorten it before dictating again.'
-    const inserted = prefix + transcript.slice(0, available).trimEnd() + suffix
-    setNote(before + inserted + after)
+    const next = dictatedDraft(note, transcript, selection)
+    if (!next) return 'The draft is full. Shorten it before dictating again.'
+    setNote(next.value)
     setCommandsDismissed(true)
     requestAnimationFrame(() => {
-      if (textarea.current !== input) return
+      if (textarea.current !== input || input.value !== next.value) return
       input.focus()
-      input.setSelectionRange(before.length + inserted.length, before.length + inserted.length)
+      input.setSelectionRange(next.caret, next.caret)
     })
-    return transcript.length > available ? 'Only part of the transcript fit in the draft.' : undefined
+    return next.truncated ? 'Only part of the transcript fit in the draft.' : undefined
   })
+  // Keep revisable words in the textarea until Finish commits the draft.
+  const liveDictation = dictation.preview && dictatedDraft(note, dictation.preview.text, dictation.preview.selection)
+  const liveAtEnd = !!liveDictation && liveDictation.caret === liveDictation.value.length
+  useLayoutEffect(() => {
+    if (liveAtEnd && textarea.current) textarea.current.scrollTop = textarea.current.scrollHeight
+  }, [liveAtEnd, liveDictation?.value])
 
   const openTurn = shown.findLast(message => runWorking(latestRun(message.id)))
   const openRun = openTurn ? latestRun(openTurn.id) : undefined
@@ -838,7 +849,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictation.status} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictation.status} onChange={event => { setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false) }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
@@ -865,7 +876,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           if (!caseTarget && event.key === '@' && (event.currentTarget.selectionStart === 0 || /\s/.test(note[event.currentTarget.selectionStart - 1]))) { event.preventDefault(); setPickerOpen(true) }
         }} />
         {(dictation.status || dictation.error) && <div className="ambio-inbox__dictation-status" data-recording={dictation.status === 'recording' || undefined}>
-          <span role={dictation.error ? 'alert' : 'status'}>{dictation.error || (dictation.status === 'recording' ? 'Recording…' : dictation.status === 'starting' ? 'Starting microphone…' : 'Transcribing on this device…')}</span>
+          <span role={dictation.error ? 'alert' : 'status'}>{dictation.error || (dictation.status === 'recording' ? 'Recording…' : dictation.status === 'starting' ? 'Starting microphone…' : 'Finalizing transcript…')}</span>
           <button type="button" className="ambio-inbox__icon" aria-label={dictation.error ? 'Dismiss dictation message' : 'Cancel dictation'}
             title={dictation.error ? 'Dismiss' : 'Cancel dictation (Esc)'} onClick={() => { if (dictation.error) dictation.dismissError(); else dictation.cancel(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}

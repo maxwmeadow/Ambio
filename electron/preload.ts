@@ -26,6 +26,7 @@ contextBridge.exposeInMainWorld('ambio', {
   dictation: {
     begin: id => ipcRenderer.invoke('dictation:begin', id),
     captured: id => ipcRenderer.invoke('dictation:captured', id),
+    preview: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:preview', id, samples, vocabulary),
     transcribe: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:transcribe', id, samples, vocabulary),
     cancel: id => ipcRenderer.invoke('dictation:cancel', id),
   } satisfies DictationBridge,

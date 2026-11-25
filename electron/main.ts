@@ -1202,6 +1202,7 @@ function setupIPC(): void {
     }
   })
   trustedMainHandler('dictation:captured', (id: unknown) => dictation.captured(id))
+  trustedMainHandler('dictation:preview', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary, 'preview'))
   trustedMainHandler('dictation:transcribe', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary))
   trustedMainHandler('dictation:cancel', (id: unknown) => dictation.cancel(id))
   const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
