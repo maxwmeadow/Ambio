@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Dictate messages with the microphone beside Send. Ambio transcribes speech
+  on your device and puts the text in your draft for review. Use /worktree to
+  start an eligible new conversation in its own checkout.
+
 - Fixed a brief flash of reply text while the Working timeline closes.
 
 - Agent turns open their Working timeline automatically and show thinking

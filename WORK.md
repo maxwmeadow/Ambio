@@ -512,6 +512,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-24 `composer-dictation` Added on-device microphone dictation to Message Agent with bundled Whisper and Silero models. Moved the Worktree control to /worktree for eligible new conversations. (`codex/local-dictation`)
 - 2026-11-23 `agent-reply-handoff-flash` Keep the streamed copy of the reply hidden through the Working disclosure’s closing animation, even when conversation history refreshes before activity catches up. (`main`)
 - 2026-11-23 `agent-working-disclosure` Use one auto-open Working disclosure, show live thinking inline, and close the timeline before revealing the confirmed answer. (`main`)
 - 2026-11-23 `sidebar-camera-center` Keep the workbench map centered at its current zoom as the shared agent and terminal sidebar opens, closes or resizes. The saved Floor view also follows width changes made on a sheet. (`main`)
