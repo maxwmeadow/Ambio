@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Fixed background Git commands flashing console windows when Ambio gains focus on Windows.
+
 - Open Message Agent and Terminal side by side in Map or Code. Resize and close
   them independently, or use either panel's header to swap their positions.
 

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ func firstMeaningfulLine(output string) string {
 func syncGit(ctx context.Context, path string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, SyncTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", path}, args...)...)
+	command := gitCommand(ctx, path, args...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	output, err := command.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {

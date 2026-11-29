@@ -693,9 +693,10 @@ to API-key billing or another account. Setup and live-account validation:
   metadata when `.git` appears. It follows refs, `HEAD`, `packed-refs` and
   which linked worktrees exist (`worktrees/<name>` and its `HEAD`, `gitdir`,
   `locked`), not a worktree's index or logs, which any `git status` there
-  rewrites. Every git command Ambio runs goes through `gitworktree.Command`
-  with `GIT_OPTIONAL_LOCKS=0`, so its own reads write nothing; before both,
-  polling the other checkouts re-synced every checkout every 2 s, and an
+  rewrites. The daemon's Git commands share a launcher that prevents console
+  windows during Windows checkout refreshes. Reads go through `gitworktree.Command`
+  with `GIT_OPTIONAL_LOCKS=0`, so their index refresh stays off disk. Before the
+  watcher and index-refresh changes, polling re-synced every checkout every 2 s, and an
   unindexed root was cleared and queued for a full index on each sync. A
   root's first full index is queued once while it runs. Model and plan:
   [GIT_AND_PROJECT_SHAPES.md](GIT_AND_PROJECT_SHAPES.md).

@@ -514,8 +514,13 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ❓ `sidebar-resize-snapping` Decide where the Message Agent and Terminal dividers should snap during dragging. (2026-11-29, stacked workbench sidebars)
 
+- ❓ `dev-daemon-build-identity` A dev checkout can reuse a same-version daemon started from another checkout after rebuilding its own binary. Decide how to surface stale development builds while preserving active agent sessions. (2026-11-29, Windows background Git console fix)
+
+- ⬜ `windows-archd-suite-stall` A Windows `npm run test:archd` run stopped reporting packages for over seven minutes while Go used CPU. The Git package and focused checkout API tests passed independently. (2026-11-29, Windows background Git console fix)
+
 ## Done log
 
+- 2026-11-29 `windows-background-git-console` Run the daemon's Git commands without a Windows console so project open and checkout refreshes stay quiet. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `stacked-workbench-sidebars` Message Agent and Terminal open side by side in open order, remember separate widths, and can swap or close independently in Map and Code. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)
 - 2026-11-29 `agent-mcp-headless-matrix` Refresh existing Ambio launch entries across global, workspace and JetBrains configs. An isolated cold-start test exercises the saved launch command for all twelve supported installer profiles. (`main`)
