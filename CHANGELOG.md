@@ -11,6 +11,10 @@ in the app as "What's New" after updating, so write it for users.
   connection with Ambio branding, light and dark theme support, and clear
   return-to-Ambio instructions for both completed and cancelled sign-ins.
 
+- Fixed Ambio setup and connection repair for Claude Desktop's current Windows
+  data folder. Agents connected to a development build can also start the
+  backend while Ambio is closed.
+
 - Simplified the Drawings header by removing the sheet count.
 
 - Click the project name in the toolbar to switch projects from Map or Code.

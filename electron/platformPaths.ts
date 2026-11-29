@@ -67,13 +67,9 @@ export function getPlatformPaths(
 /**
  * Every place Claude Desktop might keep its MCP configuration, best first.
  *
- * Windows has two installers that do not agree. The Win32 build reads
- * %APPDATA%\Claude. The MSIX / Microsoft Store build is a packaged app: its
- * writes are redirected into a per-package sandbox, so the real file sits under
- * %LOCALAPPDATA%\Packages\Claude_<identity>\LocalCache\Roaming\Claude and
- * %APPDATA%\Claude never appears at all. Checking only the roaming path
- * reports Claude Desktop missing on a Store install, and installing there
- * writes a file the app will never read.
+ * Windows Claude can use a per-install directory under Claude-Data. Older
+ * Store builds kept the config in the package's LocalCache, and Win32 builds
+ * can use %APPDATA%\Claude.
  */
 export function getClaudeDesktopConfigCandidates(
   homeDir = os.homedir(),
@@ -91,29 +87,25 @@ export function getClaudeDesktopConfigCandidates(
   const localAppData = localAppDataDir
     ?? (homeDir === os.homedir() ? process.env.LOCALAPPDATA : undefined)
     ?? join(homeDir, 'AppData', 'Local')
-  const packagesRoot = join(localAppData, 'Packages')
-
-  const sandboxed: string[] = []
-  try {
-    for (const entry of readdirSync(packagesRoot, { withFileTypes: true })) {
-      // The identity hash differs per machine, so the family name is matched
-      // by prefix rather than hardcoded.
-      if (!entry.isDirectory() || !entry.name.startsWith('Claude_')) continue
-      sandboxed.push(join(
-        packagesRoot, entry.name, 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json',
-      ))
-    }
-  } catch {
-    // No Packages directory, or no permission: only the Win32 path applies.
+  const installations = (folder: string, ...segments: string[]): string[] => {
+    const root = join(localAppData, folder)
+    try {
+      return readdirSync(root, { withFileTypes: true })
+        .filter(entry => entry.isDirectory() && entry.name.toLowerCase().startsWith('claude_'))
+        .map(entry => join(root, entry.name, ...segments, 'claude_desktop_config.json'))
+    } catch { return [] }
   }
 
-  return [...sandboxed, roaming]
+  return [
+    ...installations('Claude-Data'),
+    ...installations('Packages', 'LocalCache', 'Roaming', 'Claude'),
+    roaming,
+  ]
 }
 
 /**
  * Where Claude Desktop's MCP configuration should be read and written. An
- * install that already exists wins over the default, because writing to the
- * wrong one of the two Windows locations is silently ineffective.
+ * config file that already exists wins over an install with no config yet.
  */
 export function getClaudeDesktopConfigPath(
   homeDir = os.homedir(),

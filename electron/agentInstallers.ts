@@ -6,7 +6,6 @@ import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
 import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
 import {
   getPlatformPaths,
-  getClaudeDesktopConfigCandidates,
   getClaudeDesktopConfigPath,
   getVsCodeUserMcpPath,
   getZedConfigPath,
@@ -697,7 +696,7 @@ export function buildHosts(
       modalityLabel: 'Claude Desktop',
       configPath: () => claudeDesktopConfig,
       serverLocations: () => [
-        { format: 'json', path: getClaudeDesktopConfigPath(homeDir, platform, appDataDir), keyPath: ['mcpServers'] },
+        { format: 'json', path: claudeDesktopConfig, keyPath: ['mcpServers'] },
       ],
       command: 'Ask Claude in chat to map this project',
       triggerKind: 'chat prompt',

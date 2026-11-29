@@ -477,16 +477,13 @@ function mcpServerPath(): string {
 }
 
 /**
- * How an agent starts Ambio's MCP server. A packaged install runs it on
- * Ambio's own bundled runtime through `archd mcp-run`, so nobody has to
- * install Node. A development checkout keeps using the developer's Node,
- * which runs the TypeScript source directly.
+ * Use archd as the launcher so the MCP server can start the backend on demand.
+ * Packaged installs run the bundle on Electron's Node. Development checkouts
+ * use the developer's Node to run the TypeScript source.
  */
 function mcpLaunchSpec(): { command: string; args: string[] } {
-  if (app.isPackaged) {
-    return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, mcpServerPath()] }
-  }
-  return { command: resolveNodeCommand(), args: [mcpServerPath()] }
+  const runtime = app.isPackaged ? process.execPath : resolveNodeCommand()
+  return { command: archdBinaryPath(), args: ['mcp-run', runtime, mcpServerPath()] }
 }
 
 // ─── Ambio tools ─────────────────────────────────────────────────────────────

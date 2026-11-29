@@ -413,6 +413,11 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 
 ## External MCP clients
 
+On Windows, Claude Desktop's config may live under
+`%LOCALAPPDATA%\Claude-Data\claude_<identity>`. Detection, install and startup
+refresh prefer this config when present and also support the older Store
+LocalCache and roaming locations.
+
 `electron/agentInstallers.ts` includes local MCP clients for Grok Build
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code
 (`$XDG_CONFIG_HOME/muse/settings.json`, default `~/.config/muse/settings.json`,
@@ -442,7 +447,9 @@ owned by other clients are reported as shared setup and are not removed.
 - The **app** starts archd, or attaches to one already running (an agent can
   start it headless while the app is closed; a headless daemon exits when idle).
 - The **MCP server** finds the project from the agent's working directory and
-  starts archd on demand. Agents never need Node installed.
+  starts archd on demand. The `archd mcp-run` launcher supplies the daemon
+  path. Packaged installs use the bundled runtime, and development checkouts
+  use the local Node installation.
 
 ### Direct ChatGPT plan connection
 

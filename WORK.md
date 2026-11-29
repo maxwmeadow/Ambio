@@ -510,8 +510,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `desktop-open-files-native-qa` Qualify Finder Open With on an installed macOS bundle and open a source file from an integrated AppImage on a Linux desktop. Windows installer registration and installed launches passed. Ubuntu GIO accepted the generated desktop entry and forwarded exact file paths. (2026-11-23, casual development)
 - ⬜ `canvas-spec-failures-2026-11-24` Four `tests/e2e/canvas.spec.ts` tests fail on Windows at `24c385ab` (before and after `floor-close-departure-gaps`): proposal hierarchy review (stable geometry, line 1998), nested proposal compressed context (camera `scale(0.` expected, 3388), inbox conversation (`Answered 2` never appears, 4727), and Code sidebar camera (x offset by 280px, 5704). (2026-11-24)
 
+- ⬜ `installer-roaming-test-isolation` On Windows, an injected home without explicit app data still inherits the real `APPDATA`. Keep alternate-home installer tests away from real roaming configs. (2026-11-29, Claude Desktop connection repair)
+
 ## Done log
 
+- 2026-11-29 `claude-desktop-mcp-startup` Claude Desktop detection and repair use the current Windows Claude-Data config. Development launch entries use the same background daemon bootstrap as packaged builds. (`codex/claude-desktop-mcp-startup`)
 - 2026-11-29 `chatgpt-callback-polish` Styled the ChatGPT loopback OAuth callback page in `electron/chatgptAuth.ts` with Ambio branding, light/dark theme support, clear success/failure return-to-Ambio guidance, strict CSP/cache/referrer headers, and zero callback parameter exposure. (`main`)
 - 2026-11-25 `drawings-header-sheet-count` Remove the overlay sheet count from the Drawings header. (`main`)
 - 2026-11-25 `dictation-restore-composer` Bring back the editable composer as soon as recording stops and complete transcription in the background. (`main`)

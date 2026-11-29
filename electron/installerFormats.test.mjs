@@ -4,7 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
-import { buildHosts, detectHosts } from './agentInstallers.ts'
+import { buildHosts, detectHosts, inspectHostConfiguration, refreshAmbioEntry } from './agentInstallers.ts'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides.ts'
 
 /**
@@ -135,6 +135,7 @@ test('a located config moves detection and the install together', () => {
   const host = buildHosts(home, appData, 'win32', overrides).find(h => h.id === 'claude-desktop')
 
   assert.equal(host.configPath(), located, 'configPath must follow the override')
+  assert.equal(host.serverLocations()[0].path, located, 'startup refresh must follow the override')
 
   const result = host.install(NODE, [MCP], '# brief', undefined)
   assert.equal(result.ok, true, result.detail)
@@ -151,6 +152,42 @@ test('a located config moves detection and the install together', () => {
     true,
     'a located host must read as present',
   )
+})
+
+test('Claude Desktop on Windows refreshes the active Claude-Data config', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'claude-data-'))
+  const appData = path.join(home, 'AppData', 'Roaming')
+  const localAppData = path.join(home, 'AppData', 'Local')
+  const current = path.join(localAppData, 'Claude-Data', 'claude_fixture', 'claude_desktop_config.json')
+  const legacy = path.join(localAppData, 'Packages', 'Claude_fixture', 'LocalCache', 'Roaming', 'Claude', 'claude_desktop_config.json')
+  const config = {
+    mcpServers: {
+      ambio: { command: NODE, args: [MCP, '--ambio-host=claude-desktop'] },
+      another: { command: 'keep-me' },
+    },
+  }
+
+  try {
+    for (const file of [current, legacy]) {
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      fs.writeFileSync(file, JSON.stringify(config))
+    }
+    const host = buildHosts(home, appData, 'win32').find(host => host.id === 'claude-desktop')
+    assert.equal(detectHosts(home, appData, 'win32')['claude-desktop'], true)
+    assert.equal(host.configPath(), current)
+    assert.deepEqual(inspectHostConfiguration(host).configuredPaths, [current])
+
+    const command = path.join(home, 'Ambio', 'archd.exe')
+    const args = ['mcp-run', path.join(home, 'Ambio', 'Ambio.exe'), path.join(home, 'Ambio', 'mcp', 'ambio-mcp.mjs')]
+    assert.deepEqual(refreshAmbioEntry(host, command, args), [current])
+    assert.deepEqual(readJson(current).mcpServers, {
+      ambio: { command, args: [...args, '--ambio-host=claude-desktop'] },
+      another: config.mcpServers.another,
+    })
+    assert.deepEqual(readJson(legacy), config)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
 })
 
 test('an override survives only while the file it names does', () => {
