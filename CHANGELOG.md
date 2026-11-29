@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Model thinking summaries in Ambio chat and Codex now render as plain prose
+  without bold formatting or `**` markers.
+
 - Click the minimap to jump to an area, drag to pan, or scroll over an area to
   zoom there. Arrow keys pan when the minimap has focus.
 

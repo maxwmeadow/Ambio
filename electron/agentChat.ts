@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, normalizeThinkingText, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import type { ChatProviders } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
@@ -153,7 +153,7 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
         return item.info.role === 'assistant' && !text.trim() ? [] : [{ id: part.id, kind: 'text', text }]
       }
       if (part.type === 'reasoning') {
-        const text = hideTitle(String(part.text ?? '')).text
+        const text = normalizeThinkingText(hideTitle(String(part.text ?? '')).text)
         const live = typeof part.time?.start === 'number' && part.time.end == null
         return text.trim() ? [{ id: part.id, kind: 'reasoning', text, ...(live ? { live } : {}) }] : []
       }

@@ -54,6 +54,7 @@
 /* Thoughts are Markdown like everything else the agent writes, set a little smaller. */
 .ambio-turn__thinking .ambio-inbox__prose, .ambio-turn__update .ambio-inbox__prose { color: #2f3d37; font: 12.5px/1.55 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
 .ambio-turn__thinking .ambio-inbox__prose p, .ambio-turn__update .ambio-inbox__prose p { margin: 0 0 2px; font: inherit; color: inherit; }
+.ambio-turn__thinking .ambio-inbox__prose :is(strong, h4) { font-weight: inherit; }
 
 /* A step: chevron (or its space), the word for what it did, what it acted on, and its state if any. */
 .ambio-turn__tool { display: grid; grid-template-columns: 10px 50px minmax(0, 1fr) auto; align-items: baseline; column-gap: 6px; width: 100%; min-width: 0; padding: 2px 0; border: 0; background: none; color: #33433d; font: 11.5px/1.5 var(--font-ui, sans-serif); text-align: left; }
