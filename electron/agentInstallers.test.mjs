@@ -488,3 +488,35 @@ test('the running Ambio takes over every ambio entry another build wrote, and no
     fs.rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('refreshing a JetBrains launch preserves server settings and custom commands', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-refresh-xml-'))
+  try {
+    const xmlPath = path.join(home, 'custom', 'llm.mcpServers.xml')
+    const host = buildHosts(home, path.join(home, 'appdata'), 'win32', { jetbrains: xmlPath })
+      .find(candidate => candidate.id === 'jetbrains')
+    assert.ok(host.install('node', ['/old & moved/mcp/ambio-mcp.ts', '--label=<keep>'], '').ok)
+    const original = fs.readFileSync(xmlPath, 'utf8')
+      .replace('command="node"', 'command="node" enabled="false"')
+      .replace('</args>', '</args><envs><env name="KEEP" value="1" /></envs>')
+    fs.writeFileSync(xmlPath, original)
+
+    const command = path.join(home, 'Ambio & Agent', 'archd.exe')
+    const args = ['mcp-run', '/app/Node', '/app/mcp/ambio-mcp.mjs']
+    assert.deepEqual(refreshAmbioEntry(host, command, args), [xmlPath])
+    const updated = fs.readFileSync(xmlPath, 'utf8')
+    assert.ok(updated.includes('Ambio &amp; Agent'))
+    assert.ok(updated.includes('enabled="false"'))
+    assert.ok(updated.includes('<envs><env name="KEEP" value="1" /></envs>'))
+    assert.ok(updated.includes('value="--label=&lt;keep&gt;"'))
+    assert.ok(updated.includes('value="--ambio-host=jetbrains"'))
+    assert.deepEqual(refreshAmbioEntry(host, command, args), [])
+
+    const custom = updated.replace('/app/mcp/ambio-mcp.mjs', '/app/mcp/custom.mjs')
+    fs.writeFileSync(xmlPath, custom)
+    assert.deepEqual(refreshAmbioEntry(host, 'new-command', args), [])
+    assert.equal(fs.readFileSync(xmlPath, 'utf8'), custom)
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

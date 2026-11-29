@@ -514,6 +514,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-29 `agent-mcp-headless-matrix` Refresh existing Ambio launch entries across global, workspace and JetBrains configs. An isolated cold-start test exercises the saved launch command for all twelve supported installer profiles. (`main`)
+
 - 2026-11-29 `claude-desktop-mcp-startup` Claude Desktop detection and repair use the current Windows Claude-Data config. Development launch entries use the same background daemon bootstrap as packaged builds. (`codex/claude-desktop-mcp-startup`)
 - 2026-11-29 `chatgpt-callback-polish` Styled the ChatGPT loopback OAuth callback page in `electron/chatgptAuth.ts` with Ambio branding, light/dark theme support, clear success/failure return-to-Ambio guidance, strict CSP/cache/referrer headers, and zero callback parameter exposure. (`main`)
 - 2026-11-25 `drawings-header-sheet-count` Remove the overlay sheet count from the Drawings header. (`main`)

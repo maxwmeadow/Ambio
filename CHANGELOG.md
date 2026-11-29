@@ -14,6 +14,8 @@ in the app as "What's New" after updating, so write it for users.
 - Fixed Ambio setup and connection repair for Claude Desktop's current Windows
   data folder. Agents connected to a development build can also start the
   backend while Ambio is closed.
+  Ambio now also refreshes existing JetBrains and known workspace entries so
+  they can start the backend the same way.
 
 - Simplified the Drawings header by removing the sheet count.
 

@@ -252,7 +252,7 @@ export function installToolsEntry(host: HostDescriptor, command: string, args: s
 }
 
 /** An argument naming Ambio's own MCP server script, from any Ambio build. */
-const AMBIO_SERVER_SCRIPT = /[\\/]ambio-mcp\.(?:ts|mjs|js)$/
+const AMBIO_SERVER_SCRIPT = /(?:^|[\\/])ambio-mcp\.(?:ts|mjs|js)$/
 
 /**
  * The same `ambio` entry launched by this Ambio: its command and its leading
@@ -276,11 +276,15 @@ export function refreshedAmbioLaunch(
  * written by another build (a second checkout, a moved install) would
  * otherwise keep serving that build's tools to every agent, since adding
  * Ambio again is the only other thing that rewrites it. Returns the files
- * changed. JetBrains' XML is left to an explicit install.
+ * changed.
  */
-export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoot?: string): string[] {
-  const changed: string[] = []
-  for (const location of host.serverLocations(projectRoot)) {
+export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoots: string[] = []): string[] {
+  const locations = new Map<string, ServerLocation>()
+  for (const location of [...host.serverLocations(), ...projectRoots.flatMap(root => host.serverLocations(root))]) {
+    locations.set(JSON.stringify(location), location)
+  }
+  const changed = new Set<string>()
+  for (const location of locations.values()) {
     if (!fs.existsSync(location.path)) continue
     try {
       if (location.format === 'json') {
@@ -292,7 +296,7 @@ export function refreshAmbioEntry(host: HostDescriptor, command: string, args: s
         if (!next) continue
         servers.ambio = { ...servers.ambio, ...next }
         writeJson(location.path, document)
-        changed.push(location.path)
+        changed.add(location.path)
       } else if (location.format === 'toml') {
         const source = fs.readFileSync(location.path, 'utf8')
         const newline = source.includes('\r\n') ? '\r\n' : '\n'
@@ -316,11 +320,17 @@ export function refreshAmbioEntry(host: HostDescriptor, command: string, args: s
         lines[commandLine] = `command = ${JSON.stringify(next.command)}`
         lines[argsLine] = `args = [${next.args.map(arg => JSON.stringify(arg)).join(', ')}]`
         fs.writeFileSync(location.path, lines.join(newline), 'utf8')
-        changed.push(location.path)
+        changed.add(location.path)
+      } else {
+        const source = fs.readFileSync(location.path, 'utf8')
+        const next = refreshJetBrainsLaunch(source, command, args)
+        if (next === source) continue
+        fs.writeFileSync(location.path, next, 'utf8')
+        changed.add(location.path)
       }
     } catch { /* a file Ambio cannot read keeps its entry */ }
   }
-  return changed
+  return [...changed]
 }
 
 function installCommandFile(path: string, brief: string): string {
@@ -431,6 +441,25 @@ export function escapeXmlAttribute(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;')
+}
+
+function refreshJetBrainsLaunch(source: string, command: string, args: string[]): string {
+  return source.replace(/<entry key="ambio">[\s\S]*?<\/entry>/, entry =>
+    entry.replace(/(<McpServerConfiguration\b[^>]*?\bcommand=")([^"]*)("[^>]*>[\s\S]*?<args>)([\s\S]*?)(<\/args>)/,
+      (match, opening, currentCommand, argsOpening, xmlArgs, argsClosing) => {
+        const argPattern = /<arg value="([^"]*)"\s*\/>/g
+        if (xmlArgs.replace(argPattern, '').trim()) return match
+        const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+        const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => entities[name])
+        const current = [...xmlArgs.matchAll(argPattern)].map(([, value]) => decode(value))
+        const next = refreshedAmbioLaunch({ command: decode(currentCommand), args: current }, command, args)
+        if (!next) return match
+        const leading = xmlArgs.match(/^\s*/)?.[0] ?? ''
+        const trailing = xmlArgs.match(/\s*$/)?.[0] ?? ''
+        const gap = xmlArgs.match(/\/>(\s+)<arg/)?.[1] ?? (leading || ' ')
+        const newArgs = next.args.map(arg => `<arg value="${escapeXmlAttribute(arg)}" />`).join(gap)
+        return opening + escapeXmlAttribute(next.command) + argsOpening + leading + newArgs + trailing + argsClosing
+      }))
 }
 
 export function upsertJetBrainsXml(
@@ -656,11 +685,11 @@ export function buildHosts(
       // proves nothing. The CLI's own ~/.claude directory is the real marker.
       detectPaths: () => [join(homeDir, '.claude')],
       serverLocations: projectRoot => [
-        { format: 'json', path: join(homeDir, '.claude.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: claudeCodeConfig, keyPath: ['mcpServers'] },
         ...(projectRoot ? [
           ...projectPathVariants(projectRoot).map(projectPath => ({
             format: 'json' as const,
-            path: join(homeDir, '.claude.json'),
+            path: claudeCodeConfig,
             keyPath: ['projects', projectPath, 'mcpServers'],
           })),
           {
@@ -726,7 +755,7 @@ export function buildHosts(
       modalityLabel: 'VS Code Extension',
       configPath: () => copilotVsCodeConfig,
       serverLocations: projectRoot => [
-        { format: 'json', path: getVsCodeUserMcpPath(homeDir, platform, false, appDataDir), keyPath: ['servers'] },
+        { format: 'json', path: copilotVsCodeConfig, keyPath: ['servers'] },
         { format: 'json', path: getVsCodeUserMcpPath(homeDir, platform, true, appDataDir), keyPath: ['servers'] },
         ...(projectRoot ? [
           {
@@ -735,7 +764,7 @@ export function buildHosts(
             keyPath: ['servers'],
           },
         ] : []),
-        { format: 'json', path: join(homeDir, '.copilot', 'mcp-config.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
       ],
       commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
       command: '/ambio-map',
@@ -775,7 +804,7 @@ export function buildHosts(
       modalityLabel: 'Copilot CLI',
       configPath: () => copilotCliConfig,
       serverLocations: () => [
-        { format: 'json', path: join(homeDir, '.copilot', 'mcp-config.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
       ],
       commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
       command: '/ambio-map',
@@ -930,7 +959,7 @@ export function buildHosts(
       sharedSurfaces: [{ id: 'cursor-cli', label: 'cursor-agent CLI' }],
       configPath: () => cursorConfig,
       serverLocations: projectRoot => [
-        { format: 'json', path: join(homeDir, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: cursorConfig, keyPath: ['mcpServers'] },
         ...(projectRoot
           ? [{ format: 'json' as const, path: join(projectRoot, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] }]
           : []),
@@ -971,7 +1000,7 @@ export function buildHosts(
       serverLocations: projectRoot => [
         {
           format: 'json',
-          path: join(homeDir, '.codeium', 'windsurf', 'mcp_config.json'),
+          path: windsurfConfig,
           keyPath: ['mcpServers'],
         },
         {
@@ -1025,7 +1054,7 @@ export function buildHosts(
       serverLocations: projectRoot => [
         {
           format: 'json',
-          path: join(homeDir, '.gemini', 'config', 'mcp_config.json'),
+          path: antigravityConfig,
           keyPath: ['mcpServers'],
         },
         {
@@ -1092,6 +1121,7 @@ export function buildHosts(
       modalityLabel: 'JetBrains AI Assistant',
       configPath: () => jetbrainsConfig,
       serverLocations: () => {
+        if (overrides.jetbrains) return [{ format: 'xml', path: jetbrainsConfig }]
         const dirs = findJetBrainsDirectories(homeDir, platform, appDataDir)
         const fallback = join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml')
         const locations: ServerLocation[] = [
@@ -1155,7 +1185,7 @@ export function buildHosts(
       modalityLabel: 'Zed Editor',
       configPath: () => zedConfig,
       serverLocations: () => [
-        { format: 'json', path: getZedConfigPath(homeDir, platform, appDataDir), keyPath: ['context_servers'] },
+        { format: 'json', path: zedConfig, keyPath: ['context_servers'] },
       ],
       command: 'Ask Zed AI Assistant to map this project',
       triggerKind: 'chat prompt',

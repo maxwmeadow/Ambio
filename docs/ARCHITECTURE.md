@@ -418,6 +418,11 @@ On Windows, Claude Desktop's config may live under
 refresh prefer this config when present and also support the older Store
 LocalCache and roaming locations.
 
+On launch Ambio refreshes its existing `ambio` entries in global agent configs
+and in known projects. JSON, TOML and JetBrains XML entries that point to an
+Ambio MCP script get the current launcher. The refresh carries forward arguments
+after that script and preserves the other server settings.
+
 `electron/agentInstallers.ts` includes local MCP clients for Grok Build
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code
 (`$XDG_CONFIG_HOME/muse/settings.json`, default `~/.config/muse/settings.json`,

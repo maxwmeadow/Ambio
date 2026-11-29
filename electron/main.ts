@@ -2795,9 +2795,10 @@ app.whenReady().then(() => {
   // ones that launch an Ambio server at this one, as Ambio tools already is.
   if (!IS_E2E) {
     const launch = mcpLaunchSpec()
+    const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
     for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
-      try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
-      try { refreshAgentGuidance(host, loadRecentProjects().map(project => project.rootPath).filter(Boolean)) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
+      try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+      try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
     }
   }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
