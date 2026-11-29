@@ -249,7 +249,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   `<= 0.1`, scale toward `0.92`, and blur toward `3px`.
 - Opacity transitions over `0.25s ease-out`.
 - Opening a system is sequenced (`REVEAL_MOTION`, changed 2026-10-27): its
-  centred name fades out over `200ms`, and only then do its tab title, count
+  centred name fades out over `200ms`, and only then do its tab title
   and the nodes it reveals fade in over `300ms`. Revealed nodes mount already
   visible, so their entrance is played on mount, anchored to the moment of the
   reveal; a node scrolled into view or remounted later has none. Closing is
@@ -412,8 +412,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Dimmed systems render at opacity `0.3`.
 - A system another checkout of the project is also changing (a branch
   collision, `GET /api/checkouts`) carries a branch mark with the number of
-  other branches: beside the file count in the centered identity, and beside
-  the agent mark in the tab band once open. Its tooltip names the branches;
+  other branches: beside the file count in the centered identity, and at the
+  right end of the tab band once open. Its tooltip names the branches;
   Properties lists them under "Changing on other branches". Nothing on the
   canvas opens or moves because a worktree appeared.
 - Other checkouts' work is drawn on the Floor without moving, resizing or

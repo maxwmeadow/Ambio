@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
   MONO_ADVANCE_EM,
-  chipStrokeWidth,
   TITLE_LINE_HEIGHT,
   monoFontFittingWidth,
   monoTextWidth,
@@ -10,28 +9,23 @@ import {
 } from './systemChrome.ts'
 
 // The space a real Floor actually produces: narrow/wide, short/tall, shallow
-// and deeply nested, one digit through three, short names and long ones.
+// and deeply nested, short names and long ones.
 const WIDTHS = [180, 260, 360, 520, 760, 1100, 1600]
 const HEIGHTS = [140, 220, 320, 480, 700, 1000]
 const TITLE_PX = [11, 14, 18, 24]
 const NAMES = ['Api', 'Service', 'Main', 'NotificationsPlatform']
-const COUNTS = [0, 1, 3, 12, 148]
 
 function* sweep() {
   for (const shellWidth of WIDTHS) {
     for (const shellHeight of HEIGHTS) {
       for (const titlePx of TITLE_PX) {
         for (const title of NAMES) {
-          for (const count of COUNTS) {
-            yield {
-              shellWidth,
-              shellHeight,
-              titlePx,
-              depthTitlePx: titlePx,
-              frameStroke: 1,
-              title,
-              count,
-            }
+          yield {
+            shellWidth,
+            shellHeight,
+            titlePx,
+            depthTitlePx: titlePx,
+            title,
           }
         }
       }
@@ -41,66 +35,26 @@ function* sweep() {
 
 const describe = input =>
   `${input.shellWidth}x${input.shellHeight} ` +
-  `titlePx=${input.titlePx} name=${input.title} count=${input.count}`
+  `titlePx=${input.titlePx} name=${input.title}`
 
-test('no title or count is ever clipped by its own band', () => {
+test('no title is ever clipped by its own band', () => {
   for (const input of sweep()) {
     const chrome = systemTabChrome(input)
     const where = describe(input)
 
-    // The band must fit each line box. Sizing a font to the raw band height
+    // The band must fit the line box. Sizing a font to the raw band height
     // ignores line-height and shears the top off the glyphs.
     assert.ok(
       chrome.titleFont * TITLE_LINE_HEIGHT <= chrome.bandHeight + 1e-9,
       `title line box overflows its band at ${where}`,
     )
-    if (chrome.hasChip) {
-      assert.ok(
-        chrome.chipFont * TITLE_LINE_HEIGHT <= chrome.bandHeight + 1e-9,
-        `chip line box overflows its band at ${where}`,
-      )
-      // The number must fit between the chip's own borders.
-      const textWidth = monoTextWidth(String(input.count), chrome.chipFont)
-      assert.ok(
-        textWidth < chrome.chipWidth,
-        `count ${input.count} overflows its chip at ${where}`,
-      )
-    }
-  }
-})
-
-test('the chip always sits inside the tab, clear of the slanted cut', () => {
-  for (const input of sweep()) {
-    const chrome = systemTabChrome(input)
-    if (!chrome.hasChip) continue
-    const where = describe(input)
-
-    const slope = chrome.tabSlant / Math.max(chrome.tabHeight - 1, 1)
-    const tabEdgeAt = y => chrome.tabWidth + slope * (y - 1)
-
-    assert.ok(
-      chrome.chipTopRight <= tabEdgeAt(chrome.bandTop) + 1e-9,
-      `chip crosses the tab cut at its top at ${where}`,
-    )
-    assert.ok(
-      chrome.chipBottomRight <= tabEdgeAt(chrome.tabHeight) + 1e-9,
-      `chip crosses the tab cut at its bottom at ${where}`,
-    )
-    assert.ok(chrome.chipLeft > 0, `chip runs off the tab's left edge at ${where}`)
     assert.ok(
       chrome.bandTop >= 1 && chrome.tabHeight > chrome.bandTop,
       `degenerate band at ${where}`,
     )
-  }
-})
-
-test('the title never runs under the chip', () => {
-  for (const input of sweep()) {
-    const chrome = systemTabChrome(input)
-    if (!chrome.hasChip) continue
     assert.ok(
-      chrome.titleLeft + chrome.titleWidth <= chrome.chipLeft + 1e-9,
-      `title overlaps the chip at ${describe(input)}`,
+      chrome.titleLeft + chrome.titleWidth <= chrome.tabWidth + 1e-9,
+      `title runs past the tab's flat top at ${where}`,
     )
   }
 })
@@ -124,8 +78,6 @@ test('a name is only ever truncated when the shell genuinely cannot hold it', ()
     depthTitlePx: 14,
     titlePx: 14,
     title: 'NotificationsPlatform',
-    count: 12,
-    frameStroke: 1,
   }
   const chrome = systemTabChrome(roomy)
   assert.equal(chrome.titleTruncated, false)
@@ -168,15 +120,13 @@ test('covered title autofit preserves the intended size when the name already fi
 
 test('tab height is independent of the frame width', () => {
   // The bug: presentationScale is min(w/designW, h/designH), so narrowing a
-  // node dragged the whole tab down with it and started clipping the title and
-  // the count for no reason other than the frame being skinny.
+  // node dragged the whole tab down with it and started clipping the title for
+  // no reason other than the frame being skinny.
   const base = {
     shellHeight: 480,
     depthTitlePx: 14,
     titlePx: 14,
     title: 'Email',
-    count: 2,
-    frameStroke: 1,
   }
   const heights = new Set()
   const bands = new Set()
@@ -192,27 +142,6 @@ test('tab height is independent of the frame width', () => {
   assert.equal(fonts.size, 1, 'title font changed with width')
 })
 
-test('the chip stroke shrinks with the tab and never crowds the number', () => {
-  for (const input of sweep()) {
-    const chrome = systemTabChrome(input)
-    if (!chrome.hasChip) continue
-    const where = describe(input)
-    assert.ok(chrome.chipStroke <= input.frameStroke + 1e-9, `chip stroke exceeds the frame at ${where}`)
-    assert.ok(chrome.chipStroke > 0, `chip stroke vanished at ${where}`)
-    // Room left for glyphs once both borders are drawn inside the chip.
-    const inner = chrome.chipWidth - chrome.chipStroke * 2
-    assert.ok(
-      monoTextWidth(String(input.count), chrome.chipFont) < inner,
-      `chip borders crowd the number at ${where}`,
-    )
-  }
-})
-
-test('a shorter tab gets a proportionally lighter chip stroke', () => {
-  assert.ok(chipStrokeWidth(12, 1) < chipStrokeWidth(40, 1))
-  assert.equal(chipStrokeWidth(40, 1), 1)
-})
-
 test('nothing in the tab moves when only the frame height changes', () => {
   // Growing a frame vertically used to widen `padX` through presentationScale
   // and walk the title sideways. Nothing inside the tab may be measured
@@ -222,8 +151,6 @@ test('nothing in the tab moves when only the frame height changes', () => {
     depthTitlePx: 14,
     titlePx: 14,
     title: 'Email',
-    count: 2,
-    frameStroke: 1,
   }
   const lefts = new Set()
   for (const shellHeight of [260, 340, 480, 700, 1000]) {
@@ -246,8 +173,6 @@ test('the title inset survives a frame short enough to clamp the tab', () => {
       depthTitlePx: 14,
       titlePx,
       title: 'Email',
-      count: 2,
-      frameStroke: 1,
     })
     lefts.add(chrome.titleLeft)
   }

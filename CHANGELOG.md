@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Removed the `AI` badge and file count chip from system folder tabs so more
+  room goes to the system name.
+
 - Styled the browser sign-in confirmation page for Ambio chat's ChatGPT
   connection with Ambio branding, light and dark theme support, and clear
   return-to-Ambio instructions for both completed and cancelled sign-ins.
