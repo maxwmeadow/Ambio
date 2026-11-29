@@ -1874,11 +1874,16 @@ a { color: var(--accent); text-decoration: none; }
 }
 .react-flow__minimap.ambio-canvas-minimap {
   overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   border: 1px solid #6f7974 !important;
   border-radius: 2px !important;
   background: #cbc9bf !important;
   box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.42), inset 0 0 0 3px #e6e3d9;
 }
+.ambio-canvas-minimap[data-dragging='true'] { cursor: grabbing; }
+.ambio-canvas-minimap:focus-visible { outline: 2px solid #315e58; outline-offset: -3px; }
 .react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
 
 .ambio-canvas-view {

@@ -514,6 +514,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-29 `interactive-minimap` Added click-to-center, captured viewport dragging, area zoom and keyboard panning to the canvas minimap. (`codex/interactive-minimap`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)
 - 2026-11-29 `agent-mcp-headless-matrix` Refresh existing Ambio launch entries across global, workspace and JetBrains configs. An isolated cold-start test exercises the saved launch command for all twelve supported installer profiles. (`main`)
 

@@ -621,6 +621,80 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
 
+test('navigates the canvas from the minimap in lasso mode', async () => {
+  const canvas = page.locator('.react-flow')
+  const minimap = canvas.locator('.ambio-canvas-minimap')
+  const svg = minimap.locator('svg')
+  const frame = () => canvas.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { width, zoom: transform.a, x: (width / 2 - transform.e) / transform.a,
+      y: (height / 2 - transform.f) / transform.a }
+  })
+  const pointAt = (x: number, y: number, toScreen = false) => svg.evaluate((element, point) => {
+    const matrix = (element as SVGSVGElement).getScreenCTM()!
+    const result = new DOMPoint(point.x, point.y).matrixTransform(point.toScreen ? matrix : matrix.inverse())
+    return { x: result.x, y: result.y }
+  }, { x, y, toScreen })
+  const expectCenter = async (point: { x: number; y: number }, zoom: number) => {
+    await expect.poll(async () => {
+      const view = await frame()
+      return Math.hypot(view.x - point.x, view.y - point.y) * zoom
+    }).toBeLessThan(0.5)
+    await expect.poll(canvasZoom).toBeCloseTo(zoom, 5)
+  }
+
+  await page.getByRole('button', { name: 'Lasso Select' }).click()
+  const box = (await minimap.boundingBox())!
+  const click = { x: Math.round(box.x + box.width * 0.7), y: Math.round(box.y + box.height * 0.4) }
+  const initialZoom = await canvasZoom()
+  const clickTarget = await pointAt(click.x, click.y)
+  await page.mouse.click(click.x, click.y)
+  await expectCenter(clickTarget, initialZoom)
+
+  const wheel = { x: Math.round(box.x + box.width * 0.58), y: Math.round(box.y + box.height * 0.56) }
+  await page.mouse.move(wheel.x, wheel.y)
+  const zoomTarget = await pointAt(wheel.x, wheel.y)
+  await page.mouse.wheel(0, -100)
+  await expectCenter(zoomTarget, initialZoom * 1.15)
+
+  const zoomOut = { x: wheel.x - 20, y: wheel.y + 9 }
+  const zoomOutTarget = await pointAt(zoomOut.x, zoomOut.y)
+  await svg.evaluate(async (element, point) => {
+    const scroll = () => element.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, deltaY: 100,
+    }))
+    scroll()
+    await new Promise(requestAnimationFrame)
+    scroll()
+  }, zoomOut)
+  await expectCenter(zoomOutTarget, initialZoom / 1.15)
+
+  const before = await frame()
+  const start = await pointAt(before.x + before.width / before.zoom * 0.1, before.y, true)
+  const startX = Math.round(start.x), startY = Math.round(start.y)
+  const grabPoint = await pointAt(startX, startY)
+  const outsideX = Math.round(box.x - 24), outsideY = startY + 10
+  const endPoint = await pointAt(outsideX, outsideY)
+  const dragTarget = { x: before.x + endPoint.x - grabPoint.x, y: before.y + endPoint.y - grabPoint.y }
+  const viewBox = await svg.getAttribute('viewBox')
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(outsideX, outsideY, { steps: 8 })
+  await expect(minimap).toHaveAttribute('data-dragging', 'true')
+  await expect(svg).toHaveAttribute('viewBox', viewBox!)
+  await expectCenter(dragTarget, before.zoom)
+  await page.mouse.up()
+  await expect(minimap).not.toHaveAttribute('data-dragging', 'true')
+  await expectCenter(dragTarget, before.zoom)
+  await expect(canvas.locator('.react-flow__selection')).toHaveCount(0)
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(0)
+
+  await minimap.press('ArrowRight')
+  await expectCenter({ x: dragTarget.x + before.width / before.zoom * 0.2, y: dragTarget.y }, before.zoom)
+})
+
 test('scrolls equally spaced depth ticks and commits only the destination of a fast flick', async () => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const snapshot = canvasScaleFixture({ entities: 210, visibleSystems: 30, depth: 30 })

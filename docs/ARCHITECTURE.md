@@ -1804,8 +1804,10 @@ Electron input/frame/process-memory measurements live in
 SQLite query/JSON benchmark is `internal/db/canvas_scale_bench_test.go`.
 See [testing/CANVAS_SCALE_BASELINES.md](testing/CANVAS_SCALE_BASELINES.md).
 `CanvasMiniMap.tsx` has one React Flow store subscription and renders only admitted
-marks from `minimapGeometry.ts`; camera updates reuse their geometry. It preserves
-the existing passive minimap presentation without per-hidden-ID wrappers. Native
+marks from `minimapGeometry.ts`. Camera updates reuse their geometry. Pointer
+and wheel navigation translate client coordinates through the SVG transform and
+send the shared camera-navigation event before setting the viewport. A captured
+drag freezes that SVG transform while the viewport mask follows the camera. Native
 E2E checks count actual React wrapper components as well as DOM nodes so hidden
 subscriptions cannot regress unnoticed. Complete canonical geometry lives outside
 React Flow; Flow owns only the admitted interaction subset described above.

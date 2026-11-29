@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Click the minimap to jump to an area, drag to pan, or scroll over an area to
+  zoom there. Arrow keys pan when the minimap has focus.
+
 - Removed the `AI` badge and file count chip from system folder tabs so more
   room goes to the system name.
 

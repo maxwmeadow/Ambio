@@ -95,6 +95,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   zooming.
 - Wheel zoom works over revealed file-node content. An explicit `nowheel`
   ancestor opts a surface out of canvas zoom entirely.
+- Click the minimap to center the canvas on that point at its current zoom.
+  Drag the viewport without changing where you grabbed it, or drag from outside
+  it to center the view under the pointer. The minimap keeps its scale and
+  origin while dragging, and the drag continues outside its border. Scrolling
+  over the minimap centers the pointed area and changes zoom one step, within
+  the canvas zoom limits. A continuous scroll at the same pointer position keeps
+  its original target. Arrow keys pan while the minimap is focused. These gestures
+  operate the camera in any canvas tool mode.
 - An overflowing region inside a node (file descriptions, symbol lists, class
   members) owns the wheel even at either end. Reaching the end of text never
   becomes camera zoom. Content without overflow leaves the wheel to the canvas;
@@ -177,7 +185,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   While the first spatial answer is pending, root shells already respect this
   buffer; startup must not admit every off-screen root at once. The same active
   node and relationship endpoint exceptions apply.
-- The passive minimap retains its size, colors, rounded marks, viewport mask
+- The minimap retains its size, colors, rounded marks, viewport mask
   and admitted-node bounds. It has one surface subscription and creates marks
   only for admitted nodes, rather than a subscribed component per project entity.
 - Focused inline titles, symbol names and metadata finish their normal save
