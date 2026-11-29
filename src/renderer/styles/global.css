@@ -2558,7 +2558,7 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 32px;
 }
 
-.ambio-location > :first-child:not(.ambio-project-button) { border-left: 0; padding-left: 2px; }
+.ambio-location > :first-child { border-left: 0; }
 
 /* A row of buttons where one choice is made: joined into one control. */
 .ambio-segmented { gap: 0; }
@@ -2654,29 +2654,36 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-project-button {
+  display: flex;
   flex: 0 1 auto;
-  justify-content: space-between;
-  min-width: 48px;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
   max-width: clamp(120px, 18vw, 240px);
-  gap: 9px;
+  height: 32px;
+  padding: 0 10px 0 6px;
   margin-right: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: #6b7671;
   text-align: left;
   cursor: pointer;
+  -webkit-app-region: no-drag;
 }
 
+.ambio-project-button:hover,
 .ambio-project-button[aria-expanded='true'] {
-  border-color: var(--workbench-accent-strong);
-  background: #cddfd9;
-  color: #245d55;
+  background: rgba(60, 125, 118, 0.1);
 }
 
 .ambio-project-button:focus-visible {
-  outline: 2px solid var(--workbench-accent-strong);
-  outline-offset: 1px;
+  outline: 1px solid #3c7d76;
+  outline-offset: -2px;
 }
 
-.ambio-project-button__label { display: flex; flex-direction: column; min-width: 0; }
-.ambio-project-button__label > span {
+.ambio-project-button > span {
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 0.09em;
@@ -2684,6 +2691,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-project-button strong {
+  max-width: 100%;
   overflow: hidden;
   color: var(--workbench-ink);
   font-size: 12px;
@@ -2732,15 +2740,13 @@ a { color: var(--accent); text-decoration: none; }
   cursor: pointer;
 }
 
-.ambio-project-switcher__list > button[aria-current='true'],
 .ambio-project-switcher__list > button:hover { background: #e1ebe7; }
 .ambio-project-switcher__list > button:focus-visible { outline: 1px solid var(--workbench-accent-strong); outline-offset: -1px; }
 .ambio-project-switcher__list > button > span { min-width: 0; }
 .ambio-project-switcher__list strong,
 .ambio-project-switcher__list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-project-switcher__list strong { font-size: 12px; }
-.ambio-project-switcher__list small,
-.ambio-project-switcher__current { color: #46534f; font-family: var(--font-mono); font-size: 10px; }
+.ambio-project-switcher__list small { color: #46534f; font-family: var(--font-mono); font-size: 10px; }
 .ambio-project-switcher__list p { margin: 0; padding: 7px; color: #46534f; font-size: 11px; }
 
 .ambio-command-group--search .ambio-chrome-button {
@@ -2784,8 +2790,8 @@ a { color: var(--accent); text-decoration: none; }
   flex-direction: column;
   flex-shrink: 0;
   width: var(--chrome-rail-width);
+  margin-left: calc(var(--drawings-inset) - var(--chrome-rail-width));
   min-height: 0;
-  overflow: hidden;
   border-right: 1px solid #5f6b68;
   background: var(--rail-panel);
   color: var(--rail-ink);
@@ -2793,6 +2799,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-sheet-rail__titlebar {
+  position: relative;
   display: flex;
   align-items: center;
   height: 28px;
@@ -2806,6 +2813,37 @@ a { color: var(--accent); text-decoration: none; }
   font-weight: 700;
   letter-spacing: 0.075em;
   text-transform: uppercase;
+}
+
+.ambio-sheet-rail__toggle {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--drawings-tab-overhang) - 1px);
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: var(--drawings-toggle-width);
+  height: calc(100% + 1px);
+  padding: 0;
+  border: 0;
+  border-right: 1px solid #5f6b68;
+  border-bottom: 1px solid #151d1c;
+  background: inherit;
+  box-shadow: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ambio-sheet-rail__toggle:hover {
+  background: linear-gradient(#4b5a57, #374542);
+}
+
+.ambio-sheet-rail__contents {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .ambio-sheet-rail__section-label {
@@ -3589,6 +3627,7 @@ select.ambio-inspector-input {
   display: flex !important;
   gap: 8px;
   margin: 12px !important;
+  left: var(--drawings-tab-overhang, 0px);
 }
 
 .ambio-canvas-materializing {
@@ -3772,7 +3811,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 .ambio-sheet-palette {
   position: absolute;
   top: 12px;
-  left: 12px;
+  left: max(12px, calc(var(--drawings-tab-overhang, 0px) + 6px));
   z-index: 1000;
   transition: left 0.18s ease;
   width: 92px;

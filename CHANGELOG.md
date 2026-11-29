@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Collapse Drawings from its header to make room for the canvas. Infrastructure
+  stays accessible at the left edge and can open on its own.
+
+- The toolbar project title keeps its clean readout look with a subtle hover
+  highlight, only lists other projects in the switcher, and closes cleanly when
+  clicked again.
+
 - Model thinking summaries in Ambio chat and Codex now render as plain prose
   without bold formatting or `**` markers.
 

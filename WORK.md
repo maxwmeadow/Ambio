@@ -514,6 +514,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-29 `collapsible-drawings` Added a Drawings header toggle that slides the rail away and widens the canvas. Infrastructure opens independently at the left edge. (`codex/interactive-minimap`)
+- 2026-11-29 `project-switcher-polish` Restored the flat Project + title readout styling in the toolbar with hover/open highlight (no dropdown box or chevron), omitted the current project from the Switch project menu, and fixed clicking the button again getting stuck in "Loading projects…" (`ProjectSwitcher.tsx`, `global.css`, `canvas.spec.ts`). (`codex/interactive-minimap`)
 - 2026-11-29 `thinking-strip-bold` Stripped bold `**` markdown markers from model reasoning/thinking text in `src/shared/agentChat.ts`, `electron/agentChat.ts`, `electron/codexAppServer.ts`, `AgentTurn.tsx`, and `agentTurn.css` so ChatGPT reasoning summaries render in normal weight instead of bold. (`main`)
 - 2026-11-29 `interactive-minimap` Added click-to-center, captured viewport dragging, area zoom and keyboard panning to the canvas minimap. (`codex/interactive-minimap`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)
