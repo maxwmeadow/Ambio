@@ -520,6 +520,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-29 `stacked-sidebar-header-polish` Removed swap controls, matched sidebar headers and action icons, and gave Terminal a 180 px minimum and hidden vertical scrollbar. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `windows-background-git-console` Run the daemon's Git commands without a Windows console so project open and checkout refreshes stay quiet. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `stacked-workbench-sidebars` Message Agent and Terminal open side by side in open order, remember separate widths, and can swap or close independently in Map and Code. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)

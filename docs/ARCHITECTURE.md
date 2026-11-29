@@ -100,22 +100,26 @@ right sidebars. The separate `ambio:workbench-agent-width` and
 `ambio:workbench-terminal-width` keys carry forward the previous shared width.
 The common resize handle measures drag distance from the panel's own left edge
 and clamps against the room left by its sibling. The stack preserves room for
-the workbench when both are open. Each keyed panel stays in place in React
-state when its visual position changes. Registered CSS widths animate each
-slot and sum to `--workbench-sidebar-inset`, which also sizes Map and Code.
+the workbench when both are open. Terminal has a 180 px minimum and Message
+Agent has a 360 px minimum when space permits. Each keyed panel keeps its
+React state as it moves when the other panel opens or closes. Registered CSS
+widths animate each slot and sum to `--workbench-sidebar-inset`, which also
+sizes Map and Code.
 Closing content is inert and moves underneath any panel to its right.
 Reduced motion applies the new widths immediately.
 `useCanvasResizeCamera` observes the workbench canvas width
 and translates the React Flow viewport by half the width delta. It applies any
 pending shift after an active camera move and keeps the saved Floor viewport in
 sync while a sheet is showing.
-Terminal tabs scroll horizontally
-within the top bar while the actions stay visible. Long labels truncate with
-their full text on hover. Selecting a tab or resizing the sidebar brings the
+The two headers share height and action styles. Terminal tabs scroll
+horizontally within the top bar while the actions stay visible. Long labels
+truncate with their full text on hover. Selecting a tab or resizing the sidebar brings the
 active tab and its close button into view. Shell selection and discovery live
 in the options menu.
 The shared `view.terminal` command uses Control+backtick on all platforms. Shell
-tabs stay mounted and process output while hidden, with bounded xterm scrollback.
+tabs stay mounted and process output while hidden. Terminal keeps bounded xterm
+scrollback with a hidden vertical scrollbar and a one-pixel fitting gutter.
+The terminal mounts inside the screen padding so xterm fits within the visible area.
 The shell picker remembers its preference; discovery covers Windows PowerShell,
 PowerShell Core, cmd, Git Bash, installed WSL distributions, Unix login shells
 and PATH shells. A native executable picker saves custom shells per machine.

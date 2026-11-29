@@ -54,9 +54,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   centre in the visible area. Opening a sidebar places it to the right of any
   sidebar already open. Closing either returns its space to the workspace
   while the other stays open. Each left divider adjusts its own saved width
-  within the available space. A narrow window can cap the displayed widths.
-  Swap sidebars in either header exchanges their positions and keeps their
-  widths and contents. Map and Code share this layout.
+  within the available space. The minimum widths are 360 px for Message Agent
+  and 180 px for Terminal when space permits. Map and Code share this layout.
   Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.
@@ -64,7 +63,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   map point at the center at the current zoom. A camera move already in progress
   finishes before the accumulated width adjustment is applied. The saved Floor
   view follows the same width changes while a sheet is open.
-  The terminal has a single compact control bar and no footer.
+  Terminal and Message Agent headers have the same height and action icons.
+  Terminal has a single control bar, no footer and no visible vertical scrollbar.
   Terminal shells and scrollback remain alive while hidden.
   Ctrl+` toggles the terminal on every
   platform, including when its input has focus. Shell editing, signals and Escape
@@ -599,8 +599,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Code fills the workspace below the application chrome (Max, 2026-11-17).
   Systems / Files replaces the Drawings rail. Open tabs form a single row
   above the code, aligned with the explorer header. Project/Git and Terminal /
-  Message agent remain accessible. Both views share the right panel slot and its
-  animated inset, width and sessions. The sidebar casts a shadow on Map and
+  Message agent remain accessible. Both views share the right sidebars and their
+  animated inset, widths and sessions. The sidebars cast a shadow on Map and
   meets Code at a flat edge. Map stays mounted and measured, but
   hidden and inert while Code is in front; its keyboard handlers cannot pan
   or delete a selected node. Map / Code is an explicit view switch. Escape
@@ -1066,8 +1066,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
   Investigations; then Search the project, Terminal and Message Agent grouped
-  at the right edge. Terminal and Message Agent share one panel slot. A one-choice
-  row is drawn as one joined control. Fit sits at the base of the Depth fader.
+  at the right edge. Terminal and Message Agent each toggle their own sidebar.
+  A one-choice row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The
   preview follows the pointer at the current zoom, including for notes

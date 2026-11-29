@@ -18,13 +18,11 @@
 :is(.ambio-inbox, .ambio-agent-transcript) button:disabled { cursor: default; opacity: .5; }
 :is(.ambio-inbox, .ambio-agent-transcript) button:hover:not(:disabled) { color: var(--inbox-accent); }
 :is(.ambio-inbox, .ambio-agent-transcript) :is(button, textarea, input):focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
-.ambio-inbox__header { display: flex; justify-content: space-between; align-items: center; height: 45px; box-sizing: border-box; gap: 9px; padding: 0 10px; background: linear-gradient(#394746, #293433); box-shadow: inset 0 1px #53635e; border-bottom: 1px solid #17211e; color: #f0f1eb; flex-shrink: 0; }
+.ambio-inbox__header { justify-content: space-between; align-items: center; gap: 9px; padding: 0 10px; }
 .ambio-inbox__brand { width: 25px; height: 25px; display: grid; place-items: center; flex: none; color: #b8e1d2; background: #314a43; border: 1px solid #66877b; box-shadow: inset 1px 1px #46655a, inset -1px -1px #24392f; }
 .ambio-inbox__heading { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .ambio-inbox__heading h2 { margin: 0; font: 700 9px/1.2 var(--font-mono, monospace); letter-spacing: .1em; text-transform: uppercase; }
 .ambio-inbox__heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 8px/1.35 var(--font-mono, monospace); letter-spacing: .025em; color: #b1c0b9; }
-.ambio-inbox .ambio-inbox__header .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: #d1dfd6; border: 1px solid transparent; }
-.ambio-inbox .ambio-inbox__header .ambio-inbox__icon:hover:not(:disabled) { border-color: #6e9183; background: #415b51; color: #fff; }
 .ambio-inbox .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: #496056; }
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: #d2ded2; color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
@@ -260,7 +258,7 @@
 .ambio-inbox__error { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 18px; color: #8d4235; background: #f8eae3; overflow-wrap: anywhere; }
 .ambio-inbox__error button { text-decoration: underline; }
 .ambio-inbox__limit { display: block; padding: 5px; color: #a5563b; }
-@media (max-height: 620px) { .ambio-inbox__header { height: 40px; } .ambio-inbox__history { padding-top: 12px; gap: 18px; } }
+@media (max-height: 620px) { .ambio-inbox__history { padding-top: 12px; gap: 18px; } }
 @media (prefers-reduced-motion: reduce) { .ambio-inbox__comparison-summary > svg:last-child { transition: none; } }
 .ambio-sheet-rail__archive { padding: 10px; border-top: 1px solid #dce0d6; font-size: 11px; }
 .ambio-sheet-rail__archive button { background: transparent; color: inherit; border: 1px solid #c7cec3; border-radius: 4px; padding: 5px; cursor: pointer; }

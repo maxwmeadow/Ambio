@@ -1,4 +1,4 @@
-import { Chevron } from './ui/Chevron'
+import { DisclosureSummary } from './ui/Chevron'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -12,8 +12,8 @@ import '../styles/terminal.css'
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 
-export default function TerminalPanel({ workspaceId, open, visible, resize, onClose, onSwap }: {
-  workspaceId: string; open: boolean; visible: boolean; resize: SidebarResize; onClose: () => void; onSwap?: () => void
+export default function TerminalPanel({ workspaceId, open, visible, resize, onClose }: {
+  workspaceId: string; open: boolean; visible: boolean; resize: SidebarResize; onClose: () => void
 }) {
   const [profiles, setProfiles] = useState<TerminalProfile[]>([])
   const [profileId, setProfileId] = useState('')
@@ -87,7 +87,7 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
   return (
     <aside ref={panel} className="ambio-terminal" aria-label="Terminal" hidden={!visible}>
       <SidebarResizeHandle {...resize} label="Terminal width" />
-      <header className="ambio-terminal__header">
+      <header className="ambio-workbench-sidebar__header ambio-terminal__header">
       <div ref={tabs} className="ambio-terminal__tabs" role="tablist" aria-label="Terminal sessions" onKeyDown={event => {
         if (!(event.target as HTMLElement).matches('[role=tab]')) return
         const index = sessions.findIndex(session => session.id === active)
@@ -101,20 +101,20 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
           return <div key={session.id} className="ambio-terminal__tab" data-active={session.id === active}>
             <button type="button" role="tab" id={`tab-${session.id}`} aria-controls={`screen-${session.id}`} aria-selected={session.id === active} tabIndex={session.id === active ? 0 : -1}
               title={label} onClick={() => setActive({ id: session.id, focusTab: false })}>{label}</button>
-            <button type="button" aria-label={`Close terminal ${index + 1}`} title="Kill terminal" onClick={() => remove(session.id)}>×</button>
+            <button type="button" aria-label={`Close terminal ${index + 1}`} title="Kill terminal" onClick={() => remove(session.id)}><InboxIcon name="close" size={13} /></button>
           </div>
         })}
         {!sessions.length && <span className="ambio-terminal__idle">{loading ? 'Finding shells…' : 'Terminal'}</span>}
       </div>
       <div className="ambio-terminal__actions">
-        <button type="button" disabled={!selectedProfile || sessions.length >= 16} onClick={() => {
+        <button type="button" className="ambio-workbench-sidebar__action" disabled={!selectedProfile || sessions.length >= 16} onClick={() => {
           if (options.current) options.current.open = false
           if (selectedProfile) add(selectedProfile)
-        }} aria-label="New terminal" title={`New terminal${selectedProfile ? ` (${selectedProfile.label})` : ''}`}>+</button>
+        }} aria-label="New terminal" title={`New terminal${selectedProfile ? ` (${selectedProfile.label})` : ''}`}><InboxIcon name="plus" /></button>
         <details ref={options} className="ambio-terminal__options" onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
         }}>
-          <summary aria-label="Shell options" title="Shell options">…</summary>
+          <DisclosureSummary className="ambio-workbench-sidebar__action" aria-label="Shell options" title="Shell options" />
           <div className="ambio-terminal__menu">
             <label>New terminals use
               <select aria-label="Shell profile" value={profileId} onChange={event => {
@@ -137,8 +137,7 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
             }}>Locate another shell…</button>
           </div>
         </details>
-        {onSwap && <button type="button" onClick={onSwap} aria-label="Swap sidebars" title="Swap sidebars"><InboxIcon name="swap" /></button>}
-        <button type="button" onClick={onClose} aria-label="Hide terminal" title="Hide terminal (Ctrl+`)"><Chevron size={15} /></button>
+        <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} aria-label="Hide terminal" title="Hide terminal (Ctrl+`)"><InboxIcon name="close" /></button>
       </div>
       </header>
       {error && <p role="alert" className="ambio-terminal__error">{error}</p>}
@@ -165,6 +164,9 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     // cannot kill the replacement while an asynchronous start is in flight.
     const ptyId = crypto.randomUUID()
     const terminal = new Terminal({ cursorBlink: true, fontFamily: '"JetBrains Mono", monospace', fontSize: 12, lineHeight: 1.25, scrollback: 5000,
+      // CSS hides the scrollbar. FitAddon treats zero as its default gutter,
+      // so give it the smallest positive width to fit the available columns.
+      overviewRuler: { width: 1 },
       theme: { background: '#202b28', foreground: '#e2e8de', cursor: '#a1d4ba', selectionBackground: '#527d6c88',
         black: '#26332d', red: '#ed8e86', green: '#a3c991', yellow: '#ddc282', blue: '#8ebad0', magenta: '#c5a3cf', cyan: '#8cccc0', white: '#e2e8de',
         brightBlack: '#82968a', brightRed: '#ffaaa1', brightGreen: '#c0e4ab', brightYellow: '#f2d89c', brightBlue: '#a8d4eb', brightMagenta: '#dfbfe8', brightCyan: '#a7e6d6', brightWhite: '#ffffff' } })
@@ -235,5 +237,7 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     })
     return () => cancelAnimationFrame(frame)
   }, [active, focusTab, session.id])
-  return <div id={`screen-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="ambio-terminal__screen" ref={host} hidden={!visible} />
+  return <div id={`screen-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="ambio-terminal__screen" hidden={!visible}>
+    <div ref={host} className="ambio-terminal__host" />
+  </div>
 }

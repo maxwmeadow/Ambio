@@ -44,7 +44,7 @@ export function Toolbar({
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
   const projectName = useGraphStore(s => s.currentProject?.name)
-  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, swap, panel } = useWorkbenchSidebars()
+  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars()
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)
@@ -208,10 +208,10 @@ export function Toolbar({
           return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={sidebar === 'agent' ? agentOpen : terminalOpen} width={resize.width}>
             {visible => sidebar === 'agent'
               ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent}
-                  onManageConnections={onManageAgentConnections} resize={resize} onSwap={swap} />
+                  onManageConnections={onManageAgentConnections} resize={resize} />
               : terminalMounted && <Suspense fallback={null}>
                   <TerminalPanel key={workspaceId} workspaceId={workspaceId} open={terminalOpen} visible={visible}
-                    resize={resize} onClose={closeTerminal} onSwap={swap} />
+                    resize={resize} onClose={closeTerminal} />
                 </Suspense>}
           </WorkbenchSidebar>
         })}

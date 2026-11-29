@@ -9,8 +9,10 @@ in the app as "What's New" after updating, so write it for users.
 
 - Fixed background Git commands flashing console windows when Ambio gains focus on Windows.
 
-- Open Message Agent and Terminal side by side in Map or Code. Resize and close
-  them independently, or use either panel's header to swap their positions.
+- Open Message Agent and Terminal side by side in Map or Code and resize and
+  close them independently. Their headers share the same height and action
+  icons. Terminal can narrow to 180 px and keeps scrollback without a visible
+  vertical scrollbar.
 
 - Removed the `AI` badge and file count chip from system folder tabs so more
   room goes to the system name.

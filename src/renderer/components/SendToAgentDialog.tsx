@@ -56,8 +56,8 @@ function dictatedDraft(draft: string, transcript: string, selection: DictationSe
   return { value: before + inserted + after, caret: before.length + inserted.length, truncated: transcript.length > available }
 }
 
-export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnections, resize, onSwap }: {
-  isOpen: boolean; visible: boolean; onClose: () => void; onManageConnections?: () => void; resize: SidebarResize; onSwap?: () => void
+export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnections, resize }: {
+  isOpen: boolean; visible: boolean; onClose: () => void; onManageConnections?: () => void; resize: SidebarResize
 }) {
   const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
   const caseFile = useGraphStore(s => s.caseFile)
@@ -699,7 +699,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   return <aside className="ambio-inbox nodrag nowheel" aria-label="Agent inbox">
     <SidebarResizeHandle {...resize} label="Resize the agent panel" />
-    <header className="ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
+    <header className="ambio-workbench-sidebar__header ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
       <ConversationMenu onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
         const entry = entries.find(item => item.id === id)
         if (!entry || entry.active || queueRef.current.some(item => item.threadId === id && item.id === queueLock.current)) throw new Error('Stop this conversation before deleting it.')
@@ -724,9 +724,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           if (currentThreadId === id) { setThreadId(null); setChatActiveId(null) }
         } finally { setSending(false) }
       }} entries={entries} currentId={currentThreadId} project={[graph.name ?? '', workplace].filter(Boolean).join(', ')} disabled={locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
-      <button type="button" className="ambio-inbox__icon" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
-      {onSwap && <button type="button" className="ambio-inbox__icon" onClick={onSwap} aria-label="Swap sidebars" title="Swap sidebars"><InboxIcon name="swap" /></button>}
-      <button type="button" className="ambio-inbox__icon" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
+      <button type="button" className="ambio-workbench-sidebar__action" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
+      <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
     </header>
     {(error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
     <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
