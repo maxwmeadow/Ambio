@@ -1,8 +1,6 @@
 /* Application chrome: title-bar menu bar (Windows/Linux), command palette,
    Settings, Keyboard Shortcuts, About and the transient status toast. */
 
-/* One animated value moves the sidebar and its canvas boundary together. A
-   content switch does not change that value or restart the animation. */
 .ambio-workspace { flex: 1; min-height: 0; position: relative; overflow: hidden; }
 .ambio-map-workspace { position: absolute; inset: 0; display: flex; overflow: hidden; }
 .ambio-code-workspace, .ambio-workspace-overlays {
@@ -15,36 +13,47 @@
 
 .ambio-segmented[aria-label='Workspace view'] .ambio-chrome-button__label { display: inline; }
 
-@property --workbench-sidebar-progress { syntax: '<number>'; inherits: true; initial-value: 0; }
-:root {
-  --workbench-sidebar-inset: calc(min(var(--workbench-sidebar-width, 560px), 100vw) * var(--workbench-sidebar-progress));
+/* The stack and workspaces use the same visible widths throughout motion. */
+@property --workbench-agent-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
+@property --workbench-terminal-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.ambio-project-workbench {
+  --workbench-sidebar-inset: calc(var(--workbench-agent-visible-width) + var(--workbench-terminal-visible-width));
 }
-:root[data-workbench-sidebar-state='open'] {
-  --workbench-sidebar-progress: 1;
-  animation: ambioWorkbenchSidebarIn var(--panel-enter) both;
+.ambio-project-workbench[data-sidebar-motion='enter'] {
+  transition: --workbench-agent-visible-width var(--panel-enter), --workbench-terminal-visible-width var(--panel-enter);
 }
-:root[data-workbench-sidebar-state='closing'] {
-  --workbench-sidebar-progress: 0;
-  animation: ambioWorkbenchSidebarOut var(--panel-exit) both;
+.ambio-project-workbench[data-sidebar-motion='exit'] {
+  transition: --workbench-agent-visible-width var(--panel-exit), --workbench-terminal-visible-width var(--panel-exit);
 }
-@keyframes ambioWorkbenchSidebarIn { from { --workbench-sidebar-progress: 0; } to { --workbench-sidebar-progress: 1; } }
-@keyframes ambioWorkbenchSidebarOut { from { --workbench-sidebar-progress: 1; } to { --workbench-sidebar-progress: 0; } }
-.ambio-workbench-sidebar {
+.ambio-workbench-sidebars {
   position: fixed; z-index: 181; top: var(--chrome-toolbar-height, 82px); right: 0; bottom: 0;
-  width: min(var(--workbench-sidebar-width, 560px), 100vw);
-  transform: translateX(calc(100% * (1 - var(--workbench-sidebar-progress))));
-  opacity: calc(.4 + .6 * var(--workbench-sidebar-progress));
+  display: flex; width: var(--workbench-sidebar-inset); pointer-events: none;
 }
+.ambio-workbench-sidebar {
+  position: relative; isolation: isolate; flex: none; width: var(--sidebar-visible-width);
+}
+.ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-visible-width); }
+.ambio-workbench-sidebar[data-sidebar='terminal'] { --sidebar-visible-width: var(--workbench-terminal-visible-width); }
+.ambio-workbench-sidebar__body {
+  /* Anchor full-sized content to the leading edge. As its slot collapses
+     the content slides under the next panel or off the right edge. */
+  position: absolute; inset: 0 auto 0 0;
+  width: max(var(--sidebar-content-width), var(--sidebar-visible-width)); pointer-events: auto;
+}
+.ambio-workbench-sidebar[data-sidebar='terminal'] .ambio-workbench-sidebar__body { background: #202b28; }
 .ambio-workbench-sidebar[hidden] { display: none; }
-.ambio-workbench-sidebar > .ambio-inbox, .ambio-workbench-sidebar > .ambio-terminal {
-  position: absolute; inset: 0; width: 100%;
+.ambio-workbench-sidebar[data-closing] .ambio-workbench-sidebar__body { pointer-events: none; }
+.ambio-workbench-sidebar[data-closing] :is(.ambio-inbox, .ambio-terminal) { box-shadow: none; }
+.ambio-workbench-sidebars[data-code-view] :is(.ambio-inbox, .ambio-terminal) {
+  border-left-color: #485752; box-shadow: none;
 }
-.ambio-workbench-sidebar[data-code-view] > :is(.ambio-inbox, .ambio-terminal) {
-  border-left-color: #485752;
-  box-shadow: none;
+.ambio-workbench-sidebar__resize {
+  position: absolute; z-index: 20; inset: 0 auto 0 0; width: 6px; cursor: ew-resize; touch-action: none;
 }
+.ambio-workbench-sidebar__resize:is(:hover, :active) { background: #6caaa080; }
+.ambio-workbench-sidebar__resize:focus-visible { outline: 2px solid #6caaa0; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
-  :root[data-workbench-sidebar-state] { animation: none !important; }
+  .ambio-project-workbench[data-sidebar-motion] { transition: none; }
 }
 
 .ambio-menubar {

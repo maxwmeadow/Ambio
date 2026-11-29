@@ -512,8 +512,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `installer-roaming-test-isolation` On Windows, an injected home without explicit app data still inherits the real `APPDATA`. Keep alternate-home installer tests away from real roaming configs. (2026-11-29, Claude Desktop connection repair)
 
+- ❓ `sidebar-resize-snapping` Decide where the Message Agent and Terminal dividers should snap during dragging. (2026-11-29, stacked workbench sidebars)
+
 ## Done log
 
+- 2026-11-29 `stacked-workbench-sidebars` Message Agent and Terminal open side by side in open order, remember separate widths, and can swap or close independently in Map and Code. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)
 - 2026-11-29 `agent-mcp-headless-matrix` Refresh existing Ambio launch entries across global, workspace and JetBrains configs. An isolated cold-start test exercises the saved launch command for all twelve supported installer profiles. (`main`)
 

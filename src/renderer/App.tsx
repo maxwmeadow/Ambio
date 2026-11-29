@@ -1142,7 +1142,7 @@ export default function App() {
           aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
           {panels.sheetRail && <SheetRail />}
           <SheetMarkdown />
-          {/* The shared sidebar slot reserves one stable width for either panel. */}
+          {/* Follow the visible edge of the right sidebars as they move. */}
           <div style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'var(--workbench-sidebar-inset, 0px)' }}>
           {/* REVISION 2: sheets are layers over the live canvas, not separate
               views - AmbioCanvas renders the base layer + active sheet overlay. */}

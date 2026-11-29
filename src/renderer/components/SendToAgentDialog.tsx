@@ -9,6 +9,7 @@ import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
+import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { agentTurnDetails } from './AgentTurnDetails'
@@ -55,7 +56,9 @@ function dictatedDraft(draft: string, transcript: string, selection: DictationSe
   return { value: before + inserted + after, caret: before.length + inserted.length, truncated: transcript.length > available }
 }
 
-export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
+export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnections, resize, onSwap }: {
+  isOpen: boolean; visible: boolean; onClose: () => void; onManageConnections?: () => void; resize: SidebarResize; onSwap?: () => void
+}) {
   const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
   const caseFile = useGraphStore(s => s.caseFile)
   const caseDraftKey = `ambio:inbox-draft:${graph.workspaceId}:investigation`
@@ -92,17 +95,6 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // Questions from started agents; a project that opens mid-question still shows it.
   const permissions = useAgentPermissionStore(state => state.requests)
   useEffect(() => { void refreshAgentPermissions(graph.workspaceId) }, [graph.workspaceId, isOpen])
-  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
-    const move = (moved: PointerEvent) => onResize(window.innerWidth - moved.clientX)
-    const done = (ended: PointerEvent) => {
-      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', done)
-      onResize(window.innerWidth - ended.clientX)
-    }
-    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', done)
-  }
   const deliveryHost = delivery.hosts.find(host => host.id === delivery.hostId)
   // A worktree of its own needs a repository with a commit to start from.
   const canWorktree = useCheckoutStore(state => {
@@ -264,6 +256,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     void refreshInbox(graph.workspaceId)
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('.ambio-terminal')) return
       if (pickerOpen) { setPickerOpen(false); textarea.current?.focus() }
       else onClose()
     }
@@ -542,7 +535,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     finally { sendLock.current = false; setSending(false); setDispatching('') }
   }
 
-  if (!isOpen) return null
+  if (!visible) return null
   const focus = (ref: string) => {
     const target = referenceTarget(ref)
     // Lines of code open in the editor there; files, systems and plans are shown on the map.
@@ -705,8 +698,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     finally { sendLock.current = false; setSending(false); setLaunching(null); requestAnimationFrame(() => textarea.current?.focus()) }
   }
   return <aside className="ambio-inbox nodrag nowheel" aria-label="Agent inbox">
-    <div className="ambio-inbox__resize" role="separator" aria-orientation="vertical" aria-label="Resize the agent panel" title="Drag to resize" onPointerDown={resize}
-      onDoubleClick={() => onResize(560)} />
+    <SidebarResizeHandle {...resize} label="Resize the agent panel" />
     <header className="ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
       <ConversationMenu onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
         const entry = entries.find(item => item.id === id)
@@ -733,6 +725,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
         } finally { setSending(false) }
       }} entries={entries} currentId={currentThreadId} project={[graph.name ?? '', workplace].filter(Boolean).join(', ')} disabled={locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
       <button type="button" className="ambio-inbox__icon" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
+      {onSwap && <button type="button" className="ambio-inbox__icon" onClick={onSwap} aria-label="Swap sidebars" title="Swap sidebars"><InboxIcon name="swap" /></button>}
       <button type="button" className="ambio-inbox__icon" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
     </header>
     {(error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}

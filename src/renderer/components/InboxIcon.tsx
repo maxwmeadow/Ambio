@@ -1,9 +1,10 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'copy' | 'help' | 'search' | 'agent' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic'
+type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'copy' | 'help' | 'search' | 'agent' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic' | 'swap'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18" />,
+  swap: <path d="M4 8h16m-4-4 4 4-4 4M20 16H4m4-4-4 4 4 4" />,
   attach: <path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9m-6 12 9-9" />,
   send: <path d="M12 19V5m-6 6 6-6 6 6" />,
   mic: <><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3" /></>,

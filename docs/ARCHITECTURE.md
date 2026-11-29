@@ -94,21 +94,22 @@ recording, starting, saving or offering the saved capture for replay.
 
 ## Integrated terminals
 
-`TerminalPanel` is lazy-loaded from the toolbar into the same right sidebar
-space as conversations. `Toolbar` owns the active sidebar and their shared,
-persisted width (`ambio:sidebar-width`), migrating the previous width preferences.
-One `--workbench-sidebar-inset` keeps canvas framing stable when switching;
-one persistent sidebar container slides in when opened and slides out before
-being hidden. Its contents replace each other directly when switching, without
-restarting the container animation or overlapping panels. Exiting contents are
-inert. One registered CSS progress value drives both the sidebar translation
-and canvas inset on each frame, so the map fills the area revealed during exit
-and gives space back during entry without an empty strip. Reduced motion skips
-these animations. `useCanvasResizeCamera` observes the workbench canvas width
+`TerminalPanel` is lazy-loaded from the toolbar. `useWorkbenchSidebars` owns
+the open state, order, displayed widths and persisted preferences of both
+right sidebars. The separate `ambio:workbench-agent-width` and
+`ambio:workbench-terminal-width` keys carry forward the previous shared width.
+The common resize handle measures drag distance from the panel's own left edge
+and clamps against the room left by its sibling. The stack preserves room for
+the workbench when both are open. Each keyed panel stays in place in React
+state when its visual position changes. Registered CSS widths animate each
+slot and sum to `--workbench-sidebar-inset`, which also sizes Map and Code.
+Closing content is inert and moves underneath any panel to its right.
+Reduced motion applies the new widths immediately.
+`useCanvasResizeCamera` observes the workbench canvas width
 and translates the React Flow viewport by half the width delta. It applies any
 pending shift after an active camera move and keeps the saved Floor viewport in
 sync while a sheet is showing.
-Both resize handles update the same width. Terminal tabs scroll horizontally
+Terminal tabs scroll horizontally
 within the top bar while the actions stay visible. Long labels truncate with
 their full text on hover. Selecting a tab or resizing the sidebar brings the
 active tab and its close button into view. Shell selection and discovery live
@@ -1285,8 +1286,8 @@ class before the name being matched by line-range containment. Otherwise it
 stays code. A file chip without a line, like a row
 under To review, brings the map to its node through `useShowOnMap`, which
 opens a collapsed system, selects the node and fits the view once React Flow
-has measured it. The toolbar reserves the shared sidebar width as
-`--workbench-sidebar-inset` and the canvas area ends at the panel's edge, so every
+has measured it. The toolbar reserves the combined sidebar width as
+`--workbench-sidebar-inset` and the canvas area ends at the stack's edge, so every
 fit and selection centres in what is visible.
 
 The editor explorer (`SourceExplorer.tsx`) has two views. Systems groups
@@ -1309,13 +1310,12 @@ resizes by pointer or keyboard and remembers the preferred width in
 horizontal scrolling and a menu that appears when tabs overflow. The global
 toolbar anchors one full project search beside Terminal in both views.
 Map results reveal the map, symbols open their source, and conversations open
-in the shared sidebar. Escape does not leave Code, and closing
+in Message Agent. Escape does not leave Code, and closing
 the final tab leaves its empty explorer/editor workspace.
 The Code command restores saved file tabs for the current project.
-Toolbar remains the single owner of the existing Terminal / Message agent
-sidebar; both workspaces reserve its animated `--workbench-sidebar-inset`,
-without recreating sidebar contents or terminal processes during a view switch.
-Code uses a flat seam at the shared sidebar edge. Map keeps its panel shadow.
+Both workspaces reserve the animated `--workbench-sidebar-inset` and keep
+sidebar contents and terminal processes across view switches. Code uses flat
+dividers beside the sidebars. Map keeps their panel shadows.
 Ask agent attaches the file or selected lines while retaining Code beside chat.
 App hosts the interruption lane outside the hidden map so decisions remain
 accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.

@@ -305,7 +305,7 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
-test('keeps the same map point centered as the shared sidebar changes width', async () => {
+test('keeps the same map point centered as the right sidebar stack changes width', async () => {
   const canvas = page.locator('[data-ambio-canvas]').first()
   const frame = () => canvas.evaluate(element => {
     const { width, height } = element.getBoundingClientRect()
@@ -328,19 +328,26 @@ test('keeps the same map point centered as the shared sidebar changes width', as
 
   const messageAgent = page.getByRole('button', { name: 'Message agent', exact: true })
   const agent = page.getByRole('complementary', { name: 'Agent inbox' })
-  await messageAgent.click()
-  await expect(agent).toBeVisible()
-  const opening = await page.evaluateHandle(() => document.documentElement.getAnimations().find(
-    (animation): animation is CSSAnimation => animation instanceof CSSAnimation && animation.animationName === 'ambioWorkbenchSidebarIn',
-  )!)
+  const opening = await messageAgent.evaluateHandle(async button => {
+    const workbench = button.closest('.ambio-project-workbench')!
+    const animation = new Promise<Animation>(resolve => {
+      const observer = new MutationObserver(() => {
+        const transition = workbench.getAnimations().find(item => item instanceof CSSTransition &&
+          item.transitionProperty === '--workbench-agent-visible-width')
+        if (transition) { observer.disconnect(); transition.pause(); resolve(transition) }
+      })
+      observer.observe(workbench, { attributeFilter: ['style'] })
+    })
+    ;(button as HTMLElement).click()
+    return animation
+  })
   await opening.evaluate(animation => {
-    animation.pause()
     animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
   })
   await expectSameView(width => width < before.width - 50)
   const midway = await frame()
   // Release the script-seeked fill before exercising a real closing animation.
-  await opening.evaluate(animation => { animation.finish(); animation.cancel() })
+  await opening.evaluate(animation => animation.finish())
   await opening.dispose()
   await expectSameView(width => width < midway.width - 5)
 
@@ -357,12 +364,15 @@ test('keeps the same map point centered as the shared sidebar changes width', as
   const terminal = page.getByRole('button', { name: 'Terminal', exact: true })
   await terminal.click()
   await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeVisible()
-  await expectSameView(width => width === resized.width)
+  await expect(agent).toBeVisible()
+  await expectSameView(width => width < resized.width)
   await page.getByRole('button', { name: 'Code', exact: true }).click()
   await expect(canvas).toBeHidden()
   await terminal.click()
-  await expect(page.locator('.ambio-workbench-sidebar')).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeHidden()
   await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expectSameView(width => width === resized.width)
+  await messageAgent.click()
   await expectSameView(width => width === before.width)
 
   // The Floor keeps its framing if the sidebar changes while a sheet is active.
@@ -5781,7 +5791,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
 })
 
-test('Code fills the workspace and shares the existing agent and terminal sidebar across Map switches', async ({}, testInfo) => {
+test('Code fills the workspace and keeps both right sidebars across Map switches', async ({}, testInfo) => {
   test.setTimeout(90000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -5804,7 +5814,16 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   const branch = toolbar.getByRole('button', { name: /^Branches and worktrees:/ })
   await expect(branch).toContainText('codex/code-workspace')
   const canvas = page.locator('[data-ambio-canvas]').first()
-  const camera = await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))
+  const camera = () => canvas.evaluate(element => {
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return {
+      zoom: transform.a,
+      x: Math.round(element.getBoundingClientRect().width / 2 - transform.e),
+      y: Math.round(element.getBoundingClientRect().height / 2 - transform.f),
+    }
+  })
+  const initialCamera = await camera()
   await code.click()
   const workspace = page.locator('#ambio-code-workspace')
   await expect(workspace).toBeVisible()
@@ -5859,29 +5878,38 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await map.click(); await expect(workspace).toBeHidden(); await expect(agent).toBeVisible()
   await expect(agent).not.toHaveCSS('box-shadow', 'none')
   await expect(page.locator('.ambio-sheet-rail').getByRole('separator', { name: 'Editor explorer width' })).toHaveCount(0)
-  expect(await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))).toBe(camera)
+  await expect.poll(camera).toEqual(initialCamera)
   await code.click(); await expect(editor).toContainText('// my draft')
   expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
   await expect(composer).toHaveValue('Keep this conversation draft')
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await page.keyboard.press('Control+Backquote')
   const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
-  await expect(terminal).toBeVisible(); await expect(agent).toBeHidden()
+  await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
   await expect(terminal).toHaveCSS('box-shadow', 'none')
+  await expect.poll(async () => {
+    const codeBounds = (await workspace.boundingBox())!
+    const agentBounds = (await agent.boundingBox())!
+    const terminalBounds = (await terminal.boundingBox())!
+    return [
+      Math.round(agentBounds.x - codeBounds.x - codeBounds.width),
+      Math.round(terminalBounds.x - agentBounds.x - agentBounds.width),
+    ]
+  }).toEqual([0, 0])
   await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15000 })
   const shell = await terminal.getByRole('tab').getAttribute('id')
   await terminal.locator('textarea').focus()
   await page.keyboard.type('echo CODE_WORKSPACE_SHELL'); await page.keyboard.press('Enter')
   await expect(terminal).toContainText('CODE_WORKSPACE_SHELL', { timeout: 15000 })
-  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
   await map.click(); await code.click()
   await expect(terminal.getByRole('tab')).toHaveAttribute('id', shell!)
   await expect(editor).toContainText('// my draft')
   await page.screenshot({ path: testInfo.outputPath('code-with-terminal.png') })
-  await toolbar.getByRole('button', { name: /^Message agent/ }).click()
   await expect(composer).toHaveValue('Keep this conversation draft')
   await composer.focus(); await page.keyboard.press('Escape'); await expect(workspace).toBeVisible()
   await expect(agent).toBeHidden()
+  await expect(terminal).toBeVisible()
   await toolbar.getByRole('button', { name: /^Message agent/ }).click()
   await explorer.getByRole('tab', { name: 'Files', exact: true }).click()
   for (const name of ['src', 'renderer', 'store', 'graphStore.ts']) {
@@ -5932,6 +5960,7 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await expect(workspace.locator('.source-preview-empty')).toBeVisible()
   await expect(overflow).toBeHidden()
   await page.setViewportSize({ width: 1400, height: 900 })
+  await terminal.getByRole('button', { name: 'Hide terminal' }).click()
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await expect(workspace).toBeVisible()
   expect(errors).toEqual([])

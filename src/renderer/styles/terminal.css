@@ -1,6 +1,5 @@
 .ambio-terminal {
-  position: fixed; z-index: 181; top: var(--chrome-toolbar-height, 82px); right: 0; bottom: 0;
-  width: min(var(--workbench-sidebar-width, 560px), 100vw); display: flex; flex-direction: column;
+  position: absolute; inset: 0; display: flex; flex-direction: column;
   background: #202b28; color: #e2e8de; border-left: 1px solid #62716b; box-shadow: -5px 0 #1f2b2524;
   font: 12px/1.45 var(--font-ui, 'IBM Plex Sans', sans-serif);
 }
@@ -9,7 +8,7 @@
 .ambio-terminal button { background: transparent; border: 1px solid transparent; padding: 4px 9px; }
 .ambio-terminal button:hover:not(:disabled) { background: #415b51; border-color: #6e9183; color: #fff; }
 .ambio-terminal button:disabled { opacity: .45; cursor: default; }
-.ambio-terminal button:focus-visible, .ambio-terminal select:focus-visible, .ambio-terminal__resize:focus-visible { outline: 2px solid #9bceba; outline-offset: -2px; }
+.ambio-terminal button:focus-visible, .ambio-terminal select:focus-visible { outline: 2px solid #9bceba; outline-offset: -2px; }
 .ambio-terminal__header { position: relative; display: flex; flex: none; align-items: stretch; height: 34px; background: linear-gradient(#394746, #293433); border-bottom: 1px solid #17211e; box-shadow: inset 0 1px #53635e; }
 .ambio-terminal__tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; overflow-y: hidden; }
 .ambio-terminal__tabs::-webkit-scrollbar { height: 5px; }
@@ -39,5 +38,3 @@
 .ambio-terminal__empty { padding: 40px 22px; text-align: center; color: #adbbb1; }
 .ambio-terminal__empty p:first-child { color: #e2e8de; }
 .ambio-terminal__error { margin: 0; padding: 9px 12px; color: #ffb3a3; }
-.ambio-terminal__resize { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: ew-resize; z-index: 2; touch-action: none; }
-.ambio-terminal__resize:hover { background: #9bceba66; }

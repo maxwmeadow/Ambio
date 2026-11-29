@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Open Message Agent and Terminal side by side in Map or Code. Resize and close
+  them independently, or use either panel's header to swap their positions.
+
 - Removed the `AI` badge and file count chip from system folder tabs so more
   room goes to the system name.
 

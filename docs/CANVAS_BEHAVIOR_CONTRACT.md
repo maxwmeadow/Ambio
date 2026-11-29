@@ -49,26 +49,24 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 ## Viewport and camera
 
 - Canvas zoom range is `0.02` through `100`.
-- The canvas is only the part of the window you can see: while the agent
-  panel is open the canvas area ends at its edge (`--workbench-sidebar-inset`), so
-  every fit, search result, selection and chip centres there, not under the
-  panel. The terminal sidebar uses the same right-hand space and also reduces
-  the canvas viewport. Both share one saved width: resizing either applies to
-  the other, including after reopening. Switching replaces the contents in
-  place without overlapping slide animations or changing the canvas width.
-  Opening from closed and closing to the canvas retain the shared slide-in/out
-  animations; only switching between the two skips a new animation. Closing
-  content is inert. The canvas edge follows the visible sidebar edge throughout
-  opening and closing, revealing the live map with no empty strip or final
-  width jump. One shared animation progress drives both edges. Reduced motion
-  skips the animation.
+- The canvas ends at the combined edge of Message Agent and Terminal
+  (`--workbench-sidebar-inset`), so fits, search results, selections and chips
+  centre in the visible area. Opening a sidebar places it to the right of any
+  sidebar already open. Closing either returns its space to the workspace
+  while the other stays open. Each left divider adjusts its own saved width
+  within the available space. A narrow window can cap the displayed widths.
+  Swap sidebars in either header exchanges their positions and keeps their
+  widths and contents. Map and Code share this layout.
+  Closing content is inert and slides underneath any sidebar to its right.
+  The canvas edge follows the stack throughout opening and closing. Reduced
+  motion applies the layout immediately.
   The workbench map pans horizontally as its width changes, keeping the same
   map point at the center at the current zoom. A camera move already in progress
   finishes before the accumulated width adjustment is applied. The saved Floor
   view follows the same width changes while a sheet is open.
   The terminal has a single compact control bar and no footer.
-  Opening either sidebar hides the other; terminal shells
-  and scrollback remain alive while hidden. Ctrl+` toggles the terminal on every
+  Terminal shells and scrollback remain alive while hidden.
+  Ctrl+` toggles the terminal on every
   platform, including when its input has focus. Shell editing, signals and Escape
   stay inside the terminal; the command palette remains available.
 - Navigation from outside the canvas (a file chip in a reply, a row under To

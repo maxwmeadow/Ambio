@@ -9,11 +9,9 @@
   color: var(--inbox-ink);
   font: 13px/1.45 var(--font-ui, 'IBM Plex Sans', sans-serif);
 }
-/* Fixed so opening the panel cannot shift the workbench. */
 .ambio-inbox {
-  position: fixed; z-index: 180; display: flex; flex-direction: column; overflow: hidden;
-  top: var(--chrome-toolbar-height, 82px); right: 0; bottom: 0;
-  width: min(var(--workbench-sidebar-width, 560px), 100vw); border: 0; border-left: 1px solid #62716b; border-radius: 0;
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  border: 0; border-left: 1px solid #62716b; border-radius: 0;
   background: var(--inbox-paper); box-shadow: -5px 0 0 #1f2b2524;
 }
 :is(.ambio-inbox, .ambio-agent-transcript) button { cursor: pointer; border: 0; border-radius: 0; background: transparent; padding: 0; text-align: inherit; color: inherit; font: inherit; }
@@ -216,8 +214,8 @@
   z-index: 9;
   left: -7px;
   bottom: calc(100% + 9px);
-  width: min(398px, calc(var(--workbench-sidebar-width, 560px) - 26px), calc(100vw - 26px));
-  max-width: min(calc(var(--workbench-sidebar-width, 560px) - 26px), calc(100vw - 26px));
+  width: min(398px, calc(var(--sidebar-content-width, 560px) - 26px), calc(100vw - 26px));
+  max-width: min(calc(var(--sidebar-content-width, 560px) - 26px), calc(100vw - 26px));
   max-height: calc(100vh - var(--chrome-toolbar-height, 82px) - 90px);
   display: flex;
   flex-direction: column;
@@ -464,8 +462,6 @@
 :is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__prose :is(strong, h4) .ambio-inbox__file-link { border: 0; border-bottom: 1px solid #8fb0a2; background: #e6eee7; color: #1f4f43; }
 :is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__prose :is(strong, h4) .ambio-inbox__file-link:hover { border-bottom-color: #2f6a5d; background: #d9e6dc; }
 /* The left edge resizes the panel; double-click returns it to its width. */
-.ambio-inbox__resize { position: absolute; z-index: 20; top: 0; bottom: 0; left: -3px; width: 7px; cursor: ew-resize; touch-action: none; }
-.ambio-inbox__resize:hover, .ambio-inbox__resize:active { background: linear-gradient(90deg, transparent 2px, #6caaa0 2px, #6caaa0 4px, transparent 4px); }
 /* The agent, with its model joined to it, in the message box's row. */
 .ambio-inbox__compose { position: relative; }
 .ambio-inbox__compose-tools { flex-wrap: nowrap; }

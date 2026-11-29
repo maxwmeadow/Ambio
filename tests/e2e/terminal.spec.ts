@@ -4,10 +4,9 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { skipAgentGuides } from './agentGuides'
 
-// The sidebar slides using a transform. Read its layout width in CSS pixels.
 const layoutWidth = (panel: Locator) => panel.evaluate(element => (element as HTMLElement).offsetWidth)
 
-test('terminal runs a real interactive PTY, survives hiding, resizes, and shares the sidebar with agents', async ({}, info) => {
+test('terminal runs a real interactive PTY alongside Message Agent', async ({}, info) => {
   test.setTimeout(90000)
   const home = mkdtempSync(join(tmpdir(), 'ambio-terminal-'))
   const root = join(home, 'project with spaces')
@@ -21,11 +20,12 @@ test('terminal runs a real interactive PTY, survives hiding, resizes, and shares
   try {
     const page = await app.firstWindow()
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
-    await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1440, height: 900 })
+    await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1600, height: 900 })
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json:
       new URL(route.request().url()).pathname === '/api/canvas/history' ? { messages: [], nextCursor: '' } : [] }))
     await skipAgentGuides(page)
-    const workbench = new URL(page.url()); workbench.searchParams.delete('home'); await page.goto(workbench.toString())
+    await page.evaluate(() => localStorage.setItem('ambio:sidebar-width', '550'))
+    const workbenchUrl = new URL(page.url()); workbenchUrl.searchParams.delete('home'); await page.goto(workbenchUrl.toString())
     await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible()
     await page.keyboard.press('Control+Backquote')
     const panel = page.getByRole('complementary', { name: 'Terminal', exact: true })
@@ -66,6 +66,7 @@ test('terminal runs a real interactive PTY, survives hiding, resizes, and shares
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
     await expect(screen).toContainText('HIDDEN_OUTPUT')
     const before = await layoutWidth(panel)
+    expect(before).toBe(550)
     const handle = panel.getByRole('separator', { name: 'Terminal width' })
     await handle.focus(); await handle.press('ArrowLeft')
     await expect.poll(() => layoutWidth(panel)).toBeGreaterThan(before)
@@ -78,52 +79,74 @@ test('terminal runs a real interactive PTY, survives hiding, resizes, and shares
     // cmd asks whether to terminate a batch job only for batch wrappers; node is a native executable.
     await page.keyboard.type(`node -e "console.log('SIGNAL_' + 'OK')"`); await page.keyboard.press('Enter')
     await expect(screen).toContainText('SIGNAL_OK')
-    const slot = page.locator('.ambio-workbench-sidebar')
-    await expect.poll(() => page.evaluate(() => document.documentElement.getAnimations().some(animation =>
-      animation instanceof CSSAnimation && animation.animationName === 'ambioWorkbenchSidebarIn' && animation.playState !== 'finished',
-    ))).toBe(false)
-    const terminalWidth = await layoutWidth(panel)
-    const canvasRight = await page.locator('[data-ambio-canvas]').first().evaluate(element => element.getBoundingClientRect().right)
-    await page.getByRole('button', { name: /^Message agent/ }).click()
-    await expect(panel).toBeHidden()
+    const stack = page.locator('.ambio-workbench-sidebars')
+    const workbench = page.locator('.ambio-project-workbench')
+    const settled = () => expect.poll(() => workbench.evaluate(element =>
+      element.getAnimations().filter(animation => animation instanceof CSSTransition).length,
+    )).toBe(0)
+    const messageAgent = page.getByRole('button', { name: /^Message agent/ })
+    const terminalButton = page.getByRole('button', { name: 'Terminal', exact: true })
     const agent = page.getByRole('complementary', { name: 'Agent inbox' })
-    await expect(agent).toBeVisible()
-    expect(await layoutWidth(agent)).toBe(terminalWidth)
-    const handoff = await page.evaluate(async () => {
-      const frames = []
-      for (let i = 0; i < 12; i++) {
-        const panels = [...document.querySelectorAll<HTMLElement>('.ambio-inbox, .ambio-terminal')].filter(panel => panel.offsetWidth && panel.offsetHeight)
-        const canvas = document.querySelector('[data-ambio-canvas]')!.getBoundingClientRect()
-        const slot = panels[0].closest('.ambio-workbench-sidebar')!
-        frames.push({ visible: panels.length, x: new DOMMatrixReadOnly(getComputedStyle(slot).transform).m41, moving: slot.getAnimations().some(animation => animation.playState === 'running'), right: canvas.right })
-        await new Promise(requestAnimationFrame)
-      }
-      return frames
-    })
-    for (const frame of handoff) { expect(frame.visible).toBe(1); expect(frame.x).toBe(0); expect(frame.moving).toBe(false); expect(frame.right).toBeCloseTo(canvasRight, 0) }
+    const hideTerminal = panel.getByRole('button', { name: 'Hide terminal' })
+    const hideAgent = agent.getByRole('button', { name: 'Close agent inbox' })
+    const expectOrder = async (left: Locator, right: Locator) => {
+      await settled()
+      const leftBounds = (await left.boundingBox())!
+      const rightBounds = (await right.boundingBox())!
+      const stackBounds = (await stack.boundingBox())!
+      expect(leftBounds.x).toBeCloseTo(stackBounds.x, 0)
+      expect(leftBounds.x + leftBounds.width).toBeCloseTo(rightBounds.x, 0)
+      expect(rightBounds.x + rightBounds.width).toBeCloseTo(stackBounds.x + stackBounds.width, 0)
+      expect(leftBounds.x).toBeCloseTo(await page.locator('[data-ambio-canvas]').first().evaluate(element => element.getBoundingClientRect().right), 0)
+    }
+    await settled()
+    const terminalWidth = await layoutWidth(panel)
+    const session = await panel.getByRole('tab').getAttribute('id')
+    await messageAgent.click()
+    await expectOrder(panel, agent)
+    expect(await layoutWidth(panel)).toBe(terminalWidth)
+    const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
+    await composer.fill('Draft stays beside the shell')
+    const swap = agent.getByRole('button', { name: 'Swap sidebars' })
+    await swap.focus(); await swap.press('Enter')
+    await expectOrder(agent, panel)
+    await expect(swap).toBeFocused()
+    await expect(composer).toHaveValue('Draft stays beside the shell')
+    await expect(panel.getByRole('tab')).toHaveAttribute('id', session!)
+    const previousAgentWidth = await layoutWidth(agent)
+    expect(previousAgentWidth).toBe(550)
     const agentHandle = (await agent.getByRole('separator', { name: 'Resize the agent panel' }).boundingBox())!
     await page.mouse.move(agentHandle.x + agentHandle.width / 2, agentHandle.y + 100)
     await page.mouse.down(); await page.mouse.move(agentHandle.x - 80, agentHandle.y + 100); await page.mouse.up()
-    await expect.poll(() => layoutWidth(agent)).toBeGreaterThan(terminalWidth)
+    await expect.poll(() => layoutWidth(agent)).toBeGreaterThan(previousAgentWidth + 75)
     const agentWidth = await layoutWidth(agent)
-    await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
-    await expect(agent).toBeHidden()
-    expect(await layoutWidth(panel)).toBe(agentWidth)
-    await page.screenshot({ path: info.outputPath('terminal.png') })
-    await page.setViewportSize({ width: 650, height: 900 })
-    await expect.poll(() => layoutWidth(panel)).toBeLessThanOrEqual(553)
-    const narrowWidth = await layoutWidth(panel)
-    await page.getByRole('button', { name: /^Message agent/ }).click()
+    expect(await layoutWidth(panel)).toBe(terminalWidth)
+    await handle.press('ArrowRight')
+    await expect.poll(() => layoutWidth(panel)).toBe(terminalWidth - 32)
+    expect(await layoutWidth(agent)).toBe(agentWidth)
+    await input.focus()
+    await page.keyboard.press('Escape')
     await expect(agent).toBeVisible()
-    expect(await layoutWidth(agent)).toBe(narrowWidth)
-    await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
-    expect(await layoutWidth(panel)).toBe(narrowWidth)
-    await page.setViewportSize({ width: 1440, height: 900 })
-    // Restore the prior authored width after exercising the shared narrow bound.
-    const restoredHandle = (await handle.boundingBox())!
-    await page.mouse.move(restoredHandle.x + restoredHandle.width - 1, restoredHandle.y + 120)
-    await page.mouse.down(); await page.mouse.move(1440 - agentWidth, restoredHandle.y + 120); await page.mouse.up()
-    await expect.poll(() => layoutWidth(panel)).toBe(agentWidth)
+    await page.keyboard.press('Control+Backquote')
+    await expect(panel).toBeHidden()
+    await expect(agent).toBeVisible()
+    await settled()
+    expect(await layoutWidth(agent)).toBe(agentWidth)
+    await terminalButton.click()
+    await expectOrder(agent, panel)
+    await expect(screen).toContainText('SIGNAL_OK')
+    await page.screenshot({ path: info.outputPath('stacked-sidebars.png') })
+    await page.setViewportSize({ width: 900, height: 900 })
+    await expect.poll(() => layoutWidth(stack)).toBe(640)
+    await expectOrder(agent, panel)
+    await expect(hideAgent).toBeInViewport()
+    await expect(hideTerminal).toBeInViewport()
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await expect.poll(() => layoutWidth(agent)).toBe(agentWidth)
+    await expect.poll(() => layoutWidth(panel)).toBe(terminalWidth - 32)
+    await hideAgent.click()
+    await expect(agent).toBeHidden()
+    await expect(panel.getByRole('tab')).toHaveAttribute('id', session!)
     await input.focus(); await page.keyboard.type('exit'); await page.keyboard.press('Enter')
     await expect(panel.getByRole('tab')).toContainText('exited 0')
     await panel.getByRole('button', { name: 'Close terminal 1', exact: true }).click()
@@ -141,75 +164,81 @@ test('terminal runs a real interactive PTY, survives hiding, resizes, and shares
     await expect(page.getByRole('button', { name: 'Terminal', exact: true })).toBeVisible()
     await page.keyboard.press('Control+Backquote')
     await expect(panel.getByRole('tab')).toHaveCount(1)
-    expect(await layoutWidth(panel)).toBe(agentWidth)
+    expect(await layoutWidth(panel)).toBe(terminalWidth - 32)
     expect(errors).toEqual([])
     const refused = await page.evaluate(async () => {
       try { await window.ambio.terminal.start({ id: 'bad', workspaceId: 'unregistered', profileId: '', cols: 80, rows: 24 }); return false } catch { return true }
     })
     expect(refused).toBe(true)
-    // Opening/closing still animate the common slot; only a content handoff
-    // stays still. Sample actual keyframes, including an intermediate position.
-    let motionCapture = 0
-    const motion = async (trigger: Locator, state: 'open' | 'closing') => {
-      const result = await trigger.evaluate(async (button, state) => {
-        const slot = document.querySelector<HTMLElement>('.ambio-workbench-sidebar')!
-        const root = document.documentElement
-        // Capture the animation in the same page task as the state change.
-        // The closing slot unmounts on a real timer, so seek without yielding.
-        const animation = await new Promise<CSSAnimation | undefined>((resolve, reject) => {
+    // Seek within each transition before the closing contents are hidden.
+    const motion = async (trigger: Locator, sidebar: 'agent' | 'terminal') => {
+      const result = await trigger.evaluate(async (button, sidebar) => {
+        const workbench = button.closest('.ambio-project-workbench')!
+        const stack = workbench.querySelector('.ambio-workbench-sidebars')!
+        const slot = stack.querySelector<HTMLElement>(`[data-sidebar="${sidebar}"]`)!
+        const transition = await new Promise<Animation>((resolve, reject) => {
           const observer = new MutationObserver(() => {
-            if (root.dataset.workbenchSidebarState !== state) return
+            const animation = workbench.getAnimations().find(item => item instanceof CSSTransition &&
+              item.transitionProperty === `--workbench-${sidebar}-visible-width`)
+            if (!animation) return
             observer.disconnect(); clearTimeout(deadline)
-            const name = state === 'open' ? 'ambioWorkbenchSidebarIn' : 'ambioWorkbenchSidebarOut'
-            resolve(root.getAnimations().find((item): item is CSSAnimation => item instanceof CSSAnimation && item.animationName === name))
+            animation.pause()
+            resolve(animation)
           })
-          const deadline = setTimeout(() => { observer.disconnect(); reject(new Error(`Sidebar never entered ${state}`)) }, 2000)
-          observer.observe(root, { attributes: true, attributeFilter: ['data-workbench-sidebar-state'] })
+          const deadline = setTimeout(() => { observer.disconnect(); reject(new Error('Sidebar did not animate')) }, 2000)
+          observer.observe(workbench, { attributeFilter: ['style'] })
           ;(button as HTMLElement).click()
         })
-        if (!animation) return null
-        animation.pause()
         const frames = []
         for (const fraction of [.25, .5, .75]) {
-          animation.currentTime = Number(animation.effect!.getComputedTiming().duration) * fraction
+          transition.currentTime = Number(transition.effect!.getComputedTiming().duration) * fraction
           const bounds = slot.getBoundingClientRect()
+          const edge = stack.getBoundingClientRect().left
           const canvas = document.querySelector<HTMLElement>('[data-ambio-canvas]')!
-          const exposed = document.elementFromPoint(bounds.left - 8, bounds.top + 100)
-          frames.push({ x: new DOMMatrixReadOnly(getComputedStyle(slot).transform).m41, edgeDifference: bounds.left - canvas.getBoundingClientRect().right,
-            liveCanvas: Boolean(exposed?.closest('[data-ambio-canvas]')) })
+          const exposed = document.elementFromPoint(edge - 8, bounds.top + 100)
+          frames.push({ width: bounds.width, edgeDifference: edge - canvas.getBoundingClientRect().right,
+            liveCanvas: Boolean(exposed?.closest('[data-ambio-canvas]')),
+            slotAtEdge: Math.abs(bounds.left - edge) < 1,
+            rightEdge: bounds.right })
         }
-        if (state === 'open') {
-          animation.currentTime = Number(animation.effect!.getComputedTiming().duration) * .25
-        }
-        return { name: animation.animationName, frames, width: slot.offsetWidth, inert: slot.inert }
-      }, state)
-      if (state === 'open') await page.screenshot({ path: info.outputPath(`sidebar-opening-${motionCapture++}.png`) })
-      // Release script-seeked fill before testing the next CSS animation.
-      await page.evaluate(() => document.documentElement.getAnimations().forEach(animation => { animation.finish(); animation.cancel() }))
+        const inert = slot.inert
+        transition.finish()
+        return { frames, inert }
+      }, sidebar)
+      await settled()
       return result
     }
-    const hideTerminal = panel.getByRole('button', { name: 'Hide terminal' })
-    await hideTerminal.click()
-    await expect(slot).toBeHidden()
-    for (const [open, close] of [
-      [page.getByRole('button', { name: 'Terminal', exact: true }), hideTerminal],
-      [page.getByRole('button', { name: /^Message agent/ }), agent.getByRole('button', { name: 'Close agent inbox' })],
-    ]) {
-      const entered = await motion(open, 'open')
-      expect(entered?.name).toBe('ambioWorkbenchSidebarIn')
-      const closing = await motion(close, 'closing')
-      expect(closing?.name).toBe('ambioWorkbenchSidebarOut')
-      for (const result of [entered!, closing!]) for (const frame of result.frames) {
-        expect(frame.x).toBeGreaterThan(0); expect(frame.x).toBeLessThan(result.width)
+    const closingRight = await motion(hideTerminal, 'terminal')
+    await expect(page.locator('.ambio-workbench-sidebar:visible')).toHaveCount(0)
+    const openingAgent = await motion(messageAgent, 'agent')
+    expect(await layoutWidth(agent)).toBe(agentWidth)
+    const openingRight = await motion(terminalButton, 'terminal')
+    await expectOrder(agent, panel)
+    const closingLeft = await motion(hideAgent, 'agent')
+    await expect(agent).toBeHidden()
+    await expect(panel).toBeVisible()
+    const terminalLeft = (await panel.boundingBox())!.x
+    for (const [result, fullWidth, inert, atEdge] of [
+      [closingRight, terminalWidth - 32, true, true],
+      [openingAgent, agentWidth, false, true],
+      [openingRight, terminalWidth - 32, false, false],
+      [closingLeft, agentWidth, true, true],
+    ] as const) {
+      for (const frame of result.frames) {
+        expect(frame.width).toBeGreaterThan(0)
+        expect(frame.width).toBeLessThan(fullWidth)
         expect(Math.abs(frame.edgeDifference)).toBeLessThan(1)
         expect(frame.liveCanvas).toBe(true)
+        expect(frame.slotAtEdge).toBe(atEdge)
       }
-      expect(closing!.inert).toBe(true)
-      await expect(slot).toBeHidden()
+      expect(result.inert).toBe(inert)
     }
+    for (const frame of closingLeft.frames) expect(frame.rightEdge).toBeCloseTo(terminalLeft, 0)
     await page.emulateMedia({ reducedMotion: 'reduce' })
+    await hideTerminal.click()
+    await expect(panel).toBeHidden()
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
-    expect(await page.evaluate(() => getComputedStyle(document.documentElement).animationName)).toBe('none')
+    expect(await workbench.evaluate(element => element.getAnimations().length)).toBe(0)
 
     // Crowded tabs scroll in one row, keeping the active tab and its close button visible.
     const newTerminal = panel.getByRole('button', { name: 'New terminal', exact: true })
@@ -240,6 +269,6 @@ test('terminal runs a real interactive PTY, survives hiding, resizes, and shares
     await panel.locator('header').screenshot({ path: info.outputPath('terminal-tabs-overflow.png') })
 
     await panel.getByRole('button', { name: 'Hide terminal' }).click()
-    await expect(page.locator('.ambio-workbench-sidebar')).toBeHidden()
+    await expect(panel).toBeHidden()
   } finally { await app.close(); rmSync(home, { recursive: true, force: true }) }
 })
