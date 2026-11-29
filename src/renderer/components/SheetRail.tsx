@@ -1,7 +1,7 @@
 import { Chevron } from './ui/Chevron'
 // SheetRail - the drafting-cabinet drawer labels: The Floor pinned on top,
 // sheets beneath (docs/history/UML_UX_PLAN.md "Navigation: the sheet rail").
-import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { untakenSheetName } from '../../shared/sheetNames'
 import { infraLabel } from '../../shared/infraLabel'
@@ -17,6 +17,7 @@ import { SheetProposalReview } from './SheetProposalReview'
 import { plannedFilename } from '../canvas/plannedFileIdentity'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { ConfirmDialog } from './ui/ConfirmDialog'
+import { emitCommand } from '../app/commands'
 
 /** Each sheet owns its navigation, including approved content. Expanding does
  * not change the active editing target or the visible overlay layers. */
@@ -276,7 +277,47 @@ function SheetIcon() {
   )
 }
 
-export function SheetRail() {
+export function SheetRail({ open }: { open: boolean }) {
+  const contentsId = useId()
+  const contents = useRef<HTMLDivElement>(null)
+  const toggle = useRef<HTMLButtonElement>(null)
+
+  useLayoutEffect(() => {
+    const panel = contents.current!
+    if (!open) {
+      const hadFocus = panel.contains(document.activeElement)
+      for (const menu of panel.querySelectorAll<HTMLElement>(':popover-open')) menu.hidePopover()
+      if (hadFocus) toggle.current?.focus()
+    }
+    panel.inert = !open
+  }, [open])
+
+  const label = open ? 'Collapse Drawings' : 'Expand Drawings'
+  return (
+    <aside className="ambio-sheet-rail" aria-label="Drawings">
+      <header className="ambio-sheet-rail__titlebar">
+        Drawings
+        <button
+          ref={toggle}
+          type="button"
+          className="ambio-sheet-rail__toggle"
+          aria-label={label}
+          aria-expanded={open}
+          aria-controls={contentsId}
+          title={label}
+          onClick={() => emitCommand('view.panelSheetRail')}
+        >
+          <Chevron direction={open ? 'left' : 'right'} />
+        </button>
+      </header>
+      <div ref={contents} id={contentsId} className="ambio-sheet-rail__contents" aria-hidden={!open || undefined}>
+        <SheetRailContents />
+      </div>
+    </aside>
+  )
+}
+
+function SheetRailContents() {
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const { sheets, activeSheetId, fetchSheets, openSheet, createSheet } =
     useSheetStore(useShallow(s => ({
@@ -392,9 +433,7 @@ export function SheetRail() {
   ].filter(Boolean).join(' ')
 
   return (
-    <aside className="ambio-sheet-rail" aria-label="Drawings">
-      <header className="ambio-sheet-rail__titlebar">Drawings</header>
-
+    <>
       <div className="ambio-sheet-rail__section-label">
         <span>Live model</span>
         <span className="ambio-sheet-rail__section-rule" />
@@ -489,6 +528,6 @@ export function SheetRail() {
         {showResolved && resolvedSheets.map(sheet => <div key={sheet.id}><span>{sheet.name}</span><button type="button" onClick={() => { void restore(sheet) }}>Restore {sheet.name}</button></div>)}
         {restoreError && <p role="alert">{restoreError}</p>}
       </div>}
-    </aside>
+    </>
   )
 }

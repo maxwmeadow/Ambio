@@ -1136,11 +1136,11 @@ export default function App() {
           onManageAgentConnections={() => emitCommand('agent.connect')}
         />
 
-        <div className="ambio-workspace">
+        <div className="ambio-workspace" data-drawings-open={panels.sheetRail || undefined}>
         {/* Keep the map measured and mounted while the editor is in front. */}
         <div className="ambio-map-workspace" style={{ visibility: codeOpen ? 'hidden' : undefined }}
           aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
-          {panels.sheetRail && <SheetRail />}
+          <SheetRail open={panels.sheetRail} />
           <SheetMarkdown />
           {/* Follow the visible edge of the right sidebars as they move. */}
           <div style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'var(--workbench-sidebar-inset, 0px)' }}>
@@ -1202,7 +1202,7 @@ export default function App() {
         {/* The primary canvas supplies the editor's live notes and map actions;
             its host portals here so the shell owns the workspace geometry. */}
         <div id="ambio-code-workspace" className="ambio-code-workspace" hidden={!codeOpen} />
-        <div className="ambio-workspace-overlays" style={{ left: !codeOpen && panels.sheetRail ? 'var(--chrome-rail-width)' : 0 }}>
+        <div className="ambio-workspace-overlays" style={{ left: codeOpen ? 0 : 'var(--drawings-inset)' }}>
           <InterruptionLane />
         </div>
         {!projectSurface && documentsPanel}

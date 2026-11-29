@@ -2779,8 +2779,8 @@ a { color: var(--accent); text-decoration: none; }
   flex-direction: column;
   flex-shrink: 0;
   width: var(--chrome-rail-width);
+  margin-left: calc(var(--drawings-inset) - var(--chrome-rail-width));
   min-height: 0;
-  overflow: hidden;
   border-right: 1px solid #5f6b68;
   background: var(--rail-panel);
   color: var(--rail-ink);
@@ -2788,6 +2788,7 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .ambio-sheet-rail__titlebar {
+  position: relative;
   display: flex;
   align-items: center;
   height: 28px;
@@ -2801,6 +2802,37 @@ a { color: var(--accent); text-decoration: none; }
   font-weight: 700;
   letter-spacing: 0.075em;
   text-transform: uppercase;
+}
+
+.ambio-sheet-rail__toggle {
+  position: absolute;
+  top: 0;
+  right: calc(-1 * var(--drawings-tab-overhang) - 1px);
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: var(--drawings-toggle-width);
+  height: calc(100% + 1px);
+  padding: 0;
+  border: 0;
+  border-right: 1px solid #5f6b68;
+  border-bottom: 1px solid #151d1c;
+  background: inherit;
+  box-shadow: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.ambio-sheet-rail__toggle:hover {
+  background: linear-gradient(#4b5a57, #374542);
+}
+
+.ambio-sheet-rail__contents {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
 }
 
 .ambio-sheet-rail__section-label {
@@ -3583,7 +3615,7 @@ select.ambio-inspector-input {
 .ambio-canvas-toolbar {
   display: flex !important;
   gap: 8px;
-  margin: 12px !important;
+  margin: 12px 12px 12px calc(12px + var(--drawings-tab-overhang, 0px)) !important;
 }
 
 .ambio-canvas-materializing {
@@ -3762,12 +3794,13 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #fff;
 }
 
-/* Equal top/left insets; reserve room below for the Infrastructure tab on
-   short windows and sit beside its sidebar while that panel is open. */
+/* Leave room for the Drawings toggle and the Infrastructure tab. Sit beside
+   Infrastructure while its panel is open. */
 .ambio-sheet-palette {
   position: absolute;
   top: 12px;
   left: 12px;
+  margin-left: max(0px, calc(var(--drawings-tab-overhang, 0px) - 6px));
   z-index: 1000;
   transition: left 0.18s ease;
   width: 92px;
@@ -3782,7 +3815,10 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #34413d;
 }
 
-.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette { left: calc(min(300px, 80%) + 12px); }
+.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette {
+  left: calc(min(300px, 80%) + 12px);
+  margin-left: 0;
+}
 
 .ambio-sheet-mode:has(> .ambio-sheet-palette) > .ambio-infra-sidebar-tab {
   top: max(calc(50% - var(--sheet-infra-tab-height, 0px) / 2), calc(var(--sheet-stencils-bottom, 0px) + 12px));

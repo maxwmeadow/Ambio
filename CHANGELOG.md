@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Collapse Drawings from its header to make room for the canvas. Infrastructure
+  stays accessible at the left edge and can open on its own.
+
 - Fixed background Git commands flashing console windows when Ambio gains focus on Windows.
 
 - Open Message Agent and Terminal side by side in Map or Code and resize and

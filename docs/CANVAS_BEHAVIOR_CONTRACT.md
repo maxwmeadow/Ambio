@@ -454,7 +454,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   the infrastructure sidebar on the canvas's left edge.
 - The sidebar opens and closes from one thin tab at mid-height that rides its
   edge. Adding infrastructure starts from the sidebar's "+ Add"; the toolbar
-  has no infra button.
+  has no infra button. With Drawings collapsed, the tab sits at the left edge
+  of the workspace and Infrastructure can open there by itself.
 - Detected infrastructure is proposed and waits at the top of the sidebar
   until it is confirmed or dismissed. Dismissal is sticky.
 - Confirm All introduces its hosting frames in one Floor layout pass.
@@ -1088,7 +1089,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
-- The rail header reads Drawings.
+- The Drawings header has a trailing chevron. Collapsing Drawings slides it
+  left while the canvas widens with it, keeping the same map point centered.
+  The chevron stays at the top left to reopen the rail. The View menu shares
+  the saved expanded state. Collapsed contents are inert and reduced motion
+  skips the slide.
 - The saved project title is a switcher button immediately left of the branch
   control on Map and Code. It opens the available registered projects and marks
   the current one. Long titles truncate with the full name on hover. Changing

@@ -1,7 +1,22 @@
 /* Application chrome: title-bar menu bar (Windows/Linux), command palette,
    Settings, Keyboard Shortcuts, About and the transient status toast. */
 
-.ambio-workspace { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+/* Drawings and the map share an animated edge. Its toggle stays reachable
+   when the rail moves past the left edge of the workspace. */
+@property --drawings-inset { syntax: '<length>'; inherits: true; initial-value: 0px; }
+.ambio-workspace {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+  --drawings-toggle-width: 28px;
+  --drawings-tab-overhang: max(0px, calc(var(--drawings-toggle-width) - var(--drawings-inset)));
+  transition: --drawings-inset var(--panel-exit);
+}
+.ambio-workspace[data-drawings-open] {
+  --drawings-inset: var(--chrome-rail-width);
+  transition: --drawings-inset var(--panel-enter);
+}
 .ambio-map-workspace { position: absolute; inset: 0; display: flex; overflow: hidden; }
 .ambio-code-workspace, .ambio-workspace-overlays {
   position: absolute; inset: 0 var(--workbench-sidebar-inset, 0px) 0 0;
@@ -72,6 +87,7 @@
 .ambio-workbench-sidebar__resize:focus-visible { outline: 2px solid #6caaa0; outline-offset: -2px; }
 @media (prefers-reduced-motion: reduce) {
   .ambio-project-workbench[data-sidebar-motion] { transition: none; }
+  .ambio-workspace[data-drawings-open], .ambio-workspace { transition: none; }
 }
 
 .ambio-menubar {
