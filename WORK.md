@@ -426,7 +426,6 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 - ⬜ `chatgpt-native-live-validation` **Verify ChatGPT sign-in and native plan usage with real accounts on packaged macOS/Windows/Linux.** Check browser consent, completed native Ask/Propose/Build, account-pinned history, renewal, limits, cancellation and revocation. [Windows development results](docs/testing/CHATGPT_WINDOWS_SMOKE.md) verify real-account sign-in, models, Ask/follow-up/tools, Propose, restart persistence, Build with action approvals, accepted review and a follow-up Build. Packaged cross-platform and OS keychain upgrades remain unverified. See [docs/CHATGPT_PLAN.md](docs/CHATGPT_PLAN.md). (2026-10-19, native ChatGPT integration)
 
 
-- ⬜ `chatgpt-callback-polish` **Style the browser sign-in callback page.** The loopback page in `electron/chatgptAuth.ts` currently returns plain text. Give success/failure a branded, readable page and a clear return-to-Ambio instruction without exposing callback parameters. (2026-10-19, live sign-in feedback)
 - ⬜ `chatgpt-setup-label` **Setup calls a ChatGPT OAuth connection “Your API key”.** Use the connection's authentication kind in the Ambio chat agent row so subscription users see ChatGPT plan wording. (2026-10-20, Windows live smoke)
 
 - ⬜ `file-symbol-detail-empty-live` **Zoomed file cards can say “No symbols” for files with known functions.** In the real Kohler app, Formula Skill Runtime’s `formula_executor.py` and several TypeScript cards stayed empty after camera focus settled; the earlier supplied screenshot showed the Python functions. Recheck lazy symbol loading, cancellation/retry, and API failures separately from sheet sizing. (2026-10-20, computer-use chat/sheet QA)
@@ -513,6 +512,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-29 `chatgpt-callback-polish` Styled the ChatGPT loopback OAuth callback page in `electron/chatgptAuth.ts` with Ambio branding, light/dark theme support, clear success/failure return-to-Ambio guidance, strict CSP/cache/referrer headers, and zero callback parameter exposure. (`main`)
 - 2026-11-25 `drawings-header-sheet-count` Remove the overlay sheet count from the Drawings header. (`main`)
 - 2026-11-25 `dictation-restore-composer` Bring back the editable composer as soon as recording stops and complete transcription in the background. (`main`)
 - 2026-11-24 `dictation-waveform` Replace the recording indicator and composer toolbar with a live microphone waveform and dictation controls during capture. (`main`)

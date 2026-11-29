@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Styled the browser sign-in confirmation page for Ambio chat's ChatGPT
+  connection with Ambio branding, light and dark theme support, and clear
+  return-to-Ambio instructions for both completed and cancelled sign-ins.
+
 - Simplified the Drawings header by removing the sheet count.
 
 - Click the project name in the toolbar to switch projects from Map or Code.
