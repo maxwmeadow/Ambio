@@ -3626,8 +3626,7 @@ select.ambio-inspector-input {
 .ambio-canvas-toolbar {
   display: flex !important;
   gap: 8px;
-  margin: 12px !important;
-  left: var(--drawings-tab-overhang, 0px);
+  margin: 12px 12px 12px calc(12px + var(--drawings-tab-overhang, 0px)) !important;
 }
 
 .ambio-canvas-materializing {
@@ -3806,12 +3805,13 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #fff;
 }
 
-/* Equal top/left insets; reserve room below for the Infrastructure tab on
-   short windows and sit beside its sidebar while that panel is open. */
+/* Leave room for the Drawings toggle and the Infrastructure tab. Sit beside
+   Infrastructure while its panel is open. */
 .ambio-sheet-palette {
   position: absolute;
   top: 12px;
-  left: max(12px, calc(var(--drawings-tab-overhang, 0px) + 6px));
+  left: 12px;
+  margin-left: max(0px, calc(var(--drawings-tab-overhang, 0px) - 6px));
   z-index: 1000;
   transition: left 0.18s ease;
   width: 92px;
@@ -3826,7 +3826,10 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #34413d;
 }
 
-.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette { left: calc(min(300px, 80%) + 12px); }
+.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette {
+  left: calc(min(300px, 80%) + 12px);
+  margin-left: 0;
+}
 
 .ambio-sheet-mode:has(> .ambio-sheet-palette) > .ambio-infra-sidebar-tab {
   top: max(calc(50% - var(--sheet-infra-tab-height, 0px) / 2), calc(var(--sheet-stencils-bottom, 0px) + 12px));

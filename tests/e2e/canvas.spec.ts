@@ -305,6 +305,85 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
+  const workspace = page.locator('.ambio-workspace')
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const collapse = drawings.getByRole('button', { name: 'Collapse Drawings' })
+  const expand = drawings.getByRole('button', { name: 'Expand Drawings' })
+  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+  const infra = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const canvasFrame = () => canvas.evaluate(element => {
+    const { left, width } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { left, width, center: (width / 2 - transform.e) / transform.a, zoom: transform.a }
+  })
+  const initial = await canvasFrame()
+  const left = (await workspace.boundingBox())!.x
+  const header = (await drawings.locator('header').first().boundingBox())!
+  const button = (await collapse.boundingBox())!
+  expect(button.x + button.width).toBeCloseTo(initial.left, 0)
+  expect(button.y).toBe(header.y)
+
+  await collapse.focus()
+  await page.keyboard.press('Enter')
+  const closing = await workspace.evaluateHandle(element => {
+    const animation = element.getAnimations().find(
+      animation => animation instanceof CSSTransition && animation.transitionProperty === '--drawings-inset',
+    )!
+    animation.pause()
+    animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+    return animation
+  })
+  const middle = await canvasFrame()
+  expect(middle.left).toBeGreaterThan(left + 5)
+  expect(middle.left).toBeLessThan(initial.left - 5)
+  expect(middle.left + middle.width).toBeCloseTo(initial.left + initial.width, 0)
+  expect((await infraTab.boundingBox())!.x).toBeCloseTo(middle.left, 0)
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toHaveCount(0)
+  await closing.evaluate(animation => animation.finish())
+  await closing.dispose()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(left)
+  await expect.poll(async () => {
+    const frame = await canvasFrame()
+    return Math.round((frame.center - initial.center) * frame.zoom)
+  }).toBe(0)
+  expect((await canvasFrame()).zoom).toBe(initial.zoom)
+  expect((await infraTab.boundingBox())!.x).toBe(left)
+
+  await infraTab.click()
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(left)
+  await expect(expand).toBeVisible()
+  await expect(collapse).toHaveCount(0)
+  await expand.click()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(initial.left)
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(initial.left)
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+  await expect(infra).toBeHidden()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await collapse.click()
+  expect((await canvasFrame()).left).toBe(left)
+  await page.reload()
+  await expect(expand).toBeVisible()
+  await expect(infraTab).toBeVisible()
+  expect((await canvasFrame()).left).toBe(left)
+
+  await expand.click()
+  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+  const palette = canvas.locator('.ambio-sheet-palette')
+  await expect(palette).toBeVisible()
+  await collapse.click()
+  expect((await palette.boundingBox())!.x).toBeGreaterThan((await expand.boundingBox())!.x + button.width)
+  await expand.click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+})
+
 test('keeps the same map point centered as the shared sidebar changes width', async () => {
   const canvas = page.locator('[data-ambio-canvas]').first()
   const frame = () => canvas.evaluate(element => {
