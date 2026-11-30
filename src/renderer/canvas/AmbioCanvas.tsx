@@ -129,7 +129,7 @@ import { dropFrameAt, type DropFrame } from './dropTarget'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
-import { CANVAS_SCOPE_ATTR, useCanvasWasdPan } from './useCanvasWasdPan'
+import { CANVAS_SCOPE_ATTR, useCanvasKeyboardPan } from './useCanvasKeyboardPan'
 import { canvasZoomChrome } from './canvasZoomChrome'
 import { recordCanvasRender, recordZoomVisibilityPass, recordSheetLayoutBuild } from './perfMetrics'
 import { routeWheelEvent, wheelScrollStep } from './wheelRouting'
@@ -3074,18 +3074,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     setRfNodes(curr => stampBooleanOverlay(curr, 'isTraced', id => tracedIds.has(id)))
   }, [activeTrace, layoutVersion])
 
-  // ── WASD pan ────────────────────────────────────────────────────────────
-  // Keyboard panning listens on the window, so every mounted canvas would
-  // answer the same keypress. Only the Floor owns WASD; the bin is navigated
-  // by dragging it, which is unambiguous about which surface you meant.
-  // WASD follows the pointer: whichever canvas you are hovering is the one
-  // that pans. The Floor is the fallback for when the pointer is over neither
-  // (a toolbar, a side panel), so the keys never simply stop working.
-  const wasdScope = useMemo(() => ({
+  // WASD follows the pointer. Arrow keys follow focus so other controls can
+  // keep their own navigation keys, even when the mouse is over the map.
+  const keyboardPanScope = useMemo(() => ({
     element: () => canvasRootRef.current,
     fallback: !binMode,
   }), [binMode])
-  useCanvasWasdPan(getViewport, setViewport, true, wasdScope)
+  useCanvasKeyboardPan(getViewport, setViewport, keyboardPanScope)
 
   // Delete on the Floor changes meaning, never code: a system is ungrouped
   // (its contents move up a level) and a file is left alone with a pointer to
@@ -4411,6 +4406,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     traceCanvasHit(event)
     const target = event.target as HTMLElement
     if (!target.classList.contains('react-flow__pane') || target.closest(`[${CANVAS_SCOPE_ATTR}]`) !== event.currentTarget) return
+    if (event.isPrimary && event.button === 0) event.currentTarget.focus({ preventScroll: true })
     if (beginNotePlacement(event)) {
       holdCameraForGesture()
       return
@@ -4455,6 +4451,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     <div
       ref={canvasRootRef}
       {...{ [CANVAS_SCOPE_ATTR]: '' }}
+      tabIndex={0}
+      role="group"
+      aria-label={binMode ? 'Bin canvas' : 'Map canvas'}
       data-canonical-node-count={renderedNodes.length}
       data-scene-preparing={floorPending || sheetPreparation.pending || floorPreparation.error || sheetPreparation.error ? 'true' : undefined}
       data-active-sheet={overlaySheetId ?? undefined}

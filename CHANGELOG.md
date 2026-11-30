@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
+
 - Collapse Drawings from its header to make room for the canvas. Infrastructure
   stays accessible at the left edge and can open on its own.
 

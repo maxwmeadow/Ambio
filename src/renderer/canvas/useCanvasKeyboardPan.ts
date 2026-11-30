@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
+import { CANVAS_PAN_KEYS } from '../../shared/appMenu'
 
 interface Viewport {
   x: number
@@ -6,8 +7,11 @@ interface Viewport {
   zoom: number
 }
 
-/** Marks a canvas root as something WASD can be aimed at. */
+/** Marks a canvas root that can own keyboard panning. */
 export const CANVAS_SCOPE_ATTR = 'data-ambio-canvas'
+const PAN_SPEED = 8
+const wasdKeys = new Set<string>(Object.values(CANVAS_PAN_KEYS).map(([letter]) => letter))
+const arrowKeys = new Set<string>(Object.values(CANVAS_PAN_KEYS).map(([, arrow]) => arrow))
 
 /**
  * What the pointer is over. Shared by every canvas, because the answer
@@ -47,8 +51,8 @@ function canvasUnderPointer(): Element | null {
     : null
 }
 
-export interface WasdScope {
-  /** This canvas's root, matched against whatever is under the pointer. */
+interface KeyboardPanScope {
+  /** This canvas's focus target and pointer scope. */
   element: () => Element | null
   /**
    * Whether this canvas answers when the pointer is over no canvas at all -
@@ -59,80 +63,83 @@ export interface WasdScope {
 }
 
 /** The one keyboard-panning implementation shared by every Ambio canvas. */
-export function useCanvasWasdPan(
+export function useCanvasKeyboardPan(
   getViewport: () => Viewport,
   setViewport: (viewport: Viewport) => void | Promise<boolean>,
-  enabled = true,
-  scope?: WasdScope,
+  scope: KeyboardPanScope,
 ) {
-  const heldKeysRef = useRef<Set<string>>(new Set())
-  const wasdRafRef = useRef<number | null>(null)
-
   useEffect(() => {
-    if (!enabled) return
     trackPointer()
-    const PAN_SPEED = 8
+    const heldKeys = new Set<string>()
+    let frame: number | null = null
 
-    /** Is this canvas the one the user is pointing at? */
-    const owns = () => {
-      if (!scope) return true
+    const usableCanvas = () => {
       const mine = scope.element()
-      if (!mine || mine.closest('[inert]')) return false
+      return mine?.closest('[inert]') ? null : mine
+    }
+
+    const ownsWasd = (mine: Element) => {
       const hovered = canvasUnderPointer()
       return hovered ? hovered === mine : scope.fallback
     }
+
+    const pan = () => {
+      const mine = usableCanvas()
+      if (mine) {
+        const wasd = ownsWasd(mine)
+        const arrows = document.activeElement === mine
+        const held = ([letter, arrow]: readonly [string, string]) =>
+          Number((wasd && heldKeys.has(letter)) || (arrows && heldKeys.has(arrow)))
+        const dx = PAN_SPEED * (held(CANVAS_PAN_KEYS.left) - held(CANVAS_PAN_KEYS.right))
+        const dy = PAN_SPEED * (held(CANVAS_PAN_KEYS.up) - held(CANVAS_PAN_KEYS.down))
+        if (dx || dy) {
+          const viewport = getViewport()
+          void setViewport({ x: viewport.x + dx, y: viewport.y + dy, zoom: viewport.zoom })
+        }
+      }
+      frame = requestAnimationFrame(pan)
+    }
+
+    const keyName = (event: KeyboardEvent) => event.key.length === 1 ? event.key.toLowerCase() : event.key
 
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target as HTMLElement | null
       const tag = target?.tagName?.toLowerCase()
       if (tag === 'input' || tag === 'textarea' || target?.isContentEditable) return
-      const key = event.key.toLowerCase()
-      if (!['w', 'a', 's', 'd'].includes(key)) return
-      // Checked per keypress rather than once per gesture: the pointer can move
-      // between canvases while a key is held, and the surface being panned
-      // should follow it.
-      if (!owns()) return
+      const key = keyName(event)
+      const arrow = arrowKeys.has(key)
+      if (!arrow && !wasdKeys.has(key)) return
+      const mine = usableCanvas()
+      if (!mine) return
+      if (arrow) {
+        if (target !== mine || document.activeElement !== mine || event.defaultPrevented ||
+            event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+      } else if (!ownsWasd(mine)) return
       event.preventDefault()
-      heldKeysRef.current.add(key)
-      if (wasdRafRef.current !== null) return
-      const loop = () => {
-        const keys = heldKeysRef.current
-        if (keys.size === 0) {
-          wasdRafRef.current = null
-          return
-        }
-        let dx = 0
-        let dy = 0
-        if (keys.has('a')) dx += PAN_SPEED
-        if (keys.has('d')) dx -= PAN_SPEED
-        if (keys.has('w')) dy += PAN_SPEED
-        if (keys.has('s')) dy -= PAN_SPEED
-        // Re-checked every frame, not just on keypress: move the pointer to
-        // another canvas mid-hold and the pan follows it there instead of the
-        // surface you left continuing to drift.
-        if ((dx !== 0 || dy !== 0) && owns()) {
-          const viewport = getViewport()
-          void setViewport({ x: viewport.x + dx, y: viewport.y + dy, zoom: viewport.zoom })
-        }
-        wasdRafRef.current = requestAnimationFrame(loop)
-      }
-      wasdRafRef.current = requestAnimationFrame(loop)
+      heldKeys.add(key)
+      if (frame !== null) return
+      // A quick arrow tap still moves the camera before the next frame.
+      if (arrow) pan()
+      else frame = requestAnimationFrame(pan)
     }
+
+    const stopPan = () => {
+      heldKeys.clear()
+      if (frame !== null) cancelAnimationFrame(frame)
+      frame = null
+    }
+
     const onKeyUp = (event: KeyboardEvent) => {
-      heldKeysRef.current.delete(event.key.toLowerCase())
-      if (heldKeysRef.current.size === 0 && wasdRafRef.current !== null) {
-        cancelAnimationFrame(wasdRafRef.current)
-        wasdRafRef.current = null
-      }
+      if (heldKeys.delete(keyName(event)) && !heldKeys.size) stopPan()
     }
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
+    window.addEventListener('blur', stopPan)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
-      heldKeysRef.current.clear()
-      if (wasdRafRef.current !== null) cancelAnimationFrame(wasdRafRef.current)
-      wasdRafRef.current = null
+      window.removeEventListener('blur', stopPan)
+      stopPan()
     }
-  }, [enabled, getViewport, setViewport, scope])
+  }, [getViewport, setViewport, scope])
 }

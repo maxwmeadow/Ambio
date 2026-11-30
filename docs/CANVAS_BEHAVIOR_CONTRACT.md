@@ -111,6 +111,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Normal mode pans with the primary, middle, or secondary drag accepted by
   React Flow. Selection mode reserves primary drag for partial-box selection
   and limits panning to middle/secondary drag.
+- Click empty canvas or tab to the canvas to focus it. Unmodified arrow keys
+  pan that canvas while it has focus. Focused nodes and controls keep their own
+  arrow key behavior. WASD continues to follow the pointer.
 - The canvas does not snap nodes to a grid.
 - Off-screen culling activates above 40 composed React Flow nodes, including
   planned sheet nodes (the implementation threshold since the October 13 audit;

@@ -1872,6 +1872,7 @@ a { color: var(--accent); text-decoration: none; }
     linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px) !important;
   background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px !important;
 }
+[data-ambio-canvas]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .react-flow__minimap.ambio-canvas-minimap {
   overflow: hidden;
   cursor: grab;

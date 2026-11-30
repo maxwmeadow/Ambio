@@ -1706,8 +1706,10 @@ their store subscriptions. Disabled Floor/sheet endpoints still mount for
 relationship geometry; the flag is independent of connection permissions.
 The Floor and initial-mapping Review both mount the same `DocumentsPanel` in
 `App.tsx` when the Documents bin or menu opens it.
-WASD ownership follows browser pointer-move/boundary events, including surfaces
-appearing under a stationary pointer, instead of a forced hit test every frame.
+`useCanvasKeyboardPan` moves the camera on one animation loop for WASD and arrow
+keys. WASD ownership follows browser pointer-move and boundary events, including
+surfaces appearing under a stationary pointer. Arrow keys require focus on the
+canvas root, which leaves node and control navigation with the focused element.
 [Dense Review measurements](testing/DENSE_REVIEW_FRAME_COST.md) retain native
 controls, rejected prototypes and the remaining keyboard frame-budget miss.
 See the [final adoption follow-up](testing/CANVAS_FINAL_ADOPTION.md).

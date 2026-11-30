@@ -957,6 +957,41 @@ test('fits file activity to screen size at depth three', async ({}, testInfo) =>
   await expect(file.locator('.ambio-living-file-telemetry__border')).toHaveCSS('box-shadow', 'none')
 })
 
+test('arrow keys pan the focused canvas and leave focused controls alone', async () => {
+  const canvas = page.getByRole('group', { name: 'Map canvas', exact: true })
+  const pane = canvas.locator('.react-flow__pane')
+  const camera = () => canvas.locator('.react-flow__viewport').evaluate(element => {
+    const transform = new DOMMatrixReadOnly(getComputedStyle(element).transform)
+    return { x: transform.e, y: transform.f, zoom: transform.a }
+  })
+  const empty = await pane.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    for (const y of [box.top + 20, box.bottom - 20]) {
+      for (const x of [box.left + 20, box.left + box.width / 2]) {
+        if (document.elementFromPoint(x, y) === element) return { x, y }
+      }
+    }
+    throw new Error('No exposed canvas pane to click')
+  })
+  await page.mouse.click(empty.x, empty.y)
+  await page.getByRole('button', { name: 'Lasso Select' }).hover()
+  await expect(canvas).toBeFocused()
+
+  const before = await camera()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await camera()).x).toBeLessThan(before.x)
+  expect(await camera()).toMatchObject({ y: before.y, zoom: before.zoom })
+  await page.keyboard.down('ArrowUp')
+  await expect.poll(async () => (await camera()).y).toBeGreaterThan(before.y + 8)
+  await page.keyboard.up('ArrowUp')
+
+  const afterPan = await camera()
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveValue('0')
+  expect(await camera()).toEqual(afterPan)
+})
+
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
   const canvas = page.locator('[data-ambio-canvas]').first()
   const viewport = canvas.locator('.react-flow__viewport')
