@@ -54,5 +54,5 @@ export function useCanvasResizeCamera(
     }
   }, [canvasRef, enabled, getViewport, setViewport, shiftSavedViewport])
 
-  return enabled ? { onMoveStart, onMoveEnd } : undefined
+  return { handlers: enabled ? { onMoveStart, onMoveEnd } : undefined, applyingResize }
 }

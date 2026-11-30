@@ -55,7 +55,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   sidebar already open. Closing either returns its space to the workspace
   while the other stays open. Each left divider adjusts its own saved width
   within the available space. The minimum widths are 360 px for Message Agent
-  and 180 px for Terminal when space permits. Map and Code share this layout.
+  and 180 px for Terminal when space permits. When dragged within 12 px of
+  the window midpoint or two-thirds mark, a divider snaps there if its own
+  width limits allow it. The divider pulses on capture and stays highlighted
+  until the pointer pulls more than 24 px away or releases. Reduced motion
+  uses the highlight without the pulse. The panel and workspace edges follow
+  the drag, and the other sidebar keeps its width. Releasing saves the width,
+  rewraps the conversation transcript, and fits the terminal grid to the final
+  size. Map and Code share this layout.
   Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.

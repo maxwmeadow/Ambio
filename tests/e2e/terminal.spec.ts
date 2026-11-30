@@ -278,6 +278,70 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
     expect(await workbench.evaluate(element => element.getAnimations().length)).toBe(0)
 
+    const savedWidths = () => page.evaluate(() => [
+      localStorage.getItem('ambio:workbench-agent-width'),
+      localStorage.getItem('ambio:workbench-terminal-width'),
+    ])
+    const grid = screen.locator('.xterm-screen')
+    const dragDividerTo = async (divider: Locator, sidebar: Locator, positions: [number, number, boolean?][]) => {
+      const grip = (await divider.boundingBox())!
+      const grabX = grip.x + grip.width / 2
+      const y = grip.y + 100
+      const offset = grabX - (await sidebar.boundingBox())!.x
+      const saved = await savedWidths()
+      const columnsWidth = await layoutWidth(grid)
+      const transcript = sidebar.locator('.ambio-inbox__history')
+      const transcriptWidth = await transcript.count() ? await layoutWidth(transcript) : null
+      const reducedMotion = await page.evaluate(() => matchMedia('(prefers-reduced-motion: reduce)').matches)
+      await page.mouse.move(grabX, y)
+      await page.mouse.down()
+      for (const [left, expected, snapped] of positions) {
+        await page.mouse.move(left + offset, y)
+        await expect.poll(async () => (await sidebar.boundingBox())!.x).toBe(expected)
+        expect(await savedWidths()).toEqual(saved)
+        expect(await layoutWidth(grid)).toBe(columnsWidth)
+        if (transcriptWidth !== null) expect(await layoutWidth(transcript)).toBe(transcriptWidth)
+        if (snapped) {
+          await expect(divider).toHaveAttribute('data-snapped', '')
+          expect(await divider.evaluate(element => getComputedStyle(element, '::after').animationName))
+            .toBe(reducedMotion ? 'none' : 'ambio-sidebar-snap')
+        } else {
+          await expect(divider).not.toHaveAttribute('data-snapped', '')
+        }
+      }
+      await expect(page.locator('.ambio-sidebar-snap-guides')).toHaveCount(0)
+      await page.mouse.up()
+      await expect(workbench).not.toHaveAttribute('data-sidebar-resizing', /./)
+      await expect(divider).not.toHaveAttribute('data-snapped', '')
+    }
+    const midpoint = 800
+    const twoThirds = Math.round(1600 * 2 / 3)
+    const terminalRestingLeft = (await panel.boundingBox())!.x
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await dragDividerTo(handle, panel, [
+      [midpoint + 12, midpoint, true],
+      [midpoint + 24, midpoint, true],
+      [midpoint + 25, midpoint + 25],
+      [terminalRestingLeft, terminalRestingLeft],
+    ])
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await messageAgent.click()
+    await expectOrder(panel, agent)
+    const agentDivider = agent.getByRole('separator', { name: 'Resize the agent panel' })
+    await dragDividerTo(agentDivider, agent, [[twoThirds + 8, twoThirds, true]])
+    await expect.poll(() => layoutWidth(agent.locator('.ambio-inbox__history'))).toBe(1600 - twoThirds - 1)
+    expect(await layoutWidth(panel)).toBe(terminalWidth - 32)
+    const wideGrid = await layoutWidth(grid)
+    await dragDividerTo(handle, panel, [[midpoint - 8, midpoint, true], [twoThirds - 8, twoThirds - 180]])
+    expect((await agent.boundingBox())!.x).toBe(twoThirds)
+    expect(await layoutWidth(panel)).toBe(180)
+    await expect(handle).toHaveAttribute('aria-valuenow', '180')
+    await expect.poll(savedWidths).toEqual([String(1600 - twoThirds), '180'])
+    await expect.poll(() => layoutWidth(grid)).toBeLessThan(wideGrid)
+    await hideAgent.click()
+    await expect(agent).toBeHidden()
+    await dragDividerTo(handle, panel, [[terminalRestingLeft, terminalRestingLeft]])
+
     // Crowded tabs scroll in one row, keeping the active tab and its close button visible.
     const newTerminal = panel.getByRole('button', { name: 'New terminal', exact: true })
     for (let i = 0; i < 6; i++) await newTerminal.click()

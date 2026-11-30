@@ -9,6 +9,10 @@ in the app as "What's New" after updating, so write it for users.
 
 - Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
 
+- Drag a Message Agent or Terminal divider near the halfway or two-thirds mark
+  to snap it into place. The edge pulses as it snaps. Conversation text and
+  terminal rows fit the new width when you release the divider.
+
 - Use the sidebar button in the Drawings header to make room for the canvas.
   Infrastructure stays accessible at the left edge and can open on its own.
 

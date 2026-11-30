@@ -12,6 +12,23 @@ import '../styles/terminal.css'
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 
+function observeTerminalSize(element: HTMLElement, resize: () => void) {
+  const workbench = element.closest<HTMLElement>('.ambio-project-workbench')
+  const update = () => {
+    if (workbench?.dataset.sidebarResizing !== 'terminal') resize()
+  }
+  const observer = new ResizeObserver(update)
+  observer.observe(element)
+  const dragEnd = new MutationObserver(records => {
+    if (records.some(record => record.oldValue === 'terminal')) update()
+  })
+  if (workbench) dragEnd.observe(workbench, { attributeFilter: ['data-sidebar-resizing'], attributeOldValue: true })
+  return {
+    update,
+    disconnect: () => { observer.disconnect(); dragEnd.disconnect() },
+  }
+}
+
 export default function TerminalPanel({ workspaceId, open, visible, resize, onClose }: {
   workspaceId: string; open: boolean; visible: boolean; resize: SidebarResize; onClose: () => void
 }) {
@@ -73,10 +90,9 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
       if (tab.left < viewport.left) strip.scrollLeft += tab.left - viewport.left
       else if (tab.right > viewport.right) strip.scrollLeft += tab.right - viewport.right
     }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(strip)
-    return () => observer.disconnect()
+    const observer = observeTerminalSize(strip, reveal)
+    observer.update()
+    return observer.disconnect
   }, [active, open, sessions])
   const remove = (id: string) => {
     const next = sessions.filter(session => session.id !== id)
@@ -211,13 +227,17 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     })
     const input = terminal.onData(data => { if (pasting) queuedInput += data; else writeInput(data) })
     const resized = terminal.onResize(size => { if (started) bridge.resize(ptyId, size.cols, size.rows) })
-    const fitVisible = () => { if (host.current?.offsetWidth && host.current.offsetHeight) fit.fit() }
-    const observer = new ResizeObserver(fitVisible); observer.observe(host.current)
-    fitVisible()
+    const screen = host.current
+    // Changing columns reflows scrollback and resizes the PTY. Fit the shell
+    // at the final width after the panel follows the divider during the drag.
+    const observer = observeTerminalSize(screen, () => {
+      if (screen.offsetWidth && screen.offsetHeight) fit.fit()
+    })
+    observer.update()
     void bridge.start({ id: ptyId, workspaceId, profileId: session.profile.id, cols: terminal.cols, rows: terminal.rows }).then(() => {
       started = true
       if (disposed) void bridge.stop(ptyId)
-      else { fitVisible(); bridge.resize(ptyId, terminal.cols, terminal.rows); writeInput(startupInput); startupInput = '' }
+      else { observer.update(); bridge.resize(ptyId, terminal.cols, terminal.rows); writeInput(startupInput); startupInput = '' }
     }).catch(error => {
       if (disposed) return
       terminal.write(`\r\nCould not start ${session.profile.label}: ${String(error)}\r\nClose this tab and try a new terminal.\r\n`)

@@ -931,7 +931,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     const savedFloor = floorViewportRef.current
     if (savedFloor) savedFloor.viewport.x += dx
   }, [])
-  const resizeCameraHandlers = useCanvasResizeCamera(canvasRootRef, keepCenterOnResize, shiftSavedFloorViewport)
+  const { handlers: resizeCameraHandlers, applyingResize: resizingCamera } =
+    useCanvasResizeCamera(canvasRootRef, keepCenterOnResize, shiftSavedFloorViewport)
   const pendingSheetFitRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     pendingSheetFitRef.current = overlaySheetId
@@ -3352,6 +3353,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   }, [scheduleVisibility])
 
   const onMove: OnMove = useCallback((event, viewport) => {
+    // A width adjustment translates the viewport at the same zoom. Keep the
+    // camera and culling current without scheduling another semantic zoom pass.
+    if (resizingCamera.current) return
     const zoom = viewport.zoom
     currentZoomRef.current = zoom
     // Write only to activity badges, never an inherited canvas-wide variable.
@@ -3376,7 +3380,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
 
     scheduleVisibility()
-  }, [scheduleVisibility])
+  }, [resizingCamera, scheduleVisibility])
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
