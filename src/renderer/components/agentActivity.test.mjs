@@ -106,3 +106,11 @@ test('a later step releases buffered prose into the live timeline as an update',
   assert.deepEqual(activityWhileWorking([thought, text, correction]), [thought, correction])
   assert.deepEqual(activityWhileWorking([thought, text, tool]), [thought, text, tool])
 })
+
+test('thinking text strips bold stars while keeping code blocks and inline code intact', async () => {
+  const { normalizeThinkingText } = await import('../../shared/agentChat.ts')
+  assert.equal(normalizeThinkingText('**Implementing generic request handler**'), 'Implementing generic request handler')
+  assert.equal(normalizeThinkingText('**Implementing generic'), 'Implementing generic')
+  assert.equal(normalizeThinkingText('Checking `a ** b` and **routes.ts**'), 'Checking `a ** b` and routes.ts')
+  assert.equal(normalizeThinkingText('```python\nx = 2 ** 3\n```\n**Done**'), '```python\nx = 2 ** 3\n```\nDone')
+})

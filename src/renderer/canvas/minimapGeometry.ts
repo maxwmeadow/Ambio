@@ -23,7 +23,7 @@ export function minimapScene(nodes: readonly Node[], geometry: (id: string) => M
   return { rects, bounds: rects.length ? { x: left, y: top, width: right - left, height: bottom - top } : null }
 }
 
-/** Match the passive React Flow minimap's aspect ratio, padding and viewport mask. */
+/** Match the React Flow minimap's aspect ratio, padding and viewport mask. */
 export function minimapView(bounds: MinimapBounds | null, viewport: MinimapBounds) {
   const left = Math.min(bounds?.x ?? viewport.x, viewport.x)
   const top = Math.min(bounds?.y ?? viewport.y, viewport.y)

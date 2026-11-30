@@ -1,3 +1,4 @@
+import { normalizeThinkingText } from '../src/shared/agentChat.ts'
 import type { DeliveryEvent, DeliveryUsage, ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
 import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
@@ -303,7 +304,8 @@ export class CodexAppServer {
       if (message.method.endsWith('outputDelta')) this.update(id, { kind: 'tool', text: old?.text ?? 'Shell', ...old, output: ((old?.output ?? '') + delta).slice(-16000) })
       else {
         const reasoning = message.method === 'item/reasoning/summaryTextDelta'
-        this.update(id, { kind: reasoning ? 'thinking' : 'text', text: ((old?.text ?? '') + delta).slice(0, 64000), ...(reasoning ? { live: true } : {}) })
+        const nextText = ((old?.text ?? '') + delta).slice(0, 64000)
+        this.update(id, { kind: reasoning ? 'thinking' : 'text', text: reasoning ? normalizeThinkingText(nextText) : nextText, ...(reasoning ? { live: true } : {}) })
       }
     } else if (message.method === 'item/started' || message.method === 'item/completed') this.item(params.item, message.method === 'item/completed')
   }
@@ -337,7 +339,7 @@ export class CodexAppServer {
     const update = (id: string, activity: Activity) => this.update(actor ? `${actor.threadId}:${id}` : id, actor && !activity.text.startsWith('Subagent ·') ? { ...activity, text: `Subagent · ${actor.label} · ${activity.text}` } : activity, done)
     const old = this.items.get(actor ? `${actor.threadId}:${item.id}` : item.id)
     if (item.type === 'agentMessage' && (done || !old)) update(item.id, { kind: 'text', text: String(item.text ?? '').slice(0, 64000) })
-    if (item.type === 'reasoning' && done) update(item.id, { kind: 'thinking', text: (item.summary ?? []).join('\n\n').slice(0, 64000) })
+    if (item.type === 'reasoning' && done) update(item.id, { kind: 'thinking', text: normalizeThinkingText((item.summary ?? []).join('\n\n')).slice(0, 64000) })
     if (item.type === 'commandExecution') {
       const files = commandReadTargets(item.commandActions)
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')

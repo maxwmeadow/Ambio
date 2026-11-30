@@ -20,6 +20,14 @@ export const SHEET_ACTIONS = {
 
 export const PROJECT_SEARCH_LABEL = 'Search the project'
 
+/** Continuous pan keys for the map canvas. */
+export const CANVAS_PAN_KEYS = {
+  left: ['a', 'ArrowLeft'],
+  right: ['d', 'ArrowRight'],
+  up: ['w', 'ArrowUp'],
+  down: ['s', 'ArrowDown'],
+} as const
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'

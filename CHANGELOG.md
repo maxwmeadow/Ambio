@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
+
 - Use the sidebar button in the Drawings header to make room for the canvas.
   Infrastructure stays accessible at the left edge and can open on its own.
 
@@ -16,6 +18,16 @@ in the app as "What's New" after updating, so write it for users.
   close them independently. Their headers share the same height and action
   icons. Terminal can narrow to 180 px and keeps scrollback without a visible
   vertical scrollbar.
+
+- The toolbar project title keeps its clean readout look with a subtle hover
+  highlight, only lists other projects in the switcher, and closes cleanly when
+  clicked again.
+
+- Model thinking summaries in Ambio chat and Codex now render as plain prose
+  without bold formatting or `**` markers.
+
+- Click the minimap to jump to an area, drag to pan, or scroll over an area to
+  zoom there. Arrow keys pan when the minimap has focus.
 
 - Removed the `AI` badge and file count chip from system folder tabs so more
   room goes to the system name.

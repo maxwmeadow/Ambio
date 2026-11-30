@@ -1711,8 +1711,10 @@ their store subscriptions. Disabled Floor/sheet endpoints still mount for
 relationship geometry; the flag is independent of connection permissions.
 The Floor and initial-mapping Review both mount the same `DocumentsPanel` in
 `App.tsx` when the Documents bin or menu opens it.
-WASD ownership follows browser pointer-move/boundary events, including surfaces
-appearing under a stationary pointer, instead of a forced hit test every frame.
+`useCanvasKeyboardPan` moves the camera on one animation loop for WASD and arrow
+keys. WASD ownership follows browser pointer-move and boundary events, including
+surfaces appearing under a stationary pointer. Arrow keys require focus on the
+canvas root, which leaves node and control navigation with the focused element.
 [Dense Review measurements](testing/DENSE_REVIEW_FRAME_COST.md) retain native
 controls, rejected prototypes and the remaining keyboard frame-budget miss.
 See the [final adoption follow-up](testing/CANVAS_FINAL_ADOPTION.md).
@@ -1814,8 +1816,10 @@ Electron input/frame/process-memory measurements live in
 SQLite query/JSON benchmark is `internal/db/canvas_scale_bench_test.go`.
 See [testing/CANVAS_SCALE_BASELINES.md](testing/CANVAS_SCALE_BASELINES.md).
 `CanvasMiniMap.tsx` has one React Flow store subscription and renders only admitted
-marks from `minimapGeometry.ts`; camera updates reuse their geometry. It preserves
-the existing passive minimap presentation without per-hidden-ID wrappers. Native
+marks from `minimapGeometry.ts`. Camera updates reuse their geometry. Pointer
+and wheel navigation translate client coordinates through the SVG transform and
+send the shared camera-navigation event before setting the viewport. A captured
+drag freezes that SVG transform while the viewport mask follows the camera. Native
 E2E checks count actual React wrapper components as well as DOM nodes so hidden
 subscriptions cannot regress unnoticed. Complete canonical geometry lives outside
 React Flow; Flow owns only the admitted interaction subset described above.

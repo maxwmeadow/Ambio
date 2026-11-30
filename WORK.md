@@ -518,13 +518,19 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `windows-archd-suite-stall` A Windows `npm run test:archd` run stopped reporting packages for over seven minutes while Go used CPU. The Git package and focused checkout API tests passed independently. (2026-11-29, Windows background Git console fix)
 
+- ⬜ `worktree-dictation-cmake-cache` A Windows worktree that shares node_modules can hit a stale CMake build path when bundling dictation into a fresh out directory. (2026-11-30, interactive minimap merge)
+
 ## Done log
 
+- 2026-11-30 `focused-canvas-arrow-pan` Enabled arrow-key panning on the focused canvas using the WASD camera loop. (`codex/interactive-minimap`)
 - 2026-11-30 `drawings-sidebar-icon` Use a left-sidebar icon in the Drawings header and center it in the open and collapsed controls. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `collapsible-drawings` Added a Drawings header toggle that slides the rail away and widens the canvas. Infrastructure opens independently at the left edge. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `stacked-sidebar-header-polish` Removed swap controls, matched sidebar headers and action icons, and gave Terminal a 180 px minimum and hidden vertical scrollbar. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `windows-background-git-console` Run the daemon's Git commands without a Windows console so project open and checkout refreshes stay quiet. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `stacked-workbench-sidebars` Message Agent and Terminal open side by side in open order, remember separate widths, and can swap or close independently in Map and Code. (`codex/stacked-workbench-sidebars`)
+- 2026-11-29 `project-switcher-polish` Restored the flat Project + title readout styling in the toolbar with hover/open highlight (no dropdown box or chevron), omitted the current project from the Switch project menu, and fixed clicking the button again getting stuck in "Loading projects…" (`ProjectSwitcher.tsx`, `global.css`, `canvas.spec.ts`). (`codex/interactive-minimap`)
+- 2026-11-29 `thinking-strip-bold` Stripped bold `**` markdown markers from model reasoning/thinking text in `src/shared/agentChat.ts`, `electron/agentChat.ts`, `electron/codexAppServer.ts`, `AgentTurn.tsx`, and `agentTurn.css` so ChatGPT reasoning summaries render in normal weight instead of bold. (`main`)
+- 2026-11-29 `interactive-minimap` Added click-to-center, captured viewport dragging, area zoom and keyboard panning to the canvas minimap. (`codex/interactive-minimap`)
 - 2026-11-29 `system-tab-ai-count-removal` Removed the `AI` badge and file count chip from open system folder tabs (`SystemNode.tsx`, `systemChrome.ts`, `folderAnchors.ts`, `CANVAS_BEHAVIOR_CONTRACT.md`), giving the full tab band width to the system title. (`main`)
 - 2026-11-29 `agent-mcp-headless-matrix` Refresh existing Ambio launch entries across global, workspace and JetBrains configs. An isolated cold-start test exercises the saved launch command for all twelve supported installer profiles. (`main`)
 

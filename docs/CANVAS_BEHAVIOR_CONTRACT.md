@@ -93,6 +93,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   zooming.
 - Wheel zoom works over revealed file-node content. An explicit `nowheel`
   ancestor opts a surface out of canvas zoom entirely.
+- Click the minimap to center the canvas on that point at its current zoom.
+  Drag the viewport without changing where you grabbed it, or drag from outside
+  it to center the view under the pointer. The minimap keeps its scale and
+  origin while dragging, and the drag continues outside its border. Scrolling
+  over the minimap centers the pointed area and changes zoom one step, within
+  the canvas zoom limits. A continuous scroll at the same pointer position keeps
+  its original target. Arrow keys pan while the minimap is focused. These gestures
+  operate the camera in any canvas tool mode.
 - An overflowing region inside a node (file descriptions, symbol lists, class
   members) owns the wheel even at either end. Reaching the end of text never
   becomes camera zoom. Content without overflow leaves the wheel to the canvas;
@@ -101,6 +109,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Normal mode pans with the primary, middle, or secondary drag accepted by
   React Flow. Selection mode reserves primary drag for partial-box selection
   and limits panning to middle/secondary drag.
+- Click empty canvas or tab to the canvas to focus it. Unmodified arrow keys
+  pan that canvas while it has focus. Focused nodes and controls keep their own
+  arrow key behavior. WASD continues to follow the pointer.
 - The canvas does not snap nodes to a grid.
 - Off-screen culling activates above 40 composed React Flow nodes, including
   planned sheet nodes (the implementation threshold since the October 13 audit;
@@ -175,7 +186,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   While the first spatial answer is pending, root shells already respect this
   buffer; startup must not admit every off-screen root at once. The same active
   node and relationship endpoint exceptions apply.
-- The passive minimap retains its size, colors, rounded marks, viewport mask
+- The minimap retains its size, colors, rounded marks, viewport mask
   and admitted-node bounds. It has one surface subscription and creates marks
   only for admitted nodes, rather than a subscribed component per project entity.
 - Focused inline titles, symbol names and metadata finish their normal save
@@ -1095,9 +1106,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   the top left to reopen the rail. The View menu shares the saved expanded
   state. Collapsed contents are inert and reduced motion skips the slide.
 - The saved project title is a switcher button immediately left of the branch
-  control on Map and Code. It opens the available registered projects and marks
-  the current one. Long titles truncate with the full name on hover. Changing
-  the project or its name updates the button.
+  control on Map and Code. It lists the other registered projects. Long titles
+  truncate with the full name on hover. The button updates when the project or
+  its name changes.
 - Reads lasting over 1.5 seconds show progress and Stop in the interruption
   lane; quick reads stay quiet. Interrupted live updates show a useful recovery
   notice after 3 seconds. Completion and reconnection clear their notices.

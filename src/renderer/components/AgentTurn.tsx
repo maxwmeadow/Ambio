@@ -1,7 +1,7 @@
 import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
-import type { ChatPart } from '../../shared/agentChat'
+import { normalizeThinkingText, type ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
 import { AgentMessageContent } from './AgentMessageContent'
@@ -80,7 +80,7 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
       <span data-live={working && item.live ? 'true' : undefined}>Thinking</span>
-      <AgentMessageContent text={item.text} mapLinks={false} />
+      <AgentMessageContent text={normalizeThinkingText(item.text)} mapLinks={false} />
     </div>
     case 'text': {
       return <div className="ambio-turn__update"><span>Update</span><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
