@@ -233,7 +233,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `windows-cli-path` **`ambio` command on Windows:** add `%USERPROFILE%\.ambio\bin` to the user PATH automatically (today the user is told to do it). **Start:** `electron/cliLauncher.ts`.
 - ⬜ `linux-desktop-integration` **Linux AppImage integration:** register a `.desktop` entry and the `ambio://` handler on first run (AppImages do not install one), so links and the app menu work.
 - ⬜ `tray-presence` **Menu-bar/tray presence** while agents work with the window closed: which agents are active, open work orders, open Ambio.
-- ⬜ `startup-performance` **Measure and trim launch time** (window shown, launcher interactive, project open) and memory with many projects; add a budget to CI.
 
 ## Launch, distribution and repo
 
@@ -384,7 +383,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `windows-flow-animation-test-flake` **Live-flow E2E occasionally never records its CSS animation-start event on Windows; teardown can also leave LevelDB locked.** One combined final audit run stalled, while the earlier 14-check run and an isolated rerun of the same final build passed. Diagnose off-screen animation scheduling and bounded test-process shutdown before treating this as a canvas regression. `tests/e2e/canvas.spec.ts`. (2026-10-13)
 
 - ⬜ `windows-delve-live-timeout` **The live Delve Go tracing test times out at DAP launch on Windows and its fixture cleanup reports a locked directory.** Found in full daemon checks during startup-log cleanup; API/indexer/watcher tests and vet pass. Investigate debugger/toolchain compatibility and cleanup on launch failure. `archd-go/internal/runtime/delve_live_test.go:32`. (2026-10-13)
-- ⬜ `startup-reconcile-twice` **Avoid redundant startup reconciliation/detection when scope or snapshot reads lazily open a map just before POST /api/workspace.** The logged kohler startup ran infrastructure detection twice about two seconds apart. Preserve headless catch-up and newly submitted exclusions; `Server.keepWorkspaceLive`, `handleWorkspace`, `launchRootSync`. (2026-10-13, Max's startup log)
 - ⬜ `unused-stdin-bridges` **Electron still exposes unused `sendMutationIntent`/`saveNodePosition` preload bridges that send unsupported `mutation:intent`/`node:position` stdin commands.** No current renderer calls were found; audit consumers before retiring them. (2026-10-13, startup review)
 
   Settings E2E now launches successfully with existing isolated `APPDATA` and `LOCALAPPDATA` directories as well as `HOME`/`USERPROFILE`; apply that isolation to the other Windows UI fixtures. (2026-10-13)
@@ -518,7 +516,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `windows-archd-suite-stall` A Windows `npm run test:archd` run stopped reporting packages for over seven minutes while Go used CPU. The Git package and focused checkout API tests passed independently. (2026-11-29, Windows background Git console fix)
 
+- ⬜ `mcp-windows-fixture-teardown` The full MCP suite hit `EBUSY` while removing temporary branch and investigation directories. Check whether teardown awaits the daemon and recorder processes before removing their fixtures. (2026-11-30, load performance)
+
 ## Done log
+
+- 2026-11-30 `startup-performance` / `startup-reconcile-twice` Reduced startup JavaScript and deferred editor code. Launcher summaries aggregate in SQLite and release unopened maps. Project registration honors the daemon’s published ports and the live connection owns the normal baseline load. Added a startup bundle budget and an occupied-port regression. [Windows measurements](docs/testing/LOAD_PERFORMANCE.md). (`codex/load-times`)
 
 - 2026-11-30 `drawings-sidebar-icon` Use a left-sidebar icon in the Drawings header and center it in the open and collapsed controls. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `collapsible-drawings` Added a Drawings header toggle that slides the rail away and widens the canvas. Infrastructure opens independently at the left edge. (`codex/stacked-workbench-sidebars`)

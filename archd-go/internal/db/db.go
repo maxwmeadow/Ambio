@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -64,19 +65,41 @@ func Open(dataDir string) (*sql.DB, error) {
 		db.Close()
 		return nil, fmt.Errorf("%w (database schema %d, this build understands %d)", ErrNewerSchema, stamped, SchemaVersion)
 	}
+	if stamped == SchemaVersion {
+		return db, nil
+	}
 
 	if err := migrate(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("migrate: %w", err)
 	}
-	if stamped < SchemaVersion {
-		if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
-			db.Close()
-			return nil, fmt.Errorf("stamp schema version: %w", err)
-		}
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA user_version = %d", SchemaVersion)); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("stamp schema version: %w", err)
 	}
 
 	return db, nil
+}
+
+// OpenMetadata opens an existing map for a short-lived read without creating
+// a workspace or executing migrations. Callers can separately handle legacy maps.
+func OpenMetadata(dbPath string) (*sql.DB, int, error) {
+	path := url.URL{Path: filepath.ToSlash(dbPath)}
+	database, err := sql.Open("sqlite3", fmt.Sprintf("file:%s?mode=ro&_busy_timeout=%d", path.EscapedPath(), busyTimeoutMillis))
+	if err != nil {
+		return nil, 0, err
+	}
+	database.SetMaxOpenConns(1)
+	var version int
+	if err := database.QueryRow("PRAGMA user_version").Scan(&version); err != nil {
+		database.Close()
+		return nil, 0, err
+	}
+	if version > SchemaVersion {
+		database.Close()
+		return nil, 0, ErrNewerSchema
+	}
+	return database, version, nil
 }
 
 // migrate applies all schema definitions idempotently via CREATE TABLE IF NOT EXISTS.

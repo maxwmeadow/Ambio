@@ -382,12 +382,7 @@ func (s *Server) syncWorkspaceWorktrees(
 			// The first index of a large checkout takes minutes, and every
 			// sync meanwhile sees the root unindexed. Asking again would
 			// queue another full index after it, over and over.
-			s.mu.Lock()
-			running := s.rootSyncing[root.ID]
-			s.mu.Unlock()
-			if !running {
-				s.launchRootSync(sqlDB, root, true)
-			}
+			s.scheduleRootSync(sqlDB, root, true, false)
 		case reconcileExisting || headChanged || !prior.IsActive:
 			if known && prior.IsActive && !slices.Equal(prior.IgnoredPaths, root.IgnoredPaths) {
 				s.mu.Lock()
@@ -397,7 +392,9 @@ func (s *Server) syncWorkspaceWorktrees(
 				}
 				s.mu.Unlock()
 			}
-			s.launchRootSync(sqlDB, root, false)
+			// A lazy API open may already be catching up this exact checkout.
+			// Changed settings or checkout metadata must still run afterward.
+			s.scheduleRootSync(sqlDB, root, false, rootChanged)
 		}
 	}
 
@@ -433,12 +430,18 @@ func (s *Server) syncWorkspaceWorktrees(
 }
 
 func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
+	s.scheduleRootSync(sqlDB, root, fullIndex, true)
+}
+
+func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueWhileRunning bool) {
 	s.mu.Lock()
 	if s.rootSyncing[root.ID] {
-		pending := s.rootSyncPending[root.ID]
-		pending.root = root
-		pending.fullIndex = pending.fullIndex || fullIndex
-		s.rootSyncPending[root.ID] = pending
+		if queueWhileRunning {
+			pending := s.rootSyncPending[root.ID]
+			pending.root = root
+			pending.fullIndex = pending.fullIndex || fullIndex
+			s.rootSyncPending[root.ID] = pending
+		}
 		s.mu.Unlock()
 		return
 	}
@@ -472,6 +475,7 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			// Indexed by the sync that ran before this one was queued.
 			fullIndex = false
 		}
+		mapChanged := fullIndex
 		repositoryHeads := indexer.RepositoryHeads(root, s.cachedNestedRepositories(root))
 		checkpoint := true
 		if fullIndex {
@@ -503,24 +507,29 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			quiet := s.rootQuietReconcile[root.ID]
 			delete(s.rootQuietReconcile, root.ID)
 			s.mu.Unlock()
+			var changed int
 			var err error
 			if quiet {
-				_, err = indexer.ReconcileRootQuietly(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReconcileRootQuietly(sqlDB, s.hub, root, root.IgnoredPaths)
 			} else if force {
-				_, err = indexer.ReindexRootInPlace(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReindexRootInPlace(sqlDB, s.hub, root, root.IgnoredPaths)
 			} else if rescope {
-				_, err = indexer.ReconcileScope(sqlDB, s.hub, root, scopeFrom, root.IgnoredPaths)
+				changed, err = indexer.ReconcileScope(sqlDB, s.hub, root, scopeFrom, root.IgnoredPaths)
 			} else {
-				_, err = indexer.ReconcileRoot(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReconcileRoot(sqlDB, s.hub, root, root.IgnoredPaths)
 			}
 			if err != nil {
 				log.Printf("api: reconcile %s: %v", root.Path, err)
 				checkpoint = false
 			}
-			snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
-			needsCluster := snapshot != nil && len(snapshot.Files) > 0 &&
-				(len(snapshot.Systems) == 0 || root.ClassifierVersion < indexer.ClassifierVersion ||
+			var hasFiles, hasSystems bool
+			_ = sqlDB.QueryRow(`SELECT
+				EXISTS (SELECT 1 FROM files f JOIN roots r ON r.id=f.root_id WHERE r.workspace_id=?),
+				EXISTS (SELECT 1 FROM systems WHERE workspace_id=?)`, root.WorkspaceID, root.WorkspaceID).Scan(&hasFiles, &hasSystems)
+			needsCluster := hasFiles &&
+				(!hasSystems || root.ClassifierVersion < indexer.ClassifierVersion ||
 					indexer.NeedsRepositoryFrames(sqlDB, root))
+			mapChanged = changed > 0 || quiet || force || rescope || needsCluster || err != nil
 			if needsCluster {
 				if err := indexer.ClusterOnly(sqlDB, root); err != nil {
 					log.Printf("api: cluster-only %s: %v", root.Path, err)
@@ -538,9 +547,8 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 		}
 		s.detectInfra(sqlDB, root)
 
-		snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
-		if snapshot != nil {
-			s.hub.BroadcastSnapshot(snapshot)
+		if mapChanged {
+			s.hub.Broadcast("workspace:invalidate", map[string]string{"workspaceId": root.WorkspaceID})
 		}
 		s.invalidateCollisionCache(root.WorkspaceID)
 		s.hub.Broadcast("delta:ready", map[string]any{

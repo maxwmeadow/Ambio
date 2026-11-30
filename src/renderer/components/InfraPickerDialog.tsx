@@ -1,6 +1,6 @@
 import React from 'react'
 import type { InfraService } from '../../shared/types'
-import { brandIcon, CATEGORY_GLYPHS, officialServiceIcon } from '../canvas/nodes/infraIcons'
+import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from '../canvas/nodes/infraIcons'
 import { plannedMetadata, type PlannedNode, useSheetStore } from '../store/sheetStore'
 import { useRegistryStore } from '../store/registryStore'
 import { DialogButton, DialogError } from './ui/DialogPrimitives'
@@ -53,9 +53,9 @@ const QUICK_FILTERS: Array<{ id: QuickFilter; label: string; categories: string[
 
 export function ServiceIcon({ service, size = 26 }: { service: InfraService; size?: number }) {
   const official = officialServiceIcon(service.id)
+  const icon = useBrandIcon(official ? undefined : service.brand.icon)
   if (official) return <img className="ambio-infra-picker__service-icon" src={official} width={size} height={size} alt="" />
 
-  const icon = brandIcon(service.brand.icon)
   if (icon) {
     return (
       <svg className="ambio-infra-picker__service-icon" viewBox="0 0 24 24" width={size} height={size} aria-label={icon.title}>

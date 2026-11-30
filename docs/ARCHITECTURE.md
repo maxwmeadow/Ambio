@@ -12,6 +12,28 @@ data flow or a limit named here, update it in the same change.
 `index.html` paints the startup splash outside the React root. It stays visible
 while `App` resolves a launch request or decides whether to resume a project.
 The splash hides when the launcher, project setup, or workbench renders.
+Session resume reads the recorded project before probing its folder. An
+ordinary launcher start skips the resume folder probe. Recent-folder checks
+run asynchronously, and launcher map summaries use temporary read-only SQLite
+connections for closed current-schema maps. SQL aggregates supply the counts
+and activity timestamps. The launcher limits summary requests to four in
+flight and publishes each result as it arrives.
+
+Electron starts archd while the renderer loads. Project registration waits for
+the ports published by the desktop's daemon. The WebSocket can listen for
+progress during registration, and downloads the initial map once registration
+has validated it. Changes received during the download are replayed after the
+snapshot. When live updates are unavailable, the HTTP fallback loads the map
+and yields to the WebSocket when it reconnects. Reconciliation only
+invalidates the renderer's baseline when the
+graph may have changed. Old maps migrate on open, and current-schema maps
+skip migration work. Map integrity checks and pre-change backups still run
+when a project opens.
+
+The initial renderer bundle contains icons for supported languages and the
+shipped infrastructure registry. Custom registry icons load from smaller
+bundles as needed. Files and diffs load their editor code on first use. The
+startup Playwright check budgets the JavaScript loaded by the launcher.
 
 `WorkbenchTitleBar` supplies the wordmark and application menu for the launcher
 and setup screens. Setup and review show progress in the page itself. On

@@ -67,4 +67,7 @@ func TestWorkspaceScopeReportsLegacyIndexedProject(t *testing.T) {
 	if status.SourceBoundariesReviewedAt != nil {
 		t.Fatal("legacy fixture should not already have an explicit review timestamp")
 	}
+	if len(server.dbs) != 0 || len(server.metadataReaders) != 0 {
+		t.Fatal("reading source boundaries kept the unopened map resident")
+	}
 }

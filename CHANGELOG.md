@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio starts with a smaller bundle, loads recent project summaries in the
+  background, and avoids redundant map work when reopening a project. Projects
+  also open when Ambio’s preferred service ports are already in use.
+
 - Use the sidebar button in the Drawings header to make room for the canvas.
   Infrastructure stays accessible at the left edge and can open on its own.
 
