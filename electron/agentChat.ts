@@ -603,7 +603,7 @@ export class AgentChat {
     }
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('Wait for this turn or stop it before sending another message.')
     const provider = this.options.providers.get(conversation.providerId)
-    if (!provider.hasKey && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname)) throw new Error(provider.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Model services to continue.' : 'Re-enter your API key in Model services to continue.')
+    if (!provider.hasKey && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname)) throw new Error(provider.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Settings → Connections to continue.' : 'Re-enter your API key in Settings → Connections to continue.')
     // A turn may use any model the service offers; the conversation remembers the last one.
     const model = input.model ?? conversation.model
     if (typeof model !== 'string' || !chatModels(provider).includes(model)) throw new Error(`${provider.name} no longer offers ${model}. Choose another model.`)

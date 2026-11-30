@@ -489,20 +489,21 @@
    level (or the agent), sized to its words. Open: labelled rows; the agent and
    model rows open their full list in place. Scoped to the panel so its button
    reset (font: inherit; padding: 0) cannot win. */
-.ambio-agent-setup { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
+.ambio-agent-setup { position: relative; display: flex; gap: 4px; flex: 0 1 auto; min-width: 0; }
 .ambio-agent-setup .ambio-agent-setup__trigger { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 9px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #2b3833; font: 600 12px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
 .ambio-agent-setup .ambio-agent-setup__trigger:is(:hover, [aria-expanded='true']):not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
 .ambio-agent-setup .ambio-agent-setup__trigger:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
 .ambio-agent-setup .ambio-agent-setup__trigger:disabled { cursor: default; opacity: .6; }
 .ambio-agent-setup__trigger > svg { flex: none; color: #4f6159; }
-.ambio-agent-setup__trigger > svg:last-child { transform: rotate(-90deg); }
+.ambio-agent-setup__trigger > svg:last-child:not(.ambio-chevron) { transform: rotate(-90deg); }
 .ambio-agent-setup__primary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ambio-agent-setup__secondary { flex: none; color: #5c6b63; font-weight: 500; white-space: nowrap; }
 .ambio-agent-setup__panel { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px); width: 320px; max-width: calc(100vw - 32px); padding: 4px; background: #e9e8e0; border: 1px solid #596b60; box-shadow: 4px 4px 0 #182b1e59; }
 .ambio-agent-setup__rows { display: grid; gap: 2px; }
 .ambio-agent-setup__label { color: #5c6b63; font: 700 9px/1.4 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
 .ambio-agent-setup .ambio-agent-setup__row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 14px; align-items: center; gap: 8px; width: 100%; padding: 9px 9px; border: 0; background: transparent; color: #27332f; text-align: left; cursor: pointer; }
-.ambio-agent-setup .ambio-agent-setup__row:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
+.ambio-agent-setup div.ambio-agent-setup__row { cursor: default; }
+.ambio-agent-setup button.ambio-agent-setup__row:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
 .ambio-agent-setup .ambio-agent-setup__row:disabled { cursor: default; }
 .ambio-agent-setup__row > svg { color: #4f6159; }
 .ambio-agent-setup__value { display: grid; min-width: 0; }

@@ -218,7 +218,7 @@ export class ChatGPTAuth {
   }
   private selected(store: Store): Profile {
     const profile = store.profiles.find(item => item.id === store.activeId)
-    if (!profile) throw new Error('Connect a ChatGPT account in Settings → Agents first.')
+    if (!profile) throw new Error('Connect a ChatGPT account in Settings → Connections first.')
     return profile
   }
   private async request(url: string, init: RequestInit = {}): Promise<Response> {
@@ -424,7 +424,7 @@ export class ChatGPTAuth {
     return this.exclusive(async () => {
       const store = this.read()
       const profile = store.profiles.find(item => item.id === profileId && item.subject)
-      if (!profile) throw new Error('This ChatGPT connection is unavailable. Reconnect it in Model services.')
+      if (!profile) throw new Error('This ChatGPT connection is unavailable. Reconnect it in Settings → Connections.')
       return this.access(store, profile)
     })
   }

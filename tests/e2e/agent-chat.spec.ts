@@ -65,9 +65,13 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     // With no agent Ambio can run and no model service, nothing is chosen, so there is nothing to introduce.
     await expect(intro).toHaveCount(0)
     await destination.open()
-    await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chatSet up a model service first'])
-    // Ambio chat is one more agent to pick; with no service it opens setup.
+    await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chat'])
     await destination.choose('@chat')
+    await expect(intro).toContainText('A conversation keeps its connection')
+    await intro.getByRole('button', { name: 'Got it' }).click()
+    const setup = agentSetup(inbox)
+    await setup.showRows()
+    await setup.panel.getByRole('button', { name: 'Connection Set up connection' }).click()
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     // A provider is chosen first; its name sits under Advanced settings.
     await settings.getByRole('button', { name: 'Add OpenAI-compatible API connection' }).click()
@@ -79,14 +83,37 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await expect(settings.getByRole('status')).toContainText('Connected')
     await expect(settings.getByLabel('Service model')).toHaveValue('fixture-model')
     await settings.getByRole('button', { name: 'Save service' }).click()
-    // Model services are part of Settings → Agents, beside the agents Ambio runs and those in other apps.
-    await expect(settings.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button')).toHaveText(['Ambio chat', 'Ambio runs it', 'In another app'])
-    await page.screenshot({ path: 'test-results/settings-agents.png' })
+    await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page')
+    await expect(settings.getByRole('button', { name: 'Edit My local test service' })).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('settings-connections.png') })
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
-    await destination.chooseLabel('Ambio chat, My local test service, fixture-model')
-    // Ambio chat works differently from the others, so it is introduced too.
-    await expect(intro).toContainText('A conversation keeps the model it started with')
-    await intro.getByRole('button', { name: 'Got it' }).click()
+    const pickConnection = async (name: string) => {
+      await setup.showRows()
+      await setup.panel.getByRole('button', { name: /^Connection / }).click()
+      await inbox.getByRole('menu', { name: 'Chat connections' }).getByRole('menuitemradio', { name, exact: true }).click()
+    }
+    await expect(setup.trigger).toHaveAccessibleName('Client and connection: Ambio chat')
+    await expect(inbox.getByRole('button', { name: 'Model: fixture-model' })).toBeVisible()
+    const savedProviders = await page.evaluate(() => window.ambio.chatProviders())
+    await app.evaluate(({ ipcMain }, providers) => {
+      ipcMain.removeHandler('chat:providers')
+      ipcMain.handle('chat:providers', () => [...providers, {
+        id: 'chatgpt-fixture', auth: 'chatgpt', name: 'ChatGPT (Connection 1)', kind: 'openai', baseUrl: 'https://api.openai.com/v1',
+        model: 'other-model', models: ['other-alternate'], hasKey: true, persistentKey: true,
+      }])
+    }, savedProviders)
+    await page.evaluate(() => window.dispatchEvent(new Event('ambio:chat-providers-changed')))
+    await expect(inbox.getByText('Choose a connection for Ambio chat.')).toBeVisible()
+    await pickConnection('ChatGPT')
+    await expect(inbox.getByText('Using ChatGPT plan')).toHaveCount(0)
+    await expect(inbox.getByRole('button', { name: 'Manage usage' })).toHaveCount(0)
+    await inbox.getByRole('button', { name: 'Model: other-model' }).click()
+    const models = inbox.getByRole('menu', { name: 'Model' })
+    await expect(models.getByRole('menuitemradio')).toHaveText(['other-model', 'other-alternate'])
+    await models.getByRole('menuitemradio', { name: 'other-alternate' }).click()
+    await expect(inbox.getByRole('button', { name: 'Model: other-alternate' })).toBeVisible()
+    await pickConnection('My local test service')
+    await expect(inbox.getByRole('button', { name: 'Model: fixture-model' })).toBeVisible()
     // There is no choice of mode: the message is sent as it is.
     await expect(inbox.getByRole('button', { name: /^Request type/ })).toHaveCount(0)
     const composer = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
@@ -128,10 +155,11 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await bin.getByRole('button', { name: /Close/ }).click()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     // The conversation keeps its agent: the control's Agent row names it instead of listing agents.
-    const setup = agentSetup(inbox)
     await setup.open()
-    await expect(setup.panel.getByRole('button', { name: /^Client: / })).toContainText('Kept for this conversation')
-    await expect(inbox.locator('.ambio-inbox__delivery-fixed')).toContainText('My local test service')
+    await expect(setup.panel.getByRole('button', { name: 'Client: Ambio chat' })).toContainText('Kept for this conversation')
+    await expect(setup.panel.getByText('My local test service', { exact: true })).toBeVisible()
+    await expect(setup.panel.getByRole('button', { name: /^Connection / })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('composer-client-connection.png') })
     await setup.close()
     await expect(inbox.locator('.ambio-chat__status')).toHaveCount(0)
     await composer.fill('What should we change next?')
@@ -175,8 +203,13 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     // A new conversation can go to any agent again.
     await inbox.getByRole('button', { name: 'New conversation' }).click()
     await destination.open()
-    await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chat, My local test service, fixture-model'])
+    await expect(destination.group('Built into Ambio')).toHaveText(['Ambio chat'])
     await destination.close()
+    await pickConnection('ChatGPT')
+    await expect(inbox.getByRole('button', { name: 'Model: other-alternate' })).toBeVisible()
+    await inbox.getByRole('button', { name: /^Conversation:/ }).click()
+    await inbox.getByRole('menuitemradio', { name: /Explain this architecture/ }).click()
+    await expect(inbox.getByRole('button', { name: 'Model: fixture-model' })).toBeVisible()
     await app.close(); app = await launch(); page = await app.firstWindow()
     await routeArchd(page)
     await page.getByRole('button', { name: /^Message agent/ }).click()

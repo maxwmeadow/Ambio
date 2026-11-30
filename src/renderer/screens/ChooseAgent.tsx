@@ -4,6 +4,7 @@ import type { AgentHostInfo } from '../../../electron/preload'
 import type { AgentHostState } from './connectAgentPresentation'
 import { CHAT_SETUP, startMapping, useRunnableChoices, type MappingRun, type RunnableChoice } from './MapWithAgent'
 import { openModelServices } from '../modelServiceNavigation'
+import { rememberedChatConnection } from '../projectLocalState'
 import { AgentModelPicker, useAgentModel } from '../components/AgentModelMenu'
 import { chatModels } from '../../shared/agentChat'
 import { APP_CLIENTS, RUN_NEEDS_INSTALL } from '../../shared/agentDelivery'
@@ -64,6 +65,9 @@ export function ChooseAgent({
     if (sidebarOpen && window.matchMedia('(max-width: 850px)').matches) sidebarTarget?.scrollIntoView({ block: 'nearest' })
   }, [sidebarOpen, sidebarTarget])
   const runnable = discovery.choices
+  const chatChoices = runnable.filter(choice => choice.kind === 'chat')
+  const [connectionId, setConnectionId] = useState(() => rememberedChatConnection(workspaceId))
+  const selectedChat = chatChoices.find(choice => choice.provider.id === connectionId) ?? chatChoices[0]
   // CLIs are agents Ambio runs; only apps need Ambio added and a restart.
   const apps = useMemo(() => hosts.filter(host => host.modality !== 'cli'), [hosts])
   const foundApps = apps.filter(host => stateOf(host) !== 'missing')
@@ -73,15 +77,14 @@ export function ChooseAgent({
   const [error, setError] = useState('')
 
   // Until the user picks, an agent Ambio can run now, else an app with Ambio, else the first app.
-  const fallback = runnable.find(choice => choice.kind === 'chat' || choice.kind === 'run' && choice.host.available)?.id
+  const available = runnable.find(choice => choice.kind === 'chat' || choice.kind === 'run' && choice.host.available)
+  const fallback = (available?.kind === 'chat' ? CHAT_SETUP : available?.id)
     ?? runnable?.[0]?.id
     ?? (foundApps.find(host => stateOf(host) === 'live' || stateOf(host) === 'installed') ?? foundApps[0])?.id
     ?? null
-  const chosen = selection && (runnable?.some(choice => choice.id === selection) || apps.some(host => host.id === selection))
-    ? selection
-    // A model service just added takes the place of the setup choice that asked for it.
-    : selection === CHAT_SETUP ? runnable?.find(choice => choice.kind === 'chat')?.id ?? fallback : fallback
-  const run = runnable?.find(choice => choice.id === chosen)
+  const chosen = selection && (selection === CHAT_SETUP || runnable.some(choice => choice.id === selection) || apps.some(host => host.id === selection))
+    ? selection : fallback
+  const run = (chosen === CHAT_SETUP ? selectedChat : undefined) ?? runnable.find(choice => choice.id === chosen)
   const app = run ? undefined : apps.find(host => host.id === chosen)
   const appName = app ? APP_CLIENTS.find(client => client.id === app.id)?.label ?? app.label : ''
   const appState = app ? stateOf(app) : null
@@ -197,7 +200,6 @@ export function ChooseAgent({
     </div>
     action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Adding Ambio\u2026' : `Add Ambio and map with ${run.label}`}</button></div>
   } else if (run) {
-    detail = run.kind === 'chat' ? <p>Uses {run.provider.name}, {run.provider.model}. Ambio starts it here and shows its progress. Nothing to install or restart.</p> : null
     action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Starting…' : `Map with ${run.label}`}</button></div>
   } else if (app && appState) {
     const working = installing === app.id
@@ -278,9 +280,8 @@ export function ChooseAgent({
         <section className="ambio-choose__section" aria-labelledby={`${sectionId}-chat`}>
           <h3 id={`${sectionId}-chat`} className="ambio-choose__heading">Ambio chat</h3>
           <div className="ambio-choose__pills">
-            {runnable.map(choice => choice.kind === 'run' ? null
-              : choice.kind === 'chat' ? option(choice.id, choice.label, `${choice.provider.auth === 'chatgpt' ? 'ChatGPT plan' : 'Your API key'}, ${choice.provider.name}`, 'ready')
-                : option(choice.id, choice.label, 'Needs a connection', 'attention'))}
+            {(selectedChat || runnable.some(choice => choice.kind === 'setup')) &&
+              option(CHAT_SETUP, 'Ambio chat', selectedChat ? 'Connected' : 'Needs a connection', selectedChat ? 'ready' : 'attention')}
           </div>
         </section>
         <section className="ambio-choose__section" aria-labelledby={`${sectionId}-run`}>
@@ -323,11 +324,17 @@ export function ChooseAgent({
           <p>Ambio calls your local {run.label} installation directly and shows its progress here.{run.host.available && !blankProject && ' Sign in to this CLI before mapping.'}</p>
           <p>It uses the subscription or API account you configure in {run.label}, where supported. Manage sign-in and billing in that client.</p>
         </>}
-        {(run?.kind === 'chat' || run?.kind === 'setup') && <>
+        {run?.kind === 'setup' && <>
           <p>Ambio&rsquo;s most native experience: an agent built into your workspace.</p>
           <p><button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('chatgpt')}>Sign in with ChatGPT</button> to use your eligible plan&rsquo;s usage limits.</p>
           <p>Or use your own API key from <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('openai')}>OpenAI</button>, <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('anthropic')}>Anthropic</button>, <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('google')}>Google</button>, or an <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('compatible')}>OpenAI-compatible provider</button>.</p>
         </>}
+        {run?.kind === 'chat' && <div className="ambio-choose__connection">
+          <label>Connection<select value={run.provider.id} disabled={busy} onChange={event => { setConnectionId(event.target.value); setError('') }}>
+            {chatChoices.map(choice => <option key={choice.provider.id} value={choice.provider.id}>{choice.provider.name}</option>)}
+          </select></label>
+          <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices()}>Manage connections</button>
+        </div>}
         {detail}
         {note && <p className="ambio-choose__note" data-ok={note.ok} role="status">{note.text}</p>}
         {error && <p className="ambio-choose__note" data-ok="false" role="alert">{error}</p>}

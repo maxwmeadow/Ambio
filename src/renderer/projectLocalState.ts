@@ -14,17 +14,19 @@
  */
 
 import type { ProjectConfig } from '../shared/types'
-import { currentClientId } from '../shared/agentDelivery.ts'
+import { CHAT_DELIVERY, currentClientId } from '../shared/agentDelivery.ts'
 
 const AGENT_SETUP_KEY = (id: string) => `agent_setup_completed_${id}`
 const LEGACY_REVIEW_KEY = (id: string) => `review_completed_${id}`
 const DELIVERY_HOST_KEY = (id: string) => `delivery_host_${id}`
+const CHAT_CONNECTION_KEY = (id: string) => `ambio:chat-connection:${id}`
 const SETUP_STEP_KEY = (id: string) => `agent_setup_step_${id}`
 
 const KEYS = [
   AGENT_SETUP_KEY,
   LEGACY_REVIEW_KEY,
   DELIVERY_HOST_KEY,
+  CHAT_CONNECTION_KEY,
   SETUP_STEP_KEY,
   (id: string) => `ambio:setup-mapping:${id}`,
   // Older releases saved Worktree per project. Remove that legacy preference.
@@ -94,7 +96,23 @@ export function rememberedDeliveryHost(projectId: string): string | null {
 }
 
 export function rememberDeliveryHost(projectId: string, hostId: string): void {
-  try { localStorage.setItem(DELIVERY_HOST_KEY(projectId), hostId) } catch { /* storage may be unavailable */ }
+  try {
+    const connection = rememberedChatConnection(projectId)
+    if (connection) localStorage.setItem(CHAT_CONNECTION_KEY(projectId), connection)
+    localStorage.setItem(DELIVERY_HOST_KEY(projectId), hostId)
+  } catch { /* storage may be unavailable */ }
+}
+
+export function rememberedChatConnection(projectId: string): string | null {
+  try {
+    const legacy = localStorage.getItem(DELIVERY_HOST_KEY(projectId))
+    return localStorage.getItem(CHAT_CONNECTION_KEY(projectId))
+      ?? (legacy?.startsWith(`${CHAT_DELIVERY}:`) ? legacy.slice(CHAT_DELIVERY.length + 1) : null)
+  } catch { return null }
+}
+
+export function rememberChatConnection(projectId: string, connectionId: string): void {
+  try { localStorage.setItem(CHAT_CONNECTION_KEY(projectId), connectionId) } catch { /* kept for this session */ }
 }
 
 /** The agent setup step this project was last on, so reopening returns to it. */

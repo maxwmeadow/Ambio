@@ -53,7 +53,7 @@ export function agentMenu(scope: Locator, label = 'Work-order destination') {
     group: (name: string) => menu.getByRole('group', { name }).getByRole('menuitemradio'),
     open,
     close: async () => { if (composer) await setup.close(); else if (await menu.isVisible()) await trigger.click() },
-    /** Choose by the agent's value: a host ID or '@chat:<service>'. */
+    /** Choose by the agent's value: a host ID or '@chat'. */
     choose: async (value: string) => { await open(); await menu.locator(`[data-value="${value}"]`).click() },
     /** Choose by the label shown in the menu. */
     chooseLabel: async (text: string) => { await open(); await menu.getByRole('menuitemradio').filter({ hasText: text }).first().click() },
@@ -66,8 +66,8 @@ export function agentMenu(scope: Locator, label = 'Work-order destination') {
  * choice keeps it open where it was made.
  */
 export function agentSetup(scope: Locator) {
-  const trigger = scope.getByRole('button', { name: /^Client and model:/ })
-  const panel = scope.getByRole('dialog', { name: 'Client and model' })
+  const trigger = scope.getByRole('button', { name: /^Client and (model|connection):/ })
+  const panel = scope.getByRole('dialog', { name: /^Client and (model|connection)$/ })
   const open = async () => { if (!(await panel.isVisible())) await trigger.click() }
   const models = scope.getByRole('menu', { name: 'Model' })
   const back = panel.locator('.ambio-agent-setup__back')

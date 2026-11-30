@@ -95,7 +95,7 @@ test('readiness is said in each kind of agent’s own terms', async () => {
   // An agent in another app is asked in that app; nothing here sends to it.
   assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'blocked')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: false } }).tone, 'ready')
-  assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'agents')
+  assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'connections')
   for (const result of [ready('claude-code'), ready('copilot'), ready('', { chat: { service: 'OpenAI', keyMissing: false } })]) assert.doesNotMatch(result.text, /MCP/)
 })
 

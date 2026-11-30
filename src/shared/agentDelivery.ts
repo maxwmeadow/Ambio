@@ -234,7 +234,7 @@ export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }:
 }): string {
   const runnable = hosts.filter(host => host.route === 'run' && host.available)
   const usable = (id: string) => runnable.some(host => host.id === id)
-  if (remembered?.startsWith(`${CHAT_DELIVERY}:`)) return remembered
+  if (remembered === CHAT_DELIVERY || remembered?.startsWith(`${CHAT_DELIVERY}:`)) return CHAT_DELIVERY
   if (remembered && usable(remembered)) return remembered
   const live = liveIds.find(usable)
   if (live) return live
@@ -280,11 +280,11 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
     can: ['Runs without approval prompts, within Muse’s configured sandbox and project trust settings; it works out from your message whether to answer, plan or make the change.', '/plan: is told to read and draw a plan without changing project files; Muse’s configured permissions still apply.'],
   },
   [CHAT_DELIVERY]: {
-    need: ['A ChatGPT plan connection or a model service with your own API key, added once in Settings \u2192 Agents. Nothing else to install or open.'],
+    need: ['A ChatGPT plan or API connection from Settings → Connections.'],
     how: [
-      'Connect ChatGPT or add an API-key model service in Settings → Agents.',
+      'Choose a connection and model for a new conversation.',
       'Choose Ambio chat and send. The reply streams in here.',
-      'A conversation keeps the model it started with; start a new conversation to use another.',
+      'A conversation keeps its connection. You can switch models available on that connection.',
     ],
     can: [
       'Answers questions, plans, or changes your code, as your message asks, asking you before each change it makes.',
@@ -350,7 +350,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
 }
 
 export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
-export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' }
+export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections' }
 
 /**
  * Whether the chosen agent can take a message right now, in that agent's own
@@ -378,10 +378,10 @@ export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds =
   chat?: { service: string; keyMissing: boolean; auth?: 'chatgpt' }
 }): DeliveryReadinessResult {
   if (chat) return chat.keyMissing
-    ? { tone: 'blocked', text: chat.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Settings → Agents.' : `The API key for ${chat.service} is missing. Add it again in Settings \u2192 Agents.`, fix: 'agents' }
+    ? { tone: 'blocked', text: chat.auth === 'chatgpt' ? 'Reconnect ChatGPT to continue.' : `Re-enter the API key for ${chat.service}.`, fix: 'connections' }
     : { tone: 'ready', text: `Runs inside Ambio with ${chat.service}. Nothing else needs to be open.` }
   const host = hosts.find(item => item.id === hostId && item.route === 'run')
-  if (!host) return { tone: 'blocked', text: 'Choose an agent. Set up Ambio chat or an agent Ambio can run in Settings \u2192 Agents.', fix: 'agents' }
+  if (!host) return { tone: 'blocked', text: 'Choose an agent.', fix: 'agents' }
   const needs = RUN_NEEDS_INSTALL[host.id]
   if (host.route === 'run' && host.available && needs && !configuredIds.includes(needs.installer)) {
     return { tone: 'blocked', text: `${host.label} can only use Ambio\u2019s tools once Ambio is added to ${needs.app}. Add it in Settings \u2192 Agents, then send.`, fix: 'agents' }

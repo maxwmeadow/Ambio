@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio chat has one client entry and a separate model picker. Choose a
+  connection for each new chat and manage ChatGPT subscriptions, usage, and
+  API keys in Settings → Connections.
+
 - Ambio starts with a smaller bundle, loads recent project summaries in the
   background, and avoids redundant map work when reopening a project. Projects
   also open when Ambio’s preferred service ports are already in use.

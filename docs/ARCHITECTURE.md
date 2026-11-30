@@ -196,8 +196,8 @@ results. `AgentMessageContent` turns known system/sheet references into map link
 and keeps internal identifiers out of prose while preserving code blocks.
 
 
-Ambio chat is one destination in the agent panel's picker (`@chat:<service>`),
-beside CLI/editor delivery. Its conversations are listed with the work-order
+Ambio chat is one client in the agent panel's picker (`@chat`), beside the CLIs
+Ambio can run. Its conversations are listed with the work-order
 threads; `useAgentChat` and `ChatTranscript` (`AgentChatPanel.tsx`) supply the
 sending and the streamed transcript. Every turn goes to the chat directly with
 what was attached (DECISIONS 2026-11-23); work orders an older Build turn created
@@ -205,15 +205,14 @@ carry the thread `chat:<conversation>` and are still shown inside it. `electron/
 loopback OpenCode server per project, persistent harness sessions, streamed text,
 tool activity, questions, approvals and cancellation. The pinned platform binary
 is copied to `out/agent` by `scripts/build-agent.mjs` and packaged as a resource.
-Provider setup is in Settings → Agents; the picker opens it when none is set up.
-The Agents page has three connection categories (`AgentConnections`): Ambio chat,
-CLIs Ambio runs, and agents in other apps. Each client category keeps its selected
-connector independently and shows a compact logo gallery above that connector's
-management controls. Missing clients remain listed. The chat category stays
-mounted while browsing clients so in-progress connection input is preserved.
-`ChatProviderSettings` presents the ChatGPT account card and saved API connections;
-an API editor opens only for an explicit provider or saved connection. Advanced
-endpoint/context settings and ChatGPT account/model controls are disclosures.
+Settings → Connections holds ChatGPT account, usage and default model controls
+and the saved API connections (`ChatProviderSettings`). The composer remembers
+the project’s last connection independently of the client and reads the service
+from older `@chat:<service>` preferences. An existing chat keeps its persisted
+provider ID. The separate model picker shows only models from that connection.
+Settings → Agents (`AgentConnections`) manages CLIs Ambio runs and agents in
+other apps. Each category has its own selected connector and keeps missing
+clients visible.
 
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's

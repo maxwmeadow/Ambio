@@ -16,6 +16,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 | Date | Decision |
 |---|---|
+| 2026-11-30 | **Ambio chat is one client (Max).** Choose the connection and then a model from its catalog. Keep existing conversations on their original connection. Move ChatGPT subscriptions, usage and API keys to Settings → Connections. Supersedes the 2026-10-15 placement of model services under Agents. |
 | 2026-11-30 | **Show snap feedback on the divider.** Use a short edge pulse on capture with a steady highlight while snapped. Keep the workbench edges moving during the drag and rewrap conversation history on release. |
 | 2026-11-30 | **Sidebar drags keep snapping and drop the guide overlay (Max).** The divider and workspace follow the pointer. Save the width and fit the terminal on release. |
 | 2026-11-30 | **Sidebar snapping gives visible drag feedback.** Show reachable marks during a drag and highlight the engaged mark. Keep the 12 px capture range and release beyond 24 px. When the other sidebar's width blocks both marks, show how to make room. |

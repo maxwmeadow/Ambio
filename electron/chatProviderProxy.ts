@@ -54,7 +54,7 @@ export class ChatProviderProxy {
           requestBody = JSON.stringify(body)
         }
         const upstream = await this.request(`${profile.baseUrl}${match[2]}${url.search}`, { method: req.method, headers, body: requestBody, redirect: 'error', signal: abort.signal })
-        if (subscription && !upstream.ok) failSubscription('ChatGPT could not complete this request. Check Manage usage or reconnect ChatGPT in Model services.')
+        if (subscription && !upstream.ok) failSubscription('ChatGPT could not complete this request. Check Manage usage or reconnect ChatGPT in Settings → Connections.')
         const subscriptionStream = subscription && match[2] === '/responses' && upstream.ok
         const contentType = upstream.headers.get('content-type')
         // Electron can expose a completed OpenAI stream without its content type.
@@ -90,7 +90,7 @@ export class ChatProviderProxy {
         }
         res.end()
       } catch {
-        if (!abort.signal.aborted) failSubscription('ChatGPT could not complete this request. Check Manage usage or reconnect ChatGPT in Model services.')
+        if (!abort.signal.aborted) failSubscription('ChatGPT could not complete this request. Check Manage usage or reconnect ChatGPT in Settings → Connections.')
         if (!res.headersSent) res.writeHead(502)
         res.end('Model service request failed. Check your connection and provider settings.')
       }

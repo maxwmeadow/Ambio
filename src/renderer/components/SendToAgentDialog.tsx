@@ -20,13 +20,15 @@ import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentAct
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
-import { CHAT_DELIVERY, deliveryReadiness, type ModelOption } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
-import { ChatTranscript, chatAgentLabel, chatThreadId, OPEN_MODEL_SERVICES, useAgentChat } from './AgentChatPanel'
+import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
+import { openModelServices } from '../modelServiceNavigation'
+import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { useConversationTitles } from '../store/conversationTitles'
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
@@ -92,6 +94,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const [launching, setLaunching] = useState<{ message: CanvasMessage; hostId: string } | null>(null)
   const [stopping, setStopping] = useState(false)
   const delivery = useAgentDelivery(graph.workspaceId, isOpen || queue.some(item => item.kind === 'delivery'), graph.rootPath)
+  const [connectionId, setConnectionId] = useState(() => rememberedChatConnection(graph.workspaceId))
+  const selectConnection = (id: string) => {
+    setConnectionId(id)
+    rememberChatConnection(graph.workspaceId, id)
+  }
   // Questions from started agents; a project that opens mid-question still shows it.
   const permissions = useAgentPermissionStore(state => state.requests)
   useEffect(() => { void refreshAgentPermissions(graph.workspaceId) }, [graph.workspaceId, isOpen])
@@ -299,10 +306,25 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
-  // A new conversation can start with Ambio chat; one already under way keeps its agent.
-  const chatProviderId = !chatCurrent && delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) ? delivery.hostId.slice(CHAT_DELIVERY.length + 1) : ''
-  const chatProvider = chat.providers.find(item => item.id === (chatCurrent?.providerId ?? chatProviderId))
-  const toChat = !!chatCurrent || (!current && !!chatProvider)
+  // Existing conversations always use their original connection. A new
+  // conversation can start on the only connection, or the last one chosen here.
+  const selectedConnectionId = chatCurrent?.providerId ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
+  const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
+  const toChat = !!chatCurrent || (!current && !retry.current && delivery.hostId === CHAT_DELIVERY)
+  const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
+  const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
+  const readiness: DeliveryReadinessResult = toChat && !chatProvider
+    ? chatCurrent
+      ? { tone: 'blocked', text: 'This conversation’s connection is unavailable.', fix: 'connections' }
+      : chat.providers.length
+        ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
+        : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
+    : deliveryReadiness({
+      hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
+      chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
+    })
+  const manageChatConnections = () => openModelServices(chatProvider?.auth)
+  const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
   const runHost = !toChat && deliveryHost?.route === 'run' ? deliveryHost : undefined
   const conversationRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === runHost?.id).sort((a, b) => b.startedAt - a.startedAt)[0]
@@ -314,7 +336,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     catalogActive: isOpen,
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
-    chatOptions: toChat && chatProvider ? chatModels(chatProvider).map((id): ModelOption => ({ id, label: id })) : undefined,
+    chatOptions: toChat ? (chatProvider ? chatModels(chatProvider).map(id => ({ id, label: id })) : []) : undefined,
     current: chatCurrent?.model ?? conversationRun?.model,
     currentThinking: conversationRun?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}`,
@@ -653,7 +675,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       finally { sendLock.current = false; setSendingCase(false); requestAnimationFrame(() => textarea.current?.focus()) }
       return
     }
-    if (sendLock.current || queueLock.current || stopping || !hasDraft || effectiveSelection.length > 100) return
+    if (sendLock.current || queueLock.current || stopping || !hasDraft || chatUnavailable || effectiveSelection.length > 100) return
     if (!retry.current && attachedSheetId && !attachedSheet) { setError('This attached sheet is no longer available. Remove it before sending.'); return }
     if (inProgress && currentThreadId) {
       const draft = !toChat && openRun ? deliveryDraft(note.trim(), true) : undefined
@@ -672,7 +694,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     try {
       if (toChat) {
         const id = await chat.send(chatDraft())
-        if (id) { clearDraft(); setThreadId(id); setChatActiveId(id) }
+        if (id) {
+          if (!chatCurrent && chatProvider) selectConnection(chatProvider.id)
+          clearDraft(); setThreadId(id); setChatActiveId(id)
+        }
         return
       }
       retry.current ??= deliveryDraft(note.trim())
@@ -736,7 +761,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />
-        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={chatAgentLabel(chatProvider, chatCurrent.model)} />}
+        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel="Ambio chat" />}
         {shown.length === 0 && !chat.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
         {shown.map(message => {
           const run = latestRun(message.id)
@@ -819,8 +844,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
-      {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
-        chat: toChat ? { service: chatProvider?.name ?? 'this service', auth: chatProvider?.auth, keyMissing: !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl) } : undefined }))}
+      {!caseTarget && readiness.tone !== 'ready' && readiness.tone !== 'neutral' &&
+        <DeliveryReadiness onFix={readiness.fix === 'connections' ? manageChatConnections : onManageConnections} readiness={readiness} />}
       {!caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
       <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
         if (event.key !== 'Escape' || !dictationPhase) return
@@ -880,7 +905,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
             onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}
-        {!caseTarget && toChat && chatProvider?.auth === 'chatgpt' && <div className="ambio-chat__plan">Using ChatGPT plan, <button type="button" onClick={() => void window.ambio.manageChatGPTUsage()}>Manage usage</button></div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
           {dictationPhase ? <>
             <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
@@ -907,12 +931,16 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={retry.current?.hostId ?? (delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) && !chatProvider ? '' : delivery.hostId)} installedIds={delivery.installedIds} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress} rootPath={graph.rootPath} onManageConnections={onManageConnections}
-          chatServices={chat.providers.map(provider => ({ id: provider.id, label: chatAgentLabel(provider, provider.model) }))}
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chatCurrent ? CHAT_DELIVERY : retry.current?.hostId ?? delivery.hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+          connection={toChat ? {
+            value: selectedConnectionId,
+            items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
+            set: selectConnection,
+            manage: manageChatConnections,
+          } : undefined}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
-          onSetUpChat={() => window.dispatchEvent(new Event(OPEN_MODEL_SERVICES))}
-          fixed={chatCurrent ? { label: chatAgentLabel(chatProvider, chatCurrent.model), guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
+          fixed={chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
           model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
@@ -927,7 +955,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           </button>
           <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
-            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.phase || !hasDraft || effectiveSelection.length > 100 || !!caseTarget && !caseAvailable))}
+            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.phase || !hasDraft || effectiveSelection.length > 100 || (caseTarget ? !caseAvailable : chatUnavailable)))}
             onClick={stopButton ? () => { if (!sendLock.current && !stopping) void stopCurrent() } : undefined}>
             <InboxIcon name={stopButton ? 'stop' : retry.current && !sending ? 'retry' : 'send'} size={stopButton ? 15 : 19} />
           </button>

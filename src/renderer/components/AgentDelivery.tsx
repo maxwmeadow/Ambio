@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { CHAT_DELIVERY, DESTINATION_GUIDE, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
 import { InboxIcon } from './InboxIcon'
+import { Chevron } from './ui/Chevron'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
 import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
 import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
@@ -133,12 +134,17 @@ export function deliveryAction(host?: DeliveryHost, hostId = ''): string {
   return host ? `Start ${host.label}` : 'Choose an agent'
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange, disabled, rootPath, onManageConnections, chatServices, onSetUpChat, onNewConversation, fixed, access, model, modelDisabled }: {
-  hosts: DeliveryHost[]; hostId: string; installedIds: string[]; onChange: (value: string) => void; disabled: boolean; rootPath: string
-  onManageConnections?: () => void
-  /** Ambio chat's model services; undefined hides Ambio chat. */
-  chatServices?: { id: string; label: string }[]
-  onSetUpChat?: () => void
+interface ChatConnectionChoice {
+  value: string
+  items: AgentChoice[]
+  manage: () => void
+  set: (value: string) => void
+}
+
+export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled }: {
+  hosts: DeliveryHost[]; hostId: string; onChange: (value: string) => void; disabled: boolean
+  /** Present while composing with Ambio chat, including before setup. */
+  connection?: ChatConnectionChoice
   /** Set while another client's conversation is open: Ambio chat cannot continue it, so choosing chat starts a new one. */
   onNewConversation?: () => void
   /** The agent an open conversation is bound to, shown instead of the picker. */
@@ -152,9 +158,8 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
   const [seen, setSeen] = useState(seenGuides)
   // The agent whose guide was opened from the menu's info button or the fixed agent's name.
   const [reading, setReading] = useState<string | null>(null)
-  const isChat = (value: string) => value.startsWith(CHAT_DELIVERY)
-  const guideOf = (value: string) => fixed?.guideId ?? (isChat(value) ? CHAT_DELIVERY : value)
-  const nameOf = (value: string) => fixed?.label ?? (isChat(value) ? chatServices?.find(service => `${CHAT_DELIVERY}:${service.id}` === value)?.label ?? 'Ambio chat'
+  const guideOf = (value: string) => fixed?.guideId ?? value
+  const nameOf = (value: string) => fixed?.label ?? (value === CHAT_DELIVERY ? 'Ambio chat'
     : hosts.find(item => item.id === value)?.label ?? 'No agent chosen')
   // An agent Ambio starts runs at a level Ambio sets.
   const accessHostOf = (value: string) => {
@@ -163,8 +168,7 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
   }
   const signInHostOf = (value: string) => hosts.find(item => item.id === guideOf(value))?.signIn
   const choose = (value: string) => {
-    if (value === CHAT_DELIVERY) { onSetUpChat?.(); return }
-    if (isChat(value)) onNewConversation?.()
+    if (value === CHAT_DELIVERY) onNewConversation?.()
     onChange(value)
   }
   const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, disabled: !item.available })
@@ -174,9 +178,7 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
   // The picker, the guides it opens and the first-use introduction are one
   // choice: changing any of them changes the destination.
   const groups: AgentChoiceGroup[] = [
-    ...(chatServices ? [{ label: 'Built into Ambio', items: chatServices.length
-      ? chatServices.map(service => ({ value: `${CHAT_DELIVERY}:${service.id}`, label: service.label, ...(onNewConversation ? { detail: 'Starts a new conversation' } : {}) }))
-      : [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: 'Set up a model service first' }] }] : []),
+    { label: 'Built into Ambio', items: [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: onNewConversation ? 'Starts a new conversation' : undefined }] },
     { label: 'Ambio runs it for you', items: started.map(choice) },
     { label: 'Not found on this computer', items: missing.map(choice) },
   ].filter(group => group.items.length > 0).map(group => ({ ...group, items: group.items.map(item => ({ ...item, info: !!DESTINATION_GUIDE[guideOf(item.value)] })) }))
@@ -194,7 +196,7 @@ export function AgentDeliveryDestination({ hosts, hostId, installedIds, onChange
   const introduce = needsIntroduction || introduced === hostId
   // One control in the message box's row: the agent, its model and thinking level.
   return <div className="ambio-inbox__agent-picker">
-    <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading}
+    <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading} connection={connection}
       fixed={fixed ? { label: fixed.label, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
     {introduce
       ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} signInHost={signInHostOf(hostId)} picker={guidePicker(hostId, choose)}
@@ -209,7 +211,7 @@ export function DeliveryReadiness({ readiness, onFix }: { readiness: DeliveryRea
   return <section className="ambio-inbox__handoff" aria-label="Agent readiness">
     <div className="ambio-inbox__handoff-status"><span className={`ambio-inbox__signal ambio-inbox__signal--${readiness.tone}`} />
       <span title={readiness.text}>{readiness.text}</span>
-      {readiness.fix && onFix && <button type="button" onClick={onFix}>Agents</button>}
+      {readiness.fix && onFix && <button type="button" onClick={onFix}>{readiness.fix === 'connections' ? 'Connections' : 'Agents'}</button>}
     </div>
   </section>
 }
@@ -285,16 +287,19 @@ const shortAgentName = (label: string) => label.replace(/\s+(\(CLI\)|\(IDE\)|CLI
  * nothing is squeezed whatever the panel's width. Choosing anything keeps it
  * open where the choice was made, with the new one checked.
  */
-function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, model, modelDisabled }: {
+function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, model, modelDisabled, connection }: {
   value: string; groups: AgentChoiceGroup[]; disabled: boolean
   onChange: (value: string) => void; onInfo: (value: string) => void
   /** A conversation keeps its client: the client row names it and opens its guide. */
   fixed?: { label: string; onAbout: () => void }
   model?: AgentModelChoice; modelDisabled?: boolean
+  connection?: ChatConnectionChoice
 }) {
   const [open, setOpen] = useState(false)
-  const [view, setView] = useState<'main' | 'agents' | 'models'>('main')
+  const [view, setView] = useState<'main' | 'agents' | 'connections' | 'models'>('main')
   const anchor = useRef<HTMLDivElement>(null)
+  const clientTrigger = useRef<HTMLButtonElement>(null)
+  const modelTrigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
     const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setOpen(false) }
@@ -305,26 +310,42 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   const offersModels = !!model && (model.loading || model.options.length > 0 || !!model.refresh)
   const chosenModel = model && model.value ? modelLabel(model) : undefined
   const thinking = model ? thinkingLabel(model) : undefined
-  const summary = [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
+  const summary = connection ? agent : [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
+  const connectionLabel = connection?.items.find(item => item.value === connection.value)?.label
+  const connectionAction = connectionLabel ?? (connection?.items.length ? 'Choose connection' : 'Set up connection')
+  const standaloneModel = !!connection && view === 'models'
+  const clientLabel = connection ? 'Client and connection' : 'Client and model'
   const close = () => { setOpen(false); setView('main') }
+  const toggle = (next: 'main' | 'models') => {
+    if (open && standaloneModel === (next === 'models')) close()
+    else { setView(next); setOpen(true) }
+  }
   return <div ref={anchor} className="ambio-agent-setup" onKeyDown={event => {
     if (event.key !== 'Escape' || !open) return
     event.preventDefault(); event.stopPropagation(); event.nativeEvent.stopImmediatePropagation()
-    if (view === 'main') close(); else setView('main')
+    if (standaloneModel || view === 'main') {
+      const trigger = standaloneModel ? modelTrigger : clientTrigger
+      close()
+      trigger.current?.focus()
+    } else setView('main')
   }}>
-    <button type="button" className="ambio-agent-setup__trigger" disabled={disabled && !fixed} aria-haspopup="dialog" aria-expanded={open}
-      aria-label={`Client and model: ${summary}`} title={summary} data-value={value} onClick={() => { if (open) close(); else { setView('main'); setOpen(true) } }}>
+    <button ref={clientTrigger} type="button" className="ambio-agent-setup__trigger" disabled={disabled && !fixed} aria-haspopup="dialog" aria-expanded={open && !standaloneModel}
+      aria-label={`${clientLabel}: ${summary}`} title={summary} data-value={value} onClick={() => toggle('main')}>
       <InboxIcon name="agent" size={13} />
-      <span className="ambio-agent-setup__primary">{chosenModel ?? shortAgentName(agent)}</span>
-      {thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
-      <InboxIcon name="chevron" size={11} />
+      <span className="ambio-agent-setup__primary">{connection ? agent : chosenModel ?? shortAgentName(agent)}</span>
+      {!connection && thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
+      <Chevron direction={open && !standaloneModel ? 'up' : 'down'} size={11} />
     </button>
-    {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label="Client and model">
+    {connection && chosenModel && <button ref={modelTrigger} type="button" className="ambio-agent-setup__trigger" disabled={modelDisabled}
+      aria-haspopup="dialog" aria-expanded={open && standaloneModel} aria-label={`Model: ${chosenModel}`} title={chosenModel} onClick={() => toggle('models')}>
+      <span className="ambio-agent-setup__primary">{chosenModel}</span><Chevron direction={open && standaloneModel ? 'up' : 'down'} size={11} />
+    </button>}
+    {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label={standaloneModel ? 'Choose model' : clientLabel}>
       {view === 'main' && <div className="ambio-agent-setup__rows">
         {fixed
           ? <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${fixed.label}`} title="How this client works here. Start a new conversation to use another client." onClick={() => { close(); fixed.onAbout() }}>
             <span className="ambio-agent-setup__label">Client</span>
-            <span className="ambio-agent-setup__value"><strong className="ambio-inbox__delivery-fixed">{fixed.label}</strong><small>Kept for this conversation</small></span>
+            <span className="ambio-agent-setup__value"><strong>{fixed.label}</strong><small>Kept for this conversation</small></span>
             <InboxIcon name="info" size={13} />
           </button>
           : <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${agent}`} disabled={disabled} onClick={() => setView('agents')}>
@@ -332,13 +353,31 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
             <span className="ambio-agent-setup__value"><strong>{agent}</strong></span>
             <InboxIcon name="chevron" size={12} />
           </button>}
-        {model && <ModelRow model={model} disabled={modelDisabled} onOpen={() => setView('models')} />}
-        {model && <ThinkingRow model={model} disabled={modelDisabled} />}
+        {connection && (fixed
+          ? <div className="ambio-agent-setup__row" title="Start a new conversation to use another connection">
+            <span className="ambio-agent-setup__label">Connection</span>
+            <span className="ambio-agent-setup__value"><strong>{connectionLabel ?? 'Unavailable'}</strong></span>
+          </div>
+          : <button type="button" className="ambio-agent-setup__row" disabled={disabled} onClick={() => {
+            if (connection.items.length) setView('connections')
+            else { close(); connection.manage() }
+          }}>
+            <span className="ambio-agent-setup__label">Connection</span>
+            <span className="ambio-agent-setup__value"><strong>{connectionAction}</strong></span>
+            <Chevron />
+          </button>)}
+        {!connection && model && <ModelRow model={model} disabled={modelDisabled} onOpen={() => setView('models')} />}
+        {!connection && model && <ThinkingRow model={model} disabled={modelDisabled} />}
       </div>}
-      {view !== 'main' && <SetupBack label={view === 'agents' ? 'Client' : 'Model'} onBack={() => setView('main')} />}
+      {view !== 'main' && !standaloneModel && <SetupBack label={view === 'agents' ? 'Client' : view === 'connections' ? 'Connection' : 'Model'} onBack={() => setView('main')} />}
       {view === 'agents' && <AgentChoiceList className="ambio-agent-menu__list ambio-agent-setup__list" label="Work-order destination" value={value} groups={groups}
-        onPick={onChange} onInfo={item => { close(); onInfo(item) }} />}
-      {view === 'models' && model && <ModelList model={model} />}
+        onPick={item => { onChange(item); if (item === CHAT_DELIVERY) { setView('main'); clientTrigger.current?.focus() } }} onInfo={item => { close(); onInfo(item) }} />}
+      {view === 'connections' && connection && <>
+        <AgentChoiceList className="ambio-agent-menu__list ambio-agent-setup__list" label="Chat connections" value={connection.value} groups={[{ items: connection.items }]}
+          onPick={item => { connection.set(item); close(); clientTrigger.current?.focus() }} />
+        <button type="button" className="ambio-agent-setup__refresh" onClick={() => { close(); connection.manage() }}>Manage connections</button>
+      </>}
+      {view === 'models' && model && <ModelList model={model} disabled={modelDisabled} onPick={standaloneModel ? () => { close(); modelTrigger.current?.focus() } : undefined} />}
     </div>}
   </div>
 }
