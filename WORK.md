@@ -512,14 +512,13 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `installer-roaming-test-isolation` On Windows, an injected home without explicit app data still inherits the real `APPDATA`. Keep alternate-home installer tests away from real roaming configs. (2026-11-29, Claude Desktop connection repair)
 
-- ❓ `sidebar-resize-snapping` Decide where the Message Agent and Terminal dividers should snap during dragging. (2026-11-29, stacked workbench sidebars)
-
 - ❓ `dev-daemon-build-identity` A dev checkout can reuse a same-version daemon started from another checkout after rebuilding its own binary. Decide how to surface stale development builds while preserving active agent sessions. (2026-11-29, Windows background Git console fix)
 
 - ⬜ `windows-archd-suite-stall` A Windows `npm run test:archd` run stopped reporting packages for over seven minutes while Go used CPU. The Git package and focused checkout API tests passed independently. (2026-11-29, Windows background Git console fix)
 
 ## Done log
 
+- 2026-11-30 `sidebar-resize-snapping` Right sidebar dividers snap within 12 px of the window midpoint and two-thirds mark when the dragged panel can fit at that width. (`codex/stacked-workbench-sidebars`)
 - 2026-11-30 `drawings-sidebar-icon` Use a left-sidebar icon in the Drawings header and center it in the open and collapsed controls. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `collapsible-drawings` Added a Drawings header toggle that slides the rail away and widens the canvas. Infrastructure opens independently at the left edge. (`codex/stacked-workbench-sidebars`)
 - 2026-11-29 `stacked-sidebar-header-polish` Removed swap controls, matched sidebar headers and action icons, and gave Terminal a 180 px minimum and hidden vertical scrollbar. (`codex/stacked-workbench-sidebars`)

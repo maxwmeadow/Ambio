@@ -4,7 +4,7 @@ export interface SidebarResize {
   width: number
   min: number
   max: number
-  onResize: (width: number) => void
+  onResize: (width: number, snap?: boolean) => void
 }
 
 export function SidebarResizeHandle({ label, width, min, max, onResize }: SidebarResize & { label: string }) {
@@ -20,7 +20,7 @@ export function SidebarResizeHandle({ label, width, min, max, onResize }: Sideba
     }}
     onPointerMove={event => {
       const start = drag.current
-      if (start?.pointerId === event.pointerId) onResize(start.width + start.x - event.clientX)
+      if (start?.pointerId === event.pointerId) onResize(start.width + start.x - event.clientX, true)
     }}
     onLostPointerCapture={event => {
       if (drag.current?.pointerId === event.pointerId) drag.current = undefined

@@ -98,9 +98,11 @@ recording, starting, saving or offering the saved capture for replay.
 the open state, order, displayed widths and persisted preferences of both
 right sidebars. The separate `ambio:workbench-agent-width` and
 `ambio:workbench-terminal-width` keys carry forward the previous shared width.
-The common resize handle measures drag distance from the panel's own left edge
-and clamps against the room left by its sibling. The stack preserves room for
-the workbench when both are open. Terminal has a 180 px minimum and Message
+The common resize handle measures drag distance from the panel's own left edge.
+The layout converts the window-relative snap points into widths using the
+panel's right edge, accounting for any sibling to its right. Pointer drags
+snap within 12 px when the target width fits the existing bounds. The stack
+preserves room for the workbench when both are open. Terminal has a 180 px minimum and Message
 Agent has a 360 px minimum when space permits. Each keyed panel keeps its
 React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also

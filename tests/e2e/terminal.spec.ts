@@ -278,6 +278,39 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
     expect(await workbench.evaluate(element => element.getAnimations().length)).toBe(0)
 
+    const dragDividerTo = async (divider: Locator, sidebar: Locator, positions: [number, number][]) => {
+      const grip = (await divider.boundingBox())!
+      const grabX = grip.x + grip.width / 2
+      const y = grip.y + 100
+      const offset = grabX - (await sidebar.boundingBox())!.x
+      await page.mouse.move(grabX, y)
+      await page.mouse.down()
+      for (const [left, expected] of positions) {
+        await page.mouse.move(left + offset, y)
+        await expect.poll(async () => (await sidebar.boundingBox())!.x).toBe(expected)
+      }
+      await page.mouse.up()
+    }
+    const midpoint = 800
+    const twoThirds = Math.round(1600 * 2 / 3)
+    const terminalRestingLeft = (await panel.boundingBox())!.x
+    await dragDividerTo(handle, panel, [
+      [midpoint + 12, midpoint],
+      [midpoint + 13, midpoint + 13],
+      [terminalRestingLeft, terminalRestingLeft],
+    ])
+    await messageAgent.click()
+    await expectOrder(panel, agent)
+    const agentDivider = agent.getByRole('separator', { name: 'Resize the agent panel' })
+    await dragDividerTo(agentDivider, agent, [[twoThirds + 8, twoThirds]])
+    expect(await layoutWidth(panel)).toBe(terminalWidth - 32)
+    await dragDividerTo(handle, panel, [[midpoint - 8, midpoint], [twoThirds - 8, twoThirds - 180]])
+    expect((await agent.boundingBox())!.x).toBe(twoThirds)
+    expect(await layoutWidth(panel)).toBe(180)
+    await hideAgent.click()
+    await expect(agent).toBeHidden()
+    await dragDividerTo(handle, panel, [[terminalRestingLeft, terminalRestingLeft]])
+
     // Crowded tabs scroll in one row, keeping the active tab and its close button visible.
     const newTerminal = panel.getByRole('button', { name: 'New terminal', exact: true })
     for (let i = 0; i < 6; i++) await newTerminal.click()
