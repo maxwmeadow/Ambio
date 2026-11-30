@@ -278,38 +278,66 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
     expect(await workbench.evaluate(element => element.getAnimations().length)).toBe(0)
 
-    const dragDividerTo = async (divider: Locator, sidebar: Locator, positions: [number, number][]) => {
+    const guides = page.locator('.ambio-sidebar-snap-guides')
+    const activeGuide = guides.locator('[data-snapped]')
+    const dragDividerTo = async (divider: Locator, sidebar: Locator, positions: [number, number, number?][]) => {
       const grip = (await divider.boundingBox())!
       const grabX = grip.x + grip.width / 2
       const y = grip.y + 100
       const offset = grabX - (await sidebar.boundingBox())!.x
       await page.mouse.move(grabX, y)
       await page.mouse.down()
-      for (const [left, expected] of positions) {
+      await expect(guides).toBeVisible()
+      for (const [left, expected, snappedAt] of positions) {
         await page.mouse.move(left + offset, y)
         await expect.poll(async () => (await sidebar.boundingBox())!.x).toBe(expected)
+        if (snappedAt === undefined) {
+          await expect(activeGuide).toHaveCount(0)
+        } else {
+          await expect(activeGuide).toHaveCSS('left', `${snappedAt}px`)
+          if (snappedAt === twoThirds) await page.screenshot({ path: info.outputPath('sidebar-snap-guide.png') })
+        }
       }
       await page.mouse.up()
+      await expect(guides).toHaveCount(0)
     }
     const midpoint = 800
     const twoThirds = Math.round(1600 * 2 / 3)
     const terminalRestingLeft = (await panel.boundingBox())!.x
     await dragDividerTo(handle, panel, [
-      [midpoint + 12, midpoint],
-      [midpoint + 13, midpoint + 13],
+      [midpoint + 12, midpoint, midpoint],
+      [midpoint + 24, midpoint, midpoint],
+      [midpoint + 25, midpoint + 25],
       [terminalRestingLeft, terminalRestingLeft],
     ])
     await messageAgent.click()
     await expectOrder(panel, agent)
     const agentDivider = agent.getByRole('separator', { name: 'Resize the agent panel' })
-    await dragDividerTo(agentDivider, agent, [[twoThirds + 8, twoThirds]])
+    await dragDividerTo(agentDivider, agent, [[twoThirds + 8, twoThirds, twoThirds]])
     expect(await layoutWidth(panel)).toBe(terminalWidth - 32)
-    await dragDividerTo(handle, panel, [[midpoint - 8, midpoint], [twoThirds - 8, twoThirds - 180]])
+    await dragDividerTo(handle, panel, [[midpoint - 8, midpoint, midpoint], [twoThirds - 8, twoThirds - 180]])
     expect((await agent.boundingBox())!.x).toBe(twoThirds)
     expect(await layoutWidth(panel)).toBe(180)
     await hideAgent.click()
     await expect(agent).toBeHidden()
     await dragDividerTo(handle, panel, [[terminalRestingLeft, terminalRestingLeft]])
+
+    // At a narrower window size, two wide sidebars can rule out both marks.
+    await page.setViewportSize({ width: 1122, height: 900 })
+    await hideTerminal.click()
+    await messageAgent.click()
+    await terminalButton.click()
+    await expectOrder(agent, panel)
+    const blockedHandle = (await handle.boundingBox())!
+    await page.mouse.move(blockedHandle.x + blockedHandle.width / 2, blockedHandle.y + 100)
+    await page.mouse.down()
+    await expect(guides.getByRole('status')).toContainText('Narrow the other sidebar')
+    await expect(guides.locator('.ambio-sidebar-snap-guide')).toHaveCount(0)
+    await page.mouse.up()
+    await expect(guides).toHaveCount(0)
+    await hideAgent.click()
+    await page.setViewportSize({ width: 1600, height: 900 })
+    await expect.poll(() => layoutWidth(panel)).toBe(terminalWidth - 32)
 
     // Crowded tabs scroll in one row, keeping the active tab and its close button visible.
     const newTerminal = panel.getByRole('button', { name: 'New terminal', exact: true })

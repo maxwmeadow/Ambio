@@ -16,6 +16,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 | Date | Decision |
 |---|---|
+| 2026-11-30 | **Sidebar snapping gives visible drag feedback.** Show reachable marks during a drag and highlight the engaged mark. Keep the 12 px capture range and release beyond 24 px. When the other sidebar's width blocks both marks, show how to make room. |
 | 2026-11-30 | **The right sidebar dividers snap to two positions (Max).** While dragging, the divider snaps within 12 px of the window midpoint or two-thirds mark. A snap respects the dragged sidebar's width limits and keeps any other sidebar's width. |
 | 2026-11-29 | **Terminal and Message Agent use matching headers (Max).** The panels stay in opening order. Remove the swap controls, use the same header height and action icons, and let Terminal narrow to 180 px when space permits. Terminal scrollback has no visible vertical scrollbar. |
 | 2026-11-29 | **Message Agent and Terminal can share the workbench side by side (Max).** Each opens on the right of any sidebar already open and closes independently. Each remembers its own width, and either header can swap their positions. The Map and Code workspaces follow the combined sidebar edge. This revises the shared slot and width from November 10 and November 17. Resize snapping will be decided separately. |

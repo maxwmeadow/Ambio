@@ -7,8 +7,10 @@ type Widths = Record<Sidebar, number>
 const DEFAULT_WIDTH = 560
 const MIN_WIDTHS: Widths = { agent: 360, terminal: 180 }
 const MIN_WORKSPACE_WIDTH = 260
-const SNAP_POSITIONS = [1 / 2, 2 / 3]
-const SNAP_DISTANCE = 12
+const SNAP_POSITIONS = [
+  { fraction: 1 / 2, label: 'Halfway' },
+  { fraction: 2 / 3, label: 'Two-thirds' },
+]
 const widthKeys = { agent: 'ambio:workbench-agent-width', terminal: 'ambio:workbench-terminal-width' }
 
 interface SidebarLayout {
@@ -107,18 +109,10 @@ export function useWorkbenchSidebars() {
     const empty = { ...current, open: [] as Sidebar[], terminalMounted: false }
     return showAgent ? openSidebar(empty, 'agent') : empty
   }), [])
-  const resize = (sidebar: Sidebar, width: number, snap = false) => setLayout(current => {
+  const resize = (sidebar: Sidebar, width: number) => setLayout(current => {
     if (!current.open.includes(sidebar)) return current
     const { min, max } = resizeBounds(current, sidebar)
-    // The divider is the panel's left edge. Any open panel to its right
-    // stays the same width and moves the divider's right-hand anchor inward.
-    const other = otherSidebar(sidebar)
-    const rightEdge = current.windowWidth - (current.order[0] === sidebar && current.open.includes(other) ? current.widths[other] : 0)
-    const snapped = snap ? SNAP_POSITIONS
-      .map(position => rightEdge - Math.round(current.windowWidth * position))
-      .find(target => target >= min && target <= max && Math.abs(target - width) <= SNAP_DISTANCE)
-      : undefined
-    const next = clamp(snapped ?? width, min, max)
+    const next = clamp(width, min, max)
     if (next === current.widths[sidebar]) return current
     return { ...current, widths: { ...current.widths, [sidebar]: next }, preferred: { ...current.preferred, [sidebar]: next } }
   })
@@ -126,10 +120,17 @@ export function useWorkbenchSidebars() {
   return {
     stackRef, agentOpen, terminalOpen, terminalMounted: layout.terminalMounted, order: layout.order,
     setOpen, reset,
-    panel: (sidebar: Sidebar) => ({
-      width: layout.widths[sidebar], ...resizeBounds(layout, sidebar),
-      onResize: (width: number, snap?: boolean) => resize(sidebar, width, snap),
-    }),
+    panel: (sidebar: Sidebar) => {
+      const { min, max } = resizeBounds(layout, sidebar)
+      const other = otherSidebar(sidebar)
+      const widthToRight = layout.order[0] === sidebar && layout.open.includes(other) ? layout.widths[other] : 0
+      const rightEdge = layout.windowWidth - widthToRight
+      const snapPoints = SNAP_POSITIONS.map(({ fraction, label }) => {
+        const x = Math.round(layout.windowWidth * fraction)
+        return { x, width: rightEdge - x, label }
+      }).filter(point => point.width >= min && point.width <= max)
+      return { width: layout.widths[sidebar], min, max, snapPoints, onResize: (width: number) => resize(sidebar, width) }
+    },
   }
 }
 
