@@ -125,6 +125,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   listRecentProjects: (): Promise<ProjectConfig[]> =>
     ipcRenderer.invoke('project:list-recent'),
+  getRecentProject: (id: string): Promise<ProjectConfig | null> => ipcRenderer.invoke('project:get-recent', id),
 
   removeProject: (projectId: string): Promise<void> =>
     ipcRenderer.invoke('project:remove', projectId),
@@ -352,6 +353,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   // archd's ports: read once at startup, then pushed when they change.
   archdPortsSync: (): { api: number; ws: number; runtime: number } => ipcRenderer.sendSync('archd:ports-sync'),
+  waitForArchdPorts: (): Promise<{ api: number; ws: number; runtime: number } | null> => ipcRenderer.invoke('archd:ports-ready'),
   onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, ports: { api: number; ws: number; runtime: number }) => callback(ports)
     ipcRenderer.on('archd:ports', handler)
@@ -506,6 +508,7 @@ declare global {
       chooseDirectory: (purpose?: 'clone') => Promise<string | null>
       createProject: (parentDir: string, name: string) => Promise<ProjectConfig>
       listRecentProjects: () => Promise<ProjectConfig[]>
+      getRecentProject: (id: string) => Promise<ProjectConfig | null>
       removeProject: (projectId: string) => Promise<void>
       relocateProject: (projectId: string) => Promise<ProjectConfig | null>
       listTrash: () => Promise<TrashedProject[]>
@@ -559,6 +562,7 @@ declare global {
       onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
       onArchdStatus: (callback: (status: ArchdStatus) => void) => () => void
       archdPortsSync: () => { api: number; ws: number; runtime: number }
+      waitForArchdPorts: () => Promise<{ api: number; ws: number; runtime: number } | null>
       onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => () => void
       restartArchd: () => Promise<void>
       uninstallAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>

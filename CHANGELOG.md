@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio starts with a smaller bundle, loads recent project summaries in the
+  background, and avoids redundant map work when reopening a project. Projects
+  also open when Ambio’s preferred service ports are already in use.
+
 - Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
 
 - Drag a Message Agent or Terminal divider near the halfway or two-thirds mark

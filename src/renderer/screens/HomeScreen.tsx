@@ -7,7 +7,7 @@ import { SEARCH_FROM_PROJECTS, handleLauncherKey, launcherProjects } from './hom
 import { projectSetupInProgress } from '../../shared/projectLifecycle'
 import { useUpdateStatus } from '../useUpdateStatus'
 import { emitCommand } from '../app/commands'
-import { archdApi } from '../archdEndpoint.ts'
+import { archdApi, waitForArchdPorts } from '../archdEndpoint.ts'
 import { OpenCodebaseDialog } from './OpenCodebaseDialog'
 
 interface HomeScreenProps {
@@ -160,36 +160,43 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
     return () => { active = false }
   }, [])
 
-  // Status follows whatever rows are on screen. Fetching a fixed first few
-  // left every later row reading "READING MAP…" forever.
-  const requestedStatus = useRef(new Set<string>())
+  // Publish each status as it arrives and bound the work when Show All or a
+  // search exposes many projects. Obsolete searches release their requests.
+  const loadedStatus = useRef(new Set<string>())
   useEffect(() => {
     if (!window.ambio) return
     const pending = filteredProjects.filter(project =>
-      !project.rootMissing && !requestedStatus.current.has(project.id))
+      !project.rootMissing && !loadedStatus.current.has(project.id))
     if (pending.length === 0) return
-    pending.forEach(project => requestedStatus.current.add(project.id))
-    let active = true
-    void Promise.all(pending.map(async project => {
-      try {
-        const response = await fetch(
-          `${archdApi()}/api/command-deck?workspace=${encodeURIComponent(project.id)}`,
-        )
-        if (!response.ok) return null
-        return await response.json() as CommandDeckStatus
-      } catch {
-        return null
+    const controller = new AbortController()
+    const { signal } = controller
+    let next = 0
+    const readStatuses = async () => {
+      while (!signal.aborted && next < pending.length) {
+        const project = pending[next++]
+        for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
+          try {
+            const response = await fetch(
+              `${archdApi()}/api/command-deck?workspace=${encodeURIComponent(project.id)}`, { signal },
+            )
+            if (!response.ok) break
+            const status = await response.json() as CommandDeckStatus
+            if (!signal.aborted && status.workspaceId === project.id) {
+              loadedStatus.current.add(project.id)
+              setDeckStatus(previous => ({ ...previous, [project.id]: status }))
+            }
+            break
+          } catch {
+            // The launcher can render while the local daemon is starting.
+            if (attempt < 2 && !signal.aborted) await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)))
+          }
+        }
       }
-    })).then(statuses => {
-      if (!active) return
-      const found = statuses.filter((status): status is CommandDeckStatus => Boolean(status))
-      if (found.length === 0) return
-      setDeckStatus(previous => ({
-        ...previous,
-        ...Object.fromEntries(found.map(status => [status.workspaceId, status])),
-      }))
-    })
-    return () => { active = false }
+    }
+    void waitForArchdPorts().then(() => {
+      for (let worker = 0; worker < Math.min(4, pending.length); worker++) void readStatuses()
+    }).catch(() => { /* the launcher remains usable while archd is down */ })
+    return () => controller.abort()
   }, [filteredProjects])
 
   // Open the row menu on whichever side of its button has room, cap it to

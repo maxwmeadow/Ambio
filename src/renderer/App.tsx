@@ -11,7 +11,7 @@ import { BinDragGhostLayer } from './components/BinDragGhostLayer'
 import { SearchBar } from './components/SearchBar'
 import { useSourcePreviewStore } from './store/sourcePreviewStore'
 import { openEditorFile } from './canvas/openFileCode'
-import { SourcePreviewHost } from './components/SourcePreviewDialog'
+import { SourcePreviewHost } from './components/SourcePreviewHost'
 import { WorkbenchTitleBar } from './components/ui/WorkbenchTitleBar'
 import { STANDALONE_EDITOR, type EditorOpenRequest } from '../shared/editorFiles'
 import { ModelExplorer } from './components/ModelExplorer'
@@ -35,7 +35,7 @@ import {
   migrateLegacyProjectLifecycle,
 } from './projectLocalState'
 
-import { useGraphStore, connectToArchd, scheduleInfraDetails } from './store/graphStore'
+import { useGraphStore, connectToArchd, disconnectFromArchd } from './store/graphStore'
 import { useOnboardingStore } from './store/onboardingStore'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
 import { useUpdateStatus } from './useUpdateStatus'
@@ -62,7 +62,7 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { demoSnapshot } from './demo/demoGraph'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { archdApi, archdWs } from './archdEndpoint.ts'
+import { archdApi, waitForArchdPorts } from './archdEndpoint.ts'
 import { canRedo, canUndo, clearUndo, redoNext, undoLast } from './canvas/undoStack.ts'
 
 const APP_PARAMS = new URLSearchParams(window.location.search)
@@ -269,9 +269,8 @@ export default function App() {
     }
     if (!window.ambio) {
       connectToArchd()
+      void useRegistryStore.getState().fetchRegistry()
     }
-    // Infra service registry - one fetch, shared by canvas nodes and dialogs
-    void useRegistryStore.getState().fetchRegistry()
   }, [applySnapshot, setConnectionStatus, setStoreProject])
 
   // archd is restarted by the main process when it dies. Say so while it
@@ -407,7 +406,10 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
+  const projectOpenGeneration = useRef(0)
   const openProject = useCallback(async (incomingConfig: ProjectConfig, editImmediately = false) => {
+    const generation = ++projectOpenGeneration.current
+    const isCurrent = () => generation === projectOpenGeneration.current
     // Undo history belongs to the project it was made in.
     clearUndo()
     let config = migrateLegacyProjectLifecycle(incomingConfig)
@@ -425,18 +427,22 @@ export default function App() {
     // durable evidence that opening should go straight to the workbench.
     if (!returning && !resumingSetup && window.ambio) {
       try {
+        await waitForArchdPorts()
         const scope = await fetch(`${archdApi()}/api/workspace-scope/${encodeURIComponent(config.id)}?rootPath=${encodeURIComponent(config.rootPath)}`)
         if (scope.ok && ((await scope.json()) as { indexed?: boolean }).indexed) returning = true
       } catch { /* a genuinely new project still follows its initial journey */ }
     }
+    if (!isCurrent()) return
     config = {
       ...config,
       workbenchOpenedAt: config.workbenchOpenedAt || Date.now(),
       // Recorded with the project, so the journey survives closing the app.
       ...(returning ? {} : { setupStartedAt: config.setupStartedAt || Date.now() }),
     }
-    setCurrentProject(config)
-    setStoreProject(config)
+    const showProject = () => {
+      setCurrentProject(config)
+      setStoreProject(config)
+    }
     // Questions and failures belong to the project that raised them. A new
     // workspace starts with an empty lane.
     useInterruptionStore.getState().clear()
@@ -446,13 +452,14 @@ export default function App() {
     setCreatedProjectId(isBlankProject ? config.id : null)
 
     if (window.ambio) {
-      beginIndexing()
       // Save to recent projects list via IPC. Failing here used to leave the
       // workbench mounted against a project that never actually opened, so the
       // user got an empty canvas with no way to tell it had failed.
       try {
         await window.ambio.openProject(config)
       } catch (err) {
+        if (!isCurrent()) return
+        disconnectFromArchd()
         console.error('[openProject] could not record the project:', err)
         void forgetOpenProject()
         setCurrentProject(null)
@@ -464,11 +471,9 @@ export default function App() {
         )
         return
       }
-      if (switchingProjects && (editImmediately || codeFirst)) useSourcePreviewStore.getState().showEditor(config.id)
+      if (!isCurrent()) return
       void rememberOpenProject(config.id).catch(error =>
         raiseFailure('resume-save', 'Could not save project resume state', String(error)))
-      // Connect to archd WebSocket for real-time graph updates
-      connectToArchd(`${archdWs()}/ws`)
       // Register workspace with archd and start indexing
       console.log('[openProject] posting workspace:', { workspaceId: config.id, rootPath: config.rootPath, ignoredPaths: config.ignoredPaths })
       // The app starts archd and can open the last project in the same
@@ -476,9 +481,11 @@ export default function App() {
       // a permanent "could not reach archd" over a canvas that loaded moments
       // later. Retry while the daemon starts; only a daemon that never
       // answers is a failure.
-      const registerWorkspace = async (): Promise<Response> => {
+      const registerWorkspace = async (): Promise<Response | null> => {
+        await portsReady
         let lastError: unknown
         for (let attempt = 0; attempt < 12; attempt++) {
+          if (!isCurrent()) return null
           try {
             return await fetch(`${archdApi()}/api/workspace`, {
               method: 'POST',
@@ -498,8 +505,9 @@ export default function App() {
         }
         throw lastError
       }
-      registerWorkspace().then(async response => {
-        if (useGraphStore.getState().currentProject?.id !== config.id) return
+      const portsReady = waitForArchdPorts()
+      const registered = registerWorkspace().then(async response => {
+        if (!isCurrent() || !response) return false
         // archd answered but refused the project - for instance a database
         // written by a newer Ambio. Say exactly that, not "unreachable".
         if (!response.ok) {
@@ -511,6 +519,7 @@ export default function App() {
             if (body.error) detail = body.error
             damaged = body.damaged
           } catch { /* keep the status line */ }
+          if (!isCurrent()) return false
           // A damaged map is not opened; its newest backup is offered instead.
           const newest = damaged?.backups?.[0]
           if (damaged && newest && window.ambio) {
@@ -533,88 +542,41 @@ export default function App() {
                 },
                 { label: 'Not Now', run: () => resolveInterruption(id) },
               ])
-            return
+            return false
           }
           raiseFailure('workspace-register', `Could not open ${config.name}`,
             `${detail} Your code is untouched.`)
-          return
+          return false
         }
-        // Snapshot is pushed over WS on open, but if the socket connects a
-        // beat late the broadcast is missed and the canvas stays empty - pull
-        // it explicitly, retrying while indexing warms up.
-        let tries = 0
-        const pull = async () => {
-          tries++
-          // A WebSocket patch may beat this cold-load fallback. Once live data
-          // exists, never replace it with a snapshot that would clear node FX.
-          const live = useGraphStore.getState()
-          if (live.currentProject?.id !== config.id || live.systems.length > 0 || live.files.length > 0 || live.infraNodes.length > 0) {
-            return
-          }
-          try {
-            const res = await fetch(`${archdApi()}/api/snapshot/${config.id}`)
-            if (res.ok) {
-              const snap = await res.json()
-              const hasGraph = (snap.systems?.length ?? 0) > 0 ||
-                (snap.files?.length ?? 0) > 0 ||
-                (snap.infraNodes?.length ?? 0) > 0
-              if (hasGraph || tries >= 10) {
-                const latest = useGraphStore.getState()
-                if (latest.currentProject?.id !== config.id || latest.systems.length > 0 || latest.files.length > 0 || latest.infraNodes.length > 0) {
-                  return
-                }
-                applySnapshot(snap)
-                scheduleInfraDetails()
-                return
-              }
-            }
-          } catch { /* archd still starting */ }
-          if (tries < 10) {
-            setTimeout(pull, 1500)
-            return
-          }
-          // Giving up silently left the user staring at a blank canvas with
-          // nothing to read and nothing to click. Say what happened, and make
-          // retrying one button rather than a restart.
-          raiseFailure(
-            'snapshot-cold-load',
-            'Could not load this project from archd',
-            'The daemon did not answer after 15 seconds. Your code is untouched - this is the map, not the repository.',
-            [{
-              label: 'Retry',
-              primary: true,
-              run: () => {
-                useInterruptionStore.getState().resolve('snapshot-cold-load')
-                tries = 0
-                void pull()
-              },
-            }],
-          )
-        }
-        void pull()
+        void useRegistryStore.getState().fetchRegistry()
+        return true
       }).catch(err => {
-        if (useGraphStore.getState().currentProject?.id !== config.id) return
+        if (!isCurrent()) return false
         setIndexingComplete()
         console.error('[openProject] archd workspace error:', err)
-        // The retry above only exists once the workspace POST resolves. When
-        // the POST itself rejects - archd not listening, port taken, refused
-        // - nothing downstream ever runs, so this was the path that actually
-        // produced the silent blank canvas.
-        raiseFailure(
-          'workspace-register',
-          'Could not reach archd to open this project',
-          `${err instanceof Error ? err.message : String(err)} - your code is untouched; this is the map, not the repository.`,
-          [{
-            label: 'Retry',
-            primary: true,
-            run: () => {
-              useInterruptionStore.getState().resolve('workspace-register')
-              void openProjectRef.current?.(config)
-            },
-          }],
-        )
+        raiseFailure('workspace-register', 'Could not reach archd to open this project', String(err), [{
+          label: 'Retry',
+          primary: true,
+          run: () => { void openProjectRef.current?.(config) },
+        }])
+        return false
       })
+      showProject()
+      beginIndexing()
+      if (switchingProjects && (editImmediately || codeFirst)) useSourcePreviewStore.getState().showEditor(config.id)
+      const connect = () => {
+        if (!isCurrent()) return
+        resolveInterruption('snapshot-cold-load')
+        connectToArchd(undefined, {
+          registered,
+          onSnapshot: () => resolveInterruption('snapshot-cold-load'),
+          onTimeout: () => raiseFailure('snapshot-cold-load', 'Could not load this project from archd',
+            'Ambio is still trying to reconnect to the map.', [{ label: 'Retry', primary: true, run: connect }]),
+        })
+      }
+      void portsReady.then(connect, () => { /* registration reports the failure */ })
     } else {
+      showProject()
       // Browser demo: load fake data
       setConnectionStatus('connected')
       setTimeout(() => {
@@ -641,6 +603,8 @@ export default function App() {
     // Migrate projects indexed before explicit completion state existed. The
     // backend is authoritative because projects.json/localStorage can be
     // cleared independently from the per-project index.
+    try { await waitForArchdPorts() }
+    catch { setPendingSetup(config); return }
     const scopeUrl =
       `${archdApi()}/api/workspace-scope/${encodeURIComponent(config.id)}?rootPath=${encodeURIComponent(config.rootPath)}`
     for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -698,21 +662,21 @@ export default function App() {
         // Launched to open something (`ambio .`, a dock drop, a link): that
         // wins over resuming yesterday's project.
         await drainOpenRequests()
-        if (receivedOpen.current) return
-        const recent = await window.ambio!.listRecentProjects()
         if (!active || receivedOpen.current) return
         const storedResume = await window.ambio!.getResumeProjectId()
+        if (!active || receivedOpen.current) return
         const legacyResume = localStorage.getItem(RESUME_KEY)
         if (legacyResume) localStorage.removeItem(RESUME_KEY)
+        const id = storedResume ?? legacyResume
+        if (!id) return
+        const target = await window.ambio!.getRecentProject(id)
+        if (!active || receivedOpen.current || !target) return
         const decision = resumeDecision({
-          resumeProjectId: storedResume ?? legacyResume,
-          recentIds: recent.map(project => project.id),
-          readyIds: new Set(recent.filter(projectIsReady).map(project => project.id)),
+          resumeProjectId: id,
+          recentIds: [target.id],
+          readyIds: new Set(projectIsReady(target) ? [target.id] : []),
         })
-        if (decision.kind === 'resume' && !receivedOpen.current) {
-          const target = recent.find(project => project.id === decision.projectId)
-          if (target) await openProject(target)
-        }
+        if (decision.kind === 'resume') await openProject(target)
       } catch {
         // A failed resume must never trap the user on a blank screen: fall
         // through to the launcher, which always works.
@@ -732,6 +696,8 @@ export default function App() {
       raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
       return
     }
+    projectOpenGeneration.current++
+    disconnectFromArchd()
     useInterruptionStore.getState().clear()
     useSourcePreviewStore.getState().leaveProject()
     setCurrentProject(null)
@@ -932,7 +898,7 @@ export default function App() {
   // The toolbar switcher and both File menus share the project open flow.
   useOpenRecent(projectId => {
     void (async () => {
-      const project = (await window.ambio?.listRecentProjects())?.find(candidate => candidate.id === projectId)
+      const project = await window.ambio?.getRecentProject(projectId)
       if (!project) return
       if (currentProject?.id === project.id) return
       if (currentProject) await closeProject()

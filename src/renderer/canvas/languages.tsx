@@ -1,13 +1,13 @@
 import React from 'react'
-import { brandIcon } from './nodes/infraIcons'
+import { useBrandIcon } from './nodes/infraIcons'
 import { LANGUAGES, languageDefinition } from './languageDefinitions'
 export { LANGUAGES, languageDefinition, languageFromFilename, filenameForLanguage, type LanguageDefinition } from './languageDefinitions'
 export function LanguageIcon({ language, size = 14 }: { language: string; size?: number }) {
   const definition = languageDefinition(language)
+  const icon = useBrandIcon(definition?.icon)
   if (!definition) {
     return <svg viewBox="0 0 24 24" width={size} height={size}><rect x="3" y="3" width="18" height="18" rx="1" fill="none" stroke="var(--text-secondary)" strokeWidth="2" /><path d="M9 17V7l7 5z" fill="none" stroke="var(--text-secondary)" strokeWidth="2" /></svg>
   }
-  const icon = brandIcon(definition.icon)
   if (icon) return <svg viewBox="0 0 24 24" width={size} height={size} aria-label={icon.title}>
     <path d={icon.path} fill={definition.color} />
   </svg>

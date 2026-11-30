@@ -1,5 +1,5 @@
 import NoteNode from './nodes/NoteNode'
-import { SourcePreviewHost } from '../components/SourcePreviewDialog'
+import { SourcePreviewHost } from '../components/SourcePreviewHost'
 import { useCanvasNotes } from './hooks/useCanvasNotes'
 import { useNotePlacement } from './hooks/useNotePlacement'
 import type { NoteSize } from './noteGeometry'

@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 import { createRequire } from 'node:module'
 import { dirname, resolve } from 'node:path'
 import { searchForWorkspaceRoot, type Plugin } from 'vite'
+import { brandIcons } from './scripts/brand-icons'
 
 const rendererRoot = resolve(__dirname, 'src/renderer')
 const requireFromRenderer = createRequire(resolve(rendererRoot, 'index.html'))
@@ -70,7 +71,7 @@ export default defineConfig({
       },
     },
     worker: { format: 'es' },
-    plugins: [react(), contentSecurityPolicy()],
+    plugins: [react(), contentSecurityPolicy(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer'),

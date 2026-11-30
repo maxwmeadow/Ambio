@@ -58,13 +58,14 @@ var upgrader = websocket.Upgrader{
 // stored in dbs keyed by workspace ID. This guarantees complete data isolation
 // between projects and makes project removal (delete the directory) work correctly.
 type Server struct {
-	dataDir  string
-	dbs      map[string]*sql.DB
-	mu       sync.RWMutex
-	hub      *hub.Hub
-	roots    map[string]db.Root // rootID → Root; populated on workspace open
-	runtime  *runtime.Manager
-	registry *registry.Registry // infra service registry (layered; reloaded on workspace open)
+	dataDir         string
+	dbs             map[string]*sql.DB
+	metadataReaders map[string]*metadataReaders
+	mu              sync.RWMutex
+	hub             *hub.Hub
+	roots           map[string]db.Root // rootID → Root; populated on workspace open
+	runtime         *runtime.Manager
+	registry        *registry.Registry // infra service registry (layered; reloaded on workspace open)
 	// watchers holds one running fsnotify watcher per root so live edits
 	// re-index and feed the activity engine. Keyed by root ID; closed on
 	// workspace close.
@@ -125,6 +126,11 @@ type Server struct {
 	agentPresence    map[string]map[string]AgentPresence
 	presenceNow      func() time.Time
 	agentPresenceTTL time.Duration
+}
+
+type metadataReaders struct {
+	count int
+	done  chan struct{}
 }
 
 func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
@@ -209,6 +215,64 @@ func (s *Server) openDB(workspaceID string) (*sql.DB, error) {
 	}
 	s.dbs[workspaceID] = d
 	return d, nil
+}
+
+// workspaceMetadata reads a closed map without retaining a daemon connection
+// or starting reconciliation. Legacy schemas are upgraded under the same
+// lock as a normal open, then released so a later API request can open live.
+func (s *Server) workspaceMetadata(workspaceID, dbPath string) (*sql.DB, func(), error) {
+	s.mu.Lock()
+	if _, deleted := s.deletedWorkspaces[workspaceID]; deleted {
+		s.mu.Unlock()
+		return nil, nil, fmt.Errorf("workspace %s was deleted; reopen it explicitly", workspaceID)
+	}
+	if current := s.dbs[workspaceID]; current != nil {
+		s.mu.Unlock()
+		return current, func() {}, nil
+	}
+	if s.metadataReaders == nil {
+		s.metadataReaders = make(map[string]*metadataReaders)
+	}
+	readers := s.metadataReaders[workspaceID]
+	if readers == nil {
+		readers = &metadataReaders{done: make(chan struct{})}
+		s.metadataReaders[workspaceID] = readers
+	}
+	readers.count++
+	s.mu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		readers.count--
+		if readers.count == 0 {
+			delete(s.metadataReaders, workspaceID)
+			close(readers.done)
+		}
+	}
+	database, version, err := db.OpenMetadata(dbPath)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if version < db.SchemaVersion {
+		_ = database.Close()
+		s.mu.Lock()
+		if current := s.dbs[workspaceID]; current != nil {
+			s.mu.Unlock()
+			release()
+			return current, func() {}, nil
+		}
+		database, err = db.Open(filepath.Dir(dbPath))
+		s.mu.Unlock()
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+	}
+	return database, func() {
+		_ = database.Close()
+		release()
+	}, nil
 }
 
 func validWorkspaceID(workspaceID string) bool {
@@ -342,7 +406,7 @@ func (s *Server) keepWorkspaceLive(workspaceID string, sqlDB *sql.DB) {
 	}
 	log.Printf("api: %s opened on demand by an API request; watching %s", workspaceID, live.Path)
 	s.startWatcher(sqlDB, *live)
-	s.launchRootSync(sqlDB, *live, false)
+	s.scheduleRootSync(sqlDB, *live, false, false)
 }
 
 // startBackground registers work for an open workspace; ok is false once it
@@ -396,6 +460,7 @@ func (s *Server) closeDB(workspaceID string) {
 	delete(s.checkoutsCache, workspaceID)
 	background := s.background[workspaceID]
 	delete(s.background, workspaceID)
+	readers := s.metadataReaders[workspaceID]
 	s.mu.Unlock()
 	for _, w := range watchers {
 		_ = w.Close()
@@ -408,6 +473,9 @@ func (s *Server) closeDB(workspaceID string) {
 	// that runs them: with the database closed, its next query fails fast.
 	if background != nil {
 		background.Wait()
+	}
+	if readers != nil {
+		<-readers.done
 	}
 	s.presenceMu.Lock()
 	delete(s.agentPresence, workspaceID)
@@ -552,11 +620,22 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
+	s.mu.RLock()
+	syncing := false
+	for id, root := range s.roots {
+		if root.WorkspaceID == workspaceID && s.rootSyncing[id] {
+			syncing = true
+			break
+		}
+	}
+	s.mu.RUnlock()
 	snap, err := db.GetCanvasSnapshot(sqlDB, workspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), 500)
 		return
 	}
+	w.Header().Set("Access-Control-Expose-Headers", "X-Ambio-Indexing")
+	w.Header().Set("X-Ambio-Indexing", strconv.FormatBool(syncing))
 	jsonOK(w, snap)
 }
 
@@ -576,11 +655,12 @@ func (s *Server) handleWorkspaceScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workspaceID := strings.TrimPrefix(r.URL.Path, "/api/workspace-scope/")
-	if workspaceID == "" {
-		jsonError(w, "workspace id is required", http.StatusBadRequest)
+	projectDir, err := s.workspaceDataPath(workspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	dbPath := filepath.Join(s.dataDir, workspaceID, "ambio.db")
+	dbPath := filepath.Join(projectDir, "ambio.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		jsonOK(w, map[string]any{
 			"indexed":                    false,
@@ -589,11 +669,12 @@ func (s *Server) handleWorkspaceScope(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	sqlDB, err := s.dbFor(workspaceID)
+	sqlDB, release, err := s.workspaceMetadata(workspaceID, dbPath)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	defer release()
 	roots, err := db.GetRoots(sqlDB, workspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)

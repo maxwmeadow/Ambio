@@ -81,6 +81,7 @@ import {
   refreshProjectDiskState,
   relocateProjectConfig,
   readResumeProjectId,
+  readRecentProjectDiskState,
   removeProjectData,
   writeResumeProjectId,
 } from './projectRegistry'
@@ -121,8 +122,12 @@ const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
 interface ArchdPorts { api: number; ws: number; runtime: number }
 const PREFERRED_PORTS: ArchdPorts = { api: 7743, ws: 7744, runtime: 7745 }
 let archdPorts: ArchdPorts = { ...PREFERRED_PORTS }
+let archdPortsConfirmed = false
+let archdStartup: Promise<void> | undefined
+let archdPortPublication: Promise<void> | undefined
 
 function setArchdPorts(next: ArchdPorts): void {
+  archdPortsConfirmed = true
   if (next.api === archdPorts.api && next.ws === archdPorts.ws && next.runtime === archdPorts.runtime) return
   archdPorts = next
   console.log(`[main] archd ports: api ${next.api}, ws ${next.ws}, runtime ${next.runtime}`)
@@ -541,6 +546,7 @@ function installAmbioTools(hosts = buildHosts(undefined, undefined, process.plat
 
 function startArchd(): void {
   if (archdProcess) return
+  archdPortsConfirmed = false
 
   const binary = archdBinaryPath()
   if (!fs.existsSync(binary)) {
@@ -597,10 +603,12 @@ function startArchd(): void {
   archdProcess.on('error', (error) => {
     reportArchdLaunchError(binary, error)
     archdProcess = null
+    archdPortsConfirmed = false
   })
   archdProcess.on('exit', (code, signal) => {
     console.log(`[main] archd exited with code ${code}${signal ? ` (${signal})` : ''}`)
     archdProcess = null
+    archdPortsConfirmed = false
     if (quitting) return
     // Exit 3: another archd already holds this data folder (an agent started
     // one a moment earlier). Use it rather than treating this as a crash.
@@ -616,7 +624,7 @@ function startArchd(): void {
   })
 
   console.log('[main] archd started, pid:', archdProcess.pid)
-  void adoptSpawnedPorts(archdProcess.pid)
+  archdPortPublication = adoptSpawnedPorts(archdProcess.pid)
 }
 
 // ─── Attaching to a daemon that is already running ─────────────────────────
@@ -718,13 +726,13 @@ function watchAttachedDaemon(): void {
 async function adoptSpawnedPorts(pid: number | undefined): Promise<void> {
   if (!pid) return
   const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
+  while (archdProcess?.pid === pid && Date.now() < deadline) {
     const running = readDaemonFile()
     if (running?.pid === pid) {
       setArchdPorts(running.ports)
       return
     }
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, 50))
   }
 }
 
@@ -790,27 +798,19 @@ function handleArchdCrash(code: number | null): void {
   }, delay)
 }
 
-/** Resolves once archd answers HTTP at all; a 401 still proves it is listening. */
-async function waitForArchd(timeoutMs = 10_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (!archdProcess && !attachedDaemon) return false
-    try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace-scope/health`, { signal: AbortSignal.timeout(1000) })
-      return true
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 250))
-    }
-  }
-  return false
+async function publishedArchdPorts(): Promise<ArchdPorts | null> {
+  await archdStartup
+  await archdPortPublication
+  return archdPortsConfirmed ? archdPorts : null
 }
 
 async function reattachActiveProject(): Promise<void> {
-  if (!(await waitForArchd())) return
+  const ports = await publishedArchdPorts()
+  if (!ports) return
   const project = activeProject
   if (project) {
     try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace`, {
+      await fetch(`http://127.0.0.1:${ports.api}/api/workspace`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readDaemonToken()}` },
         body: JSON.stringify({
@@ -1528,7 +1528,11 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => loadRecentProjects().map(refreshProjectDiskState))
+  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:get-recent', (_event, projectId: string) => {
+    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    return project ? readRecentProjectDiskState(project) : null
+  })
 
   ipcMain.handle('project:get-resume-id', () =>
     readAppSettings().reopenLastProject ? readResumeProjectId(SETTINGS_FILE) : null)
@@ -2510,6 +2514,7 @@ function setupIPC(): void {
   // Where archd is listening, read synchronously once at renderer start and
   // pushed as 'archd:ports' if it changes.
   ipcMain.on('archd:ports-sync', event => { event.returnValue = archdPorts })
+  ipcMain.handle('archd:ports-ready', () => IS_E2E && !IS_E2E_EDITOR_OPEN ? archdPorts : publishedArchdPorts())
 
   ipcMain.handle('window:zoom', (_event, action: 'in' | 'out' | 'reset') => {
     const current = readAppSettings().uiZoom
@@ -2737,6 +2742,19 @@ app.on('open-url', (event, url) => {
 })
 if (app.isPackaged && !IS_E2E) app.setAsDefaultProtocolClient('ambio')
 
+async function refreshStartupIntegrations(): Promise<void> {
+  linuxDesktopIntegration('refresh')
+  const launch = mcpLaunchSpec()
+  const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
+  for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
+    // Let IPC for the first screen run between host config reads and writes.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (quitting) return
+    try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+    try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
+  }
+}
+
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
   // The capability stays in main; only requests to our fixed loopback daemon
@@ -2751,7 +2769,7 @@ app.whenReady().then(() => {
     (details, callback) => {
       if (details.webContentsId !== mainWindow?.webContents.id) { callback({ requestHeaders: details.requestHeaders }); return }
       const port = Number(new URL(details.url).port)
-      if (port !== archdPorts.api && port !== archdPorts.ws) { callback({ requestHeaders: details.requestHeaders }); return }
+      if (!archdPortsConfirmed || (port !== archdPorts.api && port !== archdPorts.ws)) { callback({ requestHeaders: details.requestHeaders }); return }
       const frameUrl = details.frame?.url
       if (frameUrl && !frameUrl.startsWith('file://') && !(DEV_SERVER_URL && new URL(frameUrl).origin === new URL(DEV_SERVER_URL).origin)) {
         callback({ requestHeaders: details.requestHeaders }); return
@@ -2773,8 +2791,13 @@ app.whenReady().then(() => {
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
   try { purgeExpiredTrash(DATA_DIR) } catch (error) { console.error('[main] trash purge failed', error) }
+  setupIPC()
   if (!mainWindow) createWindow()
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) archdStartup = startOrAttachArchd()
   if (!IS_E2E) {
+    mainWindow?.webContents.once('did-finish-load', () => {
+      void refreshStartupIntegrations().catch(error => console.error('[main] startup integration refresh failed', error))
+    })
     if (process.platform === 'darwin') app.dock?.setIcon(brandImage('icon.png'))
     const trayImage = brandImage(process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png')
     if (process.platform === 'darwin') trayImage.setTemplateImage(true)
@@ -2789,25 +2812,12 @@ app.whenReady().then(() => {
     tray.on('click', revealWindow)
     tray.on('double-click', revealWindow)
   }
-  setupIPC()
-  if (!IS_E2E) linuxDesktopIntegration('refresh')
-  // Agents launch whichever Ambio last wrote their `ambio` entry; point the
-  // ones that launch an Ambio server at this one, as Ambio tools already is.
-  if (!IS_E2E) {
-    const launch = mcpLaunchSpec()
-    const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
-    for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
-      try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
-      try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
-    }
-  }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
   if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
     void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))
   }
   refreshApplicationMenu()
   initUpdates(() => mainWindow, app.isPackaged && !IS_E2E, () => readAppSettings().checkForUpdates)
-  if (!IS_E2E || IS_E2E_EDITOR_OPEN) void startOrAttachArchd()
   // Launched as `ambio <path>` or through a link (Windows/Linux pass both
   // on the command line). Development passes the app directory; skip it.
   if (!IS_E2E || IS_E2E_EDITOR_OPEN) {

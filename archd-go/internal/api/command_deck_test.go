@@ -59,6 +59,9 @@ func TestCommandDeckSummarizesDurableProjectStateWithoutRegisteringIt(t *testing
 	if status.LastActivityAt == 0 {
 		t.Fatalf("the latest change is missing from the dashboard: %#v", status)
 	}
+	if len(server.dbs) != 0 || len(server.metadataReaders) != 0 {
+		t.Fatal("launcher status kept the unopened map resident")
+	}
 	// Review Changes is a history, not a queue: the launcher counts nothing as waiting.
 	if body := response.Body.String(); strings.Contains(body, "unreviewed") {
 		t.Fatalf("dashboard counts changes as waiting for review: %s", body)

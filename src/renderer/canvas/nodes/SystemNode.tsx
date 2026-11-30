@@ -15,7 +15,7 @@ import { revealCrossfade } from '../semanticZoom'
 import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
 import { LIVING_WINDOW_CLOSE_MS, useGraphStore } from '../../store/graphStore'
 import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
-import { brandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
 import { useFloorEdits } from '../floorEditContext'
 import { useCheckoutStore } from '../../store/checkoutStore'
 import { BranchArrivalsRail } from './BranchOverlayMark'
@@ -140,7 +140,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   const isDeploymentBoundary = d.umlKind === 'infra'
   const infraService = useInfraService(d.umlKind === 'infra' ? (d.umlMetadata?.service ?? '') : '')
   const officialInfraIcon = infraService ? officialServiceIcon(infraService.id) : undefined
-  const infraIcon = infraService ? brandIcon(infraService.brand.icon) : null
+  const infraIcon = useBrandIcon(officialInfraIcon ? undefined : infraService?.brand.icon)
   const { color: authoredColor, name, directChildCount, isChild,
     childrenVisible, selfScale, selfBlur, isDropTarget, onResizeStart, onResizeEnd, depth } = d
   const incomingLivingWindows = (d.livingWindows ?? []).filter(window =>

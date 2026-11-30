@@ -62,7 +62,11 @@ export function refreshProjectDiskState(config: ProjectConfig): ProjectConfig {
   try {
     const isDirectory = fs.statSync(config.rootPath).isDirectory()
     rootMissing = !isDirectory
-    rootIsEmpty = isDirectory && fs.readdirSync(config.rootPath).length === 0
+    if (isDirectory) {
+      const dir = fs.opendirSync(config.rootPath, { bufferSize: 1 })
+      try { rootIsEmpty = dir.readSync() === null }
+      finally { dir.closeSync() }
+    }
   } catch (error) {
     // A missing folder is not an empty blank project. An unreadable one
     // (permissions) still exists, so it is not reported as moved.
@@ -70,6 +74,26 @@ export function refreshProjectDiskState(config: ProjectConfig): ProjectConfig {
       (error as NodeJS.ErrnoException)?.code === 'ENOTDIR'
   }
   return { ...config, rootIsEmpty, rootMissing }
+}
+
+// Recent rows only need an emptiness check for the blank-project journey.
+// A stat and at most one entry are enough, even for a large or remote folder.
+export async function readRecentProjectDiskState(config: ProjectConfig): Promise<ProjectConfig> {
+  try {
+    if (!(await fs.promises.stat(config.rootPath)).isDirectory()) {
+      return { ...config, rootIsEmpty: false, rootMissing: true }
+    }
+    let rootIsEmpty = false
+    if (config.creationSource === 'new-project') {
+      const dir = await fs.promises.opendir(config.rootPath, { bufferSize: 1 })
+      try { rootIsEmpty = await dir.read() === null }
+      finally { await dir.close() }
+    }
+    return { ...config, rootIsEmpty, rootMissing: false }
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code
+    return { ...config, rootIsEmpty: false, rootMissing: code === 'ENOENT' || code === 'ENOTDIR' }
+  }
 }
 
 /** Rebase one absolute path from under oldRoot to under newRoot. */
