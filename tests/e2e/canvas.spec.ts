@@ -322,9 +322,19 @@ test('Drawings slides away with the canvas edge and Infrastructure opens indepen
   const initial = await canvasFrame()
   const left = (await workspace.boundingBox())!.x
   const header = (await drawings.locator('header').first().boundingBox())!
-  const button = (await collapse.boundingBox())!
-  expect(button.x + button.width).toBeCloseTo(initial.left, 0)
-  expect(button.y).toBe(header.y)
+  const expectCenteredToggle = async (toggle: Locator, slotRight: number) => {
+    const slot = (await drawings.locator('.ambio-sheet-rail__toggle-slot').boundingBox())!
+    const button = (await toggle.boundingBox())!
+    const icon = (await toggle.locator('svg').boundingBox())!
+    expect(slot.x + slot.width).toBeCloseTo(slotRight, 1)
+    expect(slot.y).toBe(header.y)
+    expect(slot.height).toBe(header.height)
+    expect(button.x + button.width / 2).toBeCloseTo(slot.x + slot.width / 2, 1)
+    expect(button.y + button.height / 2).toBeCloseTo(slot.y + slot.height / 2, 1)
+    expect(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 1)
+    expect(icon.y + icon.height / 2).toBeCloseTo(button.y + button.height / 2, 1)
+  }
+  await expectCenteredToggle(collapse, initial.left)
 
   await collapse.focus()
   await page.keyboard.press('Enter')
@@ -352,6 +362,7 @@ test('Drawings slides away with the canvas edge and Infrastructure opens indepen
     return Math.round(Math.abs(frame.center - initial.center) * frame.zoom)
   }).toBe(0)
   expect((await canvasFrame()).zoom).toBe(initial.zoom)
+  await expectCenteredToggle(expand, left + header.height)
   expect((await infraTab.boundingBox())!.x).toBe(left)
 
   await infraTab.click()
@@ -379,7 +390,8 @@ test('Drawings slides away with the canvas edge and Infrastructure opens indepen
   const palette = canvas.locator('.ambio-sheet-palette')
   await expect(palette).toBeVisible()
   await collapse.click()
-  expect((await palette.boundingBox())!.x).toBeGreaterThan((await expand.boundingBox())!.x + button.width)
+  const expandBounds = (await expand.boundingBox())!
+  expect((await palette.boundingBox())!.x).toBeGreaterThan(expandBounds.x + expandBounds.width)
   await expand.click()
   await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
 })

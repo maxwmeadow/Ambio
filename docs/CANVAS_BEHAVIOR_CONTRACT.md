@@ -1089,11 +1089,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
-- The Drawings header has a trailing chevron. Collapsing Drawings slides it
-  left while the canvas widens with it, keeping the same map point centered.
-  The chevron stays at the top left to reopen the rail. The View menu shares
-  the saved expanded state. Collapsed contents are inert and reduced motion
-  skips the slide.
+- The Drawings header has a trailing sidebar button with a filled left pane
+  while open. Collapsing Drawings slides the rail left while the canvas widens
+  with it, keeping the same map point centered. The sidebar button stays at
+  the top left to reopen the rail. The View menu shares the saved expanded
+  state. Collapsed contents are inert and reduced motion skips the slide.
 - The saved project title is a switcher button immediately left of the branch
   control on Map and Code. It opens the available registered projects and marks
   the current one. Long titles truncate with the full name on hover. Changing

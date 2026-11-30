@@ -1324,7 +1324,7 @@ dividers beside the sidebars. Map keeps their panel shadows.
 Ask agent attaches the file or selected lines while retaining Code beside chat.
 App hosts the interruption lane outside the hidden map so decisions remain
 accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
-In Map, the Drawings chevron and View menu share the saved `panelStore` state.
+In Map, the Drawings sidebar button and View menu share the saved `panelStore` state.
 The workspace animates `--drawings-inset` to move the rail, resize the canvas and
 position the interruption lane together. Drawings keeps its contents mounted
 and makes them inert while folded. Infrastructure belongs to the canvas, so its

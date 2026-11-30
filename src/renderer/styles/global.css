@@ -2781,10 +2781,8 @@ a { color: var(--accent); text-decoration: none; }
   width: var(--chrome-rail-width);
   margin-left: calc(var(--drawings-inset) - var(--chrome-rail-width));
   min-height: 0;
-  border-right: 1px solid #5f6b68;
   background: var(--rail-panel);
   color: var(--rail-ink);
-  box-shadow: inset -1px 0 #f3f1eb;
 }
 
 .ambio-sheet-rail__titlebar {
@@ -2794,9 +2792,8 @@ a { color: var(--accent); text-decoration: none; }
   height: 28px;
   flex: 0 0 28px;
   padding: 0 9px;
-  border-bottom: 1px solid #151d1c;
   background: linear-gradient(#394746, #293433);
-  box-shadow: inset 0 1px #52615e;
+  box-shadow: inset 0 1px #52615e, inset 0 -1px #151d1c, inset -1px 0 #5f6b68;
   color: #f4f5f2;
   font-size: 9px;
   font-weight: 700;
@@ -2804,27 +2801,40 @@ a { color: var(--accent); text-decoration: none; }
   text-transform: uppercase;
 }
 
-.ambio-sheet-rail__toggle {
+.ambio-sheet-rail__toggle-slot {
   position: absolute;
-  top: 0;
-  right: calc(-1 * var(--drawings-tab-overhang) - 1px);
+  inset-block: 0;
+  right: calc(-1 * var(--drawings-tab-overhang));
   z-index: 22;
   display: grid;
   place-items: center;
   width: var(--drawings-toggle-width);
-  height: calc(100% + 1px);
-  padding: 0;
-  border: 0;
-  border-right: 1px solid #5f6b68;
-  border-bottom: 1px solid #151d1c;
   background: inherit;
   box-shadow: inherit;
-  color: inherit;
+}
+
+.ambio-sheet-rail__toggle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: #d1dfd6;
   cursor: pointer;
 }
 
 .ambio-sheet-rail__toggle:hover {
-  background: linear-gradient(#4b5a57, #374542);
+  border-color: #6e9183;
+  background: #415b51;
+  color: #fff;
+}
+
+.ambio-sheet-rail .ambio-sheet-rail__toggle:focus-visible {
+  outline: 2px solid #69a799;
+  outline-offset: -2px;
 }
 
 .ambio-sheet-rail__contents {
@@ -2833,6 +2843,8 @@ a { color: var(--accent); text-decoration: none; }
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  border-right: 1px solid #5f6b68;
+  box-shadow: inset -1px 0 #f3f1eb;
 }
 
 .ambio-sheet-rail__section-label {

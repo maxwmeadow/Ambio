@@ -297,18 +297,24 @@ export function SheetRail({ open }: { open: boolean }) {
     <aside className="ambio-sheet-rail" aria-label="Drawings">
       <header className="ambio-sheet-rail__titlebar">
         Drawings
-        <button
-          ref={toggle}
-          type="button"
-          className="ambio-sheet-rail__toggle"
-          aria-label={label}
-          aria-expanded={open}
-          aria-controls={contentsId}
-          title={label}
-          onClick={() => emitCommand('view.panelSheetRail')}
-        >
-          <Chevron direction={open ? 'left' : 'right'} />
-        </button>
+        <div className="ambio-sheet-rail__toggle-slot">
+          <button
+            ref={toggle}
+            type="button"
+            className="ambio-sheet-rail__toggle"
+            aria-label={label}
+            aria-expanded={open}
+            aria-controls={contentsId}
+            title={label}
+            onClick={() => emitCommand('view.panelSheetRail')}
+          >
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              {open && <path d="M5.5 2.5H3A1.5 1.5 0 0 0 1.5 4v8A1.5 1.5 0 0 0 3 13.5h2.5z" fill="currentColor" fillOpacity=".65" />}
+              <rect x="1.5" y="2.5" width="13" height="11" rx="1.5" stroke="currentColor" />
+              <path d="M5.5 3v10" stroke="currentColor" />
+            </svg>
+          </button>
+        </div>
       </header>
       <div ref={contents} id={contentsId} className="ambio-sheet-rail__contents" aria-hidden={!open || undefined}>
         <SheetRailContents />
