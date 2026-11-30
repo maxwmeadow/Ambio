@@ -16,6 +16,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 | Date | Decision |
 |---|---|
+| 2026-11-30 | **Show snap feedback on the divider.** Use a short edge pulse on capture with a steady highlight while snapped. Keep the workbench edges moving during the drag and rewrap conversation history on release. |
 | 2026-11-30 | **Sidebar drags keep snapping and drop the guide overlay (Max).** The divider and workspace follow the pointer. Save the width and fit the terminal on release. |
 | 2026-11-30 | **Sidebar snapping gives visible drag feedback.** Show reachable marks during a drag and highlight the engaged mark. Keep the 12 px capture range and release beyond 24 px. When the other sidebar's width blocks both marks, show how to make room. |
 | 2026-11-30 | **The right sidebar dividers snap to two positions (Max).** While dragging, the divider snaps within 12 px of the window midpoint or two-thirds mark. A snap respects the dragged sidebar's width limits and keeps any other sidebar's width. |

@@ -32,6 +32,7 @@ export function SidebarResizeHandle({ label, width, min, max, snapWidths, onPrev
     if (start?.pointerId !== event.pointerId) return
     if (start.frame !== undefined) cancelAnimationFrame(start.frame)
     drag.current = undefined
+    event.currentTarget.removeAttribute('data-snapped')
     if (start.pendingWidth !== undefined) {
       event.currentTarget.setAttribute('aria-valuenow', String(width))
       onResize(start.pendingWidth)
@@ -61,7 +62,8 @@ export function SidebarResizeHandle({ label, width, min, max, snapWidths, onPrev
         start.frame = requestAnimationFrame(() => {
           start.frame = undefined
           const next = onPreviewResize(start.pendingWidth!)
-          if (next !== undefined) handle.setAttribute('aria-valuenow', String(next))
+          if (next !== undefined && handle.getAttribute('aria-valuenow') !== String(next)) handle.setAttribute('aria-valuenow', String(next))
+          handle.toggleAttribute('data-snapped', next !== undefined && next === start.snappedWidth)
         })
       }}
       onPointerUp={finish}

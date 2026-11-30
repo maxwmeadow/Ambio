@@ -190,7 +190,7 @@ export function WorkbenchSidebar({ sidebar, open, width, children }: {
   return <div className="ambio-workbench-sidebar" data-sidebar={sidebar} data-closing={closing || undefined}
     hidden={!mounted} aria-hidden={closing || undefined}
     ref={element => { if (element) element.inert = !open }}
-    style={{ '--sidebar-content-width': `${width}px` } as CSSProperties}>
+    style={{ '--sidebar-committed-width': `${width}px` } as CSSProperties}>
     <div className="ambio-workbench-sidebar__body">{children(mounted)}</div>
   </div>
 }

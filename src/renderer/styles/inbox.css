@@ -28,6 +28,10 @@
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
 .ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 15px 16px 19px; display: flex; flex-direction: column; gap: 17px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aeb8ae transparent; background-color: #efeee6; background-image: linear-gradient(#2f604508 1px, transparent 1px), linear-gradient(90deg, #2f604508 1px, transparent 1px); background-size: 24px 24px; }
+/* Keep replies wrapped at their starting width while the divider is dragged.
+   The thread clips the preview and the transcript reflows once on release. */
+[data-sidebar-resizing='agent'] .ambio-inbox__thread { overflow: clip; background-color: #efeee6; }
+[data-sidebar-resizing='agent'] .ambio-inbox__history { width: calc(var(--sidebar-committed-width) - 1px); }
 .ambio-inbox__history--messages::before { content: ''; flex: 1 0 0; }
 .ambio-inbox__empty { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; max-width: 280px; align-self: center; padding: 20px 0 30px; }
 .ambio-inbox__empty h3 { font: 700 14px var(--font-ui, sans-serif); margin: 0 0 7px; color: var(--inbox-ink); }

@@ -53,6 +53,7 @@
   /* Anchor full-sized content to the leading edge. As its slot collapses
      the content slides under the next panel or off the right edge. */
   position: absolute; inset: 0 auto 0 0;
+  --sidebar-content-width: var(--sidebar-committed-width);
   width: max(var(--sidebar-content-width), var(--sidebar-visible-width)); pointer-events: auto;
 }
 .ambio-project-workbench[data-sidebar-resizing='agent'] [data-sidebar='agent'] > .ambio-workbench-sidebar__body,
@@ -89,9 +90,23 @@
 }
 .ambio-workbench-sidebar__resize:is(:hover, :active) { background: #6caaa080; }
 .ambio-workbench-sidebar__resize:focus-visible { outline: 2px solid #6caaa0; outline-offset: -2px; }
+.ambio-workbench-sidebar__resize::after {
+  content: ''; position: absolute; inset: 0 auto 0 0; width: 3px; pointer-events: none;
+  background: #a6eadc; box-shadow: 1px 0 #3f877a;
+  opacity: 0; transition: opacity 100ms ease-out; transform-origin: left;
+}
+.ambio-workbench-sidebar__resize[data-snapped]::after {
+  opacity: 1; animation: ambio-sidebar-snap 160ms ease-out;
+}
+@keyframes ambio-sidebar-snap {
+  from { transform: scaleX(2); }
+  to { transform: scaleX(1); }
+}
 @media (prefers-reduced-motion: reduce) {
   .ambio-project-workbench[data-sidebar-motion] { transition: none; }
   .ambio-workspace[data-drawings-open], .ambio-workspace { transition: none; }
+  .ambio-workbench-sidebar__resize::after,
+  .ambio-workbench-sidebar__resize[data-snapped]::after { animation: none; transition: none; }
 }
 
 .ambio-menubar {

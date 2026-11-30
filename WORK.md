@@ -518,6 +518,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-30 `sidebar-snap-edge-performance` Added a divider pulse on snap and deferred conversation wrapping and terminal tab reveal during drags. Width-only canvas moves skip semantic zoom work. (`codex/stacked-workbench-sidebars`)
 - 2026-11-30 `sidebar-drag-performance` Removed snap guides, updated divider and canvas edges once per frame during a drag, and deferred saved widths and terminal fitting to release. (`codex/stacked-workbench-sidebars`)
 - 2026-11-30 `sidebar-snap-feedback` Show reachable marks during a sidebar drag, highlight the active snap, and hold it until the divider is pulled more than 24 px from the mark. (`codex/stacked-workbench-sidebars`)
 - 2026-11-30 `sidebar-resize-snapping` Right sidebar dividers snap within 12 px of the window midpoint and two-thirds mark when the dragged panel can fit at that width. (`codex/stacked-workbench-sidebars`)
