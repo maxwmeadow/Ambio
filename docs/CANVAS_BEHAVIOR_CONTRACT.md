@@ -57,11 +57,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   within the available space. The minimum widths are 360 px for Message Agent
   and 180 px for Terminal when space permits. When dragged within 12 px of
   the window midpoint or two-thirds mark, a divider snaps there if its own
-  width limits allow it. Guides appear at reachable marks during the drag.
-  The engaged guide highlights until the pointer pulls the divider more than
-  24 px away. If both marks are outside the drag range, the guide explains
-  how to make room. The other sidebar keeps its width. Map and Code share this
-  layout.
+  width limits allow it. The snap holds until the pointer pulls the divider
+  more than 24 px away. The panel and workspace edges follow the drag, and
+  the other sidebar keeps its width. Releasing saves the width and fits the
+  terminal grid to the final size. Map and Code share this layout.
   Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.

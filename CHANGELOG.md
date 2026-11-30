@@ -8,8 +8,8 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - Drag a Message Agent or Terminal divider near the halfway or two-thirds mark
-  to snap it into place. Guides show reachable marks and highlight the snap
-  while the divider is held there.
+  to snap it into place. Dragging responds more smoothly by saving the new
+  width and fitting the terminal when you release the divider.
 
 - Use the sidebar button in the Drawings header to make room for the canvas.
   Infrastructure stays accessible at the left edge and can open on its own.

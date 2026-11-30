@@ -101,8 +101,11 @@ right sidebars. The separate `ambio:workbench-agent-width` and
 The common resize handle measures drag distance from the panel's own left edge.
 The layout converts the window-relative snap points into widths using the
 panel's right edge, accounting for any sibling to its right, and passes the
-reachable marks to `SidebarResizeHandle`. The handle shows guides during
-pointer capture, snaps within 12 px and releases beyond 24 px. The stack
+reachable widths to `SidebarResizeHandle`. The handle snaps within 12 px
+and releases beyond 24 px. During a drag, it applies the latest width to the
+shared CSS inset at most once per animation frame. React commits the final
+width and saves it on release. Terminal holds its rows and columns during
+the drag and fits the grid and PTY to the final size. The stack
 preserves room for the workbench when both are open. Terminal has a 180 px minimum and Message
 Agent has a 360 px minimum when space permits. Each keyed panel keeps its
 React state as it moves when the other panel opens or closes. Registered CSS

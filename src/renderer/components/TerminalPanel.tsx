@@ -211,8 +211,18 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
     })
     const input = terminal.onData(data => { if (pasting) queuedInput += data; else writeInput(data) })
     const resized = terminal.onResize(size => { if (started) bridge.resize(ptyId, size.cols, size.rows) })
-    const fitVisible = () => { if (host.current?.offsetWidth && host.current.offsetHeight) fit.fit() }
-    const observer = new ResizeObserver(fitVisible); observer.observe(host.current)
+    const screen = host.current
+    const workbench = screen.closest<HTMLElement>('.ambio-project-workbench')
+    const fitVisible = () => {
+      // Changing columns reflows scrollback and resizes the PTY. Let the panel
+      // track the divider during the drag and fit the shell at its final width.
+      if (workbench?.dataset.sidebarResizing !== 'terminal' && screen.offsetWidth && screen.offsetHeight) fit.fit()
+    }
+    const observer = new ResizeObserver(fitVisible); observer.observe(screen)
+    const dragEnd = new MutationObserver(records => {
+      if (records.some(record => record.oldValue === 'terminal')) fitVisible()
+    })
+    if (workbench) dragEnd.observe(workbench, { attributeFilter: ['data-sidebar-resizing'], attributeOldValue: true })
     fitVisible()
     void bridge.start({ id: ptyId, workspaceId, profileId: session.profile.id, cols: terminal.cols, rows: terminal.rows }).then(() => {
       started = true
@@ -224,7 +234,7 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
       exit.current(-1)
     })
     return () => {
-      disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); observer.disconnect(); terminal.dispose()
+      disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); observer.disconnect(); dragEnd.disconnect(); terminal.dispose()
       void bridge.stop(ptyId)
     }
   }, [session.id, session.profile.id, workspaceId])

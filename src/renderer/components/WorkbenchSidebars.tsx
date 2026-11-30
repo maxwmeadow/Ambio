@@ -7,11 +7,9 @@ type Widths = Record<Sidebar, number>
 const DEFAULT_WIDTH = 560
 const MIN_WIDTHS: Widths = { agent: 360, terminal: 180 }
 const MIN_WORKSPACE_WIDTH = 260
-const SNAP_POSITIONS = [
-  { fraction: 1 / 2, label: 'Halfway' },
-  { fraction: 2 / 3, label: 'Two-thirds' },
-]
+const SNAP_POSITIONS = [1 / 2, 2 / 3]
 const widthKeys = { agent: 'ambio:workbench-agent-width', terminal: 'ambio:workbench-terminal-width' }
+const visibleWidthProperties = { agent: '--workbench-agent-visible-width', terminal: '--workbench-terminal-visible-width' }
 
 interface SidebarLayout {
   order: Sidebar[]
@@ -64,22 +62,32 @@ export function useWorkbenchSidebars() {
     const preferred = { agent: readWidth('agent'), terminal: readWidth('terminal') }
     return { order: ['agent', 'terminal'], open: [], terminalMounted: false, windowWidth: window.innerWidth, widths: preferred, preferred }
   })
+  const latestLayout = useRef(layout)
   const stackRef = useRef<HTMLDivElement>(null)
-  const previousOpen = useRef(layout.open)
+  const previousCount = useRef(layout.open.length)
+  const preview = useRef<{ sidebar: Sidebar; width: number }>()
   const agentOpen = layout.open.includes('agent')
   const terminalOpen = layout.open.includes('terminal')
-  const { agent, terminal } = layout.widths
 
   useLayoutEffect(() => {
+    latestLayout.current = layout
     const workbench = stackRef.current?.closest<HTMLElement>('.ambio-project-workbench')
     if (!workbench) return
-    const count = Number(agentOpen) + Number(terminalOpen)
-    const previous = previousOpen.current
-    workbench.dataset.sidebarMotion = count > previous.length ? 'enter' : count < previous.length ? 'exit' : 'none'
-    previousOpen.current = layout.open
-    workbench.style.setProperty('--workbench-agent-visible-width', `${agentOpen ? agent : 0}px`)
-    workbench.style.setProperty('--workbench-terminal-visible-width', `${terminalOpen ? terminal : 0}px`)
-  }, [agentOpen, terminalOpen, agent, terminal, layout.open])
+    if (preview.current && !layout.open.includes(preview.current.sidebar)) preview.current = undefined
+    const drag = preview.current
+    const count = layout.open.length
+    workbench.dataset.sidebarMotion = drag ? 'none' : count > previousCount.current ? 'enter' : count < previousCount.current ? 'exit' : 'none'
+    previousCount.current = count
+    for (const sidebar of ['agent', 'terminal'] as const) {
+      let width = layout.open.includes(sidebar) ? layout.widths[sidebar] : 0
+      if (drag?.sidebar === sidebar) {
+        const { min, max } = resizeBounds(layout, sidebar)
+        width = drag.width = clamp(drag.width, min, max)
+      }
+      workbench.style.setProperty(visibleWidthProperties[sidebar], `${width}px`)
+    }
+    if (!drag) delete workbench.dataset.sidebarResizing
+  }, [layout])
 
   useEffect(() => {
     const fit = () => setLayout(current => {
@@ -105,17 +113,45 @@ export function useWorkbenchSidebars() {
     if (nextOpen) return openSidebar(current, sidebar)
     return { ...current, open: current.open.filter(item => item !== sidebar) }
   }), [])
-  const reset = useCallback((showAgent: boolean) => setLayout(current => {
-    const empty = { ...current, open: [] as Sidebar[], terminalMounted: false }
-    return showAgent ? openSidebar(empty, 'agent') : empty
-  }), [])
-  const resize = (sidebar: Sidebar, width: number) => setLayout(current => {
-    if (!current.open.includes(sidebar)) return current
+  const reset = useCallback((showAgent: boolean) => {
+    preview.current = undefined
+    setLayout(current => {
+      const empty = { ...current, open: [] as Sidebar[], terminalMounted: false }
+      return showAgent ? openSidebar(empty, 'agent') : empty
+    })
+  }, [])
+  const previewResize = (sidebar: Sidebar, width: number) => {
+    const current = latestLayout.current
+    if (!current.open.includes(sidebar) || (preview.current && preview.current.sidebar !== sidebar)) return
+    const workbench = stackRef.current?.closest<HTMLElement>('.ambio-project-workbench')
+    if (!workbench) return
     const { min, max } = resizeBounds(current, sidebar)
     const next = clamp(width, min, max)
-    if (next === current.widths[sidebar]) return current
-    return { ...current, widths: { ...current.widths, [sidebar]: next }, preferred: { ...current.preferred, [sidebar]: next } }
-  })
+    if (next !== (preview.current?.width ?? current.widths[sidebar])) {
+      // The stack and canvas share this width. Preview it without rerendering
+      // the toolbar and panels or writing the saved preference on every frame.
+      if (!preview.current) {
+        workbench.dataset.sidebarMotion = 'none'
+        workbench.dataset.sidebarResizing = sidebar
+        preview.current = { sidebar, width: next }
+      } else {
+        preview.current.width = next
+      }
+      workbench.style.setProperty(visibleWidthProperties[sidebar], `${next}px`)
+    }
+    return next
+  }
+  const resize = (sidebar: Sidebar, width: number) => {
+    const endingPreview = preview.current?.sidebar === sidebar
+    if (endingPreview) preview.current = undefined
+    setLayout(current => {
+      if (!current.open.includes(sidebar)) return current
+      const { min, max } = resizeBounds(current, sidebar)
+      const next = clamp(width, min, max)
+      if (next === current.widths[sidebar]) return endingPreview ? { ...current } : current
+      return { ...current, widths: { ...current.widths, [sidebar]: next }, preferred: { ...current.preferred, [sidebar]: next } }
+    })
+  }
 
   return {
     stackRef, agentOpen, terminalOpen, terminalMounted: layout.terminalMounted, order: layout.order,
@@ -125,11 +161,14 @@ export function useWorkbenchSidebars() {
       const other = otherSidebar(sidebar)
       const widthToRight = layout.order[0] === sidebar && layout.open.includes(other) ? layout.widths[other] : 0
       const rightEdge = layout.windowWidth - widthToRight
-      const snapPoints = SNAP_POSITIONS.map(({ fraction, label }) => {
-        const x = Math.round(layout.windowWidth * fraction)
-        return { x, width: rightEdge - x, label }
-      }).filter(point => point.width >= min && point.width <= max)
-      return { width: layout.widths[sidebar], min, max, snapPoints, onResize: (width: number) => resize(sidebar, width) }
+      const snapWidths = SNAP_POSITIONS
+        .map(fraction => rightEdge - Math.round(layout.windowWidth * fraction))
+        .filter(width => width >= min && width <= max)
+      return {
+        width: layout.widths[sidebar], min, max, snapWidths,
+        onPreviewResize: (width: number) => previewResize(sidebar, width),
+        onResize: (width: number) => resize(sidebar, width),
+      }
     },
   }
 }
