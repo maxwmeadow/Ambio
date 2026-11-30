@@ -519,6 +519,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-30 `chat-composer-one-menu` Put Ambio chat's connection and model in the shared client menu, in Client, Connection, Model order. (`codex/chat-connections`)
 - 2026-11-30 `chat-composer-readiness` Use the last CLI client for readiness and sending when reopening its conversation while Ambio chat is selected for new chats. (`codex/chat-connections`)
 - 2026-11-30 `chat-connections` / `chatgpt-setup-label` Ambio chat has one client entry, a separate connection choice and a model picker scoped to the connection. Chats keep their original provider. Settings → Connections owns ChatGPT plan usage and API connection management. (`codex/chat-connections`)
 - 2026-11-30 `startup-performance` / `startup-reconcile-twice` Reduced startup JavaScript and deferred editor code. Launcher summaries aggregate in SQLite and release unopened maps. Project registration honors the daemon’s published ports and the live connection owns the normal baseline load. Added a startup bundle budget and an occupied-port regression. [Windows measurements](docs/testing/LOAD_PERFORMANCE.md). (`codex/load-times`)

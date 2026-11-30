@@ -160,13 +160,14 @@ export function thinkingLabel(model: AgentModelChoice): string | undefined {
  * behave the same: a Model row that opens the model list, the model list, and
  * the Thinking row. Choosing keeps the control open with the new one checked.
  */
-export function ModelRow({ model, disabled, onOpen }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void }) {
+export function ModelRow({ model, disabled, onOpen, emptyLabel }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void; emptyLabel?: string }) {
   const offers = model.loading || model.options.length > 0 || !!model.refresh
-  return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : offers ? modelLabel(model) : 'set by the agent'}`}
+  const label = model.loading ? 'Loading models…' : offers ? modelLabel(model) : emptyLabel ?? 'Set by the agent'
+  return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : label}`}
     disabled={disabled || !offers || model.loading} onClick={onOpen}>
     <span className="ambio-agent-setup__label">Model</span>
-    <span className="ambio-agent-setup__value"><strong>{model.loading ? 'Loading models…' : offers ? modelLabel(model) : 'Set by the agent'}</strong>
-      {!model.loading && !offers && <small>This agent chooses its model in its own app</small>}</span>
+    <span className="ambio-agent-setup__value"><strong>{label}</strong>
+      {!offers && !emptyLabel && <small>This agent chooses its model in its own app</small>}</span>
     {offers && !model.loading && <InboxIcon name="chevron" size={12} />}
   </button>
 }
@@ -183,10 +184,10 @@ export function ThinkingRow({ model, disabled }: { model: AgentModelChoice; disa
   </div>
 }
 
-export function ModelList({ model, onPick, disabled }: { model: AgentModelChoice; onPick?: () => void; disabled?: boolean }) {
+export function ModelList({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
   return <><div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
     {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
-      autoFocus={model.value === option.id} disabled={disabled} onClick={() => { model.set(option.id); onPick?.() }}>
+      autoFocus={model.value === option.id} disabled={disabled} onClick={() => model.set(option.id)}>
       <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
       {model.value === option.id && <InboxIcon name="check" size={13} />}
     </button>)}

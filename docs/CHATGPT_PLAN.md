@@ -13,7 +13,7 @@ native chat, local tools, history, modes and action approvals remain in use.
 2. Choose a default ChatGPT model. **Refresh models** updates the account's
    catalog from OpenAI; the conversation's model menu offers those models.
 3. Start a conversation with **Ambio chat** and select your ChatGPT account
-   under **Connection**. Pick a model with the separate model control.
+   under **Connection**. Pick your model from the **Model** row in the same menu.
    **Manage usage** is available under **Settings → Connections**.
 4. Chat normally. Ask, Propose and Build retain the native agent's existing
    tool permissions, work-order behavior and approvals. Requests share the

@@ -489,7 +489,7 @@
    level (or the agent), sized to its words. Open: labelled rows; the agent and
    model rows open their full list in place. Scoped to the panel so its button
    reset (font: inherit; padding: 0) cannot win. */
-.ambio-agent-setup { position: relative; display: flex; gap: 4px; flex: 0 1 auto; min-width: 0; }
+.ambio-agent-setup { position: relative; display: flex; flex: 0 1 auto; min-width: 0; }
 .ambio-agent-setup .ambio-agent-setup__trigger { display: inline-flex; align-items: center; gap: 7px; min-width: 0; max-width: 100%; height: 28px; padding: 0 9px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #2b3833; font: 600 12px/1.4 var(--font-ui, sans-serif); text-align: left; cursor: pointer; }
 .ambio-agent-setup .ambio-agent-setup__trigger:is(:hover, [aria-expanded='true']):not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
 .ambio-agent-setup .ambio-agent-setup__trigger:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }

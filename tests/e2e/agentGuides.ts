@@ -66,8 +66,8 @@ export function agentMenu(scope: Locator, label = 'Work-order destination') {
  * choice keeps it open where it was made.
  */
 export function agentSetup(scope: Locator) {
-  const trigger = scope.getByRole('button', { name: /^Client and (model|connection):/ })
-  const panel = scope.getByRole('dialog', { name: /^Client and (model|connection)$/ })
+  const trigger = scope.getByRole('button', { name: /^Client and model:/ })
+  const panel = scope.getByRole('dialog', { name: 'Client and model' })
   const open = async () => { if (!(await panel.isVisible())) await trigger.click() }
   const models = scope.getByRole('menu', { name: 'Model' })
   const back = panel.locator('.ambio-agent-setup__back')

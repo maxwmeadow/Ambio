@@ -280,12 +280,8 @@ function AgentChoiceList({ className, label, value, groups, onPick, onInfo }: {
 const shortAgentName = (label: string) => label.replace(/\s+(\(CLI\)|\(IDE\)|CLI|IDE)$/, '')
 
 /**
- * The message box's one control for who does the work: the client, its model
- * and its thinking level. Closed, it names the model and level (or the client,
- * while the model is the client's own). Open, it lists the three as rows; the
- * client and model rows each open their full list in place, with a way back, so
- * nothing is squeezed whatever the panel's width. Choosing anything keeps it
- * open where the choice was made, with the new one checked.
+ * The composer's shared client and model menu. Ambio chat adds a Connection
+ * row above Model. Each row opens its list in place, with a way back.
  */
 function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, model, modelDisabled, connection }: {
   value: string; groups: AgentChoiceGroup[]; disabled: boolean
@@ -295,14 +291,13 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   model?: AgentModelChoice; modelDisabled?: boolean
   connection?: ChatConnectionChoice
 }) {
-  const [open, setOpen] = useState(false)
-  const [view, setView] = useState<'main' | 'agents' | 'connections' | 'models'>('main')
+  const [view, setView] = useState<'main' | 'agents' | 'connections' | 'models' | null>(null)
+  const open = view !== null
   const anchor = useRef<HTMLDivElement>(null)
-  const clientTrigger = useRef<HTMLButtonElement>(null)
-  const modelTrigger = useRef<HTMLButtonElement>(null)
+  const trigger = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (!open) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setOpen(false) }
+    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setView(null) }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
   }, [open])
@@ -310,37 +305,25 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   const offersModels = !!model && (model.loading || model.options.length > 0 || !!model.refresh)
   const chosenModel = model && model.value ? modelLabel(model) : undefined
   const thinking = model ? thinkingLabel(model) : undefined
-  const summary = connection ? agent : [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
+  const summary = [agent, chosenModel ?? (offersModels ? 'default model' : undefined), thinking && `${thinking} thinking`].filter(Boolean).join(', ')
   const connectionLabel = connection?.items.find(item => item.value === connection.value)?.label
   const connectionAction = connectionLabel ?? (connection?.items.length ? 'Choose connection' : 'Set up connection')
-  const standaloneModel = !!connection && view === 'models'
-  const clientLabel = connection ? 'Client and connection' : 'Client and model'
-  const close = () => { setOpen(false); setView('main') }
-  const toggle = (next: 'main' | 'models') => {
-    if (open && standaloneModel === (next === 'models')) close()
-    else { setView(next); setOpen(true) }
-  }
+  const close = () => setView(null)
+  const showRows = () => { setView('main'); trigger.current?.focus() }
   return <div ref={anchor} className="ambio-agent-setup" onKeyDown={event => {
     if (event.key !== 'Escape' || !open) return
     event.preventDefault(); event.stopPropagation(); event.nativeEvent.stopImmediatePropagation()
-    if (standaloneModel || view === 'main') {
-      const trigger = standaloneModel ? modelTrigger : clientTrigger
-      close()
-      trigger.current?.focus()
-    } else setView('main')
+    if (view === 'main') { close(); trigger.current?.focus() }
+    else showRows()
   }}>
-    <button ref={clientTrigger} type="button" className="ambio-agent-setup__trigger" disabled={disabled && !fixed} aria-haspopup="dialog" aria-expanded={open && !standaloneModel}
-      aria-label={`${clientLabel}: ${summary}`} title={summary} data-value={value} onClick={() => toggle('main')}>
+    <button ref={trigger} type="button" className="ambio-agent-setup__trigger" disabled={disabled && !fixed} aria-haspopup="dialog" aria-expanded={open}
+      aria-label={`Client and model: ${summary}`} title={summary} data-value={value} onClick={() => setView(open ? null : 'main')}>
       <InboxIcon name="agent" size={13} />
-      <span className="ambio-agent-setup__primary">{connection ? agent : chosenModel ?? shortAgentName(agent)}</span>
-      {!connection && thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
-      <Chevron direction={open && !standaloneModel ? 'up' : 'down'} size={11} />
+      <span className="ambio-agent-setup__primary">{chosenModel ?? shortAgentName(agent)}</span>
+      {thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
+      <Chevron direction={open ? 'up' : 'down'} size={11} />
     </button>
-    {connection && chosenModel && <button ref={modelTrigger} type="button" className="ambio-agent-setup__trigger" disabled={modelDisabled}
-      aria-haspopup="dialog" aria-expanded={open && standaloneModel} aria-label={`Model: ${chosenModel}`} title={chosenModel} onClick={() => toggle('models')}>
-      <span className="ambio-agent-setup__primary">{chosenModel}</span><Chevron direction={open && standaloneModel ? 'up' : 'down'} size={11} />
-    </button>}
-    {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label={standaloneModel ? 'Choose model' : clientLabel}>
+    {open && <div className="ambio-agent-setup__panel" role="dialog" aria-label="Client and model">
       {view === 'main' && <div className="ambio-agent-setup__rows">
         {fixed
           ? <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${fixed.label}`} title="How this client works here. Start a new conversation to use another client." onClick={() => { close(); fixed.onAbout() }}>
@@ -366,18 +349,19 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
             <span className="ambio-agent-setup__value"><strong>{connectionAction}</strong></span>
             <Chevron />
           </button>)}
-        {!connection && model && <ModelRow model={model} disabled={modelDisabled} onOpen={() => setView('models')} />}
-        {!connection && model && <ThinkingRow model={model} disabled={modelDisabled} />}
+        {model && <ModelRow model={model} disabled={modelDisabled} emptyLabel={connection ? fixed ? 'Unavailable' : 'Choose a connection first' : undefined}
+          onOpen={() => setView('models')} />}
+        {model && <ThinkingRow model={model} disabled={modelDisabled} />}
       </div>}
-      {view !== 'main' && !standaloneModel && <SetupBack label={view === 'agents' ? 'Client' : view === 'connections' ? 'Connection' : 'Model'} onBack={() => setView('main')} />}
+      {view !== 'main' && <SetupBack label={view === 'agents' ? 'Client' : view === 'connections' ? 'Connection' : 'Model'} onBack={showRows} />}
       {view === 'agents' && <AgentChoiceList className="ambio-agent-menu__list ambio-agent-setup__list" label="Work-order destination" value={value} groups={groups}
-        onPick={item => { onChange(item); if (item === CHAT_DELIVERY) { setView('main'); clientTrigger.current?.focus() } }} onInfo={item => { close(); onInfo(item) }} />}
+        onPick={item => { onChange(item); if (item === CHAT_DELIVERY) showRows() }} onInfo={item => { close(); onInfo(item) }} />}
       {view === 'connections' && connection && <>
         <AgentChoiceList className="ambio-agent-menu__list ambio-agent-setup__list" label="Chat connections" value={connection.value} groups={[{ items: connection.items }]}
-          onPick={item => { connection.set(item); close(); clientTrigger.current?.focus() }} />
+          onPick={item => { connection.set(item); showRows() }} />
         <button type="button" className="ambio-agent-setup__refresh" onClick={() => { close(); connection.manage() }}>Manage connections</button>
       </>}
-      {view === 'models' && model && <ModelList model={model} disabled={modelDisabled} onPick={standaloneModel ? () => { close(); modelTrigger.current?.focus() } : undefined} />}
+      {view === 'models' && model && <ModelList model={model} disabled={modelDisabled} />}
     </div>}
   </div>
 }
