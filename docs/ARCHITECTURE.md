@@ -210,6 +210,8 @@ and the saved API connections (`ChatProviderSettings`). The composer remembers
 the project’s last connection independently of the client and reads the service
 from older `@chat:<service>` preferences. An existing chat keeps its persisted
 provider ID. The separate model picker shows only models from that connection.
+When Ambio chat is the project preference, reopening a CLI conversation uses
+its most recent run to resolve the client for the composer.
 Settings → Agents (`AgentConnections`) manages CLIs Ambio runs and agents in
 other apps. Each category has its own selected connector and keeps missing
 clients visible.

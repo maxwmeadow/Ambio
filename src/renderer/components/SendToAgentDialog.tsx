@@ -102,7 +102,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // Questions from started agents; a project that opens mid-question still shows it.
   const permissions = useAgentPermissionStore(state => state.requests)
   useEffect(() => { void refreshAgentPermissions(graph.workspaceId) }, [graph.workspaceId, isOpen])
-  const deliveryHost = delivery.hosts.find(host => host.id === delivery.hostId)
   // A worktree of its own needs a repository with a commit to start from.
   const canWorktree = useCheckoutStore(state => {
     const head = focusedCheckout(state.snapshot)?.headState
@@ -175,20 +174,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const { getNode } = useReactFlow()
   const flowStore = useStoreApi()
   const showOnMap = useShowOnMap(true, { duration: 300, maxZoom: 1.2, padding: .5 })
-  const commandHost = delivery.hosts.find(host => host.id === delivery.hostId && host.route === 'run')
-  useEffect(() => {
-    setAgentCommands([])
-    if (!isOpen || !commandHost) return
-    let active = true
-    let requested = 0
-    const load = () => {
-      const request = ++requested
-      void window.ambio.listAgentCommands(graph.workspaceId, commandHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
-    }
-    const unsubscribe = commandHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
-    load()
-    return () => { active = false; unsubscribe?.() }
-  }, [isOpen, graph.workspaceId, commandHost?.id])
   // What agents did through Ambio's tools. An agent Ambio runs shows it in its
   // own turn; the record fills in turns and work that no Ambio run shows.
   const agentActions = useGraphStore(s => s.agentActions)
@@ -306,11 +291,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
+  const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
+  // Reopening a CLI thread uses its last client even when Ambio chat is
+  // selected for new conversations.
+  let hostId = delivery.hostId
+  if (chatCurrent) hostId = CHAT_DELIVERY
+  else if (retry.current) hostId = retry.current.hostId ?? ''
+  else if (current && hostId === CHAT_DELIVERY) hostId = threadRuns[0]?.hostId ?? ''
+  const toChat = hostId === CHAT_DELIVERY
+  const deliveryHost = delivery.hosts.find(host => host.id === hostId)
+  const runHost = deliveryHost?.route === 'run' ? deliveryHost : undefined
   // Existing conversations always use their original connection. A new
   // conversation can start on the only connection, or the last one chosen here.
   const selectedConnectionId = chatCurrent?.providerId ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
-  const toChat = !!chatCurrent || (!current && !retry.current && delivery.hostId === CHAT_DELIVERY)
   const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
   const readiness: DeliveryReadinessResult = toChat && !chatProvider
@@ -320,16 +314,15 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
         : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
     : deliveryReadiness({
-      hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
+      hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
       chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
     })
   const manageChatConnections = () => openModelServices(chatProvider?.auth)
   const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
-  const runHost = !toChat && deliveryHost?.route === 'run' ? deliveryHost : undefined
-  const conversationRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === runHost?.id).sort((a, b) => b.startedAt - a.startedAt)[0]
+  const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
   const conversationTransport = conversationRun ? conversationRun.transport ?? 'print' : undefined
-  const codexRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === 'codex').sort((a, b) => a.startedAt - b.startedAt)[0]
+  const codexRun = threadRuns.findLast(run => run.hostId === 'codex')
   // New Codex conversations use the native interactive connection; older exec conversations keep theirs.
   const selectedCodexTransport = codexRun ? codexRun.codexTransport ?? 'exec' : 'app-server'
   const agentModel = useAgentModel({
@@ -341,6 +334,19 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     currentThinking: conversationRun?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}`,
   })
+  useEffect(() => {
+    setAgentCommands([])
+    if (!isOpen || !runHost) return
+    let active = true
+    let requested = 0
+    const load = () => {
+      const request = ++requested
+      void window.ambio.listAgentCommands(graph.workspaceId, runHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
+    }
+    const unsubscribe = runHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    load()
+    return () => { active = false; unsubscribe?.() }
+  }, [isOpen, graph.workspaceId, runHost?.id])
   // Exec Codex and Antigravity's print route run with full access and offer no choice.
   const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
   const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
@@ -446,7 +452,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
   const hasDraft = !!(retry.current?.note ?? note).trim()
   const stopButton = inProgress && !hasDraft || stopping
-  const sendLabel = caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : toChat ? 'Send to Ambio chat' : deliveryAction(deliveryHost, delivery.hostId)
+  const sendLabel = caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
   const workplace = conversationWorkplace(shown.map(message => latestRun(message.id)), graph.rootPath, checkouts)
 
@@ -620,7 +626,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       : focus(ref)
     return <span key={ref} className="ambio-inbox__chip" data-kind={outside?.kind}>
       <button type="button" className="ambio-inbox__chip-open" onClick={open}
-        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(delivery.hostId, delivery.hosts.find(host => host.id === delivery.hostId)?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : 'Show on canvas'}>
+        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(hostId, deliveryHost?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : 'Show on canvas'}>
         {image ? <AttachmentThumbnail path={outside!.path} /> : <InboxIcon name={icon} size={12} />}<span>{label}</span>
       </button>
       {editable && <button type="button" className="ambio-inbox__chip-remove" disabled={locked} aria-label={`Remove ${label} from message`} title={`Remove ${label} from message`} onClick={() => removeFromMessage(ref)}>
@@ -635,7 +641,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // An agent's command with the name of one of Ambio's is left out: Ambio's
   // /plan already uses the agent's own plan mode, and two of one name confuse.
   const agentOwn = agentCommands.filter(command => !AMBIO_COMMANDS.some(ambio => ambio.name === command.name))
-  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
+  const agentMenu: AgentCommand[] = runHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
     ...matchCommands(typed, AMBIO_COMMANDS.filter(command => command.name !== 'worktree' || worktreeOffered), by).map(command => ({ ...command, ambio: true })),
     ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
@@ -840,7 +846,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
     </FileStepFocusContext.Provider>
-    {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId: delivery.hostId, agent: delivery.hosts.find(host => host.id === delivery.hostId)?.label } : {})}
+    {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId, agent: deliveryHost?.label } : {})}
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
@@ -918,7 +924,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
             {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
               {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
-                <span>{row.ambio ? 'Ambio' : commandHost?.label ?? 'Agent'}</span>
+                <span>{row.ambio ? 'Ambio' : runHost?.label ?? 'Agent'}</span>
                 {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
               </div>}
               <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
@@ -931,7 +937,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chatCurrent ? CHAT_DELIVERY : retry.current?.hostId ?? delivery.hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
           connection={toChat ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),

@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Reopening a CLI conversation after choosing Ambio chat restores the CLI
+  client and clears the incorrect “Choose an agent” warning.
+
 - Ambio chat has one client entry and a separate model picker. Choose a
   connection for each new chat and manage ChatGPT subscriptions, usage, and
   API keys in Settings → Connections.

@@ -271,10 +271,18 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     }
     // The nonzero process exit leaves one saved turn, with its output.
     expect(orders).toHaveLength(5)
-    // A conversation under way still lists Ambio chat; choosing it would start a new conversation.
+    // Returning from a new Ambio chat draft restores the old conversation's CLI.
     await destination.open()
     await expect(destination.menu.getByRole('group', { name: 'Built into Ambio' })).toBeVisible()
-    await destination.close()
+    await destination.choose('@chat')
+    await expect(intro).toHaveAccessibleName('Before you use Ambio chat')
+    await confirm()
+    await expect(destination.trigger).toHaveAttribute('data-value', '@chat')
+    await inbox.getByRole('button', { name: /^Conversation:/ }).click()
+    await inbox.getByRole('menu', { name: 'Conversations' }).getByRole('menuitemradio').click()
+    await expect(destination.trigger).toHaveAttribute('data-value', 'copilot-cli')
+    await expect(inbox.getByRole('region', { name: 'Agent readiness' })).toHaveCount(0)
+    await expect(inbox.locator('form').getByRole('button', { name: 'Start GitHub Copilot CLI' })).toBeVisible()
     // Earlier turns whose runs ended unanswered were withdrawn when the next message went.
     expect(orders.slice(0, -1).every(order => ['answered', 'cancelled'].includes(order.status))).toBe(true)
     const firstMessageId = orders.at(-1).id
