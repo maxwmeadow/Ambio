@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createLooseFileLookup, partitionCanvasFiles, sortForBin } from './binModel.ts'
+import { createLooseFileLookup, floorFilePlacement, floorSystemId, isShownSystem, withheldSystemHomes } from '../../shared/floorPlacement.ts'
+import { partitionCanvasFiles, sortForBin } from './binModel.ts'
 
 const file = (relPath, overrides = {}) => ({
   id: relPath,
@@ -132,4 +133,25 @@ test('the three populations always account for every source and document file', 
 test('bin order is stable and path-sorted', () => {
   const sorted = sortForBin([file('z/a.py'), file('a/z.py'), file('a/a.py')])
   assert.deepEqual(sorted.map(f => f.relPath), ['a/a.py', 'a/z.py', 'z/a.py'])
+})
+
+test('an unmapped Code-first Floor counts source behind hidden repository frames', () => {
+  const systems = [
+    { id: 'repository', source: 'cluster', kind: 'repository' },
+    { id: 'inferred', source: 'cluster', parentId: 'repository' },
+  ]
+  const homes = withheldSystemHomes(systems)
+  const files = [
+    file('waiting.ts', { systemId: 'inferred' }),
+    file('placed.ts', { systemId: 'inferred' }),
+    file('README.md', { systemId: 'inferred' }),
+  ].map(f => ({ ...f, systemId: floorSystemId(f.systemId, homes) }))
+  const looseFiles = new Set(['placed.ts'])
+  const placement = floorFilePlacement(systems.filter(isShownSystem), looseFiles, { openedForCode: true })
+  assert.equal(placement.binsHoldUnclassified, true)
+  assert.deepEqual(partitionCanvasFiles(files, placement).unclassified.map(f => f.relPath), ['waiting.ts'])
+
+  const legacy = floorFilePlacement(systems.filter(isShownSystem), looseFiles, null)
+  assert.equal(legacy.binsHoldUnclassified, false)
+  assert.equal(legacy.systemHome(files[0].systemId), 'repository')
 })

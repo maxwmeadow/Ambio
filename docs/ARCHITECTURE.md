@@ -367,6 +367,14 @@ The same check inside the commit transaction records incomplete coverage as
 partial. Review shows the count from the current index and lists missing files
 in Unsorted.
 
+On the live Floor, the renderer and MCP share `src/shared/floorPlacement.ts`.
+The agent outline, file lookup, and `get_architecture` scope `unclassified`
+use the files and systems visible on that Floor. A file under an inferred
+system is placed at its nearest visible ancestor or waits in Unsorted.
+Root-placed files stay on the Floor, and documentation is in Documents.
+The renderer retains the indexed assignment so a live system update can
+recompute file placement when an inferred system becomes visible.
+
 `internal/api/mapping_attempts.go` issues a random task credential whose hash is
 persisted. Every mapped MCP/HTTP call is scoped to the attempt and workspace;
 only code/map inspection, mapping draft operations, notes and activity are

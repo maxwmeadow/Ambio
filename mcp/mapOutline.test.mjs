@@ -16,7 +16,7 @@ function small() {
     { id: 'f3', path: 'web/billing/page.tsx', systemId: 'web-billing' },
     { id: 'f4', path: 'scripts/seed.ts', systemId: null },
   ]
-  return new MapIndex({ systems, files, hosts: [{ id: 'rail', name: 'Railway', subtitle: 'api' }], hostOf: new Map([['api', 'rail']]) })
+  return new MapIndex({ systems, files, unsortedCount: 1, hosts: [{ id: 'rail', name: 'Railway', subtitle: 'api' }], hostOf: new Map([['api', 'rail']]) })
 }
 
 test('a small map comes back whole, files included, under its hosts', () => {
@@ -24,7 +24,7 @@ test('a small map comes back whole, files included, under its hosts', () => {
   assert.match(outline, /^Map: 5 systems, 4 files\./)
   assert.match(outline, /Host Railway: api\n  Platform API \(2 files\): HTTP surface and auth\n    Auth \(1 file\)\n      api\/auth\/session\.ts/)
   assert.match(outline, /Web App \(1 file\): Customer dashboard/)
-  assert.match(outline, /Not in any system: 1 file\./)
+  assert.match(outline, /Unsorted: 1 file\. Use scope "unclassified"/)
   assert.doesNotMatch(outline, /more inside/)
 })
 

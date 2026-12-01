@@ -61,9 +61,9 @@ import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType, InfraContent } from '../../shared/types'
 import { isCanvasSourceFile } from '../../shared/fileKinds'
-import { projectAwaitsMapping } from '../../shared/projectLifecycle'
 import { BINNED_FILE_MIME, CanvasBins } from '../components/CanvasBins'
-import { createLooseFileLookup, partitionCanvasFiles } from './binModel'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement'
+import { partitionCanvasFiles } from './binModel'
 import { dropOnFloorAt, registerFloorDropTarget, systemAtFloorPoint } from './binDropBridge'
 import { hideBinGhost, hideRealNode, moveBinGhost, showBinGhost } from './binDragGhost'
 import { GroupDialog } from '../components/GroupDialog'
@@ -586,28 +586,23 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
    * is what separates "on the map, just not in a system" from "still unsorted".
    */
   const looseFileIds = useMemo(() => createLooseFileLookup(floorLayouts), [floorLayouts])
-  // A file has a home only in a system the canvas shows. A system_id that
-  // points at a withheld inferred grouping is not a home: without this the
-  // file floated loose on the Floor instead of waiting in the Unsorted bin.
-  // The scene's own systems (the proposal's, during review); bin mode empties
-  // its scene's systems on purpose, so it answers from the live Floor.
+  // Review supplies its own membership. The live Floor uses the placement
+  // rule shared with the agent's Unsorted read.
   const homeSystems = binScene ? liveSystems : systems
   const currentProject = useGraphStore(s => s.currentProject)
-  const waitingForMap = !reviewScene && projectAwaitsMapping(currentProject,
-    liveSystems.some(system => system.source === 'user' || system.source === 'agent'))
-  const shownSystemIds = useMemo(() => new Set(homeSystems.filter(system => !waitingForMap || system.kind !== 'repository').map(system => system.id)), [homeSystems, waitingForMap])
-  const fileBelongsOnFloor = useCallback(
-    (file: DbFile) => (!!file.systemId && shownSystemIds.has(file.systemId)) || looseFileIds.has(file.id),
-    [looseFileIds, shownSystemIds],
+  const placementProject = reviewScene ? null : currentProject
+  const placement = useMemo(
+    () => floorFilePlacement(homeSystems, looseFileIds, placementProject),
+    [homeSystems, looseFileIds, placementProject],
   )
+  const fileBelongsOnFloor = placement.hasHome
   const bins = useMemo(() => partitionCanvasFiles(binSourceFiles, {
     hasHome: reviewPlacedFileIds
       ? (file: DbFile) => reviewPlacedFileIds.has(file.id)
       : fileBelongsOnFloor,
   }), [binSourceFiles, reviewPlacedFileIds, fileBelongsOnFloor])
 
-  // A Code-first project exposes unplaced files through the bin from the start.
-  const binsHoldUnclassified = !binMode && (waitingForMap || systems.some(system => system.kind !== 'repository'))
+  const binsHoldUnclassified = !binMode && placement.binsHoldUnclassified
   const files = useMemo(
     () => sceneFiles === binSourceFiles && !reviewPlacedFileIds
       ? binsHoldUnclassified ? bins.placed : bins.source
@@ -1863,12 +1858,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
     if (!workspaceId || previous === systemId) return
     useGraphStore.setState(current => ({
-      files: current.files.map(file => file.id === fileId ? { ...file, systemId } : file),
+      files: current.files.map(file => file.id === fileId ? { ...file, systemId, indexedSystemId: undefined } : file),
     }))
     void apiAssignFile(fileId, systemId, workspaceId).catch(error => {
       console.error('[bins] could not move file', error)
       useGraphStore.setState(current => ({
-        files: current.files.map(file => file.id === fileId ? { ...file, systemId: previous } : file),
+        files: current.files.map(file => file.id === fileId ? { ...file, systemId: previous, indexedSystemId: known?.indexedSystemId } : file),
       }))
     })
   }, [holdCameraForGesture])
@@ -1997,7 +1992,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     )) return
 
     useGraphStore.setState(current => ({
-      files: current.files.map(item => item.id === nodeId ? { ...item, systemId: null } : item),
+      files: current.files.map(item => item.id === nodeId ? { ...item, systemId: null, indexedSystemId: previousSystem ? undefined : item.indexedSystemId } : item),
       floorLayouts: current.floorLayouts.filter(
         item => !(item.nodeType === 'file' && item.nodeId === nodeId),
       ),
@@ -2006,7 +2001,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       console.error('[bins] could not return file to the bin', error)
       useGraphStore.setState(current => ({
         files: current.files.map(item =>
-          item.id === nodeId ? { ...item, systemId: previousSystem } : item),
+          item.id === nodeId ? { ...item, systemId: previousSystem, indexedSystemId: file.indexedSystemId } : item),
         floorLayouts: previousLayouts,
       }))
     }

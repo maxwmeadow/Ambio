@@ -92,3 +92,39 @@ test('repository frames show, and files in inferred systems sit in their reposit
   withTimersOff(() => useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: file('d.ts', 'cluster_web_ui'), change: 'created', animate: true } }))
   assert.equal(useGraphStore.getState().files.find(item => item.id === 'd.ts').systemId, 'repo-web', 'a live file lands in its repository too')
 })
+
+test('adopting an inferred system places its existing and newly assigned files live', () => {
+  const child = { id: 'cluster_detail', name: 'Detail', source: 'cluster', parentId: inferred.id }
+  const hidden = { id: 'cluster_other', name: 'Other', source: 'cluster', parentId: null }
+  const snapshot = {
+    workspaceId: 'ws',
+    systems: [authored, inferred, child, hidden],
+    files: [
+      { id: 'direct', systemId: inferred.id },
+      { id: 'descendant', systemId: child.id },
+      { id: 'new', systemId: null },
+      { id: 'elsewhere', systemId: hidden.id },
+    ],
+    infraNodes: [], dependencies: [], floorLayouts: [],
+  }
+  const owners = () => Object.fromEntries(useGraphStore.getState().files.map(file => [file.id, file.systemId]))
+  useGraphStore.getState().applySnapshot(snapshot)
+  assert.deepEqual(owners(), { direct: null, descendant: null, new: null, elsewhere: null })
+
+  const adopted = { ...inferred, source: 'agent' }
+  withTimersOff(() => {
+    const state = useGraphStore.getState()
+    state.applyDbPatch({ type: 'system:upserted', payload: adopted })
+    state.applyDbPatch({ type: 'file:assigned', payload: { fileId: 'new', systemId: adopted.id } })
+    assert.equal(useGraphStore.getState().nodeFx.new.kind, 'enter')
+  })
+  const live = owners()
+  assert.deepEqual(live, { direct: adopted.id, descendant: adopted.id, new: adopted.id, elsewhere: null })
+
+  useGraphStore.getState().applySnapshot({
+    ...snapshot,
+    systems: [authored, adopted, child, hidden],
+    files: snapshot.files.map(file => file.id === 'new' ? { ...file, systemId: adopted.id } : file),
+  })
+  assert.deepEqual(owners(), live)
+})

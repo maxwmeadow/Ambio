@@ -400,6 +400,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   bin pulses once for the first arrival of a burst and stays lit until the
   burst goes quiet. Assignment to a system is when the file arrives on the
   canvas, shown as `ADDED`; moving between systems shows as `MOVED`.
+- The agent's `get_architecture` scope `unclassified` lists the same files as
+  the live Floor's Unsorted bin. When an inferred system becomes visible,
+  its existing files and those of hidden descendants move as part of the
+  same live update. The bin count agrees with a freshly loaded Floor.
 - The Unsorted and Documents windows open directly above their buttons,
   right-aligned to them, wherever the buttons are: they move left when the
   agent or terminal panel is open, by that panel's width.
