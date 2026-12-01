@@ -517,6 +517,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-11-30 `source-control-polish` Simplified the branch header, made the commit message grow with its contents, moved systems into file tooltips, and routed the header editor button to Code. (`codex/source-control-polish`)
 - 2026-11-30 `windows-archd-suite-stall` The full uncached Windows daemon suite passed with per-test output (596 passed, 11 skipped). The saved log also confirmed that the earlier isolated API run had printed PASS before its command was stopped. (`codex/chat-connections`)
 - 2026-11-30 `file-heat-on-floor` Removed the hot/active badges, heat borders, Churn readout, and hotspot scoring and routes. Review Changes remains the history of edits. (`codex/chat-connections`)
 - 2026-11-30 `chat-composer-one-menu` Put Ambio chat's connection and model in the shared client menu, in Client, Connection, Model order. (`codex/chat-connections`)

@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Source Control shows a cleaner branch header and larger change rows.
+  System names are in file tooltips, the commit box grows as you type,
+  and Open in editor takes you to Ambio’s Code workspace.
+
 - Removed the Hot and Active file badges, heat borders, and Churn readout.
   Use Review Changes to revisit recorded edits.
 

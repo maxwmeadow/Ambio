@@ -803,8 +803,10 @@ to API-key billing or another account. Setup and live-account validation:
   `POST /api/checkouts/stage`, `/discard` and `/commit` change them, each
   path checked against those changes and passed as a literal pathspec, one
   index change per project at a time. The popover's `SourceControlChanges`
-  shows the message box, Commit, and Staged Changes / Changes with each
-  file's system from the graph store, opening a file in the source editor.
+  shows the auto-sizing message box, Commit, and Staged Changes / Changes
+  with each file's system from the graph store in its tooltip. Clicking an
+  indexed change opens that file in Code. The title bar opens the same Code
+  workspace as the toolbar Code button.
 - **Talking to the remote** (docs/GIT_WORKFLOW.md stage 1,
   `api/checkout_sync.go`, `gitworktree/sync.go`): `POST
   /api/checkouts/sync` fetches, pulls (`--ff-only`), pushes (never forced)

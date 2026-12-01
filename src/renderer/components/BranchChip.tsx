@@ -1,11 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { CHECKOUTS_CHANGED, REVIEW_BRANCH, useCheckoutStore } from '../store/checkoutStore'
-import { useCommandHandlers } from '../app/commands'
-import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, checkoutName, focusedCheckout, homePath, type OverlayLens, type SyncState } from './checkoutModel'
+import { emitCommand, useCommandHandlers } from '../app/commands'
+import { buildBranchChip, buildBranchRows, buildCheckoutRows, buildRepositoryRows, buildSync, checkoutName, focusedCheckout, type OverlayLens, type SyncState } from './checkoutModel'
 import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
+import { Chevron } from './ui/Chevron'
 import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiListBranches, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
 import { useShowOnMap } from '../canvas/useShowOnMap'
@@ -100,7 +101,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const selectedRow = selectedRepository ? {
     rootId: '',
     name: checkoutName(selectedRepository),
-    path: selectedRepository.path ?? selectedRepository.folder,
     canSwitch: selectedRepository.headState !== 'none' && !selectedRepository.submodule,
     agents: [],
   } : repository ? undefined : floorRow
@@ -412,7 +412,10 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   {selectedRepository?.headState === 'commit' && <ToolButton icon="review" label="Review this branch"
                     onClick={() => setReviewing({ name: selectedRepository.branch, repository })} />}
                   <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(selectedRow.rootId, 'reveal', repository)} />
-                  <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(selectedRow.rootId, 'editor', repository)} />
+                  <ToolButton icon="code" label="Open in editor" hint="Show Ambio’s Code workspace" onClick={() => {
+                    setOpen(false)
+                    emitCommand('view.code')
+                  }} />
                 </div>}
               </div>
               {mainView && selectedRow ? (
@@ -422,12 +425,9 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                     <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
                       aria-expanded={picking} data-open={picking || undefined}
                       disabled={busy === 'branches'} onClick={toggleBranches}>
-                      <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><GitIcon name="chevronDown" size={12} />
+                      <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><Chevron direction={picking ? 'up' : 'down'} />
                     </button>
                   ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>}
-                  {/* Left-to-right marks keep the path's own order while the
-                      ellipsis, set right-to-left, trims its start. */}
-                  <p className="ambio-checkouts__path" title={selectedRow.path}>{'‎'}{homePath(selectedRow.path)}{'‎'}</p>
                   {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
                   {!repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
                 </div>
@@ -548,6 +548,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                 <article className="ambio-checkout ambio-sync" data-focused data-state={sync.state}>
                   <SourceControlChanges key={JSON.stringify([workspaceId, repository])} workspaceId={workspaceId} repository={repository}
                     readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
+                    onOpenFile={() => setOpen(false)}
                     onNotice={(text, done) => { setNotice(text); setNoticeDone(done) }}
                     between={<>
                       {sync.action && !selectedRepository?.submodule && (
@@ -640,7 +641,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                         {row.ambioRun && <ToolButton icon="apply" label={`Apply to ${chip.label}`} hint="bring this run's work in as uncommitted changes" disabled={busy !== null} spinning={busy === `apply:${row.rootId}`} onClick={() => void finishRun(row.rootId, 'apply')} />}
                         {row.ambioRun && <ToolButton icon="trash" label="Discard…" hint="asks before anything is removed" danger disabled={busy !== null} onClick={() => setConfirmDiscard(confirmDiscard === row.rootId ? null : row.rootId)} />}
                         <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(row.rootId, 'reveal', repository)} />
-                        <ToolButton icon="code" label="Open in editor" onClick={() => void openCheckout(row.rootId, 'editor', repository)} />
+                        <ToolButton icon="code" label="Open in external editor" onClick={() => void openCheckout(row.rootId, 'editor', repository)} />
                       </div>
                       {confirmDiscard === row.rootId && (
                         <div className="ambio-worktree__confirm" role="group" aria-label="Confirm discard">
