@@ -559,6 +559,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   and no labels are drawn on boxes; hovering an outlined box names the
   resource and what the box does with it. Touching boxes out of view are
   counted once per edge of the view, and clicking a count fits them into view.
+  Choosing a hosting row frames its host the same way. Both frame in the part
+  of the canvas the sidebar leaves showing, after Properties has made room.
   Selecting a system or file while the sidebar is open lights the rows it
   touches; hovering a lit row says what the selection does with it. All of it
   lasts only while the selection holds, and panning or zooming does no extra

@@ -678,6 +678,17 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await expect(page.locator('.react-flow__node[data-id="host_gateway"]')).toHaveCount(0)
   await sidebar.screenshot({ path: 'test-results/infra-sidebar-hosts.png' })
   await expect(sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Functions host' })).toContainText('1 hosted item')
+  // Choosing a host frames it in the canvas the sidebar leaves showing.
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Where it lands, after Properties has opened and the camera is still.
+  await page.waitForTimeout(1500)
+  const [frame, side, canvas] = await Promise.all([full.boundingBox(), sidebar.boundingBox(), page.locator('[data-ambio-canvas]').first().boundingBox()])
+  expect(frame!.x).toBeGreaterThanOrEqual(side!.x + side!.width)
+  expect(frame!.x + frame!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width)
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Choosing the row also opened Properties; later tests expect it closed.
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().setInspectedNode(null))
+  await expect(page.locator('.ambio-detail-panel')).toHaveCount(0)
   await row.getByRole('button', { name: 'Show Edge host on map' }).click()
   await expect(row).toContainText('empty on the map')
   await expect(empty).toBeVisible()

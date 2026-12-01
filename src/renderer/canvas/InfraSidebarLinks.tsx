@@ -1,11 +1,12 @@
 import React from 'react'
-import { useReactFlow, useStore, useViewport, type Node, type ReactFlowState } from '@xyflow/react'
+import { getViewportForBounds, useReactFlow, useStore, useStoreApi, useViewport, type Node, type ReactFlowState } from '@xyflow/react'
 import type { DbDependency, DbFile, DbSystem } from '../../shared/types'
 import { infraLabel } from '../../shared/infraLabel'
 import { absoluteRects, bodyRect, folderTabOf } from './folderAnchors.ts'
 import type { LivingRect } from './livingEdgeGeometry.ts'
 import { livingVisibilityIndex, type LivingVisibilityOptions } from './livingVisibility.ts'
 import { infraLinks, type InfraLink } from './infraLinks.ts'
+import { infraFramePadding } from './infraFraming.ts'
 import { useGraphStore } from '../store/graphStore'
 
 interface InfraSidebarLinksProps {
@@ -183,7 +184,12 @@ function OffscreenMarkers({ links, nodes, files, systems, containerRef, infraNam
   infraName: string
 }) {
   const { x: vx, y: vy, zoom } = useViewport()
-  const { fitBounds } = useReactFlow()
+  const { setViewport } = useReactFlow()
+  const flow = useStoreApi()
+  const bringIntoView = (bounds: Marker['bounds']) => {
+    const { width, height, minZoom, maxZoom } = flow.getState()
+    void setViewport(getViewportForBounds(atLeast(bounds, 720, 480), width, height, minZoom, maxZoom, infraFramePadding()), { duration: 500 })
+  }
 
   const nameOf = React.useMemo(() => {
     const names = new Map<string, string>()
@@ -274,7 +280,7 @@ function OffscreenMarkers({ links, nodes, files, systems, containerRef, infraNam
             data-side={marker.side}
             style={{ transform: `translate(${marker.x}px, ${marker.y}px) ${MARKER_ANCHOR[marker.side]}` }}
             title={`Also uses ${infraName}: ${shown}. Click to bring ${marker.count === 1 ? 'it' : 'them'} into view.`}
-            onClick={() => void fitBounds(atLeast(marker.bounds, 720, 480), { padding: 0.2, duration: 500 })}>
+            onClick={() => bringIntoView(marker.bounds)}>
             {marker.side === 'left' && <span aria-hidden="true">{MARKER_ARROW.left}</span>}
             <span>{marker.count === 1 ? marker.names[0] : `${marker.count} more`}</span>
             {marker.side !== 'left' && <span aria-hidden="true">{MARKER_ARROW[marker.side]}</span>}

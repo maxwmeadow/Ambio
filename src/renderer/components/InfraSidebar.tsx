@@ -11,6 +11,7 @@ import { useRegistryStore } from '../store/registryStore'
 import { CATEGORY_GLYPHS } from '../canvas/nodes/infraIcons'
 import { fileName, holdsSystems, readDetectedBy, roleLabel, unresolvedText } from '../canvas/infraRoles'
 import { infraLinks } from '../canvas/infraLinks'
+import { infraFramePadding, whenCanvasSettles } from '../canvas/infraFraming'
 import { CreateInfraDialog } from './CreateInfraDialog'
 import { currentPlatform, useCommandHandlers } from '../app/commands'
 import { COMMANDS, formatAccelerator } from '../../shared/appMenu'
@@ -142,9 +143,13 @@ export function InfraSidebar() {
     }
     setSelectedInfra(node.id)
     setInspectedNode(node.id)
-    // Hosting is on the canvas as well: bring its frame into view.
+    // Hosting is on the canvas as well: bring its frame into view, beside
+    // the sidebar rather than under it, once Properties has made its room.
     if (holdsSystems(node) && node.status !== 'proposed') {
-      void fitView({ nodes: [{ id: node.id }], padding: 0.3, duration: 500, maxZoom: 1 })
+      whenCanvasSettles(() => {
+        if (useGraphStore.getState().selectedInfraId !== node.id) return
+        void fitView({ nodes: [{ id: node.id }], padding: infraFramePadding(), duration: 500, maxZoom: 1 })
+      })
     }
   }
 
