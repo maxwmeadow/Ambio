@@ -82,10 +82,10 @@ reader.on('line', async line => {
       // Match agy's lifecycle: original returns before the replacement reply.
       send({ id: promptId, result: { stopReason: 'end_turn', usage } })
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Corrected ' } })
-      setTimeout(() => {
-        update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply.' } })
-        send({ id, result: { stopReason: 'end_turn', usage } })
-      }, 400)
+      if (activityGate) await waitForActivity('reply')
+      else await new Promise(resolve => setTimeout(resolve, 400))
+      update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'fixture reply.' } })
+      send({ id, result: { stopReason: 'end_turn', usage } })
       return
     }
     promptId = id

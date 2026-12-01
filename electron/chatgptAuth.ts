@@ -9,6 +9,125 @@ const ISSUER = 'https://auth.openai.com'
 const RESOURCE = 'https://api.openai.com/v1'
 const DYNAMIC_CLIENT = 'dynamic_agent_client'
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct'
+const AMBIO_ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128"><rect width="128" height="128" rx="26" fill="#244b45"/><path fill="#f5f3ed" d="M17 108 48 31Q52 20 62 20V40L49 74Q56 68 64 68Q72 68 79 74L66 40V20Q76 20 80 31L111 108H89L85 96Q80 83 64 83Q48 83 43 96L39 108Z"/></svg>'
+const FAVICON_DATA_URI = `data:image/svg+xml,${encodeURIComponent(AMBIO_ICON_SVG)}`
+const CALLBACK_CSP = "default-src 'none'; style-src 'unsafe-inline'; img-src data:"
+
+type CallbackPageKind = 'success' | 'incomplete' | 'invalid'
+
+const CALLBACK_PAGES: Record<CallbackPageKind, {
+  title: string
+  heading: string
+  message: string
+  tone: 'ok' | 'error'
+}> = {
+  success: {
+    title: 'Sign-in received - Ambio',
+    heading: 'Sign-in received',
+    message: 'Return to Ambio to finish connecting. You can close this tab.',
+    tone: 'ok',
+  },
+  incomplete: {
+    title: 'Sign-in not completed - Ambio',
+    heading: 'Sign-in was not completed',
+    message: 'Return to Ambio to try again. You can close this tab.',
+    tone: 'error',
+  },
+  invalid: {
+    title: 'Invalid sign-in link - Ambio',
+    heading: 'Invalid sign-in link',
+    message: 'This callback link is invalid or has expired. Return to Ambio to sign in again.',
+    tone: 'error',
+  },
+}
+
+function callbackPage(kind: CallbackPageKind): string {
+  const page = CALLBACK_PAGES[kind]
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>${page.title}</title>
+<link rel="icon" type="image/svg+xml" href="${FAVICON_DATA_URI}">
+<style>
+  :root {
+    --bg: #f5f4ed;
+    --card: #fbfaf6;
+    --border: #d8ddd4;
+    --text: #213c30;
+    --muted: #5f6e64;
+  }
+  [data-tone="error"] {
+    --border: #dec6bd;
+    --text: #6e3120;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a;
+      --card: #1b1e21;
+      --border: #2c3035;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+    }
+    [data-tone="error"] {
+      --border: #4b2d2d;
+      --text: #fca5a5;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    display: grid;
+    place-items: center;
+    padding: 24px;
+    background: var(--bg);
+    color: var(--text);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  main {
+    width: 100%;
+    max-width: 380px;
+    padding: 28px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+  .mark {
+    width: 36px;
+    height: 36px;
+    margin-bottom: 18px;
+  }
+  .mark svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  h1 {
+    margin: 0 0 8px;
+    font-size: 18px;
+    font-weight: 600;
+    line-height: 1.3;
+  }
+  p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.55;
+  }
+</style>
+</head>
+<body>
+  <main data-tone="${page.tone}">
+    <div class="mark" aria-hidden="true">${AMBIO_ICON_SVG}</div>
+    <h1>${page.heading}</h1>
+    <p>${page.message}</p>
+  </main>
+</body>
+</html>`
+}
 
 interface Tokens {
   accessToken: string
@@ -99,7 +218,7 @@ export class ChatGPTAuth {
   }
   private selected(store: Store): Profile {
     const profile = store.profiles.find(item => item.id === store.activeId)
-    if (!profile) throw new Error('Connect a ChatGPT account in Settings → Agents first.')
+    if (!profile) throw new Error('Connect a ChatGPT account in Settings → Connections first.')
     return profile
   }
   private async request(url: string, init: RequestInit = {}): Promise<Response> {
@@ -184,18 +303,25 @@ export class ChatGPTAuth {
           controller.signal.addEventListener('abort', abort, { once: true })
           if (controller.signal.aborted) abort()
           server.on('request', (request, response) => {
-            response.setHeader('Cache-Control', 'no-store')
-            response.setHeader('Content-Security-Policy', "default-src 'none'")
+            const send = (status: number, kind: CallbackPageKind) => {
+              response.writeHead(status, {
+                'Cache-Control': 'no-store',
+                'Content-Security-Policy': CALLBACK_CSP,
+                'Content-Type': 'text/html; charset=utf-8',
+                'Referrer-Policy': 'no-referrer',
+                'X-Content-Type-Options': 'nosniff',
+              }).end(callbackPage(kind))
+            }
             const url = new URL(request.url ?? '/', redirectUri)
             if (done || request.method !== 'GET' || request.headers.host !== `127.0.0.1:${port}` || url.pathname !== '/auth/callback' || url.searchParams.get('state') !== state) {
-              response.writeHead(400).end('Invalid sign-in callback.'); return
+              send(400, 'invalid'); return
             }
             const clientId = url.searchParams.get('client_id') ?? issuedClient
             if (url.searchParams.has('error') || !url.searchParams.get('code') || !clientId || clientId === DYNAMIC_CLIENT || (issuedClient && issuedClient !== clientId)) {
-              done = true; response.writeHead(400).end('Sign-in was not completed. Return to Ambio.'); reject(new Error('ChatGPT sign-in was not approved or returned a different registration.')); return
+              done = true; send(400, 'incomplete'); reject(new Error('ChatGPT sign-in was not approved or returned a different registration.')); return
             }
             done = true
-            response.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Sign-in received. Return to Ambio to finish connecting.')
+            send(200, 'success')
             resolve({ code: url.searchParams.get('code')!, clientId })
           })
         })
@@ -298,7 +424,7 @@ export class ChatGPTAuth {
     return this.exclusive(async () => {
       const store = this.read()
       const profile = store.profiles.find(item => item.id === profileId && item.subject)
-      if (!profile) throw new Error('This ChatGPT connection is unavailable. Reconnect it in Model services.')
+      if (!profile) throw new Error('This ChatGPT connection is unavailable. Reconnect it in Settings → Connections.')
       return this.access(store, profile)
     })
   }

@@ -202,25 +202,17 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await panel.getByRole('button', { name: 'Queue next message', exact: true }).click()
     await panel.getByRole('list', { name: 'Queued messages' }).getByRole('button', { name: 'Steer now', exact: true }).click()
     await expect.poll(() => captured().some(item => item.steering === 'Use the corrected instruction')).toBe(true)
-    await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).at(-1)?.state).toBe('completed')
-    const runs = await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))
-    expect(runs[0].transport).toBe('acp')
-    expect(runs[0].thinking).toBe('low')
-    const events = await page.evaluate(key => window.ambio.listDeliveryEvents('demo', key), runs[0].key)
-    expect(events.filter(event => event.kind === 'text').map(event => [event.id?.startsWith('live:'), event.text, event.live])).toEqual([[true, 'Corrected fixture reply.', undefined]])
-    expect(events.filter(event => event.id === 'edit')).toHaveLength(1)
-    expect(events.some(event => 'content' in event)).toBe(false)
-    // Three prompts used tokens: the /goal command, the request and the correction.
-    expect(runs[0].usage).toMatchObject({ inputTokens: 300, outputTokens: 21 })
-    await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Corrected fixture reply.')
+    const runKey = (await page.evaluate(() => window.ambio.listDeliveryRuns('demo')))[0].key
+    const runEvents = () => page.evaluate(key => window.ambio.listDeliveryEvents('demo', key), runKey)
+    await expect.poll(async () => (await runEvents()).some(event => event.kind === 'text' && event.live && event.text === 'Corrected')).toBe(true)
     const turnCard = panel.locator('.ambio-turn').first()
-    await expect(turnCard.getByText('Corrected fixture reply.')).toHaveCount(0)
     await turnCard.evaluate(card => {
       const fold = card.querySelector<HTMLDetailsElement>('.ambio-turn__fold')!
       const body = fold.querySelector('.ambio-turn__fold-body')!
-      const presentation = { animatedClose: false, firstText: '', answeredWhileOpen: false }
+      const presentation = { animatedClose: false, firstText: '', answeredWhileOpen: false, textInWork: false }
       Object.assign(window, { presentation })
       const observer = new MutationObserver(() => {
+        presentation.textInWork ||= !!card.querySelector('.ambio-turn__work > li[data-kind="text"]')?.textContent?.includes('Corrected')
         const text = card.querySelector(':scope > .ambio-inbox__prose')?.textContent?.trim()
         if (!text) return
         presentation.firstText = text
@@ -234,13 +226,32 @@ test('Antigravity uses its reported model route, asks permission and finishes st
       }
       requestAnimationFrame(watch)
     })
+    // The history poll can see the saved reply before activity polling catches
+    // up. Hold the last provider chunk to force those snapshots out of order.
+    const savedHistory = page.waitForResponse(async response => response.url().includes('/api/canvas/history') &&
+      (await response.json()).messages?.some((message: any) => message.reply?.body === 'Corrected fixture reply.'))
     orders[0].status = 'answered'
     orders[0].reply = { body: 'Corrected fixture reply.', agent: 'antigravity-cli', createdAt: Date.now() }
+    await savedHistory
+    await expect(turnCard.locator('.ambio-turn__fold')).toHaveJSProperty('open', true)
+    await expect(turnCard.getByText('Corrected', { exact: true })).toHaveCount(0)
+    fs.writeFileSync(`${activityGate}-reply`, '')
+    await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).at(-1)?.state).toBe('completed')
+    const runs = await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))
+    expect(runs[0].transport).toBe('acp')
+    expect(runs[0].thinking).toBe('low')
+    const events = await runEvents()
+    expect(events.filter(event => event.kind === 'text').map(event => [event.id?.startsWith('live:'), event.text, event.live])).toEqual([[true, 'Corrected fixture reply.', undefined]])
+    expect(events.filter(event => event.id === 'edit')).toHaveLength(1)
+    expect(events.some(event => 'content' in event)).toBe(false)
+    // Three prompts used tokens: the /goal command, the request and the correction.
+    expect(runs[0].usage).toMatchObject({ inputTokens: 300, outputTokens: 21 })
+    await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Corrected fixture reply.')
     const finished = panel.locator('.ambio-turn[data-state="answered"]').first()
     const disclosure = finished.locator('.ambio-turn__fold > summary')
     await expect(disclosure).toHaveText(/Worked for .* steps/)
     await expect(finished.getByText('Corrected fixture reply.')).toHaveCount(1)
-    await expect.poll(() => page.evaluate(() => (window as any).presentation)).toEqual({ animatedClose: true, firstText: 'Corrected', answeredWhileOpen: false })
+    await expect.poll(() => page.evaluate(() => (window as any).presentation)).toEqual({ animatedClose: true, firstText: 'Corrected', answeredWhileOpen: false, textInWork: false })
     await expect(finished.locator('.ambio-turn__thinking')).toHaveCount(2)
     await expect(finished.locator('.ambio-turn__thinking').first()).toBeHidden()
     await disclosure.click()

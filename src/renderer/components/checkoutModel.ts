@@ -379,11 +379,6 @@ export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' 
   return { ...base, state: 'current', headline: 'Up to date', detail: `Nothing to pull from or push to ${upstream}.`, remote: upstream }
 }
 
-/** A path with the home folder written as ~, as terminals show it. */
-export function homePath(path: string): string {
-  return path.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[\\/])/, '~')
-}
-
 export interface BranchRow {
   name: string
   /** The Floor is on it. */

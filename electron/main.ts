@@ -1,5 +1,6 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
@@ -80,6 +81,7 @@ import {
   refreshProjectDiskState,
   relocateProjectConfig,
   readResumeProjectId,
+  readRecentProjectDiskState,
   removeProjectData,
   writeResumeProjectId,
 } from './projectRegistry'
@@ -120,8 +122,12 @@ const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
 interface ArchdPorts { api: number; ws: number; runtime: number }
 const PREFERRED_PORTS: ArchdPorts = { api: 7743, ws: 7744, runtime: 7745 }
 let archdPorts: ArchdPorts = { ...PREFERRED_PORTS }
+let archdPortsConfirmed = false
+let archdStartup: Promise<void> | undefined
+let archdPortPublication: Promise<void> | undefined
 
 function setArchdPorts(next: ArchdPorts): void {
+  archdPortsConfirmed = true
   if (next.api === archdPorts.api && next.ws === archdPorts.ws && next.runtime === archdPorts.runtime) return
   archdPorts = next
   console.log(`[main] archd ports: api ${next.api}, ws ${next.ws}, runtime ${next.runtime}`)
@@ -147,6 +153,17 @@ process.on('uncaughtException', error => console.error('[main] uncaught exceptio
 process.on('unhandledRejection', reason => console.error('[main] unhandled rejection:', reason))
 
 let mainWindow: BrowserWindow | null = null
+const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
+
+function isMainRenderer(contents: Electron.WebContents | null, url: string | undefined, isMainFrame: boolean): boolean {
+  if (contents !== mainWindow?.webContents || !isMainFrame || !url) return false
+  const page = new URL(url)
+  page.search = ''
+  page.hash = ''
+  return DEV_SERVER_URL
+    ? page.origin === new URL(DEV_SERVER_URL).origin
+    : page.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
+}
 let spellingMenuId = 0
 let spellingMenu: { id: number; word: string; suggestions: string[] } | undefined
 function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
@@ -465,16 +482,13 @@ function mcpServerPath(): string {
 }
 
 /**
- * How an agent starts Ambio's MCP server. A packaged install runs it on
- * Ambio's own bundled runtime through `archd mcp-run`, so nobody has to
- * install Node. A development checkout keeps using the developer's Node,
- * which runs the TypeScript source directly.
+ * Use archd as the launcher so the MCP server can start the backend on demand.
+ * Packaged installs run the bundle on Electron's Node. Development checkouts
+ * use the developer's Node to run the TypeScript source.
  */
 function mcpLaunchSpec(): { command: string; args: string[] } {
-  if (app.isPackaged) {
-    return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, mcpServerPath()] }
-  }
-  return { command: resolveNodeCommand(), args: [mcpServerPath()] }
+  const runtime = app.isPackaged ? process.execPath : resolveNodeCommand()
+  return { command: archdBinaryPath(), args: ['mcp-run', runtime, mcpServerPath()] }
 }
 
 // ─── Ambio tools ─────────────────────────────────────────────────────────────
@@ -532,6 +546,7 @@ function installAmbioTools(hosts = buildHosts(undefined, undefined, process.plat
 
 function startArchd(): void {
   if (archdProcess) return
+  archdPortsConfirmed = false
 
   const binary = archdBinaryPath()
   if (!fs.existsSync(binary)) {
@@ -588,10 +603,12 @@ function startArchd(): void {
   archdProcess.on('error', (error) => {
     reportArchdLaunchError(binary, error)
     archdProcess = null
+    archdPortsConfirmed = false
   })
   archdProcess.on('exit', (code, signal) => {
     console.log(`[main] archd exited with code ${code}${signal ? ` (${signal})` : ''}`)
     archdProcess = null
+    archdPortsConfirmed = false
     if (quitting) return
     // Exit 3: another archd already holds this data folder (an agent started
     // one a moment earlier). Use it rather than treating this as a crash.
@@ -607,7 +624,7 @@ function startArchd(): void {
   })
 
   console.log('[main] archd started, pid:', archdProcess.pid)
-  void adoptSpawnedPorts(archdProcess.pid)
+  archdPortPublication = adoptSpawnedPorts(archdProcess.pid)
 }
 
 // ─── Attaching to a daemon that is already running ─────────────────────────
@@ -709,13 +726,13 @@ function watchAttachedDaemon(): void {
 async function adoptSpawnedPorts(pid: number | undefined): Promise<void> {
   if (!pid) return
   const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
+  while (archdProcess?.pid === pid && Date.now() < deadline) {
     const running = readDaemonFile()
     if (running?.pid === pid) {
       setArchdPorts(running.ports)
       return
     }
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, 50))
   }
 }
 
@@ -781,27 +798,19 @@ function handleArchdCrash(code: number | null): void {
   }, delay)
 }
 
-/** Resolves once archd answers HTTP at all; a 401 still proves it is listening. */
-async function waitForArchd(timeoutMs = 10_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (!archdProcess && !attachedDaemon) return false
-    try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace-scope/health`, { signal: AbortSignal.timeout(1000) })
-      return true
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 250))
-    }
-  }
-  return false
+async function publishedArchdPorts(): Promise<ArchdPorts | null> {
+  await archdStartup
+  await archdPortPublication
+  return archdPortsConfirmed ? archdPorts : null
 }
 
 async function reattachActiveProject(): Promise<void> {
-  if (!(await waitForArchd())) return
+  const ports = await publishedArchdPorts()
+  if (!ports) return
   const project = activeProject
   if (project) {
     try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace`, {
+      await fetch(`http://127.0.0.1:${ports.api}/api/workspace`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readDaemonToken()}` },
         body: JSON.stringify({
@@ -1011,6 +1020,7 @@ function createWindow(): void {
     console.error(`[main] renderer failed to load: ${code} ${desc} url=${url}`)
   })
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     console.error('[main] renderer process gone:', details.reason, details.exitCode)
@@ -1020,12 +1030,14 @@ function createWindow(): void {
   })
 
   mainWindow.on('closed', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     mainWindow = null
     void agentSignIn?.cancelAll()
   })
   mainWindow.webContents.on('did-start-loading', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
   })
@@ -1171,14 +1183,25 @@ function setupIPC(): void {
   const trustedMainHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
       const frame = event.senderFrame
-      const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
-      const page = frame ? new URL(frame.url) : undefined
-      if (page) { page.search = ''; page.hash = '' }
-      const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
+      if (!isMainRenderer(event.sender, frame?.url, frame === event.sender.mainFrame)) throw new Error('Untrusted app request.')
       return handler(...args)
     })
   }
+  trustedMainHandler('dictation:begin', async (id: unknown) => {
+    dictation.begin(id)
+    try {
+      if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) {
+        throw new Error('Microphone access is off. Allow Ambio in System Settings → Privacy & Security → Microphone.')
+      }
+    } catch (error) {
+      dictation.cancel(id)
+      throw error
+    }
+  })
+  trustedMainHandler('dictation:captured', (id: unknown) => dictation.captured(id))
+  trustedMainHandler('dictation:preview', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary, 'preview'))
+  trustedMainHandler('dictation:transcribe', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary))
+  trustedMainHandler('dictation:cancel', (id: unknown) => dictation.cancel(id))
   const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     trustedMainHandler(channel, (...args) => {
       if (IS_E2E && channel !== 'chatgpt:state') throw new Error('Live ChatGPT operations are disabled in automated app tests.')
@@ -1391,6 +1414,7 @@ function setupIPC(): void {
       detail: 'Every project map, layout, sheet and change history, your settings, and the logs are deleted from this computer, and Ambio restarts. Your code is not touched. Agent connections stay until you remove them in Settings → Agents.',
     })
     if (answer.response !== 0) return false
+    dictation.reset()
     chatgpt.cancelSignIn()
     quitting = true
     await agentChat?.close()
@@ -1504,7 +1528,11 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => loadRecentProjects().map(refreshProjectDiskState))
+  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:get-recent', (_event, projectId: string) => {
+    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    return project ? readRecentProjectDiskState(project) : null
+  })
 
   ipcMain.handle('project:get-resume-id', () =>
     readAppSettings().reopenLastProject ? readResumeProjectId(SETTINGS_FILE) : null)
@@ -2487,6 +2515,7 @@ function setupIPC(): void {
   // Where archd is listening, read synchronously once at renderer start and
   // pushed as 'archd:ports' if it changes.
   ipcMain.on('archd:ports-sync', event => { event.returnValue = archdPorts })
+  ipcMain.handle('archd:ports-ready', () => IS_E2E && !IS_E2E_EDITOR_OPEN ? archdPorts : publishedArchdPorts())
 
   ipcMain.handle('window:zoom', (_event, action: 'in' | 'out' | 'reset') => {
     const current = readAppSettings().uiZoom
@@ -2714,6 +2743,19 @@ app.on('open-url', (event, url) => {
 })
 if (app.isPackaged && !IS_E2E) app.setAsDefaultProtocolClient('ambio')
 
+async function refreshStartupIntegrations(): Promise<void> {
+  linuxDesktopIntegration('refresh')
+  const launch = mcpLaunchSpec()
+  const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
+  for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
+    // Let IPC for the first screen run between host config reads and writes.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (quitting) return
+    try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+    try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
+  }
+}
+
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
   // The capability stays in main; only requests to our fixed loopback daemon
@@ -2728,7 +2770,7 @@ app.whenReady().then(() => {
     (details, callback) => {
       if (details.webContentsId !== mainWindow?.webContents.id) { callback({ requestHeaders: details.requestHeaders }); return }
       const port = Number(new URL(details.url).port)
-      if (port !== archdPorts.api && port !== archdPorts.ws) { callback({ requestHeaders: details.requestHeaders }); return }
+      if (!archdPortsConfirmed || (port !== archdPorts.api && port !== archdPorts.ws)) { callback({ requestHeaders: details.requestHeaders }); return }
       const frameUrl = details.frame?.url
       if (frameUrl && !frameUrl.startsWith('file://') && !(DEV_SERVER_URL && new URL(frameUrl).origin === new URL(DEV_SERVER_URL).origin)) {
         callback({ requestHeaders: details.requestHeaders }); return
@@ -2737,15 +2779,26 @@ app.whenReady().then(() => {
       callback({ requestHeaders: details.requestHeaders })
     },
   )
-  // Ambio needs no camera, microphone, location, notifications or similar.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  // The composer opens its microphone stream during a user-initiated capture.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const media = 'mediaTypes' in details ? details.mediaTypes : undefined
+    callback(permission === 'media' && dictation.wantsMicrophone && media?.length === 1 && media[0] === 'audio'
+      && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
+  })
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && dictation.wantsMicrophone && details.mediaType === 'audio'
+    && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
 
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
   try { purgeExpiredTrash(DATA_DIR) } catch (error) { console.error('[main] trash purge failed', error) }
+  setupIPC()
   if (!mainWindow) createWindow()
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) archdStartup = startOrAttachArchd()
   if (!IS_E2E) {
+    mainWindow?.webContents.once('did-finish-load', () => {
+      void refreshStartupIntegrations().catch(error => console.error('[main] startup integration refresh failed', error))
+    })
     if (process.platform === 'darwin') app.dock?.setIcon(brandImage('icon.png'))
     const trayImage = brandImage(process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png')
     if (process.platform === 'darwin') trayImage.setTemplateImage(true)
@@ -2760,24 +2813,12 @@ app.whenReady().then(() => {
     tray.on('click', revealWindow)
     tray.on('double-click', revealWindow)
   }
-  setupIPC()
-  if (!IS_E2E) linuxDesktopIntegration('refresh')
-  // Agents launch whichever Ambio last wrote their `ambio` entry; point the
-  // ones that launch an Ambio server at this one, as Ambio tools already is.
-  if (!IS_E2E) {
-    const launch = mcpLaunchSpec()
-    for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
-      try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
-      try { refreshAgentGuidance(host, loadRecentProjects().map(project => project.rootPath).filter(Boolean)) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
-    }
-  }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
   if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
     void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))
   }
   refreshApplicationMenu()
   initUpdates(() => mainWindow, app.isPackaged && !IS_E2E, () => readAppSettings().checkForUpdates)
-  if (!IS_E2E || IS_E2E_EDITOR_OPEN) void startOrAttachArchd()
   // Launched as `ambio <path>` or through a link (Windows/Linux pass both
   // on the command line). Development passes the app directory; skip it.
   if (!IS_E2E || IS_E2E_EDITOR_OPEN) {
@@ -2799,6 +2840,7 @@ app.on('window-all-closed', () => {
 
 let chatShutdownComplete = false
 app.on('before-quit', event => {
+  dictation.reset()
   terminals.close()
   if (!chatShutdownComplete) {
     event.preventDefault()
@@ -2814,6 +2856,7 @@ app.on('before-quit', event => {
 })
 
 const shutdownOnSignal = () => {
+  dictation.reset()
   terminals.close()
   quitting = true
   void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { stopArchd(); process.exit(0) })

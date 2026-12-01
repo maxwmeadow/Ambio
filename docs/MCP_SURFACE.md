@@ -30,13 +30,11 @@ This is deliberate. A single polymorphic `query_anything` tool trades a token
 saving for a worse one: a giant discriminated union costs more schema than the
 tools it replaced, and models select from it badly.
 
-## Nothing was removed
+## Legacy routing
 
-**All 58 legacy handlers still execute.** `mcp/toolRouting.ts` rewrites a
-consolidated call into the legacy call that already implements it, and unknown
-names fall through untouched - so an existing agent configuration calling
-`create_system` directly still works. The handlers are simply no longer
-*advertised*, which is where the cost was.
+`mcp/toolRouting.ts` rewrites a consolidated call into the handler that
+implements it. Older calls like `create_system` still reach their handlers
+directly. The tool listing advertises the consolidated surface.
 
 That includes every architecture-curation tool. The indexer gets you most of
 the way and cannot know the architecture in the human's head; an agent fixing
@@ -76,12 +74,11 @@ top-level systems, or with `path` one system's uses and users with its heaviest
 file links (about 2,800 tokens for 100 file rows before, 550 for every crossing
 now). `infra` is one line per node by role, with how much is recorded; `path`
 opens one node's full profile, and `edit_infra` takes a node's name as `id`.
-overview, systems, system_files, node,
-neighbors, files, unclassified, family, dependency_graph, infra_for_files and
-hotspots still route. `edit_sheet` `get` returns only what the sheet changes,
-each with its approval, and names what it shows for context
-(`mcp/sheetView.ts`): a Floor copy with 50 systems and one drawn change went
-from about 15,900 tokens to 190. `compare` returns the revision, token and each
+overview, systems, system_files, node, neighbors, files, unclassified, family,
+dependency_graph, and infra_for_files still route. `edit_sheet` `get` returns
+only what the sheet changes, each with its approval, and names what it shows
+for context (`mcp/sheetView.ts`). A Floor copy with 50 systems and one drawn
+change went from about 15,900 tokens to 190. `compare` returns the revision, token and each
 difference with the `nodeId` that `bind` and `apply_nesting` take, parents
 named (about 3,600 tokens to 155); `bind` takes the live file or system by path.
 A sheet sent with a request reaches the prompt as its frozen build plan, notes
@@ -145,7 +142,7 @@ connect, and 3,800 on 2026-10-20 when proposals learned where they belong:
 `plan_element` parent/owns, `edit_sheet` move/rename, and 3,900 when
 investigation runs could run against a server. Raise it only for a new
 capability, never for wording),
-no merged-away name re-advertised, every legacy handler still present, and no
+no merged-away name re-advertised, routing for supported operations, and no
 tool description over 460 characters.
 
 ## Migration

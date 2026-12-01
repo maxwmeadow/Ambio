@@ -1,6 +1,6 @@
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
-import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect } from 'react'
 import { useReactFlow } from '@xyflow/react'
 import { useGraphStore } from '../store/graphStore'
 import { SendToAgentDialog } from './SendToAgentDialog'
@@ -17,8 +17,9 @@ import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
 import { SessionStrip, CLOSE_AGENT_PANEL } from './SessionStrip'
 import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
+import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
-import { usePresence } from './ui/usePresence'
+import { useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
@@ -45,62 +46,33 @@ export function Toolbar({
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
   const projectName = useGraphStore(s => s.currentProject?.name)
-  const [sidebar, setSidebar] = useState<'agent' | 'terminal' | null>(null)
-  const sidebarPresence = usePresence(sidebar !== null)
-  const lastSidebar = useRef(sidebar)
-  useLayoutEffect(() => { if (sidebar) lastSidebar.current = sidebar }, [sidebar])
-  const shownSidebar = sidebarPresence.mounted ? sidebar ?? lastSidebar.current : null
-  const agentMsgOpen = sidebar === 'agent'
-  const terminalOpen = sidebar === 'terminal'
-  const clampSidebarWidth = (width: number) => Math.round(Math.max(360, Math.min(window.innerWidth * .85, width)))
-  const [sidebarWidth, setSidebarWidth] = useState(() => {
-    try { return clampSidebarWidth(Number(localStorage.getItem('ambio:sidebar-width') || localStorage.getItem('ambio:terminal-width') || localStorage.getItem('ambio:inbox-width')) || 560) }
-    catch { return 560 }
-  })
-  const resizeSidebar = (width: number) => setSidebarWidth(clampSidebarWidth(width))
-  useLayoutEffect(() => {
-    const style = document.documentElement.style
-    style.setProperty('--workbench-sidebar-width', `${sidebarWidth}px`)
-    return () => { style.removeProperty('--workbench-sidebar-width') }
-  }, [sidebarWidth])
-  useLayoutEffect(() => {
-    const root = document.documentElement
-    root.dataset.workbenchSidebarState = sidebarPresence.closing ? 'closing' : sidebarPresence.mounted ? 'open' : 'closed'
-    return () => { delete root.dataset.workbenchSidebarState }
-  }, [sidebarPresence.mounted, sidebarPresence.closing])
-  useEffect(() => { try { localStorage.setItem('ambio:sidebar-width', String(sidebarWidth)) } catch { /* session only */ } }, [sidebarWidth])
-  useEffect(() => {
-    const fit = () => setSidebarWidth(width => clampSidebarWidth(width))
-    window.addEventListener('resize', fit)
-    return () => window.removeEventListener('resize', fit)
-  }, [])
-  const [terminalMounted, setTerminalMounted] = useState(false)
+  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars()
+  const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
+  const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)
-  useEffect(() => { if (requestedConversation?.workspaceId === workspaceId) setSidebar('agent') }, [requestedConversation, workspaceId])
   // A session square folds the panel away when its conversation is the one open.
   useEffect(() => {
-    const close = () => setSidebar(current => current === 'agent' ? null : current)
+    const close = () => setOpen('agent', false)
     window.addEventListener(CLOSE_AGENT_PANEL, close)
     return () => window.removeEventListener(CLOSE_AGENT_PANEL, close)
-  }, [])
+  }, [setOpen])
   const queuedMsgs = useConversationPreferences(s => s.attention[workspaceId] ?? 0)
 
   useEffect(() => {
-    setTerminalMounted(false)
-    setSidebar(useConversationPreferences.getState().requested?.workspaceId === workspaceId ? 'agent' : null)
+    reset(useConversationPreferences.getState().requested?.workspaceId === workspaceId)
     if (!workspaceId) return
     void refreshInbox(workspaceId)
     const timer = setInterval(() => { void useSheetStore.getState().fetchSheets(workspaceId) }, 5000)
     return () => clearInterval(timer)
-  }, [workspaceId])
+  }, [workspaceId, reset])
+  useEffect(() => {
+    if (requestedConversation?.workspaceId === workspaceId) setOpen('agent', true)
+  }, [requestedConversation, workspaceId, setOpen])
 
   useCommandHandlers(covered ? {} : {
     'view.map': () => useSourcePreviewStore.getState().hide(),
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
-    'view.terminal': () => {
-      setTerminalMounted(true)
-      setSidebar(current => current === 'terminal' ? null : 'terminal')
-    },
+    'view.terminal': () => setOpen('terminal'),
     'view.fitView': () => fitView({ padding: 0.15, duration: 850 }),
     // Frames what is selected; with nothing selected it frames the inspected node.
     'view.zoomSelection': () => {
@@ -113,10 +85,10 @@ export function Toolbar({
   })
 
   useEffect(() => {
-    const openDispatch = () => setSidebar('agent')
+    const openDispatch = () => setOpen('agent', true)
     window.addEventListener('ambio:open-agent-dispatch', openDispatch)
     return () => window.removeEventListener('ambio:open-agent-dispatch', openDispatch)
-  }, [])
+  }, [setOpen])
   useEffect(() => { if (!covered) void window.ambio?.setTitleBarHeight?.(34) }, [covered])
 
   return (
@@ -134,10 +106,7 @@ export function Toolbar({
         {/* Project and view tools on the left, search and panel controls on the right. */}
         <div className="ambio-command-strip__start">
           <div className="ambio-location" aria-label="Where you are">
-            {projectName && <div className="ambio-project-readout" aria-label="Current project" title={projectName}>
-              <span>Project</span>
-              <strong>{projectName}</strong>
-            </div>}
+            {projectName && <ProjectSwitcher key={workspaceId} workspaceId={workspaceId} projectName={projectName} />}
             {/* Boundaried: a malformed checkouts response once blanked the whole
                 workbench through the panel this replaced. */}
             <ErrorBoundary fallback={null}>
@@ -218,17 +187,16 @@ export function Toolbar({
               <InboxIcon name="search" size={14} />
             </ChromeButton>
           </div>
-          {/* One panel slot on the right edge: Terminal or the agent. */}
-          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Right panel">
+          <div className="ambio-command-group ambio-segmented" role="group" aria-label="Right panels">
             <ChromeButton onClick={() => emitCommand('view.terminal')} label="Terminal" active={terminalOpen} ariaExpanded={terminalOpen}>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m4 5 6 6-6 6M12 19h8" /></svg>
             </ChromeButton>
             <ChromeButton
-              onClick={() => setSidebar(current => current === 'agent' ? null : 'agent')}
+              onClick={() => setOpen('agent')}
               label={queuedMsgs > 0 ? `Message agent (${queuedMsgs} ${queuedMsgs === 1 ? 'unread conversation' : 'unread conversations'})` : 'Message agent'}
               visualLabel="Message agent"
-              active={agentMsgOpen || queuedMsgs > 0}
-              ariaExpanded={agentMsgOpen}
+              active={agentOpen || queuedMsgs > 0}
+              ariaExpanded={agentOpen}
             >
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
@@ -247,11 +215,19 @@ export function Toolbar({
       <FloorBranchLabel />
       <BranchMapNotices />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
-      <div className="ambio-workbench-sidebar" hidden={!sidebarPresence.mounted} data-code-view={codeOpen || undefined}
-        data-closing={sidebarPresence.closing || undefined}
-        aria-hidden={sidebarPresence.closing || undefined} ref={element => { if (element) element.inert = sidebarPresence.closing || !sidebarPresence.mounted }}>
-        <SendToAgentDialog key={workspaceId} isOpen={shownSidebar === 'agent'} onClose={() => setSidebar(null)} onManageConnections={onManageAgentConnections} onResize={resizeSidebar} />
-        {terminalMounted && <Suspense fallback={null}><TerminalPanel key={`terminal:${workspaceId}`} workspaceId={workspaceId} open={shownSidebar === 'terminal'} width={sidebarWidth} onResize={resizeSidebar} onClose={() => setSidebar(null)} /></Suspense>}
+      <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined}>
+        {order.map(sidebar => {
+          const resize = panel(sidebar)
+          return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={sidebar === 'agent' ? agentOpen : terminalOpen} width={resize.width}>
+            {visible => sidebar === 'agent'
+              ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent}
+                  onManageConnections={onManageAgentConnections} resize={resize} />
+              : terminalMounted && <Suspense fallback={null}>
+                  <TerminalPanel key={workspaceId} workspaceId={workspaceId} open={terminalOpen} visible={visible}
+                    resize={resize} onClose={closeTerminal} />
+                </Suspense>}
+          </WorkbenchSidebar>
+        })}
       </div>
     </>
   )

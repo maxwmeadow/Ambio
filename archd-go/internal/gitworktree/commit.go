@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path"
 	"strings"
 	"time"
@@ -143,7 +142,7 @@ func SafePath(name string) bool {
 func writeGit(ctx context.Context, dir string, stdin string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, CommitTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	command := gitCommand(ctx, dir, args...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	if stdin != "" {
 		command.Stdin = strings.NewReader(stdin)

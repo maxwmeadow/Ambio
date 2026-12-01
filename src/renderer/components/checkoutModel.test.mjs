@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBranchChip, buildBranchRows, buildCanvasOverlay, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, homePath, overlaySummary, timeAgo } from './checkoutModel.ts'
+import { buildBranchChip, buildBranchRows, buildCanvasOverlay, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, overlaySummary, timeAgo } from './checkoutModel.ts'
 
 function checkout(overrides = {}) {
   return {
@@ -202,14 +202,6 @@ test('the Floor\'s branch says where it stands against its remote and offers the
   assert.match(detached.headline, /^Detached at/)
   assert.equal(detached.action, undefined)
   assert.equal(buildSync(undefined).headline, '')
-})
-
-test('a home folder is written as ~', () => {
-  assert.equal(homePath('/Users/maximmeadow/dev/CSE498/Magna'), '~/dev/CSE498/Magna')
-  assert.equal(homePath('/home/dev/.codex/worktrees/a1b2/ambio'), '~/.codex/worktrees/a1b2/ambio')
-  assert.equal(homePath('C:\\Users\\Max\\code\\shop'), '~\\code\\shop')
-  assert.equal(homePath('/code/ambio'), '/code/ambio')
-  assert.equal(homePath('/Users/maxim-other'), '~')
 })
 
 test('time since is said in a few words', () => {

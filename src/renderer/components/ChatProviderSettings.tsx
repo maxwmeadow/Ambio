@@ -5,7 +5,7 @@ import { ChatGPTConnection } from './ChatGPTConnection'
 import type { ModelServiceSetupRequest } from '../modelServiceNavigation'
 import '../styles/agentSettings.css'
 
-export function ChatProviderSettings({ providers, onSaved, onClose, setupRequest }: { providers: ChatProvider[]; onSaved: (provider: ChatProvider | null) => void; onClose?: () => void; setupRequest?: ModelServiceSetupRequest }) {
+export function ChatProviderSettings({ providers, onSaved, setupRequest }: { providers: ChatProvider[]; onSaved: () => void; setupRequest?: ModelServiceSetupRequest }) {
   const [input, setInput] = useState<ChatProviderInput>({ kind: 'openai', name: 'OpenAI', baseUrl: CHAT_PROVIDER_DEFAULTS.openai.baseUrl, model: '', apiKey: '' })
   const [models, setModels] = useState<string[]>([])
   const [notice, setNotice] = useState('')
@@ -63,20 +63,19 @@ export function ChatProviderSettings({ providers, onSaved, onClose, setupRequest
   }
   const save = async (event: FormEvent) => {
     event.preventDefault(); if (busy) return; setBusy(true); setError('')
-    try { const profile = await window.ambio.saveChatProvider({ ...input, ...(models.length ? { models } : {}) }); setInput(value => ({ ...value, apiKey: '' })); onSaved(profile); closeEditor() }
+    try { await window.ambio.saveChatProvider({ ...input, ...(models.length ? { models } : {}) }); setInput(value => ({ ...value, apiKey: '' })); onSaved(); closeEditor() }
     catch (failure) { setError(failure instanceof Error ? failure.message : 'Could not save service.') }
     finally { setBusy(false) }
   }
-  return <section className="ambio-chat__settings" aria-label="Model services" ref={surface} tabIndex={-1}>
-    <p className="ambio-agent-settings__intro">Ambio&rsquo;s most native experience: an agent built into your workspace.</p>
-    {onClose && <button type="button" onClick={onClose}>Close model services</button>}
-    <div ref={chatGPTSetup} tabIndex={-1}><ChatGPTConnection onChanged={() => onSaved(null)} /></div>
+  return <section className="ambio-chat__settings" aria-labelledby="ambio-chat-connections-title" ref={surface} tabIndex={-1}>
+    <header className="ambio-agent-connections__page-heading"><div><h2 id="ambio-chat-connections-title">Connections</h2><p>Manage the accounts and API keys that power Ambio chat.</p></div></header>
+    <div ref={chatGPTSetup} tabIndex={-1}><ChatGPTConnection /></div>
     <section className="ambio-agent-settings__api" aria-label="API key connections">
       <header className="ambio-agent-settings__card-heading"><div><h3>Use an API key</h3><p>Connect your own model provider</p></div></header>
       <p className="ambio-settings__text">API calls use your provider account and are billed by that provider.</p>
       {apiProviders.length > 0 && <ul className="ambio-agent-settings__saved" aria-label="Saved API connections">
         {apiProviders.map(provider => <li key={provider.id}>
-          <div><strong>{provider.name}</strong><small>{CHAT_PROVIDER_DEFAULTS[provider.kind].name}, {provider.model}</small></div>
+          <div><strong>{provider.name}</strong><small>Defaults to {provider.model}</small></div>
           <button type="button" disabled={busy} aria-label={`Edit ${provider.name}`} onClick={() => select(provider.id)}>Edit</button>
         </li>)}
       </ul>}
@@ -98,7 +97,7 @@ export function ChatProviderSettings({ providers, onSaved, onClose, setupRequest
       </details>
       <p className="ambio-chat__privacy">Your messages and the project context the agent reads are sent to this service. Calls use your account and may incur charges. Keys stay on this computer; they are never added to your project or sent to Ambio.</p>
       {notice && <p role="status">{notice}</p>}{error && <p className="ambio-chat__error" role="alert">{error}</p>}
-      <div className="ambio-chat__actions"><button className="ambio-chat__primary" type="submit" disabled={busy || !input.model.trim()}>Save service</button>{input.id && <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await window.ambio.removeChatProvider(input.id!); select(''); onSaved(null); closeEditor() } catch (failure) { setError(String(failure)) } finally { setBusy(false) } }}>Remove service</button>}</div>
+      <div className="ambio-chat__actions"><button className="ambio-chat__primary" type="submit" disabled={busy || !input.model.trim()}>Save service</button>{input.id && <button type="button" disabled={busy} onClick={async () => { setBusy(true); try { await window.ambio.removeChatProvider(input.id!); select(''); onSaved(); closeEditor() } catch (failure) { setError(String(failure)) } finally { setBusy(false) } }}>Remove service</button>}</div>
     </form>}
     </section>
   </section>

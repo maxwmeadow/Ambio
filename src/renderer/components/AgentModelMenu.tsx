@@ -103,9 +103,11 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const options = chatOptions ?? found
   const saved = key ? remembered(key) : null
   const normalize = (id: string | null | undefined) => options.find(option => option.id === id || option.aliases?.includes(id ?? ''))?.id
-  const value = choice?.context === identity && (!antigravity || !choice.value || normalize(choice.value)) ? choice.value : chatOptions
+  const explicit = choice?.context === identity ? choice.value : undefined
+  const chosen = chatOptions || (antigravity && explicit) ? normalize(explicit) : explicit
+  const value = chosen ?? (chatOptions
     ? [current, saved].find(model => model && options.some(option => option.id === model)) ?? options[0]?.id ?? ''
-    : normalize(current) ?? normalize(saved) ?? ''
+    : normalize(current) ?? normalize(saved) ?? '')
   const selected = options.find(option => option.id === value)
   const thoughtIdentity = `${identity}:${value}`
   const aliasThinking = selected?.thinkingLevels?.find(level => [current, saved].includes(`${selected.id}-${level.id}`))?.id
@@ -158,13 +160,14 @@ export function thinkingLabel(model: AgentModelChoice): string | undefined {
  * behave the same: a Model row that opens the model list, the model list, and
  * the Thinking row. Choosing keeps the control open with the new one checked.
  */
-export function ModelRow({ model, disabled, onOpen }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void }) {
+export function ModelRow({ model, disabled, onOpen, emptyLabel }: { model: AgentModelChoice; disabled?: boolean; onOpen: () => void; emptyLabel?: string }) {
   const offers = model.loading || model.options.length > 0 || !!model.refresh
-  return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : offers ? modelLabel(model) : 'set by the agent'}`}
+  const label = model.loading ? 'Loading models…' : offers ? modelLabel(model) : emptyLabel ?? 'Set by the agent'
+  return <button type="button" className="ambio-agent-setup__row" aria-label={`Model: ${model.loading ? 'loading' : label}`}
     disabled={disabled || !offers || model.loading} onClick={onOpen}>
     <span className="ambio-agent-setup__label">Model</span>
-    <span className="ambio-agent-setup__value"><strong>{model.loading ? 'Loading models…' : offers ? modelLabel(model) : 'Set by the agent'}</strong>
-      {!model.loading && !offers && <small>This agent chooses its model in its own app</small>}</span>
+    <span className="ambio-agent-setup__value"><strong>{label}</strong>
+      {!offers && !emptyLabel && <small>This agent chooses its model in its own app</small>}</span>
     {offers && !model.loading && <InboxIcon name="chevron" size={12} />}
   </button>
 }
@@ -181,10 +184,10 @@ export function ThinkingRow({ model, disabled }: { model: AgentModelChoice; disa
   </div>
 }
 
-export function ModelList({ model }: { model: AgentModelChoice }) {
+export function ModelList({ model, disabled }: { model: AgentModelChoice; disabled?: boolean }) {
   return <><div className="ambio-agent-menu__list ambio-agent-setup__list" role="menu" aria-label="Model">
     {modelChoices(model).map(option => <button key={option.id || 'default'} type="button" role="menuitemradio" aria-checked={model.value === option.id} aria-label={option.label}
-      autoFocus={model.value === option.id} onClick={() => model.set(option.id)}>
+      autoFocus={model.value === option.id} disabled={disabled} onClick={() => model.set(option.id)}>
       <strong>{option.label}</strong>{option.id && idSaysMore(option) && <small>{option.id}</small>}{!option.id && <small>Whatever the agent is set to use</small>}
       {model.value === option.id && <InboxIcon name="check" size={13} />}
     </button>)}

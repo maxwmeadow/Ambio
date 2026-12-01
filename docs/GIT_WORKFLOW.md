@@ -55,13 +55,16 @@ bar, small-caps section labels with a rule and a count, and rail rows.
 
 1. **Title bar:** Source control, with ↻ Check for updates (spins while
    fetching), Reveal folder and Open in editor as icon buttons on the right.
+   Open in editor brings Ambio's Code workspace forward with its open tabs
+   and project explorer.
 2. **The branch is the switcher.** Under the title bar, the branch name with
    a ▾ opens the branch list in place under it (see *Switching branches*);
-   the same button closes it. Under the name, the folder (home written as
-   `~`), and an ON THE FLOOR tag when other checkouts are open.
-3. **Commit**, when there are changes: a message box (Ctrl+Enter commits)
-   and a full-width **✓ Commit N** for what is staged, or **Commit all N**
-   when nothing is, as an editor's source control does.
+   the same button closes it. When other checkouts are open, ON THE FLOOR
+   identifies the focused one.
+3. **Commit**, when there are changes: a message box grows with typed and
+   wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
+   Mac) commits. The full-width **✓ Commit N** commits what's staged, and
+   **Commit all N** appears when nothing is staged.
 4. **The one sync action**, a full-width button with its symbol (primary,
    or secondary under Commit while there are changes):
    **↓ Pull N commits**, **↑ Push N commits** or **Publish to origin**. When
@@ -69,18 +72,19 @@ bar, small-caps section labels with a rule and a count, and rail rows.
    only when there is nothing to press or it needs explaining: ✓ Up to date,
    ⚠ Diverged (needs a merge, so no button), Not published yet, No remote.
 5. **Staged changes** and **Changes:** a row per file with its name, folder,
-   the system it belongs to on the map and Git's letter (M, A, D, R, U, !
-   for a conflict). Clicking a file opens it in Ambio's editor. Row actions
-   show on hover: Stage (+), Unstage (-), and Discard, which asks first and
-   says when a file was never committed and cannot be brought back. Each
-   section has Stage all or Unstage all.
+   and Git's letter (M, A, D, R, U, ! for a conflict). A file's tooltip
+   includes its system on the map when available. Clicking an indexed file
+   opens it in Ambio's editor. Stage (+), Unstage (-), and Discard show on
+   hover or keyboard focus. Discard asks first and says when a file was never
+   committed and cannot be brought back. Each section has Stage all or
+   Unstage all.
 6. **Remote:** the upstream (`origin/main`), ↓/↑ counters (bold when
    non-zero) and when it was last checked.
 7. **Agents working in this checkout.**
 8. **Worktrees**, only when there are any, with the Off / Agents only / All
    lens beside the label: name, what it changes, its agent, and a row of
    icon buttons that brightens while the row is hovered or focused (show on the Floor, review, apply,
-   discard, folder, editor), each named in its tooltip. Discard asks inline
+   discard, folder, external editor), each named in its tooltip. Discard asks inline
    before anything is removed.
 
 Every icon button names itself in a label shown on hover and on keyboard
@@ -162,8 +166,7 @@ local changes with Git edits disabled.
   current changes and inside the folder, and are passed as literal
   pathspecs. One index change runs per project at a time, apart from network
   syncs; hooks run, with no terminal to prompt on and a 2-minute limit.
-- The popover lists each file with its system on the map; see *The branch
-  popover*.
+- The popover lists each changed file and names its system in the tooltip.
 - Still to do: staging a whole system at once and marking changed files by
   system on the map; the conversation's agent drafting the message from the
   diff and the architectural summary; the commit journalled as one entry,

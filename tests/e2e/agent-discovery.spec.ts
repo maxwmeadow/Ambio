@@ -63,9 +63,9 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
       await chatSidebar.getByRole('button', { name: link, exact: true }).click()
       const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
       await expect(settings).toBeVisible()
-      await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Agents', exact: true })).toHaveAttribute('aria-current', 'page')
+      await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Connections', exact: true })).toHaveAttribute('aria-current', 'page')
       if (kind === 'chatgpt') {
-        await expect(settings.getByRole('heading', { name: 'ChatGPT', exact: true })).toBeInViewport()
+        await expect(settings.getByRole('heading', { name: 'ChatGPT subscription', exact: true })).toBeInViewport()
         await expect(settings.getByRole('button', { name: 'Continue with ChatGPT', exact: true })).toBeInViewport()
       } else {
         await expect(settings.getByRole('combobox', { name: 'Model provider', exact: true })).toHaveValue(kind)

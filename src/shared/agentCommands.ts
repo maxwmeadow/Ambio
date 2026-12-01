@@ -19,6 +19,7 @@ export interface CommandCall { name: string; args: string; path?: string }
 /** Ambio's own commands; each acts in the message box and is never sent. */
 export const AMBIO_COMMANDS = [
   { name: 'plan', description: 'Plan first: the agent draws a plan for you to approve before changing anything' },
+  { name: 'worktree', description: 'Start this conversation in its own worktree' },
   { name: 'new', description: 'Start a new conversation' },
   { name: 'attach', description: 'Attach a sheet, system, file or function' },
   { name: 'mcp', description: 'Add or manage MCP servers for every agent' },

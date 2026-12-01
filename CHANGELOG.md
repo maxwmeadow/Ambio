@@ -76,6 +76,78 @@ in the app as "What's New" after updating, so write it for users.
   removed system no longer says "ungrouped"; it says what moved out of it, or
   nothing when it was empty.
 
+- Source Control shows a cleaner branch header and larger change rows.
+  System names are in file tooltips, the commit box grows as you type,
+  and Open in editor takes you to Ambio’s Code workspace.
+
+- Removed the Hot and Active file badges, heat borders, and Churn readout.
+  Use Review Changes to revisit recorded edits.
+
+- Reopening a CLI conversation after choosing Ambio chat restores the CLI
+  client and clears the incorrect “Choose an agent” warning.
+
+- Ambio chat uses the shared composer menu with Client, Connection, and
+  Model rows. Manage ChatGPT subscriptions, usage, and API keys in
+  Settings → Connections.
+
+- Ambio starts with a smaller bundle, loads recent project summaries in the
+  background, and avoids redundant map work when reopening a project. Projects
+  also open when Ambio’s preferred service ports are already in use.
+
+- Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
+
+- Drag a Message Agent or Terminal divider near the halfway or two-thirds mark
+  to snap it into place. The edge pulses as it snaps. Conversation text and
+  terminal rows fit the new width when you release the divider.
+
+- Use the sidebar button in the Drawings header to make room for the canvas.
+  Infrastructure stays accessible at the left edge and can open on its own.
+
+- Fixed background Git commands flashing console windows when Ambio gains focus on Windows.
+
+- Open Message Agent and Terminal side by side in Map or Code and resize and
+  close them independently. Their headers share the same height and action
+  icons. Terminal can narrow to 180 px and keeps scrollback without a visible
+  vertical scrollbar.
+
+- The toolbar project title keeps its clean readout look with a subtle hover
+  highlight, only lists other projects in the switcher, and closes cleanly when
+  clicked again.
+
+- Model thinking summaries in Ambio chat and Codex now render as plain prose
+  without bold formatting or `**` markers.
+
+- Click the minimap to jump to an area, drag to pan, or scroll over an area to
+  zoom there. Arrow keys pan when the minimap has focus.
+
+- Removed the `AI` badge and file count chip from system folder tabs so more
+  room goes to the system name.
+
+- Styled the browser sign-in confirmation page for Ambio chat's ChatGPT
+  connection with Ambio branding, light and dark theme support, and clear
+  return-to-Ambio instructions for both completed and cancelled sign-ins.
+
+- Fixed Ambio setup and connection repair for Claude Desktop's current Windows
+  data folder. Agents connected to a development build can also start the
+  backend while Ambio is closed.
+  Ambio now also refreshes existing JetBrains and known workspace entries so
+  they can start the backend the same way.
+
+- Simplified the Drawings header by removing the sheet count.
+
+- Click the project name in the toolbar to switch projects from Map or Code.
+
+- Dictate messages with the microphone beside Send. A waveform shows your
+  microphone input while words appear in the draft. Stop brings back the
+  composer immediately while Ambio recognizes the last words on your device.
+  Use /worktree to start an eligible new conversation in its own checkout.
+- When a system or file leaves a frame, the members Ambio placed close up
+  behind it and the frame tightens around what is left, so no empty hole
+  remains. Anything you placed or sized yourself stays exactly where it is,
+  and Undo puts everything back.
+
+- Fixed a brief flash of reply text while the Working timeline closes.
+
 - Agent turns open their Working timeline automatically and show thinking
   inline. When the turn finishes, the timeline closes before the reply appears.
 

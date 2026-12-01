@@ -4,11 +4,11 @@ import { filesByStructure, sameFileStructure, withLatestFileContents } from './f
 import { liftAnimatingCards, ANIMATING_CARD_Z } from './paintOrder.ts'
 import { filePathIndex, systemNameIndex } from '../components/messageReferences.ts'
 
-const file = (id, extra = {}) => ({ id, rootId: 'r', path: `/p/${id}.ts`, relPath: `${id}.ts`, language: 'ts', systemId: 's', lineCount: 10, churnScore: 0, positionX: 0, positionY: 0, indexedAt: 1, ...extra })
+const file = (id, extra = {}) => ({ id, rootId: 'r', path: `/p/${id}.ts`, relPath: `${id}.ts`, language: 'ts', systemId: 's', lineCount: 10, positionX: 0, positionY: 0, indexedAt: 1, ...extra })
 
 test('an edit that changes only a file\'s contents keeps the map\'s structure', () => {
   const before = [file('a'), file('b')]
-  assert.equal(sameFileStructure(before, [file('a', { lineCount: 40, indexedAt: 9, churnScore: 0.5 }), before[1]]), true)
+  assert.equal(sameFileStructure(before, [file('a', { lineCount: 40, indexedAt: 9 }), before[1]]), true)
   // Moving it, renaming it, adding one: structure.
   assert.equal(sameFileStructure(before, [file('a', { systemId: 't' }), before[1]]), false)
   assert.equal(sameFileStructure(before, [file('a', { relPath: 'x.ts' }), before[1]]), false)
@@ -27,8 +27,8 @@ test('the structural selector keeps one array while only contents change', () =>
 
 test('file cards take their latest contents; untouched cards stay the same objects', () => {
   const nodes = [
-    { id: 'a', type: 'file', data: { lineCount: 10, indexedAt: 1, churnScore: 0 } },
-    { id: 'b', type: 'file', data: { lineCount: 10, indexedAt: 1, churnScore: 0 } },
+    { id: 'a', type: 'file', data: { lineCount: 10, indexedAt: 1 } },
+    { id: 'b', type: 'file', data: { lineCount: 10, indexedAt: 1 } },
     { id: 's', type: 'system', data: {} },
   ]
   assert.equal(withLatestFileContents(nodes, [file('a'), file('b')]), nodes, 'nothing new: the same list')

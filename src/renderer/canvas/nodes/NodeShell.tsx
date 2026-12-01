@@ -78,10 +78,8 @@ function cylinderRimPath(w: number): string {
 // layout engine (file cards in the grid): absolutely fills the parent and
 // draws the shell path behind existing content. Parent must be
 // position:relative with its own background suppressed.
-// Chrome spec (design consult, 2026-07): one drop-shadow for every card
-// shape; accent/heat expressed as a PERIMETER stroke color shift (quiet =
-// hairline, hot/selected = full accent), never an asymmetric bar glued to
-// one edge - the silhouette IS the highlight surface.
+// A card uses the same drop shadow for every shape. Highlighting follows the
+// perimeter of the silhouette.
 // Hard warm-gray offset shadow - a card pinned to the parchment board, never
 // a soft black glow (which muddies on a light surface). Mirrors the mockup's
 // `3px 3px 0` material pass.

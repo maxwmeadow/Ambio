@@ -1,7 +1,7 @@
 import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
-import type { ChatPart } from '../../shared/agentChat'
+import { normalizeThinkingText, type ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
 import { AgentMessageContent } from './AgentMessageContent'
@@ -80,7 +80,7 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
       <span data-live={working && item.live ? 'true' : undefined}>Thinking</span>
-      <AgentMessageContent text={item.text} mapLinks={false} />
+      <AgentMessageContent text={normalizeThinkingText(item.text)} mapLinks={false} />
     </div>
     case 'text': {
       return <div className="ambio-turn__update"><span>Update</span><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
@@ -263,10 +263,11 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
   const focus = useContext(FileStepFocusContext)
   const fold = useRef<HTMLDetailsElement>(null)
   const foldBody = useRef<HTMLDivElement>(null)
-  // Keep unclassified trailing prose out of the work until a later step makes
-  // it an update or the completed turn confirms it is the answer.
-  const work = hasAnswer ? activityBeforeAnswer(items, answer.text)
-    : working || completed && answerMode === 'pending' ? activityWhileWorking(items) : items
+  // The saved reply can arrive before the final activity snapshot. Keep
+  // unclassified trailing prose out of the disclosure until it closes.
+  const replyWork = activityBeforeAnswer(items, answer?.text)
+  const work = working || answerMode === 'pending' && (completed || hasAnswer)
+    ? activityWhileWorking(replyWork) : replyWork
   const containsFocus = work.some(item => isFocusedStep(item, focus))
   useLayoutEffect(() => {
     if (!working) return

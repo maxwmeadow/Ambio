@@ -170,7 +170,11 @@ function main() {
     name: 'KaTeX fonts', version: npm.find(entry => entry.name === 'katex')?.version ?? 'unknown', source: 'font', license: 'OFL-1.1',
     texts: [fs.readFileSync(path.join(ROOT, 'scripts', 'licenses', 'katex-fonts-OFL.txt'), 'utf8').trim()],
   }
-  const packages = [...npm, ...goModules(), ...bundledComponents(), wordmark, copilotMark, katexFonts].sort((left, right) => left.name.localeCompare(right.name))
+  const dictation = {
+    name: 'whisper.cpp, Whisper Base and Silero VAD', version: '1.9.3 / 5.1.2', source: 'bundled', license: 'MIT',
+    texts: [fs.readFileSync(path.join(ROOT, 'scripts', 'licenses', 'dictation-MIT.txt'), 'utf8').trim()],
+  }
+  const packages = [...npm, ...goModules(), ...bundledComponents(), wordmark, copilotMark, katexFonts, dictation].sort((left, right) => left.name.localeCompare(right.name))
   const blocked = packages.filter(entry => !packageAllowed(entry))
   if (blocked.length > 0) {
     console.error('Third-party licenses Ambio cannot ship without a decision:')

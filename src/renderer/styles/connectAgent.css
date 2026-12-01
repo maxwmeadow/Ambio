@@ -1296,6 +1296,9 @@
 .ambio-choose__detail p { margin: 0; color: #4f6159; font-size: 12px; line-height: 1.5; }
 .ambio-choose__provider-link { display: inline; padding: 0; border: 0; background: none; color: #2f6a5d; font: inherit; text-align: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
 .ambio-choose__provider-link:hover { color: #173b31; }
+.ambio-choose__connection { display: grid; justify-items: start; gap: 8px; font-size: 12px; }
+.ambio-choose__connection label { display: grid; gap: 5px; width: 100%; min-width: 0; }
+.ambio-choose__connection select { width: 100%; min-width: 0; padding: 7px; font: inherit; color: inherit; background: #fbfaf5; border: 1px solid #b0beb5; }
 .ambio-choose__run-settings { display: grid; gap: 12px; margin-top: auto; padding-top: 18px; min-width: 0; max-width: 100%; }
 .ambio-choose__sessions-choice { display: flex; align-items: flex-start; gap: 6px; }
 .ambio-choose__sessions { display: flex; flex: 1; min-width: 0; gap: 8px; align-items: flex-start; font: 13px/1.5 var(--font-ui); cursor: pointer; }

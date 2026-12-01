@@ -25,18 +25,32 @@ type FloorLayout struct {
 	// rendered size. Zero from a legacy/partial client is normalized to 1.
 	InteriorScale float64 `json:"interiorScale"`
 	UpdatedAt     int64   `json:"updatedAt"`
+	// PlacedBy says who set this position and size: PlacedByHand or
+	// PlacedByAuto. Only Ambio's placements close up when a member leaves a
+	// frame (layout_reflow.go). Empty from an older client means hand, so a
+	// write that does not say never lets Ambio move what it wrote.
+	PlacedBy string `json:"placedBy"`
 }
+
+const (
+	PlacedByHand = "hand"
+	PlacedByAuto = "auto"
+)
 
 type FloorLayoutBatchResult struct {
 	Revision int64         `json:"revision"`
 	Layouts  []FloorLayout `json:"layouts"`
+	// ReflowedBefore holds the rows a departure in this batch moved or shrank,
+	// as they were before, so the writer's Undo can put them back exactly.
+	// Their new state is in Layouts.
+	ReflowedBefore []FloorLayout `json:"reflowedBefore,omitempty"`
 }
 
 func GetFloorLayouts(db Reader, workspaceID string) ([]FloorLayout, error) {
 	rows, err := db.Query(`
 		SELECT workspace_id, node_id, node_type, parent_node_id, parent_node_type,
 		       containment_kind, position_x, position_y, width, height, scale,
-		       interior_scale, updated_at
+		       interior_scale, updated_at, placed_by
 		FROM floor_layouts WHERE workspace_id=?`, workspaceID)
 	if err != nil {
 		return nil, err
@@ -48,7 +62,7 @@ func GetFloorLayouts(db Reader, workspaceID string) ([]FloorLayout, error) {
 		if err := rows.Scan(&layout.WorkspaceID, &layout.NodeID, &layout.NodeType,
 			&layout.ParentNodeID, &layout.ParentNodeType, &layout.ContainmentKind,
 			&layout.PositionX, &layout.PositionY, &layout.Width, &layout.Height,
-			&layout.Scale, &layout.InteriorScale, &layout.UpdatedAt); err != nil {
+			&layout.Scale, &layout.InteriorScale, &layout.UpdatedAt, &layout.PlacedBy); err != nil {
 			return nil, err
 		}
 		result = append(result, layout)
@@ -103,6 +117,10 @@ func RemoveFloorLayouts(database *sql.DB, workspaceID string, refs []FloorLayout
 		return err
 	}
 	defer tx.Rollback()
+	before, err := loadLayoutRows(tx, workspaceID)
+	if err != nil {
+		return err
+	}
 	for _, ref := range refs {
 		if _, err := tx.Exec(
 			`DELETE FROM floor_layouts WHERE workspace_id=? AND node_type=? AND node_id=?`,
@@ -110,6 +128,9 @@ func RemoveFloorLayouts(database *sql.DB, workspaceID string, refs []FloorLayout
 		); err != nil {
 			return fmt.Errorf("remove layout %s/%s: %w", ref.NodeType, ref.NodeID, err)
 		}
+	}
+	if _, err := reflowDepartures(tx, workspaceID, before); err != nil {
+		return err
 	}
 	if err := bumpFloorLayoutRevisionTx(tx, workspaceID); err != nil {
 		return err
@@ -137,6 +158,10 @@ func ApplyFloorLayoutBatch(db *sql.DB, workspaceID string, updates []FloorLayout
 }
 
 func applyFloorLayoutBatch(tx *sql.Tx, workspaceID string, updates []FloorLayout) (*FloorLayoutBatchResult, error) {
+	before, err := loadLayoutRows(tx, workspaceID)
+	if err != nil {
+		return nil, err
+	}
 	parents := make(map[string]string)
 	rows, err := tx.Query(`SELECT node_type, node_id, parent_node_type, parent_node_id FROM floor_layouts WHERE workspace_id=?`, workspaceID)
 	if err != nil {
@@ -177,6 +202,13 @@ func applyFloorLayoutBatch(tx *sql.Tx, workspaceID string, updates []FloorLayout
 		// rejecting the write, so old and new clients can share a workspace.
 		if u.InteriorScale == 0 {
 			u.InteriorScale = 1
+		}
+		switch u.PlacedBy {
+		case "":
+			u.PlacedBy = PlacedByHand
+		case PlacedByHand, PlacedByAuto:
+		default:
+			return nil, fmt.Errorf("invalid placedBy %q for %s", u.PlacedBy, key)
 		}
 		if u.Width <= 0 || u.Height <= 0 || u.Scale <= 0 || u.InteriorScale <= 0 {
 			return nil, fmt.Errorf("invalid geometry for %s", key)
@@ -233,19 +265,36 @@ func applyFloorLayoutBatch(tx *sql.Tx, workspaceID string, updates []FloorLayout
 		// never as a side effect of tidy, resize, or generated layout persistence.
 		_, err = tx.Exec(`
 			INSERT INTO floor_layouts
-			(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+			(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,placed_by)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)
 			ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET
 			parent_node_id=excluded.parent_node_id, parent_node_type=excluded.parent_node_type,
 			containment_kind=excluded.containment_kind, position_x=excluded.position_x,
 			position_y=excluded.position_y, width=excluded.width, height=excluded.height,
 			scale=excluded.scale, interior_scale=excluded.interior_scale,
-			updated_at=excluded.updated_at`,
+			updated_at=excluded.updated_at, placed_by=excluded.placed_by`,
 			workspaceID, u.NodeID, u.NodeType, u.ParentNodeID, u.ParentNodeType,
 			u.ContainmentKind, u.PositionX, u.PositionY, u.Width, u.Height, u.Scale,
-			u.InteriorScale, now)
+			u.InteriorScale, now, u.PlacedBy)
 		if err != nil {
 			return nil, err
+		}
+	}
+	// A member that left a frame leaves a gap among the members Ambio placed;
+	// close it in the same transaction, so nobody ever sees the hole.
+	reflow, err := reflowDepartures(tx, workspaceID, before)
+	if err != nil {
+		return nil, err
+	}
+	written := make(map[string]int, len(updates))
+	for i, u := range updates {
+		written[layoutKey(u.NodeType, u.NodeID)] = i
+	}
+	for _, row := range reflow.after {
+		if i, ok := written[layoutKey(row.NodeType, row.NodeID)]; ok {
+			updates[i] = row
+		} else {
+			updates = append(updates, row)
 		}
 	}
 	_, err = tx.Exec(`INSERT INTO floor_layout_revisions(workspace_id,revision) VALUES(?,1)
@@ -257,5 +306,5 @@ func applyFloorLayoutBatch(tx *sql.Tx, workspaceID string, updates []FloorLayout
 	if err := tx.QueryRow(`SELECT revision FROM floor_layout_revisions WHERE workspace_id=?`, workspaceID).Scan(&revision); err != nil {
 		return nil, err
 	}
-	return &FloorLayoutBatchResult{Revision: revision, Layouts: updates}, nil
+	return &FloorLayoutBatchResult{Revision: revision, Layouts: updates, ReflowedBefore: reflow.before}, nil
 }

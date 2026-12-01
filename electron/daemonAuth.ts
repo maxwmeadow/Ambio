@@ -67,10 +67,9 @@ function isUnreachable(error: unknown): boolean {
 let starting: Promise<void> | null = null
 
 /**
- * Start archd headless for an agent while the Ambio app is closed. Only the
- * packaged launcher (`archd mcp-run`) says where archd is; anywhere else the
- * agent is told to open Ambio. One start is shared by concurrent requests, and
- * a second MCP server racing this one simply finds the first daemon answering.
+ * Start archd headless for an agent while the Ambio app is closed. The
+ * `archd mcp-run` launcher supplies the binary path. Concurrent requests
+ * share one start, and a racing MCP server finds the first daemon answering.
  */
 export function ensureDaemon(origin: string, timeoutMs = 10_000): Promise<void> {
   const archd = process.env.AMBIO_ARCHD_PATH

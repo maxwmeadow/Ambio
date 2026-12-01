@@ -1,11 +1,11 @@
 import type { DbFile } from '../../shared/types'
 
 /**
- * What an edit changes about a file without changing the map: its contents
- * and the activity measured from them. Everything else (where it sits, what
+ * What an edit changes about a file without changing the map: its contents.
+ * Everything else (where it sits, what
  * it is called, its shape) is structure, and the scene is built from that.
  */
-export const FILE_CONTENT_FIELDS = ['lineCount', 'indexedAt', 'churnScore', 'activityScore', 'activityAt'] as const
+export const FILE_CONTENT_FIELDS = ['lineCount', 'indexedAt'] as const
 const content = new Set<string>(FILE_CONTENT_FIELDS)
 
 /**
@@ -28,8 +28,8 @@ export function sameFileStructure(before: readonly DbFile[], after: readonly DbF
 }
 
 /** The content fields a file card shows, as projected into its node's data. */
-export function fileContentData(file: DbFile): { lineCount: number; indexedAt: number; churnScore: number } {
-  return { lineCount: file.lineCount, indexedAt: file.indexedAt, churnScore: file.churnScore }
+export function fileContentData(file: DbFile): { lineCount: number; indexedAt: number } {
+  return { lineCount: file.lineCount, indexedAt: file.indexedAt }
 }
 
 /**
@@ -45,7 +45,7 @@ export function withLatestFileContents<T extends { id: string; type?: string; da
     const file = byId.get(node.id)
     if (!file) return node
     const data = node.data
-    if (data.lineCount === file.lineCount && data.indexedAt === file.indexedAt && data.churnScore === file.churnScore) return node
+    if (data.lineCount === file.lineCount && data.indexedAt === file.indexedAt) return node
     changed = true
     return { ...node, data: { ...data, ...fileContentData(file) } }
   })

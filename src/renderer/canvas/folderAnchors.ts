@@ -53,8 +53,6 @@ export function folderTabOf(node: Node): FolderTab | null {
     depthTitlePx: DEPTH_TITLE_PX[depthIdx],
     titlePx: DEPTH_TITLE_PX[depthIdx] * presentationScale,
     title: String(d.name ?? ''),
-    count: Number(d.directChildCount ?? 0) || 0,
-    frameStroke: 1,
   })
   return folderTabFromChrome(chrome.tabHeight, chrome.tabWidth, chrome.tabSlant, width)
 }

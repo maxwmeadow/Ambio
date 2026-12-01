@@ -28,8 +28,8 @@ export function chatGPTRequest(body: unknown): Record<string, any> {
 
 function errorEvent(code: string, onFailure?: (message: string) => void): string {
   const message = code === 'subscription_sharing_usage_limit_exceeded' || code === 'subscription_sharing_usage_unavailable'
-    ? 'ChatGPT plan usage is unavailable or its limit was reached. Open Manage usage in Ambio to review your ChatGPT limits.'
-    : 'ChatGPT did not complete this response. Check your connection or reconnect ChatGPT in Model services.'
+    ? 'ChatGPT plan usage is unavailable or its limit was reached. Open Manage usage in Settings → Connections to review your ChatGPT limits.'
+    : 'ChatGPT did not complete this response. Check your connection or reconnect ChatGPT in Settings → Connections.'
   onFailure?.(message)
   return `data: ${JSON.stringify({ type: 'error', code, message, param: null, sequence_number: 0 })}\n\n`
 }

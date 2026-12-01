@@ -4,6 +4,9 @@ import {
   clearProjectLocalState,
   migrateLegacyProjectCreationSource,
   migrateLegacyProjectLifecycle,
+  rememberChatConnection,
+  rememberDeliveryHost,
+  rememberedChatConnection,
 } from './projectLocalState.ts'
 
 class MemoryStorage {
@@ -49,10 +52,18 @@ test('legacy browser hints promote into durable project config and clear on remo
     assert.ok(migratedReview.reviewCompletedAt > 0)
     assert.ok(migrateLegacyProjectLifecycle({ id: 'legacy-project', workbenchOpenedAt: 150 }).reviewCompletedAt > 0)
 
+    storage.setItem('delivery_host_legacy-project', '@chat:old-connection')
+    assert.equal(rememberedChatConnection('legacy-project'), 'old-connection')
+    rememberDeliveryHost('legacy-project', 'codex')
+    assert.equal(rememberedChatConnection('legacy-project'), 'old-connection')
+    rememberChatConnection('legacy-project', 'new-connection')
+    assert.equal(rememberedChatConnection('legacy-project'), 'new-connection')
+
     clearProjectLocalState('new-project')
     clearProjectLocalState('legacy-project')
     assert.equal(migrateLegacyProjectLifecycle({ id: 'new-project' }).workbenchOpenedAt, undefined)
     assert.equal(migrateLegacyProjectLifecycle({ id: 'legacy-project' }).reviewCompletedAt, undefined)
+    assert.equal(rememberedChatConnection('legacy-project'), null)
   } finally {
     if (previousStorage === undefined) delete globalThis.localStorage
     else globalThis.localStorage = previousStorage

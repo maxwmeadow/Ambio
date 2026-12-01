@@ -29,7 +29,7 @@ export function canvasScaleFixture(options: ScaleOptions): CanvasSnapshot {
     const systemId = systems[Math.floor(i / 6)].id, slot = i % 6
     files.push({ id: `scale-file-${i}`, rootId: `scale-root-${i % roots}`,
       path: resolve('fixture', `root-${i % roots}`, `module-${i}.ts`), relPath: `root-${i % roots}/module-${i}.ts`,
-      language: 'typescript', systemId, lineCount: 100, churnScore: 0, indexedAt: 1, positionX: 0, positionY: 0 })
+      language: 'typescript', systemId, lineCount: 100, indexedAt: 1, positionX: 0, positionY: 0 })
     floorLayouts.push({ workspaceId: 'demo', nodeId: `scale-file-${i}`, nodeType: 'file', parentNodeId: systemId,
       parentNodeType: 'system', containmentKind: 'part_of', positionX: 30 + (slot % 3) * 180, positionY: 80 + Math.floor(slot / 3) * 140,
       width: 160, height: 100, scale: 1, interiorScale: 1, updatedAt: 1 })

@@ -86,6 +86,9 @@ type MeaningResult struct {
 	// CodeFit lists where the code now disagrees with the map (code_fit.go).
 	// Filled in by the caller after the batch commits.
 	CodeFit []CodeFitFinding `json:"codeFit,omitempty"`
+	// Layouts are the Floor rows the batch moved or restored: gaps closed
+	// behind members that left a frame, or rows an undo put back.
+	Layouts []FloorLayout `json:"layouts,omitempty"`
 }
 
 // ErrMeaningEdit marks a request that cannot be applied as asked (unknown
@@ -132,6 +135,10 @@ type meaningBatch struct {
 	// undoing is the journal row an inverse edit reverses, recorded on the
 	// new row so a review can pair the two.
 	undoing int64
+	// layouts collects the Floor rows the batch changed, by key, for the
+	// result; layoutOrder keeps their order stable.
+	layouts     map[string]FloorLayout
+	layoutOrder []string
 }
 
 // ApplyMeaningEdits applies a batch of meaning edits in one transaction and
@@ -173,10 +180,25 @@ func ApplyMeaningEditsOn(
 		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
 	}
 	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
+		// Each edit's rows after its reflow are the next edit's snapshot.
+		var rows map[string]FloorLayout
 		for i, edit := range edits {
+			// A name or a description never moves anything on the Floor.
+			moves := edit.Op != MeaningRename && edit.Op != MeaningDescribe
+			if moves && rows == nil {
+				var err error
+				if rows, err = loadLayoutRows(b.tx, b.workspaceID); err != nil {
+					return err
+				}
+			}
 			change, err := b.apply(edit)
 			if err != nil {
 				return fmt.Errorf("edit %d (%s): %w", i+1, edit.Op, err)
+			}
+			if moves {
+				if rows, err = b.closeGaps(rows, change.EventIDs); err != nil {
+					return fmt.Errorf("edit %d (%s): close gaps: %w", i+1, edit.Op, err)
+				}
 			}
 			b.result.Changes = append(b.result.Changes, change)
 		}
@@ -241,6 +263,14 @@ func withMeaningBatch(
 	}
 	if err := run(batch); err != nil {
 		return MeaningResult{}, err
+	}
+	for _, key := range batch.layoutOrder {
+		result.Layouts = append(result.Layouts, batch.layouts[key])
+	}
+	if len(result.Layouts) > 0 {
+		if err := bumpFloorLayoutRevisionTx(tx, workspaceID); err != nil {
+			return MeaningResult{}, err
+		}
 	}
 	for id := range batch.upserted {
 		if system, ok := batch.systems[id]; ok {
@@ -552,6 +582,54 @@ func (b *meaningBatch) ungroup(systemID string) ([]int64, error) {
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
+
+// closeGaps closes the gaps an edit left behind members that departed a frame
+// (layout_reflow.go) and keeps the rows as they were on the edit's journal
+// row, so undoing the edit puts the layout back exactly.
+func (b *meaningBatch) closeGaps(before map[string]FloorLayout, eventIDs []int64) (map[string]FloorLayout, error) {
+	reflow, err := reflowDepartures(b.tx, b.workspaceID, before)
+	if err != nil {
+		return nil, err
+	}
+	b.recordLayouts(reflow.after)
+	rows := reflow.undoRows()
+	if len(rows) == 0 || len(eventIDs) == 0 {
+		return reflow.rows, nil
+	}
+	eventID := eventIDs[len(eventIDs)-1]
+	var raw string
+	if err := b.tx.QueryRow(`SELECT detail FROM structural_events WHERE id=?`, eventID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	detail := map[string]any{}
+	if raw != "" {
+		if err := json.Unmarshal([]byte(raw), &detail); err != nil {
+			return nil, err
+		}
+	}
+	detail["layoutsBefore"] = rows
+	encoded, err := json.Marshal(detail)
+	if err != nil {
+		return nil, err
+	}
+	if _, err = b.tx.Exec(`UPDATE structural_events SET detail=? WHERE id=?`, string(encoded), eventID); err != nil {
+		return nil, err
+	}
+	return reflow.rows, nil
+}
+
+func (b *meaningBatch) recordLayouts(rows []FloorLayout) {
+	if b.layouts == nil {
+		b.layouts = map[string]FloorLayout{}
+	}
+	for _, row := range rows {
+		key := layoutKey(row.NodeType, row.NodeID)
+		if _, seen := b.layouts[key]; !seen {
+			b.layoutOrder = append(b.layoutOrder, key)
+		}
+		b.layouts[key] = row
+	}
+}
 
 func (b *meaningBatch) system(id string) (*System, error) {
 	if id == "" {

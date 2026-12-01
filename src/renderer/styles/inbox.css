@@ -9,29 +9,29 @@
   color: var(--inbox-ink);
   font: 13px/1.45 var(--font-ui, 'IBM Plex Sans', sans-serif);
 }
-/* Fixed so opening the panel cannot shift the workbench. */
 .ambio-inbox {
-  position: fixed; z-index: 180; display: flex; flex-direction: column; overflow: hidden;
-  top: var(--chrome-toolbar-height, 82px); right: 0; bottom: 0;
-  width: min(var(--workbench-sidebar-width, 560px), 100vw); border: 0; border-left: 1px solid #62716b; border-radius: 0;
+  position: absolute; inset: 0; display: flex; flex-direction: column; overflow: hidden;
+  border: 0; border-left: 1px solid #62716b; border-radius: 0;
   background: var(--inbox-paper); box-shadow: -5px 0 0 #1f2b2524;
 }
 :is(.ambio-inbox, .ambio-agent-transcript) button { cursor: pointer; border: 0; border-radius: 0; background: transparent; padding: 0; text-align: inherit; color: inherit; font: inherit; }
 :is(.ambio-inbox, .ambio-agent-transcript) button:disabled { cursor: default; opacity: .5; }
 :is(.ambio-inbox, .ambio-agent-transcript) button:hover:not(:disabled) { color: var(--inbox-accent); }
 :is(.ambio-inbox, .ambio-agent-transcript) :is(button, textarea, input):focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
-.ambio-inbox__header { display: flex; justify-content: space-between; align-items: center; height: 45px; box-sizing: border-box; gap: 9px; padding: 0 10px; background: linear-gradient(#394746, #293433); box-shadow: inset 0 1px #53635e; border-bottom: 1px solid #17211e; color: #f0f1eb; flex-shrink: 0; }
+.ambio-inbox__header { justify-content: space-between; align-items: center; gap: 9px; padding: 0 10px; }
 .ambio-inbox__brand { width: 25px; height: 25px; display: grid; place-items: center; flex: none; color: #b8e1d2; background: #314a43; border: 1px solid #66877b; box-shadow: inset 1px 1px #46655a, inset -1px -1px #24392f; }
 .ambio-inbox__heading { min-width: 0; flex: 1; display: flex; flex-direction: column; }
 .ambio-inbox__heading h2 { margin: 0; font: 700 9px/1.2 var(--font-mono, monospace); letter-spacing: .1em; text-transform: uppercase; }
 .ambio-inbox__heading > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 8px/1.35 var(--font-mono, monospace); letter-spacing: .025em; color: #b1c0b9; }
-.ambio-inbox .ambio-inbox__header .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: #d1dfd6; border: 1px solid transparent; }
-.ambio-inbox .ambio-inbox__header .ambio-inbox__icon:hover:not(:disabled) { border-color: #6e9183; background: #415b51; color: #fff; }
 .ambio-inbox .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: #496056; }
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: #d2ded2; color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
 .ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 15px 16px 19px; display: flex; flex-direction: column; gap: 17px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aeb8ae transparent; background-color: #efeee6; background-image: linear-gradient(#2f604508 1px, transparent 1px), linear-gradient(90deg, #2f604508 1px, transparent 1px); background-size: 24px 24px; }
+/* Keep replies wrapped at their starting width while the divider is dragged.
+   The thread clips the preview and the transcript reflows once on release. */
+[data-sidebar-resizing='agent'] .ambio-inbox__thread { overflow: clip; background-color: #efeee6; }
+[data-sidebar-resizing='agent'] .ambio-inbox__history { width: calc(var(--sidebar-committed-width) - 1px); }
 .ambio-inbox__history--messages::before { content: ''; flex: 1 0 0; }
 .ambio-inbox__empty { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; text-align: center; max-width: 280px; align-self: center; padding: 20px 0 30px; }
 .ambio-inbox__empty h3 { font: 700 14px var(--font-ui, sans-serif); margin: 0 0 7px; color: var(--inbox-ink); }
@@ -179,6 +179,17 @@
 .ambio-inbox .ambio-inbox__mode-button:hover:not(:disabled) { border-color: #3c7d76; background: #dfeae6; }
 .ambio-inbox .ambio-inbox__mode-button[data-on] { border-color: #3c7d76; background: #dfeae6; color: #1f4f43; }
 .ambio-inbox .ambio-inbox__mode-button svg { color: #5c6b63; }
+.ambio-inbox :is(.ambio-inbox__dictate, .ambio-inbox__dictation-cancel) { display: grid; place-items: center; flex: none; width: 32px; height: 28px; border: 1px solid #a9b0ac; background: #f7f6f1; color: #365a50; }
+.ambio-inbox .ambio-inbox__dictate { margin-left: auto; }
+.ambio-inbox .ambio-inbox__mode + .ambio-inbox__dictate,
+.ambio-inbox__compose-tools[data-dictating] .ambio-inbox__dictate { margin-left: 0; }
+.ambio-inbox :is(.ambio-inbox__dictate, .ambio-inbox__dictation-cancel):hover:not(:disabled, [aria-disabled='true']) { border-color: #3c7d76; background: #dfeae6; }
+.ambio-inbox .ambio-inbox__dictate[aria-disabled='true'] { opacity: .5; cursor: default; }
+.ambio-inbox__dictation-waveform,
+.ambio-inbox__dictation-progress { flex: 1 1 0; min-width: 0; }
+.ambio-inbox__dictation-waveform canvas { display: block; width: 100%; height: 28px; color: var(--inbox-accent); }
+.ambio-inbox__dictation-progress { color: var(--inbox-muted); font: 11px var(--font-ui, sans-serif); }
+.ambio-inbox__dictation-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 4px 12px; color: #963a30; font: 11px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__send { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #285e53; box-shadow: inset 1px 1px #6caaa0, inset -1px -1px #23473f; color: white; background: #3c7d76; }
 .ambio-inbox .ambio-inbox__send:hover:not(:disabled) { background: #2b655a; color: white; }
 .ambio-inbox .ambio-inbox__send:disabled { color: #899a90; background: #d8dfd5; border-color: #a0ada1; box-shadow: inset 1px 1px #eef0e8; opacity: 1; }
@@ -205,8 +216,8 @@
   z-index: 9;
   left: -7px;
   bottom: calc(100% + 9px);
-  width: min(398px, calc(var(--workbench-sidebar-width, 560px) - 26px), calc(100vw - 26px));
-  max-width: min(calc(var(--workbench-sidebar-width, 560px) - 26px), calc(100vw - 26px));
+  width: min(398px, calc(var(--sidebar-content-width, 560px) - 26px), calc(100vw - 26px));
+  max-width: min(calc(var(--sidebar-content-width, 560px) - 26px), calc(100vw - 26px));
   max-height: calc(100vh - var(--chrome-toolbar-height, 82px) - 90px);
   display: flex;
   flex-direction: column;
@@ -251,7 +262,7 @@
 .ambio-inbox__error { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; padding: 9px 18px; color: #8d4235; background: #f8eae3; overflow-wrap: anywhere; }
 .ambio-inbox__error button { text-decoration: underline; }
 .ambio-inbox__limit { display: block; padding: 5px; color: #a5563b; }
-@media (max-height: 620px) { .ambio-inbox__header { height: 40px; } .ambio-inbox__history { padding-top: 12px; gap: 18px; } }
+@media (max-height: 620px) { .ambio-inbox__history { padding-top: 12px; gap: 18px; } }
 @media (prefers-reduced-motion: reduce) { .ambio-inbox__comparison-summary > svg:last-child { transition: none; } }
 .ambio-sheet-rail__archive { padding: 10px; border-top: 1px solid #dce0d6; font-size: 11px; }
 .ambio-sheet-rail__archive button { background: transparent; color: inherit; border: 1px solid #c7cec3; border-radius: 4px; padding: 5px; cursor: pointer; }
@@ -453,8 +464,6 @@
 :is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__prose :is(strong, h4) .ambio-inbox__file-link { border: 0; border-bottom: 1px solid #8fb0a2; background: #e6eee7; color: #1f4f43; }
 :is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__prose :is(strong, h4) .ambio-inbox__file-link:hover { border-bottom-color: #2f6a5d; background: #d9e6dc; }
 /* The left edge resizes the panel; double-click returns it to its width. */
-.ambio-inbox__resize { position: absolute; z-index: 20; top: 0; bottom: 0; left: -3px; width: 7px; cursor: ew-resize; touch-action: none; }
-.ambio-inbox__resize:hover, .ambio-inbox__resize:active { background: linear-gradient(90deg, transparent 2px, #6caaa0 2px, #6caaa0 4px, transparent 4px); }
 /* The agent, with its model joined to it, in the message box's row. */
 .ambio-inbox__compose { position: relative; }
 .ambio-inbox__compose-tools { flex-wrap: nowrap; }
@@ -486,14 +495,15 @@
 .ambio-agent-setup .ambio-agent-setup__trigger:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
 .ambio-agent-setup .ambio-agent-setup__trigger:disabled { cursor: default; opacity: .6; }
 .ambio-agent-setup__trigger > svg { flex: none; color: #4f6159; }
-.ambio-agent-setup__trigger > svg:last-child { transform: rotate(-90deg); }
+.ambio-agent-setup__trigger > svg:last-child:not(.ambio-chevron) { transform: rotate(-90deg); }
 .ambio-agent-setup__primary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ambio-agent-setup__secondary { flex: none; color: #5c6b63; font-weight: 500; white-space: nowrap; }
 .ambio-agent-setup__panel { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px); width: 320px; max-width: calc(100vw - 32px); padding: 4px; background: #e9e8e0; border: 1px solid #596b60; box-shadow: 4px 4px 0 #182b1e59; }
 .ambio-agent-setup__rows { display: grid; gap: 2px; }
 .ambio-agent-setup__label { color: #5c6b63; font: 700 9px/1.4 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
 .ambio-agent-setup .ambio-agent-setup__row { display: grid; grid-template-columns: 62px minmax(0, 1fr) 14px; align-items: center; gap: 8px; width: 100%; padding: 9px 9px; border: 0; background: transparent; color: #27332f; text-align: left; cursor: pointer; }
-.ambio-agent-setup .ambio-agent-setup__row:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
+.ambio-agent-setup div.ambio-agent-setup__row { cursor: default; }
+.ambio-agent-setup button.ambio-agent-setup__row:hover:not(:disabled), .ambio-agent-setup .ambio-agent-setup__row:focus-visible { background: #d2ded2; outline: none; }
 .ambio-agent-setup .ambio-agent-setup__row:disabled { cursor: default; }
 .ambio-agent-setup__row > svg { color: #4f6159; }
 .ambio-agent-setup__value { display: grid; min-width: 0; }

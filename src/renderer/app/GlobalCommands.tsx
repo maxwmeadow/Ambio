@@ -82,7 +82,7 @@ export function GlobalCommands() {
   useEffect(() => {
     const open = (event: Event) => {
       setModelServiceSetup({ ...(event as CustomEvent<ModelServiceSetupRequest>).detail })
-      setSettingsSection('agents'); setDialog('settings')
+      setSettingsSection('connections'); setDialog('settings')
     }
     window.addEventListener(OPEN_MODEL_SERVICES, open)
     return () => window.removeEventListener(OPEN_MODEL_SERVICES, open)
@@ -341,12 +341,13 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'mcp' | 'privacy' | 'advanced'
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
   { id: 'advanced', label: 'Advanced' },
@@ -365,7 +366,16 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
   const [chatProviders, setChatProviders] = useState<ChatProvider[]>([])
   const projectOpen = project !== null
 
-  useEffect(() => { if (modelServiceSetup) setSection('agents') }, [modelServiceSetup])
+  useEffect(() => { if (modelServiceSetup) setSection('connections') }, [modelServiceSetup])
+
+  useEffect(() => {
+    if (section !== 'connections' || !window.ambio) return
+    let active = true
+    const refresh = () => { void window.ambio.chatProviders().then(providers => { if (active) setChatProviders(providers) }) }
+    refresh()
+    window.addEventListener(CHAT_PROVIDERS_CHANGED, refresh)
+    return () => { active = false; window.removeEventListener(CHAT_PROVIDERS_CHANGED, refresh) }
+  }, [section])
 
   useEffect(() => {
     if (!window.ambio) { setLoaded(true); return }
@@ -377,7 +387,6 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
     void window.ambio.getAppPaths().then(setPaths)
     void window.ambio.getAppInfo().then(info => setVersion(info.version))
     void window.ambio.listEditors?.().then(setEditors)
-    void window.ambio.chatProviders().then(setChatProviders)
     return window.ambio.onSettingsChanged(setSettings)
   }, [])
 
@@ -498,16 +507,19 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
           {section === 'agents' && (
             <>
               <AgentConnections
-                setupRequest={modelServiceSetup}
                 workspaceId={project?.id}
                 projectRoot={project?.rootPath}
                 projectName={project?.name}
                 onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
-                chat={<div className="ambio-chat"><ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup} onSaved={() => { void window.ambio.chatProviders().then(setChatProviders); window.dispatchEvent(new Event(CHAT_PROVIDERS_CHANGED)) }} /></div>}
               />
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
+
+          {section === 'connections' && <div className="ambio-chat">
+            <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}
+              onSaved={() => window.dispatchEvent(new Event(CHAT_PROVIDERS_CHANGED))} />
+          </div>}
 
           {section === 'mcp' && <ToolServerSettings projectRoot={project?.rootPath} projectName={project?.name} />}
 

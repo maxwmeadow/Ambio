@@ -1,4 +1,3 @@
-import { Chevron } from './ui/Chevron'
 /**
  * Git's usual symbols, drawn like InboxIcon (24-unit grid, round 1.6 strokes)
  * so the branch menu reads as part of the same app: arrows down to pull and
@@ -7,9 +6,9 @@ import { Chevron } from './ui/Chevron'
 type GitIconName =
   | 'branch' | 'pull' | 'push' | 'publish' | 'cloud' | 'cloudOff' | 'refresh'
   | 'folder' | 'code' | 'eye' | 'review' | 'apply' | 'trash'
-  | 'upToDate' | 'diverged' | 'edit' | 'clean' | 'chevronDown' | 'agent' | 'search' | 'plus' | 'copy' | 'minus' | 'discard' | 'file'
+  | 'upToDate' | 'diverged' | 'edit' | 'clean' | 'agent' | 'search' | 'plus' | 'copy' | 'minus' | 'discard' | 'file'
 
-const paths: Record<Exclude<GitIconName, 'chevronDown'>, React.ReactNode> = {
+const paths: Record<GitIconName, React.ReactNode> = {
   branch: <><circle cx="6" cy="5" r="2.2" /><circle cx="6" cy="19" r="2.2" /><circle cx="18" cy="7" r="2.2" /><path d="M6 7.2v9.6M18 9.2c0 4.5-6.5 3.8-11.2 8" /></>,
   pull: <path d="M12 4v11M7 10.5l5 5 5-5M5 20h14" />,
   push: <path d="M12 20V9M7 13.5l5-5 5 5M5 4h14" />,
@@ -37,6 +36,5 @@ const paths: Record<Exclude<GitIconName, 'chevronDown'>, React.ReactNode> = {
 }
 
 export function GitIcon({ name, size = 16, className }: { name: GitIconName; size?: number; className?: string }) {
-  if (name === 'chevronDown') return <Chevron direction="down" size={size} className={className} />
   return <svg className={className} width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>
 }

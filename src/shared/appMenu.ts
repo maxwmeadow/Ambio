@@ -29,6 +29,14 @@ export const SESSION_STRIP_ACTIONS = {
   show: 'Show on the strip',
 } as const
 
+/** Continuous pan keys for the map canvas. */
+export const CANVAS_PAN_KEYS = {
+  left: ['a', 'ArrowLeft'],
+  right: ['d', 'ArrowRight'],
+  up: ['w', 'ArrowUp'],
+  down: ['s', 'ArrowDown'],
+} as const
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'

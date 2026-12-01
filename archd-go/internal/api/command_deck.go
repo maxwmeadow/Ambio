@@ -22,14 +22,14 @@ type commandDeckStatus struct {
 }
 
 type commandDeckBranchStatus struct {
-	RootID           string           `json:"rootId"`
-	Branch           string           `json:"branch"`
-	HeadCommit       string           `json:"headCommit"`
-	IsPrimary        bool             `json:"isPrimary"`
-	Files            int              `json:"files"`
-	Systems          int              `json:"systems"`
-	ActiveWork       []db.WorkSession `json:"activeWork"`
-	LastActivityAt   int64            `json:"lastActivityAt"`
+	RootID         string           `json:"rootId"`
+	Branch         string           `json:"branch"`
+	HeadCommit     string           `json:"headCommit"`
+	IsPrimary      bool             `json:"isPrimary"`
+	Files          int              `json:"files"`
+	Systems        int              `json:"systems"`
+	ActiveWork     []db.WorkSession `json:"activeWork"`
+	LastActivityAt int64            `json:"lastActivityAt"`
 }
 
 // GET /api/command-deck?workspace=...
@@ -45,11 +45,12 @@ func (s *Server) handleCommandDeck(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workspaceID := r.URL.Query().Get("workspace")
-	if workspaceID == "" {
-		jsonError(w, "workspace is required", http.StatusBadRequest)
+	projectDir, err := s.workspaceDataPath(workspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	dbPath := filepath.Join(s.dataDir, workspaceID, "ambio.db")
+	dbPath := filepath.Join(projectDir, "ambio.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		jsonOK(w, commandDeckStatus{
 			WorkspaceID: workspaceID,
@@ -58,11 +59,12 @@ func (s *Server) handleCommandDeck(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	sqlDB, err := s.openDB(workspaceID)
+	sqlDB, release, err := s.workspaceMetadata(workspaceID, dbPath)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	defer release()
 
 	status := commandDeckStatus{
 		WorkspaceID: workspaceID,
@@ -70,12 +72,9 @@ func (s *Server) handleCommandDeck(w http.ResponseWriter, r *http.Request) {
 		ActiveWork:  []db.WorkSession{},
 		Branches:    []commandDeckBranchStatus{},
 	}
-	if files, err := db.GetFiles(sqlDB, workspaceID); err == nil {
-		status.Files = len(files)
-	}
-	if systems, err := db.GetSystems(sqlDB, workspaceID); err == nil {
-		status.Systems = len(systems)
-	}
+	_ = sqlDB.QueryRow(`SELECT COUNT(*) FROM files f JOIN roots r ON r.id=f.root_id WHERE r.workspace_id=?`,
+		workspaceID).Scan(&status.Files)
+	_ = sqlDB.QueryRow(`SELECT COUNT(*) FROM systems WHERE workspace_id=?`, workspaceID).Scan(&status.Systems)
 
 	if sessions, err := db.GetActiveWorkSessions(sqlDB, workspaceID); err == nil {
 		status.ActiveWork = sessions
@@ -121,32 +120,16 @@ func (s *Server) commandDeckBranch(
 		RootID: root.ID, Branch: root.Branch, HeadCommit: root.HeadCommit,
 		IsPrimary: root.IsPrimary, ActiveWork: []db.WorkSession{},
 	}
-	if files, err := db.GetFilesByRoot(sqlDB, root.ID); err == nil {
-		status.Files = len(files)
-		systems := map[string]struct{}{}
-		for _, file := range files {
-			if file.SystemID != nil && *file.SystemID != "" {
-				systems[*file.SystemID] = struct{}{}
-			}
-		}
-		status.Systems = len(systems)
-	}
+	_ = sqlDB.QueryRow(`SELECT COUNT(*), COUNT(DISTINCT NULLIF(system_id, '')) FROM files WHERE root_id=?`,
+		root.ID).Scan(&status.Files, &status.Systems)
 	if sessions, err := db.GetActiveWorkSessionsForRoot(
 		sqlDB, root.WorkspaceID, root.ID, root.Branch,
 	); err == nil {
 		status.ActiveWork = sessions
 	}
-	allEvents, err := db.GetStructuralEventsForRoot(
-		sqlDB, root.WorkspaceID, root.ID, root.Branch, 0,
+	status.LastActivityAt, _ = db.LastStructuralEventAtForRoot(
+		sqlDB, root.WorkspaceID, root.ID, root.Branch,
 	)
-	if err != nil {
-		return status
-	}
-	for _, event := range allEvents {
-		if event.TS > status.LastActivityAt {
-			status.LastActivityAt = event.TS
-		}
-	}
 	for _, session := range status.ActiveWork {
 		if session.StartedAt > status.LastActivityAt {
 			status.LastActivityAt = session.StartedAt

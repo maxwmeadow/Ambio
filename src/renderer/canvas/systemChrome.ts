@@ -1,12 +1,11 @@
 /**
- * System-node tab chrome: the folder tab, the title inside it, and the count
- * chip at its right end.
+ * System-node tab chrome: the folder tab and the title inside it.
  *
  * This lives apart from the component so the geometry can be swept across
  * sizes and aspect ratios in a test. Every clipping bug in this chrome came
  * from a rule that held at one size and broke at another - a font sized to a
- * band without accounting for its line box, a chip sized independently of the
- * tab that has to hold it - and none of that is visible by reading the JSX.
+ * band without accounting for its line box, a tab that shifted when the frame
+ * resized - and none of that is visible by reading the JSX.
  */
 export interface SystemChromeInput {
   /** Rendered shell size in presentation pixels. */
@@ -18,16 +17,13 @@ export interface SystemChromeInput {
   /** Depth-driven title size ceiling, presentation-scaled. */
   titlePx: number
   title: string
-  count: number
-  /** Stroke weight of the frame itself; the chip never exceeds it. */
-  frameStroke: number
 }
 
 export interface SystemChrome {
   tabHeight: number
   tabWidth: number
   tabSlant: number
-  /** Vertical band shared by the title and the chip. */
+  /** Vertical band for the title inside the tab. */
   bandTop: number
   bandHeight: number
   titleFont: number
@@ -35,14 +31,6 @@ export interface SystemChrome {
   titleWidth: number
   /** True when the tab could not hold the whole name and it will ellipsize. */
   titleTruncated: boolean
-  chipFont: number
-  chipWidth: number
-  chipStroke: number
-  /** Chip corners; the right edge is parallel to the tab's slanted cut. */
-  chipLeft: number
-  chipTopRight: number
-  chipBottomRight: number
-  hasChip: boolean
 }
 
 /**
@@ -84,15 +72,6 @@ export function systemTabHeight(depthTitlePx: number, shellHeight: number): numb
   )
 }
 
-/**
- * Chip stroke scales with the tab. A constant hairline is proportionally huge
- * on a short tab, and since the stroke is drawn inside the chip it steals the
- * room the number needs.
- */
-export function chipStrokeWidth(tabHeight: number, frameStroke: number): number {
-  return Math.max(0.5, Math.min(frameStroke, tabHeight * 0.075))
-}
-
 export function monoTextWidth(text: string, fontSize: number): number {
   return text.length * fontSize * MONO_ADVANCE_EM
 }
@@ -116,12 +95,12 @@ export function fontFittingBand(available: number, ceiling: number): number {
 }
 
 export function systemTabChrome(input: SystemChromeInput): SystemChrome {
-  const { shellWidth, shellHeight, depthTitlePx, titlePx, title, count } = input
+  const { shellWidth, shellHeight, depthTitlePx, titlePx, title } = input
 
   // Tab height must not depend on the node WIDTH. It used to arrive through
   // presentationScale, which is min(width/designWidth, height/designHeight):
   // narrowing a node dragged that scale down and shortened the tab, so the
-  // title and count started clipping purely because the frame got skinnier.
+  // title started clipping purely because the frame got skinnier.
   // Height is a legible constant per depth, bounded by the room available
   // vertically.
   //
@@ -133,21 +112,7 @@ export function systemTabChrome(input: SystemChromeInput): SystemChrome {
   const bandTop = 1 + gap
   const bandHeight = Math.max(1, tabHeight - bandTop)
 
-  // Both the title and the chip are sized to the band's line box, so neither
-  // can outgrow the strip that contains them regardless of tab proportions.
   const titleFont = fontFittingBand(bandHeight, titlePx)
-  const chipFont = fontFittingBand(bandHeight, tabHeight * 0.5)
-
-  const hasChip = count > 0
-  const digits = hasChip ? String(count).length : 0
-  const chipStroke = chipStrokeWidth(tabHeight, input.frameStroke)
-  const chipPadX = chipFont * 0.55 + chipStroke
-  const chipWidth = hasChip ? monoTextWidth(String(count), chipFont) + chipPadX * 2 : 0
-
-  // Horizontal offset that produces an equal *visual* gap against the slanted
-  // cut. Using the raw gap would crowd the chip into the slant.
-  const slantLength = Math.hypot(tabSlant, tabHeight - 1)
-  const chipGapX = gap * slantLength / Math.max(tabHeight - 1, 1)
 
   // Keyed to the depth size, which is a true constant per nesting level.
   // Deriving it from the node padding walked the title sideways as the frame
@@ -157,8 +122,7 @@ export function systemTabChrome(input: SystemChromeInput): SystemChrome {
   // in rounding-sized jumps. The inset must depend on neither dimension.
   const titleLeft = depthTitlePx * 0.55
   const titleIdealWidth = monoTextWidth(title, titleFont)
-  const chipReservation = hasChip ? chipWidth + chipGapX + gap * 2 : 0
-  const idealTabWidth = titleLeft + titleIdealWidth + chipReservation
+  const idealTabWidth = titleLeft + titleIdealWidth + gap
 
   // The tab may never exceed what the shell can hold once its slant is drawn.
   const maxTabWidth = Math.max(tabHeight, shellWidth - tabSlant - 2)
@@ -168,17 +132,7 @@ export function systemTabChrome(input: SystemChromeInput): SystemChrome {
   )
   const tabWidth = Math.min(maxTabWidth, Math.max(minTabWidth, idealTabWidth))
 
-  const tabEdgeAt = (y: number) =>
-    tabWidth + (tabSlant / Math.max(tabHeight - 1, 1)) * (y - 1)
-  const chipTopRight = hasChip ? tabEdgeAt(bandTop) - chipGapX : 0
-  const chipBottomRight = hasChip ? tabEdgeAt(tabHeight) - chipGapX : 0
-  const chipLeft = hasChip ? chipTopRight - chipWidth : 0
-
-  // The title stops where the chip begins. If the tab was capped by the shell,
-  // this is what absorbs the shortfall, so the name ellipsizes instead of
-  // sliding under the chip.
-  const titleLimit = hasChip ? chipLeft - gap : tabWidth
-  const titleWidth = Math.max(0, titleLimit - titleLeft)
+  const titleWidth = Math.max(0, tabWidth - gap - titleLeft)
 
   return {
     tabHeight,
@@ -190,12 +144,5 @@ export function systemTabChrome(input: SystemChromeInput): SystemChrome {
     titleLeft,
     titleWidth,
     titleTruncated: titleWidth < titleIdealWidth,
-    chipFont,
-    chipWidth,
-    chipStroke,
-    chipLeft,
-    chipTopRight,
-    chipBottomRight,
-    hasChip,
   }
 }

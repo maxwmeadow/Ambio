@@ -1,7 +1,7 @@
 import NoteNode from './nodes/NoteNode'
 import { liftAnimatingCards } from './paintOrder'
 import { sameFileStructure, withLatestFileContents } from './fileStructure'
-import { SourcePreviewHost } from '../components/SourcePreviewDialog'
+import { SourcePreviewHost } from '../components/SourcePreviewHost'
 import { useCanvasNotes } from './hooks/useCanvasNotes'
 import { useNotePlacement } from './hooks/useNotePlacement'
 import type { NoteSize } from './noteGeometry'
@@ -74,7 +74,8 @@ import { commitMeaningEdits } from './meaningActions.ts'
 import { FloorEditContext, type FloorEdits } from './floorEditContext'
 import { NewSheetDialog } from '../components/NewSheetDialog'
 import { useCommandHandlers } from '../app/commands'
-import { layoutUndoEntry } from './layoutUndo'
+import { layoutUndoEntry, undoRowsWithReflow } from './layoutUndo'
+import { placedByForAutoWrite } from '../store/floorLayoutUpdates'
 import { pushUndo } from './undoStack'
 import { CanvasContextMenu, type CanvasContextTarget } from './CanvasContextMenu'
 import { openFileCode } from './openFileCode'
@@ -134,7 +135,7 @@ import { dropFrameAt, type DropFrame } from './dropTarget'
 import { InfraSidebar } from '../components/InfraSidebar'
 import { runCallouts } from './runTraceProjection'
 import { createFloorSceneInspector, partitionCanvasNodeChanges } from './sceneIntegrity'
-import { CANVAS_SCOPE_ATTR, useCanvasWasdPan } from './useCanvasWasdPan'
+import { CANVAS_SCOPE_ATTR, useCanvasKeyboardPan } from './useCanvasKeyboardPan'
 import { canvasZoomChrome } from './canvasZoomChrome'
 import { recordCanvasRender, recordZoomVisibilityPass, recordSheetLayoutBuild } from './perfMetrics'
 import { routeWheelEvent, wheelScrollStep } from './wheelRouting'
@@ -322,7 +323,6 @@ export interface FileNodeData {
   relPath: string
   language: string
   lineCount: number
-  churnScore: number
   /** Semantic role: '' plain | 'class' (class-first header) | 'cylinder' | 'hexagon'. */
   shape: '' | 'class' | 'cylinder' | 'hexagon'
   /** Class-first title when shape==='class'. */
@@ -625,8 +625,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins, binsHoldUnclassified, fileBelongsOnFloor],
   )
   // What the scene is built from: the files as placed and named. An edit
-  // that only changes a file's contents (its lines, when it was indexed, its
-  // churn) keeps this list as it was, so the map is not prepared and rebuilt
+  // that only changes a file's contents (its lines, when it was indexed)
+  // keeps this list as it was, so the map is not prepared and rebuilt
   // again for it; those fields are patched onto the file cards instead.
   const structuralFilesRef = useRef<DbFile[]>(files)
   const structuralFiles = useMemo(() => {
@@ -972,7 +972,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     const savedFloor = floorViewportRef.current
     if (savedFloor) savedFloor.viewport.x += dx
   }, [])
-  const resizeCameraHandlers = useCanvasResizeCamera(canvasRootRef, keepCenterOnResize, shiftSavedFloorViewport)
+  const { handlers: resizeCameraHandlers, applyingResize: resizingCamera } =
+    useCanvasResizeCamera(canvasRootRef, keepCenterOnResize, shiftSavedFloorViewport)
   const pendingSheetFitRef = useRef<string | null>(null)
   useLayoutEffect(() => {
     pendingSheetFitRef.current = overlaySheetId
@@ -1182,6 +1183,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             ?? (infra?.category === 'platform' ? PLATFORM_FRAME_SIZE.height : infra ? INFRA_CARD_SIZE.height : BASE_FILE_H),
           scale: element.scale ?? previous?.scale ?? 1,
           interiorScale: previous?.interiorScale ?? 1,
+          placedBy: previous?.placedBy ?? 'hand',
           updatedAt: 0,
         })
       }
@@ -1209,6 +1211,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             ? 420 : nodeType === 'infra' ? (metadata.category === 'platform' ? PLATFORM_FRAME_SIZE.height : INFRA_CARD_SIZE.height) : BASE_FILE_H),
           scale: planned.scale ?? 1,
           interiorScale: 1,
+          placedBy: 'hand',
           updatedAt: 0,
         })
       }
@@ -1290,7 +1293,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           language: p.kind === 'file' ? plannedFileProperties(p, metadata).language : metadata.language || inferredLanguage,
           systemId: p.parentSystemId,
           lineCount: 0,
-          churnScore: 0,
           shape: p.shape === 'cylinder' || p.shape === 'hexagon'
             ? p.shape
             : (p.kind === 'class' ? 'class' : ''),
@@ -1953,6 +1955,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       height: BASE_FILE_H,
       scale: 1,
       interiorScale: 1,
+      placedBy: 'hand' as const,
     }
     useGraphStore.setState(state => ({
       floorLayouts: [
@@ -2430,6 +2433,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             height: previous?.height ?? Number(child.style?.height ?? BASE_FILE_H) / Math.max(0.0001, worldScale),
             scale: previous?.scale ?? Number((child.data as any).frameScale ?? 1),
             interiorScale: previous?.interiorScale ?? Number((child.data as any).interiorScale ?? 1),
+            placedBy: 'auto' as const,
           }
         })
         await saveReviewLayouts(updates)
@@ -2479,6 +2483,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             // Tidy rearranges a frame's contents; it says nothing about how the
             // children themselves compress theirs. Carry it through unchanged.
             interiorScale: previous?.interiorScale ?? Number((child.data as any).interiorScale ?? 1),
+            // Tidy is Ambio arranging, so the frame closes up behind what leaves.
+            placedBy: 'auto' as const,
           }
         })
         await apiSaveFloorLayouts(workspaceId, updates)
@@ -2662,8 +2668,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     useGraphStore.setState(state => ({
       floorLayouts: replaceFloorLayouts(state.floorLayouts, plan.optimisticLayouts, plan.changedKeys),
     }))
-    void apiSaveFloorLayouts(workspaceId, plan.updates).then(() => {
-      pushFloorLayoutUndo(workspaceId, 'Resize', plan.previousLayouts, plan.updates)
+    void apiSaveFloorLayouts(workspaceId, plan.updates).then(saved => {
+      pushFloorLayoutUndo(workspaceId, 'Resize', undoRowsWithReflow(plan.previousLayouts, saved.reflowedBefore), plan.updates)
     }).catch(error => {
       console.error('[AmbioCanvas] floor resize failed', error)
       useGraphStore.setState(state => ({
@@ -2745,6 +2751,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       infra: new Set(infraNodes.map(infra => infra.id)),
     }
 
+    const placedByOf = placedByForAutoWrite(floorLayouts)
     const serializeFloorNode = (node: Node): Omit<FloorLayout, 'workspaceId' | 'updatedAt'> => {
       const nodeType: FloorNodeType = node.type === 'note' ? 'note' : persistence().systems.has(node.id)
         ? 'system' : persistence().files.has(node.id) ? 'file' : 'infra'
@@ -2768,6 +2775,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         height: Number(node.style?.height ?? node.measured?.height ?? 1) / Math.max(0.0001, worldScale),
         scale: ownScale,
         interiorScale: Number((node.data as any).interiorScale ?? 1),
+        // Ambio is placing or fitting this node. A row you placed stays
+        // yours when Ambio only grows or compresses it to fit a newcomer.
+        placedBy: placedByOf(nodeType, node.id),
       }
     }
 
@@ -3121,18 +3131,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     setRfNodes(curr => stampBooleanOverlay(curr, 'isTraced', id => tracedIds.has(id)))
   }, [activeTrace, layoutVersion])
 
-  // ── WASD pan ────────────────────────────────────────────────────────────
-  // Keyboard panning listens on the window, so every mounted canvas would
-  // answer the same keypress. Only the Floor owns WASD; the bin is navigated
-  // by dragging it, which is unambiguous about which surface you meant.
-  // WASD follows the pointer: whichever canvas you are hovering is the one
-  // that pans. The Floor is the fallback for when the pointer is over neither
-  // (a toolbar, a side panel), so the keys never simply stop working.
-  const wasdScope = useMemo(() => ({
+  // WASD follows the pointer. Arrow keys follow focus so other controls can
+  // keep their own navigation keys, even when the mouse is over the map.
+  const keyboardPanScope = useMemo(() => ({
     element: () => canvasRootRef.current,
     fallback: !binMode,
   }), [binMode])
-  useCanvasWasdPan(getViewport, setViewport, true, wasdScope)
+  useCanvasKeyboardPan(getViewport, setViewport, keyboardPanScope)
 
   // Delete on the Floor changes meaning, never code: a system is ungrouped
   // (its contents move up a level) and a file is left alone with a pointer to
@@ -3404,6 +3409,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   }, [scheduleVisibility])
 
   const onMove: OnMove = useCallback((event, viewport) => {
+    // A width adjustment translates the viewport at the same zoom. Keep the
+    // camera and culling current without scheduling another semantic zoom pass.
+    if (resizingCamera.current) return
     const zoom = viewport.zoom
     currentZoomRef.current = zoom
     // Write only to activity badges, never an inherited canvas-wide variable.
@@ -3428,7 +3436,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
 
     scheduleVisibility()
-  }, [scheduleVisibility])
+  }, [resizingCamera, scheduleVisibility])
 
   const onNodesChange: OnNodesChange = useCallback(
     (changes) => {
@@ -4160,10 +4168,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
                 restoreLayouts()
                 return
               }
-              return apiSaveFloorLayouts(workspaceId, plan.updates).then(() => {
+              return apiSaveFloorLayouts(workspaceId, plan.updates).then(saved => {
                 // A drop into another system is a meaning edit with its own
                 // undo; only a plain move is undone as placement.
-                if (meaningEdits.length === 0) pushFloorLayoutUndo(workspaceId, 'Move', plan.previousLayouts, plan.updates)
+                if (meaningEdits.length === 0) pushFloorLayoutUndo(workspaceId, 'Move', undoRowsWithReflow(plan.previousLayouts, saved.reflowedBefore), plan.updates)
               }).catch(error => {
                 console.error('[AmbioCanvas] floor group drop failed', error)
                 restoreLayouts()
@@ -4458,6 +4466,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     traceCanvasHit(event)
     const target = event.target as HTMLElement
     if (!target.classList.contains('react-flow__pane') || target.closest(`[${CANVAS_SCOPE_ATTR}]`) !== event.currentTarget) return
+    if (event.isPrimary && event.button === 0) event.currentTarget.focus({ preventScroll: true })
     if (beginNotePlacement(event)) {
       holdCameraForGesture()
       return
@@ -4502,6 +4511,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     <div
       ref={canvasRootRef}
       {...{ [CANVAS_SCOPE_ATTR]: '' }}
+      tabIndex={0}
+      role="group"
+      aria-label={binMode ? 'Bin canvas' : 'Map canvas'}
       data-canonical-node-count={renderedNodes.length}
       data-scene-preparing={floorPending || sheetPreparation.pending || floorPreparation.error || sheetPreparation.error ? 'true' : undefined}
       data-active-sheet={overlaySheetId ?? undefined}
@@ -4595,7 +4607,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         {/* Pattern color transparent - the drafting line grid is painted by
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
-        <CanvasMiniMap />
+        <CanvasMiniMap key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
         {(!isolatedScene || reviewMode) && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay

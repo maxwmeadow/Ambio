@@ -162,3 +162,17 @@ test('Ambio chat takes the conversation title out of replies and reasoning, and 
   assert.equal(chatTitle(messages), 'Item quantity route')
   assert.equal(chatTitle([messages[0]]), undefined)
 })
+
+test('reasoning normalization strips bold stars from ChatGPT thoughts while preserving code and reply markdown', () => {
+  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [
+    { id: 'r1', type: 'reasoning', text: '**Implementing generic request handler**' },
+    { id: 'r2', type: 'reasoning', text: '**Checking `a ** b` and **routes.ts**', time: { start: 1 } },
+    { id: 'r3', type: 'reasoning', text: '**', time: { start: 2 } },
+    { id: 't1', type: 'text', text: '**Done** implementing.' },
+  ] }])
+  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text]), [
+    ['reasoning', 'Implementing generic request handler'],
+    ['reasoning', 'Checking `a ** b` and routes.ts'],
+    ['text', '**Done** implementing.'],
+  ])
+})

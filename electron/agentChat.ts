@@ -4,7 +4,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, normalizeThinkingText, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import type { ChatProviders } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
@@ -152,7 +152,7 @@ export function normalizeChatMessages(messages: Json[], root?: string): ChatMess
         return item.info.role === 'assistant' && !text.trim() ? [] : [{ id: part.id, kind: 'text', text }]
       }
       if (part.type === 'reasoning') {
-        const text = hideTitle(String(part.text ?? '')).text
+        const text = normalizeThinkingText(hideTitle(String(part.text ?? '')).text)
         const live = typeof part.time?.start === 'number' && part.time.end == null
         return text.trim() ? [{ id: part.id, kind: 'reasoning', text, ...(live ? { live } : {}) }] : []
       }
@@ -612,7 +612,7 @@ export class AgentChat {
     }
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('Wait for this turn or stop it before sending another message.')
     const provider = this.options.providers.get(conversation.providerId)
-    if (!provider.hasKey && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname)) throw new Error(provider.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Model services to continue.' : 'Re-enter your API key in Model services to continue.')
+    if (!provider.hasKey && !['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname)) throw new Error(provider.auth === 'chatgpt' ? 'Reconnect ChatGPT and approve plan usage in Settings → Connections to continue.' : 'Re-enter your API key in Settings → Connections to continue.')
     // A turn may use any model the service offers; the conversation remembers the last one.
     const model = input.model ?? conversation.model
     if (typeof model !== 'string' || !chatModels(provider).includes(model)) throw new Error(`${provider.name} no longer offers ${model}. Choose another model.`)

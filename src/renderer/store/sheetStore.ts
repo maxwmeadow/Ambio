@@ -243,7 +243,8 @@ export interface SheetLayout extends FloorLayout {
 }
 
 /** A complete canonical row; identity/timestamps are supplied by the API. */
-export type SheetLayoutMutation = Omit<SheetLayout, 'sheetId' | 'workspaceId' | 'updatedAt' | 'presentationOnly'>
+// Sheets never close gaps, so their rows do not say who placed them.
+export type SheetLayoutMutation = Omit<SheetLayout, 'sheetId' | 'workspaceId' | 'updatedAt' | 'presentationOnly' | 'placedBy'>
 
 export function plannedMembers(n: PlannedNode): PlannedMember[] {
   if (Array.isArray(n.members)) return n.members
@@ -490,7 +491,7 @@ function previewSheetLayouts(layer: SheetLayerData, workspaceId: string, sheetId
   for (const layout of layouts) {
     const previous = byId.get(layout.nodeId)
     const presentationOnly = previous?.presentationOnly && previous.parentNodeId === layout.parentNodeId
-    byId.set(layout.nodeId, { ...layout, sheetId, workspaceId, updatedAt, ...(presentationOnly && { presentationOnly }) })
+    byId.set(layout.nodeId, { ...layout, sheetId, workspaceId, updatedAt, placedBy: 'hand', ...(presentationOnly && { presentationOnly }) })
   }
   return [...byId.values()]
 }

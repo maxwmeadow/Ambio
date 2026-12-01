@@ -1,11 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentHostInfo, ConnectionTestResult } from '../../../electron/preload'
 import { APP_CLIENTS, CLI_CLIENTS, type DeliveryHost } from '../../shared/agentDelivery'
 import { discoveryRequest } from './agentDiscovery'
 import { AgentSignIn } from './AgentSignIn'
 import { ConnectorLogo } from './ConnectorLogo'
 import { AgentAccessChoices } from './AgentAccess'
-import type { ModelServiceSetupRequest } from '../modelServiceNavigation'
 import { archdApi } from '../archdEndpoint.ts'
 import { agentConnectionState, sortAgentConnections, type AgentConnectionState, type AgentPresenceEntry } from './agentConnectionsModel.ts'
 import '../styles/agentConnections.css'
@@ -18,31 +17,25 @@ const STATE_LABEL: Record<AgentConnectionState, string> = {
   missing: 'Not found on this computer',
 }
 const CONNECTION_TYPES = [
-  { id: 'chat', label: 'Ambio chat' },
   { id: 'run', label: 'Ambio runs it' },
   { id: 'apps', label: 'In another app' },
 ] as const
 
 /**
- * Settings → Agents: the three ways an agent works with Ambio, each with what
- * it needs. Ambio chat needs a model service; agents Ambio runs need only
- * their CLI, and adding Ambio to them serves the user's own sessions; agents
+ * Settings → Agents: agents Ambio runs need their CLI, and adding Ambio
+ * to them serves the user's own sessions; agents
  * in other apps need Ambio added and a restart. Connection tests live here.
  * It works with or without a project open; with one open it also covers that
  * project's own files and shows live connections.
  */
-export function AgentConnections({ workspaceId, projectRoot, projectName, onGuidedSetup, chat, setupRequest }: {
+export function AgentConnections({ workspaceId, projectRoot, projectName, onGuidedSetup }: {
   workspaceId?: string
   projectRoot?: string
   projectName?: string
   onGuidedSetup?: () => void
-  /** Ambio chat's model services. */
-  chat?: ReactNode
-  setupRequest?: ModelServiceSetupRequest
 }) {
-  const [category, setCategory] = useState<'chat' | 'run' | 'apps'>(chat ? 'chat' : 'run')
+  const [category, setCategory] = useState<'run' | 'apps'>('run')
   const [selected, setSelected] = useState<Record<string, string>>({})
-  useEffect(() => { if (setupRequest) setCategory('chat') }, [setupRequest])
   const [hosts, setHosts] = useState<AgentHostInfo[] | null>(null)
   const [started, setStarted] = useState<DeliveryHost[]>(() => CLI_CLIENTS.map(client => ({ ...client, route: 'run', available: false, detail: 'Not checked yet.' })))
   const [presence, setPresence] = useState<AgentPresenceEntry[]>([])
@@ -302,17 +295,14 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {onGuidedSetup && <button type="button" className="ambio-agent-connections__link" onClick={onGuidedSetup}>Guided setup</button>}
       </header>
       <nav className="ambio-agent-connections__nav" aria-label="Agent connection types">
-        {CONNECTION_TYPES.filter(item => chat || item.id !== 'chat').map(({ id, label }) =>
+        {CONNECTION_TYPES.map(({ id, label }) =>
           <button key={id} type="button" aria-current={category === id ? 'page' : undefined} onClick={() => setCategory(id)}>{label}</button>)}
       </nav>
-      {category !== 'chat' && <div className="ambio-agent-connections__toolbar">
+      <div className="ambio-agent-connections__toolbar">
         <span>{projectName ? `Project: ${projectName}` : 'Computer-wide connections'}</span>
         <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void refresh()}>Rescan installations</button>
-      </div>}
-      {category !== 'chat' && scanError && <p role="alert">{scanError}</p>}
-      {chat && <section id="ambio-agents-chat" className="ambio-agent-connections__kind" hidden={category !== 'chat'} aria-label="Ambio chat settings">
-        {chat}
-      </section>}
+      </div>
+      {scanError && <p role="alert">{scanError}</p>}
 
       <section className="ambio-agent-connections__kind" hidden={category !== 'run'} aria-labelledby="ambio-agents-run-title">
         <h3 id="ambio-agents-run-title">Agents Ambio runs</h3>

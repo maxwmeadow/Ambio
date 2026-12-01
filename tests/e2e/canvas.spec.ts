@@ -4,6 +4,7 @@ import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
+import { dictationWav } from '../../electron/dictation'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
@@ -92,14 +93,26 @@ const SENDS_A_MESSAGE = new Set([
   'a map change the code disagrees with offers the work order that makes it match',
   'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
   'a message goes as written; /plan asks for a plan first, for that message only',
+  '/worktree configures an eligible new conversation',
 ])
+const DICTATION_TEST = 'dictation opens and releases the microphone, preserving the draft on cancellation or silence'
+const LIVE_DICTATION_TEST = 'dictation shows words while recording and only commits them on finish'
 
 test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
+  const args = ['.']
+  if (testInfo.title === DICTATION_TEST || testInfo.title === LIVE_DICTATION_TEST) {
+    const audio = testInfo.title === LIVE_DICTATION_TEST
+      // The opening of whisper.cpp's JFK sample at the revision in build-dictation.mjs.
+      ? join(__dirname, '../fixtures/dictation-jfk.wav')
+      : join(isolated.home, 'silence.wav')
+    if (testInfo.title === DICTATION_TEST) writeFileSync(audio, dictationWav(new Int16Array(16_000)))
+    args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}%noloop`)
+  }
   app = await electron.launch({
-    args: ['.'],
+    args,
     env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
   page = await app.firstWindow()
@@ -292,7 +305,98 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
-test('keeps the same map point centered as the shared sidebar changes width', async () => {
+test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
+  const workspace = page.locator('.ambio-workspace')
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const collapse = drawings.getByRole('button', { name: 'Collapse Drawings' })
+  const expand = drawings.getByRole('button', { name: 'Expand Drawings' })
+  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+  const infra = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const canvasFrame = () => canvas.evaluate(element => {
+    const { left, width } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { left, width, center: (width / 2 - transform.e) / transform.a, zoom: transform.a }
+  })
+  const initial = await canvasFrame()
+  const left = (await workspace.boundingBox())!.x
+  const header = (await drawings.locator('header').first().boundingBox())!
+  const expectCenteredToggle = async (toggle: Locator, slotRight: number) => {
+    const slot = (await drawings.locator('.ambio-sheet-rail__toggle-slot').boundingBox())!
+    const button = (await toggle.boundingBox())!
+    const icon = (await toggle.locator('svg').boundingBox())!
+    expect(slot.x + slot.width).toBeCloseTo(slotRight, 1)
+    expect(slot.y).toBe(header.y)
+    expect(slot.height).toBe(header.height)
+    expect(button.x + button.width / 2).toBeCloseTo(slot.x + slot.width / 2, 1)
+    expect(button.y + button.height / 2).toBeCloseTo(slot.y + slot.height / 2, 1)
+    expect(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 1)
+    expect(icon.y + icon.height / 2).toBeCloseTo(button.y + button.height / 2, 1)
+  }
+  await expectCenteredToggle(collapse, initial.left)
+
+  await collapse.focus()
+  await page.keyboard.press('Enter')
+  const closing = await workspace.evaluateHandle(element => {
+    const animation = element.getAnimations().find(
+      animation => animation instanceof CSSTransition && animation.transitionProperty === '--drawings-inset',
+    )!
+    animation.pause()
+    animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+    return animation
+  })
+  const middle = await canvasFrame()
+  expect(middle.left).toBeGreaterThan(left + 5)
+  expect(middle.left).toBeLessThan(initial.left - 5)
+  expect(middle.left + middle.width).toBeCloseTo(initial.left + initial.width, 0)
+  expect((await infraTab.boundingBox())!.x).toBeCloseTo(middle.left, 0)
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toHaveCount(0)
+  await closing.evaluate(animation => animation.finish())
+  await closing.dispose()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(left)
+  await expect.poll(async () => {
+    const frame = await canvasFrame()
+    return Math.round(Math.abs(frame.center - initial.center) * frame.zoom)
+  }).toBe(0)
+  expect((await canvasFrame()).zoom).toBe(initial.zoom)
+  await expectCenteredToggle(expand, left + header.height)
+  expect((await infraTab.boundingBox())!.x).toBe(left)
+
+  await infraTab.click()
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(left)
+  await expect(expand).toBeVisible()
+  await expect(collapse).toHaveCount(0)
+  await expand.click()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(initial.left)
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(initial.left)
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+  await expect(infra).toBeHidden()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await collapse.click()
+  expect((await canvasFrame()).left).toBe(left)
+  await page.reload()
+  await expect(expand).toBeVisible()
+  await expect(infraTab).toBeVisible()
+  expect((await canvasFrame()).left).toBe(left)
+
+  await expand.click()
+  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+  const palette = canvas.locator('.ambio-sheet-palette')
+  await expect(palette).toBeVisible()
+  await collapse.click()
+  const expandBounds = (await expand.boundingBox())!
+  expect((await palette.boundingBox())!.x).toBeGreaterThan(expandBounds.x + expandBounds.width)
+  await expand.click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+})
+
+test('keeps the same map point centered as the right sidebar stack changes width', async () => {
   const canvas = page.locator('[data-ambio-canvas]').first()
   const frame = () => canvas.evaluate(element => {
     const { width, height } = element.getBoundingClientRect()
@@ -307,27 +411,34 @@ test('keeps the same map point centered as the shared sidebar changes width', as
       const view = await frame()
       return {
         unexpectedWidth: widthMatches(view.width) ? null : { before: before.width, now: view.width }, zoom: view.zoom,
-        horizontalOffset: Math.round((view.x - before.x) * view.zoom),
-        verticalOffset: Math.round((view.y - before.y) * view.zoom),
+        horizontalOffset: Math.round(Math.abs(view.x - before.x) * view.zoom),
+        verticalOffset: Math.round(Math.abs(view.y - before.y) * view.zoom),
       }
     }).toEqual({ unexpectedWidth: null, zoom: before.zoom, horizontalOffset: 0, verticalOffset: 0 })
   }
 
   const messageAgent = page.getByRole('button', { name: 'Message agent', exact: true })
   const agent = page.getByRole('complementary', { name: 'Agent inbox' })
-  await messageAgent.click()
-  await expect(agent).toBeVisible()
-  const opening = await page.evaluateHandle(() => document.documentElement.getAnimations().find(
-    (animation): animation is CSSAnimation => animation instanceof CSSAnimation && animation.animationName === 'ambioWorkbenchSidebarIn',
-  )!)
+  const opening = await messageAgent.evaluateHandle(async button => {
+    const workbench = button.closest('.ambio-project-workbench')!
+    const animation = new Promise<Animation>(resolve => {
+      const observer = new MutationObserver(() => {
+        const transition = workbench.getAnimations().find(item => item instanceof CSSTransition &&
+          item.transitionProperty === '--workbench-agent-visible-width')
+        if (transition) { observer.disconnect(); transition.pause(); resolve(transition) }
+      })
+      observer.observe(workbench, { attributeFilter: ['style'] })
+    })
+    ;(button as HTMLElement).click()
+    return animation
+  })
   await opening.evaluate(animation => {
-    animation.pause()
     animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
   })
   await expectSameView(width => width < before.width - 50)
   const midway = await frame()
   // Release the script-seeked fill before exercising a real closing animation.
-  await opening.evaluate(animation => { animation.finish(); animation.cancel() })
+  await opening.evaluate(animation => animation.finish())
   await opening.dispose()
   await expectSameView(width => width < midway.width - 5)
 
@@ -344,17 +455,34 @@ test('keeps the same map point centered as the shared sidebar changes width', as
   const terminal = page.getByRole('button', { name: 'Terminal', exact: true })
   await terminal.click()
   await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeVisible()
-  await expectSameView(width => width === resized.width)
+  await expect(agent).toBeVisible()
+  await expectSameView(width => width < resized.width)
+  await expect.poll(() => page.locator('.ambio-project-workbench').evaluate(element =>
+    element.getAnimations().filter(animation => animation instanceof CSSTransition).length,
+  )).toBe(0)
+
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const railWidth = (await drawings.boundingBox())!.width
+  const stacked = await frame()
+  const rightSidebars = page.locator('.ambio-workbench-sidebars')
+  const rightBounds = await rightSidebars.boundingBox()
+  await drawings.getByRole('button', { name: 'Collapse Drawings' }).click()
+  await expectSameView(width => width === stacked.width + railWidth)
+  expect(await rightSidebars.boundingBox()).toEqual(rightBounds)
+  await drawings.getByRole('button', { name: 'Expand Drawings' }).click()
+  await expectSameView(width => width === stacked.width)
+
   await page.getByRole('button', { name: 'Code', exact: true }).click()
   await expect(canvas).toBeHidden()
   await terminal.click()
-  await expect(page.locator('.ambio-workbench-sidebar')).toBeHidden()
+  await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeHidden()
   await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expectSameView(width => width === resized.width)
+  await messageAgent.click()
   await expectSameView(width => width === before.width)
 
   // The Floor keeps its framing if the sidebar changes while a sheet is active.
   await page.emulateMedia({ reducedMotion: 'reduce' })
-  const drawings = page.getByRole('complementary', { name: 'Drawings' })
   await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
   await expect(canvas).toHaveAttribute('data-active-sheet', /.+/)
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
@@ -606,6 +734,80 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(viewport).toHaveAttribute('style', camera!)
   await depth.press('Home')
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+})
+
+test('navigates the canvas from the minimap in lasso mode', async () => {
+  const canvas = page.locator('.react-flow')
+  const minimap = canvas.locator('.ambio-canvas-minimap')
+  const svg = minimap.locator('svg')
+  const frame = () => canvas.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { width, zoom: transform.a, x: (width / 2 - transform.e) / transform.a,
+      y: (height / 2 - transform.f) / transform.a }
+  })
+  const pointAt = (x: number, y: number, toScreen = false) => svg.evaluate((element, point) => {
+    const matrix = (element as SVGSVGElement).getScreenCTM()!
+    const result = new DOMPoint(point.x, point.y).matrixTransform(point.toScreen ? matrix : matrix.inverse())
+    return { x: result.x, y: result.y }
+  }, { x, y, toScreen })
+  const expectCenter = async (point: { x: number; y: number }, zoom: number) => {
+    await expect.poll(async () => {
+      const view = await frame()
+      return Math.hypot(view.x - point.x, view.y - point.y) * zoom
+    }).toBeLessThan(0.5)
+    await expect.poll(canvasZoom).toBeCloseTo(zoom, 5)
+  }
+
+  await page.getByRole('button', { name: 'Lasso Select' }).click()
+  const box = (await minimap.boundingBox())!
+  const click = { x: Math.round(box.x + box.width * 0.7), y: Math.round(box.y + box.height * 0.4) }
+  const initialZoom = await canvasZoom()
+  const clickTarget = await pointAt(click.x, click.y)
+  await page.mouse.click(click.x, click.y)
+  await expectCenter(clickTarget, initialZoom)
+
+  const wheel = { x: Math.round(box.x + box.width * 0.58), y: Math.round(box.y + box.height * 0.56) }
+  await page.mouse.move(wheel.x, wheel.y)
+  const zoomTarget = await pointAt(wheel.x, wheel.y)
+  await page.mouse.wheel(0, -100)
+  await expectCenter(zoomTarget, initialZoom * 1.15)
+
+  const zoomOut = { x: wheel.x - 20, y: wheel.y + 9 }
+  const zoomOutTarget = await pointAt(zoomOut.x, zoomOut.y)
+  await svg.evaluate(async (element, point) => {
+    const scroll = () => element.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, deltaY: 100,
+    }))
+    scroll()
+    await new Promise(requestAnimationFrame)
+    scroll()
+  }, zoomOut)
+  await expectCenter(zoomOutTarget, initialZoom / 1.15)
+
+  const before = await frame()
+  const start = await pointAt(before.x + before.width / before.zoom * 0.1, before.y, true)
+  const startX = Math.round(start.x), startY = Math.round(start.y)
+  const grabPoint = await pointAt(startX, startY)
+  const outsideX = Math.round(box.x - 24), outsideY = startY + 10
+  const endPoint = await pointAt(outsideX, outsideY)
+  const dragTarget = { x: before.x + endPoint.x - grabPoint.x, y: before.y + endPoint.y - grabPoint.y }
+  const viewBox = await svg.getAttribute('viewBox')
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(outsideX, outsideY, { steps: 8 })
+  await expect(minimap).toHaveAttribute('data-dragging', 'true')
+  await expect(svg).toHaveAttribute('viewBox', viewBox!)
+  await expectCenter(dragTarget, before.zoom)
+  await page.mouse.up()
+  await expect(minimap).not.toHaveAttribute('data-dragging', 'true')
+  await expectCenter(dragTarget, before.zoom)
+  await expect(canvas.locator('.react-flow__selection')).toHaveCount(0)
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(0)
+
+  await minimap.press('ArrowRight')
+  await expectCenter({ x: dragTarget.x + before.width / before.zoom * 0.2, y: dragTarget.y }, before.zoom)
 })
 
 test('scrolls equally spaced depth ticks and commits only the destination of a fast flick', async () => {
@@ -909,6 +1111,41 @@ test('panning the map never moves a cursor that is thinking in the open, nor dra
   await page.mouse.up()
   expect(Math.abs(during.x - before.x) + Math.abs(during.y - before.y)).toBeLessThan(2)
   expect(trail).toBe(0)
+})
+
+test('arrow keys pan the focused canvas and leave focused controls alone', async () => {
+  const canvas = page.getByRole('group', { name: 'Map canvas', exact: true })
+  const pane = canvas.locator('.react-flow__pane')
+  const camera = () => canvas.locator('.react-flow__viewport').evaluate(element => {
+    const transform = new DOMMatrixReadOnly(getComputedStyle(element).transform)
+    return { x: transform.e, y: transform.f, zoom: transform.a }
+  })
+  const empty = await pane.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    for (const y of [box.top + 20, box.bottom - 20]) {
+      for (const x of [box.left + 20, box.left + box.width / 2]) {
+        if (document.elementFromPoint(x, y) === element) return { x, y }
+      }
+    }
+    throw new Error('No exposed canvas pane to click')
+  })
+  await page.mouse.click(empty.x, empty.y)
+  await page.getByRole('button', { name: 'Lasso Select' }).hover()
+  await expect(canvas).toBeFocused()
+
+  const before = await camera()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await camera()).x).toBeLessThan(before.x)
+  expect(await camera()).toMatchObject({ y: before.y, zoom: before.zoom })
+  await page.keyboard.down('ArrowUp')
+  await expect.poll(async () => (await camera()).y).toBeGreaterThan(before.y + 8)
+  await page.keyboard.up('ArrowUp')
+
+  const afterPan = await camera()
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveValue('0')
+  expect(await camera()).toEqual(afterPan)
 })
 
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
@@ -2713,6 +2950,7 @@ test('preserves sheet rail hierarchy, layer visibility, and Floor navigation', a
   const runtime = rail.getByRole('button', { name: 'Runtime Draft', exact: true })
   const expand = rail.getByRole('button', { name: 'Expand Runtime Draft' })
 
+  await expect(rail.locator('.ambio-sheet-rail__titlebar')).toHaveText('Drawings')
   await expect(rail.getByText('Live model', { exact: true })).toBeVisible()
   await expect(rail.getByText('Overlay sheets', { exact: true })).toBeVisible()
   await expect(rail.getByText('STR', { exact: true })).toHaveCount(0)
@@ -4444,7 +4682,7 @@ test('a pasted Markdown spec becomes a draft sheet, and a sheet copies out as Ma
 })
 
 test('project chrome stays quiet and chat uses the reclaimed footer space', async () => {
-  const project = page.getByLabel('Current project', { exact: true })
+  const project = page.getByRole('button', { name: /^Switch project,/ })
   await expect(project).toContainText('Ambio Canvas Fixture')
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar.png' })
   await expect(page.getByRole('contentinfo', { name: 'Application status' })).toHaveCount(0)
@@ -4477,6 +4715,38 @@ test('project chrome stays quiet and chat uses the reclaimed footer space', asyn
     return Math.abs(600 - box!.y - box!.height)
   }).toBeLessThan(2)
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar-narrow.png' })
+})
+
+test('the toolbar project title switches projects from Map and Code', async () => {
+  const title = page.getByRole('button', { name: 'Switch project, Ambio Canvas Fixture' })
+  const picker = page.getByRole('dialog', { name: 'Switch project' })
+  const other = picker.getByRole('button', { name: /^shopfront/ })
+  await title.press('Enter')
+  await expect(title).toHaveAttribute('aria-expanded', 'true')
+  await expect(other).toBeVisible()
+  await expect(picker.getByRole('button', { name: /^Ambio Canvas Fixture/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(title).toBeFocused()
+
+  await title.click()
+  await expect(other).toBeVisible()
+  await title.click()
+  await expect(picker).toBeHidden()
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+
+  await title.click()
+  await expect(other).toBeVisible()
+  await expect(picker.getByText('Loading projects…')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(other).toBeFocused()
+  await page.keyboard.press('Enter')
+  // Opening a project from inside Ambio goes through mapping; shopfront has
+  // never been set up, so it starts there (DECISIONS 2026-11-29). Only a
+  // launch from the file manager or the command line opens straight in Code.
+  await expect(page.getByRole('heading', { name: 'Set up your project' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('shopfront')
+  await expect(picker).toBeHidden()
 })
 
 test('long project reads expose progress and Stop, then disappear on completion', async () => {
@@ -4935,6 +5205,121 @@ test('a message goes as written; /plan asks for a plan first, for that message o
   await expect.poll(() => sent.length).toBe(2)
   expect(sent[1]).toMatchObject({ note: 'Go ahead with that', mode: 'build' })
   await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+})
+
+test(DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const attach = inbox.getByRole('button', { name: 'Attach context', exact: true })
+  const getUnrequestedMicrophone = () => page.evaluate(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach(track => track.stop())
+      return 'granted'
+    } catch (error) { return (error as DOMException).name }
+  })
+  await box.fill('Keep this draft.')
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(waveform).toBeVisible()
+  await expect(attach).toHaveCount(0)
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(waveform).toHaveCount(0)
+  await expect(attach).toBeVisible()
+  await expect(box).toHaveValue('Keep this draft.')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(waveform).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
+  await expect(box).toHaveValue('Keep this draft.')
+
+  // Hold the final result so the normal composer has to appear while decoding is pending.
+  const finalResultEvent = 'test:release-dictation-result'
+  await app.evaluate(({ ipcMain }, event) => {
+    ipcMain.removeHandler('dictation:transcribe')
+    ipcMain.handle('dictation:transcribe', () => new Promise<string>(resolve => {
+      ipcMain.once(event, () => resolve('Late transcript'))
+    }))
+  }, finalResultEvent)
+  const dictate = inbox.getByRole('button', { name: 'Dictate', exact: true })
+  await dictate.click()
+  await expect(waveform).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), finalResultEvent)).toBe(1)
+  await expect(attach).toBeVisible()
+  await expect(box).toBeEditable()
+  await expect(inbox.getByText('Finalizing transcript…')).toHaveCount(0)
+  await box.fill('My edited draft.')
+  await app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, finalResultEvent)
+  await expect(dictate).toBeEnabled()
+  await expect(box).toHaveValue('My edited draft.')
+})
+
+test(LIVE_DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  test.setTimeout(65_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const start = async () => {
+    await box.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(10, 17))
+    await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  }
+  const visibleSpeech = /^Beginning .*fellow america.* ending$/i
+  const draft = 'Beginning replace ending'
+  await box.fill(draft)
+  await start()
+  await expect(waveform).toBeVisible()
+  // A row above the center dots acquires ink only when the microphone has signal.
+  await expect.poll(() => waveform.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')
+    const pixels = context?.getImageData(0, Math.floor(canvas.height * 0.35), canvas.width, 1).data
+    return pixels?.some((value, index) => index % 4 === 3 && value > 0)
+  })).toBe(true)
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await expect(waveform).toBeVisible()
+  await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(box).toHaveValue(draft)
+
+  await start()
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(box).toBeEditable({ timeout: 16_000 })
+  await expect(inbox.getByRole('button', { name: 'Dictate', exact: true })).toBeEnabled({ timeout: 16_000 })
+  await expect(box).toHaveValue(visibleSpeech)
+  expect((await box.inputValue()).match(/fellow america/gi)).toHaveLength(1)
+})
+
+test('/worktree configures an eligible new conversation', async () => {
+  await page.route(/\/api\/checkouts\?/, route => route.fulfill({ json: {
+    workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [{
+      rootId: 'root_demo', path: '/code/ambio', branch: 'main', headState: 'commit',
+      isPrimary: true, isFocused: true, changedFiles: 0, ahead: 0, behind: 0, agents: [], overlay: [],
+    }],
+  } }))
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('ambio:checkouts-changed'))
+    window.dispatchEvent(new Event('ambio:open-agent-dispatch'))
+  })
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  await agentMenu(inbox).choose('claude-code')
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const chip = inbox.getByRole('button', { name: 'Worktree. Remove' })
+  await expect(chip).toHaveCount(0)
+  await box.fill('/worktree')
+  await expect(inbox.getByRole('option', { name: /^\/worktree/ })).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('')
+  await expect(chip).toBeVisible()
+  await chip.click()
+  await expect(chip).toHaveCount(0)
 })
 
 test('New System Here draws a planned system on a new sheet, ready to send', async () => {
@@ -5722,7 +6107,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
 })
 
-test('Code fills the workspace and shares the existing agent and terminal sidebar across Map switches', async ({}, testInfo) => {
+test('Code fills the workspace and keeps both right sidebars across Map switches', async ({}, testInfo) => {
   test.setTimeout(90000)
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -5745,14 +6130,16 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   const branch = toolbar.getByRole('button', { name: /^Branches and worktrees:/ })
   await expect(branch).toContainText('codex/code-workspace')
   const canvas = page.locator('[data-ambio-canvas]').first()
-  // The map point at the centre of the visible canvas, which a width change keeps (contract).
-  const centre = async () => {
-    const box = (await canvas.boundingBox())!
-    const style = await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style') ?? '')
-    const [, x, y, k] = style.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/)!.map(Number)
-    return { x: (box.width / 2 - x) / k, y: (box.height / 2 - y) / k, k }
-  }
-  const mapCentre = await centre()
+  const camera = () => canvas.evaluate(element => {
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return {
+      zoom: transform.a,
+      x: Math.round(element.getBoundingClientRect().width / 2 - transform.e),
+      y: Math.round(element.getBoundingClientRect().height / 2 - transform.f),
+    }
+  })
+  const initialCamera = await camera()
   await code.click()
   const workspace = page.locator('#ambio-code-workspace')
   await expect(workspace).toBeVisible()
@@ -5780,7 +6167,7 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await expect(page.locator('.ambio-sheet-rail')).toBeHidden()
   await expect(toolbar.getByRole('group', { name: 'Canvas tool' })).toHaveCount(0)
-  await expect(toolbar.getByLabel('Current project')).toBeVisible()
+  await expect(toolbar.getByRole('button', { name: /^Switch project,/ })).toBeVisible()
   await expect(code).toHaveAttribute('aria-pressed', 'true')
   const area = (await page.locator('.ambio-workspace').boundingBox())!
   const full = (await workspace.boundingBox())!
@@ -5807,30 +6194,38 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await map.click(); await expect(workspace).toBeHidden(); await expect(agent).toBeVisible()
   await expect(agent).not.toHaveCSS('box-shadow', 'none')
   await expect(page.locator('.ambio-sheet-rail').getByRole('separator', { name: 'Editor explorer width' })).toHaveCount(0)
-  // The agent panel narrows the map: it keeps its zoom and centre.
-  await expect.poll(async () => { const now = await centre(); return Math.abs(now.x - mapCentre.x) < 1 && Math.abs(now.y - mapCentre.y) < 1 && now.k === mapCentre.k }).toBe(true)
+  await expect.poll(camera).toEqual(initialCamera)
   await code.click(); await expect(editor).toContainText('// my draft')
   expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
   await expect(composer).toHaveValue('Keep this conversation draft')
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await page.keyboard.press('Control+Backquote')
   const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
-  await expect(terminal).toBeVisible(); await expect(agent).toBeHidden()
+  await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
   await expect(terminal).toHaveCSS('box-shadow', 'none')
+  await expect.poll(async () => {
+    const codeBounds = (await workspace.boundingBox())!
+    const agentBounds = (await agent.boundingBox())!
+    const terminalBounds = (await terminal.boundingBox())!
+    return [
+      Math.round(agentBounds.x - codeBounds.x - codeBounds.width),
+      Math.round(terminalBounds.x - agentBounds.x - agentBounds.width),
+    ]
+  }).toEqual([0, 0])
   await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15000 })
   const shell = await terminal.getByRole('tab').getAttribute('id')
   await terminal.locator('textarea').focus()
   await page.keyboard.type('echo CODE_WORKSPACE_SHELL'); await page.keyboard.press('Enter')
   await expect(terminal).toContainText('CODE_WORKSPACE_SHELL', { timeout: 15000 })
-  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible()
+  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
   await map.click(); await code.click()
   await expect(terminal.getByRole('tab')).toHaveAttribute('id', shell!)
   await expect(editor).toContainText('// my draft')
   await page.screenshot({ path: testInfo.outputPath('code-with-terminal.png') })
-  await toolbar.getByRole('button', { name: /^Message agent/ }).click()
   await expect(composer).toHaveValue('Keep this conversation draft')
   await composer.focus(); await page.keyboard.press('Escape'); await expect(workspace).toBeVisible()
   await expect(agent).toBeHidden()
+  await expect(terminal).toBeVisible()
   await toolbar.getByRole('button', { name: /^Message agent/ }).click()
   await explorer.getByRole('tab', { name: 'Files', exact: true }).click()
   for (const name of ['src', 'renderer', 'store', 'graphStore.ts']) {
@@ -5881,6 +6276,7 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await expect(workspace.locator('.source-preview-empty')).toBeVisible()
   await expect(overflow).toBeHidden()
   await page.setViewportSize({ width: 1400, height: 900 })
+  await terminal.getByRole('button', { name: 'Hide terminal' }).click()
   await expect.poll(explorerWidth).toBe(savedExplorerWidth)
   await expect(workspace).toBeVisible()
   expect(errors).toEqual([])

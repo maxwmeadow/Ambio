@@ -18,9 +18,8 @@
  * polymorphic mega-tool would trade a token saving for a worse one, since a
  * giant discriminated union costs more schema than the tools it replaced.
  *
- * Nothing is removed. Every legacy tool still executes; it is simply no longer
- * advertised, so it costs no context. This module is the adapter layer: it
- * rewrites a consolidated call into the legacy call that already works.
+ * The consolidated tools route to the legacy handlers for those operations.
+ * Only the consolidated tools are advertised.
  */
 
 export interface RoutedCall {
@@ -46,7 +45,6 @@ const ARCHITECTURE_SCOPES: Record<string, string> = {
   infra: 'list_infra',
   infra_for_files: 'get_infra_for_files',
   infra_catalog: 'list_infra_services',
-  hotspots: 'get_activity_hotspots',
   changes: 'get_architecture_changes',
   branches: 'get_branches',
 }

@@ -1745,26 +1745,115 @@ let ws: WebSocket | null = null
 // otherwise every remount would spawn another loop that reconnects forever.
 let wsGeneration = 0
 let snapshotAbort: AbortController | undefined
+let connectionCleanup: (() => void) | undefined
 
-export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
-  const generation = ++wsGeneration
+export function disconnectFromArchd(): void {
+  ++wsGeneration
+  connectionCleanup?.()
+  connectionCleanup = undefined
   snapshotAbort?.abort()
+  snapshotAbort = undefined
   if (ws) {
     try { ws.close() } catch { /* already closed */ }
     ws = null
   }
+}
+
+interface ProjectConnection {
+  registered: Promise<boolean>
+  onSnapshot: () => void
+  onTimeout: () => void
+}
+
+async function fetchCanvasBaseline(workspaceId: string, signal: AbortSignal) {
+  const finishFetch = beginPerfStage('snapshot.fetch')
+  let response: Response
+  try { response = await fetch(`${archdApi()}/api/snapshot/${workspaceId}`, { signal }) } finally { finishFetch() }
+  if (!response.ok) throw new Error(`snapshot ${response.status}`)
+  const indexing = response.headers?.get('X-Ambio-Indexing')
+  return { snapshot: await decodeCanvasSnapshot(response, signal), indexing }
+}
+
+export function connectToArchd(wsUrl?: string, project?: ProjectConnection): void {
+  disconnectFromArchd()
+  const generation = wsGeneration
   const store = useGraphStore.getState()
   store.setConnectionStatus('connecting')
+  let snapshotReceived = false
+  let socketOpen = false
+  let registrationFinished = false
+  let fallback: AbortController | undefined
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const cancelFallback = () => {
+    clearTimeout(fallbackTimer)
+    fallbackTimer = undefined
+    fallback?.abort()
+    fallback = undefined
+  }
+  connectionCleanup = () => {
+    cancelFallback()
+    clearTimeout(reconnectTimer)
+    clearTimeout(timeout)
+  }
+  const connectionWorkspace = store.currentProject?.id
+  const adopt = ({ snapshot, indexing }: Awaited<ReturnType<typeof fetchCanvasBaseline>>) => {
+    const current = useGraphStore.getState()
+    current.applySnapshot(snapshot)
+    if (indexing === 'false') current.setIndexingComplete()
+    scheduleInfraDetails()
+    if (current.currentProject?.id) void refreshInbox(current.currentProject.id)
+    if (!snapshotReceived) {
+      snapshotReceived = true
+      clearTimeout(timeout)
+      project?.onSnapshot()
+    }
+  }
+  // A project can still display its map over HTTP if live updates are down.
+  // The socket owns the normal baseline and cancels this fallback on open.
+  const pullWithoutSocket = async (attempt: number) => {
+    if (generation !== wsGeneration || socketOpen || !connectionWorkspace) return
+    const loading = new AbortController()
+    fallback = loading
+    try {
+      const baseline = await fetchCanvasBaseline(connectionWorkspace, loading.signal)
+      if (loading.signal.aborted || useGraphStore.getState().currentProject?.id !== connectionWorkspace) return
+      adopt(baseline)
+      if (baseline.indexing !== 'true') return
+    } catch { /* allow the socket or next pull to recover */ }
+    finally { if (fallback === loading) fallback = undefined }
+    if (!loading.signal.aborted && attempt < 9) queueFallback(attempt + 1)
+  }
+  const queueFallback = (attempt: number) => {
+    if (socketOpen || fallbackTimer || fallback) return
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = undefined
+      void pullWithoutSocket(attempt)
+    }, 1500)
+  }
+  if (project) void project.registered.then(registered => {
+    if (generation !== wsGeneration) return
+    if (!registered) {
+      disconnectFromArchd()
+      store.setConnectionStatus('disconnected')
+    } else if (!snapshotReceived) {
+      registrationFinished = true
+      timeout = setTimeout(project.onTimeout, 15_000)
+      queueFallback(0)
+    }
+  })
 
   const tryConnect = () => {
     if (generation !== wsGeneration) return
-    const connectionWorkspace = useGraphStore.getState().currentProject?.id
-    const scopedUrl = new URL(wsUrl)
-    if (connectionWorkspace) scopedUrl.searchParams.set('workspace', connectionWorkspace)
+    const scopedUrl = new URL(wsUrl ?? `${archdWs()}/ws`)
+    const workspaceId = useGraphStore.getState().currentProject?.id
+    if (workspaceId) scopedUrl.searchParams.set('workspace', workspaceId)
     const socket = new WebSocket(scopedUrl.toString())
     let lastSeq: number | null = null
     let resyncing = false
     let resyncAgain = false
+    let startedSnapshot = false
     let buffered: Array<{ type: string; payload: unknown; seq?: number }> = []
     const background = createFrameWorkQueue({
       schedule: run => requestAnimationFrame(run), cancel: id => cancelAnimationFrame(id), now: () => performance.now(),
@@ -1787,19 +1876,14 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
       const workspaceId = useGraphStore.getState().currentProject?.id
       if (!workspaceId) return
       resyncing = true
+      startedSnapshot = true
       background.clear()
       const loading = new AbortController()
       snapshotAbort = loading
       try {
-        const finishFetch = beginPerfStage('snapshot.fetch')
-        let response: Response
-        try { response = await fetch(`${archdApi()}/api/snapshot/${workspaceId}`, { signal: loading.signal }) } finally { finishFetch() }
-        if (!response.ok) throw new Error(`snapshot ${response.status}`)
-        const snapshot = await decodeCanvasSnapshot(response, loading.signal)
-        if (generation !== wsGeneration || useGraphStore.getState().currentProject?.id !== workspaceId) return
-        useGraphStore.getState().applySnapshot(snapshot)
-        scheduleInfraDetails()
-        void refreshInbox(workspaceId)
+        const baseline = await fetchCanvasBaseline(workspaceId, loading.signal)
+        if (loading.signal.aborted || generation !== wsGeneration || useGraphStore.getState().currentProject?.id !== workspaceId) return
+        adopt(baseline)
         const pending = buffered
         buffered = []
         resyncing = false
@@ -1818,12 +1902,17 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
 
     socket.onopen = () => {
       if (generation !== wsGeneration) return
+      socketOpen = true
+      cancelFallback()
       useGraphStore.getState().setConnectionStatus('connected')
-      void resyncSnapshot('connection').finally(() => {
-        if (generation !== wsGeneration || typeof window === 'undefined') return
+      void (async () => {
+        if (project && !await project.registered) return
+        if (generation !== wsGeneration || ws !== socket) return
+        await resyncSnapshot('connection')
+        if (generation !== wsGeneration || ws !== socket || typeof window === 'undefined') return
         window.dispatchEvent(new Event('ambio:proposal-draft'))
         window.dispatchEvent(new Event('ambio:proposal-refresh'))
-      })
+      })()
     }
 
     socket.onmessage = (event) => {
@@ -1834,6 +1923,12 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
           lastSeq !== null &&
           msg.seq !== lastSeq + 1
         if (typeof msg.seq === 'number') lastSeq = msg.seq
+        if (project && !startedSnapshot) {
+          // The baseline will already include persisted graph changes made
+          // before its request. Retain progress and other live-only signals.
+          if (!['graph:snapshot', 'graph:patch', 'classification:updated', 'workspace:invalidate'].includes(msg.type)) buffered.push(msg)
+          return
+        }
         if (msg.type === 'workspace:invalidate') {
           void resyncSnapshot('workspace-change')
           return
@@ -1857,9 +1952,13 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
     socket.onclose = () => {
       background.clear()
       if (generation !== wsGeneration) return
+      socketOpen = false
+      ws = null
       snapshotAbort?.abort()
       useGraphStore.getState().setConnectionStatus('disconnected')
-      setTimeout(tryConnect, 2000)
+      if (registrationFinished && !snapshotReceived) queueFallback(0)
+      // archd may still be starting or publishing a fallback port on cold open.
+      reconnectTimer = setTimeout(tryConnect, snapshotReceived ? 2000 : 250)
     }
 
     socket.onerror = () => socket.close()

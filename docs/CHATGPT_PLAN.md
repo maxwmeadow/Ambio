@@ -7,13 +7,14 @@ native chat, local tools, history, modes and action approvals remain in use.
 
 ## Connect and use
 
-1. Open **Settings → Agents → Ambio chat → ChatGPT** and choose **Continue
+1. Open **Settings → Connections → ChatGPT subscription** and choose **Continue
    with ChatGPT**. Finish browser sign-in, select a workspace and approve plan
    usage. Signing in without plan permission does not enable inference.
 2. Choose a default ChatGPT model. **Refresh models** updates the account's
    catalog from OpenAI; the conversation's model menu offers those models.
-3. Start a conversation and choose **Ambio chat · ChatGPT · Connection …**.
-   The composer shows **Using ChatGPT plan** and **Manage usage**.
+3. Start a conversation with **Ambio chat** and select your ChatGPT account
+   under **Connection**. Pick your model from the **Model** row in the same menu.
+   **Manage usage** is available under **Settings → Connections**.
 4. Chat normally. Ask, Propose and Build retain the native agent's existing
    tool permissions, work-order behavior and approvals. Requests share the
    account's plan limits. There is no fallback to API billing or another

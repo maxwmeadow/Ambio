@@ -207,7 +207,7 @@ export function createSheetRelationshipRouter() {
     const geometry = nodes.map(node => {
       const size = nodeSize(node)
       return [node.id, node.parentId, node.type, node.position.x, node.position.y, size.width, size.height,
-        node.data.depth, node.data.name, node.data.umlKind, node.data.presentationScale, node.data.directChildCount].join(':')
+        node.data.depth, node.data.name, node.data.umlKind, node.data.presentationScale].join(':')
     }).join('|')
     const topologyKey = topology.map(edge => `${edge.id}:${edge.source}:${edge.target}`).sort().join('|')
     const nextSignature = `${geometry}#${topologyKey}`

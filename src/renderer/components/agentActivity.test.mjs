@@ -91,6 +91,8 @@ test('only the final answer is removed from work, including multi-part answers a
   const second = { key: 'closing-2', kind: 'text', text: 'No edits.' }
   const diagnostic = { key: 'error', kind: 'error', text: 'Provider warning' }
   assert.deepEqual(activityBeforeAnswer([update, tool, first, second, diagnostic], 'Found both paths.\n\nNo edits.'), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, { ...first, live: true }, diagnostic], 'Found both paths. More detail.'), [update, tool, diagnostic])
+  assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], 'Found both paths. More detail.'), [update, tool, first, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first, diagnostic], first.text), [update, tool, diagnostic])
   assert.deepEqual(activityBeforeAnswer([update, tool, first], update.text), [update, tool, first])
 })
@@ -103,4 +105,12 @@ test('a later step releases buffered prose into the live timeline as an update',
   assert.deepEqual(activityWhileWorking([thought, text]), [thought])
   assert.deepEqual(activityWhileWorking([thought, text, correction]), [thought, correction])
   assert.deepEqual(activityWhileWorking([thought, text, tool]), [thought, text, tool])
+})
+
+test('thinking text strips bold stars while keeping code blocks and inline code intact', async () => {
+  const { normalizeThinkingText } = await import('../../shared/agentChat.ts')
+  assert.equal(normalizeThinkingText('**Implementing generic request handler**'), 'Implementing generic request handler')
+  assert.equal(normalizeThinkingText('**Implementing generic'), 'Implementing generic')
+  assert.equal(normalizeThinkingText('Checking `a ** b` and **routes.ts**'), 'Checking `a ** b` and routes.ts')
+  assert.equal(normalizeThinkingText('```python\nx = 2 ** 3\n```\n**Done**'), '```python\nx = 2 ** 3\n```\nDone')
 })

@@ -242,6 +242,7 @@ Every platform needs:
 - Node.js - the version in [`.nvmrc`](.nvmrc). A version manager (`fnm`, `nvm`) will pick it up automatically.
 - Go 1.22 or newer.
 - Git.
+- CMake and a C++ toolchain for the bundled offline dictation engine.
 - A C toolchain. `archd` uses CGO (`mattn/go-sqlite3`, `go-tree-sitter`), so it
   compiles native code. The Electron side has no native modules.
 
@@ -254,6 +255,7 @@ Then, per platform:
   and GCC toolchains. This one is not interchangeable: TDM-GCC produces broken
   binaries on Win11 26200. If MSYS2 lives elsewhere, point `AMBIO_MSYS2_BASH`
   at its `usr/bin/bash.exe`.
+  Put its `mingw64/bin` directory on PATH when building dictation.
 
 ### Install and run
 
@@ -268,6 +270,8 @@ npm run dev
 Electron through electron-vite. The daemon is named `archd.exe` on Windows and
 `archd` elsewhere; the build scripts and the Electron main process both follow
 the host, so the same commands work everywhere.
+The first build also fetches and verifies the dictation engine source and
+speech models. Installed copies bundle those models for offline use.
 
 To build the daemon directly:
 

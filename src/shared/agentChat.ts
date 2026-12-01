@@ -68,6 +68,12 @@ export interface ChatPart {
 /** mode is the kind of turn a user message started, when the harness recorded it. */
 export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; mode?: ChatMode; createdAt?: number; completedAt?: number; stopped?: boolean }
 
+/** Remove bold markdown markers (`**`) from reasoning prose while keeping code spans intact. */
+export function normalizeThinkingText(text: string): string {
+  if (!text.includes('**')) return text
+  return text.replace(/```[\s\S]*?(?:```|$)|`[^`\n]*`|\*\*/g, match => (match === '**' ? '' : match))
+}
+
 /** A model can return its final answer in several adjacent text parts. */
 export function chatMessageAnswer(message: ChatMessage | undefined): string {
   const parts = message?.parts ?? []

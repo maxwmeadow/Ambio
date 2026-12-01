@@ -1872,13 +1872,19 @@ a { color: var(--accent); text-decoration: none; }
     linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px) !important;
   background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px !important;
 }
+[data-ambio-canvas]:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .react-flow__minimap.ambio-canvas-minimap {
   overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
   border: 1px solid #6f7974 !important;
   border-radius: 2px !important;
   background: #cbc9bf !important;
   box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.42), inset 0 0 0 3px #e6e3d9;
 }
+.ambio-canvas-minimap[data-dragging='true'] { cursor: grabbing; }
+.ambio-canvas-minimap:focus-visible { outline: 2px solid #315e58; outline-offset: -3px; }
 .react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
 
 .ambio-canvas-view {
@@ -2614,7 +2620,7 @@ a { color: var(--accent); text-decoration: none; }
   min-height: 32px;
 }
 
-.ambio-location > :first-child { border-left: 0; padding-left: 2px; }
+.ambio-location > :first-child { border-left: 0; }
 
 /* A row of buttons where one choice is made: joined into one control. */
 .ambio-segmented { gap: 0; }
@@ -2709,7 +2715,7 @@ a { color: var(--accent); text-decoration: none; }
   font-weight: 700;
 }
 
-.ambio-project-readout {
+.ambio-project-button {
   display: flex;
   flex: 0 1 auto;
   flex-direction: column;
@@ -2717,26 +2723,93 @@ a { color: var(--accent); text-decoration: none; }
   min-width: 0;
   max-width: clamp(120px, 18vw, 240px);
   height: 32px;
-  padding: 0 10px;
-  border-left: 1px solid #a3aaa6;
+  padding: 0 10px 0 6px;
+  margin-right: 4px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
   color: #6b7671;
+  text-align: left;
+  cursor: pointer;
   -webkit-app-region: no-drag;
 }
 
-.ambio-project-readout span {
+.ambio-project-button:hover,
+.ambio-project-button[aria-expanded='true'] {
+  background: rgba(60, 125, 118, 0.1);
+}
+
+.ambio-project-button:focus-visible {
+  outline: 1px solid #3c7d76;
+  outline-offset: -2px;
+}
+
+.ambio-project-button > span {
   font-family: var(--font-mono);
   font-size: 7px;
   letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 
-.ambio-project-readout strong {
+.ambio-project-button strong {
+  max-width: 100%;
   overflow: hidden;
   color: var(--workbench-ink);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.ambio-project-switcher {
+  display: none;
+  position: fixed;
+  inset: auto;
+  width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid #858d89;
+  border-radius: 2px;
+  background: #f6f4ed;
+  color: var(--workbench-ink);
+  box-shadow: 2px 4px 12px #26332f32;
+  -webkit-app-region: no-drag;
+}
+
+.ambio-project-switcher:popover-open { display: flex; flex-direction: column; }
+.ambio-project-switcher > h2 {
+  margin: 0;
+  padding: 9px 11px;
+  border-bottom: 1px solid #b2b9b2;
+  background: var(--workbench-chrome);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.ambio-project-switcher__list { overflow-y: auto; padding: 4px; }
+.ambio-project-switcher__list > button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  padding: 7px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ambio-project-switcher__list > button:hover { background: #e1ebe7; }
+.ambio-project-switcher__list > button:focus-visible { outline: 1px solid var(--workbench-accent-strong); outline-offset: -1px; }
+.ambio-project-switcher__list > button > span { min-width: 0; }
+.ambio-project-switcher__list strong,
+.ambio-project-switcher__list small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-project-switcher__list strong { font-size: 12px; }
+.ambio-project-switcher__list small { color: #46534f; font-family: var(--font-mono); font-size: 10px; }
+.ambio-project-switcher__list p { margin: 0; padding: 7px; color: #46534f; font-size: 11px; }
 
 .ambio-command-group--search .ambio-chrome-button {
   width: clamp(180px, 17vw, 240px);
@@ -2779,23 +2852,21 @@ a { color: var(--accent); text-decoration: none; }
   flex-direction: column;
   flex-shrink: 0;
   width: var(--chrome-rail-width);
+  margin-left: calc(var(--drawings-inset) - var(--chrome-rail-width));
   min-height: 0;
-  overflow: hidden;
-  border-right: 1px solid #5f6b68;
   background: var(--rail-panel);
   color: var(--rail-ink);
-  box-shadow: inset -1px 0 #f3f1eb;
 }
 
 .ambio-sheet-rail__titlebar {
+  position: relative;
   display: flex;
   align-items: center;
   height: 28px;
   flex: 0 0 28px;
   padding: 0 9px;
-  border-bottom: 1px solid #151d1c;
   background: linear-gradient(#394746, #293433);
-  box-shadow: inset 0 1px #52615e;
+  box-shadow: inset 0 1px #52615e, inset 0 -1px #151d1c, inset -1px 0 #5f6b68;
   color: #f4f5f2;
   font-size: 9px;
   font-weight: 700;
@@ -2803,13 +2874,50 @@ a { color: var(--accent); text-decoration: none; }
   text-transform: uppercase;
 }
 
-.ambio-sheet-rail__title-meta {
-  margin-left: auto;
-  color: #d0dcd8;
-  font-family: var(--font-mono);
-  font-size: 8px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+.ambio-sheet-rail__toggle-slot {
+  position: absolute;
+  inset-block: 0;
+  right: calc(-1 * var(--drawings-tab-overhang));
+  z-index: 22;
+  display: grid;
+  place-items: center;
+  width: var(--drawings-toggle-width);
+  background: inherit;
+  box-shadow: inherit;
+}
+
+.ambio-sheet-rail__toggle {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  background: transparent;
+  color: #d1dfd6;
+  cursor: pointer;
+}
+
+.ambio-sheet-rail__toggle:hover {
+  border-color: #6e9183;
+  background: #415b51;
+  color: #fff;
+}
+
+.ambio-sheet-rail .ambio-sheet-rail__toggle:focus-visible {
+  outline: 2px solid #69a799;
+  outline-offset: -2px;
+}
+
+.ambio-sheet-rail__contents {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-right: 1px solid #5f6b68;
+  box-shadow: inset -1px 0 #f3f1eb;
 }
 
 .ambio-sheet-rail__section-label {
@@ -3594,7 +3702,7 @@ select.ambio-inspector-input {
 .ambio-canvas-toolbar {
   display: flex !important;
   gap: 8px;
-  margin: 12px !important;
+  margin: 12px 12px 12px calc(12px + var(--drawings-tab-overhang, 0px)) !important;
 }
 
 .ambio-canvas-materializing {
@@ -3773,12 +3881,13 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #fff;
 }
 
-/* Equal top/left insets; reserve room below for the Infrastructure tab on
-   short windows and sit beside its sidebar while that panel is open. */
+/* Leave room for the Drawings toggle and the Infrastructure tab. Sit beside
+   Infrastructure while its panel is open. */
 .ambio-sheet-palette {
   position: absolute;
   top: 12px;
   left: 12px;
+  margin-left: max(0px, calc(var(--drawings-tab-overhang, 0px) - 6px));
   z-index: 1000;
   transition: left 0.18s ease;
   width: 92px;
@@ -3793,7 +3902,10 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   color: #34413d;
 }
 
-.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette { left: calc(min(300px, 80%) + 12px); }
+.ambio-infra-sidebar:not([data-closing]) ~ .ambio-sheet-palette {
+  left: calc(min(300px, 80%) + 12px);
+  margin-left: 0;
+}
 
 .ambio-sheet-mode:has(> .ambio-sheet-palette) > .ambio-infra-sidebar-tab {
   top: max(calc(50% - var(--sheet-infra-tab-height, 0px) / 2), calc(var(--sheet-stencils-bottom, 0px) + 12px));
@@ -4620,28 +4732,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   .ambio-infra-picker__footer {
     grid-template-columns: 1fr;
   }
-}
-
-/* Pulsing Hotspot Aura */
-@keyframes hotspotPulse {
-  0%, 100% {
-    box-shadow: 0 0 16px rgba(248, 113, 113, 0.18), 0 0 4px rgba(248, 113, 113, 0.08);
-    border-color: rgba(248, 113, 113, 0.25);
-  }
-  50% {
-    box-shadow: 0 0 32px rgba(248, 113, 113, 0.52), 0 0 14px rgba(248, 113, 113, 0.28);
-    border-color: rgba(248, 113, 113, 0.65);
-  }
-}
-
-.hotspot-glow {
-  position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  animation: hotspotPulse 3s ease-in-out infinite;
-  z-index: -1;
-  border: 1px solid transparent;
 }
 
 @keyframes spin {

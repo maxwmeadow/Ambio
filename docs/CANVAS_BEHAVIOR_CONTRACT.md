@@ -50,7 +50,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 
 - Canvas zoom range is `0.02` through `100`.
 - The Properties panel is a side panel, not an overlay. It docks beside the
-  agent or terminal panel (or the window edge) and takes its width from the
+  Message Agent and Terminal stack (or the window edge) and takes its width from the
   canvas with one animated value (`--detail-panel-inset`), so the canvas edge,
   the minimap, the depth slider and fit button, the session strip and the
   notices over the workspace all move with it and stay visible, together with
@@ -58,26 +58,31 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   It opens from a node's Properties menu item (or double-clicking a system);
   a link to the map elsewhere (a chip or link in a reply, a reference in the
   agent panel, Show on Map in Code) only selects the node and flies there.
-- The canvas is only the part of the window you can see: while the agent
-  panel is open the canvas area ends at its edge (`--workbench-sidebar-inset`), so
-  every fit, search result, selection and chip centres there, not under the
-  panel. The terminal sidebar uses the same right-hand space and also reduces
-  the canvas viewport. Both share one saved width: resizing either applies to
-  the other, including after reopening. Switching replaces the contents in
-  place without overlapping slide animations or changing the canvas width.
-  Opening from closed and closing to the canvas retain the shared slide-in/out
-  animations; only switching between the two skips a new animation. Closing
-  content is inert. The canvas edge follows the visible sidebar edge throughout
-  opening and closing, revealing the live map with no empty strip or final
-  width jump. One shared animation progress drives both edges. Reduced motion
-  skips the animation.
+- The canvas ends at the combined edge of Message Agent and Terminal
+  (`--workbench-sidebar-inset`), so fits, search results, selections and chips
+  centre in the visible area. Opening a sidebar places it to the right of any
+  sidebar already open. Closing either returns its space to the workspace
+  while the other stays open. Each left divider adjusts its own saved width
+  within the available space. The minimum widths are 360 px for Message Agent
+  and 180 px for Terminal when space permits. When dragged within 12 px of
+  the window midpoint or two-thirds mark, a divider snaps there if its own
+  width limits allow it. The divider pulses on capture and stays highlighted
+  until the pointer pulls more than 24 px away or releases. Reduced motion
+  uses the highlight without the pulse. The panel and workspace edges follow
+  the drag, and the other sidebar keeps its width. Releasing saves the width,
+  rewraps the conversation transcript, and fits the terminal grid to the final
+  size. Map and Code share this layout.
+  Closing content is inert and slides underneath any sidebar to its right.
+  The canvas edge follows the stack throughout opening and closing. Reduced
+  motion applies the layout immediately.
   The workbench map pans horizontally as its width changes, keeping the same
   map point at the center at the current zoom. A camera move already in progress
   finishes before the accumulated width adjustment is applied. The saved Floor
   view follows the same width changes while a sheet is open.
-  The terminal has a single compact control bar and no footer.
-  Opening either sidebar hides the other; terminal shells
-  and scrollback remain alive while hidden. Ctrl+` toggles the terminal on every
+  Terminal and Message Agent headers have the same height and action icons.
+  Terminal has a single control bar, no footer and no visible vertical scrollbar.
+  Terminal shells and scrollback remain alive while hidden.
+  Ctrl+` toggles the terminal on every
   platform, including when its input has focus. Shell editing, signals and Escape
   stay inside the terminal; the command palette remains available.
 - Navigation from outside the canvas (a file chip in a reply, a row under To
@@ -104,6 +109,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   zooming.
 - Wheel zoom works over revealed file-node content. An explicit `nowheel`
   ancestor opts a surface out of canvas zoom entirely.
+- Click the minimap to center the canvas on that point at its current zoom.
+  Drag the viewport without changing where you grabbed it, or drag from outside
+  it to center the view under the pointer. The minimap keeps its scale and
+  origin while dragging, and the drag continues outside its border. Scrolling
+  over the minimap centers the pointed area and changes zoom one step, within
+  the canvas zoom limits. A continuous scroll at the same pointer position keeps
+  its original target. Arrow keys pan while the minimap is focused. These gestures
+  operate the camera in any canvas tool mode.
 - An overflowing region inside a node (file descriptions, symbol lists, class
   members) owns the wheel even at either end. Reaching the end of text never
   becomes camera zoom. Content without overflow leaves the wheel to the canvas;
@@ -112,6 +125,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Normal mode pans with the primary, middle, or secondary drag accepted by
   React Flow. Selection mode reserves primary drag for partial-box selection
   and limits panning to middle/secondary drag.
+- Click empty canvas or tab to the canvas to focus it. Unmodified arrow keys
+  pan that canvas while it has focus. Focused nodes and controls keep their own
+  arrow key behavior. WASD continues to follow the pointer.
 - The canvas does not snap nodes to a grid.
 - Off-screen culling activates above 40 composed React Flow nodes, including
   planned sheet nodes (the implementation threshold since the October 13 audit;
@@ -186,7 +202,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   While the first spatial answer is pending, root shells already respect this
   buffer; startup must not admit every off-screen root at once. The same active
   node and relationship endpoint exceptions apply.
-- The passive minimap retains its size, colors, rounded marks, viewport mask
+- The minimap retains its size, colors, rounded marks, viewport mask
   and admitted-node bounds. It has one surface subscription and creates marks
   only for admitted nodes, rather than a subscribed component per project entity.
 - Focused inline titles, symbol names and metadata finish their normal save
@@ -260,7 +276,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   `<= 0.1`, scale toward `0.92`, and blur toward `3px`.
 - Opacity transitions over `0.25s ease-out`.
 - Opening a system is sequenced (`REVEAL_MOTION`, changed 2026-10-27): its
-  centred name fades out over `200ms`, and only then do its tab title, count
+  centred name fades out over `200ms`, and only then do its tab title
   and the nodes it reveals fade in over `300ms`. Revealed nodes mount already
   visible, so their entrance is played on mount, anchored to the moment of the
   reveal; a node scrolled into view or remounted later has none. Closing is
@@ -345,6 +361,22 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   saved layout with a child sticking out, or shown under its parent's title,
   is repaired the same way when it is next drawn. A top-level frame that
   cannot fit by compressing moves to the nearest spot with the full root gap.
+- A frame closes gaps that departures leave among the members Ambio placed;
+  positions you set are never moved. Every Floor layout row records who placed
+  it (`placedBy`): a hand drag or resize writes `hand`; Ambio's own placement
+  (a newcomer's free slot, fitting a frame to its contents, tidy, an approved
+  proposal) writes `auto`, and fitting a row you placed keeps it `hand`. Rows
+  saved before this existed count as `hand`. When a member leaves a frame by
+  any route (an agent reparenting, ungrouping or deleting it, a file
+  reassignment, a drag out, or its geometry being forgotten), archd slides the
+  `auto` members back into the free space in reading order, never past the
+  member before them and within the frame's current width, using the frame
+  gap and anchored at the members' original top-left (which already clears the
+  tab). Then an `auto` frame shrinks to fit what it holds, anchored at its
+  children's top-left like the inward shrink above, and the same repeats up the
+  ancestors until the first frame sized by hand. It happens in the departure's
+  own transaction, so live clients and a refresh draw the same layout, and
+  Undo restores every row it moved exactly.
 - Child positions and sizes convert through the parent's **content** scale;
   the parent's own box converts through its own world scale.
 - An automatically placed Floor system without saved dimensions starts at
@@ -380,6 +412,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Live filesystem edits always ping the affected file regardless of writer.
   Updates use teal, creation uses green, and deletion performs a red exit
   before semantic removal.
+- Review Changes is where users revisit file changes after the live mark fades.
 - A new file with no home (including one only a clusterer has guessed a
   system for) waits in the Unsorted bin and does not appear on the Floor. The
   bin pulses once for the first arrival of a burst and stays lit until the
@@ -433,8 +466,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Dimmed systems render at opacity `0.3`.
 - A system another checkout of the project is also changing (a branch
   collision, `GET /api/checkouts`) carries a branch mark with the number of
-  other branches: beside the file count in the centered identity, and beside
-  the agent mark in the tab band once open. Its tooltip names the branches;
+  other branches: beside the file count in the centered identity, and at the
+  right end of the tab band once open. Its tooltip names the branches;
   Properties lists them under "Changing on other branches". Nothing on the
   canvas opens or moves because a worktree appeared.
 - Each branch has its own map (DECISIONS 2026-11-24): the Floor shows the
@@ -497,7 +530,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   the infrastructure sidebar on the canvas's left edge.
 - The sidebar opens and closes from one thin tab at mid-height that rides its
   edge. Adding infrastructure starts from the sidebar's "+ Add"; the toolbar
-  has no infra button.
+  has no infra button. With Drawings collapsed, the tab sits at the left edge
+  of the workspace and Infrastructure can open there by itself.
 - Detected infrastructure is proposed and waits at the top of the sidebar
   until it is confirmed or dismissed. Dismissal is sticky.
 - Confirm All introduces its hosting frames in one Floor layout pass.
@@ -642,8 +676,8 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Code fills the workspace below the application chrome (Max, 2026-11-17).
   Systems / Files replaces the Drawings rail. Open tabs form a single row
   above the code, aligned with the explorer header. Project/Git and Terminal /
-  Message agent remain accessible. Both views share the right panel slot and its
-  animated inset, width and sessions. The sidebar casts a shadow on Map and
+  Message agent remain accessible. Both views share the right sidebars and their
+  animated inset, widths and sessions. The sidebars cast a shadow on Map and
   meets Code at a flat edge. Map stays mounted and measured, but
   hidden and inert while Code is in front; its keyboard handlers cannot pan
   or delete a selected node. Map / Code is an explicit view switch. Escape
@@ -1129,8 +1163,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   10): where you are (project, branch, open sheet name), as wide as the sheet
   rail under it; the canvas tool switch Select | Lasso | Note; Review Changes,
   Investigations; then Search the project, Terminal and Message Agent grouped
-  at the right edge. Terminal and Message Agent share one panel slot. A one-choice
-  row is drawn as one joined control. Fit sits at the base of the Depth fader.
+  at the right edge. Terminal and Message Agent each toggle their own sidebar.
+  A one-choice row is drawn as one joined control. Fit sits at the base of the Depth fader.
 - Note arms placement on empty canvas. Click for the default size or drag
   from one corner to the other to draw the note at its initial size. The
   preview follows the pointer at the current zoom, including for notes
@@ -1151,10 +1185,15 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   preserves editor drafts, undo, map position and sidebar state.
 - The Floor and sheet names appear in the left rail only; the toolbar shows
   neither (Max, 2026-11-11).
-- The saved project title appears immediately left of the branch control on
-  both surfaces (Max, November 3). Long titles truncate with the full name on
-  hover; changing the project or its name updates the readout. The branch
-  control retains its existing appearance and behavior.
+- The Drawings header has a trailing sidebar button with a filled left pane
+  while open. Collapsing Drawings slides the rail left while the canvas widens
+  with it, keeping the same map point centered. The sidebar button stays at
+  the top left to reopen the rail. The View menu shares the saved expanded
+  state. Collapsed contents are inert and reduced motion skips the slide.
+- The saved project title is a switcher button immediately left of the branch
+  control on Map and Code. It lists the other registered projects. Long titles
+  truncate with the full name on hover. The button updates when the project or
+  its name changes.
 - Reads lasting over 1.5 seconds show progress and Stop in the interruption
   lane; quick reads stay quiet. Interrupted live updates show a useful recovery
   notice after 3 seconds. Completion and reconnection clear their notices.
@@ -1265,8 +1304,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   like live FX. Reviewing never mutates canvas state, and a live edit still
   animates on top of a mark.
 - Mark colors are the living choreography's vocabulary: green created, teal
-  edited, red deleted. During review the mark outranks the churn heat on the
-  file perimeter.
+  edited, red deleted. Review marks color the file perimeter.
 - Selecting a claim ghosts everything unrelated using the existing dim
   treatment. The subject, everything inside it, and every container around it
   stay lit - never a lit node inside a ghosted parent.

@@ -23,8 +23,6 @@ import '../styles/agentChat.css'
 
 /** Settings saves a model service; open panels pick it up. */
 export const CHAT_PROVIDERS_CHANGED = 'ambio:chat-providers-changed'
-/** The panel asks for Settings → Agents, at Ambio chat's model services. */
-export { OPEN_MODEL_SERVICES } from '../modelServiceNavigation'
 
 /** The thread a built-in conversation's Build work orders share. */
 export const chatThreadId = (conversationId: string) => `chat:${conversationId}`
@@ -168,7 +166,6 @@ export function chatUserTurn(text: string): { text: string; workOrderId?: string
 }
 
 /** The service a conversation uses, as the panel names it. */
-export const chatAgentLabel = (provider: ChatProvider | undefined, model?: string) => `Ambio chat, ${provider?.name ?? 'removed service'}${model ? `, ${model}` : ''}`
 
 export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string

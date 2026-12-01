@@ -12,6 +12,28 @@ data flow or a limit named here, update it in the same change.
 `index.html` paints the startup splash outside the React root. It stays visible
 while `App` resolves a launch request or decides whether to resume a project.
 The splash hides when the launcher, project setup, or workbench renders.
+Session resume reads the recorded project before probing its folder. An
+ordinary launcher start skips the resume folder probe. Recent-folder checks
+run asynchronously, and launcher map summaries use temporary read-only SQLite
+connections for closed current-schema maps. SQL aggregates supply the counts
+and activity timestamps. The launcher limits summary requests to four in
+flight and publishes each result as it arrives.
+
+Electron starts archd while the renderer loads. Project registration waits for
+the ports published by the desktop's daemon. The WebSocket can listen for
+progress during registration, and downloads the initial map once registration
+has validated it. Changes received during the download are replayed after the
+snapshot. When live updates are unavailable, the HTTP fallback loads the map
+and yields to the WebSocket when it reconnects. Reconciliation only
+invalidates the renderer's baseline when the
+graph may have changed. Old maps migrate on open, and current-schema maps
+skip migration work. Map integrity checks and pre-change backups still run
+when a project opens.
+
+The initial renderer bundle contains icons for supported languages and the
+shipped infrastructure registry. Custom registry icons load from smaller
+bundles as needed. Files and diffs load their editor code on first use. The
+startup Playwright check budgets the JavaScript loaded by the launcher.
 
 `WorkbenchTitleBar` supplies the wordmark and application menu for the launcher
 and setup screens. Setup and review show progress in the page itself. On
@@ -74,11 +96,12 @@ The AppImage offers a per-user desktop entry in Settings → Advanced.
 `InvestigationsMenu`), the active sheet name, Search, Fit and Message Agent
 visible. Review Changes highlights while its panel is open (`historyStore`);
 the shared command toggles it in Map and in Code. The
-current project's saved display name sits immediately left of the unchanged
-branch control; it follows project changes and truncates long titles with the
-full name on hover. There is no permanent status footer or idle
-indexing label. On the Floor, its name appears only in the left rail, with no
-duplicate toolbar label or reserved space. `shared/appMenu.ts` supplies Tools
+current project's saved display name is a `ProjectSwitcher` button just left
+of the branch control. It follows project changes and truncates long titles
+with the full name on hover. Opening it reads the project registry and choosing
+a project uses the same `App` navigation as File's Open Recent. There is no
+permanent status footer or idle indexing label. The Floor name appears only in
+the left rail. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
 draft recovery, and Help → Setup Guide for the opt-in legacy tutorial.
 `panelStore` remembers only
@@ -96,27 +119,41 @@ recording, starting, saving or offering the saved capture for replay.
 
 ## Integrated terminals
 
-`TerminalPanel` is lazy-loaded from the toolbar into the same right sidebar
-space as conversations. `Toolbar` owns the active sidebar and their shared,
-persisted width (`ambio:sidebar-width`), migrating the previous width preferences.
-One `--workbench-sidebar-inset` keeps canvas framing stable when switching;
-one persistent sidebar container slides in when opened and slides out before
-being hidden. Its contents replace each other directly when switching, without
-restarting the container animation or overlapping panels. Exiting contents are
-inert. One registered CSS progress value drives both the sidebar translation
-and canvas inset on each frame, so the map fills the area revealed during exit
-and gives space back during entry without an empty strip. Reduced motion skips
-these animations. `useCanvasResizeCamera` observes the workbench canvas width
+`TerminalPanel` is lazy-loaded from the toolbar. `useWorkbenchSidebars` owns
+the open state, order, displayed widths and persisted preferences of both
+right sidebars. The separate `ambio:workbench-agent-width` and
+`ambio:workbench-terminal-width` keys carry forward the previous shared width.
+The common resize handle measures drag distance from the panel's own left edge.
+The layout converts the window-relative snap points into widths using the
+panel's right edge, accounting for any sibling to its right, and passes the
+reachable widths to `SidebarResizeHandle`. The handle snaps within 12 px,
+pulses at the edge on capture, and releases beyond 24 px. During a drag,
+it applies the latest width to the
+shared CSS inset at most once per animation frame. React commits the final
+width and saves it on release. The conversation clips the transcript at its
+starting wrap width during the drag. Terminal holds its rows and columns and
+reveals the selected tab at the final width. Width-only camera moves keep
+viewport and culling updates while skipping semantic zoom work. The stack
+preserves room for the workbench when both are open. Terminal has a 180 px minimum and Message
+Agent has a 360 px minimum when space permits. Each keyed panel keeps its
+React state as it moves when the other panel opens or closes. Registered CSS
+widths animate each slot and sum to `--workbench-sidebar-inset`, which also
+sizes Map and Code.
+Closing content is inert and moves underneath any panel to its right.
+Reduced motion applies the new widths immediately.
+`useCanvasResizeCamera` observes the workbench canvas width
 and translates the React Flow viewport by half the width delta. It applies any
 pending shift after an active camera move and keeps the saved Floor viewport in
 sync while a sheet is showing.
-Both resize handles update the same width. Terminal tabs scroll horizontally
-within the top bar while the actions stay visible. Long labels truncate with
-their full text on hover. Selecting a tab or resizing the sidebar brings the
+The two headers share height and action styles. Terminal tabs scroll
+horizontally within the top bar while the actions stay visible. Long labels
+truncate with their full text on hover. Selecting a tab or resizing the sidebar brings the
 active tab and its close button into view. Shell selection and discovery live
 in the options menu.
 The shared `view.terminal` command uses Control+backtick on all platforms. Shell
-tabs stay mounted and process output while hidden, with bounded xterm scrollback.
+tabs stay mounted and process output while hidden. Terminal keeps bounded xterm
+scrollback with a hidden vertical scrollbar and a one-pixel fitting gutter.
+The terminal mounts inside the screen padding so xterm fits within the visible area.
 The shell picker remembers its preference; discovery covers Windows PowerShell,
 PowerShell Core, cmd, Git Bash, installed WSL distributions, Unix login shells
 and PATH shells. A native executable picker saves custom shells per machine.
@@ -162,8 +199,8 @@ results. `AgentMessageContent` turns known system/sheet references into map link
 and keeps internal identifiers out of prose while preserving code blocks.
 
 
-Ambio chat is one destination in the agent panel's picker (`@chat:<service>`),
-beside CLI/editor delivery. Its conversations are listed with the work-order
+Ambio chat is one client in the agent panel's picker (`@chat`), beside the CLIs
+Ambio can run. Its conversations are listed with the work-order
 threads; `useAgentChat` and `ChatTranscript` (`AgentChatPanel.tsx`) supply the
 sending and the streamed transcript. Every turn goes to the chat directly with
 what was attached (DECISIONS 2026-11-23); work orders an older Build turn created
@@ -171,15 +208,17 @@ carry the thread `chat:<conversation>` and are still shown inside it. `electron/
 loopback OpenCode server per project, persistent harness sessions, streamed text,
 tool activity, questions, approvals and cancellation. The pinned platform binary
 is copied to `out/agent` by `scripts/build-agent.mjs` and packaged as a resource.
-Provider setup is in Settings → Agents; the picker opens it when none is set up.
-The Agents page has three connection categories (`AgentConnections`): Ambio chat,
-CLIs Ambio runs, and agents in other apps. Each client category keeps its selected
-connector independently and shows a compact logo gallery above that connector's
-management controls. Missing clients remain listed. The chat category stays
-mounted while browsing clients so in-progress connection input is preserved.
-`ChatProviderSettings` presents the ChatGPT account card and saved API connections;
-an API editor opens only for an explicit provider or saved connection. Advanced
-endpoint/context settings and ChatGPT account/model controls are disclosures.
+Settings → Connections holds ChatGPT account, usage and default model controls
+and the saved API connections (`ChatProviderSettings`). The composer remembers
+the project’s last connection independently of the client and reads the service
+from older `@chat:<service>` preferences. An existing chat keeps its persisted
+provider ID. The shared composer menu adds a Connection row between Client
+and Model for Ambio chat. The Model row shows only that connection's catalog.
+When Ambio chat is the project preference, reopening a CLI conversation uses
+its most recent run to resolve the client for the composer.
+Settings → Agents (`AgentConnections`) manages CLIs Ambio runs and agents in
+other apps. Each category has its own selected connector and keeps missing
+clients visible.
 
 Models: `electron/agentModels.ts` lists what each agent Ambio runs can use, read
 the way that agent publishes it (Claude Code's aliases, Codex's
@@ -423,6 +462,16 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 
 ## External MCP clients
 
+On Windows, Claude Desktop's config may live under
+`%LOCALAPPDATA%\Claude-Data\claude_<identity>`. Detection, install and startup
+refresh prefer this config when present and also support the older Store
+LocalCache and roaming locations.
+
+On launch Ambio refreshes its existing `ambio` entries in global agent configs
+and in known projects. JSON, TOML and JetBrains XML entries that point to an
+Ambio MCP script get the current launcher. The refresh carries forward arguments
+after that script and preserves the other server settings.
+
 `electron/agentInstallers.ts` includes local MCP clients for Grok Build
 (`~/.grok/config.toml`, TOML `mcp_servers`) and Muse Code
 (`$XDG_CONFIG_HOME/muse/settings.json`, default `~/.config/muse/settings.json`,
@@ -452,7 +501,9 @@ owned by other clients are reported as shared setup and are not removed.
 - The **app** starts archd, or attaches to one already running (an agent can
   start it headless while the app is closed; a headless daemon exits when idle).
 - The **MCP server** finds the project from the agent's working directory and
-  starts archd on demand. Agents never need Node installed.
+  starts archd on demand. The `archd mcp-run` launcher supplies the daemon
+  path. Packaged installs use the bundled runtime, and development checkouts
+  use the local Node installation.
 
 ### Direct ChatGPT plan connection
 
@@ -555,6 +606,16 @@ to API-key billing or another account. Setup and live-account validation:
   interior was compressed by incoming placement, and its descendants, so
   inherited scaling cannot pull children beneath their fixed title bands.
   Authored sheet and Floor geometry remain authoritative.
+  Floor layout rows carry `placed_by` ('hand' or 'auto', schema v19; older rows
+  are 'hand'). `db/layout_reflow.go` closes the gap a departing member leaves
+  among the 'auto' members of its frame and shrinks 'auto' frames up the
+  ancestor chain. Every route that removes a member from a frame snapshots the
+  rows first and reflows in the same transaction: `applyFloorLayoutBatch`,
+  `RemoveFloorLayouts`, and each meaning edit (`ApplyMeaningEdits`). A meaning
+  edit keeps the rows as they were on its journal row (`layoutsBefore`), which
+  `UndoMeaningEvents` writes back; a layout batch returns them as
+  `reflowedBefore` for the renderer's placement Undo. Meaning results carry the
+  changed rows as `layouts`, broadcast as `floor:layouts`.
   `SheetRail` places persistent contents beneath each expandable sheet row.
   `loadSheetContents` caches a layer without changing visibility or editing
   target; content navigation opens its sheet. Normal row clicks open exclusively;
@@ -582,7 +643,7 @@ to API-key billing or another account. Setup and live-account validation:
   Description edits do not alter frame/child geometry.
   The Floor scene is built from the files' structure only
   (`canvas/fileStructure.ts`): an edit that changes a file's contents (line
-  count, index time, churn) keeps `structuralFiles` and the `FloorModel` as
+  count, index time) keeps `structuralFiles` and the `FloorModel` as
   they were, so it never re-runs scene preparation; `withLatestFileContents`
   patches those cards' data instead. Links reach the `FloorModel` only while
   the Floor has no saved layout. Panels that read only where files are and what
@@ -706,9 +767,10 @@ to API-key billing or another account. Setup and live-account validation:
   metadata when `.git` appears. It follows refs, `HEAD`, `packed-refs` and
   which linked worktrees exist (`worktrees/<name>` and its `HEAD`, `gitdir`,
   `locked`), not a worktree's index or logs, which any `git status` there
-  rewrites. Every git command Ambio runs goes through `gitworktree.Command`
-  with `GIT_OPTIONAL_LOCKS=0`, so its own reads write nothing; before both,
-  polling the other checkouts re-synced every checkout every 2 s, and an
+  rewrites. The daemon's Git commands share a launcher that prevents console
+  windows during Windows checkout refreshes. Reads go through `gitworktree.Command`
+  with `GIT_OPTIONAL_LOCKS=0`, so their index refresh stays off disk. Before the
+  watcher and index-refresh changes, polling re-synced every checkout every 2 s, and an
   unindexed root was cleared and queued for a full index on each sync. A
   root's first full index is queued once while it runs. Model and plan:
   [GIT_AND_PROJECT_SHAPES.md](GIT_AND_PROJECT_SHAPES.md).
@@ -810,8 +872,10 @@ to API-key billing or another account. Setup and live-account validation:
   `POST /api/checkouts/stage`, `/discard` and `/commit` change them, each
   path checked against those changes and passed as a literal pathspec, one
   index change per project at a time. The popover's `SourceControlChanges`
-  shows the message box, Commit, and Staged Changes / Changes with each
-  file's system from the graph store, opening a file in the source editor.
+  shows the auto-sizing message box, Commit, and Staged Changes / Changes
+  with each file's system from the graph store in its tooltip. Clicking an
+  indexed change opens that file in Code. The title bar opens the same Code
+  workspace as the toolbar Code button.
 - **Talking to the remote** (docs/GIT_WORKFLOW.md stage 1,
   `api/checkout_sync.go`, `gitworktree/sync.go`): `POST
   /api/checkouts/sync` fetches, pulls (`--ff-only`), pushes (never forced)
@@ -901,10 +965,11 @@ checkout is on (`git branch -m`, read from HEAD's reflog) is not a move: the
 branch's journal, watermark, snapshots and agent history are carried to the
 new name (`db.RenameBranchHistory`). Re-scoping (changing which folders are
 read) is journaled quietly so it never shows up as code change. Content hashes
-make reconcile after a closed period exact. A file moved on disk arrives as a
-delete and a create in either order; the new path takes over the vanished
-file's identity (same content, or the only vanished file with that name,
-within 30 s), so it keeps its system, layout and history
+distinguish content changes from file touches for live canvas marks and the
+Review Changes journal. They also make reconcile after a closed period exact.
+A file moved on disk arrives as a delete and a create in either order. The new
+path takes over the vanished file's identity (same content, or the only vanished
+file with that name, within 30 s), so it keeps its system, layout and history
 (`internal/indexer/moves.go`).
 A project opened by a request rather than by the app (an agent's headless
 daemon, or a project the app does not have open) is made live the same way:
@@ -1079,6 +1144,20 @@ the transcript. Ambio chat and routes without live steering stop the active
 turn and send the correction as a new message in the same conversation.
 The composer shares one slot for Send and Stop. The CLI turn card appears as
 soon as Send is pressed, with the same message ID through save and launch.
+
+The Dictate button opens an audio-only permission request from the trusted
+renderer. An AudioWorklet captures up to 60 seconds of mono PCM, and Electron
+streams previews by piping snapshots to the bundled `whisper.cpp` process.
+While recording, an analyser in the same audio graph drives the waveform in
+place of the composer toolbar. Each preview replaces the previous one without
+saving it to the draft. Only one preview decodes at a time. Stopping restores
+the editable composer while the full clip decodes. Editing during this pass
+keeps the visible draft and cancels the pending result. Builds verify and
+bundle the quantized multilingual Whisper Base and Silero speech detector
+weights. Transcription runs offline.
+Ambio holds recordings in memory and discards them on cancellation, close,
+or conversation changes. `/worktree` sets the launch destination for an
+eligible new Build draft. The draft shows a removable Worktree chip.
 During an active turn, Send queues the follow-up in the transcript with a
 Steer now action under its text. `SendToAgentDialog` saves queued
 messages and their destinations per workspace. It dispatches in conversation
@@ -1189,8 +1268,10 @@ opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active
 thought or running tool shimmers. Ambio keeps unclassified trailing text until a
 later step establishes it as an update or turn completion confirms it as the
-reply. The work disclosure animates closed before Ambio progressively reveals
-the confirmed reply. Saved turns and reduced-motion views show it immediately. A
+reply. The work disclosure keeps trailing prose out throughout its closing
+animation, including when saved replies arrive ahead of activity snapshots.
+Afterward, Ambio progressively reveals the confirmed reply. Saved turns and
+reduced-motion views show it immediately. A
 collapsed tool group names the latest running call in its summary and an open
 group shimmers on the running rows. Reduced motion and forced colors use still
 text. The disclosure opens on request or when you
@@ -1315,8 +1396,8 @@ class before the name being matched by line-range containment. Otherwise it
 stays code. A file chip without a line, like a row
 under To review, brings the map to its node through `useShowOnMap`, which
 opens a collapsed system, selects the node and fits the view once React Flow
-has measured it. The toolbar reserves the shared sidebar width as
-`--workbench-sidebar-inset` and the canvas area ends at the panel's edge, so every
+has measured it. The toolbar reserves the combined sidebar width as
+`--workbench-sidebar-inset` and the canvas area ends at the stack's edge, so every
 fit and selection centres in what is visible.
 
 The editor explorer (`SourceExplorer.tsx`) has two views. Systems groups
@@ -1339,16 +1420,20 @@ resizes by pointer or keyboard and remembers the preferred width in
 horizontal scrolling and a menu that appears when tabs overflow. The global
 toolbar anchors one full project search beside Terminal in both views.
 Map results reveal the map, symbols open their source, and conversations open
-in the shared sidebar. Escape does not leave Code, and closing
+in Message Agent. Escape does not leave Code, and closing
 the final tab leaves its empty explorer/editor workspace.
 The Code command restores saved file tabs for the current project.
-Toolbar remains the single owner of the existing Terminal / Message agent
-sidebar; both workspaces reserve its animated `--workbench-sidebar-inset`,
-without recreating sidebar contents or terminal processes during a view switch.
-Code uses a flat seam at the shared sidebar edge. Map keeps its panel shadow.
+Both workspaces reserve the animated `--workbench-sidebar-inset` and keep
+sidebar contents and terminal processes across view switches. Code uses flat
+dividers beside the sidebars. Map keeps their panel shadows.
 Ask agent attaches the file or selected lines while retaining Code beside chat.
 App hosts the interruption lane outside the hidden map so decisions remain
 accessible in Code; hidden map keyboard handlers cannot pan or delete nodes.
+In Map, the Drawings sidebar button and View menu share the saved `panelStore` state.
+The workspace animates `--drawings-inset` to move the rail, resize the canvas and
+position the interruption lane together. Drawings keeps its contents mounted
+and makes them inert while folded. Infrastructure belongs to the canvas, so its
+own tab and panel follow the canvas's left edge as Drawings moves.
 The primary canvas supplies the editor host with the same note text sessions
 used by the canvas cards, including revision checks, drafts and surface
 editability.
@@ -1731,8 +1816,10 @@ their store subscriptions. Disabled Floor/sheet endpoints still mount for
 relationship geometry; the flag is independent of connection permissions.
 The Floor and initial-mapping Review both mount the same `DocumentsPanel` in
 `App.tsx` when the Documents bin or menu opens it.
-WASD ownership follows browser pointer-move/boundary events, including surfaces
-appearing under a stationary pointer, instead of a forced hit test every frame.
+`useCanvasKeyboardPan` moves the camera on one animation loop for WASD and arrow
+keys. WASD ownership follows browser pointer-move and boundary events, including
+surfaces appearing under a stationary pointer. Arrow keys require focus on the
+canvas root, which leaves node and control navigation with the focused element.
 [Dense Review measurements](testing/DENSE_REVIEW_FRAME_COST.md) retain native
 controls, rejected prototypes and the remaining keyboard frame-budget miss.
 See the [final adoption follow-up](testing/CANVAS_FINAL_ADOPTION.md).
@@ -1834,8 +1921,10 @@ Electron input/frame/process-memory measurements live in
 SQLite query/JSON benchmark is `internal/db/canvas_scale_bench_test.go`.
 See [testing/CANVAS_SCALE_BASELINES.md](testing/CANVAS_SCALE_BASELINES.md).
 `CanvasMiniMap.tsx` has one React Flow store subscription and renders only admitted
-marks from `minimapGeometry.ts`; camera updates reuse their geometry. It preserves
-the existing passive minimap presentation without per-hidden-ID wrappers. Native
+marks from `minimapGeometry.ts`. Camera updates reuse their geometry. Pointer
+and wheel navigation translate client coordinates through the SVG transform and
+send the shared camera-navigation event before setting the viewport. A captured
+drag freezes that SVG transform while the viewport mask follows the camera. Native
 E2E checks count actual React wrapper components as well as DOM nodes so hidden
 subscriptions cannot regress unnoticed. Complete canonical geometry lives outside
 React Flow; Flow owns only the admitted interaction subset described above.
@@ -1895,6 +1984,14 @@ Work-order updates arrive as `canvas:message` patches; while the window is
 not focused, a pickup or a reply becomes a system notification
 (`store/workOrderNotice.ts` decides, `app:notify` in `electron/main.ts`
 shows it, gated by the `workOrderNotifications` setting).
+
+## Renderer development server
+
+`electron.vite.config.ts` keeps Vite's detected workspace root in the renderer
+dev server's filesystem allow list and adds the resolved directories for IBM
+Plex Sans, JetBrains Mono and KaTeX. This lets Vite serve their font assets
+when a Git worktree resolves dependencies through a shared `node_modules`.
+Packaged builds bundle those assets locally.
 
 ## Tests and CI
 

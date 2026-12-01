@@ -17,7 +17,13 @@ func Command(dir string, args ...string) *exec.Cmd {
 
 // CommandContext is Command bounded by ctx.
 func CommandContext(ctx context.Context, dir string, args ...string) *exec.Cmd {
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	command := gitCommand(ctx, dir, args...)
 	command.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	return command
+}
+
+func gitCommand(ctx context.Context, dir string, args ...string) *exec.Cmd {
+	command := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	hideGitConsole(command)
 	return command
 }

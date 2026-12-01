@@ -18,7 +18,6 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -334,7 +333,7 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		moveMu.Unlock()
 	}
 
-	// Snapshot the pre-edit state for activity weighting (live edit tracking).
+	// Keep the previous file and symbols to detect changes after indexing.
 	var prev *db.File
 	var prevSyms []db.Symbol
 	if p, ok := existing[relPath]; ok {
@@ -362,7 +361,8 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	}
 	newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
 	move := gitWrote(sqlDB, root, relPath, absPath, false)
-	actor, contentChanged := recordActivity(sqlDB, root.WorkspaceID, prev, prevSyms, file, absPath, move != moveNone)
+	contentChanged := file.ContentHash != "" && (prev == nil || prev.ContentHash != file.ContentHash)
+	actor := activity.ActorFor(root.WorkspaceID)
 	resolutionChanged := prev == nil || movedFrom != "" || symbolResolutionChanged(prevSyms, newSyms)
 
 	// A new file can satisfy imports that were previously external/unresolved,
@@ -422,11 +422,6 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		}
 	}
 
-	// Broadcast with the churn display value freshly ranked against the
-	// workspace so the canvas heat border moves live.
-	if norm, err := normalizedChurn(sqlDB, root.WorkspaceID, file.ID); err == nil {
-		file.ChurnScore = norm
-	}
 	change := "updated"
 	if prev == nil {
 		change = "created"
@@ -435,9 +430,6 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	// Journal the same facts we are about to broadcast, so the Morning Delta
 	// can show this change to a user who was not watching. A pure no-op save
 	// (unchanged content) is not an architectural fact and is not journaled.
-	if actor == "" {
-		actor = activity.ActorFor(root.WorkspaceID)
-	}
 	if contentChanged || prev == nil || movedFrom != "" {
 		done := journalForMove(move, root, relPath, &actor)
 		labeler := newSystemLabeler(sqlDB, root)
@@ -579,94 +571,6 @@ func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	return nil
 }
 
-// recordActivity turns one watcher-detected save into a weighted edit burst
-// (see internal/activity). No-op saves (unchanged content hash) are dropped.
-// gitWritten skips the burst: a branch switch or pull is nobody's editing.
-func recordActivity(sqlDB *sql.DB, workspaceID string, prev *db.File, prevSyms []db.Symbol, file *db.File, absPath string, gitWritten bool) (actor string, contentChanged bool) {
-	raw, err := os.ReadFile(absPath)
-	if err != nil {
-		return "", false
-	}
-	sum := sha256.Sum256(raw)
-	hash := hex.EncodeToString(sum[:])
-
-	prevHash, prevLines, prevScore := "", 0, 0.0
-	var prevAt int64
-	if prev != nil {
-		prevHash, prevLines = prev.ContentHash, prev.LineCount
-		prevScore, prevAt = prev.ActivityScore, prev.ActivityAt
-	}
-	if hash == prevHash {
-		return "", false // formatter/editor no-op save - not activity
-	}
-	if gitWritten {
-		return activity.ActorGit, true
-	}
-
-	newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
-	symDelta := diffSymbols(prevSyms, newSyms)
-	linesDelta := file.LineCount - prevLines
-	if linesDelta < 0 {
-		linesDelta = -linesDelta
-	}
-	actor = activity.ActorFor(workspaceID)
-	weight := activity.Weight(linesDelta, symDelta, true, actor)
-
-	newScore, now, err := activity.RecordBurst(sqlDB, workspaceID, file.ID, actor, weight, linesDelta, symDelta, prevScore, prevAt)
-	if err != nil {
-		log.Printf("indexer: record activity for %s: %v", file.RelPath, err)
-		return actor, true
-	}
-	if err := db.UpdateFileActivity(sqlDB, file.ID, newScore, now, hash); err != nil {
-		log.Printf("indexer: persist activity for %s: %v", file.RelPath, err)
-		return actor, true
-	}
-	file.ActivityScore, file.ActivityAt, file.ContentHash = newScore, now, hash
-	log.Printf("[activity] %s burst: actor=%s weight=%.2f (Δlines=%d Δsymbols=%d) score=%.2f",
-		file.RelPath, actor, weight, linesDelta, symDelta, newScore)
-	return actor, true
-}
-
-// diffSymbols counts added, removed, and moved symbols between two parses.
-// Keyed by name+kind; a surviving symbol whose line span changed counts once.
-func diffSymbols(before, after []db.Symbol) int {
-	key := func(s db.Symbol) string { return s.Kind + "\x00" + s.Name }
-	old := make(map[string][2]int, len(before))
-	for _, s := range before {
-		old[key(s)] = [2]int{s.LineStart, s.LineEnd}
-	}
-	delta := 0
-	seen := make(map[string]bool, len(after))
-	for _, s := range after {
-		k := key(s)
-		seen[k] = true
-		if span, ok := old[k]; !ok {
-			delta++ // added
-		} else if span[0] != s.LineStart || span[1] != s.LineEnd {
-			delta++ // moved/resized - its body changed or code shifted through it
-		}
-	}
-	for k := range old {
-		if !seen[k] {
-			delta++ // removed
-		}
-	}
-	return delta
-}
-
-// normalizedChurn ranks one file's decayed activity against the workspace.
-func normalizedChurn(sqlDB *sql.DB, workspaceID, fileID string) (float64, error) {
-	files, err := db.GetFiles(sqlDB, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	return activity.Normalize(entries, time.Now().UnixMilli())[fileID], nil
-}
-
 // ─── Shape inference (docs/history/UML_UX_PLAN.md Rev 2b: shape = semantic role) ────────────
 //
 // Shape is what a node IS, not where it came from. Inferred each parse;
@@ -748,9 +652,8 @@ func indexParsedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, resul
 	if err := db.UpsertFile(sqlDB, f); err != nil {
 		return err
 	}
-	if raw, err := os.ReadFile(absPath); err == nil {
-		sum := sha256.Sum256(raw)
-		if err := db.SetFileContentHash(sqlDB, fileID, hex.EncodeToString(sum[:])); err != nil {
+	if hash := contentHash(absPath); hash != "" {
+		if err := db.SetFileContentHash(sqlDB, fileID, hash); err != nil {
 			return err
 		}
 	}

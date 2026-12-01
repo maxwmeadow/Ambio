@@ -135,16 +135,14 @@ func ReindexBatch(sqlDB *sql.DB, h *hub.Hub, root db.Root, changed, removed []st
 		existing[relPath] = *file
 		newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
 		move := gitWrote(sqlDB, root, relPath, absPath, false)
-		actor, contentChanged := recordActivity(sqlDB, root.WorkspaceID, prev, prevSyms, file, absPath, move != moveNone)
+		contentChanged := file.ContentHash != "" && (prev == nil || prev.ContentHash != file.ContentHash)
 		for key := range changedSymbolTouches(file.ID, prevSyms, newSyms, contentChanged) {
 			touched[key] = struct{}{}
 		}
 		if !contentChanged && prev != nil && movedFrom == "" {
 			continue
 		}
-		if actor == "" {
-			actor = activity.ActorFor(root.WorkspaceID)
-		}
+		actor := activity.ActorFor(root.WorkspaceID)
 		finish = append(finish, journalForMove(move, root, relPath, &actor))
 		switched = switched || move == moveSwitch
 		personal[file.ID] = move == moveNone

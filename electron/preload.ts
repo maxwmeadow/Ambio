@@ -10,6 +10,7 @@ import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignI
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
+import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
 import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
 import type { DesktopIntegrationStatus } from './desktopIntegration'
@@ -22,6 +23,13 @@ import type { ChangedFile, HistoryFileVersions, HistoryList, HistorySource } fro
 
 // Expose a safe API to the renderer process
 contextBridge.exposeInMainWorld('ambio', {
+  dictation: {
+    begin: id => ipcRenderer.invoke('dictation:begin', id),
+    captured: id => ipcRenderer.invoke('dictation:captured', id),
+    preview: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:preview', id, samples, vocabulary),
+    transcribe: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:transcribe', id, samples, vocabulary),
+    cancel: id => ipcRenderer.invoke('dictation:cancel', id),
+  } satisfies DictationBridge,
   terminal: {
     profiles: () => ipcRenderer.invoke('terminal:profiles'),
     locateProfile: () => ipcRenderer.invoke('terminal:locate-profile'),
@@ -117,6 +125,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   listRecentProjects: (): Promise<ProjectConfig[]> =>
     ipcRenderer.invoke('project:list-recent'),
+  getRecentProject: (id: string): Promise<ProjectConfig | null> => ipcRenderer.invoke('project:get-recent', id),
 
   removeProject: (projectId: string): Promise<void> =>
     ipcRenderer.invoke('project:remove', projectId),
@@ -344,6 +353,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   // archd's ports: read once at startup, then pushed when they change.
   archdPortsSync: (): { api: number; ws: number; runtime: number } => ipcRenderer.sendSync('archd:ports-sync'),
+  waitForArchdPorts: (): Promise<{ api: number; ws: number; runtime: number } | null> => ipcRenderer.invoke('archd:ports-ready'),
   onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, ports: { api: number; ws: number; runtime: number }) => callback(ports)
     ipcRenderer.on('archd:ports', handler)
@@ -468,6 +478,7 @@ declare global {
       selectChatGPTModel: (slug: string) => Promise<ChatGPTState>
       manageChatGPTUsage: () => Promise<void>
       chatProviders: () => Promise<ChatProvider[]>
+      dictation: DictationBridge
       saveChatProvider: (input: ChatProviderInput) => Promise<ChatProvider>
       testChatProvider: (input: ChatProviderInput) => Promise<ChatConnectionTest>
       removeChatProvider: (id: string) => Promise<void>
@@ -497,6 +508,7 @@ declare global {
       chooseDirectory: (purpose?: 'clone') => Promise<string | null>
       createProject: (parentDir: string, name: string) => Promise<ProjectConfig>
       listRecentProjects: () => Promise<ProjectConfig[]>
+      getRecentProject: (id: string) => Promise<ProjectConfig | null>
       removeProject: (projectId: string) => Promise<void>
       relocateProject: (projectId: string) => Promise<ProjectConfig | null>
       listTrash: () => Promise<TrashedProject[]>
@@ -550,6 +562,7 @@ declare global {
       onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
       onArchdStatus: (callback: (status: ArchdStatus) => void) => () => void
       archdPortsSync: () => { api: number; ws: number; runtime: number }
+      waitForArchdPorts: () => Promise<{ api: number; ws: number; runtime: number } | null>
       onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => () => void
       restartArchd: () => Promise<void>
       uninstallAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>

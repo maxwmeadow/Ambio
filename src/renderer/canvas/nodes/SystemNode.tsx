@@ -14,8 +14,8 @@ import { DEPTH_TITLE_PX } from '../frameGeometry'
 import { revealCrossfade } from '../semanticZoom'
 import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
 import { LIVING_WINDOW_CLOSE_MS, useGraphStore } from '../../store/graphStore'
-import { livingActivityColor } from '../livingChoreography'
-import { brandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
+import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
 import { useFloorEdits } from '../floorEditContext'
 import { useCheckoutStore } from '../../store/checkoutStore'
 import { BranchElsewhereMark } from './BranchElsewhereMark'
@@ -139,8 +139,8 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   const isDeploymentBoundary = d.umlKind === 'infra'
   const infraService = useInfraService(d.umlKind === 'infra' ? (d.umlMetadata?.service ?? '') : '')
   const officialInfraIcon = infraService ? officialServiceIcon(infraService.id) : undefined
-  const infraIcon = infraService ? brandIcon(infraService.brand.icon) : null
-  const { color: authoredColor, name, source, directChildCount, isChild,
+  const infraIcon = useBrandIcon(officialInfraIcon ? undefined : infraService?.brand.icon)
+  const { color: authoredColor, name, directChildCount, isChild,
     childrenVisible, selfScale, selfBlur, isDropTarget, onResizeStart, onResizeEnd, depth } = d
   const incomingLivingWindows = (d.livingWindows ?? []).filter(window =>
     [window.x, window.y, window.width, window.height].every(Number.isFinite) &&
@@ -269,8 +269,6 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     titlePx,
     // The tab fits the subtitle that follows the name.
     title: d.subtitle ? `${name}  ${d.subtitle}` : name,
-    count: totalCount,
-    frameStroke: isDropTarget ? 2.5 : 1,
   })
   const tabH = chrome.tabHeight
   const tabW = chrome.tabWidth
@@ -279,12 +277,6 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   const tabBandH = chrome.bandHeight
   const titleFont = chrome.titleFont
   const badgeFont = Math.round(titleFont * 0.8)
-  const legendFont = chrome.chipFont
-  const chipW = chrome.chipWidth
-  const chipX0 = chrome.chipLeft
-  const chipXTopRight = chrome.chipTopRight
-  const chipXBottomRight = chrome.chipBottomRight
-  const tabGap = Math.max(1.5, tabH * 0.14)
 
   // Lines meet the folder body, not the box: the top handles sit on the
   // body's top edge, centred on the stretch the tab leaves exposed. On a box
@@ -325,7 +317,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   }
 
   // Other checkouts changing this system: beside the count while collapsed,
-  // beside the AI mark in the tab band once open.
+  // at the right end of the tab band once open.
   const collisionBadge = (fontSize: number) => otherBranches.length > 0 && (
     <span
       className="ambio-system-collision"
@@ -469,20 +461,6 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         </span>
       )}
       {d.subtitle && <span style={{ flex: 1 }} />}
-      {source === 'agent' && (
-        <span style={{
-          fontSize: badgeFont * 0.85,
-          color: 'var(--agent-color)',
-          background: 'var(--bg-raised)',
-          border: '1px solid var(--agent-color)',
-          fontFamily: 'var(--font-mono)',
-          padding: `${badgeFont * 0.12}px ${badgeFont * 0.5}px`,
-          flexShrink: 0,
-          pointerEvents: 'none',
-        }}>
-          AI
-        </span>
-      )}
       {isRepository && (
         <span
           className="ambio-repository-tag"
@@ -598,47 +576,6 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           <line x1={deploymentCorner * 0.46} y1={deploymentCorner + 3} x2={deploymentCorner * 0.46} y2={shellSize.h - deploymentCorner - 3} stroke={color} strokeWidth={2.5} />
           <line x1={deploymentCorner * 0.78} y1={deploymentCorner + 3} x2={deploymentCorner * 0.78} y2={shellSize.h - deploymentCorner - 3} stroke={color} strokeWidth={1} opacity={0.45} />
         </> : <line x1={2} y1={2} x2={2} y2={shellSize.h - 2} stroke={color} strokeWidth={3} />}
-        {/* item count - a small bordered chip nested INSIDE the tab at its
-            right end, right edge slanted to echo the tab's cut. */}
-        {!isDeploymentBoundary && totalCount > 0 && (() => {
-          // The chip is a sibling of the frame's own chrome, so it shares the
-          // frame's stroke weight and registers against the frame's lines:
-          //
-          //  - its BOTTOM border sits exactly on y = tabH, the body's long top
-          //    border, so the two strokes are collinear rather than merely
-          //    close;
-          //  - its TOP and RIGHT borders stand off the tab's top border and
-          //    slanted cut by the same gap. Because the cut is slanted, an
-          //    equal *visual* gap needs a larger horizontal offset - hence the
-          //    edge-length term below, which converts a perpendicular gap into
-          //    the horizontal one that produces it.
-          const yT = tabBandTop
-          const yB = tabH
-          const xTopRight = chipXTopRight
-          const xBottomRight = chipXBottomRight
-          const x0 = chipX0
-          return (
-            <g opacity={containerAlpha} style={{ transition: crossfade.contents }}>
-              <path
-                d={`M ${x0} ${yB} L ${x0} ${yT} L ${xTopRight} ${yT} L ${xBottomRight} ${yB} Z`}
-                fill="var(--bg-raised)"
-                stroke={strokeColor}
-                strokeWidth={chrome.chipStroke}
-              />
-              <text
-                x={(x0 + (xTopRight + xBottomRight) / 2) / 2}
-                y={(yT + yB) / 2}
-                textAnchor="middle"
-                dominantBaseline="central"
-                style={{
-                  fontSize: legendFont, fontWeight: 700,
-                  fill: color, fontFamily: 'var(--font-mono)',
-                  letterSpacing: '0.05em',
-                }}
-              >{totalCount}</text>
-            </g>
-          )
-        })()}
       </svg>
       <GridOverlay d={d} />
       {header}

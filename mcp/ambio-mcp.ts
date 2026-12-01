@@ -678,9 +678,8 @@ function humanMessagesText(messages: HumanMessage[]): string {
 
 // ─── Tool surface ───────────────────────────────────────────────────────────
 //
-// Fifteen tools, not fifty-nine. Every legacy tool still executes - see
-// toolRouting.ts - but only the consolidated set is advertised, because the
-// listing is paid for on every single request an agent makes.
+// The tool listing advertises the consolidated surface. Each agent request
+// pays for the listing.
 //
 // Descriptions are deliberately short. They are the other half of the token
 // cost, and a tool whose purpose needs a paragraph is usually two tools.
@@ -863,9 +862,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     // Human messages an investigation endpoint already took off the queue.
     let pendingFromResult: HumanMessage[] | undefined
 
-    // Consolidated tools are rewritten into the legacy call that already
-    // implements them. Legacy names still work when called directly - they are
-    // simply no longer advertised, so they cost no context.
+    // Route consolidated tools to the handlers that implement them.
     const routed = routeTool(name, args)
     const call = routed?.tool ?? name
     if (routed) args = routed.args
@@ -2584,22 +2581,6 @@ Steps to execute:
           ...(review ? { review } : {}),
           ...(repositories.length ? { repositoriesInside: repositories } : {}),
           note: 'Overlays are what each branch changes against its merge base with the branch on the map. Before changing a system another branch is changing, say so to the user.',
-        }
-        break
-      }
-
-      case 'get_activity_hotspots': {
-        const limit = args.limit ?? 20
-        const res = await fetch(
-          `${API_BASE}/api/activity/hotspots?workspace=${encodeURIComponent(project.workspaceId)}&limit=${limit}`
-        )
-        if (!res.ok) throw new Error(`hotspots failed: ${await res.text()}`)
-        const hots = await res.json() as any[]
-        result = {
-          hotspots: hots,
-          note: hots.length > 0
-            ? 'Scores decay with a 24h half-life; normalized is the 0-1 percentile within this workspace.'
-            : 'No recent edit activity recorded. Activity tracking starts when files are saved while archd is running.',
         }
         break
       }
