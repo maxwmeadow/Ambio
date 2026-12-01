@@ -624,7 +624,7 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		}
 	}
 	materializedID := uuid.NewString()
-	if err := yieldRepositoryFrameNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
+	if _, _, err := yieldRepositoryFrameNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO systems(id,workspace_id,name,parent_id,source,description,depth,created_at,updated_at) VALUES(?,?,?,?,'agent',?,?,?,?)`, materializedID, workspaceID, system.Name, parentID, system.Description, system.Depth, now, now); err != nil {
@@ -708,26 +708,6 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 
 func bumpFloorLayoutRevisionTx(tx *sql.Tx, workspaceID string) error {
 	_, err := tx.Exec(`INSERT INTO floor_layout_revisions(workspace_id,revision) VALUES(?,1) ON CONFLICT(workspace_id) DO UPDATE SET revision=revision+1`, workspaceID)
-	return err
-}
-
-// A repository frame yields its name to an approved architecture system.
-func yieldRepositoryFrameNameTx(tx *sql.Tx, workspaceID string, parentID *string, name string, now int64) error {
-	var frameID string
-	err := tx.QueryRow(`SELECT id FROM systems
-		WHERE workspace_id=? AND COALESCE(parent_id,'')=COALESCE(?,'') AND name=? AND source='repository'`,
-		workspaceID, parentID, name).Scan(&frameID)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	frameName, err := availableSystemName(tx, workspaceID, parentID, name, " (repository)")
-	if err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE systems SET name=?, updated_at=? WHERE id=?`, frameName, now, frameID)
 	return err
 }
 

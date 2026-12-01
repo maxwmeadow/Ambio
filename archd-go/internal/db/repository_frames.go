@@ -74,11 +74,32 @@ func SyncRepositoryFrames(db *sql.DB, workspaceID string, frames []System) (bool
 	return changed, tx.Commit()
 }
 
+// A repository frame yields its name to an authored system.
+func yieldRepositoryFrameNameTx(tx *sql.Tx, workspaceID string, parentID *string, name string, now int64) (string, string, error) {
+	var frameID string
+	err := tx.QueryRow(`SELECT id FROM systems
+		WHERE workspace_id=? AND COALESCE(parent_id,'')=COALESCE(?,'') AND name=? AND source='repository' AND kind='repository'`,
+		workspaceID, parentID, name).Scan(&frameID)
+	if err == sql.ErrNoRows {
+		return "", "", nil
+	}
+	if err != nil {
+		return "", "", err
+	}
+	frameName, err := availableSystemName(tx, workspaceID, parentID, name, " (repository)")
+	if err != nil {
+		return "", "", err
+	}
+	_, err = tx.Exec(`UPDATE systems SET name=?, updated_at=? WHERE id=?`, frameName, now, frameID)
+	return frameID, frameName, err
+}
+
 func availableSystemName(tx *sql.Tx, workspaceID string, parentID *string, name, suffix string) (string, error) {
 	for i, candidate := 0, name; ; i++ {
 		var taken bool
 		err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM systems
-			WHERE workspace_id=? AND COALESCE(parent_id,'')=COALESCE(?,'') AND name=?)`,
+			WHERE workspace_id=? AND COALESCE(parent_id,'')=COALESCE(?,'') AND name=?
+			AND (kind='repository' OR source NOT IN ('cluster','directory')))`,
 			workspaceID, parentID, candidate).Scan(&taken)
 		if err != nil {
 			return "", err

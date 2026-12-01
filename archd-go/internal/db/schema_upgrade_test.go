@@ -120,6 +120,7 @@ func TestUpgradeRetiresGuessesButKeepsAuthoredChildrenAndRepositoryFrames(t *tes
 		INSERT INTO systems (id,workspace_id,name,parent_id,source,kind,depth,created_at,updated_at) VALUES
 		  ('web','ws','Web',NULL,'cluster','repository',0,1,1),
 		  ('guessed','ws','Network','web','directory','',1,1,1),
+		  ('guessed-sibling','ws','Requests','web','cluster','',1,1,1),
 		  ('authored','ws','Requests','guessed','agent','',2,1,1);
 		INSERT INTO files (id,root_id,path,rel_path,language,system_id,indexed_at) VALUES
 		  ('server','root','/fixture/shop/server.ts','server.ts','typescript','authored',1),
@@ -143,7 +144,7 @@ func TestUpgradeRetiresGuessesButKeepsAuthoredChildrenAndRepositoryFrames(t *tes
 	}
 	frame, child := byID["web"], byID["authored"]
 	if len(byID) != 3 || frame.Kind != "repository" || frame.Source != "repository" ||
-		child.ParentID == nil || *child.ParentID != frame.ID || child.Depth != 1 || child.Source != "agent" {
+		child.ParentID == nil || *child.ParentID != frame.ID || child.Depth != 1 || child.Source != "agent" || child.Name != "Requests" {
 		t.Fatalf("upgrade changed surviving systems: %#v", systems)
 	}
 	for _, id := range []string{"stripe", "readme"} {

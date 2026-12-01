@@ -598,10 +598,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // rule shared with the agent's Unsorted read.
   const homeSystems = binScene ? liveSystems : systems
   const currentProject = useGraphStore(s => s.currentProject)
-  const placementProject = reviewScene ? null : currentProject
   const placement = useMemo(
-    () => floorFilePlacement(homeSystems, looseFileIds, placementProject),
-    [homeSystems, looseFileIds, placementProject],
+    () => floorFilePlacement(homeSystems, looseFileIds),
+    [homeSystems, looseFileIds],
   )
   const fileBelongsOnFloor = placement.hasHome
   const bins = useMemo(() => partitionCanvasFiles(binSourceFiles, {
@@ -610,15 +609,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       : fileBelongsOnFloor,
   }), [binSourceFiles, reviewPlacedFileIds, fileBelongsOnFloor])
 
-  const binsHoldUnclassified = !binMode && placement.binsHoldUnclassified
-  const files = useMemo(
-    () => sceneFiles === binSourceFiles && !reviewPlacedFileIds
-      ? binsHoldUnclassified ? bins.placed : bins.source
-      : binsHoldUnclassified
-      ? sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
-      : sceneFiles.filter(isCanvasSourceFile),
-    [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins, binsHoldUnclassified, fileBelongsOnFloor],
-  )
+  const files = useMemo(() => {
+    if (binMode) return sceneFiles.filter(isCanvasSourceFile)
+    if (sceneFiles === binSourceFiles && !reviewPlacedFileIds) return bins.placed
+    return sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
+  }, [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins.placed, binMode, fileBelongsOnFloor])
   // What the scene is built from: the files as placed and named. An edit
   // that only changes a file's contents (its lines, when it was indexed)
   // keeps this list as it was, so the map is not prepared and rebuilt
@@ -2780,8 +2775,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // Persist the complete result immediately; after this, authored freeform
     // geometry is the sole source of truth and the force layout never reruns.
     // Only freeze an initial layout once real containers exist. Persisting root
-    // positions for still-unclassified files would pin them, blocking live
-    // classification from later moving them into their system.
+    // positions for still-unclassified files would move them out of Unsorted.
     if (reviewMode && saveReviewLayouts && reviewEditableNodeIds) {
       // The live Floor freezes every generated row before the first gesture.
       // Review must do the same. Leaving proposal geometry sparse meant the
@@ -2840,8 +2834,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         } }])
       })
     } else if (!reviewMode && !binMode && !readOnly && currentProject && floorLayouts.length > 0 && (generatedLayoutNodeIds.size > 0 || resizedContainerIds.size > 0)) {
-      // Do not pin a just-created, still-unclassified file to the Floor root.
-      // Its semantic parent arrives in the classifier's atomic snapshot.
+      // Leave new files in Unsorted until someone places them.
       const persistableGeneratedIds = [...generatedLayoutNodeIds].filter(nodeId => {
         if (!hostingEvidenceReady && persistence().infra.has(nodeId)) return false
         const file = persistence().files.get(nodeId)
@@ -4659,7 +4652,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           <Panel position="bottom-right" className="ambio-canvas-bins-panel">
             <CanvasBins
               documents={bins.documents}
-              unclassified={binsHoldUnclassified ? bins.unclassified : []}
+              unclassified={bins.unclassified}
               documentsOpen={documentsOpen}
               onToggleDocuments={() => {
                 const store = useGraphStore.getState()

@@ -380,9 +380,10 @@ in Unsorted.
 
 On the live Floor, the renderer and MCP share `src/shared/floorPlacement.ts`.
 The agent outline, file lookup, and `get_architecture` scope `unclassified`
-use the files and systems visible on that Floor. Indexed source without
-placement waits in Unsorted in the workbench. Root-placed files stay on
-the Floor, and documentation is in Documents.
+use the files and systems visible on that Floor. Unsorted includes indexed
+source without a home even when the project has no systems or desktop project
+record. Git repository frames appear in the same map reads. Root-placed files
+stay on the Floor, and documentation is in Documents.
 
 `internal/api/mapping_attempts.go` issues a random task credential whose hash is
 persisted. Every mapped MCP/HTTP call is scoped to the attempt and workspace;

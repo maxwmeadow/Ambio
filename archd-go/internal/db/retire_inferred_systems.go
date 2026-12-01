@@ -54,6 +54,11 @@ func retireInferredSystems(database *sql.DB) error {
 	if err := rows.Close(); err != nil {
 		return err
 	}
+	// Guesses yield their names during relocation. The unique index is restored
+	// after all retired rows are deleted, inside the same transaction.
+	if _, err := tx.Exec(`DROP INDEX IF EXISTS systems_unique_name`); err != nil {
+		return err
+	}
 	for _, child := range children {
 		parentID, err := retainedAncestor(tx, child.parentID)
 		if err != nil {
@@ -80,7 +85,6 @@ func retireInferredSystems(database *sql.DB) error {
 		UPDATE files SET system_id=NULL WHERE system_id IN (SELECT id FROM systems WHERE ` + inferred + `);
 		UPDATE sheet_elements SET parent_system_id=NULL WHERE parent_system_id IN (SELECT id FROM systems WHERE ` + retired + `);
 		UPDATE systems SET source='repository' WHERE kind='repository' AND ` + inferred + `;
-		DROP INDEX IF EXISTS systems_unique_name;
 		DELETE FROM systems WHERE ` + retired + `;
 		CREATE UNIQUE INDEX systems_unique_name ON systems(workspace_id, COALESCE(parent_id, ''), name);
 		WITH RECURSIVE hierarchy(id, depth) AS (

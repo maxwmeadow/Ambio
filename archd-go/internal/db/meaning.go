@@ -329,6 +329,15 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 		depth = parent.Depth + 1
 	}
 	now := b.base.TS
+	frameID, frameName, err := yieldRepositoryFrameNameTx(b.tx, b.workspaceID, parentID, name, now)
+	if err != nil {
+		return "", nil, err
+	}
+	if frameID != "" {
+		frame := b.systems[frameID]
+		frame.Name, frame.UpdatedAt = frameName, now
+		b.upserted[frameID] = true
+	}
 	system := &System{
 		ID: id, WorkspaceID: b.workspaceID, Name: name, ParentID: parentID,
 		Source: b.actor.source(), Description: edit.Description, Depth: depth,

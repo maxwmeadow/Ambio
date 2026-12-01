@@ -28,8 +28,7 @@ import type {
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
 import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
-import { isAuthoredSystem, isShownSystem } from '../../shared/floorPlacement.ts'
-import { projectAwaitsMapping } from '../../shared/projectLifecycle.ts'
+import { createLooseFileLookup, isShownSystem } from '../../shared/floorPlacement.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -1139,9 +1138,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // drawing spends the signal on nothing, so the bin gets it instead.
           // The bin is where the file actually went, and that is what the
           // animation is for: telling you where to look.
-          const waitingForMap = fxKind === 'enter' && projectAwaitsMapping(state.currentProject, state.systems.some(isAuthoredSystem))
-          if (fxKind === 'enter' && (waitingForMap ? isCanvasSourceFile(file)
-            : !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository'))) {
+          if (fxKind === 'enter' && isCanvasSourceFile(file) && !hasShownSystem(state.systems, file.systemId) &&
+              !createLooseFileLookup(state.floorLayouts).has(file.id)) {
             return { files, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
           }
           scheduleFxExpiry(file.id, key)

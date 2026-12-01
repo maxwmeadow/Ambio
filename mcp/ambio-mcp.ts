@@ -14,7 +14,7 @@ import {
   ListPromptsRequestSchema,
   GetPromptRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
-import { dirname, join } from 'path'
+import { join } from 'path'
 import { homedir } from 'os'
 import { actionDetail as recordedDetail, actionKind, actionNameIds, actionSummary, actionTargets } from './agentAction.ts'
 import { routeTool } from './toolRouting.ts'
@@ -25,7 +25,7 @@ import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
 import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 import { infraCatalog, nearestServices, type CatalogCategory, type CatalogService } from './infraCatalog.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
-import type { DbSystem, ProjectConfig } from '../src/shared/types.ts'
+import type { DbSystem } from '../src/shared/types.ts'
 import { canvasFileKind } from '../src/shared/fileKinds.ts'
 import { floorFilePlacement, isShownSystem } from '../src/shared/floorPlacement.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
@@ -238,13 +238,7 @@ async function loadFloorMap(workspaceId: string) {
   const indexedFiles = JSON.parse(rows.files) as IndexedFloorFile[]
   const systems = indexedSystems.filter(isShownSystem)
   const looseFiles = new Set<string>(JSON.parse(rows.looseFileIds))
-  let project: ProjectConfig | undefined
-  try {
-    const registry = join(dirname(ACTIVE_PROJECT_PATH), '..', 'projects.json')
-    const projects = JSON.parse(fs.readFileSync(registry, 'utf8')) as ProjectConfig[]
-    project = projects.find(entry => entry.id === workspaceId)
-  } catch { /* Headless workspaces may have no desktop project registry. */ }
-  const placement = floorFilePlacement(systems, looseFiles, project)
+  const placement = floorFilePlacement(systems, looseFiles)
   const files: MapFile[] = []
   const unsorted: Array<Omit<IndexedFloorFile, 'systemId'>> = []
   for (const { systemId, ...file } of indexedFiles) {
@@ -254,7 +248,7 @@ async function loadFloorMap(workspaceId: string) {
     } else if (kind === 'source') {
       const home = placement.systemHome(systemId)
       const hasHome = placement.hasHome({ id: file.id, systemId: home })
-      if (!hasHome && placement.binsHoldUnclassified) {
+      if (!hasHome) {
         unsorted.push(file)
         files.push({ id: file.id, path: file.relPath, systemId: null, location: 'Unsorted' })
       } else {
@@ -262,7 +256,7 @@ async function loadFloorMap(workspaceId: string) {
       }
     }
   }
-  return { systems: placement.visibleSystems, files, unsorted: unsorted.sort((a, b) => a.relPath.localeCompare(b.relPath)) }
+  return { systems, files, unsorted: unsorted.sort((a, b) => a.relPath.localeCompare(b.relPath)) }
 }
 
 /** The map as one index: systems, files and the hosts top-level systems deploy to. */
@@ -596,7 +590,7 @@ A system is NOT a folder. Folders are for navigation; use them to find your way 
 
 **Shape.** Around a dozen systems at the top - the parts you would list if asked what this application is made of. Then nest. For each: a name of two to four words in the vocabulary of the domain, one sentence saying what it is responsible for, and for leaf systems the files that belong to it. Parents own their children rather than files directly, unless a file genuinely sits at that level. Every source file lands somewhere, or is reported unplaced with a reason.
 
-**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. Where a boundary is genuinely ambiguous, say so and say what would settle it; you can call get_architecture with scope cross_dependencies or neighbors to ask what a specific file actually talks to, but only when a boundary is unclear.
+**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. When a boundary is unclear, inspect the imports and calls. Use get_architecture scope unclassified for file IDs and neighbors for a specific file’s links.
 
 **What matters most.** Someone who did NOT write this code - because an agent wrote it for them - should read your tree and understand what this software is and how it is put together.
 

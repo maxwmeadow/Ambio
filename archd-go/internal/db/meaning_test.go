@@ -116,6 +116,30 @@ func TestTakingAFileOutOfEverySystemClearsIt(t *testing.T) {
 	}
 }
 
+func TestCreateSystemTakesItsNameFromARepositoryFrame(t *testing.T) {
+	database := meaningFixture(t)
+	frame := System{ID: "repo-api", WorkspaceID: "ws", Name: "API", Source: "repository", Kind: "repository"}
+	must(t, UpsertSystem(database, frame))
+	agent := MeaningActor{Kind: "agent", Agent: "test-agent"}
+	result, err := ApplyMeaningEdits(database, "ws", agent, []MeaningEdit{
+		{Op: MeaningCreate, SystemID: "authored-api", Name: "API", FileIDs: []string{"loose"}},
+	})
+	must(t, err)
+	updates := make(map[string]System)
+	for _, system := range result.UpsertedSystems {
+		updates[system.ID] = system
+	}
+	if len(updates) != 2 || updates["authored-api"].Name != "API" || updates["authored-api"].Source != "agent" ||
+		updates[frame.ID].Name != "API (repository)" || updates[frame.ID].Kind != "repository" {
+		t.Fatalf("expected both the authored system and the renamed Git frame: %#v", updates)
+	}
+	file, err := GetFileByID(database, "loose")
+	must(t, err)
+	if file == nil || file.SystemID == nil || *file.SystemID != "authored-api" {
+		t.Fatalf("file was not assigned to the authored system: %#v", file)
+	}
+}
+
 func TestRenameAndNestKeepTheTreeConsistent(t *testing.T) {
 	sqlDB := meaningFixture(t)
 	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{

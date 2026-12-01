@@ -80,8 +80,9 @@ in the app as "What's New" after updating, so write it for users.
 - Source Control shows a cleaner branch header and larger change rows.
   System names are in file tooltips, the commit box grows as you type,
   and Open in editor takes you to Ambio’s Code workspace.
-- Agents now see the same Unsorted files as the canvas. Assigning files to a
-  system updates the bin immediately.
+- Agents and the canvas agree on Unsorted from the first indexed file.
+  Assigning files to a system updates the bin immediately. An architecture
+  system can use the same name as a Git repository.
 
 - Removed the Hot and Active file badges, heat borders, and Churn readout.
   Use Review Changes to revisit recorded edits.

@@ -1,8 +1,6 @@
-import { projectAwaitsMapping } from './projectLifecycle.ts'
-import type { FloorLayout, ProjectConfig } from './types'
+import type { FloorLayout } from './types'
 
 type FloorSystem = { id: string; source?: string | null; kind?: string; parentId?: string | null }
-type FloorProject = Pick<ProjectConfig, 'openedForCode' | 'reviewCompletedAt'>
 type FileHome = { id: string; systemId?: string | null }
 
 export function isAuthoredSystem(system: FloorSystem): boolean {
@@ -14,13 +12,17 @@ export function isShownSystem(system: FloorSystem): boolean {
   return isAuthoredSystem(system) || system.kind === 'repository'
 }
 
+type LayoutRows = readonly Pick<FloorLayout, 'containmentKind' | 'nodeId' | 'nodeType'>[]
+const looseFilesByLayout = new WeakMap<LayoutRows, Pick<ReadonlySet<string>, 'has'>>()
+
 /** Most files have a system, so index root layouts only if a loose file needs it. */
-export function createLooseFileLookup(
-  layouts: readonly Pick<FloorLayout, 'containmentKind' | 'nodeId' | 'nodeType'>[],
-): Pick<ReadonlySet<string>, 'has'> {
+export function createLooseFileLookup(layouts: LayoutRows): Pick<ReadonlySet<string>, 'has'> {
+  const cached = looseFilesByLayout.get(layouts)
+  if (cached) return cached
+
   let ids: Set<string> | undefined
-  return {
-    has(id) {
+  const lookup = {
+    has(id: string) {
       if (!ids) {
         ids = new Set<string>()
         for (const layout of layouts) {
@@ -30,22 +32,19 @@ export function createLooseFileLookup(
       return ids.has(id)
     },
   }
+  looseFilesByLayout.set(layouts, lookup)
+  return lookup
 }
 
 /** The live bin uses authored system membership and honours explicit root placement. */
-export function floorFilePlacement<T extends FloorSystem>(
-  shownSystems: T[],
+export function floorFilePlacement(
+  shownSystems: readonly FloorSystem[],
   looseFiles: Pick<ReadonlySet<string>, 'has'>,
-  project: FloorProject | null | undefined,
 ) {
-  const waitingForMap = projectAwaitsMapping(project, shownSystems.some(isAuthoredSystem))
-  const visibleSystems = waitingForMap ? shownSystems.filter(system => system.kind !== 'repository') : shownSystems
-  const shownIds = new Set(visibleSystems.map(system => system.id))
+  const shownIds = new Set(shownSystems.map(system => system.id))
   const systemHome = (id: string | null | undefined) => id && shownIds.has(id) ? id : null
   return {
-    visibleSystems,
     systemHome,
-    binsHoldUnclassified: waitingForMap || shownSystems.some(system => system.kind !== 'repository'),
     hasHome: (file: FileHome) => !!systemHome(file.systemId) || looseFiles.has(file.id),
   }
 }

@@ -32,7 +32,13 @@ test('Unsorted lists the same source files as the Floor before and after assignm
     assert.ok(allSource.every(file => file.systemId == null), 'indexing assigns no source files')
     const handPlaced = source('api/serializers.py')
 
-    const authored = await call('edit_systems', { op: 'create', name: 'Application' })
+    const unsorted = () => call('get_architecture', { scope: 'unclassified' })
+    const outline = () => call('get_architecture', {})
+    const paths = files => files.map(file => file.relPath).sort()
+    assert.deepEqual(paths(await unsorted()), paths(allSource))
+    assert.match(await outline(), /^Map: 0 systems, 6 files\./)
+    assert.match(await outline(), /Unsorted: 6 files\./)
+
     const saved = await fetch(`${apiBase}/api/layout/batch`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -43,9 +49,6 @@ test('Unsorted lists the same source files as the Floor before and after assignm
     })
     assert.ok(saved.ok, await saved.text())
 
-    const unsorted = () => call('get_architecture', { scope: 'unclassified' })
-    const outline = () => call('get_architecture', {})
-    const paths = files => files.map(file => file.relPath).sort()
     const initial = await unsorted()
     assert.deepEqual(paths(initial), paths(allSource.filter(file => file.id !== handPlaced.id)))
     assert.match(await outline(), /Unsorted: 5 files\./)
@@ -54,6 +57,7 @@ test('Unsorted lists the same source files as the Floor before and after assignm
       `${handPlaced.relPath}: Floor`, 'README.md: Documents', 'storage/task_store.py: Unsorted',
     ])
 
+    const authored = await call('edit_systems', { op: 'create', name: 'Application' })
     const storage = await call('edit_systems', { op: 'create', name: 'Storage' })
     const storageFiles = initial.filter(file => file.relPath.startsWith('storage/'))
     await call('edit_systems', { op: 'assign', systemId: storage.systemId, fileIds: storageFiles.map(file => file.id) })

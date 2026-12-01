@@ -2671,7 +2671,9 @@ that belong to it.
 **How to work.** Start from the file tree only to orient yourself. Then READ.
 Open entry points, the largest files, anything whose name suggests it
 coordinates others. Do not infer from filenames - a file called utils.ts may be
-the core of a system. Start with the files and their relationships.
+the core of a system. When a boundary is unclear, inspect imports and calls.
+Use Ambio’s get_architecture scope unclassified for file IDs and neighbors
+for a specific file’s links.
 
 **Submit it incrementally** with Ambio's \`edit_systems\` tool. Call
 \`begin_session\` once, then \`add_chunk\` for small groups of systems with a

@@ -759,9 +759,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   at the old parent. A drag layout already in the new parent and visual
   infrastructure hosting stay in place on the live Floor.
 - Rearranging within the same parent is presentation and records nothing.
-- Indexing leaves source unassigned. A Code-first project awaiting mapping
-  shows unplaced source in Unsorted. The legacy entry flow can show loose
-  files at the top level until a map exists.
+- Indexing leaves source unassigned. Unplaced source appears in Unsorted
+  from the first indexed file, including before anyone creates a system.
+  Git repository frames remain visible and hold files placed there explicitly.
 - A live system's title is renamable in place.
 - Every meaning edit confirms itself with a notice that offers Undo, and
   appears in Review Changes attributed to you.
