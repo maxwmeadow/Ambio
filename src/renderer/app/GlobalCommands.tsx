@@ -9,6 +9,7 @@ import { AgentConnections } from '../components/AgentConnections'
 import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
+import { TeamSettings } from '../components/AgentTeams'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { OPEN_MODEL_SERVICES, type ModelServiceSetupRequest } from '../modelServiceNavigation'
@@ -358,12 +359,13 @@ function UsageLimitSetting() {
   </div>
 }
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'teams', label: 'Teams' },
   { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
@@ -533,6 +535,8 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
+
+          {section === 'teams' && <TeamSettings />}
 
           {section === 'connections' && <div className="ambio-chat">
             <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}

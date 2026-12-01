@@ -21,6 +21,8 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
+import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, teamLead } from '../../shared/agentTeams'
+import { teamSummary, useTeamClients, useTeams } from './AgentTeams'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
@@ -350,13 +352,21 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   let hostId = delivery.hostId
   if (chatCurrent) hostId = CHAT_DELIVERY
   else if (retry.current) hostId = retry.current.hostId ?? ''
-  else if (current && hostId === CHAT_DELIVERY) hostId = threadRuns[0]?.hostId ?? ''
+  else if (current && (hostId === CHAT_DELIVERY || isTeamChoice(hostId))) hostId = threadRuns[0]?.hostId ?? ''
+  // A team starts a new conversation on its first lead that can run, with
+  // that lead's model; the conversation then continues with that agent (AGENT_TEAMS_PLAN §8).
+  const teams = useTeams(isOpen)
+  const teamClients = useTeamClients(isOpen && teams.length > 0)
+  const pickedValue = hostId
+  const chosenTeam = isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined
+  const teamLeader = chosenTeam && teamLead(chosenTeam, teamClients.usable)
+  if (isTeamChoice(hostId)) hostId = !teamLeader ? '' : teamLeader.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : teamLeader.client
   const toChat = hostId === CHAT_DELIVERY
   const deliveryHost = delivery.hosts.find(host => host.id === hostId)
   const runHost = deliveryHost?.route === 'run' ? deliveryHost : undefined
   // Existing conversations always use their original connection. A new
   // conversation can start on the only connection, or the last one chosen here.
-  const selectedConnectionId = chatCurrent?.providerId ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
+  const selectedConnectionId = chatCurrent?.providerId ?? (teamLeader?.client === AMBIO_CHAT_CLIENT ? teamLeader.connection : undefined) ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
   const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
@@ -383,9 +393,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
     chatOptions: toChat ? (chatProvider ? chatModels(chatProvider).map(id => ({ id, label: id })) : []) : undefined,
-    current: chatCurrent?.model ?? conversationRun?.model,
-    currentThinking: conversationRun?.thinking,
-    context: `${graph.workspaceId}:${currentThreadId ?? 'new'}`,
+    current: chatCurrent?.model ?? conversationRun?.model ?? teamLeader?.model,
+    currentThinking: conversationRun?.thinking ?? teamLeader?.thinking,
+    context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
   useEffect(() => {
     setAgentCommands([])
@@ -520,6 +530,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: agentModel.value || undefined,
+    ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id } : {}),
   })
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
     const codexReview = codexTransport === 'app-server' && text === '/review'
@@ -535,11 +546,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       model: (active && hostId !== runHost?.id ? openRun?.model : agentModel.value) || undefined,
       thinking: active && hostId !== runHost?.id ? openRun?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
-      codexTransport: transport }
+      codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id } : {}) }
   }
   const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, mode: draft.mode })
   const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
-    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command }, reportFailure)
+    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command, ...(draft.team ? { team: draft.team } : {}) }, reportFailure)
   const showStarting = (draft: DeliveryTurnDraft) => {
     if (!draft.hostId) return
     delivery.setNotice('')
@@ -991,8 +1002,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
-          connection={toChat ? {
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, detail: teamSummary(team, teamClients), disabled: !team.lead.some(teamClients.usable) }))}
+          connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
             set: selectConnection,

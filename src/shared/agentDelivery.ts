@@ -243,6 +243,8 @@ export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }:
   const runnable = hosts.filter(host => host.route === 'run' && host.available)
   const usable = (id: string) => runnable.some(host => host.id === id)
   if (remembered === CHAT_DELIVERY || remembered?.startsWith(`${CHAT_DELIVERY}:`)) return CHAT_DELIVERY
+  // A team (AGENT_TEAMS_PLAN §8): the message box starts it on its first lead that can run.
+  if (remembered?.startsWith('team:')) return remembered
   if (remembered && usable(remembered)) return remembered
   const live = liveIds.find(usable)
   if (live) return live

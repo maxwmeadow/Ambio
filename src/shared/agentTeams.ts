@@ -182,3 +182,21 @@ export const taskStateWords: Record<TeamTaskState, string> = {
 export function childThreads(sessions: readonly TeamSession[]): Set<string> {
   return new Set(sessions.flatMap(session => session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId))))
 }
+
+/** A new team: the given lead, the default roles with the same agent, three tasks at once in the lead's checkout. */
+export function newTeam(id: string, now: number, lead: TeamMember): AgentTeam {
+  return {
+    id, name: '', lead: [lead], maxChildren: 3, isolation: 'shared', createdAt: now, updatedAt: now,
+    roles: DEFAULT_ROLES.slice(0, 1).map(role => ({ ...role, candidates: [{ ...lead }] })),
+  }
+}
+
+/** Who leads a new conversation with this team: the first lead candidate that can run now. */
+export function teamLead(team: AgentTeam, usable: (member: TeamMember) => boolean): TeamMember | undefined {
+  return team.lead.find(usable)
+}
+
+/** The team session a conversation leads, if any. */
+export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
+  return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined
+}

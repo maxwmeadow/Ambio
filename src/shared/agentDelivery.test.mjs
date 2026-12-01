@@ -11,6 +11,8 @@ test('a new request starts where the last one in this project went', () => {
   assert.equal(chooseDeliveryHost({ hosts, remembered: 'cursor-cli', liveIds: ['claude-code'], installedIds: ['claude-code'] }), 'cursor-cli')
   assert.equal(chooseDeliveryHost({ hosts, remembered: '@chat:openai', liveIds: ['claude-code'], installedIds: [] }), '@chat')
   assert.equal(chooseDeliveryHost({ hosts, remembered: '@chat', liveIds: ['claude-code'], installedIds: [] }), '@chat')
+  // A team stays chosen; the message box starts it on a lead that can run.
+  assert.equal(chooseDeliveryHost({ hosts, remembered: 'team:opus-lead', liveIds: ['claude-code'], installedIds: [] }), 'team:opus-lead')
 })
 
 test('a remembered agent that can no longer receive falls back to a connected one', () => {
