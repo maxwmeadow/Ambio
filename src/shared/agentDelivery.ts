@@ -186,6 +186,8 @@ export interface DeliveryRequest {
   access?: AgentAccess
   /** One of the agent's own commands the message starts with; the agent runs it before the request (src/shared/agentCommands.ts). */
   command?: { name: string; args: string; path?: string }
+  /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
+  team?: string
 }
 
 /** A model an agent can be asked to use. */

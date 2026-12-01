@@ -271,6 +271,8 @@ export interface RunInput {
   thinking?: string
   muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
   mapping?: MappingBinding
+  /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
+  team?: DeliveryRun['team']
   /** Called once the turn is over, with how it ended and what the agent said:
    *  Ambio records the answer for the agent (DECISIONS 2026-11-16). */
   ended?: (run: DeliveryRun, events: DeliveryEvent[]) => Promise<void> | void
@@ -529,6 +531,7 @@ export class DeliveryRunner {
       ...(input.model ? { model: input.model } : {}),
       ...(input.thinking ? { thinking: input.thinking } : {}),
       ...(input.acp?.steering ? { canSteer: true } : {}),
+      ...(input.team ? { team: input.team } : {}),
     }
     // Exclusive receipt also protects a second Electron process.
     if (!prior) {

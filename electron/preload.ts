@@ -7,6 +7,7 @@ import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/a
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
+import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -214,6 +215,22 @@ contextBridge.exposeInMainWorld('ambio', {
     ipcRenderer.on('resume:changed', listener)
     return () => { ipcRenderer.removeListener('resume:changed', listener) }
   },
+  listTeams: (): Promise<AgentTeam[]> => ipcRenderer.invoke('teams:list'),
+  saveTeam: (team: AgentTeam): Promise<AgentTeam> => ipcRenderer.invoke('teams:save', team),
+  removeTeam: (id: string): Promise<void> => ipcRenderer.invoke('teams:remove', id),
+  onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, teams: AgentTeam[]) => callback(teams)
+    ipcRenderer.on('teams:changed', listener)
+    return () => { ipcRenderer.removeListener('teams:changed', listener) }
+  },
+  teamSessions: (workspaceId: string): Promise<TeamSession[]> => ipcRenderer.invoke('team-sessions:list', workspaceId),
+  onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, change: { workspaceId: string; sessions: TeamSession[] }) => callback(change)
+    ipcRenderer.on('team-sessions:changed', listener)
+    return () => { ipcRenderer.removeListener('team-sessions:changed', listener) }
+  },
+  cancelTeamTask: (sessionId: string, taskId: string): Promise<unknown> => ipcRenderer.invoke('team-task:cancel', sessionId, taskId),
+  sendTeamTask: (sessionId: string, taskId: string, message: string): Promise<unknown> => ipcRenderer.invoke('team-task:send', sessionId, taskId, message),
   stopDeliveryRun: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:delivery-stop', workspaceId, key),
   steerDeliveryRun: (workspaceId: string, key: string, text: string): Promise<void> => ipcRenderer.invoke('agent:delivery-steer', workspaceId, key, text),
   continueMapping: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:mapping-continue', workspaceId, key),
@@ -559,6 +576,14 @@ declare global {
       resumeNow: (id: string) => Promise<void>
       cancelResume: (id: string) => Promise<void>
       onResumeChanged: (callback: (state: ResumeState) => void) => () => void
+      listTeams: () => Promise<AgentTeam[]>
+      saveTeam: (team: AgentTeam) => Promise<AgentTeam>
+      removeTeam: (id: string) => Promise<void>
+      onTeamsChanged: (callback: (teams: AgentTeam[]) => void) => () => void
+      teamSessions: (workspaceId: string) => Promise<TeamSession[]>
+      onTeamSessionsChanged: (callback: (change: { workspaceId: string; sessions: TeamSession[] }) => void) => () => void
+      cancelTeamTask: (sessionId: string, taskId: string) => Promise<unknown>
+      sendTeamTask: (sessionId: string, taskId: string, message: string) => Promise<unknown>
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>
       steerDeliveryRun: (workspaceId: string, key: string, text: string) => Promise<void>
       continueMapping: (workspaceId: string, key: string) => Promise<void>

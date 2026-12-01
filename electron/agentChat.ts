@@ -52,6 +52,10 @@ export function processStamp(pid: number): string | null {
 }
 export interface ChatProject { id: string; rootPath: string; name: string }
 export interface ChatManagerOptions {
+  /** The project's team endpoint, so a lead's `team` tool reaches Ambio (AGENT_TEAMS_PLAN §7.2). */
+  teamEndpoint?: (workspaceId: string) => { url: string; token: string } | undefined
+  /** A conversation that leads a team: the brief that goes with each of its turns. */
+  teamLead?: (conversation: ChatConversation) => string | undefined
   directory: string
   binary: string
   providers: ChatProviders
@@ -105,8 +109,15 @@ export function chatAgentConfig(mode: ChatMode, mapping = false): Json {
   // No prompt: an agent's prompt replaces OpenCode's own coding prompt, so
   // Ambio's rules go with each message instead (chatSystemPrompt).
   return {
-    description: mode === 'build' ? 'Work on this project in Ambio' : 'Plan a change on the map without changing code', mode: 'primary', permission,
+    description: mode === 'build' ? 'Work on this project in Ambio' : 'Plan a change on the map without changing code', mode: 'primary',
+    permission: { ...permission, ambio_team: 'deny' },
   }
+}
+
+/** A team's lead in Ambio chat: a full turn, plus handing work to the team without asking (AGENT_TEAMS_PLAN §7.2). */
+export function chatTeamLeadConfig(): Json {
+  const build = chatAgentConfig('build')
+  return { ...build, description: 'Lead an Ambio team', permission: { ...build.permission, ambio_team: 'allow' } }
 }
 
 /**
@@ -349,10 +360,10 @@ export class AgentChat {
     const config = {
       share: 'disabled', autoupdate: false, enabled_providers: Object.keys(provider), provider,
       instructions: chatInstructionFiles(project.rootPath),
-      agent: { 'ambio-map': chatAgentConfig('propose', true), ...Object.fromEntries(CHAT_MODES.map(mode => [`ambio-${mode}`, chatAgentConfig(mode)])), build: { disable: true }, plan: { disable: true }, general: { disable: true }, explore: { disable: true } },
+      agent: { 'ambio-map': chatAgentConfig('propose', true), ...Object.fromEntries(CHAT_MODES.map(mode => [`ambio-${mode}`, chatAgentConfig(mode)])), 'ambio-team': chatTeamLeadConfig(), build: { disable: true }, plan: { disable: true }, general: { disable: true }, explore: { disable: true } },
       permission: { '*': 'deny' },
       mcp: {
-        ambio: { type: 'local', command: [mcp.command, ...mcp.args, '--ambio-host=ambio-chat'], environment: { AMBIO_WORKSPACE_ID: project.id, ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}) }, enabled: true },
+        ambio: { type: 'local', command: [mcp.command, ...mcp.args, '--ambio-host=ambio-chat'], environment: { AMBIO_WORKSPACE_ID: project.id, ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : ((team => team ? { AMBIO_TEAM_URL: team.url, AMBIO_TEAM_TOKEN: team.token } : {})(this.options.teamEndpoint?.(project.id)))) }, enabled: true },
         // Mapping uses only Ambio. Otherwise the bridge is always there: with no
         // servers it offers nothing, and servers added later reach this runtime.
         ...((tools => tools && !mapping ? { [TOOLS_SERVER_NAME]: { type: 'local', command: [tools.command, ...tools.args, '--ambio-host=ambio-chat'], environment: { AMBIO_TOOLS_CWD: project.rootPath }, enabled: true } } : {})(this.options.tools?.())),
@@ -648,10 +659,12 @@ export class AgentChat {
         this.persist()
       }
       submitted = true
+      // A team's lead may hand out work; its brief goes with every turn (OpenCode keeps no system text between turns).
+      const teamBrief = conversation.mappingAttemptId || input.mode !== 'build' ? undefined : this.options.teamLead?.(conversation)
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, {
-        agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`,
+        agent: conversation.mappingAttemptId ? 'ambio-map' : teamBrief ? 'ambio-team' : `ambio-${input.mode}`,
         model: { providerID: `ambio-${provider.id}`, modelID: model },
-        system: chatSystemPrompt(input.mode, !!conversation.mappingAttemptId),
+        system: teamBrief ? `${chatSystemPrompt(input.mode).replace(' or delegate to other agents', '')}\n\n${teamBrief}` : chatSystemPrompt(input.mode, !!conversation.mappingAttemptId),
         parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])],
       })
       if (requestId && conversation.sendReceipts) conversation.sendReceipts[requestId] = 'acknowledged'

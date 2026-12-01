@@ -57,6 +57,8 @@ export interface DriverTurn {
   /** An effort level the chosen model offers (ModelOption.thinkingLevels); unset keeps the host's own. */
   effort?: string
   mapping?: MappingBinding
+  /** A team's lead: its MCP server reaches Ambio's team endpoint with this session's token (AGENT_TEAMS_PLAN §7.2). */
+  team?: { url: string; token: string }
   /** How much the agent may do without asking, for a driver that offers levels (AgentDriver.access). */
   access?: AgentAccess
   /** What the person attached from outside the map; a driver that takes images inline sends them with the turn. */
@@ -195,10 +197,12 @@ function parse(line: string): Record<string, any> | null {
  * not another session's of the same agent), and on a mapping turn the attempt
  * and its scoped credential.
  */
-export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding, team?: { url: string; token: string }): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
     ...(threadId ? { AMBIO_THREAD_ID: threadId } : {}),
+    // A team's lead gets the `team` tool; nobody else does (and a mapping never).
+    ...(team && !mapping ? { AMBIO_TEAM_URL: team.url, AMBIO_TEAM_TOKEN: team.token } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -206,7 +210,7 @@ export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: 
 function mcpServer(turn: DriverTurn) {
   return {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
-    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping),
+    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping, turn.team),
   }
 }
 
@@ -480,6 +484,7 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.command=${JSON.stringify(server.command)}`,
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
+      ...(turn.team ? ['-c', `mcp_servers.ambio.env.AMBIO_TEAM_URL=${JSON.stringify(turn.team.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_TEAM_TOKEN=${JSON.stringify(turn.team.token)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
       // Ambio tools keeps Codex's own approvals: they are other people's tools.

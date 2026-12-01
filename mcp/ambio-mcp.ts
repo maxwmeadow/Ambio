@@ -830,11 +830,53 @@ const MAPPING_EDIT_SYSTEMS = {
   },
 }
 
+// A team's lead hands work to its agents through Ambio (docs/AGENT_TEAMS_PLAN.md
+// §7.2). Only a lead's server has the endpoint, so no other session pays for
+// the tool. Ambio chat's harness serves every conversation in a project, so
+// its calls name their session, and OpenCode shows the tool only to a lead.
+const TEAM_URL = process.env.AMBIO_TEAM_URL ?? ''
+const TEAM_TOKEN = process.env.AMBIO_TEAM_TOKEN ?? ''
+const TEAM_TOOL = {
+  name: 'team',
+  description: 'Lead your Ambio team. roles: the roles you can hand work to (call once). delegate: start a task for a role with a self-contained brief; it runs on its own and its result comes back to you as a message, so do not poll. status: one task or all. send: a follow-up to a task. cancel: stop a task.',
+  inputSchema: {
+    type: 'object',
+    properties: {
+      op: { type: 'string', enum: ['roles', 'delegate', 'status', 'send', 'cancel'] },
+      role: { type: 'string', description: 'delegate: the role id from roles' },
+      task: { type: 'string', description: 'delegate: the brief (goal, files or systems, constraints, how to check, what to report); status/send/cancel: the task id' },
+      title: { type: 'string', description: 'delegate: a short title' },
+      sheet: { type: 'string', description: 'delegate: an Ambio sheet id holding the plan' },
+      isolation: { type: 'string', enum: ['shared', 'worktree'], description: "delegate: the lead's checkout, or a worktree of its own" },
+      message: { type: 'string', description: 'send: the follow-up' },
+      session: { type: 'string', description: 'The team session id, when your instructions give one' },
+    },
+    required: ['op'],
+  },
+}
+
+async function teamCall(args: Record<string, any>) {
+  const op = String(args.op ?? '')
+  const body = op === 'delegate' ? { role: args.role, task: args.task, title: args.title, sheet: args.sheet, isolation: args.isolation }
+    : op === 'send' ? { task: args.task, message: args.message } : { task: args.task }
+  try {
+    const response = await fetch(`${TEAM_URL}/team`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TEAM_TOKEN}` },
+      body: JSON.stringify({ op, args: body, ...(typeof args.session === 'string' ? { session: args.session } : {}) }),
+      signal: AbortSignal.timeout(120_000),
+    })
+    const result = await response.json().catch(() => ({ error: 'Ambio answered without a result.' })) as Record<string, unknown>
+    return { content: [{ type: 'text', text: JSON.stringify(result) }], ...(response.ok ? {} : { isError: true }) }
+  } catch {
+    return { content: [{ type: 'text', text: JSON.stringify({ error: 'Ambio is not reachable. Make sure the Ambio app is open.' }) }], isError: true }
+  }
+}
+
 server.setRequestHandler(ListToolsRequestSchema, async () => ({
   tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
     ...tool,
     ...(tool.name === 'edit_systems' ? MAPPING_EDIT_SYSTEMS : {}),
-  })) : CORE_TOOLS,
+  })) : TEAM_URL && TEAM_TOKEN ? [...CORE_TOOLS, TEAM_TOOL] : CORE_TOOLS,
 }))
 
 // ─── Tool execution ────────────────────────────────────────────────────────
@@ -842,6 +884,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
 server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
   const { name, arguments: rawArgs } = request.params
   let args = rawArgs as Record<string, any> ?? {}
+  // Handing out work is the lead's own business with Ambio, not a map action to record.
+  if (name === TEAM_TOOL.name && TEAM_URL && TEAM_TOKEN && !mappingAttemptId) return teamCall(args)
   // Preserved for the log: what the AGENT actually called, before routing.
   const callerArgs = args
 
