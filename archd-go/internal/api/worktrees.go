@@ -273,6 +273,11 @@ func (s *Server) syncWorkspaceWorktrees(
 			focusedPath = root.Path
 		}
 	}
+	// Whatever moves next, the map as it is now belongs to the branch the
+	// live tables hold.
+	if err := s.captureLiveBranch(sqlDB, workspaceID); err != nil {
+		log.Printf("[archd] capture branch map for %s: %v", workspaceID, err)
+	}
 	canonical, ok := canonicalGraphRoot(requestedPath, focusedPath, worktrees)
 	if !ok {
 		return "", fmt.Errorf("no filesystem root discovered for %s", requestedPath)
@@ -426,6 +431,9 @@ func (s *Server) syncWorkspaceWorktrees(
 	if topologyChanged {
 		s.reloadRegistry()
 	}
+	if _, err := s.ensureBranchMaps(sqlDB, workspaceID); err != nil {
+		log.Printf("[archd] branch maps for %s: %v", workspaceID, err)
+	}
 	if rootsChanged {
 		s.hub.Broadcast("roots:changed", map[string]any{"workspaceId": workspaceID})
 	}
@@ -538,6 +546,12 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 		}
 		s.detectInfra(sqlDB, root)
 
+		// Files a branch switch brought in take their place on the branch's
+		// map, then the map is on file as the index left it.
+		s.applyPendingBranchFiles(sqlDB, root.WorkspaceID)
+		if err := s.captureLiveBranch(sqlDB, root.WorkspaceID); err != nil {
+			log.Printf("[archd] capture branch map for %s: %v", root.WorkspaceID, err)
+		}
 		snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
 		if snapshot != nil {
 			s.hub.BroadcastSnapshot(snapshot)
@@ -690,6 +704,10 @@ func (s *Server) startWorktreeMonitor(
 					}
 				}
 				lastCheckouts = s.pushCheckoutChanges(sqlDB, workspaceID, lastCheckouts)
+				// Edits through Ambio capture at once (broadcastMeaning); this
+				// catches what the indexer places on its own, every few seconds.
+				s.captureLiveBranchEvery(sqlDB, workspaceID, 10*time.Second)
+				s.detectBranchMerges(sqlDB, workspaceID)
 			case <-notGit:
 				if _, err := os.Stat(filepath.Join(anchorPath, ".git")); err != nil || !watch() {
 					continue

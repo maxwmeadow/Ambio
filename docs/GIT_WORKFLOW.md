@@ -215,11 +215,10 @@ write.
   Recommendation: nothing in stage 3; every resolution an agent proposes is
   reviewed like a Build. Revisit once there is a record of how good the
   resolutions are.
-- **Q3. Map edits on a branch: where do they live?** Today a sheet or a moved
-  file belongs to the project, not the branch, so "map edits that disagree"
-  needs a record of which branch an edit was made on. Recommendation: stamp
-  map edits with the checkout they were made in (the journal already stamps
-  work sessions), and decide stage 3's map merge from that.
+- **Q3. Map edits on a branch: where do they live?** Answered 2026-11-24
+  (DECISIONS): each branch has its own map, a layer of authored edits over
+  the map of the branch it was cut from, and stage 3 merges the layers with
+  the code. Work: the *Branch maps* items in WORK.md.
 - **Q4. Pull when diverged:** offer merge (stage 3) or rebase too?
   Recommendation: merge only at first; rebase rewrites history and needs its
   own confirmation and explanation.

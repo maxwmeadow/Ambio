@@ -59,7 +59,6 @@ export interface ChatManagerOptions {
   /** Ambio tools (the MCP servers the person added in Ambio), when they have any. */
   tools?: () => { command: string; args: string[] } | undefined
   project: (workspaceId: string) => ChatProject
-  assertExternalIdle: (root: string) => void
   mappingCredentials?: (workspaceId: string, id: string) => Promise<MappingBinding>
   onFileStep?: (step: AgentFileStep) => void
   /**
@@ -291,9 +290,19 @@ export class AgentChat {
     if (fs.realpathSync(project.rootPath) !== conversation.rootPath) throw new Error('This project moved. Start a new conversation in its current folder.')
     return conversation
   }
+  /** Moving or removing a project waits for the agents working in it. */
   assertRootAvailable(root: string, except?: string) {
     const canonical = fs.realpathSync(root)
     if (this.conversations.some(item => item.id !== except && item.rootPath === canonical && ['working', 'waiting'].includes(item.state))) throw new Error('An integrated agent is working in this project. Stop it or wait for it to finish first.')
+    this.assertNoStrayRuntime(canonical)
+  }
+  /**
+   * A harness from a run that crashed may still hold this project. Several
+   * conversations working at once is fine (Max, 2026-11-24); a process
+   * nobody owns is not.
+   */
+  assertNoStrayRuntime(root: string) {
+    const canonical = fs.realpathSync(root)
     for (const workspaceId of new Set(this.conversations.filter(item => item.rootPath === canonical).map(item => item.workspaceId))) if (!this.runtimes.has(workspaceId) && this.receipt(workspaceId)) throw new Error('A previous integrated agent may still be working. Use Stop previous run before starting another agent here.')
   }
   private async call(runtime: Runtime, path: string, body?: unknown): Promise<any> {
@@ -443,8 +452,8 @@ export class AgentChat {
               if (signature === previous || (!previous && (phase === 'failed' || !targets.length))) continue
               runtime.fileSteps.set(part.id, signature)
               if (runtime.fileSteps.size > 2000) runtime.fileSteps.delete(runtime.fileSteps.keys().next().value!)
-              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets,
-                ...(phase === 'completed' ? {} : { phase }) })
+              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets, agent: 'ambio-chat',
+                rootPath: conversation.rootPath, ...(conversation.mappingAttemptId ? { mapping: true } : {}), ...(phase === 'completed' ? {} : { phase }) })
             } else if (event.type === 'message.part.delta' && properties?.field === 'text') {
               const part = runtime.liveText.get(properties.partID) ?? { sessionID: properties.sessionID, messageID: properties.messageID, text: '' }
               part.text += properties.delta; runtime.liveText.set(properties.partID, part)
@@ -607,12 +616,10 @@ export class AgentChat {
     // A turn may use any model the service offers; the conversation remembers the last one.
     const model = input.model ?? conversation.model
     if (typeof model !== 'string' || !chatModels(provider).includes(model)) throw new Error(`${provider.name} no longer offers ${model}. Choose another model.`)
-    this.assertRootAvailable(conversation.rootPath, conversation.id)
-    this.options.assertExternalIdle(conversation.rootPath)
+    // Agents work side by side, in Ambio chat and in other clients, as they
+    // do everywhere else: each one handles the files it shares.
+    this.assertNoStrayRuntime(conversation.rootPath)
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
-    // Repeat after startup, which can yield to another sender.
-    this.assertRootAvailable(conversation.rootPath, conversation.id)
-    this.options.assertExternalIdle(conversation.rootPath)
     if (alreadySent()) return
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
     conversation.model = model

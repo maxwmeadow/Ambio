@@ -21,8 +21,11 @@ underline below the native window controls.
 The launcher’s Open Codebase dialog can pick a local folder or clone a Git
 remote into a new subfolder of the selected location. The main process runs
 system Git with its configured credential helpers and SSH settings, and both
-paths use `registerFolder`. A new folder opens in Code with the Files explorer
-and archd starts indexing with its built-in exclusions. `ProjectConfig.openedForCode`
+paths use `registerFolder`. A new folder opened from inside Ambio (home, Open
+Folder, Open Recent) starts the mapping journey; one launched from outside (a
+file manager or the command line, `openRequested` with `allowQuickOpen`) opens
+in Code with the Files explorer while archd indexes with its built-in
+exclusions. `ProjectConfig.openedForCode`
 records direct entry separately from source-boundary and mapping-review completion.
 The Floor offers Map Project, which opens the source-boundary setup if needed,
 then the existing agent mapping flow and Mapping Review. The project workbench
@@ -270,10 +273,18 @@ read actions, including [Muse session tool items](https://meta-models.github.io/
 A transport that sends only text has no read target. Electron
 scopes targets to the actual checkout. The renderer matches indexed absolute
 paths, so the same relative path in another checkout cannot light the Floor.
-Live reads project onto the file or its visible system with a keyed pulse.
-`canvasZoomChrome` budgets the activity chrome against each target's screen
-size. A label keeps its screen size for as long as there is room, then leaves
-space for a compact dot or the pulse alone.
+Each step also names its agent host, and a turn's end is published as a step
+with `ended` and no targets. The store folds steps and MCP actions into one
+cursor per agent thread (`canvas/agentCursors.ts`; an MCP call joins the
+thread of the same agent that was active in the last minute, otherwise it
+gets its own). `AgentCursorLayer` draws them in screen space inside the flow:
+`agentCursorPlan.ts` resolves each cursor's targets to visible nodes, hidden
+paths and boundaries, and `agentCursorMotion.ts` holds the spring, the edge
+clamp and the peek placement. Positions are flow coordinates projected
+through the camera each frame by one animation loop that runs only while
+something moves. Live reads also mark the file or its visible system in the
+agent's colour (`AgentFileActivityOutline`): a scan, a dashed edge for a
+write, and a fading edge after.
 Active writes show their target when known. A file patch can link to a conversation
 step when there is one compatible, nearby reported write for that path and
 one corresponding change. The indexer alone animates changes.
@@ -569,6 +580,20 @@ to API-key billing or another account. Setup and live-account validation:
   kinds. Proposed systems show a collapsed summary; full descriptions use
   normal double-click Properties inspection, without a separate header badge.
   Description edits do not alter frame/child geometry.
+  The Floor scene is built from the files' structure only
+  (`canvas/fileStructure.ts`): an edit that changes a file's contents (line
+  count, index time, churn) keeps `structuralFiles` and the `FloorModel` as
+  they were, so it never re-runs scene preparation; `withLatestFileContents`
+  patches those cards' data instead. Links reach the `FloorModel` only while
+  the Floor has no saved layout. Panels that read only where files are and what
+  they are called select `filesByStructure`; chat messages share one link
+  index (`components/messageReferences.ts`). A file card playing an effect is
+  lifted to the top of the paint order (`canvas/paintOrder.ts`), so its
+  compositor layer does not force every card painted over it onto layers too.
+  `tests/e2e/agent-activity-performance.spec.ts` replays two fast agents and
+  fails if the map goes back to preparing; `AMBIO_PERF_PROFILE=1` prints frame
+  times, `AMBIO_PERF_CPU`, `AMBIO_PERF_TRACE` and `AMBIO_PERF_LAYERS` add a CPU
+  profile, a rendering trace and the compositor layers.
   Sticky notes are native `note` leaves in the Floor/sheet canonical scene.
   `FloorModel.notes`, numeric preparation, worker transfer, projection and the
   standard `planCanvasDrop`/`planCanvasResize` paths include them. They inherit
@@ -710,6 +735,37 @@ to API-key billing or another account. Setup and live-account validation:
   file rows to it (`db.MoveRootProjection`, same IDs) and reconciles quietly
   (`indexer.ReconcileRootQuietly`). Removing the focused worktree moves the
   Floor back the same way.
+- **Branch maps** (`db/branch_maps.go`, `db/branch_shadow.go`,
+  `api/branch_maps.go`; DECISIONS 2026-11-24): each branch's map is its
+  parent's map plus a layer of its own changes, flattened to keys
+  (`s/<id>/name`, `s/<id>/parent`, `f/<rel path>` …) with each entry's base
+  value kept for merging. The live tables always hold the Floor's branch's
+  map (`branch_map_state.live_branch`); its layer is captured after every
+  meaning broadcast, after each root sync and every 10 s
+  (`CaptureLayer`, which never forgets a file the tables do not hold). A
+  branch switch (focus or HEAD move, seen in `syncWorkspaceWorktrees`)
+  captures first, then writes the new branch's map into the tables
+  (`MaterializeMap`, foreign keys off so sheet and history references to a
+  system another branch lacks survive), and files that arrive with the
+  reconcile are placed from the map afterwards (`ApplyPendingFiles`). An
+  agent whose `cwd` is a checkout on another branch reads and edits that
+  branch's map through a shadow map: temporary `systems`, `files` and
+  `floor_layouts` on its own connection, which SQLite resolves before the
+  real tables, so every query and `ApplyMeaningEditsOn` works unchanged
+  while history is written for real. An agent's reads reuse one kept shadow
+  map until a broadcast announces a change (`hub.Changes`, `keptShadow`, 8 s
+  at most). Undo puts an edit back on the map it was made on
+  (`undoGroups`). Merging (`PlanMapMerge`) applies what
+  does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is
+  journaled and undoable, and holds a system with any clash back whole in
+  `branch_map_conflicts`. Merges are noticed when a branch's tip reaches its
+  parent's (`detectBranchMerges`, every 10 s), when an Ambio run is applied,
+  or asked for (`/api/branch-maps/merge`); a branch Git no longer has with
+  unmerged changes is reported `gone` for the person. The renderer keeps the
+  view in `store/branchMapStore.ts`, draws other branches' work on systems
+  (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
+  and notices (`BranchMaps.tsx`), and the session strip
+  (`SessionStrip.tsx`, fed by the agent panel through `agentSessionStore`).
 - **Review a branch** (`api/branch_review.go`, `GET /api/checkouts/review`):
   a branch's architecture against its base, from Git rather than the
   journal, so it covers work done anywhere. Another checkout is compared
@@ -729,8 +785,9 @@ to API-key billing or another account. Setup and live-account validation:
   (`POST /api/checkouts/worktree`) under `~/.ambio/worktrees/<workspace>/<slug>`
   on `ambio/<slug>`, started at the Floor's commit, and returns once the root
   is registered; the run's cwd and handoff are that folder, so its MCP
-  connection resolves there and the one-run-per-root limit no longer blocks a
-  second run. A conversation's later turns reuse its worktree. Finishing
+  connection resolves there. Runs are not limited per folder: any number of
+  agents and Ambio chat conversations work at once (DECISIONS 2026-11-24). A
+  conversation's later turns reuse its worktree. Finishing
   (`POST /api/checkouts/finish`, Ambio's own worktrees only) applies the run's
   commits and uncommitted work to the Floor's checkout as uncommitted changes
   (`gitworktree.ChangesAsPatch`/`ApplyPatch`, refused over uncommitted edits

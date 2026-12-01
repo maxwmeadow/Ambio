@@ -720,7 +720,7 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   await expect(viewport).toHaveAttribute('style', camera!)
 })
 
-test('fits file activity to screen size at depth three', async ({}, testInfo) => {
+test('an agent cursor stays one size on screen while the file keeps its outline at any zoom', async ({}, testInfo) => {
   test.setTimeout(90000)
   const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
   const target = snapshot.files[12]
@@ -735,12 +735,12 @@ test('fits file activity to screen size at depth three', async ({}, testInfo) =>
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
 
   const file = page.locator(`.react-flow__node[data-id="${target.id}"]`)
-  const badge = file.locator('.ambio-agent-file-badge')
+  const tag = page.getByRole('button', { name: /^Claude(, .+)?: Reading module-12\.ts$/ })
   const viewport = page.locator('.react-flow__viewport')
   const zoom = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
   const measure = async () => (await file.boundingBox())!.width
   const read = (itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
-    workspaceId: 'demo', threadId: 'activity-scale-test', at: Date.now(), itemId, phase: 'running', targets: [{ path, operation: 'read' }],
+    workspaceId: 'demo', threadId: 'activity-scale-test', agent: 'claude-code', at: Date.now(), itemId, phase: 'running', targets: [{ path, operation: 'read' }],
   }), { path: target.path, itemId })
   const nudge = async (key: '+' | '-') => {
     const before = await zoom()
@@ -752,43 +752,163 @@ test('fits file activity to screen size at depth three', async ({}, testInfo) =>
   await expect(file).toBeVisible()
   for (let attempt = 0; await measure() < 165 && attempt < 12; attempt++) await nudge('+')
   await read('close')
-  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'full')
-  await expect(badge).toBeVisible()
-  const fullBadge = (await badge.boundingBox())!
-  expect(fullBadge.width).toBeLessThan(110)
-  expect(fullBadge.height).toBeLessThan(26)
-  await page.screenshot({ path: testInfo.outputPath('file-activity-close.png') })
-
-  for (let attempt = 0; await measure() >= 152 && attempt < 12; attempt++) await nudge('-')
-  await read('medium')
-  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'compact')
-  await expect(badge).toBeVisible()
-  await expect(badge.locator('.ambio-living-window-label__verb')).toBeHidden()
-  expect((await badge.boundingBox())!.width).toBeLessThan(18)
-  await page.screenshot({ path: testInfo.outputPath('file-activity-compact.png') })
+  await expect(tag).toBeVisible()
+  await expect(file.locator('.ambio-agent-file-scan')).toHaveCSS('animation-name', 'ambio-agent-file-scan')
+  await expect(page.getByText('READ', { exact: true })).toHaveCount(0)
+  // The cursor settles on the card it reads.
+  const card = (await file.boundingBox())!
+  await expect.poll(async () => {
+    const dot = (await page.locator('.ambio-agent-cursor__dot').boundingBox())!
+    return dot.x > card.x && dot.x < card.x + card.width && dot.y > card.y && dot.y < card.y + card.height
+  }).toBe(true)
+  // A new cursor pops in where it is; measure it once it has arrived.
+  await expect(page.locator('.ambio-agent-cursor')).toHaveCSS('opacity', '1')
+  const close = (await tag.boundingBox())!
+  expect(close.height).toBeGreaterThan(16)
+  expect(close.height).toBeLessThan(26)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-close.png') })
 
   for (let attempt = 0; await measure() >= 72 && attempt < 12; attempt++) await nudge('-')
   await read('overview')
-  await expect(badge).toHaveAttribute('data-ambio-activity-detail', 'outline')
-  await expect(badge).toBeHidden()
   await expect(file.locator('.ambio-agent-file-outline')).toHaveCSS('stroke-width', '1px')
-  await page.screenshot({ path: testInfo.outputPath('file-activity-level-three.png') })
+  await expect(file.locator('.ambio-agent-file-scan')).toBeHidden()
+  await expect(tag).toBeVisible()
+  expect(Math.abs((await tag.boundingBox())!.height - close.height)).toBeLessThan(1.5)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-overview.png') })
 
   const bounds = (await file.boundingBox())!
   await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
   for (let attempt = 0; attempt < 35; attempt++) await page.mouse.wheel(0, 100)
   await expect.poll(zoom).toBeCloseTo(0.02, 3)
   await read('min-zoom')
-  await expect(badge).toBeHidden()
   await expect(file.locator('.ambio-agent-file-outline')).toBeAttached()
+  await expect(tag).toBeVisible()
   expect(await measure()).toBeLessThan(10)
   await expect(depth).toHaveValue('3')
 
+  // When the turn ends the cursor says so and leaves.
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'activity-scale-test', agent: 'claude-code', at: Date.now(), itemId: 'end', targets: [], ended: true,
+  }))
+  await expect(page.getByRole('button', { name: /^Claude(, .+)?: Done$/ })).toBeVisible()
+  await expect(page.locator('.ambio-agent-cursor')).toHaveCount(0, { timeout: 5000 })
+
   await page.evaluate(id => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'file:deleted', payload: { id } }), target.id)
-  const change = file.locator('.ambio-living-file-telemetry__badge')
-  await expect(change).toHaveAttribute('data-ambio-activity-detail', 'outline')
-  await expect(change).toBeHidden()
+  // No label on the card: the cursor says what an agent did.
+  await expect(file.locator('.ambio-living-file-telemetry__badge')).toHaveCount(0)
   await expect(file.locator('.ambio-living-file-telemetry__border')).toHaveCSS('box-shadow', 'none')
+})
+
+test('hidden reads fold down out of the cursor\'s bubble as one card, and an agent off screen waits at the edge', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.fill('1')
+  await expect(depth).toHaveValue('1')
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  const read = (index: number, itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'hidden-reads', agent: 'codex', at: Date.now(), itemId, targets: [{ path, operation: 'read' }],
+  }), { path: snapshot.files[index].path, itemId })
+
+  // Two systems deep and collapsed: the file's card folds down out of the
+  // cursor's own bubble, and nothing is drawn on the systems.
+  await read(12, 'first')
+  const fold = page.locator('.ambio-agent-cursor__tag .ambio-agent-cursor__fold')
+  await expect(fold).toHaveAttribute('data-open', 'true')
+  await expect(fold).toContainText('Scale System 1 › Scale System 2')
+  await expect(fold).toContainText('module-12.ts')
+  await expect(page.locator('.ambio-agent-peek, .ambio-agent-cursors__ripple')).toHaveCount(0)
+  await read(13, 'second')
+  await read(14, 'third')
+  await expect(fold).toHaveCount(1)
+  await expect(fold).toContainText('module-14.ts')
+  // The first read plays alone; the two after it land together, one card with a count.
+  await expect(fold).toContainText('2 files')
+  // The reading scan runs over the code lines, not the whole card.
+  const code = (await fold.locator('.ambio-agent-peek__code').boundingBox())!
+  const scan = (await fold.locator('.ambio-agent-peek__scan').boundingBox())!
+  expect(scan.x).toBeGreaterThanOrEqual(code.x - 0.5)
+  expect(scan.x + scan.width).toBeLessThanOrEqual(code.x + code.width + 0.5)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-hidden-fold.png') })
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 6000 })
+
+  const viewport = page.locator('.react-flow__viewport')
+  const camera = () => viewport.getAttribute('style')
+  const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
+  // Drag empty canvas near an edge, clear of the systems in the middle.
+  const drag = async (dx: number) => {
+    const x = dx > 0 ? canvas.x + 60 : canvas.x + canvas.width - 80, y = canvas.y + canvas.height * 0.72
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  }
+  const cursor = page.locator('.ambio-agent-cursor')
+  const tag = page.getByRole('button', { name: /^Codex(, .+)?: / })
+
+  // Off screen: an arrow at the edge. Clicking it goes there.
+  await drag(canvas.width * 0.9)
+  await expect(cursor).toHaveAttribute('data-edge', 'true')
+  const away = await camera()
+  await tag.click()
+  await expect.poll(camera).not.toBe(away)
+  await expect(cursor).toHaveAttribute('data-edge', 'false')
+
+})
+
+test('a hidden file\'s card opens only once the cursor has landed, and the next move waits for it to close', async () => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.fill('1')
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  const step = (index: number, itemId: string, operation: string) => page.evaluate(({ path, itemId, operation }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'in-order', agent: 'codex', at: Date.now(), itemId, targets: [{ path, operation }],
+  }), { path: snapshot.files[index].path, itemId, operation })
+  const fold = page.locator('.ambio-agent-cursor__tag .ambio-agent-cursor__fold')
+  const dot = page.locator('.ambio-agent-cursor__dot')
+  const tag = page.getByRole('button', { name: /^Codex(, .+)?: / })
+
+  // Read, then edit something else at once, as a fast agent does.
+  await step(12, 'read', 'read')
+  await step(3, 'edit', 'edit')
+  await expect(fold).toHaveAttribute('data-open', 'true')
+  // Open means landed: the cursor is still while its card is down.
+  const first = (await dot.boundingBox())!
+  await page.waitForTimeout(200)
+  const second = (await dot.boundingBox())!
+  expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  // And it has not set off for the edit: it is still on the read.
+  await expect(tag).toHaveAttribute('aria-label', /module-12\.ts/)
+  // The card folds shut, then the cursor moves on.
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 4000 })
+  await expect(tag).toHaveAttribute('aria-label', /module-3\.ts/, { timeout: 4000 })
+})
+
+test('panning the map never moves a cursor that is thinking in the open, nor draws it a trail', async () => {
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'still', agent: 'codex', at: Date.now(), itemId: 'th', targets: [], thought: 'Planning the change',
+  }))
+  const dot = page.locator('.ambio-agent-cursor__dot')
+  await expect(page.locator('.ambio-agent-cursor')).toHaveAttribute('data-placed', 'true')
+  await page.waitForTimeout(1500)
+  const before = (await dot.boundingBox())!
+  const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
+  // Round and round, as with WASD held.
+  const x = canvas.x + 60, y = canvas.y + canvas.height * 0.8
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (const [dx, dy] of [[120, 0], [120, -80], [0, -80], [0, 0], [80, 40]]) await page.mouse.move(x + dx, y + dy, { steps: 6 })
+  const during = (await dot.boundingBox())!
+  const trail = await page.locator('.ambio-agent-cursors__trace').count()
+  await page.mouse.up()
+  expect(Math.abs(during.x - before.x) + Math.abs(during.y - before.y)).toBeLessThan(2)
+  expect(trail).toBe(0)
 })
 
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
@@ -1090,80 +1210,15 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   }
 
   const assertTopFlow = async (traceId: string) => {
-    const overlay = page.locator('.ambio-living-flow-overlay')
-    const flow = overlay.locator('.ambio-living-flow')
-    await expect(flow).toHaveCount(1)
-    await expect(flow).toHaveAttribute('data-living-flow-source', 'file_systemnode')
-    await expect(flow).toHaveAttribute('data-living-flow-target', 'file_filenode')
-    await expect(page.locator('.react-flow')).toBeVisible()
-    // The edited file sits inside a collapsed system: the system names it on
-    // its lower-right rail instead of popping the card out over its title.
-    await expect(page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')).toContainText('EDITED')
+    // Both files sit inside the same collapsed system. No line is drawn
+    // between files nobody can see (contract, Living relationships), and no
+    // card pops off the system: cards belong to an agent's cursor. The
+    // system's own edge says something inside changed.
+    await expect(page.locator('.ambio-living-inspection-layer').first()).toBeVisible()
     await expect(
       page.locator('.react-flow__node[data-id="file_systemnode"] .ambio-living-file-signal'),
     ).toHaveCount(0)
-    await expect.poll(() => overlay.evaluate(element => getComputedStyle(element).zIndex))
-      .toBe('2147483000')
-    // The route is drawn faintly while the pulse travels it; it leaves with
-    // the flow (the flow count returns to zero below), never as wiring.
-    await expect(flow.locator('.ambio-living-flow__track')).toHaveCount(1)
-    await expect.poll(() => flow.locator('.ambio-living-flow__pulse').evaluate(
-      path => (path as SVGGeometryElement).getTotalLength(),
-    )).toBeGreaterThan(0)
-    const renderedBoundaryHit = await flow.locator('.ambio-living-flow__pulse').evaluate(path => {
-      const geometry = path as SVGGeometryElement
-      const endpoint = geometry.getPointAtLength(geometry.getTotalLength())
-      const screenMatrix = geometry.getScreenCTM()
-      if (!screenMatrix) throw new Error('living flow has no screen transform')
-      const screenEndpoint = new DOMPoint(endpoint.x, endpoint.y).matrixTransform(screenMatrix)
-      const target = document.querySelector<HTMLElement>(
-        '.react-flow__node[data-id="file_filenode"]',
-      )
-      // A semantically hidden target is deliberately absent from the DOM. The
-      // overlay still routes to its canonical geometry; unit geometry tests
-      // cover that boundary exactly, while this E2E verifies the live route
-      // remains painted and identifies the virtualized target.
-      if (!target) return { virtualized: true, edgeDistance: null, projectsOntoBoundary: false }
-      const rect = target.getBoundingClientRect()
-      const edgeDistance = Math.min(
-        Math.abs(screenEndpoint.x - rect.left),
-        Math.abs(screenEndpoint.x - rect.right),
-        Math.abs(screenEndpoint.y - rect.top),
-        Math.abs(screenEndpoint.y - rect.bottom),
-      )
-      const projectsOntoBoundary =
-        (screenEndpoint.x >= rect.left - 1 && screenEndpoint.x <= rect.right + 1) ||
-        (screenEndpoint.y >= rect.top - 1 && screenEndpoint.y <= rect.bottom + 1)
-      return { virtualized: false, edgeDistance, projectsOntoBoundary }
-    })
-    if (!renderedBoundaryHit.virtualized) {
-      expect(renderedBoundaryHit.edgeDistance).toBeLessThanOrEqual(1)
-      expect(renderedBoundaryHit.projectsOntoBoundary).toBe(true)
-    }
-    await expect.poll(() => flow.locator('.ambio-living-flow__pulse').evaluate(path =>
-      getComputedStyle(path).animationTimingFunction
-    )).toBe('linear')
-    await expect.poll(() => page.evaluate(activeTraceId => {
-      const diagnostics = (window as unknown as {
-        __ambioLivingFlowLog?: Array<{
-          traceId: string
-          stage: string
-          paintAttempt?: number
-        }>
-      }).__ambioLivingFlowLog ?? []
-      const trace = diagnostics.filter(entry => entry.traceId === activeTraceId)
-      return {
-        scheduled: trace.filter(entry => entry.stage === 'renderer-scheduled').length,
-        paintStarts: trace.filter(entry => entry.stage === 'paint-start').length,
-        attempts: trace
-          .filter(entry => entry.stage === 'paint-start')
-          .map(entry => entry.paintAttempt),
-      }
-    }, traceId)).toEqual({
-      scheduled: 1,
-      paintStarts: 1,
-      attempts: [1],
-    })
+    await expect(page.locator('.ambio-living-flow-overlay .ambio-living-flow')).toHaveCount(0)
     await expect.poll(() => page.locator('.react-flow__node').count()).toBeGreaterThanOrEqual(baselineNodeCount)
     await expect(page.getByText('This view hit an error and stopped drawing.')).toHaveCount(0)
     expect(pageErrors, `page errors after ${traceId}`).toEqual([])
@@ -1176,14 +1231,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   await continuousInspectionLayer.evaluate(element => {
     element.setAttribute('data-choreography-instance', 'origin-window')
   })
-  await expect(
-    page.locator('.ambio-living-window-label[data-living-window-label="file_filenode"]'),
-  ).toContainText('IMPACT', { timeout: 2_500 })
-  await expect(continuousInspectionLayer).toHaveAttribute(
-    'data-choreography-instance',
-    'origin-window',
-  )
-  await expect(page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')).toHaveCount(0)
   await expect(continuousInspectionLayer).toHaveAttribute(
     'data-choreography-instance',
     'origin-window',
@@ -1193,9 +1240,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
 
   await emitUpdate('E2E-LIVING-2', 155)
   await assertTopFlow('E2E-LIVING-2')
-  await expect(
-    page.locator('.ambio-living-window-label[data-living-window-label="file_filenode"]'),
-  ).toContainText('IMPACT', { timeout: 2_500 })
   await expect(page.locator('.ambio-living-flow')).toHaveCount(0, { timeout: 4_000 })
   await expect(page.locator('.react-flow')).toBeVisible()
   await expect.poll(() => page.locator('.react-flow__node').count()).toBe(baselineNodeCount)
@@ -1203,7 +1247,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   // Simulate a delayed JavaScript expiry timer. CSS animations may finish
   // independently, but an active signal must never go blank or leave its
   // inspection system visually empty while state is still active.
-  await expect(page.locator('.ambio-living-window-label')).toHaveCount(0, { timeout: 3_000 })
   await page.evaluate(() => {
     const graphStore = (window as unknown as {
       __ambioGraphStore: {
@@ -1220,13 +1263,8 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
       },
     })
   })
-  const delayedSignal = page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')
-  await expect(delayedSignal).toContainText('EDITED')
   await page.waitForTimeout(1_700)
-  await expect(delayedSignal).toBeVisible()
-  await expect.poll(() => delayedSignal.evaluate(element =>
-    Number(getComputedStyle(element.parentElement!).opacity) * Number(getComputedStyle(element).opacity)
-  )).toBeGreaterThan(0.9)
+  await expect(page.locator('.ambio-agent-peek')).toHaveCount(0)
   await expect.poll(visibleNodeCount).toBeGreaterThanOrEqual(baselineVisibleNodeCount)
   for (const layer of await page.locator('.ambio-living-inspection-layer').all()) {
     await expect.poll(() => layer.evaluate(element =>
@@ -1244,7 +1282,7 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
     }).__ambioGraphStore
     graphStore.setState({ nodeFx: {} })
   })
-  await expect(delayedSignal).toHaveCount(0)
+  await expect(page.locator('.ambio-agent-peek')).toHaveCount(0)
   await expect.poll(visibleNodeCount).toBe(baselineVisibleNodeCount)
   expect(pageErrors).toEqual([])
 })
@@ -1957,7 +1995,9 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   })
   await page.mouse.move(pointerStart!.x, pointerStart!.y)
   await page.mouse.down()
-  await page.mouse.move(pointerStart!.x + 42, pointerStart!.y + 28, { steps: 12 })
+  // Right, where the frame has room: a child dragged past its frame's edge
+  // compresses the frame's interior instead (containment shrinks inward).
+  await page.mouse.move(pointerStart!.x + 42, pointerStart!.y, { steps: 12 })
   const [dragSamples, liveDragBox] = await Promise.all([
     draggedNode.evaluate(() => {
       const state = window as typeof window & {
@@ -1977,12 +2017,12 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   expect(dragSamples.length).toBeGreaterThan(2)
   for (let index = 1; index < dragSamples.length; index++) {
     // A controlled scene rebuild used to restore the persisted position on
-    // alternating frames. A deliberate right/down drag may never move back.
+    // alternating frames. A deliberate rightward drag may never move back.
     expect(dragSamples[index].x).toBeGreaterThanOrEqual(dragSamples[index - 1].x - 0.5)
     expect(dragSamples[index].y).toBeGreaterThanOrEqual(dragSamples[index - 1].y - 0.5)
   }
   expect(liveDragBox!.x).toBeGreaterThan(dragBox!.x + 25)
-  expect(liveDragBox!.y).toBeGreaterThan(dragBox!.y + 15)
+  expect(Math.abs(liveDragBox!.y - dragBox!.y)).toBeLessThan(1)
   deferNextLayoutResponse = true
   await page.mouse.up()
   await expect.poll(() => proposalLayoutSaves).toBe(2)
@@ -4063,9 +4103,10 @@ test('Review Changes is a history: each turn shows its map and code changes, and
   await expect(panel).toContainText('Claude Code, opus, 3 turns')
   await expect(panel).toContainText('4 map changes')
   await expect(panel).not.toContainText('Only answered a question')
-  // The newest turn opens with the panel, its first canvas change framed,
-  // and offers just two ways in: its map changes or its code.
-  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('system:sys_payments')
+  // The newest turn opens with the panel, the whole entry framed rather than
+  // one change, and offers just two ways in: its map changes or its code.
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaReviewing)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe(null)
   const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
   const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
   await expect(mapChoice).toContainText('4 changes')
@@ -4777,8 +4818,11 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
   await expect(stages.getByRole('button', { name: /To review/ })).toHaveCount(0)
-  await stages.getByRole('button', { name: 'Answered 2' }).click()
-  await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
+  // The follow-up just sent waits for the agent; the other one is answered.
+  await expect(stages.getByRole('button', { name: 'Waiting 1' })).toBeVisible()
+  await stages.getByRole('button', { name: 'Answered 1' }).click()
+  await expect(menu.getByRole('menuitemradio')).toHaveCount(1)
+  await expect(menu.getByRole('menuitemradio')).toContainText('Add 2 and 3')
   await stages.getByRole('button', { name: 'All 2' }).click()
   await menu.getByRole('menuitemradio').nth(1).click()
   await expect(inbox).toContainText('The sum is 5.')
@@ -4787,7 +4831,9 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
   await expect(inbox).not.toContainText('Ready for review')
   await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
-  await inbox.getByRole('button', { name: 'Details', exact: true }).click()
+  // The agent's report is folded under its work, in the turn's details.
+  await inbox.locator('.ambio-turn__fold > summary').click()
+  await inbox.getByRole('button', { name: 'Turn details' }).click()
   await expect(inbox.getByText('Checks', { exact: true })).toBeVisible()
   await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
 
@@ -5699,7 +5745,14 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   const branch = toolbar.getByRole('button', { name: /^Branches and worktrees:/ })
   await expect(branch).toContainText('codex/code-workspace')
   const canvas = page.locator('[data-ambio-canvas]').first()
-  const camera = await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))
+  // The map point at the centre of the visible canvas, which a width change keeps (contract).
+  const centre = async () => {
+    const box = (await canvas.boundingBox())!
+    const style = await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style') ?? '')
+    const [, x, y, k] = style.match(/translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([-\d.]+)\)/)!.map(Number)
+    return { x: (box.width / 2 - x) / k, y: (box.height / 2 - y) / k, k }
+  }
+  const mapCentre = await centre()
   await code.click()
   const workspace = page.locator('#ambio-code-workspace')
   await expect(workspace).toBeVisible()
@@ -5754,7 +5807,8 @@ test('Code fills the workspace and shares the existing agent and terminal sideba
   await map.click(); await expect(workspace).toBeHidden(); await expect(agent).toBeVisible()
   await expect(agent).not.toHaveCSS('box-shadow', 'none')
   await expect(page.locator('.ambio-sheet-rail').getByRole('separator', { name: 'Editor explorer width' })).toHaveCount(0)
-  expect(await canvas.locator('.react-flow__viewport').evaluate(element => element.getAttribute('style'))).toBe(camera)
+  // The agent panel narrows the map: it keeps its zoom and centre.
+  await expect.poll(async () => { const now = await centre(); return Math.abs(now.x - mapCentre.x) < 1 && Math.abs(now.y - mapCentre.y) < 1 && now.k === mapCentre.k }).toBe(true)
   await code.click(); await expect(editor).toContainText('// my draft')
   expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
   await expect(composer).toHaveValue('Keep this conversation draft')

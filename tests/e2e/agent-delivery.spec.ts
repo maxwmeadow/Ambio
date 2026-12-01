@@ -243,7 +243,8 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
         const mcp = host === 'grok' ? actual.mcpServers[0] : actual.mcpServers.ambio
         expect(mcp.args).toContain(`--ambio-host=${host}`)
         const mcpEnv = host === 'grok' ? Object.fromEntries(mcp.env.map((entry: { name: string; value: string }) => [entry.name, entry.value])) : mcp.env
-        expect(mcpEnv).toEqual({ AMBIO_WORKSPACE_ID: 'demo' })
+        // Its conversation, so its calls move this session's cursor; nothing else.
+        expect(mcpEnv).toEqual({ AMBIO_WORKSPACE_ID: 'demo', AMBIO_THREAD_ID: expect.any(String) })
         if (host === 'muse') expect(actual.args).toEqual(['serve'])
       }
       if (host === 'claude-code') {

@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import test from 'node:test'
+import { startHarness, harnessFetch as fetch } from './mcpHarness.mjs'
+
+// Each branch has its own map (DECISIONS 2026-11-24): an agent working in a
+// worktree reads and edits its branch's map through the same tools, and the
+// map the Floor shows (main's) does not change until the code merges.
+
+function write(root, relPath, body) {
+  const path = join(root, relPath)
+  mkdirSync(dirname(path), { recursive: true })
+  writeFileSync(path, body)
+}
+
+const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { stdio: 'pipe' }).toString().trim()
+
+async function until(description, check, timeout = 20000) {
+  const deadline = Date.now() + timeout
+  for (;;) {
+    const value = await check()
+    if (value) return value
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${description}`)
+    await new Promise(resolve => setTimeout(resolve, 150))
+  }
+}
+
+test('an agent in a worktree edits its own branch\'s map, and merging the code brings it in', { timeout: 120000 }, async () => {
+  const projectDir = mkdtempSync(join(tmpdir(), 'ambio-mcp-maps-'))
+  const worktreeParent = mkdtempSync(join(tmpdir(), 'ambio-mcp-maps-wt-'))
+  write(projectDir, 'src/api/api.ts', "import { store } from '../storage/store'\nexport const api = () => store()\n")
+  write(projectDir, 'src/api/routes.ts', "import { api } from './api'\nexport const routes = [api]\n")
+  write(projectDir, 'src/storage/store.ts', 'export const store = () => 1\n')
+  write(projectDir, 'src/storage/pool.ts', "import { store } from './store'\nexport const pool = [store]\n")
+  write(projectDir, 'src/email/email.ts', 'export const send = () => 2\n')
+  write(projectDir, 'src/email/templates.ts', "import { send } from './email'\nexport const welcome = () => send()\n")
+  git(projectDir, 'init', '-b', 'main')
+  git(projectDir, 'config', 'user.email', 'ambio-test@example.com')
+  git(projectDir, 'config', 'user.name', 'Ambio Test')
+  git(projectDir, 'add', '.')
+  git(projectDir, 'commit', '-m', 'base')
+  const agentDir = join(worktreeParent, 'agent')
+  git(projectDir, 'worktree', 'add', '-b', 'agent/rename', agentDir)
+
+  const harness = await startHarness({ projectDir, minFiles: 6 })
+  try {
+    const { apiBase, workspaceId } = harness
+    const query = async (sql, params = [], cwd) => (await fetch(`${apiBase}/api/query`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, sql, params, ...(cwd ? { cwd } : {}) }),
+    })).json()
+    await until('branch maps for both checkouts', async () => {
+      const view = await (await fetch(`${apiBase}/api/branch-maps?workspace=${workspaceId}`)).json()
+      return view.enabled && view.live === 'main' && view.branches.some(branch => branch.branch === 'agent/rename')
+    })
+    // A system on main, before the agent works.
+    const files = await query("SELECT id FROM files WHERE rel_path LIKE '%store.ts' OR rel_path LIKE '%pool.ts'")
+    const created = await (await fetch(`${apiBase}/api/architecture/edits`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ workspaceId, actor: { kind: 'human' }, edits: [{ op: 'create', name: 'Storage', fileIds: files.map(file => file.id) }] }),
+    })).json()
+    const storage = created.changes[0].systemId
+    assert.ok(storage, JSON.stringify(created))
+
+    // The agent works in its worktree, on its own branch.
+    const agent = await harness.createClient({ AMBIO_WORKSPACE_ID: workspaceId }, agentDir)
+    try {
+      const renamed = await agent.callTool('edit_systems', { op: 'update', systemId: 'Storage', name: 'Persistence' })
+      assert.equal(renamed.isError, false, renamed.text)
+      const theirs = await agent.callTool('get_architecture', { scope: 'overview' })
+      assert.equal(theirs.isError, false, theirs.text)
+      assert.match(theirs.text, /Persistence/)
+      assert.doesNotMatch(theirs.text, /\bStorage\b/)
+    } finally { agent.close() }
+
+    // Main's map, the one on the Floor, is unchanged.
+    const ours = await harness.client.callTool('get_architecture', { scope: 'overview' })
+    assert.match(ours.text, /\bStorage\b/)
+    assert.doesNotMatch(ours.text, /Persistence/)
+    assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage]))[0].name, 'Storage')
+    assert.equal((await query('SELECT name FROM systems WHERE id = ?', [storage], agentDir))[0].name, 'Persistence')
+
+    // The branch's code merges into main: its map comes with it.
+    write(agentDir, 'src/storage/store.ts', 'export const store = () => 2\n')
+    git(agentDir, 'commit', '-qam', 'agent work')
+    git(projectDir, 'merge', '-q', '--no-edit', 'agent/rename')
+    await until('the merged map on main', async () => (await query('SELECT name FROM systems WHERE id = ?', [storage]))[0]?.name === 'Persistence', 40000)
+    const history = await (await fetch(`${apiBase}/api/architecture/changes?workspace=${workspaceId}`)).json()
+    assert.ok(JSON.stringify(history).includes('Persistence'), 'the merged rename is in the history agents read')
+  } finally {
+    await harness.stop()
+    for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true })
+  }
+})

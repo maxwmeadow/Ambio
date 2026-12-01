@@ -99,7 +99,8 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await composer.fill('Explain this architecture.')
     await inbox.getByRole('button', { name: 'Send to Ambio chat' }).click()
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
-    const readMark = page.getByRole('button', { name: 'Read, show agent step' })
+    // Ambio chat's cursor goes to the file it reads; its name opens the step.
+    const readMark = page.getByRole('button', { name: /^Ambio(, .+)?: Reading app\.ts$/ })
     await expect(readMark).toBeVisible({ timeout: 30000 })
     await readMark.click()
     await expect(inbox.locator('.ambio-turn__tool-item[data-open] .ambio-turn__tool-detail')).toContainText('app.ts')

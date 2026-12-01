@@ -54,10 +54,18 @@ type undoEvent struct {
 func UndoMeaningEvents(
 	database *sql.DB, workspaceID string, actor MeaningActor, eventIDs []int64,
 ) (MeaningResult, error) {
+	return UndoMeaningEventsOn(database, nil, workspaceID, actor, eventIDs)
+}
+
+// UndoMeaningEventsOn is UndoMeaningEvents on a chosen branch's map; a nil
+// target is the live map.
+func UndoMeaningEventsOn(
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, eventIDs []int64,
+) (MeaningResult, error) {
 	if len(eventIDs) == 0 {
 		return MeaningResult{}, meaningErr("eventIds is required")
 	}
-	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
+	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		events, err := b.loadUndoEvents(eventIDs)
 		if err != nil {
 			return err

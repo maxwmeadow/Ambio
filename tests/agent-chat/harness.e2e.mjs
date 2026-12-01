@@ -119,7 +119,9 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   await manager.send({ conversationId: build.id, text: 'approval-turn', mode: 'build' })
   const approval = await until(manager, build.id, value => value.approvals.length)
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'original')
-  await assert.rejects(manager.send({ conversationId: conversation.id, text: 'overlapping-turn', mode: 'build' }), /working in this project/)
+  // Conversations work side by side: another one runs while this one waits for approval.
+  await manager.send({ conversationId: conversation.id, text: 'overlapping-turn', mode: 'build' })
+  await until(manager, conversation.id, value => value.conversation.state === 'idle')
   await assert.rejects(manager.approve(conversation.id, approval.approvals[0].id, true), /no longer pending/)
   await manager.approve(build.id, approval.approvals[0].id, false)
   await until(manager, build.id, value => value.conversation.state === 'idle')

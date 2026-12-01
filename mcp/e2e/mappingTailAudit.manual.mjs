@@ -45,4 +45,4 @@ try {
   console.log(JSON.stringify(observations.map(({ result, ...observation }) => ({
     ...observation, ...(result?.error ? { error: result.error } : {}),
   })), null, 2))
-} finally { h.stop() }
+} finally { await h.stop() }

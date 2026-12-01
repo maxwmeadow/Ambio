@@ -1,14 +1,17 @@
 import React from 'react'
 import { useCommitOnUnmount } from './useCommitOnUnmount'
+import { SplitFlapTitle } from './SplitFlapTitle'
 
 interface EditableNodeTitleProps {
   value: string
   onRename?: (name: string) => void
   style?: React.CSSProperties
   title?: string
+  /** A rename that just arrived: the old name flips over into the new one. */
+  reveal?: { key: number; from: string }
 }
 
-export function EditableNodeTitle({ value, onRename, style, title }: EditableNodeTitleProps) {
+export function EditableNodeTitle({ value, onRename, style, title, reveal }: EditableNodeTitleProps) {
   const [editing, setEditing] = React.useState(false)
   const [draft, setDraft] = React.useState(value)
   const inputRef = useCommitOnUnmount(commit)
@@ -81,7 +84,7 @@ export function EditableNodeTitle({ value, onRename, style, title }: EditableNod
         userSelect: 'none',
       }}
     >
-      {value}
+      {reveal ? <SplitFlapTitle key={reveal.key} from={reveal.from} to={value} /> : value}
     </span>
   )
 }

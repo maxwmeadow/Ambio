@@ -7,6 +7,63 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The map stays smooth while agents work. An agent's edits no longer send the
+  map back to "Preparing map", a file that changes redraws only its own card,
+  and the agent panel no longer re-renders the whole conversation on every
+  save. Agent cursors, and the file cards they open, now play one step at a
+  time, and panning the map never moves them.
+- An agent's changes now appear where its cursor is: it flies to the file it
+  edits or creates and the system it adds, and the change shows as it lands,
+  with its new connections running out from there. Files no longer carry a
+  change label or a coloured dot; the cursor says what the agent is doing.
+- Agent cursors set out from their session's square on the strip and fly back
+  into it when the turn ends. Their tag names the conversation, says what
+  they are doing in one phrase and, while they think, what they are thinking
+  or running. The trail follows the cursor, the endless ping is gone, and no
+  line is drawn between files hidden inside a closed system.
+- The Properties panel now sits beside the agent panel instead of under it,
+  and the map's minimap, zoom controls and agent strip move aside for it. A
+  link to something on the map in a chat reply just takes you there; open
+  Properties from the right-click menu.
+- Pin a conversation to the agent strip so it stays, remove one you are done
+  with, or bring an older one back: right-click its square, or use the
+  conversation's menu in the agent panel. The strip itself is redrawn in
+  Ambio's paper style, says under each square whether it is working, ready
+  or asking, and its card says what the conversation is doing right now.
+- The agent that mapped your project no longer shows up as a conversation or
+  lingers on the map once mapping is done.
+- Opening or creating a project from Ambio's home screen, Open Folder or Open
+  Recent goes through mapping again. Opening a file or folder from your file
+  manager or the command line still starts straight in Code.
+- Every branch has its own map. An agent working on a branch or in its own
+  worktree changes that branch's map, not main's, and its map still picks up
+  what changes on main. When the branch's code is merged, its map comes with
+  it: changes land as ordinary edits you can review and undo, and the few
+  that clash with yours wait for you to pick a side.
+- A strip beside the map shows every agent session at once: who is working,
+  who needs you (with a count), whose reply is ready, and which branch each
+  is on. Click a session to open it; if it works on another branch, the map
+  switches to that branch's map without losing your place. The strip stays
+  when you fold the agent panel away, so the map can take the whole window.
+- Other branches' work shows on the systems it touches, in the colour of the
+  agent working there; click it to see that branch's map. Each agent's cursor
+  appears on its own branch's map.
+- Run as many agents at once as you like: several Ambio chat conversations and
+  other agents can all work in the same project, side by side.
+- You can watch agents work on the map. Every agent at work has a cursor in
+  its own colour, with its name and what it is doing, that glides to each
+  file it reads or changes. A file read inside collapsed systems lifts out
+  where you can see it, and an agent working off screen waits at the edge of
+  the map until you click it to go there. A file changed inside a collapsed
+  system is lifted out the same way, showing what was done to it, instead of
+  being outlined where it hides.
+- Map changes come alive as they happen. A renamed system flips its letters
+  over to the new name like a departures board, a system or file moved elsewhere glides there and its new home
+  pulses, and a removed system dissolves. Reduced motion turns this off.
+
+- Opening an entry in Review Changes now frames and highlights everything it
+  changed, not just its first change. Choose one change to focus on it.
+
 - Automatically placed Floor systems fit their contents when nested, and new
   empty systems start compact. The layout stays consistent after refresh.
 

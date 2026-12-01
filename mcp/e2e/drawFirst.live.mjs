@@ -131,6 +131,6 @@ test('fresh host draws before code, waits for human approval, then reuses and co
     fs.mkdirSync(recordDir, { recursive: true })
     fs.writeFileSync(path.join(recordDir, `${host}.json`), JSON.stringify(report, null, 2))
     console.log(`Recorded ${host} trial at ${path.join(recordDir, `${host}.json`)}`)
-    harness.stop()
+    await harness.stop()
   }
 })

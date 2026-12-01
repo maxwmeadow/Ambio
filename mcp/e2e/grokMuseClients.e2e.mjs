@@ -41,7 +41,7 @@ for (const id of ['grok', 'muse']) {
       const presence = await fetch(`${apiBase}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       assert.ok((await presence.json()).connections.some(connection => connection.hostId === id && connection.lastToolAt > 0))
     } finally {
-      harness?.stop()
+      await harness?.stop()
       rmSync(home, { recursive: true, force: true })
     }
   })

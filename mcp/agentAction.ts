@@ -117,8 +117,27 @@ export function actionTargets(
   }
   const fileIds = (result as { fileIds?: unknown } | undefined)?.fileIds
   if (fileIds) pushIds(targets, fileIds)
+  // A new system has no id in the call's arguments; its result says where it
+  // went, so the agent's cursor can go there as it appears.
+  pushResultSystems(targets, result, 0)
 
   return [...targets]
+}
+
+function pushResultSystems(targets: Set<string>, value: unknown, depth: number): void {
+  if (!value || typeof value !== 'object' || depth > 3) return
+  const record = value as Record<string, unknown>
+  // create_system answers { status, systemId }.
+  if (typeof record.systemId === 'string' && record.systemId) targets.add(record.systemId)
+  for (const change of Array.isArray(record.changes) ? record.changes : []) {
+    const id = (change as { systemId?: unknown } | null)?.systemId
+    if (typeof id === 'string' && id) targets.add(id)
+  }
+  for (const system of Array.isArray(record.upsertedSystems) ? record.upsertedSystems : []) {
+    const id = (system as { id?: unknown } | null)?.id
+    if (typeof id === 'string' && id) targets.add(id)
+  }
+  for (const key of ['payload', 'structuredContent', 'result']) pushResultSystems(targets, record[key], depth + 1)
 }
 
 function firstString(args: Record<string, unknown>, keys: string[]): string {

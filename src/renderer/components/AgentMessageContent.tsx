@@ -1,7 +1,6 @@
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import { useShowOnMap } from '../canvas/useShowOnMap'
-import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames } from './agentMessageFormat'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from './codeReference'
@@ -11,6 +10,7 @@ import { symbolFromAmbioHref, type FileHints } from './symbolReference'
 import { resolveSymbol, useResolvedSymbol } from './symbolLookup'
 import { InboxIcon } from './InboxIcon'
 import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath'
+import { filePathIndex, systemNameIndex } from './messageReferences'
 
 function CodeBlock({ text, language }: { text: string; language?: string }) {
   const [status, setStatus] = useState('Copy code')
@@ -71,9 +71,9 @@ const textOf = (node: ReactNode): string => typeof node === 'string' ? node
  * with file paths turned into chips that open the file. Raw HTML is shown as
  * text, never run.
  */
-export function AgentMessageContent({ text, mapLinks = true }: { text: string; mapLinks?: boolean }) {
+export const AgentMessageContent = memo(function AgentMessageContent({ text, mapLinks = true }: { text: string; mapLinks?: boolean }) {
   return mapLinks ? <CanvasMessageContent text={text} /> : <MessageMarkdown text={text} />
-}
+})
 
 function CanvasMessageContent({ text }: { text: string }) {
   const showOnMap = useShowOnMap()
@@ -82,12 +82,13 @@ function CanvasMessageContent({ text }: { text: string }) {
 
 function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: string) => void }) {
   const sheets = useSheetStore(s => s.sheets)
-  const systems = useGraphStore(s => s.systems)
+  // Shared indexes that change only when a name or path does: an agent's
+  // saves must not re-parse every message (messageReferences).
+  const systems = useGraphStore(s => systemNameIndex(s.systems))
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const references = useMemo(() => [...sheets.map(sheet => ({ id: sheet.id, name: sheet.name, type: 'sheet' as const })), ...systems.map(system => ({ id: system.id, name: system.name, type: 'system' as const }))], [sheets, systems])
-  const { root, files } = useGraphStore(useShallow(state => ({ root: state.currentProject?.rootPath, files: state.files })))
-  const byPath = useMemo(() => new Map(files.map(file => [file.relPath.replace(/\\/g, '/'), file.id])), [files])
-  const paths = useMemo(() => new Set(byPath.keys()), [byPath])
+  const root = useGraphStore(state => state.currentProject?.rootPath)
+  const { byPath, paths } = useGraphStore(state => filePathIndex(state.files))
   const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
   // The components read the map as it is now through a ref, so they stay the
   // same components however often the index updates. New ones would remount

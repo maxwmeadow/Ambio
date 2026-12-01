@@ -50,13 +50,23 @@ import {
   sameLiveStep,
   type AgentAttention,
 } from '../canvas/agentActionVisual.ts'
-import { indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
+import { checkoutAgentFile, nearAgentTarget, indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
+import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
+import { cursorArrived, cursorInFlight, cursorPresenting, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
+import { useSourcePreviewStore } from './sourcePreviewStore.ts'
 import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
 // How long a read keeps a node lit. Long enough to notice an agent sweeping
 // through a region, short enough that the map is not permanently glowing.
 const AGENT_ATTENTION_MS = 2600
 const AGENT_RUNNING_ATTENTION_MS = 15000
+let cursorSettleTimer: ReturnType<typeof setTimeout> | undefined
+/** Wakes the store when a cursor next changes on its own (thinking, done, gone). */
+function scheduleCursorSettle(): void {
+  clearTimeout(cursorSettleTimer)
+  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now())
+  if (wait !== null) cursorSettleTimer = setTimeout(() => useGraphStore.getState().settleAgentCursors(), wait + 20)
+}
 // Recent actions kept in memory for the visual log; archd holds the full log.
 const AGENT_LOG_WINDOW = 300
 const FILE_ACTIVITY_WINDOW = 100
@@ -275,6 +285,14 @@ interface GraphState {
   clearRelationshipFx: (key: number) => void
   pendingFileDeletions: Record<string, number>
   finalizeFileDeletion: (id: string, key: number) => void
+  /** A removed system stays briefly so it can dissolve; then it goes. */
+  finalizeSystemDeletion: (id: string, key: number) => void
+  /**
+   * Set in the same update that moves a system or a file to a new parent, so
+   * the canvas eases the move instead of jumping. Clears itself.
+   */
+  layoutGliding: number
+  endLayoutGlide: (key: number) => void
 
   // The map changes of the Review Changes entry being looked at, which the
   // canvas frames. Review Changes is a history, not a queue: nothing here is
@@ -291,8 +309,15 @@ interface GraphState {
   agentFileSteps: AgentFileStep[]
   observedFileChanges: ObservedFileChange[]
   applyAgentFileStep: (step: AgentFileStep) => void
+  /** Plays an agent's file step on its cursor now (applyAgentFileStep queues it). */
+  performAgentFileStep: (step: AgentFileStep) => void
   applyAgentAction: (action: AgentAction) => void
+  /** Plays an agent's map call on its cursor now (applyAgentAction queues it on the session's timeline). */
+  performAgentAction: (action: AgentAction) => void
   clearAgentAttention: (key: number) => void
+  /** Each agent thread's cursor on the map: who is working where. See agentCursors.ts. */
+  agentCursors: AgentCursors
+  settleAgentCursors: () => void
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
   deltaClaimId: string | null
@@ -366,6 +391,8 @@ interface GraphState {
   applySnapshot: (snap: CanvasSnapshot) => void
   applyClassification: (snap: CanvasSnapshot) => void
   applyDbPatch: (patch: DbGraphPatch) => void
+  /** Applies a graph patch at once, past the hold for an agent's cursor (applyDbPatch). */
+  applyGraphPatchNow: (patch: DbGraphPatch) => void
   toggleSystemExpanded: (id: string) => void
   collapseAll: () => void
   setSelectedNode: (id: string | null) => void
@@ -549,8 +576,24 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   agentAttention: {},
   agentFileSteps: [],
   observedFileChanges: [],
-  applyAgentFileStep: step => set(state => {
-    if (state.currentProject?.id !== step.workspaceId || state.replay) return state
+  applyAgentFileStep: step => {
+    const state = get()
+    // A thought, a step from no conversation, a replay: as it comes. Anything
+    // else plays on its session's timeline, at a pace you can follow.
+    if (state.currentProject?.id !== step.workspaceId || state.replay || step.mapping || step.thought || !step.threadId) {
+      get().performAgentFileStep(step)
+      return
+    }
+    enqueueAgentStep(step)
+  },
+  performAgentFileStep: step => { set(state => {
+    // Setup mapping shows its own progress; the Floor is not where it works.
+    if (state.currentProject?.id !== step.workspaceId || state.replay || step.mapping) return state
+    // A file in the Unsorted bin is not on the map: the cursor works in the open.
+    const onMap = (file: DbFile | undefined) => file && hasShownSystem(state.systems, file.systemId) ? file : undefined
+    const agentCursors = applyStepToCursors(state.agentCursors, step, path => onMap(checkoutAgentFile(state.files, path, step.rootPath)), nextFxKey(), Date.now(),
+      path => nearAgentTarget(state.files.filter(file => hasShownSystem(state.systems, file.systemId)), path, step.rootPath))
+    const color = agentIdentity(step.agent).color
     const running = step.phase === 'running'
     const failed = step.phase === 'failed'
     const key = nextFxKey()
@@ -566,7 +609,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       const prior = state.agentAttention[file.id]
       const operation = target.operation === 'read' ? 'read' : 'write'
       agentAttention[file.id] = {
-        key, targets: [file.id], step, operation, tool: operation,
+        key, targets: [file.id], step, operation, tool: operation, color,
         summary: operation === 'read' ? file.relPath : `Changing ${file.relPath}`,
         pulseKey: sameLiveStep(prior?.step, step) ? prior.pulseKey ?? prior.key : key,
       }
@@ -574,11 +617,21 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
     if (markedFile) window.setTimeout(() => get().clearAgentAttention(key), running ? AGENT_RUNNING_ATTENTION_MS : AGENT_ATTENTION_MS)
     const write = !step.phase && step.targets.some(target => target.operation !== 'read')
-    return { agentAttention,
+    return { agentAttention, agentCursors,
       agentFileSteps: write ? [step, ...state.agentFileSteps].slice(0, FILE_ACTIVITY_WINDOW) : state.agentFileSteps }
-  }),
-  applyAgentAction: (action) => set(state => {
-    const attention = agentAttentionFor(action, nextFxKey())
+  }); scheduleCursorSettle() },
+  applyAgentAction: (action) => {
+    if (action.mapping) return
+    if (get().replay) { get().performAgentAction(action); return }
+    enqueueAgentAction(action)
+  },
+  performAgentAction: (action) => { if (action.mapping) return; set(state => {
+    const found = agentAttentionFor(action, nextFxKey())
+    const attention = found && { ...found, color: agentIdentity(action.agent).color }
+    const labelOf = (id: string) => state.systems.find(system => system.id === id)?.name
+      ?? state.files.find(file => file.id === id)?.relPath.split('/').at(-1)
+      ?? state.infraNodes.find(node => node.id === id)?.name
+    const agentCursors = state.replay ? state.agentCursors : applyActionToCursors(state.agentCursors, action, labelOf, nextFxKey(), Date.now())
     if (attention) {
       // Attention is transient: it says "the agent is looking here NOW".
       window.setTimeout(
@@ -589,8 +642,18 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     return {
       agentActions: [action, ...state.agentActions].slice(0, AGENT_LOG_WINDOW),
       agentAttention: mergeAttention(state.agentAttention, attention),
+      agentCursors,
     }
-  }),
+  }); scheduleCursorSettle() },
+  agentCursors: {},
+  settleAgentCursors: () => {
+    set(state => {
+      const agentCursors = settleCursors(state.agentCursors, Date.now())
+      return agentCursors === state.agentCursors ? state : { agentCursors }
+    })
+    scheduleCursorSettle()
+  },
+
   clearAgentAttention: (key) => set(state => {
     const remaining = expireAttention(state.agentAttention, key)
     return remaining === state.agentAttention ? state : { agentAttention: remaining }
@@ -619,7 +682,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
   },
   showDelta: (summary, claimId) => set(summary
-    ? { delta: summary, deltaReviewing: true, deltaClaimId: claimId ?? summary.claims?.[0]?.id ?? null }
+    // With no change chosen the canvas shows the whole entry, not its first change.
+    ? { delta: summary, deltaReviewing: true, deltaClaimId: claimId ?? null }
     : { delta: null, deltaReviewing: false, deltaClaimId: null }),
   selectDeltaClaim: id => set({ deltaClaimId: id }),
   endDeltaReview: () => set({ delta: null, deltaReviewing: false, deltaClaimId: null }),
@@ -784,6 +848,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   nodeFx: {},
   relationshipFx: [],
   pendingFileDeletions: {},
+  layoutGliding: 0,
 
   applyRuntimeSession: (session, status) => set((state) => ({
     runtimeSessions: status === 'connected'
@@ -896,6 +961,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       delta: null,
       activeWorkSessions: [],
       agentAttention: {},
+      agentCursors: {},
       agentFileSteps: [],
       observedFileChanges: [],
       deltaReviewing: false,
@@ -993,6 +1059,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }
   }),
 
+  finalizeSystemDeletion: (id, key) => set((state) => {
+    if (state.nodeFx[id]?.key !== key) return state
+    const { [id]: _dropped, ...rest } = state.nodeFx
+    return { systems: state.systems.filter(system => system.id !== id), nodeFx: rest }
+  }),
+
+  endLayoutGlide: key => set(state => state.layoutGliding === key ? { layoutGliding: 0 } : state),
+
   clearNodeFx: (id, key) => set((state) => {
     const current = state.nodeFx[id]
     if (!current || current.key !== key) return state  // superseded by a newer intent
@@ -1039,6 +1113,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   applyDbPatch: (patch) => {
     // Sheet/annotation/canvas patches live in the sheet store (one-way dep).
     handleSheetPatch(patch as { type: string; payload: unknown })
+    // A change an agent is making waits for its cursor to get there.
+    if (holdForCursor(patch)) return
+    applyAndVeil(patch)
+  },
+
+  applyGraphPatchNow: (patch) => {
     set((state) => {
       switch (patch.type) {
         case 'system:upserted': {
@@ -1074,9 +1154,28 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const floorLayouts = staleLayout
             ? state.floorLayouts.filter(layout => layout !== staleLayout)
             : state.floorLayouts
-          // A brand-new system materializes in; an update to an existing one is
-          // silent (its files carry the visible edit signal).
-          if (exists) return { systems, withheldSystemHomes, floorLayouts }
+          // A brand-new system materializes in. An existing one shows what
+          // happened to it: a new name types in over the old one, and a move
+          // glides it into its new parent, which takes it in with a pulse.
+          if (exists) {
+            const before = state.systems.find(s => s.id === sys.id)!
+            const renamed = before.name !== sys.name
+            const moved = (before.parentId ?? null) !== (sys.parentId ?? null)
+            // Brought back while it was dissolving (an undo): it stays.
+            let nodeFx = state.nodeFx
+            if (nodeFx[sys.id]?.kind === 'dissolve') {
+              nodeFx = { ...nodeFx }
+              delete nodeFx[sys.id]
+            }
+            if (!renamed && !moved) return { systems, withheldSystemHomes, floorLayouts, nodeFx }
+            if (renamed) {
+              const key = nextFxKey()
+              scheduleFxExpiry(sys.id, key, SYSTEM_RENAME_MS)
+              nodeFx = { ...nodeFx, [sys.id]: { kind: 'rename', key, fromName: before.name } }
+            }
+            if (moved && sys.parentId) nodeFx = receiveFx(nodeFx, sys.parentId)
+            return { systems, withheldSystemHomes, floorLayouts, nodeFx, ...(moved ? beginLayoutGlide() : {}) }
+          }
           const key = nextFxKey()
           scheduleFxExpiry(sys.id, key)
           return { systems, withheldSystemHomes, floorLayouts, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
@@ -1085,9 +1184,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const { id } = patch.payload as { id: string }
           const next = new Set(state.expandedSystemIds)
           next.delete(id)
+          // Whatever was inside has already moved out (archd sends removals
+          // last), so the empty frame dissolves where it stood, then goes.
+          if (!state.systems.some(s => s.id === id) || prefersReducedMotion()) {
+            return { systems: state.systems.filter(s => s.id !== id), expandedSystemIds: next }
+          }
+          const key = nextFxKey()
+          setTimeout(() => useGraphStore.getState().finalizeSystemDeletion(id, key), SYSTEM_DISSOLVE_MS)
           return {
-            systems: state.systems.filter(s => s.id !== id),
             expandedSystemIds: next,
+            nodeFx: { ...state.nodeFx, [id]: { kind: 'dissolve', key } },
+            ...beginLayoutGlide(),
           }
         }
         case 'file:updated': {
@@ -1290,7 +1397,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           scheduleFxExpiry(fileId, key)
           return {
             files,
-            nodeFx: { ...state.nodeFx, [fileId]: { kind: fromBin ? 'enter' : 'classify', key } },
+            nodeFx: receiveFx({ ...state.nodeFx, [fileId]: { kind: fromBin ? 'enter' : 'classify', key } }, systemId),
+            // A file moving between systems glides there; one leaving the bin
+            // already has its arrival.
+            ...(fromBin ? {} : beginLayoutGlide()),
           }
         }
         case 'infra:upserted': {
@@ -1510,6 +1620,35 @@ function mergedLivingChange(
   incoming: LivingRelationshipChange['change'],
 ): LivingRelationshipChange['change'] {
   return existing === incoming ? existing : 'updated'
+}
+
+/** How long a system's own motion (rename, receive) plays. */
+const SYSTEM_MOTION_MS = 900
+/** Long enough for the split-flap board to turn over and settle (SplitFlapTitle). */
+const SYSTEM_RENAME_MS = 1800
+/** How long a removed system takes to dissolve before it leaves the canvas. */
+export const SYSTEM_DISSOLVE_MS = 480
+/** How long the canvas eases a live move: the layout transition's length, plus a frame. */
+const LAYOUT_GLIDE_MS = 560
+
+function prefersReducedMotion(): boolean {
+  return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Turn on the canvas's layout transition for one live move, unless motion is reduced. */
+function beginLayoutGlide(): { layoutGliding?: number } {
+  if (prefersReducedMotion()) return {}
+  const key = nextFxKey()
+  setTimeout(() => useGraphStore.getState().endLayoutGlide(key), LAYOUT_GLIDE_MS)
+  return { layoutGliding: key }
+}
+
+/** A system taking in a new member pulses once, unless it is already showing something. */
+function receiveFx(nodeFx: Record<string, NodeFx>, systemId: string): Record<string, NodeFx> {
+  if (nodeFx[systemId]) return nodeFx
+  const key = nextFxKey()
+  scheduleFxExpiry(systemId, key, SYSTEM_MOTION_MS)
+  return { ...nodeFx, [systemId]: { kind: 'receive', key } }
 }
 
 function scheduleFxExpiry(id: string, key: number, durationMs = LIVING_NODE_SIGNAL_MS): void {
@@ -1844,6 +1983,10 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       break
     // A worktree came or went, a checkout's branch or HEAD moved, or another
     // checkout's changes moved (archd polls Git for those).
+    // A branch's map changed, or the Floor moved to another branch's map.
+    case 'branchmaps:changed':
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ambio:branch-maps-changed', { detail: msg.payload }))
+      break
     case 'roots:changed':
     case 'checkouts:changed':
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ambio:checkouts-changed'))
@@ -2021,3 +2164,302 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
     }
   }
 }
+
+// A file an agent was creating has been indexed: the cursor waiting on it
+// moves onto it, so it appears where the agent is.
+useGraphStore.subscribe((state, previous) => {
+  if (state.files === previous.files || !Object.values(state.agentCursors).some(cursor => cursor.pending)) return
+  const agentCursors = resolvePendingCursors(state.agentCursors, (path, rootPath) => checkoutAgentFile(state.files, path, rootPath)?.id, nextFxKey())
+  if (agentCursors !== state.agentCursors) useGraphStore.setState({ agentCursors })
+})
+
+// ─── An agent's work plays on its session's timeline (DECISIONS 2026-11-30) ──
+//
+// Everything a session does joins its queue: a file it reads or edits, a map
+// call it makes. A player takes one beat at a time: it flies the cursor to the
+// beat's targets, then shows what the beat brings there (the edit, its new
+// connections, a system materialising or dissolving), then pauses briefly
+// before the next. An agent faster than that is never slowed; its queue fills,
+// reads fold together and pauses shorten, and the map catches up beat by beat.
+//
+// The changes themselves arrive from the daemon on their own schedule. One a
+// queued beat will bring waits for that beat to land (CURSOR_HOLD_MS at most);
+// something new is placed at once but veiled, so the cursor can fly to it, and
+// enters as it lands. A change no beat claims shows within CURSOR_CLAIM_MS.
+
+/** A safety net for a stalled timeline: a change whose beat is still queued
+ *  waits for it, however long the queue, but never longer than this. */
+export const CURSOR_HOLD_MS = 30000
+/** How long a change no beat claims waits to see whether one will. */
+const CURSOR_CLAIM_MS = 600
+/** A safety net only: a drawn cursor lands well before this, waiting for a new node included.
+ *  Counted in drawn time: a stall in drawing pauses the journey, it does not use it up. */
+const TRAVEL_MAX_MS = 3000
+/** Frames are drawn but this cursor is not among them for this long: nothing will draw it. */
+const UNDRAWN_MS = 1500
+/** No frames at all for this long: the map is not on screen, so nobody is watching for it. */
+const DARK_MS = 4000
+const SHOW_WAIT_MS = 900
+const DWELL_MS = 450
+const DWELL_MIN_MS = 120
+const QUEUE_LIMIT = 14
+/** More connection lines than this from one file at once just say "busy". */
+const LINES_PER_FILE = 6
+
+const pathKey = (path: string | undefined) => path ? `path:${path.replace(/\\/g, '/').toLowerCase()}` : ''
+
+interface Beat { step?: AgentFileStep; action?: AgentAction; keys: Set<string>; read: boolean; write: boolean }
+interface Playing { beat: Beat; phase: 'travel' | 'show' | 'dwell'; since: number; targets: string[]; drawn: number; tick: number }
+interface Timeline { queue: Beat[]; playing?: Playing }
+const timelines = new Map<string, Timeline>()
+let timelineTimer = 0
+/** When a change last applied, by node and path key: an edit beat waits for its file's. */
+const changedAt = new Map<string, number>()
+
+function stepBeat(step: AgentFileStep): Beat {
+  const files = useGraphStore.getState().files
+  const keys = new Set<string>()
+  for (const target of step.targets) {
+    if (target.path) keys.add(pathKey(target.path))
+    const file = checkoutAgentFile(files, target.path, step.rootPath)
+    if (file) keys.add(file.id)
+  }
+  const read = !step.ended && step.targets.length > 0 && step.targets.every(target => target.operation === 'read')
+  return { step, keys, read, write: !step.ended && step.targets.some(target => target.operation !== 'read') }
+}
+
+function enqueue(cursorId: string, beat: Beat): void {
+  const timeline = timelines.get(cursorId) ?? { queue: [] }
+  const last = timeline.queue.at(-1)
+  // Reads one after another are one look at several files.
+  if (beat.read && last?.read && last.step && beat.step) {
+    last.step = { ...beat.step, targets: [...last.step.targets, ...beat.step.targets] }
+    for (const key of beat.keys) last.keys.add(key)
+  } else timeline.queue.push(beat)
+  // Far behind: the oldest reads go; a change never does.
+  while (timeline.queue.length > QUEUE_LIMIT) {
+    const index = timeline.queue.findIndex(item => item.read)
+    if (index < 0) break
+    timeline.queue.splice(index, 1)
+  }
+  timelines.set(cursorId, timeline)
+  scheduleTimelines(0)
+}
+
+function enqueueAgentStep(step: AgentFileStep): void {
+  enqueue(`thread:${step.threadId}`, stepBeat(step))
+}
+
+function enqueueAgentAction(action: AgentAction): void {
+  const state = useGraphStore.getState()
+  // Which session's cursor it moves, decided now, so it plays in that queue.
+  const id = actionCursorId(state.agentCursors, action, Date.now())
+  const named = id.startsWith('thread:') ? { ...action, threadId: id.slice('thread:'.length) } : action
+  const keys = new Set(action.targets ?? [])
+  enqueue(id, { action: named, keys, read: action.kind === 'read', write: action.kind === 'write' })
+}
+
+function scheduleTimelines(delay = 60): void {
+  if (timelineTimer && delay > 0) return
+  if (timelineTimer) window.clearTimeout(timelineTimer)
+  timelineTimer = window.setTimeout(runTimelines, delay)
+}
+
+function beatChanged(beat: Beat, since: number): boolean {
+  for (const key of beat.keys) if ((changedAt.get(key) ?? 0) >= since) return true
+  return false
+}
+
+function runTimelines(): void {
+  timelineTimer = 0
+  const now = Date.now()
+  for (const [id, timeline] of timelines) {
+    if (!timeline.playing) {
+      const beat = timeline.queue.shift()
+      if (!beat) { timelines.delete(id); continue }
+      if (beat.step) useGraphStore.getState().performAgentFileStep(beat.step)
+      else if (beat.action) useGraphStore.getState().performAgentAction(beat.action)
+      let cursor = useGraphStore.getState().agentCursors[id]
+      // Behind: it flies faster rather than skipping the flight.
+      if (cursor) {
+        const pace = timeline.queue.length > 3 ? 1.8 : timeline.queue.length > 1 ? 1.35 : 1
+        if (cursor.pace !== pace) {
+          cursor = { ...cursor, pace }
+          useGraphStore.setState({ agentCursors: { ...useGraphStore.getState().agentCursors, [id]: cursor } })
+        }
+      }
+      timeline.playing = { beat, phase: 'travel', since: now, targets: cursor?.targets ?? [], drawn: 0, tick: now }
+    }
+    const playing = timeline.playing
+    const backlog = timeline.queue.length
+    if (playing.phase === 'travel') {
+      const off = !playing.targets.length || playing.targets.includes(OFF_MAP)
+      // Landed, or nothing is drawing it (Code in front): only then does the
+      // beat show. A cursor in flight is never cut short; it flies faster.
+      const codeOpen = useSourcePreviewStore.getState().visible
+      const drawing = layerDrawing(now)
+      if (drawing) playing.drawn += now - playing.tick
+      playing.tick = now
+      const lost = drawing && !cursorInFlight(id, now) && playing.drawn > UNDRAWN_MS
+      const dark = !drawing && now - playing.since > DARK_MS
+      const undrawn = codeOpen || lost || dark
+      if (off || cursorArrived(id, playing.targets) || undrawn || playing.drawn > TRAVEL_MAX_MS) {
+        playing.phase = 'show'
+        playing.since = now
+        releaseHeldPatches()
+      }
+    }
+    if (playing.phase === 'show') {
+      // An edit stays while its file's change arrives and shows.
+      const waiting = playing.beat.write && !beatChanged(playing.beat, playing.since - 2000) && now - playing.since < SHOW_WAIT_MS
+      if (!waiting) { playing.phase = 'dwell'; playing.since = now }
+    }
+    // A card it opened on landing closes before it moves on.
+    if (playing.phase === 'dwell' && !cursorPresenting(id, now) && now - playing.since >= Math.max(DWELL_MIN_MS, DWELL_MS - backlog * 70)) timeline.playing = undefined
+  }
+  releaseHeldPatches()
+  if (timelines.size || heldPatches.length || pendingReveals.length) scheduleTimelines()
+}
+
+/** The keys a change waits on: what a beat that brings it would name. */
+function cursorChangeNodes(patch: DbGraphPatch, state: GraphState): string[] {
+  switch (patch.type) {
+    case 'file:updated': {
+      const payload = patch.payload as DbFile | FileUpdatePatch
+      if (!('file' in payload) || !payload.animate) return []
+      return [payload.file.id, pathKey(payload.file.path)].filter(Boolean)
+    }
+    case 'file:deleted': {
+      const { id } = patch.payload as FileDeletePatch
+      const file = state.files.find(candidate => candidate.id === id)
+      return [id, ...(file?.path ? [pathKey(file.path)] : [])]
+    }
+    case 'relationship:changed': {
+      const relationship = patch.payload as LivingRelationshipChange
+      if (!relationship.animate) return []
+      const origin = relationship.originId ?? relationship.src
+      const file = state.files.find(candidate => candidate.id === origin)
+      return [origin, ...(file?.path ? [pathKey(file.path)] : [])]
+    }
+    // Removed: the cursor goes to it first, then it dissolves.
+    case 'system:deleted': {
+      const { id } = patch.payload as { id: string }
+      return state.systems.some(system => system.id === id) ? [id] : []
+    }
+    default:
+      return []
+  }
+}
+
+/** What a change must stay behind: earlier held changes to the same thing. */
+function orderKeys(patch: DbGraphPatch): string[] {
+  const payload = patch.payload as Record<string, any>
+  switch (patch.type) {
+    case 'file:updated': return [('file' in payload ? payload.file : payload).id]
+    case 'file:deleted': return [payload.id]
+    case 'file:assigned': return [payload.fileId]
+    case 'relationship:changed': return [payload.originId ?? payload.src]
+    case 'system:upserted': return [payload.id]
+    case 'system:deleted': return [payload.id]
+    default: return []
+  }
+}
+
+interface HeldPatch { patch: DbGraphPatch; keys: string[]; order: string[]; since: number }
+const heldPatches: HeldPatch[] = []
+
+const activeAgents = (state: GraphState) => Object.values(state.agentCursors).filter(cursor => cursor.verb !== 'done')
+
+function holdForCursor(patch: DbGraphPatch): boolean {
+  const state = useGraphStore.getState()
+  if (state.replay) return false
+  const keys = cursorChangeNodes(patch, state)
+  const order = orderKeys(patch)
+  const behind = order.length > 0 && heldPatches.some(held => held.order.some(key => order.includes(key)))
+  if (!behind && (!keys.length || (!activeAgents(state).length && !timelines.size))) return false
+  heldPatches.push({ patch, keys, order, since: Date.now() })
+  scheduleTimelines()
+  return true
+}
+
+/** Whether a change may show: its beat has landed, or no beat will bring it. */
+function claimReady(keys: readonly string[], since: number, now: number): boolean {
+  const names = (beat: Beat) => keys.some(key => beat.keys.has(key))
+  for (const timeline of timelines.values()) {
+    if (timeline.playing && timeline.playing.phase !== 'travel' && names(timeline.playing.beat)) return true
+  }
+  const waited = now - since
+  const coming = [...timelines.values()].some(timeline =>
+    (timeline.playing?.phase === 'travel' && names(timeline.playing.beat)) || timeline.queue.some(names))
+  if (coming) return waited >= CURSOR_HOLD_MS
+  return waited >= CURSOR_CLAIM_MS || (!activeAgents(useGraphStore.getState()).length && !timelines.size)
+}
+
+// Something new on the map (a system, a file leaving the bin) cannot be held
+// back: the cursor needs it in place to fly to. It is placed at once but
+// veiled, and enters as its beat lands.
+interface PendingReveal { id: string; since: number }
+const pendingReveals: PendingReveal[] = []
+
+function applyAndVeil(patch: DbGraphPatch): void {
+  const before = useGraphStore.getState().nodeFx
+  useGraphStore.getState().applyGraphPatchNow(patch)
+  const now = Date.now()
+  for (const key of [...cursorChangeNodes(patch, useGraphStore.getState()), ...orderKeys(patch)]) changedAt.set(key, now)
+  const state = useGraphStore.getState()
+  if (state.replay || (!activeAgents(state).length && !timelines.size)) return
+  let nodeFx = state.nodeFx
+  for (const [id, fx] of Object.entries(state.nodeFx)) {
+    if (fx.kind !== 'enter' || before[id] === fx) continue
+    nodeFx = { ...nodeFx, [id]: { kind: 'veiled', key: nextFxKey() } }
+    pendingReveals.push({ id, since: now })
+  }
+  if (nodeFx !== state.nodeFx) {
+    useGraphStore.setState({ nodeFx })
+    scheduleTimelines()
+  }
+}
+
+function revealArrivals(now: number): void {
+  for (let index = pendingReveals.length - 1; index >= 0; index--) {
+    const reveal = pendingReveals[index]
+    const state = useGraphStore.getState()
+    if (state.nodeFx[reveal.id]?.kind !== 'veiled') { pendingReveals.splice(index, 1); continue }
+    if (!claimReady([reveal.id], reveal.since, now)) continue
+    pendingReveals.splice(index, 1)
+    const key = nextFxKey()
+    useGraphStore.setState({ nodeFx: { ...state.nodeFx, [reveal.id]: { kind: 'enter', key } } })
+    scheduleFxExpiry(reveal.id, key)
+  }
+}
+
+function releaseHeldPatches(): void {
+  const now = Date.now()
+  // Each thing keeps its own order; different things do not wait for each other.
+  const blocked = new Set<string>()
+  const linesFrom = new Map<string, number>()
+  for (let index = 0; index < heldPatches.length;) {
+    const held = heldPatches[index]
+    const waits = held.order.some(key => blocked.has(key)) || (held.keys.length > 0 && !claimReady(held.keys, held.since, now))
+    if (waits) {
+      for (const key of held.order) blocked.add(key)
+      index++
+      continue
+    }
+    heldPatches.splice(index, 1)
+    let patch = held.patch
+    // A burst of connection lines from one file: the first few run, the rest
+    // land quietly, so a big re-index reads as one change, not a storm.
+    if (patch.type === 'relationship:changed') {
+      const relationship = patch.payload as LivingRelationshipChange
+      const origin = relationship.originId ?? relationship.src
+      const count = (linesFrom.get(origin) ?? 0) + 1
+      linesFrom.set(origin, count)
+      if (count > LINES_PER_FILE && relationship.animate) patch = { ...patch, payload: { ...relationship, animate: false } }
+    }
+    applyAndVeil(patch)
+  }
+  revealArrivals(now)
+}
+
+onCursorArrival(() => scheduleTimelines(0))

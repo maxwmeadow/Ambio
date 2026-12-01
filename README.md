@@ -94,9 +94,11 @@ Ambio checks GitHub Releases for new versions. On Windows and Linux (AppImage)
 updates download in the background and install when you restart; on macOS
 Ambio tells you when a new version is available.
 
-Use **File → Open Folder** to start in Code. When you want an architecture
-view, switch to Map and choose **Map Project**. Ambio keeps indexed source in
-Unsorted until it has a home.
+Opening a folder from Ambio's home screen or **File → Open Folder** walks you
+through mapping it. Opening a folder or file from outside Ambio (your file
+manager or the command line) starts in Code instead; when you want an
+architecture view, switch to Map and choose **Map Project**. Ambio keeps
+indexed source in Unsorted until it has a home.
 
 Use **File → Open File**, drop a file onto the window, or pick Ambio from your
 file manager’s **Open With** menu to edit a UTF-8 file. On Linux, enable

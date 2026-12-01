@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DeliveryRunner, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
+import { DeliveryRunner, thoughtLine, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
 import { buildHosts } from './agentInstallers.ts'
 import { CLI_CLIENTS } from '../src/shared/agentDelivery.ts'
 
@@ -59,7 +59,9 @@ test('connected drivers publish each tool phase once, scoped to the actual check
   const run = await runner.start(input(root, { args: ['-e', code], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
   await state(runner, 'ws', 'completed', run.key)
   const targets = [{ path: path.join(root, 'src', 'a.ts'), operation: 'read' }]
-  assert.deepEqual(steps.map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
+  // A command with no files is a thought for the cursor, not a file step.
+  assert.deepEqual(steps.filter(step => step.thought).map(step => step.thought), ['Run a check'])
+  assert.deepEqual(steps.filter(step => !step.thought).map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
     { itemId: 'fail', runId: run.key, targets, phase: 'running' },
     { itemId: 'fail', runId: run.key, targets, phase: 'failed' },
     { itemId: 'read', runId: run.key, targets, phase: 'running' },
@@ -196,16 +198,20 @@ test('a spawn failure is visible and retryable, while a host failure cannot sile
   assert.equal(replay.state, 'failed'); assert.equal(replay.startedAt, retried.startedAt)
 })
 
-test('overlapping runs are blocked, Stop kills the managed process, and a restart is reported honestly', async t => {
+test('runs work side by side in one folder, Stop kills the managed process, and a restart is reported honestly', async t => {
   const root = fixture(t)
   const directory = path.join(root, 'receipts')
   const runner = new DeliveryRunner(directory, testSpawn)
   const request = input(root, { args: ['-e', 'setInterval(()=>{},1000)'] })
   const run = await runner.start(request)
   t.after(() => runner.stopAll())
-  assert.throws(() => runner.start({ ...request, messageId: 'second' }), /already running/)
-  assert.equal(new DeliveryRunner(directory).list('ws')[0].state, 'interrupted')
-  assert.throws(() => new DeliveryRunner(directory).start({ ...request, messageId: 'second' }), /may still be running/)
+  // A second agent in the same folder starts beside the first (DECISIONS 2026-11-24).
+  const second = await runner.start({ ...request, messageId: 'second' })
+  assert.notEqual(second.key, run.key)
+  await runner.stop('ws', second.key)
+  await state(runner, 'ws', 'stopped', second.key)
+  assert.equal(new DeliveryRunner(directory).list('ws').find(item => item.key === run.key).state, 'interrupted')
+  assert.throws(() => new DeliveryRunner(directory).start({ ...request, messageId: 'third' }), /may still be running/)
   await assert.rejects(() => runner.stop('other', run.key), /no longer controlled/)
   await runner.stop('ws', run.key)
   await state(runner, 'ws', 'stopped')
@@ -240,4 +246,12 @@ test('the title an agent writes never reaches its reply, even while it streams, 
     ['thread-1', 'Only a title', 'agent'],
     ['thread-1', 'Login redirect fix', 'native'],
   ])
+})
+
+test('a cursor thought is the latest whole sentence, and a file name is not split', () => {
+  assert.equal(thoughtLine('Storage modules protect against anomalies by wrapping storage.ts'), 'Storage modules protect against anomalies by wrapping storage.ts')
+  assert.equal(thoughtLine('First I read it. Then I edit queue.ts.'), 'Then I edit queue.ts.')
+  // Still streaming: the last sentence that ended, not the half-written one.
+  assert.equal(thoughtLine('I will check the queue. Then wrap', true), 'I will check the queue.')
+  assert.equal(thoughtLine('Then wr', true), '')
 })

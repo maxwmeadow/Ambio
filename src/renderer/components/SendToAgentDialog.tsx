@@ -35,13 +35,19 @@ import { UsagePanel } from './UsagePanel'
 import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
+import { useAgentSessionStore } from '../store/agentSessionStore'
+import { onStrip, type SessionInput } from './sessionStripModel'
 import '../styles/inbox.css'
 
 const NO_TITLES: Record<string, string> = {}
 const sendError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
-  const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
+  // Not the files, systems or infra themselves: they change on every save an
+  // agent makes, and the whole conversation would render again each time.
+  // What the panel shows from them is read below by selection; the rest is
+  // read when it is needed.
+  const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name })))
   const caseFile = useGraphStore(s => s.caseFile)
   const caseDraftKey = `ambio:inbox-draft:${graph.workspaceId}:investigation`
   const [caseTarget, setCaseTarget] = useState<{ id: string; name: string } | null>(() => {
@@ -57,6 +63,16 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const [sendingCase, setSendingCase] = useState(false)
   const caseAvailable = !!caseTarget && caseFile?.id === caseTarget.id && caseFile.status === 'live'
   const sheet = useSheetStore(useShallow(s => ({ sheets: s.sheets, activeSheetId: s.activeSheetId, layers: s.layersById, selected: s.selectedCanvasIds, messages: s.messages, error: s.inboxError, next: s.inboxNextCursor, send: s.sendToAgent })))
+  // The map selection as references, one per selected id ('' for one that is
+  // not a file, system or infra): strings, so a save elsewhere changes nothing.
+  const selectedReferences = useGraphStore(useShallow(s => sheet.selected.map(id => {
+    const file = s.files.find(item => item.id === id)
+    if (file) return canvasReference('file', file.id, file.relPath)
+    const system = s.systems.find(item => item.id === id)
+    if (system) return canvasReference('system', system.id, system.name)
+    const infra = s.infraNodes.find(item => item.id === id)
+    return infra ? canvasReference('infra', infra.id, infra.name) : ''
+  })))
   const requestedConversation = useConversationPreferences(s => s.requested)
   const preferences = useConversationPreferences(s => s.items)
   const updatePreference = useConversationPreferences(s => s.update)
@@ -159,7 +175,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }
   const { getNode } = useReactFlow()
   const flowStore = useStoreApi()
-  const showOnMap = useShowOnMap(true, { duration: 300, maxZoom: 1.2, padding: .5 })
+  const showOnMap = useShowOnMap(false, { duration: 300, maxZoom: 1.2, padding: .5 })
   const commandHost = delivery.hosts.find(host => host.id === delivery.hostId && host.route === 'run')
   useEffect(() => {
     setAgentCommands([])
@@ -259,12 +275,17 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     return () => { window.removeEventListener('keydown', escape); window.removeEventListener('pointerdown', outside) }
   }, [isOpen, graph.workspaceId, onClose, pickerOpen])
   const optimistic = launching && !sheet.messages.some(message => message.id === launching.message.id) ? launching.message : undefined
-  const allThreads = conversations(optimistic ? [...sheet.messages, optimistic] : sheet.messages)
+  // Setup mapping is not a conversation: its turn and run stay on the mapping
+  // screen (Max, 2026-11-29). The daemon marks the turn; a run that is still
+  // starting is known by its mapping attempt.
+  const mappingTurns = new Set(delivery.runs.filter(run => run.mappingAttemptId).map(run => run.messageId))
+  const sent = optimistic ? [...sheet.messages, optimistic] : sheet.messages
+  const allThreads = conversations(sent.filter(message => !message.mapping && !mappingTurns.has(message.id)))
   // A built-in conversation's builds share its thread; they are shown inside it.
   const threads = allThreads.filter(thread => !thread.id.startsWith('chat:'))
   const entries: ConversationEntry[] = [
     ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
-    ...chat.conversations.map(conversation => {
+    ...chat.conversations.filter(conversation => !conversation.mappingAttemptId).map(conversation => {
       const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
       return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
@@ -275,6 +296,38 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }).sort((a, b) => b.lastAt - a.lastAt)
   // An unconfirmed send stays in the conversation it was written in.
   const currentThreadId = retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
+  // The session strip beside the map shows every conversation, panel open or
+  // folded away: who works, on which checkout, and what waits for the person.
+  const stripSessions: SessionInput[] = entries.map(entry => {
+    if (entry.chat) {
+      const conversation = chat.conversations.find(item => item.id === entry.id)
+      return {
+        id: entry.id, title: entry.title, agent: 'ambio-chat', startedAt: conversation?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
+        working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
+        needs: conversation?.state === 'waiting' ? 1 : 0, rootPath: conversation?.rootPath,
+        turnStartedAt: conversation?.state === 'working' ? conversation.updatedAt : undefined,
+      }
+    }
+    const thread = threads.find(item => item.id === entry.id)
+    const turnIds = new Set(thread?.turns.map(turn => turn.id) ?? [])
+    const run = delivery.runs.filter(item => item.threadId === entry.id || turnIds.has(item.messageId)).sort((a, b) => b.startedAt - a.startedAt)[0]
+    const lastTurn = thread?.turns.at(-1)
+    const answered = thread?.turns.filter(turn => turn.reply).at(-1)
+    const asking = permissions.find(request => request.messageId && turnIds.has(request.messageId))
+    return {
+      id: entry.id, title: entry.title,
+      agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || 'agent',
+      startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
+      working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
+      unread: !!entry.unread, needs: permissions.filter(request => request.messageId && turnIds.has(request.messageId)).length,
+      rootPath: run?.rootPath,
+      request: lastTurn ? turnRequest(lastTurn).text : undefined,
+      reply: answered?.reply?.body, replyAt: answered?.reply?.createdAt,
+      turnStartedAt: run && runWorking(run) ? run.startedAt : lastTurn?.createdAt,
+      asking: asking?.title,
+    }
+  })
+  useEffect(() => { useAgentSessionStore.getState().publish(graph.workspaceId, stripSessions, currentThreadId, isOpen) })
   useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
   const attention = entries.filter(entry => entry.unread).length
   useEffect(() => { useConversationPreferences.getState().setAttention(graph.workspaceId, attention) }, [graph.workspaceId, attention])
@@ -365,13 +418,9 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const latestRun = (messageId: string) => delivery.runs.filter(run => run.messageId === messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
   const attachedSheet = sheet.sheets.find(item => item.id === effectiveSheetId)
   const planned = Object.values(sheet.layers).flatMap(layer => layer.planned)
-  const selection = sheet.selected.flatMap(id => {
-    const file = graph.files.find(item => item.id === id)
-    if (file) return [canvasReference('file', file.id, file.relPath)]
-    const system = graph.systems.find(item => item.id === id)
-    if (system) return [canvasReference('system', system.id, system.name)]
-    const infra = graph.infra.find(item => item.id === id)
-    if (infra) return [canvasReference('infra', infra.id, infra.name)]
+  const selection = selectedReferences.flatMap((ref, index) => {
+    if (ref) return [ref]
+    const id = sheet.selected[index]
     const plan = planned.find(item => `planned:${item.id}` === id)
     return plan ? [canvasReference('planned', plan.id, plan.name)] : []
   }).filter(ref => !excluded.includes(ref))
@@ -503,7 +552,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     const target = referenceTarget(ref)
     // Lines of code open in the editor there; files, systems and plans are shown on the map.
     const lines = referenceLines(ref)
-    if (lines && graph.files.some(file => file.id === target.id)) {
+    if (lines && useGraphStore.getState().files.some(file => file.id === target.id)) {
       useSourcePreviewStore.getState().open({ fileId: target.id, workspaceId: graph.workspaceId, name: target.label, lineStart: lines.start, lineEnd: lines.end })
       return
     }
@@ -606,7 +655,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       if (!caseAvailable) { setError('This investigation has ended or changed. Your draft is kept.'); return }
       sendLock.current = true; setSendingCase(true); setError(null)
       const selectedId = useGraphStore.getState().selectedNodeId
-      const file = graph.files.find(file => file.id === selectedId)
+      const file = useGraphStore.getState().files.find(file => file.id === selectedId)
       try {
         await useGraphStore.getState().sendCaseMessage(note, file ? {fileId:file.id, relPath:file.relPath} : undefined, caseTarget.id)
         setNote(''); nearBottom.current = true
@@ -662,7 +711,12 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     <div className="ambio-inbox__resize" role="separator" aria-orientation="vertical" aria-label="Resize the agent panel" title="Drag to resize" onPointerDown={resize}
       onDoubleClick={() => onResize(560)} />
     <header className="ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
-      <ConversationMenu onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
+      <ConversationMenu railOf={id => {
+        const input = stripSessions.find(session => session.id === id)
+        const choice = preferences[conversationKey(graph.workspaceId, id)]
+        return { pinned: choice?.rail === 'pinned', onStrip: !!input && onStrip(input, choice, Date.now()) }
+      }} onRail={(id, choice) => useConversationPreferences.getState().setRail(graph.workspaceId, id, choice)}
+      onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
         const entry = entries.find(item => item.id === id)
         if (!entry || entry.active || queueRef.current.some(item => item.threadId === id && item.id === queueLock.current)) throw new Error('Stop this conversation before deleting it.')
         // Pin the current selection before the deletion broadcast changes the

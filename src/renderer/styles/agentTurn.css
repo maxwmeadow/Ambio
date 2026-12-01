@@ -7,6 +7,10 @@
 /* The work itself: no box of its own, the same type as the conversation. */
 .ambio-turn .ambio-turn__work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin: 0 0 4px; padding: 0; border: 0; background: none; list-style: none; }
 .ambio-turn .ambio-turn__work > li { overflow: visible; color: #27332f; font: 13px/1.56 var(--font-ui, sans-serif); white-space: normal; text-overflow: clip; }
+/* Rows wrap inside the panel. This outranks inbox.css's one-line activity rows
+   whatever order the sheets load in: at equal weight a long command stayed on
+   one line and widened the whole chat. */
+.ambio-turn .ambio-turn__work.ambio-inbox__activity li { min-width: 0; white-space: normal; text-overflow: clip; }
 .ambio-turn__work > li > p { margin: 0; }
 .ambio-turn__work .ambio-inbox__prose p:last-child { margin-bottom: 0; }
 .ambio-turn .ambio-turn__work > li[data-kind='error'] { color: #8c3b22; font-size: 12px; }

@@ -64,15 +64,12 @@ function ActiveLivingFlowOverlay({
     const byId = new Map(nodes.map(node => [node.id, node]))
     return events.flatMap(event => {
       const causal = livingFlowEndpoints(event)
-      // Hidden endpoints still have authored geometry and must remain the real
-      // flow destinations. Fall back to a visible ancestor only when a sheet
-      // projection genuinely omitted the endpoint.
-      const sourceId = byId.has(causal.source)
-        ? causal.source
-        : visibility.visibleNodeId(causal.source)
-      const targetId = byId.has(causal.target)
-        ? causal.target
-        : visibility.visibleNodeId(causal.target)
+      // A flow runs only between things you can see (contract, Living
+      // relationships): each end resolves to its nearest visible ancestor, and
+      // a flow between two files hidden in the same container draws nothing
+      // there; the container's own signal says something changed inside.
+      const sourceId = visibility.visibleNodeId(causal.source)
+      const targetId = visibility.visibleNodeId(causal.target)
       if (!sourceId || !targetId || sourceId === targetId) return []
 
       const sourceRect = indexedLivingNodeRect(sourceId, byId)

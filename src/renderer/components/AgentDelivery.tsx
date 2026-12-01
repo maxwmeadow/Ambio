@@ -101,6 +101,23 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     void refresh()
     return () => { active = false; clearTimeout(timer) }
   }, [workspaceId, isOpen, rootPath])
+  // Folded away, the panel still follows its runs for the session strip:
+  // only the runs, not what each one said.
+  useEffect(() => {
+    if (isOpen || !workspaceId) return
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const poll = async () => {
+      try {
+        const items = await window.ambio.listDeliveryRuns(workspaceId)
+        if (!active) return
+        setRuns(current => JSON.stringify(current) === JSON.stringify(items) ? current : items)
+        timer = setTimeout(() => { void poll() }, items.some(runWorking) ? 1500 : 5000)
+      } catch { if (active) timer = setTimeout(() => { void poll() }, 5000) }
+    }
+    void poll()
+    return () => { active = false; clearTimeout(timer) }
+  }, [workspaceId, isOpen])
   // `place` is the turn's own: only a conversation's first Build can ask for a worktree.
   const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> = {}, reportFailure = false) => {
     if (!destination || lock.current) {

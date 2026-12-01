@@ -1,7 +1,7 @@
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType } from '../../../shared/types'
 import { FRAME_ITEM_GAP, FRAME_ROOT_GAP, frameContentInsets, normalizeGeometry, type FrameGeometry } from '../frameGeometry.ts'
 import { packFrame, placeIncoming, placeNearest } from '../packing.ts'
-import { compressFrameToContainChildren, fitFrameAmongSiblings, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
+import { clearFrameChrome, compressFrameToContainChildren, fitFrameAmongSiblings, orderFramePlacementCandidates, placeInfraBand } from '../incrementalFrameLayout.ts'
 import { INFRA_CARD_SIZE, PLATFORM_FRAME_SIZE } from '../infraRoles.ts'
 import type { FloorSceneDescriptor } from '../floorSceneProjection'
 
@@ -1119,8 +1119,27 @@ export function* prepareFloorGeometrySteps(
       const child = geometryById.get(childId)
       return child ? [child] : []
     })
+    // Children shown under the frame's title (a compression that scaled them
+    // toward its corner) move clear of it first, together.
+    const placedChildren = children.filter(childId => geometryById.has(childId))
+    // The title band is drawn larger when the frame is shown small (so it
+    // stays readable): measure it at the frame's scale on screen now.
+    let shownScale = container.scale ?? 1
+    for (let ancestor = parentById.get(containerId) ?? null, hops = 0; ancestor && hops < 64; ancestor = parentById.get(ancestor) ?? null, hops++) {
+      const above = geometryById.get(ancestor)
+      shownScale *= (above?.scale ?? 1) * (above?.interiorScale ?? 1)
+    }
+    const cleared = clearFrameChrome(container, placedChildren.map(childId => geometryById.get(childId)!),
+      frameContentInsets(container.height, depthOf(containerId), shownScale))
+    if (cleared) {
+      placedChildren.forEach((childId, index) => {
+        geometryById.set(childId, cleared[index])
+        resizedContainerIds.add(childId)
+      })
+      childFrames.splice(0, childFrames.length, ...cleared)
+    }
     if (layoutsById.has(containerId) && !repacked.has(containerId) && !hasIncomingChild) {
-      const placed = children.filter(childId => geometryById.has(childId))
+      const placed = placedChildren
       const contained = compressFrameToContainChildren(container, placed.map(childId => geometryById.get(childId)!), insetsOf(containerId).right)
       if (contained) {
         geometryById.set(containerId, contained.frame)
@@ -1147,10 +1166,23 @@ export function* prepareFloorGeometrySteps(
             : []
         })
       : []
-    const fitted = fitFrameAmongSiblings(
+    let fitted = fitFrameAmongSiblings(
       container, childFrames, insetsOf(containerId).right, siblingRects,
       containerParent ? FRAME_ITEM_GAP : FRAME_ROOT_GAP,
+      !containerParent,
     )
+    // Hemmed in, it compresses its interior: anchored at where its children
+    // start, so the first stays clear of the title (the contract's rule).
+    if (fitted.interiorScale !== container.interiorScale && fitted.width === container.width && fitted.height === container.height) {
+      const anchored = compressFrameToContainChildren(container, childFrames, insetsOf(containerId).right)
+      if (anchored) {
+        fitted = anchored.frame
+        placedChildren.forEach((childId, index) => {
+          geometryById.set(childId, anchored.children[index])
+          resizedContainerIds.add(childId)
+        })
+      }
+    }
     geometryById.set(containerId, fitted)
     if (fitted.width !== container.width || fitted.height !== container.height ||
         fitted.interiorScale !== container.interiorScale) {

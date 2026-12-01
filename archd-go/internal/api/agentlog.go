@@ -58,6 +58,9 @@ func (s *Server) handleAgentAction(w http.ResponseWriter, r *http.Request) {
 	activity.MarkAgent(body.WorkspaceID)
 
 	action, err := db.RecordAgentAction(sqlDB, body)
+	if attempt, _ := r.Context().Value(mappingContextKey{}).(string); attempt != "" {
+		action.Mapping = true
+	}
 	if err != nil {
 		jsonError(w, err.Error(), 500)
 		return

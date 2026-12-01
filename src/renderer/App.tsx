@@ -628,6 +628,9 @@ export default function App() {
   const openProjectRef = useRef(openProject)
   useEffect(() => { openProjectRef.current = openProject }, [openProject])
 
+  // Opening a project in Ambio (home, Open Folder, Open Recent) goes through
+  // mapping. Only a launch from outside Ambio (a file manager, the command
+  // line) may open an unmapped project straight in Code (Max, 2026-11-29).
   const routeProjectBySourceBoundaryState = useCallback(async (config: ProjectConfig, allowQuickOpen = false) => {
     if (allowQuickOpen && !projectHasEnteredWorkbench(config) && !projectSetupInProgress(config) && !projectUsesBlankSetup(config)) {
       await openProject(config, true)
@@ -750,7 +753,7 @@ export default function App() {
     if (window.ambio) {
       const config = await window.ambio.openProjectDialog()
       if (config) {
-        await routeProjectBySourceBoundaryState(config, true)
+        await routeProjectBySourceBoundaryState(config)
       }
     }
   }, [routeProjectBySourceBoundaryState])
@@ -937,7 +940,7 @@ export default function App() {
       if (currentProject?.id === project.id) return
       if (currentProject) await closeProject()
       setProjectSettingsFor(null)
-      await routeProjectBySourceBoundaryState(project, true)
+      await routeProjectBySourceBoundaryState(project)
     })()
   })
 
@@ -1028,7 +1031,7 @@ export default function App() {
           request={launcherRequest}
           onEditProject={setProjectSettingsFor}
           onOpenProject={(config) => {
-            void routeProjectBySourceBoundaryState(config, true)
+            void routeProjectBySourceBoundaryState(config)
           }}
           onCreateProject={(config) => {
             // A brand-new project has no source boundaries to choose, but it still
@@ -1143,7 +1146,7 @@ export default function App() {
           {panels.sheetRail && <SheetRail />}
           <SheetMarkdown />
           {/* The shared sidebar slot reserves one stable width for either panel. */}
-          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'var(--workbench-sidebar-inset, 0px)' }}>
+          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px))' }}>
           {/* REVISION 2: sheets are layers over the live canvas, not separate
               views - AmbioCanvas renders the base layer + active sheet overlay. */}
           <ErrorBoundary>

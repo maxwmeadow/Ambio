@@ -24,6 +24,19 @@ import { InfraProfile } from './InfraProfile'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import '../styles/infraInspector.css'
 
+/**
+ * Tells the page the properties panel is open or closing, so the canvas, its
+ * controls and the session strip make room for it (appChrome.css).
+ */
+function useDockedPanelState(state: 'open' | 'closing' | null): void {
+  React.useLayoutEffect(() => {
+    const body = document.body
+    if (state) body.dataset.detailPanelState = state
+    else delete body.dataset.detailPanelState
+  }, [state])
+  React.useLayoutEffect(() => () => { delete document.body.dataset.detailPanelState }, [])
+}
+
 export function DetailPanel() {
   const { liveInspectedId, files, systems, infraNodes, dependencies, setSelectedNode, setInspectedNode } = useGraphStore(
     useShallow(s => ({
@@ -42,6 +55,13 @@ export function DetailPanel() {
   if (liveInspectedId) lastInspected.current = liveInspectedId
   const presence = usePresence(!!liveInspectedId)
   const inspectedNodeId = liveInspectedId ?? (presence.closing ? lastInspected.current : null)
+  const shown = !!inspectedNodeId && (
+    files.some(candidate => candidate.id === inspectedNodeId) || systems.some(candidate => candidate.id === inspectedNodeId) ||
+    infraNodes.some(candidate => candidate.id === inspectedNodeId) ||
+    (inspectedNodeId.startsWith('planned:') && plannedNodes.some(node => node.id === inspectedNodeId.slice('planned:'.length))))
+  // Code covers the map and its properties panel: it takes no room there.
+  const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === useGraphStore.getState().currentProject?.id)
+  useDockedPanelState(shown && !codeOpen ? presence.closing ? 'closing' : 'open' : null)
 
   if (!inspectedNodeId) return null
 

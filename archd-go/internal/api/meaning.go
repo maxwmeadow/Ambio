@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"strconv"
@@ -28,6 +29,9 @@ type meaningEditsReq struct {
 	WorkspaceID string           `json:"workspaceId"`
 	Actor       *db.MeaningActor `json:"actor"`
 	Edits       []db.MeaningEdit `json:"edits"`
+	// Cwd is the agent's working folder: an agent on another branch edits
+	// that branch's map (branch_maps.go).
+	Cwd string `json:"cwd"`
 }
 
 func (s *Server) handleArchitectureEdits(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +44,7 @@ func (s *Server) handleArchitectureEdits(w http.ResponseWriter, r *http.Request)
 		jsonError(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	result, ok := s.applyMeaning(w, req.WorkspaceID, req.Actor, req.Edits)
+	result, ok := s.applyMeaningAt(w, req.WorkspaceID, req.Actor, req.Edits, req.Cwd)
 	if !ok {
 		return
 	}
@@ -72,13 +76,46 @@ func (s *Server) handleArchitectureUndo(w http.ResponseWriter, r *http.Request) 
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return
 	}
-	result, err := db.UndoMeaningEvents(sqlDB, req.WorkspaceID, *req.Actor, req.EventIDs)
+	// Each edit is undone on the map it was made on (DECISIONS 2026-11-24).
+	groups, err := s.undoGroups(sqlDB, req.WorkspaceID, req.EventIDs)
 	if err != nil {
 		jsonError(w, err.Error(), meaningStatus(err))
 		return
 	}
-	s.broadcastMeaning(req.WorkspaceID, result)
+	var result db.MeaningResult
+	for index, group := range groups {
+		var undone db.MeaningResult
+		if group.target != nil {
+			undone, err = s.onBranchMap(sqlDB, req.WorkspaceID, group.target, func(on *db.MeaningTarget) (db.MeaningResult, error) {
+				return db.UndoMeaningEventsOn(sqlDB, on, req.WorkspaceID, *req.Actor, group.ids)
+			})
+		} else {
+			undone, err = db.UndoMeaningEvents(sqlDB, req.WorkspaceID, *req.Actor, group.ids)
+			if err == nil {
+				s.broadcastMeaning(req.WorkspaceID, undone)
+			}
+		}
+		if err != nil {
+			if index > 0 {
+				err = fmt.Errorf("some edits were undone, but not all: %w", err)
+			}
+			jsonError(w, err.Error(), meaningStatus(err))
+			return
+		}
+		result = mergeMeaningResults(result, undone)
+	}
 	jsonOK(w, result)
+}
+
+func mergeMeaningResults(into, more db.MeaningResult) db.MeaningResult {
+	if into.Changes == nil {
+		return more
+	}
+	into.Changes = append(into.Changes, more.Changes...)
+	into.UpsertedSystems = append(into.UpsertedSystems, more.UpsertedSystems...)
+	into.DeletedSystemIDs = append(into.DeletedSystemIDs, more.DeletedSystemIDs...)
+	into.Assignments = append(into.Assignments, more.Assignments...)
+	return into
 }
 
 // handleArchitectureChanges tells an agent what people and agents changed
@@ -190,6 +227,14 @@ func meaningStatus(err error) int {
 func (s *Server) applyMeaning(
 	w http.ResponseWriter, workspaceID string, actor *db.MeaningActor, edits []db.MeaningEdit,
 ) (db.MeaningResult, bool) {
+	return s.applyMeaningAt(w, workspaceID, actor, edits, "")
+}
+
+// applyMeaningAt applies a batch to the map of the branch cwd is on: the live
+// map, or another branch's map for an agent working there.
+func (s *Server) applyMeaningAt(
+	w http.ResponseWriter, workspaceID string, actor *db.MeaningActor, edits []db.MeaningEdit, cwd string,
+) (db.MeaningResult, bool) {
 	if actor == nil {
 		jsonError(w, "actor is required: {kind: human} or {kind: agent, agent: <name>}", http.StatusBadRequest)
 		return db.MeaningResult{}, false
@@ -198,6 +243,15 @@ func (s *Server) applyMeaning(
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusNotFound)
 		return db.MeaningResult{}, false
+	}
+	if target := s.branchTargetFor(sqlDB, workspaceID, cwd); target != nil {
+		result, err := s.applyBranchMeaning(sqlDB, workspaceID, target, *actor, edits)
+		if err != nil {
+			jsonError(w, err.Error(), meaningStatus(err))
+			return db.MeaningResult{}, false
+		}
+		// Another branch's map: the Floor is not drawn from it.
+		return result, true
 	}
 	result, err := db.ApplyMeaningEdits(sqlDB, workspaceID, *actor, edits)
 	if err != nil {
@@ -228,6 +282,7 @@ func codeFitAfter(sqlDB *sql.DB, workspaceID string, result db.MeaningResult) []
 }
 
 func (s *Server) broadcastMeaning(workspaceID string, result db.MeaningResult) {
+	s.scheduleBranchCapture(workspaceID)
 	for _, system := range result.UpsertedSystems {
 		s.broadcastPatch("system:upserted", system)
 	}

@@ -139,6 +139,23 @@ type meaningBatch struct {
 func ApplyMeaningEdits(
 	database *sql.DB, workspaceID string, actor MeaningActor, edits []MeaningEdit,
 ) (MeaningResult, error) {
+	return ApplyMeaningEditsOn(database, nil, workspaceID, actor, edits)
+}
+
+// MeaningTarget applies a batch to another branch's map instead of the live
+// one: on a shadow map's connection (branch_shadow.go), journaled with that
+// branch's checkout.
+type MeaningTarget struct {
+	Shadow *ShadowMap
+	RootID string
+	Branch string
+}
+
+// ApplyMeaningEditsOn is ApplyMeaningEdits on a chosen map; a nil target is
+// the live map.
+func ApplyMeaningEditsOn(
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, edits []MeaningEdit,
+) (MeaningResult, error) {
 	// Agents no longer declare their work: an agent's edit belongs to the
 	// session Ambio opened for its turn, found from the systems it touches.
 	if actor.Kind == "agent" && actor.SessionID == "" {
@@ -155,7 +172,7 @@ func ApplyMeaningEdits(
 		}
 		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
 	}
-	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
+	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		for i, edit := range edits {
 			change, err := b.apply(edit)
 			if err != nil {
@@ -168,7 +185,7 @@ func ApplyMeaningEdits(
 }
 
 func withMeaningBatch(
-	database *sql.DB, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
 ) (MeaningResult, error) {
 	result := MeaningResult{
 		Changes: []MeaningChange{}, UpsertedSystems: []System{},
@@ -192,9 +209,19 @@ func withMeaningBatch(
 			base.RootID, base.Branch = session.RootID, session.Branch
 		}
 	}
+	if target != nil {
+		// The branch's own checkout, whatever session the edit came from.
+		base.RootID, base.Branch = target.RootID, target.Branch
+	}
 	base.RootID, base.Branch = completeHistoryIdentity(database, workspaceID, base.RootID, base.Branch)
 
-	tx, err := database.Begin()
+	var tx *sql.Tx
+	var err error
+	if target != nil {
+		tx, err = target.Shadow.Conn.BeginTx(target.Shadow.ctx, nil)
+	} else {
+		tx, err = database.Begin()
+	}
 	if err != nil {
 		return result, err
 	}

@@ -96,6 +96,8 @@ export interface SheetAnnotation {
 export interface CanvasMessage {
   id: string
   workspaceId: string
+  /** The turn a setup mapping run was sent as: not a conversation. */
+  mapping?: boolean
   deliveryMode?: 'open' | 'addressed'
   /** The conversation this turn belongs to; absent on older messages, which stand alone. */
   threadId?: string

@@ -115,3 +115,22 @@ func ChangedSince(worktreePath, base string) ([]string, error) {
 	}
 	return mergePaths(normalizedPaths(tracked), normalizedPaths(untracked)), nil
 }
+
+// IsAncestor reports whether commit is reachable from head: the branch it
+// tips has been merged into head's.
+func IsAncestor(worktreePath, commit, head string) bool {
+	return Command(worktreePath, "merge-base", "--is-ancestor", commit, head).Run() == nil
+}
+
+// CountCommits counts the commits on head since base, or -1 when Git cannot.
+func CountCommits(worktreePath, base, head string) int {
+	output, err := gitOutput(worktreePath, "rev-list", "--count", base+".."+head)
+	if err != nil {
+		return -1
+	}
+	count := 0
+	if _, err := fmt.Sscanf(strings.TrimSpace(string(output)), "%d", &count); err != nil {
+		return -1
+	}
+	return count
+}

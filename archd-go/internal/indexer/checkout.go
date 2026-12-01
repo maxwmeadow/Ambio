@@ -327,6 +327,9 @@ func (state *checkoutState) observe(sqlDB *sql.DB, root db.Root) bool {
 			if err := db.RenameBranchHistory(sqlDB, root.ID, state.head.Branch, head.Branch); err != nil {
 				log.Printf("journal: carry %s's history to %s: %v", state.head.Branch, head.Branch, err)
 			}
+			if err := db.RenameBranchMap(sqlDB, root.WorkspaceID, state.head.Branch, head.Branch); err != nil {
+				log.Printf("journal: carry %s's map to %s: %v", state.head.Branch, head.Branch, err)
+			}
 		}
 		state.head = head
 		return true

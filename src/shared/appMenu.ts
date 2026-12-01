@@ -20,6 +20,15 @@ export const SHEET_ACTIONS = {
 
 export const PROJECT_SEARCH_LABEL = 'Search the project'
 
+/** The session strip's own menu, and the same choices in the agent panel. */
+export const SESSION_STRIP_ACTIONS = {
+  open: 'Open conversation',
+  pin: 'Pin to the strip',
+  unpin: 'Unpin from the strip',
+  remove: 'Remove from the strip',
+  show: 'Show on the strip',
+} as const
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'

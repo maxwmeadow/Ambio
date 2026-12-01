@@ -85,7 +85,7 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     const attempt = await (await harnessFetch(`${h.apiBase}/api/mapping-attempts/${started.binding.attempt.id}?workspace=${h.workspaceId}`)).json()
     assert.equal(attempt.state, 'submitted')
     assert.ok(!attempt.endedAt, 'a proposal alone must not assert process termination')
-  } finally { client?.close(); h.stop() }
+  } finally { client?.close(); await h.stop() }
 })
 
 test('launcher closes a mapping process before confirming review, and Stop revokes writes first', { timeout: 60000 }, async () => {
@@ -94,6 +94,7 @@ test('launcher closes a mapping process before confirming review, and Stop revok
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-mapping-runner-'))
   const runner = new DeliveryRunner(dir)
   let client
+  let restarted
   try {
     process.env.AMBIO_API_URL = h.apiBase
     process.env.AMBIO_API_TOKEN = 'ambio-isolated-test-token-for-mcp-harness'
@@ -112,7 +113,7 @@ test('launcher closes a mapping process before confirming review, and Stop revok
     client.close()
     const next = await begin(h); client = next.client
     const running = await runner.start({ workspaceId: h.workspaceId, messageId: next.messageId, hostId: 'codex', rootPath: h.projectDir, revision: 'initial', launcher: { command: process.execPath, args: [] }, args: ['-e', 'process.stdin.resume(); setInterval(()=>{},1000)'], prompt: '', mapping: next.binding })
-    const restarted = new DeliveryRunner(dir)
+    restarted = new DeliveryRunner(dir)
     await restarted.recoverMappings(h.workspaceId)
     const recovered = await (await harnessFetch(`${h.apiBase}/api/mapping-attempts/${next.binding.attempt.id}?workspace=${h.workspaceId}`)).json()
     assert.equal(recovered.state, 'cancelled')
@@ -121,5 +122,5 @@ test('launcher closes a mapping process before confirming review, and Stop revok
     const late = await client.callTool('edit_systems', { op: 'begin_session' })
     assert.equal(late.isError, true)
     assert.match(late.text, /permanently closed/)
-  } finally { await runner.stopAll(); client?.close(); h.stop(); process.env = saved; fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { await runner.stopAll(); await restarted?.stopAll(); client?.close(); await h.stop(); process.env = saved; fs.rmSync(dir, { recursive: true, force: true }) }
 })

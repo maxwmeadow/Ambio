@@ -9,16 +9,16 @@ import { connectionHandleProps } from './connectionChrome'
 import { folderTabFromChrome, folderTopAnchorX } from '../folderAnchors'
 import { AmbioNodeResizer } from './AmbioNodeResizer'
 import { AgentPresenceBadge } from './AgentPresenceBadge'
-import { AgentFileActivityBadge, AgentFileActivityOutline, agentChangeLabelProps, agentChangeStep } from './AgentFileActivityBadge'
+import { agentChangeLabelProps, agentChangeStep } from './AgentFileActivityBadge'
 import { DEPTH_TITLE_PX } from '../frameGeometry'
 import { revealCrossfade } from '../semanticZoom'
 import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
 import { LIVING_WINDOW_CLOSE_MS, useGraphStore } from '../../store/graphStore'
-import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
+import { livingActivityColor } from '../livingChoreography'
 import { brandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
 import { useFloorEdits } from '../floorEditContext'
 import { useCheckoutStore } from '../../store/checkoutStore'
-import { BranchArrivalsRail } from './BranchOverlayMark'
+import { BranchElsewhereMark } from './BranchElsewhereMark'
 
 // Drop-target feedback: renders the cell grid only while a node is being
 // dragged over this container (green = free, amber = displaced, red = occupied).
@@ -126,7 +126,6 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   // Other checkouts changing this system too (GIT_AND_PROJECT_SHAPES): a stable
   // array per snapshot, so a poll that finds nothing new does not re-render.
   const collision = useCheckoutStore(state => (id ? state.bySystem.get(id) : undefined))
-  const arrivals = useCheckoutStore(state => (id ? state.arrivals.get(id) : undefined))
   // A repository's frame says which branch that repository is on.
   const isRepository = d.kind === 'repository'
   const repositoryBranch = useCheckoutStore(state => {
@@ -347,6 +346,11 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     shellSize.h * 0.2,
     72 * presentationScale,
   ))
+  // The system's own life on the map (graphStore system:upserted/deleted):
+  // a rename types its new name in, taking a member in pulses the folder, and
+  // a removal dissolves it. Styles live in global.css and honour reduced motion.
+  const systemMotion = d.fx?.kind === 'rename' || d.fx?.kind === 'receive' || d.fx?.kind === 'dissolve' ? d.fx.kind : undefined
+  const renameReveal = d.fx?.kind === 'rename' && d.fx.fromName ? { key: d.fx.key, from: d.fx.fromName } : undefined
   const bigTitleAvailableWidth = Math.max(1, shellSize.w - padX * 2)
   const bigTitleFont = monoFontFittingWidth(name, bigTitleAvailableWidth, bigTitleCeiling)
   const bigTitle = (
@@ -371,7 +375,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           Repository{repositoryBranch ? `, ${repositoryBranch}` : ''}
         </span>
       )}
-      <EditableNodeTitle value={name} onRename={containerAlpha < 0.2 ? onRename : undefined} style={{
+      <EditableNodeTitle value={name} reveal={renameReveal} onRename={containerAlpha < 0.2 ? onRename : undefined} style={{
         fontSize: bigTitleFont,
         fontWeight: 700,
         fontFamily: 'var(--font-mono)',
@@ -445,7 +449,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
       transition: crossfade.contents,
     }}>
       {infraIdentityIcon(Math.min(tabBandH * 0.78, Math.max(12, titleFont * 1.05)))}
-      <EditableNodeTitle value={name} onRename={containerAlpha > 0.8 ? onRename : undefined} style={{
+      <EditableNodeTitle value={name} reveal={renameReveal} onRename={containerAlpha > 0.8 ? onRename : undefined} style={{
         fontSize: titleFont,
         fontWeight: 600,
         fontFamily: 'var(--font-mono)',
@@ -538,13 +542,12 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     <div style={{ width: '100%', height: '100%', position: 'relative', userSelect: 'none', cursor: 'grab' }}>
       <SheetChangeBadge change={d.sheetChange} width={shellSize.w} />
       <AgentPresenceBadge presence={d.agentPresence} scale={Math.max(0.8, Math.min(1.2, presentationScale))} />
-      <AgentFileActivityBadge mark={d.agentFileMark} size={activitySize} showFileName />
-      <BranchArrivalsRail arrivals={arrivals} />
+      <BranchElsewhereMark systemId={id} />
       {/* Shell plane: the silhouette and contents ride preview translate,
           reveal scale, and blur. Interaction chrome (resizer, connection
           handles) lives outside on the raw node frame so selection outlines
           never shift, teleport, or get clipped by the shell's overflow. */}
-      <div className="ambio-system-node__shell" style={{
+      <div className="ambio-system-node__shell" data-motion={systemMotion} style={{
         position: 'absolute',
         inset: 0,
         // The folder SVG owns ALL chrome - a rect background/border here would
@@ -552,7 +555,8 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         background: 'transparent',
         transform: `translate(${translateX}px, ${translateY}px) scale(${scale})`,
         filter: !livingWindowActive && blur > 0.1 ? `blur(${blur}px)` : undefined,
-        opacity: dimmed ? 0.3 : 1,
+        opacity: d.fx?.kind === 'veiled' ? 0 : dimmed ? 0.3 : 1,
+        pointerEvents: d.fx?.kind === 'veiled' ? 'none' : undefined,
         transformOrigin: 'center center',
         transition: 'transform 0.22s cubic-bezier(0.25,1,0.5,1), filter 0.18s ease-out, opacity 0.3s ease',
         // visible so the folder's hard offset shadow lifts off the board;
@@ -564,6 +568,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
       {/* Semantic systems use a package outline; hosting uses a compute chassis. */}
       <svg
         className="ambio-system-backdrop"
+        data-motion={systemMotion}
         width={shellSize.w} height={shellSize.h}
         style={{ position: 'absolute', inset: 0, pointerEvents: 'none',
           overflow: 'visible',
@@ -634,132 +639,45 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
             </g>
           )
         })()}
-        <AgentFileActivityOutline mark={d.agentFileMark} path={shellPath} size={activitySize} />
       </svg>
       <GridOverlay d={d} />
       {header}
       {bigTitle}
+      {/* Just made: the same green bloom as a new file, in the folder's own outline. */}
+      {d.fx?.kind === 'enter' && (
+        <svg key={`fx-${d.fx.key}`} className="ambio-system-node__made" width={shellSize.w} height={shellSize.h} aria-hidden="true"
+          style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none', transformOrigin: 'center center',
+            animation: 'ambioCreatePulse 0.9s ease-out 1 forwards' }}>
+          <path d={shellPath} fill="rgba(47, 163, 93, 0.12)" stroke="#2fa35d" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+        </svg>
+      )}
       </div>
-      {livingWindowActive && (() => {
-        const pad = Math.max(7, 10 * presentationScale)
-        const windows = livingWindows.map(window => {
-          const x = Math.max(2, window.x - pad)
-          const y = Math.max(2, window.y - pad)
-          return {
-            ...window,
-            x,
-            y,
-            width: Math.max(1, Math.min(shellSize.w - x - 2, window.width + pad * 2)),
-            height: Math.max(1, Math.min(shellSize.h - y - 2, window.height + pad * 2)),
-          }
-        })
-        const primaryColor = livingActivityColor(windows[0]?.kind)
-        // A batch - an agent assigning a feature's files at once - gets one
-        // summary instead of a label per file stacked over the system.
-        const summarise = windows.length > 2
-        const kinds = new Set(windows.map(window => livingActivityLabel(window.kind)))
-        const summary = kinds.size === 1
-          ? `${[...kinds][0]}, ${windows.length} files`
-          : `${windows.length} files changed`
-        const summaryStep = summarise && windows.some(window => window.key === d.agentFileMark?.key)
-          ? agentChangeStep(d.agentFileMark, d.agentFileMark?.key)
-          : undefined
-        const closing = livingWindowsClosing ? ' ambio-living-inspection-layer--closing' : ''
-        return (
-          <>
-            <svg
-              className={`ambio-living-inspection-layer${closing}`}
-              width={shellSize.w}
-              height={shellSize.h}
-              style={{
-                position: 'absolute',
-                inset: 0,
-                zIndex: 28,
-                overflow: 'visible',
-                pointerEvents: 'none',
-                '--living-window-close': `${LIVING_WINDOW_CLOSE_MS}ms`,
-              } as React.CSSProperties}
-            >
-              {/* Architectural contour aura along the system silhouette */}
-              <path
-                d={shellPath}
-                fill="none"
-                stroke={primaryColor}
-                strokeWidth={Math.max(1.5, 2 * presentationScale)}
-                className="ambio-system-telemetry-glow"
-                // The glow's drop-shadow uses currentColor; without this it
-                // inherited the dark ink and cast a grey shadow.
-                style={{ color: primaryColor }}
-              />
-              {windows.map(window => {
-                const windowColor = livingActivityColor(window.kind)
-                const tick = Math.min(8, Math.min(window.width, window.height) * 0.25)
-                return (
-                  <g key={`${window.originId}-${window.key}`}>
-                    {/* Outline only: the system's title stays readable
-                        through the place the hidden file occupies. */}
-                    <rect
-                      x={window.x}
-                      y={window.y}
-                      width={window.width}
-                      height={window.height}
-                      fill="none"
-                      stroke={windowColor}
-                      strokeOpacity={0.35}
-                      strokeWidth={1}
-                      className="ambio-living-inspection-window"
-                    />
-                    {/* Precision corner registration ticks */}
-                    <path
-                      d={`M ${window.x} ${window.y + tick} L ${window.x} ${window.y} L ${window.x + tick} ${window.y} ` +
-                        `M ${window.x + window.width - tick} ${window.y} L ${window.x + window.width} ${window.y} L ${window.x + window.width} ${window.y + tick} ` +
-                        `M ${window.x + window.width} ${window.y + window.height - tick} L ${window.x + window.width} ${window.y + window.height} L ${window.x + window.width - tick} ${window.y + window.height} ` +
-                        `M ${window.x + tick} ${window.y + window.height} L ${window.x} ${window.y + window.height} L ${window.x} ${window.y + window.height - tick}`}
-                      fill="none"
-                      stroke={windowColor}
-                      strokeWidth={Math.max(1.5, 2 * presentationScale)}
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    />
-                  </g>
-                )
-              })}
-            </svg>
-            {/* The contract's lower-right rail: what changed, named, clear
-                of the centred identity and the tab band. The outlines above
-                mark where; this says what. */}
-            <div
-              className={`ambio-living-window-rail ambio-activity-tag${closing ? ' ambio-living-window-rail--closing' : ''}`}
-              data-ambio-activity-size={activitySize}
-              style={{
-                right: Math.max(10, 12 * presentationScale),
-                bottom: Math.max(8, 10 * presentationScale),
-              }}
-            >
-              {(summarise ? [{ ...windows[0], originId: 'summary', label: undefined }] : windows).map(window => {
-                const step = summarise ? summaryStep : agentChangeStep(d.agentFileMark, window.key)
-                const ChangeLabel = step ? 'button' : 'div'
-                const label = summarise ? summary : livingActivityLabel(window.kind)
-                return <ChangeLabel
-                  key={`label-${window.originId}-${window.key}`}
-                  className={`ambio-living-window-label${step ? ' ambio-agent-step-link nodrag nopan' : ''}`}
-                  data-living-window-label={window.originId}
-                  style={{ '--living-label-color': livingActivityColor(window.kind) } as React.CSSProperties}
-                  {...agentChangeLabelProps(step, label)}
-                >
-                  <span className="ambio-living-window-label__dot" />
-                  <span className="ambio-living-window-label__verb">
-                    {label}
-                  </span>
-                  {!summarise && window.label && (
-                    <span className="ambio-living-window-label__name">{window.label}</span>
-                  )}
-                </ChangeLabel>
-              })}
-            </div>
-          </>
-        )
-      })()}
+      {/* Something changed inside while this system is collapsed: its own
+          edge flashes. The file itself is lifted out by the cursor layer
+          (AgentCursorLayer), never outlined where it sits hidden. */}
+      {livingWindowActive && (
+        <svg
+          className={`ambio-living-inspection-layer${livingWindowsClosing ? ' ambio-living-inspection-layer--closing' : ''}`}
+          width={shellSize.w}
+          height={shellSize.h}
+          style={{
+            position: 'absolute',
+            inset: 0,
+            zIndex: 28,
+            overflow: 'visible',
+            pointerEvents: 'none',
+            '--living-window-close': `${LIVING_WINDOW_CLOSE_MS}ms`,
+          } as React.CSSProperties}
+        >
+          <path
+            d={shellPath}
+            fill="none"
+            stroke={livingActivityColor(livingWindows[0]?.kind)}
+            strokeWidth={Math.max(1.5, 2 * presentationScale)}
+            className="ambio-system-telemetry-glow"
+          />
+        </svg>
+      )}
       {surfacedFx && (
         <SurfacedLabel
           key={`surface-fx-${surfacedFx.key}`}
