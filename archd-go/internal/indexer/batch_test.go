@@ -166,22 +166,22 @@ func TestCallsStayInTheirLanguageAndRepository(t *testing.T) {
 	}
 }
 
-// Classification waits for a batch under way: run against a branch switch
+// Evidence refresh waits for a batch under way: run against a branch switch
 // half read in, it drew the new files unclassified beside their systems.
-func TestClassificationWaitsForTheBatch(t *testing.T) {
+func TestEvidenceRefreshWaitsForTheBatch(t *testing.T) {
 	sqlDB, root, _ := journalFixture(t)
 	release := lockRoot(root.ID)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		if _, err := ClusterLive(sqlDB, root); err != nil {
+		if err := RefreshSemanticEvidence(sqlDB, root); err != nil {
 			t.Error(err)
 		}
 	}()
 	select {
 	case <-done:
 		release()
-		t.Fatal("classification ran while the root was locked")
+		t.Fatal("evidence refreshed while the root was locked")
 	case <-time.After(50 * time.Millisecond):
 	}
 	release()

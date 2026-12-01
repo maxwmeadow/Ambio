@@ -2,7 +2,6 @@ import React from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbDependency, DbFile, DbInfraNode, DbSystem } from '../../shared/types'
 import { IMPLEMENTATION_LABEL, RELATIONSHIP_LABEL, RELATIONSHIP_ORDER, ROLE_LABEL, readDetectedBy } from '../canvas/infraRoles'
-import { apiUpdateSystem } from '../canvas/arcdApi'
 import { filenameForLanguage, languageDefinition, languageFromFilename, LanguagePicker } from '../canvas/languages'
 import { plannedFileProperties, plannedFileSymbols, renamePlannedFile, fileSymbolTab, plannedDescription } from '../canvas/plannedFileIdentity'
 import { UmlMetadataPanel } from '../canvas/nodes/UmlMetadataPanel'
@@ -509,22 +508,6 @@ function SystemDetail({
   const childFiles = files.filter(file => file.systemId === system.id)
   const childSystems = systems.filter(candidate => candidate.parentId === system.id)
   const parent = systems.find(candidate => candidate.id === system.parentId)
-  const [confirming, setConfirming] = React.useState(false)
-  const [confirmationError, setConfirmationError] = React.useState<string | null>(null)
-
-  const confirmArchitecture = async () => {
-    if (confirming || system.source !== 'cluster') return
-    setConfirming(true)
-    setConfirmationError(null)
-    try {
-      await apiUpdateSystem({ ...system, source: 'user' })
-    } catch (error) {
-      setConfirmationError(error instanceof Error ? error.message : 'Unable to confirm system')
-    } finally {
-      setConfirming(false)
-    }
-  }
-
   return (
     <>
       <InspectorIdentity
@@ -541,26 +524,6 @@ function SystemDetail({
           {parent && <Stat label="Parent" value={parent.name} />}
         </div>
       </Section>
-
-      {system.source === 'cluster' && (
-        <Section title="Architectural proposal">
-          <div className="ambio-inspector-note">
-            Ambio inferred this boundary from authored names, parsed symbols, dependencies, and co-change signals.
-            Confirm it to protect this system from future automatic reclustering.
-          </div>
-          <button
-            type="button"
-            className="ambio-inspector-command"
-            disabled={confirming}
-            onClick={() => void confirmArchitecture()}
-          >
-            {confirming ? 'Confirming…' : 'Confirm as architecture'}
-          </button>
-          {confirmationError && (
-            <div className="ambio-inspector-property__value--warn">{confirmationError}</div>
-          )}
-        </Section>
-      )}
 
       {system.agentNotes && (
         <Section title="Agent notes">

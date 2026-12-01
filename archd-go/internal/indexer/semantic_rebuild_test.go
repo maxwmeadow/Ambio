@@ -9,7 +9,7 @@ import (
 	"ambio.local/archd/internal/hub"
 )
 
-func TestTwelveFilePythonProjectBuildsStructuralEvidenceAndVisibleSystems(t *testing.T) {
+func TestIndexAndEvidenceRefreshLeaveArchitectureToAuthors(t *testing.T) {
 	sqlDB, err := db.Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -131,101 +131,27 @@ class TaskStore:
 	}
 
 	systems, err := db.GetSystems(sqlDB, root.WorkspaceID)
-	if err != nil {
+	if err != nil || len(systems) != 0 {
+		t.Fatalf("indexing created architecture: %#v, %v", systems, err)
+	}
+	for _, file := range files {
+		if file.SystemID != nil {
+			t.Fatalf("indexing assigned %s", file.RelPath)
+		}
+	}
+
+	agent := db.MeaningActor{Kind: "agent", Agent: "test-agent"}
+	authoredID := "tasks"
+	fileID := files[0].ID
+	if _, err := db.ApplyMeaningEdits(sqlDB, root.WorkspaceID, agent, []db.MeaningEdit{
+		{Op: db.MeaningCreate, SystemID: authoredID, Name: "Tasks", FileIDs: []string{fileID}},
+	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(systems) == 0 {
-		t.Fatal("semantic evidence should produce at least one system")
-	}
-	for _, system := range systems {
-		parent := "root"
-		if system.ParentID != nil {
-			parent = *system.ParentID
-		}
-		t.Logf("system %q id=%s parent=%s", system.Name, system.ID, parent)
-	}
-	for _, file := range files {
-		parent := "root"
-		if file.SystemID != nil {
-			parent = *file.SystemID
-		}
-		t.Logf("file %s parent=%s", file.RelPath, parent)
-	}
-	directMembers := make(map[string]int)
-	for _, file := range files {
-		if file.SystemID != nil {
-			directMembers[*file.SystemID]++
-		}
-	}
-	childSystems := make(map[string]int)
-	for _, system := range systems {
-		if system.ParentID != nil {
-			childSystems[*system.ParentID]++
-		}
-	}
-	for _, system := range systems {
-		if directMembers[system.ID] == 0 && childSystems[system.ID] == 0 {
-			t.Fatalf("system %q (%s) has no visible file or child-system content", system.Name, system.ID)
-		}
-	}
-
-	byPath := make(map[string]db.File, len(files))
-	systemByID := make(map[string]db.System, len(systems))
-	for _, file := range files {
-		byPath[file.RelPath] = file
-	}
-	for _, system := range systems {
-		systemByID[system.ID] = system
-	}
-	taskSystemID := topSystemID(t, requiredSystemID(t, byPath["models/task.py"]), systemByID)
-	for _, relPath := range []string{"services/task_service.py", "storage/task_store.py"} {
-		directID := requiredSystemID(t, byPath[relPath])
-		if got := topSystemID(t, directID, systemByID); got != taskSystemID {
-			t.Fatalf("task naming/dependency evidence split %s from the task system", relPath)
-		}
-	}
-	if got := systemByID[taskSystemID].Name; got != "Task" {
-		t.Fatalf("cross-directory task system name = %q, want Task", got)
-	}
-	clientSystemID := topSystemID(t, requiredSystemID(t, byPath["integrations/email_client.py"]), systemByID)
-	slackSystemID := topSystemID(t, requiredSystemID(t, byPath["integrations/slack_client.py"]), systemByID)
-	if slackSystemID != clientSystemID {
-		t.Fatal("shared client naming evidence did not group email and Slack clients")
-	}
-	if got := systemByID[clientSystemID].Name; got != "Client" {
-		t.Fatalf("client system name = %q, want Client", got)
-	}
-	if taskSystemID == clientSystemID {
-		t.Fatal("unrelated task and client concerns were merged")
-	}
-
-	before := make(map[string]string, len(files))
-	var assignedFile db.File
-	for _, file := range files {
-		systemID := ""
-		if file.SystemID != nil {
-			systemID = *file.SystemID
-			assignedFile = file
-		}
-		before[file.ID] = systemID
-	}
-	if assignedFile.ID == "" {
-		t.Fatal("fixture produced no assigned file")
-	}
-
-	// Reproduce the persisted contradiction from the reported project: the DB
-	// says the file belongs to a system while an old floor layout keeps it root.
-	if _, err := sqlDB.Exec(`
-		INSERT INTO floor_layouts
-			(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,
-			 position_x,position_y,width,height,scale,updated_at)
-		VALUES (?,?, 'file',NULL,NULL,'root',28,54,240,120,1,1)`,
-		root.WorkspaceID, assignedFile.ID,
-	); err != nil {
+	if _, err := sqlDB.Exec(`DELETE FROM dependencies WHERE workspace_id=? AND src_type='file'`, root.WorkspaceID); err != nil {
 		t.Fatal(err)
 	}
-
-	if err := ClusterOnly(sqlDB, root); err != nil {
+	if err := RefreshSemanticEvidence(sqlDB, root); err != nil {
 		t.Fatal(err)
 	}
 	after, err := db.GetFilesByRoot(sqlDB, root.ID)
@@ -233,55 +159,21 @@ class TaskStore:
 		t.Fatal(err)
 	}
 	for _, file := range after {
-		systemID := ""
-		if file.SystemID != nil {
-			systemID = *file.SystemID
-		}
-		if before[file.ID] != systemID {
-			t.Fatalf("stable reopen changed %s membership: %q -> %q",
-				file.RelPath, before[file.ID], systemID)
+		if file.ID == fileID {
+			if file.SystemID == nil || *file.SystemID != authoredID {
+				t.Fatalf("evidence refresh detached the authored file: %#v", file)
+			}
+		} else if file.SystemID != nil {
+			t.Fatalf("evidence refresh assigned %s", file.RelPath)
 		}
 	}
-	var staleLayout int
-	if err := sqlDB.QueryRow(`
-		SELECT COUNT(*) FROM floor_layouts
-		WHERE workspace_id=? AND node_type='file' AND node_id=?`,
-		root.WorkspaceID, assignedFile.ID,
-	).Scan(&staleLayout); err != nil {
-		t.Fatal(err)
+	systems, err = db.GetSystems(sqlDB, root.WorkspaceID)
+	if err != nil || len(systems) != 1 || systems[0].ID != authoredID {
+		t.Fatalf("evidence refresh changed the systems: %#v, %v", systems, err)
 	}
-	if staleLayout != 0 {
-		t.Fatal("contradictory root layout survived semantic classification")
-	}
-}
-
-func requiredSystemID(t *testing.T, file db.File) string {
-	t.Helper()
-	if file.ID == "" {
-		t.Fatal("fixture file was not indexed")
-	}
-	if file.SystemID == nil {
-		t.Fatalf("%s was left unclassified", file.RelPath)
-	}
-	return *file.SystemID
-}
-
-func topSystemID(t *testing.T, systemID string, systems map[string]db.System) string {
-	t.Helper()
-	seen := make(map[string]bool)
-	for {
-		if seen[systemID] {
-			t.Fatalf("system ancestry cycle at %s", systemID)
-		}
-		seen[systemID] = true
-		system, ok := systems[systemID]
-		if !ok {
-			t.Fatalf("system %s not found", systemID)
-		}
-		if system.ParentID == nil {
-			return systemID
-		}
-		systemID = *system.ParentID
+	rebuilt, err := db.GetDependencies(sqlDB, root.WorkspaceID)
+	if err != nil || len(rebuilt) < 12 {
+		t.Fatalf("evidence refresh did not restore imports: %d, %v", len(rebuilt), err)
 	}
 }
 

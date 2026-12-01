@@ -260,13 +260,6 @@ func meaningEditsBetween(stored, requested db.System) []db.MeaningEdit {
 	return edits
 }
 
-// confirmsInferredBoundary is the one source change an older caller may make
-// directly: a person confirming a clustered system as theirs.
-func confirmsInferredBoundary(stored, requested db.System) bool {
-	inferred := stored.Source == "cluster" || stored.Source == "directory"
-	return inferred && (requested.Source == "user" || requested.Source == "agent")
-}
-
 func sameOptional(a, b *string) bool {
 	if a == nil || *a == "" {
 		return b == nil || *b == ""

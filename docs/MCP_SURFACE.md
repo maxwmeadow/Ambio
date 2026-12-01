@@ -75,8 +75,9 @@ file links (about 2,800 tokens for 100 file rows before, 550 for every crossing
 now). `infra` is one line per node by role, with how much is recorded; `path`
 opens one node's full profile, and `edit_infra` takes a node's name as `id`.
 `unclassified` lists the source files in the live Floor's Unsorted bin.
-The outline reports the same count, including zero. Re-read this scope after
-assigning files to verify what still waits in the bin.
+The outline reports the same count, including zero. Indexing gathers source
+evidence and leaves new files unassigned. Re-read this scope after assigning
+files to verify what still waits in the bin.
 overview, systems, system_files, node, neighbors, files, family,
 dependency_graph, and infra_for_files still route. `edit_sheet` `get` returns
 only what the sheet changes, each with its approval, and names what it shows

@@ -193,9 +193,9 @@ func (s *Server) narrowLegacyProjection(
 		return "", fmt.Errorf("move the map onto %s: %w", canonical.Path, err)
 	}
 	log.Printf("api: the map moved onto %s (%d files kept, %d outside it left the map)", canonical.Path, kept, dropped)
-	folder.IndexedAt, folder.ClassifierVersion = whole.IndexedAt, whole.ClassifierVersion
+	folder.IndexedAt, folder.SemanticEvidenceVersion = whole.IndexedAt, whole.SemanticEvidenceVersion
 	existingByPath[normalizedRootPath(canonical.Path)] = folder
-	whole.IndexedAt, whole.ClassifierVersion = nil, 0
+	whole.IndexedAt, whole.SemanticEvidenceVersion = nil, 0
 	existingByPath[normalizedRootPath(whole.Path)] = whole
 	return folder.ID, nil
 }
@@ -236,9 +236,9 @@ func (s *Server) followCanonicalProjection(
 			return "", fmt.Errorf("move the Floor from %s to %s: %w", source.Path, target.Path, err)
 		}
 		log.Printf("api: the Floor moved from %s to %s (%d files)", source.Path, target.Path, movedFiles)
-		target.IndexedAt, target.ClassifierVersion = source.IndexedAt, source.ClassifierVersion
+		target.IndexedAt, target.SemanticEvidenceVersion = source.IndexedAt, source.SemanticEvidenceVersion
 		existingByPath[normalizedRootPath(canonicalPath)] = target
-		source.IndexedAt, source.ClassifierVersion = nil, 0
+		source.IndexedAt, source.SemanticEvidenceVersion = nil, 0
 		existingByPath[normalizedRootPath(source.Path)] = source
 		return target.ID, nil
 	}
@@ -314,7 +314,7 @@ func (s *Server) syncWorkspaceWorktrees(
 		if known {
 			root.ID = prior.ID
 			root.IndexedAt = prior.IndexedAt
-			root.ClassifierVersion = prior.ClassifierVersion
+			root.SemanticEvidenceVersion = prior.SemanticEvidenceVersion
 			if options.SourceBoundariesReviewedAt == nil && prior.SourceBoundariesReviewedAt != nil {
 				root.IgnoredPaths = prior.IgnoredPaths
 				root.SourceBoundariesReviewedAt = prior.SourceBoundariesReviewedAt
@@ -476,7 +476,8 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 			fullIndex = false
 		}
 		mapChanged := fullIndex
-		repositoryHeads := indexer.RepositoryHeads(root, s.cachedNestedRepositories(root))
+		repositories := s.cachedNestedRepositories(root)
+		repositoryHeads := indexer.RepositoryHeads(root, repositories)
 		checkpoint := true
 		if fullIndex {
 			// Cleared here, not when asked: a full index already under way
@@ -522,19 +523,21 @@ func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueW
 				log.Printf("api: reconcile %s: %v", root.Path, err)
 				checkpoint = false
 			}
-			var hasFiles, hasSystems bool
-			_ = sqlDB.QueryRow(`SELECT
-				EXISTS (SELECT 1 FROM files f JOIN roots r ON r.id=f.root_id WHERE r.workspace_id=?),
-				EXISTS (SELECT 1 FROM systems WHERE workspace_id=?)`, root.WorkspaceID, root.WorkspaceID).Scan(&hasFiles, &hasSystems)
-			needsCluster := hasFiles &&
-				(!hasSystems || root.ClassifierVersion < indexer.ClassifierVersion ||
-					indexer.NeedsRepositoryFrames(sqlDB, root))
-			mapChanged = changed > 0 || quiet || force || rescope || needsCluster || err != nil
-			if needsCluster {
-				if err := indexer.ClusterOnly(sqlDB, root); err != nil {
-					log.Printf("api: cluster-only %s: %v", root.Path, err)
+			mapChanged = changed > 0 || quiet || force || rescope || err != nil
+			if root.SemanticEvidenceVersion < indexer.SemanticEvidenceVersion {
+				if err := indexer.RefreshSemanticEvidence(sqlDB, root); err != nil {
+					log.Printf("api: refresh semantic evidence %s: %v", root.Path, err)
+				} else {
+					mapChanged = true
 				}
 			}
+		}
+		if root.IsPrimary {
+			changed, err := indexer.SyncRepositoryFrames(sqlDB, root.WorkspaceID, repositories)
+			if err != nil {
+				log.Printf("api: synchronize repository frames %s: %v", root.Path, err)
+			}
+			mapChanged = mapChanged || changed
 		}
 		if checkpoint {
 			if err := indexer.SaveIndexedRepositoryHeads(sqlDB, root, repositoryHeads); err != nil {
@@ -629,6 +632,8 @@ func (s *Server) startWorktreeMonitor(
 		checkoutPoll := time.NewTicker(s.checkoutPoll)
 		defer checkoutPoll.Stop()
 		lastCheckouts := ""
+		var frameRootID string
+		var frameFolders []string
 		var debounce *time.Timer
 		var debounceC <-chan time.Time
 		defer func() {
@@ -687,7 +692,8 @@ func (s *Server) startWorktreeMonitor(
 			case <-checkoutPoll.C:
 				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {
 					moved := false
-					for _, repository := range s.cachedNestedRepositories(floor) {
+					repositories := s.cachedNestedRepositories(floor)
+					for _, repository := range repositories {
 						moved = indexer.NoteRepositoryHead(sqlDB, floor, repository) || moved
 					}
 					s.mu.RLock()
@@ -695,6 +701,17 @@ func (s *Server) startWorktreeMonitor(
 					s.mu.RUnlock()
 					if moved && !syncing {
 						s.launchRootSync(sqlDB, floor, false)
+					} else if floor.IsPrimary && !syncing &&
+						(floor.ID != frameRootID || !slices.Equal(frameFolders, repositories)) {
+						changed, err := indexer.SyncRepositoryFrames(sqlDB, workspaceID, repositories)
+						if err != nil {
+							log.Printf("api: synchronize repository frames %s: %v", floor.Path, err)
+						} else {
+							frameRootID, frameFolders = floor.ID, repositories
+							if changed {
+								s.hub.Broadcast("workspace:invalidate", map[string]string{"workspaceId": workspaceID})
+							}
+						}
 					}
 				}
 				lastCheckouts = s.pushCheckoutChanges(sqlDB, workspaceID, lastCheckouts)

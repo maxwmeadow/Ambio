@@ -25,7 +25,7 @@ func meaningFixture(t *testing.T) *sql.DB {
 	for _, system := range []System{
 		{ID: "orders", WorkspaceID: "ws", Name: "Orders", Source: "user"},
 		{ID: "payments", WorkspaceID: "ws", Name: "Payments", Source: "user"},
-		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "cluster", ParentID: &parent, Depth: 1},
+		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "user", ParentID: &parent, Depth: 1},
 	} {
 		must(t, UpsertSystem(sqlDB, system))
 	}
@@ -125,7 +125,7 @@ func TestPlacingAFileInAnInferredSystemAdoptsIt(t *testing.T) {
 	refunds, err := GetSystem(sqlDB, "refunds")
 	must(t, err)
 	if refunds.Source != "user" {
-		t.Fatalf("the clusterer could still rewrite a boundary a person used: source %q", refunds.Source)
+		t.Fatalf("recording an edit changed authorship: source %q", refunds.Source)
 	}
 }
 

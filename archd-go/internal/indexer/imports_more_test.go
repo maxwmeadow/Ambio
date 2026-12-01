@@ -11,7 +11,7 @@ import (
 	"ambio.local/archd/internal/hub"
 )
 
-// Java, Rust, Ruby and C++ files get import edges, so they cluster by what
+// Java, Rust, Ruby and C++ files get import edges, so the map reflects what
 // they use rather than by name alone.
 func TestImportEdgesForJavaRustRubyCpp(t *testing.T) {
 	sqlDB, root, _ := journalFixture(t)

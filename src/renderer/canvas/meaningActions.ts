@@ -81,7 +81,7 @@ function applyOptimistically(
   for (const edit of edits) {
     if (edit.op === 'assign') {
       const moving = new Set(edit.fileIds)
-      files = files.map(file => moving.has(file.id) ? { ...file, systemId: edit.systemId, indexedSystemId: undefined } : file)
+      files = files.map(file => moving.has(file.id) ? { ...file, systemId: edit.systemId } : file)
     } else if (edit.op === 'nest') {
       systems = systems.map(system => system.id === edit.systemId ? { ...system, parentId: edit.parentId } : system)
     } else if (edit.op === 'rename') {

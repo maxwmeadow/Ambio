@@ -2670,8 +2670,7 @@ that belong to it.
 **How to work.** Start from the file tree only to orient yourself. Then READ.
 Open entry points, the largest files, anything whose name suggests it
 coordinates others. Do not infer from filenames - a file called utils.ts may be
-the core of a system. Do not begin from the systems already on the map: those
-were named automatically from word frequency and describe nothing.
+the core of a system. Start with the files and their relationships.
 
 **Submit it incrementally** with Ambio's \`edit_systems\` tool. Call
 \`begin_session\` once, then \`add_chunk\` for small groups of systems with a

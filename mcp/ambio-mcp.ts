@@ -27,7 +27,7 @@ import { infraCatalog, nearestServices, type CatalogCategory, type CatalogServic
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
 import type { DbSystem, ProjectConfig } from '../src/shared/types.ts'
 import { canvasFileKind } from '../src/shared/fileKinds.ts'
-import { floorFilePlacement, floorSystemId, isShownSystem, withheldSystemHomes } from '../src/shared/floorPlacement.ts'
+import { floorFilePlacement, isShownSystem } from '../src/shared/floorPlacement.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
 import { MapIndex, crossDependencies, systemDetail, type MapFile, type SystemLinks } from './mapOutline.ts'
@@ -233,7 +233,6 @@ async function loadFloorMap(workspaceId: string) {
   `, [workspaceId, workspaceId, workspaceId])
   const indexedSystems = JSON.parse(rows.systems) as IndexedFloorSystem[]
   const indexedFiles = JSON.parse(rows.files) as IndexedFloorFile[]
-  const homes = withheldSystemHomes(indexedSystems)
   const systems = indexedSystems.filter(isShownSystem)
   const looseFiles = new Set<string>(JSON.parse(rows.looseFileIds))
   let project: ProjectConfig | undefined
@@ -250,7 +249,7 @@ async function loadFloorMap(workspaceId: string) {
     if (kind === 'document') {
       files.push({ id: file.id, path: file.relPath, systemId: null, location: 'Documents' })
     } else if (kind === 'source') {
-      const home = placement.systemHome(floorSystemId(systemId, homes))
+      const home = placement.systemHome(systemId)
       const hasHome = placement.hasHome({ id: file.id, systemId: home })
       if (!hasHome && placement.binsHoldUnclassified) {
         unsorted.push(file)
@@ -579,12 +578,7 @@ server.setRequestHandler(ListPromptsRequestSchema, async () => ({
 
 // The instructions an agent follows to give a codebase its architecture.
 //
-// This deliberately hands over NO analysis. An earlier version of this workflow
-// began from the clusters the indexer had already produced and asked the agent
-// to repair them, which is a harder task than starting fresh: it inherits a
-// hundred boundaries it did not set and cannot evaluate, and it anchors every
-// answer to a partition chosen by symbol frequency. Reading code is the thing
-// models are good at; arguing with someone else's partition is not.
+// The agent derives boundaries from the code and its indexed evidence.
 const NAME_ARCHITECTURE_PROMPT = `Map this codebase's architecture for its owner, who is watching a spatial map of it in Ambio.
 
 Produce a TREE OF SEMANTIC SYSTEMS.
@@ -597,7 +591,7 @@ A system is NOT a folder. Folders are for navigation; use them to find your way 
 
 **Shape.** Around a dozen systems at the top - the parts you would list if asked what this application is made of. Then nest. For each: a name of two to four words in the vocabulary of the domain, one sentence saying what it is responsible for, and for leaf systems the files that belong to it. Parents own their children rather than files directly, unless a file genuinely sits at that level. Every source file lands somewhere, or is reported unplaced with a reason.
 
-**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. Where a boundary is genuinely ambiguous, say so and say what would settle it; you can call get_architecture with scope cross_dependencies or neighbors to ask what a specific file actually talks to, but only when a boundary is unclear. Do not begin from the systems that already exist on the map: those were named automatically from word frequency and describe nothing.
+**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. Where a boundary is genuinely ambiguous, say so and say what would settle it; you can call get_architecture with scope cross_dependencies or neighbors to ask what a specific file actually talks to, but only when a boundary is unclear.
 
 **What matters most.** Someone who did NOT write this code - because an agent wrote it for them - should read your tree and understand what this software is and how it is put together.
 

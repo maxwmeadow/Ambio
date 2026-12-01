@@ -12,9 +12,9 @@ const prepare = data => prepareFloorGeometry(data.systems, data.files, data.infr
 test('Floor clears overlap between reviewed systems and inferred repository frames', () => {
   const systems = [
     { id: 'reviewed', source: 'agent' },
-    { id: 'repository-a', kind: 'repository', source: 'cluster' },
-    { id: 'repository-b', kind: 'repository', source: 'cluster' },
-    { id: 'repository-c', kind: 'repository', source: 'cluster' },
+    { id: 'repository-a', kind: 'repository', source: 'repository' },
+    { id: 'repository-b', kind: 'repository', source: 'repository' },
+    { id: 'repository-c', kind: 'repository', source: 'repository' },
     { id: 'adopted', kind: 'repository', source: 'user' },
   ].map(system => ({ ...system, parentId: null, positionX: 0, positionY: 0 }))
   const files = [{ id: 'remaining-source', systemId: 'repository-a', positionX: 0, positionY: 0 }]

@@ -395,15 +395,14 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Updates use teal, creation uses green, and deletion performs a red exit
   before semantic removal.
 - Review Changes is where users revisit file changes after the live mark fades.
-- A new file with no home (including one only a clusterer has guessed a
-  system for) waits in the Unsorted bin and does not appear on the Floor. The
+- A new file without an explicit home waits in the Unsorted bin and does
+  not appear on the Floor. The
   bin pulses once for the first arrival of a burst and stays lit until the
   burst goes quiet. Assignment to a system is when the file arrives on the
   canvas, shown as `ADDED`; moving between systems shows as `MOVED`.
 - The agent's `get_architecture` scope `unclassified` lists the same files as
-  the live Floor's Unsorted bin. When an inferred system becomes visible,
-  its existing files and those of hidden descendants move as part of the
-  same live update. The bin count agrees with a freshly loaded Floor.
+  the live Floor's Unsorted bin. The live bin count agrees with a freshly
+  loaded Floor after assignments.
 - The Unsorted and Documents windows open directly above their buttons,
   right-aligned to them, wherever the buttons are: they move left when the
   agent or terminal panel is open, by that panel's width.
@@ -449,18 +448,17 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Files keep their identity, so systems, layout and history stay; the change
   in contents is reconciled quietly, and nothing is journaled.
 - In a project holding several repositories, each repository is a top-level
-  frame (a system of kind `repository`) named for its folder, and inferred
-  systems never span two of them. The frame is an ordinary system: it is
-  renamed, moved, resized and nested like any other. Its identity carries a
+  frame of kind `repository` named for its folder. The frame can be
+  renamed, moved, resized and nested like a system. Its identity carries a
   `REPOSITORY · branch` kicker above the title, and its tab band a
   `REPO · branch` tag once open; the branch is that repository's own HEAD
-  (`GET /api/checkouts`). Files outside every repository are clustered at the
-  top level beside the frames.
+  (`GET /api/checkouts`). A frame records a Git boundary. Files are placed
+  through explicit architecture edits.
 - The Repositories menu can locate an existing repository frame on the Floor.
   Opening a repository row shows Source Control for that checkout while the
   shared Floor continues to show the project. Linked worktrees draw their
   overlays via the existing lens and carry the repository name on the mark.
-  The Floor repairs overlaps by moving inferred top-level repository frames
+  The Floor repairs overlaps by moving automatic top-level repository frames
   into free space, preserving reviewed frame positions and file ownership.
 - Drop preview translation affects the visual shell, not the logical React
   Flow frame or interaction chrome.
@@ -701,10 +699,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   path for meaning edits, so where a node sits and what it belongs to never
   disagree. A refused edit rolls the layout back with an explanation.
 - Rearranging within the same parent is presentation and records nothing.
-- Inferred (cluster) systems are not drawn. A Code-first project awaiting
-  mapping keeps their files in Unsorted. The legacy entry flow places them at
-  the top level or in their repository frame. Moving a file within the same
-  container is presentation. Repository frames describe checkout boundaries.
+- Indexing leaves source unassigned. A Code-first project awaiting mapping
+  shows unplaced source in Unsorted. The legacy entry flow can show loose
+  files at the top level until a map exists.
 - A live system's title is renamable in place.
 - Every meaning edit confirms itself with a notice that offers Undo, and
   appears in Review Changes attributed to you.
@@ -1027,17 +1024,11 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - The delta is a NET architectural diff, never an event log. A file created
   and then deleted, or an edge wired and then unwired, does not appear at all.
   Repeated saves of one file are one entry.
-- An endpoint with no system is UNCLASSIFIED, not a different system. A file
-  the classifier has not placed has no boundary to cross and can never produce
-  a cross-boundary claim.
-- A project's first index is its baseline, not a delta. Classifier-contract
-  migrations reshape systems without entering the delta for the same reason:
-  they change how Ambio reads the code, not the code.
-- Reopening a project reconciles the tree against disk through the same
-  reindex path the watcher uses, so work done while Ambio was closed produces
-  a true delta. Once the catch-up burst settles, the guarded live classifier
-  may place new unclassified peers; authored systems and existing Floor
-  layouts remain untouched.
+- An unassigned file has no system boundary to cross.
+- The first index establishes a baseline for Review Changes.
+- Reopening reconciles the tree through the same reindex path as the watcher,
+  so work done while Ambio was closed appears in Review Changes. System
+  membership survives edits and recognized file moves.
 - Returning focus to an open Ambio window or opening Review Changes refreshes
   the change history, so new work surfaces without reopening the project.
 
@@ -1288,14 +1279,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 ## Semantic system invariant
 
-- Filesystem directories and filenames never create classifier membership
-  edges and never form a system boundary.
-- Inferred membership comes only from parsed dependency topology, symbol
-  similarity, and git co-change evidence.
-- Moving files between folders without changing those semantic signals cannot
-  change their inferred systems.
-- A single unconnected file remains at the current scope; the classifier must
-  not invent a one-file system.
+- Indexing records files, symbols and dependencies. It creates no semantic
+  systems and assigns no files to systems.
+- An agent or person sets system membership through recorded map edits.
+  Repository frames record Git boundaries without assigning files.
 
 ## Required regression matrix
 

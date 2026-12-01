@@ -1,7 +1,6 @@
 import type {
   AgentAction,
   DbFile,
-  DbSystem,
   DeltaSummary,
   DeltaWorkSession,
   FloorLayout,
@@ -359,15 +358,6 @@ export async function apiUpdateFileSize(fileId: string, w: number, h: number, wo
     body: JSON.stringify({ w, h, workspaceId }),
   })
   if (!res.ok) console.error('[arcdApi] updateFileSize failed', await res.text())
-}
-
-export async function apiUpdateSystem(system: DbSystem): Promise<void> {
-  const res = await fetch(`${archdWsHttp()}/api/systems/${system.id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(system),
-  })
-  if (!res.ok) throw new Error(await res.text() || `Unable to update system (${res.status})`)
 }
 
 export async function apiSaveNodePosition(

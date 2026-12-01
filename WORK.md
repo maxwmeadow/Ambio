@@ -191,10 +191,9 @@ Canvas performance follows [CANVAS_SCALABILITY_PLAN.md](docs/CANVAS_SCALABILITY_
 ## Indexing and languages
 
 - ⬜ `call-resolution` **Fewer false call edges.** Calls are matched by name across the project (`buildCallGraph`), so common names (`get`, `run`) create false edges. Options: import-scoped resolution first, stack-graphs, or LSP where available.
-- ⬜ `index-benchmark` **Benchmark indexing and re-clustering on large repos** (10k, 50k files): time, memory, re-cluster cost (full `git log` read, TF-IDF pairs). Make re-clustering incremental if needed.
-- ⬜ `cluster-quality-tests` **Clustering quality tests.** Only path-invariance is tested; add fixtures with known good groupings.
+- ⬜ `index-benchmark` **Benchmark indexing on large repos** (10k, 50k files): time, memory, and incremental evidence refresh cost.
 - ⬜ `cross-repo-links` **Services in separate repos.** Real systems span repos (frontend, backend, workers). Let a project reference another project's systems/APIs as external nodes, with HTTP/queue contracts linking them (infra plan: team-run services as `api` nodes backed by another workspace).
-- ⬜ `generated-code-detection` **Detect generated code** (protobuf, OpenAPI clients, ORM output) beyond `*.min.*` and exclude or mark it, so it does not distort clustering.
+- ⬜ `generated-code-detection` **Detect generated code** (protobuf, OpenAPI clients, ORM output) beyond `*.min.*` and exclude or mark it, so the index stays focused on authored source.
 - ⬜ `monorepo-workspaces` **Understand monorepo package boundaries** (npm/pnpm workspaces, Go workspaces, Cargo workspaces, Nx/Turborepo) as strong hints for systems, without letting folders define systems.
 
 ## Infrastructure
@@ -270,7 +269,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 - ⏸ `agent-edit-approval-mode` **Approve-only mode for agent meaning edits.** Today (decided 2026-10-01) agent edits apply immediately with history and undo. Someday: a per-project setting for automatic vs approve-only, where agent meaning edits wait as proposals. Very low priority.
 - ⏸ `pdf-docs` PDF text extraction for the documents panel.
-- ⏸ `local-model-feedback` Learn from human corrections to clustering with a small local model.
 - ⏸ `replay-links` Shareable investigation captures (a link instead of a pasted stack trace) - a collaboration feature.
 
 ---
@@ -399,7 +397,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 - ⬜ `sheet-proposals-pre-v6` **Sheets drawn before schema 6 show no pending moves or relationships.** Their moves and relationships were stored before review state existed and read as confirmed (`approval_status` ''/approved). Fine for test projects; if real users have agent-drawn sheets from before, consider marking agent-added elements whose parent differs from the Floor as pending. (2026-10-20, sheet review)
 - ⬜ `show-on-map-beside-properties` **Leave room for the Properties panel when a file chip flies to a node.** Search and To review no longer open Properties (`useShowOnMap(false)`); a file chip in a reply still does, and the view centres as if the panel were not there (the agent panel is handled by `--agent-panel-inset`). (2026-10-19, agent replies)
 - ⬜ `propose-recorded-runs` **Record a Propose and a Build run for `agents-draw-first`.** Codex Propose runs on kohler (2026-10-19/20) drew sheets before code; a recorded run with today's tools (nesting, moves, renames, review) would close that item's Done when. (2026-10-20)
-- ⬜ `windows-concurrent-check-flakes` **Worktree metadata and MCP proposal-placement fixtures can race under concurrent test load.** Full checks on 2026-10-20 missed worktree metadata and saw a rejected move return to a newly inferred cluster instead of the fixture’s original null parent; both pass in isolation. Related to `unassigned-regrouped`. (2026-10-20, chat/sheet validation)
 
 
 New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
@@ -409,7 +406,6 @@ New items go at the bottom: `- ⬜ \`slug\` **Title** - context. (date, source)`
 - ⬜ `hidden-console-live-check` **Trace remaining Windows Terminal windows.** Antigravity catalog probes use sequential pseudoconsole launches. An earlier parallel live refresh showed a Terminal window titled for `agy.exe`. Check actual turns and `/usage` separately. (2026-11-13, Antigravity transcript)
 - ⬜ `agent-permission-modes` **Let users choose how much an agent Ambio runs may do, per agent and per mode.** Today every agent Ambio starts gets full access (decision 2026-10-19): Build unrestricted (Claude `bypassPermissions`, Codex `danger-full-access`, Copilot `--yolo`, Antigravity print `--dangerously-skip-permissions`, other ACP all approved; Antigravity ACP uses the human permission desk since 2026-11-04); Ask/Propose keep commands without file editing where possible. Wanted: Ambio-side levels, e.g. *Ask me* (routed through the existing permission desk: `/api/agent/permission`, Claude's `--permission-prompt-tool mcp__ambio__approve_action`, ACP `session/request_permission`), *Auto* (each agent's own auto mode: Claude `auto`, Codex `--approve-for-me` with `workspace-write`, Antigravity `--mode auto`; Copilot has none beyond `--allow-all-tools` with project paths), *Full access* (today's). Chosen in Settings → Agents and beside the model picker; remembered per agent; guides and readiness say the level in force; a level an agent cannot honour is said, not silently widened. Needs live tests per agent of what each mode refuses headless. (2026-10-19, Max) **Progress (2026-11-04):** Claude Code done (decision 2026-11-04): `AgentAccess` levels in `DeliveryHost.access` / `DeliveryRequest.access`, chosen in `AgentAccessMenu` beside the request type (since 2026-11-05: in the agent's guide and Settings → Agents, none preselected). Headless Claude 2.1.198 asks for edits and commands in `default`, commands only in `acceptEdits`, nothing ordinary in `auto`, and `dontAsk` refuses everything not pre-allowed. Native Codex joined the same menu with Ask me and Full access (decision 2026-11-04, controls unified); qualified Codex 0.162.1 now also offers native Auto, with bounded Windows sandbox profiles (2026-11-05, `codex/unify-codex`). Exec Codex offers none. **Left:** Codex Allow edits and additional CLI/platform qualification; Copilot and the other ACP agents (Antigravity ACP already asks through the desk but has no level choice); readiness naming the level in force; precise per-agent explanations (Ask me does not ask for every read; Ask/Propose's edit-tool block does not make shell commands read-only).
 
-- ⬜ `unassigned-regrouped` **Files taken out of every system can be regrouped by the clusterer.** Unassigned files are classifier-managed, so ungrouping a top-level system or dragging a file to empty canvas may be undone by the next cluster pass. Decide whether a human "unassign" should pin the file as deliberately unsorted. (2026-10-01, meaning-edits-recorded)
 - ⬜ `readme-screenshots` **README screenshots** of the Floor, a sheet and Review Changes, once the rename and theme settle. (2026-09-30, docs cleanup)
 - ⬜ `draw-first-editor-smoke` **Live draw-first trials on the other supported hosts** - use the host matrix in `docs/testing/AGENTS_DRAW_FIRST.md`; record plan-before-code, human approval, existing-plan reuse, and a small fix without a new sheet. Copilot CLI has an opt-in trial; editor/Desktop runs still need a real host. (2026-09-30, agents-draw-first implementation)
 
@@ -517,6 +513,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-01 `agent-driven-mapping` Retired automatic systems and assignments on initial index, watcher bursts, and reopen. Schema 20 preserves evidence and authored maps. Repository frames remain Git boundaries. Supersedes `cluster-quality-tests`, `local-model-feedback`, and `unassigned-regrouped`. (`codex/agent-driven-mapping`)
 - 2026-11-30 `source-control-polish` Simplified the branch header, made the commit message grow with its contents, moved systems into file tooltips, and routed the header editor button to Code. (`codex/source-control-polish`)
 - 2026-11-30 `unsorted-parity` Shared live Floor placement rules with the agent's Unsorted read. Reprojected file placement when an inferred system becomes visible. Renderer and MCP regressions cover the assignment sequence. (`codex/unsorted-parity`)
 - 2026-11-30 `windows-archd-suite-stall` The full uncached Windows daemon suite passed with per-test output (596 passed, 11 skipped). The saved log also confirmed that the earlier isolated API run had printed PASS before its command was stopped. (`codex/chat-connections`)

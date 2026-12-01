@@ -8,9 +8,7 @@ import (
 	"ambio.local/archd/internal/indexer"
 )
 
-// Two repositories whose files share a vocabulary (payments, orders) would
-// cluster together if the classifier saw one folder. Each must stay under its
-// own repository's frame.
+// The repositories contain related source without sharing architecture.
 func newRepositoriesFolder(t *testing.T) string {
 	t.Helper()
 	parent := t.TempDir()
@@ -43,65 +41,36 @@ func newRepositoriesFolder(t *testing.T) string {
 	return parent
 }
 
-func TestEachRepositoryIsClusteredUnderItsOwnFrame(t *testing.T) {
+func TestRepositoryFramesDoNotAssignFiles(t *testing.T) {
 	parent := newRepositoriesFolder(t)
 	server := openCheckoutServer(t, t.TempDir(), parent)
 	t.Cleanup(func() { server.closeDB("ws") })
 	settleCheckout(server)
 	sqlDB, _ := server.dbFor("ws")
 	waitForWorktreeTest(t, "repository frames", func() bool {
-		return !indexer.NeedsRepositoryFrames(sqlDB, server.mustRoot(t))
+		systems, _ := db.GetSystems(sqlDB, "ws")
+		return len(systems) == 2
 	})
 
 	systems, err := db.GetSystems(sqlDB, "ws")
 	if err != nil {
 		t.Fatal(err)
 	}
-	byID := map[string]db.System{}
-	frames := map[string]string{}
 	for _, system := range systems {
-		byID[system.ID] = system
-		if system.Kind == indexer.RepositorySystemKind {
-			if system.ParentID != nil {
-				t.Errorf("frame %s is nested", system.Name)
-			}
-			frames[system.ID] = system.Name
+		if system.Kind != indexer.RepositorySystemKind || system.Source != "repository" || system.ParentID != nil {
+			t.Fatalf("expected a Git frame, got %#v", system)
 		}
-	}
-	if len(frames) != 2 {
-		t.Fatalf("frames = %v, want web and api", frames)
-	}
-	frameOf := func(systemID string) string {
-		for id := systemID; id != ""; {
-			if name, ok := frames[id]; ok {
-				return name
-			}
-			system := byID[id]
-			if system.ParentID == nil {
-				return ""
-			}
-			id = *system.ParentID
-		}
-		return ""
 	}
 	files, err := db.GetFilesByRoot(sqlDB, server.focusedRootID(t))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(files) != 9 {
+		t.Fatalf("indexed %d files, want 9", len(files))
+	}
 	for _, file := range files {
-		want := ""
-		switch {
-		case len(file.RelPath) > 4 && file.RelPath[:4] == "web/":
-			want = "web"
-		case len(file.RelPath) > 4 && file.RelPath[:4] == "api/":
-			want = "api"
-		}
-		got := ""
 		if file.SystemID != nil {
-			got = frameOf(*file.SystemID)
-		}
-		if got != want {
-			t.Errorf("%s sits under %q, want %q", file.RelPath, got, want)
+			t.Errorf("%s was automatically assigned to %q", file.RelPath, *file.SystemID)
 		}
 	}
 }
@@ -114,7 +83,8 @@ func TestAMapFromBeforeFramesGainsThemWhenReopened(t *testing.T) {
 	settleCheckout(first)
 	firstDB, _ := first.dbFor("ws")
 	waitForWorktreeTest(t, "repository frames", func() bool {
-		return !indexer.NeedsRepositoryFrames(firstDB, first.mustRoot(t))
+		systems, _ := db.GetSystems(firstDB, "ws")
+		return len(systems) == 2
 	})
 	if _, err := firstDB.Exec(`DELETE FROM systems WHERE kind = ?`, indexer.RepositorySystemKind); err != nil {
 		t.Fatal(err)
@@ -125,23 +95,7 @@ func TestAMapFromBeforeFramesGainsThemWhenReopened(t *testing.T) {
 	t.Cleanup(func() { server.closeDB("ws") })
 	sqlDB, _ := server.dbFor("ws")
 	waitForWorktreeTest(t, "frames after reopening", func() bool {
-		return !indexer.NeedsRepositoryFrames(sqlDB, server.mustRoot(t))
+		systems, _ := db.GetSystems(sqlDB, "ws")
+		return len(systems) == 2
 	})
-}
-
-func (s *Server) mustRoot(t *testing.T) db.Root {
-	t.Helper()
-	sqlDB, _ := s.dbFor("ws")
-	rootID := s.focusedRootID(t)
-	roots, err := db.GetActiveRoots(sqlDB, "ws")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, root := range roots {
-		if root.ID == rootID {
-			return root
-		}
-	}
-	t.Fatal("the Floor's root is gone")
-	return db.Root{}
 }

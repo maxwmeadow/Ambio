@@ -38,7 +38,7 @@ func TestAProjectOpenedWithoutTheAppIsWatched(t *testing.T) {
 		db.UpsertWorkspace(sqlDB, db.Workspace{ID: "ws", Name: "shop"}),
 		db.UpsertRoot(sqlDB, root),
 		indexer.IndexRoot(sqlDB, hub.New(), root, nil),
-		db.MarkRootIndexed(sqlDB, root.ID, indexer.ClassifierVersion),
+		db.MarkRootIndexed(sqlDB, root.ID, indexer.SemanticEvidenceVersion),
 	} {
 		if step != nil {
 			t.Fatal(step)

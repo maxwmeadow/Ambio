@@ -139,7 +139,7 @@ removes the race instead of tuning debounce timers.
 | Shape | How Ambio treats it |
 |---|---|
 | One repo, one checkout (most users) | Looks exactly like today, plus a quiet branch chip. Branch switches no longer pollute Review Changes. |
-| Plain folder, no git | Everything works: history comes from the journal, which never needed git. The chip reads "No Git" in muted text and offers nothing pushy. Clustering loses co-change weight only. If `.git` appears (the root watcher sees it), Ambio starts tracking branches immediately. |
+| Plain folder, no git | Everything works: history comes from the journal, which never needed git. The chip reads "No Git" in muted text and offers nothing pushy. If `.git` appears (the root watcher sees it), Ambio starts tracking branches immediately. |
 | Unborn repository (`git init`, no commits) | A branch with "no commits yet". Collisions and branch review explain that they need a first commit, instead of showing "git unavailable". |
 | Detached HEAD | The chip shows `abc1234 (detached)`; everything else works. |
 | Worktrees of one repository | One project. Each worktree is a checkout; the focused one is the Floor, the others are overlays. Worktrees outside the project folder (agent-managed) are found through `git worktree list`, as today. |
@@ -148,10 +148,9 @@ removes the race instead of tuning debounce timers.
 | Folders added from different places (File → Add Folder to Project…) | Same as above: each added folder is a repository. This is the held `multi-root-projects` work, now with a shape. |
 | Submodule | A nested repository, shown pinned to its commit (`vendor/sdk @ 1a2b3c4`). Its branch moves only when the parent repository moves the pin. |
 
-With more than one repository, the Floor's top level groups by repository: a
-frame per repository, like the hosting frames. Clustered systems never span
-repositories, though a human or agent may group across them as a meaning
-edit. Relationships between repositories are drawn when they resolve: an
+With more than one repository, the Floor shows a frame per repository.
+People and agents can explicitly group files across repositories.
+Relationships between repositories are drawn when they resolve: an
 import that reaches the other repository today; later a shared package, an
 HTTP client to a detected service, or infrastructure both use (DECISIONS
 2026-10-21).

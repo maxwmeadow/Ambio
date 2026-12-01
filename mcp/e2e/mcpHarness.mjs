@@ -47,7 +47,7 @@ function freePort() {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-/** A tiny two-system fixture: enough for clustering to find a boundary. */
+/** A small fixture with real imports inside two source folders. */
 function writeFixture(dir) {
   mkdirSync(join(dir, 'storage'), { recursive: true })
   mkdirSync(join(dir, 'api'), { recursive: true })

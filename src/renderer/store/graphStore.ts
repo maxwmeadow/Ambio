@@ -28,7 +28,7 @@ import type {
 import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
 import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
 import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
-import { floorSystemId, isAuthoredSystem, isShownSystem, withheldSystemHomes } from '../../shared/floorPlacement.ts'
+import { isAuthoredSystem, isShownSystem } from '../../shared/floorPlacement.ts'
 import { projectAwaitsMapping } from '../../shared/projectLifecycle.ts'
 import {
   CASE_EVENT_TYPES,
@@ -224,7 +224,7 @@ interface GraphState {
 
   // Graph data (matches Go CanvasSnapshot)
   systems: DbSystem[]
-  files: FloorFile[]
+  files: DbFile[]
   infraNodes: DbInfraNode[]
   /** Contract items, requirements and unattributed evidence (GET /api/infra). */
   infraContents: InfraContent[]
@@ -397,42 +397,9 @@ interface GraphState {
    * swallowed - the bin should pulse once per file, not once per burst.
    */
   unsortedArrivalKey: number
-  withheldSystems: ReadonlyMap<string, DbSystem>
-  withheldSystemHomes: ReadonlyMap<string, string | null>
 
   getFile: (id: string) => DbFile | undefined
   getSystem: (id: string) => DbSystem | undefined
-}
-
-// Keep the indexed assignment when files are drawn under an ancestor or in
-// Unsorted, so a system patch can recalculate their placement.
-type FloorFile = DbFile & { indexedSystemId?: string }
-
-function projectFileHome(
-  file: FloorFile,
-  homes: ReadonlyMap<string, string | null>,
-  indexedSystemId = file.indexedSystemId ?? file.systemId,
-): FloorFile {
-  const systemId = floorSystemId(indexedSystemId, homes)
-  const withheldId = systemId !== indexedSystemId ? indexedSystemId : null
-  if ((file.systemId ?? null) === systemId && file.indexedSystemId === (withheldId ?? undefined)) return file
-  const { indexedSystemId: _, ...rest } = file
-  return { ...rest, systemId, ...(withheldId ? { indexedSystemId: withheldId } : {}) }
-}
-
-function projectSystemChange(
-  files: FloorFile[],
-  systems: DbSystem[],
-  withheldSystems: ReadonlyMap<string, DbSystem>,
-) {
-  const homes = withheldSystemHomes([...systems, ...withheldSystems.values()])
-  const projected = files.map(file => projectFileHome(file, homes))
-  return {
-    systems,
-    withheldSystems,
-    withheldSystemHomes: homes,
-    files: projected.some((file, i) => file !== files[i]) ? projected : files,
-  }
 }
 
 /**
@@ -855,8 +822,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     return {
       currentProject: project,
       systems: [],
-      withheldSystems: new Map(),
-      withheldSystemHomes: new Map(),
       files: [],
       infraNodes: [],
       infraContents: [],
@@ -887,22 +852,9 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   applySnapshot: (snap) => traceSync('snapshot.store', () => {
     const systems = snap.systems ?? []
-    const homes = withheldSystemHomes(systems)
     set({
-      // Inferred groupings never reach the canvas. The indexer clusters files by
-      // import topology and names each pile after its most frequent symbol, which
-      // produces boxes called Bar, Lane, Phase and Cochange - words that are real
-      // and describe nothing. Drawing those as your architecture teaches people to
-      // distrust the map before an agent has had a chance to make it true, and the
-      // confusion costs more than the empty space it fills.
-      //
-      // Until someone authors the architecture, the Floor shows the files
-      // themselves. Clustering still runs and its output still serves layout and
-      // evidence; it simply no longer claims to be the answer.
       systems: systems.filter(isShownSystem),
-      withheldSystems: new Map(systems.filter(system => !isShownSystem(system)).map(system => [system.id, system])),
-      withheldSystemHomes: homes,
-      files: (snap.files ?? []).map(file => projectFileHome(file, homes)),
+      files: snap.files ?? [],
       infraNodes: snap.infraNodes ?? [],
       dependencies: snap.dependencies ?? [],
       floorLayouts: snap.floorLayouts ?? [],
@@ -922,8 +874,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const nextFx = { ...state.nodeFx }
     const pendingDeletionIds = new Set(Object.keys(state.pendingFileDeletions))
     const systems = snap.systems ?? []
-    const homes = withheldSystemHomes(systems)
-    const nextFiles = (snap.files ?? []).filter(file => !pendingDeletionIds.has(file.id)).map(file => projectFileHome(file, homes))
+    const nextFiles = (snap.files ?? []).filter(file => !pendingDeletionIds.has(file.id))
     const nextDependencies = (snap.dependencies ?? state.dependencies)
       .filter(dependency => !pendingDeletionIds.has(dependency.src) && !pendingDeletionIds.has(dependency.dst))
     const nextFloorLayouts = (snap.floorLayouts ?? state.floorLayouts)
@@ -934,8 +885,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }, 0)
     const animateIndividualFiles = shouldAnimateIndividualClassification(classificationMoveCount)
 
-    // The same authored-only rule as applySnapshot and system:upserted, or a
-    // re-classification would put the clusterer's guesses back on the canvas.
+    // Apply the same system visibility rule to the watcher batch as to a snapshot.
     const shownSystems = systems.filter(isShownSystem)
     for (const system of shownSystems) {
       if (previousSystems.has(system.id)) continue
@@ -965,8 +915,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const nextSystemIds = new Set(shownSystems.map(system => system.id))
     return {
       systems: shownSystems,
-      withheldSystems: new Map(systems.filter(system => !isShownSystem(system)).map(system => [system.id, system])),
-      withheldSystemHomes: homes,
       files: nextFiles,
       infraNodes: snap.infraNodes ?? state.infraNodes,
       dependencies: nextDependencies,
@@ -1027,40 +975,31 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     set((state) => {
       switch (patch.type) {
         case 'system:upserted': {
-          const sys = patch.payload as DbSystem
-          const exists = state.systems.some(s => s.id === sys.id)
-          const shown = isShownSystem(sys)
-          if (exists && shown) {
-            return { systems: state.systems.map(system => system.id === sys.id ? sys : system) }
+          const system = patch.payload as DbSystem
+          const exists = state.systems.some(item => item.id === system.id)
+          if (!isShownSystem(system)) {
+            return exists ? { systems: state.systems.filter(item => item.id !== system.id) } : state
           }
-          const hidden = state.withheldSystems.get(sys.id)
-          if (!shown && hidden && hidden.parentId === sys.parentId) return state
-          const withheldSystems = new Map(state.withheldSystems)
-          if (shown) withheldSystems.delete(sys.id)
-          else withheldSystems.set(sys.id, sys)
-          const systems = shown ? [...state.systems, sys] : state.systems.filter(system => system.id !== sys.id)
-          const projected = projectSystemChange(state.files, systems, withheldSystems)
-          if (!shown) return projected
+          if (exists) {
+            return { systems: state.systems.map(item => item.id === system.id ? system : item) }
+          }
           const key = nextFxKey()
-          scheduleFxExpiry(sys.id, key)
-          return { ...projected, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
+          scheduleFxExpiry(system.id, key)
+          return { systems: [...state.systems, system], nodeFx: { ...state.nodeFx, [system.id]: { kind: 'enter', key } } }
         }
         case 'system:deleted': {
           const { id } = patch.payload as { id: string }
           const next = new Set(state.expandedSystemIds)
           next.delete(id)
-          const withheldSystems = new Map(state.withheldSystems)
-          withheldSystems.delete(id)
-          const systems = state.systems.filter(system => system.id !== id)
           return {
-            ...projectSystemChange(state.files, systems, withheldSystems),
+            systems: state.systems.filter(system => system.id !== id),
             expandedSystemIds: next,
           }
         }
         case 'file:updated': {
           const payload = patch.payload as DbFile | FileUpdatePatch
           const wrapped = 'file' in payload
-          const file = projectFileHome(wrapped ? payload.file : payload, state.withheldSystemHomes)
+          const file = wrapped ? payload.file : payload
           // Its symbols may have changed with it; the card fetches them again.
           if (state.currentProject) forgetFileSymbols(state.currentProject.id, file.id)
           const exists = state.files.some(f => f.id === file.id)
@@ -1081,8 +1020,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // drawing spends the signal on nothing, so the bin gets it instead.
           // The bin is where the file actually went, and that is what the
           // animation is for: telling you where to look.
-          // "Nobody placed it" includes a clusterer's guess: a system_id that
-          // points at a withheld inferred system is not a place on the canvas.
           const waitingForMap = fxKind === 'enter' && projectAwaitsMapping(state.currentProject, state.systems.some(isAuthoredSystem))
           if (fxKind === 'enter' && (waitingForMap ? isCanvasSourceFile(file)
             : !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository'))) {
@@ -1241,12 +1178,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           }
         }
         case 'file:assigned': {
-          const { fileId, systemId: indexedSystemId } = patch.payload as { fileId: string; systemId: string | null }
+          const { fileId, systemId } = patch.payload as { fileId: string; systemId: string | null }
           const previous = state.files.find(file => file.id === fileId)
           if (!previous) return state
-          const assigned = projectFileHome(previous, state.withheldSystemHomes, indexedSystemId)
-          const files = state.files.map(file => file.id === fileId ? assigned : file)
-          const { systemId } = assigned
+          const files = state.files.map(file => file.id === fileId ? { ...file, systemId } : file)
           if (previous.systemId === systemId || !hasShownSystem(state.systems, systemId)) {
             return { files }
           }
@@ -1373,8 +1308,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   selectedInfraId: null,
   setSelectedInfra: (id) => set({ selectedInfraId: id }),
   unsortedArrivalKey: 0,
-  withheldSystems: new Map(),
-  withheldSystemHomes: new Map(),
 
   getFile: (id) => get().files.find(f => f.id === id),
   getSystem: (id) => get().systems.find(s => s.id === id),

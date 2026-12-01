@@ -32,7 +32,7 @@ export function* numericGeometryInputSteps(systems: DbSystem[], files: DbFile[],
     input.systems.push({
       id, parentId, positionX: authored.has(id) ? 0 : positionX, positionY: authored.has(id) ? 0 : positionY,
       width: authored.has(id) ? null : width, height: authored.has(id) ? null : height,
-      inferredRepository: repairRepositoryOverlaps && kind === 'repository' && source === 'cluster',
+      inferredRepository: repairRepositoryOverlaps && kind === 'repository' && source === 'repository',
     })
     if ((++work & 255) === 0) yield
   }

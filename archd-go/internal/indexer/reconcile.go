@@ -74,11 +74,6 @@ func collectSourcePaths(root db.Root, ignoredPaths []string) ([]string, error) {
 // what the watcher would have seen, through the exact same ReindexFile and
 // RemoveFile paths, so journaling, choreography, and broadcasts all behave
 // identically to a live edit.
-//
-// After the file catch-up settles, it runs the same guarded live-classification
-// pass the watcher schedules after a burst. ClusterLive only acts when new
-// unclassified files have enough semantic evidence to form a useful group; its
-// reconciliation preserves authored systems and existing Floor layouts.
 func ReconcileRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) (changed int, err error) {
 	return reconcileRoot(sqlDB, h, root, ignoredPaths, false)
 }
@@ -171,11 +166,6 @@ func reconcileRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []strin
 	}
 
 	if changed > 0 {
-		if classified, classifyErr := ClusterLive(sqlDB, root); classifyErr != nil {
-			return changed, classifyErr
-		} else if classified {
-			log.Printf("[reconcile] root %s classified new files after catch-up", root.Path)
-		}
 		log.Printf("[reconcile] root %s caught up: %d files changed while Ambio was closed", root.Path, changed)
 	}
 	return changed, nil

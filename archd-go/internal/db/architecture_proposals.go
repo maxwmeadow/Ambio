@@ -624,7 +624,7 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		}
 	}
 	materializedID := uuid.NewString()
-	if err := yieldPlaceholderNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
+	if err := yieldRepositoryFrameNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO systems(id,workspace_id,name,parent_id,source,description,depth,created_at,updated_at) VALUES(?,?,?,?,'agent',?,?,?,?)`, materializedID, workspaceID, system.Name, parentID, system.Description, system.Depth, now, now); err != nil {
@@ -711,70 +711,24 @@ func bumpFloorLayoutRevisionTx(tx *sql.Tx, workspaceID string) error {
 	return err
 }
 
-// pruneEmptyClassifierSystemsTx removes the provisional classifier scaffolding
-// that a reviewed proposal has superseded. Proposal memberships move files into
-// authored systems, but the old cluster tree can otherwise remain as empty
-// shells until a later live-clustering pass. That delayed cleanup is not code
-// drift and must not become a Morning Delta asking the user to review the map
-// they just approved.
-//
-// Delete empty leaves repeatedly so a classifier parent survives whenever it
-// still contains a file or any authored/classifier child. The systems delete
-// trigger removes their obsolete Floor layouts in the same transaction.
-// yieldPlaceholderNameTx moves a classifier placeholder out of the way of an
-// approved system that wants its name. Indexing names placeholders after
-// folders ("Tax" for tax/), and an agent naming the same responsibility the
-// obvious way then hit the unique-name index: finalize failed on the last
-// step of onboarding. The placeholder keeps its files under a suffixed name
-// until they move into the approved system, and is pruned once empty.
-func yieldPlaceholderNameTx(tx *sql.Tx, workspaceID string, parentID *string, name string, now int64) error {
-	parent := ""
-	if parentID != nil {
-		parent = *parentID
-	}
-	var placeholderID string
+// A repository frame yields its name to an approved architecture system.
+func yieldRepositoryFrameNameTx(tx *sql.Tx, workspaceID string, parentID *string, name string, now int64) error {
+	var frameID string
 	err := tx.QueryRow(`SELECT id FROM systems
-		WHERE workspace_id=? AND COALESCE(parent_id,'')=? AND name=? AND source IN ('cluster','directory')`,
-		workspaceID, parent, name).Scan(&placeholderID)
+		WHERE workspace_id=? AND COALESCE(parent_id,'')=COALESCE(?,'') AND name=? AND source='repository'`,
+		workspaceID, parentID, name).Scan(&frameID)
 	if err == sql.ErrNoRows {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	suffix := " (auto)"
-	if len(placeholderID) >= 6 {
-		suffix = " (auto " + placeholderID[:6] + ")"
+	frameName, err := availableSystemName(tx, workspaceID, parentID, name, " (repository)")
+	if err != nil {
+		return err
 	}
-	_, err = tx.Exec(`UPDATE systems SET name=?, updated_at=? WHERE id=?`, name+suffix, now, placeholderID)
+	_, err = tx.Exec(`UPDATE systems SET name=?, updated_at=? WHERE id=?`, frameName, now, frameID)
 	return err
-}
-
-func pruneEmptyClassifierSystemsTx(tx *sql.Tx, workspaceID string) (int64, error) {
-	var total int64
-	for {
-		result, err := tx.Exec(`
-			DELETE FROM systems
-			WHERE workspace_id=?
-			  AND source IN ('cluster','directory')
-			  AND NOT EXISTS (
-				SELECT 1 FROM files WHERE files.system_id=systems.id
-			  )
-			  AND NOT EXISTS (
-				SELECT 1 FROM systems child WHERE child.parent_id=systems.id
-			  )`, workspaceID)
-		if err != nil {
-			return total, err
-		}
-		removed, err := result.RowsAffected()
-		if err != nil {
-			return total, err
-		}
-		total += removed
-		if removed == 0 {
-			return total, nil
-		}
-	}
 }
 
 func DecideArchitectureProposalSystem(database *sql.DB, proposalID, workspaceID, systemKey string, revision int, decision ArchitectureProposalDecision) (*ArchitectureProposalSystem, error) {
@@ -997,11 +951,7 @@ func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID stri
 	if err := recordProposalHostsTx(tx, workspaceID, systems); err != nil {
 		return nil, fmt.Errorf("record where systems run: %w", err)
 	}
-	prunedClassifierSystems, err := pruneEmptyClassifierSystemsTx(tx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("prune superseded classifier systems: %w", err)
-	}
-	if wroteFloorLayout || prunedClassifierSystems > 0 {
+	if wroteFloorLayout {
 		if err := bumpFloorLayoutRevisionTx(tx, workspaceID); err != nil {
 			return nil, err
 		}

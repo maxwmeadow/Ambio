@@ -318,11 +318,6 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 	}
 	b.systems[id] = system
 	b.upserted[id] = true
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return "", nil, err
-		}
-	}
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemCreated, SubjectID: id, SubjectLabel: name,
 	}, map[string]any{"parentId": parentID, "parentName": b.nameOf(parentID)})
@@ -355,10 +350,6 @@ func (b *meaningBatch) rename(systemID, name string) ([]int64, error) {
 	from := system.Name
 	system.Name = name
 	if err := b.writeSystem(system); err != nil {
-		return nil, err
-	}
-	// A renamed cluster is a boundary someone has now spoken for.
-	if err := b.adopt(systemID); err != nil {
 		return nil, err
 	}
 	eventID, err := b.journal(StructuralEvent{
@@ -401,14 +392,6 @@ func (b *meaningBatch) nest(systemID string, parentID *string) ([]int64, error) 
 	from := system.ParentID
 	if err := b.reparent(system, parentID); err != nil {
 		return nil, err
-	}
-	if err := b.adopt(systemID); err != nil {
-		return nil, err
-	}
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return nil, err
-		}
 	}
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemNested, SubjectID: systemID, SubjectLabel: system.Name,
@@ -471,11 +454,6 @@ func (b *meaningBatch) assign(fileIDs []string, systemID string) ([]int64, error
 		}
 		events = append(events, eventID)
 	}
-	if target != nil && len(events) > 0 {
-		if err := b.adopt(systemID); err != nil {
-			return nil, err
-		}
-	}
 	return events, nil
 }
 
@@ -499,9 +477,6 @@ func (b *meaningBatch) merge(sourceID, intoID string) ([]int64, error) {
 		return nil, err
 	}
 	if err := b.deleteSystem(sourceID); err != nil {
-		return nil, err
-	}
-	if err := b.adopt(intoID); err != nil {
 		return nil, err
 	}
 	snapshot["movedFileIds"] = movedFiles
@@ -529,11 +504,6 @@ func (b *meaningBatch) ungroup(systemID string) ([]int64, error) {
 	}
 	if err := b.deleteSystem(systemID); err != nil {
 		return nil, err
-	}
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return nil, err
-		}
 	}
 	snapshot["movedFileIds"] = movedFiles
 	snapshot["movedSystemIds"] = movedSystems
@@ -602,7 +572,7 @@ func (b *meaningBatch) system(id string) (*System, error) {
 		return nil, meaningErr("systemId is required")
 	}
 	system, ok := b.systems[id]
-	if !ok {
+	if !ok || isRetiredSystemSource(system.Source) {
 		return nil, meaningErr("system %s is not in this project", id)
 	}
 	return system, nil
@@ -636,31 +606,6 @@ func (b *meaningBatch) isWithin(candidate, ancestor string) bool {
 		id = system.ParentID
 	}
 	return false
-}
-
-// adopt marks a system and its ancestors as authored by this actor, so the
-// classifier can never prune or rewrite a boundary someone has spoken for.
-// Systems another person or agent authored keep their source.
-func (b *meaningBatch) adopt(systemID string) error {
-	seen := map[string]bool{}
-	for id := &systemID; id != nil; {
-		if seen[*id] {
-			return nil
-		}
-		seen[*id] = true
-		system, ok := b.systems[*id]
-		if !ok {
-			return nil
-		}
-		if system.Source == "cluster" || system.Source == "directory" {
-			system.Source = b.actor.source()
-			if err := b.writeSystem(system); err != nil {
-				return err
-			}
-		}
-		id = system.ParentID
-	}
-	return nil
 }
 
 func (b *meaningBatch) writeSystem(system *System) error {
@@ -791,7 +736,7 @@ func (b *meaningBatch) describeForUndo(system *System) map[string]any {
 	return map[string]any{
 		"name": system.Name, "source": system.Source, "description": system.Description,
 		"parentId": system.ParentID, "parentName": b.nameOf(system.ParentID),
-		"color": system.Color,
+		"color": system.Color, "kind": system.Kind,
 	}
 }
 

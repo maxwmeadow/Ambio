@@ -28,7 +28,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 19 // 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 20 // 20: Retire indexed system guesses; 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -167,7 +167,7 @@ func migrate(db *sql.DB) error {
 		workspace_id  TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
 		name          TEXT NOT NULL,
 		parent_id     TEXT REFERENCES systems(id) ON DELETE SET NULL,
-		source        TEXT NOT NULL DEFAULT 'cluster',   -- 'cluster'|'user'|'agent'
+		source        TEXT NOT NULL DEFAULT 'user',      -- 'user'|'agent'|'repository'
 		color         TEXT,
 		description   TEXT,
 		agent_notes   TEXT,
@@ -1057,10 +1057,12 @@ func migrate(db *sql.DB) error {
 		return fmt.Errorf("orphaned dependency sweep: %w", err)
 	}
 
-	_, err = db.Exec(`
+	if _, err := db.Exec(`
 		CREATE UNIQUE INDEX IF NOT EXISTS systems_unique_name
-			ON systems(workspace_id, COALESCE(parent_id, ''), name)`)
-	return err
+			ON systems(workspace_id, COALESCE(parent_id, ''), name)`); err != nil {
+		return err
+	}
+	return retireInferredSystems(db)
 }
 
 // migrateProposalMembershipDeletes lets a file that a proposal assigned be

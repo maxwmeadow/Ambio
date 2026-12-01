@@ -1858,12 +1858,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
     if (!workspaceId || previous === systemId) return
     useGraphStore.setState(current => ({
-      files: current.files.map(file => file.id === fileId ? { ...file, systemId, indexedSystemId: undefined } : file),
+      files: current.files.map(file => file.id === fileId ? { ...file, systemId } : file),
     }))
     void apiAssignFile(fileId, systemId, workspaceId).catch(error => {
       console.error('[bins] could not move file', error)
       useGraphStore.setState(current => ({
-        files: current.files.map(file => file.id === fileId ? { ...file, systemId: previous, indexedSystemId: known?.indexedSystemId } : file),
+        files: current.files.map(file => file.id === fileId ? { ...file, systemId: previous } : file),
       }))
     })
   }, [holdCameraForGesture])
@@ -1992,7 +1992,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     )) return
 
     useGraphStore.setState(current => ({
-      files: current.files.map(item => item.id === nodeId ? { ...item, systemId: null, indexedSystemId: previousSystem ? undefined : item.indexedSystemId } : item),
+      files: current.files.map(item => item.id === nodeId ? { ...item, systemId: null } : item),
       floorLayouts: current.floorLayouts.filter(
         item => !(item.nodeType === 'file' && item.nodeId === nodeId),
       ),
@@ -2001,7 +2001,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       console.error('[bins] could not return file to the bin', error)
       useGraphStore.setState(current => ({
         files: current.files.map(item =>
-          item.id === nodeId ? { ...item, systemId: previousSystem, indexedSystemId: file.indexedSystemId } : item),
+          item.id === nodeId ? { ...item, systemId: previousSystem } : item),
         floorLayouts: previousLayouts,
       }))
     }

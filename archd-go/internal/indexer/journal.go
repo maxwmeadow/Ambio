@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"log"
 
-	"ambio.local/archd/internal/activity"
 	"ambio.local/archd/internal/db"
 )
 
@@ -190,53 +189,6 @@ func journalFileDeleted(
 			"systemName": systemName,
 		}),
 	})
-}
-
-// journalSystemPlan records births and deaths in the system tree. A system
-// appearing or disappearing is the coarsest drift there is, so it is recorded
-// even though the classifier - not a person - performed the move.
-func journalSystemPlan(
-	sqlDB *sql.DB, root db.Root,
-	before []db.System, after []db.System, removedIDs []string,
-) {
-	// Systems appearing because a branch was checked out are that branch's,
-	// not new; after a pull they arrived with Git.
-	move := activeMove(root.ID)
-	if isQuietRoot(root.ID) || move == moveSwitch {
-		return
-	}
-	existing := make(map[string]db.System, len(before))
-	for _, system := range before {
-		existing[system.ID] = system
-	}
-	actor := activity.ActorFor(root.WorkspaceID)
-	if move == moveGit {
-		actor = activity.ActorGit
-	}
-
-	for _, system := range after {
-		if _, known := existing[system.ID]; known {
-			continue
-		}
-		recordRootEvent(sqlDB, root, db.StructuralEvent{
-			Actor:        actor,
-			Kind:         db.EventSystemCreated,
-			SubjectID:    system.ID,
-			SubjectLabel: system.Name,
-		})
-	}
-	for _, id := range removedIDs {
-		system, known := existing[id]
-		if !known {
-			continue
-		}
-		recordRootEvent(sqlDB, root, db.StructuralEvent{
-			Actor:        actor,
-			Kind:         db.EventSystemDeleted,
-			SubjectID:    system.ID,
-			SubjectLabel: system.Name,
-		})
-	}
 }
 
 // journalRelationships records topology changes. "updated" relationships are

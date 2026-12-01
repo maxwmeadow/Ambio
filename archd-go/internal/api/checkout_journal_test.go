@@ -88,7 +88,7 @@ func checkoutAndSettle(t *testing.T, server *Server, repo string, args ...string
 	settleCheckout(server)
 }
 
-// settleCheckout waits past the watcher's file and classification debounces.
+// settleCheckout waits past the watcher's file and settle debounces.
 func settleCheckout(server *Server) {
 	time.Sleep(2500 * time.Millisecond)
 	server.mu.RLock()
