@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Source Control shows branch search and “Up to date” beside the branch name.
+  Branch-switch errors stay visible above the scrolling branch list.
+
 - The map stays smooth while agents work. An agent's edits no longer send the
   map back to "Preparing map", a file that changes redraws only its own card,
   and the agent panel no longer re-renders the whole conversation on every
