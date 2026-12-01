@@ -4607,8 +4607,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         {/* Pattern color transparent - the drafting line grid is painted by
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
-        <CanvasMiniMap key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
-        {(!isolatedScene || reviewMode) && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
+        <CanvasMiniMap key={`minimap:${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
+        {(!isolatedScene || reviewMode) && <CanvasViewControls key={`controls:${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}
