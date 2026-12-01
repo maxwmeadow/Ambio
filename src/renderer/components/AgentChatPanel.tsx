@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { isTeamWake } from '../../shared/agentTeams'
+import { TeamWakeRow } from './TeamView'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
 import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatMode, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
@@ -169,8 +171,10 @@ export function chatUserTurn(text: string): { text: string; workOrderId?: string
 
 /** The service a conversation uses, as the panel names it. */
 
-export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
+export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, between }: {
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string
+  /** A team's lead: the tasks each turn started, shown after it (AGENT_TEAMS_PLAN §8). */
+  between?: (startedAt: number | undefined, nextAt: number | undefined) => ReactNode
 }) {
   const snapshot = chat.snapshot
   if (!snapshot) return null
@@ -195,13 +199,15 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
-        {said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
+        {said && isTeamWake(said.text) ? <TeamWakeRow text={said.text} at={turn.user?.createdAt} />
+          : said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
         </>}
+        {between?.(turn.user?.createdAt, turns[index + 1]?.user?.createdAt)}
       </article>
     })}
     {snapshot.approvals.map(item => <section key={item.id} className="ambio-inbox__permission" role="group" aria-label={`Permission request: ${item.permission}`}>

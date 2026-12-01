@@ -2,7 +2,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import { join } from 'node:path'
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
-import {
+import { TEAM_WAKE_OPENERS,
   AMBIO_CHAT_CLIENT, validateTeam,
   type AgentTeam, type TeamAttempt, type TeamMember, type TeamResult, type TeamSession, type TeamTask,
 } from '../src/shared/agentTeams.ts'
@@ -502,7 +502,7 @@ export class TeamEngine {
       ].join('\n')
     })
     return [
-      tasks.length ? 'Results from your team.' : 'An update from your team.',
+      tasks.length ? TEAM_WAKE_OPENERS[0] : TEAM_WAKE_OPENERS[1],
       ...notes,
       ...parts,
       tasks.length ? 'Check the work before you answer the person. Use `team` op `send` for follow-ups.' : '',

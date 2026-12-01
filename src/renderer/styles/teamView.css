@@ -1,0 +1,80 @@
+/* A team conversation (components/TeamView.tsx): the team under the title,
+   each task as a card where its lead delegated it, and slim rows where
+   results went back to the lead. Same paper and ink as the turns. */
+
+.ambio-team__header { display: grid; gap: 8px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #c3cfc6; border-radius: 8px; background: #f3f5ef; }
+.ambio-team__header-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; min-width: 0; }
+.ambio-team__header-line strong { color: #213c30; font: 600 13.5px/1.3 var(--font-ui, sans-serif); overflow-wrap: anywhere; }
+.ambio-team__badge { padding: 1px 6px; border: 1px solid #8fb3a1; border-radius: 3px; color: #2f6a5d; font: 700 9px/1.5 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
+.ambio-team__lead { color: #4f5f58; font-size: 12px; }
+.ambio-team__lead small { color: #6b7a72; font-size: 11.5px; }
+.ambio-team__chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.ambio-team__chips button { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 3px 9px; border: 1px solid #c3cfc6; border-radius: 999px; color: #2f4c40; background: #fbfaf6; cursor: pointer; font: 500 11.5px/1.4 var(--font-ui, sans-serif); }
+.ambio-team__chips button:hover { border-color: #7fa08f; }
+.ambio-team__chips button:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
+.ambio-team__chips em { color: #64776d; font-style: normal; }
+.ambio-team__chip-who { min-width: 0; overflow: hidden; color: #4f5f58; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-team__dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #a9b4ad; }
+.ambio-team__chips [data-state='starting'] .ambio-team__dot,
+.ambio-team__chips [data-state='working'] .ambio-team__dot { background: #3c7d76; animation: ambio-team-pulse .9s ease-in-out infinite alternate; }
+.ambio-team__chips [data-state='done'] .ambio-team__dot { background: #4d8b5f; }
+.ambio-team__chips [data-state='waiting-reset'] .ambio-team__dot { background: #c08a2a; }
+.ambio-team__chips [data-state='failed'] .ambio-team__dot { background: #b0412c; }
+@keyframes ambio-team-pulse { from { opacity: 1; } to { opacity: .35; } }
+
+.ambio-team__task { display: grid; gap: 6px; margin: 8px 0 12px 14px; padding: 10px 12px 10px 14px; border: 1px solid #d3dbd3; border-left: 3px solid #8fb3a1; border-radius: 0 8px 8px 0; background: #fbfaf6; min-width: 0; scroll-margin: 12px; }
+.ambio-team__task[data-state='working'],
+.ambio-team__task[data-state='starting'] { border-left-color: #3c7d76; }
+.ambio-team__task[data-state='waiting-reset'] { border-left-color: #c08a2a; }
+.ambio-team__task[data-state='failed'] { border-left-color: #b0412c; }
+.ambio-team__task[data-state='stopped'] { border-left-color: #a9b4ad; }
+.ambio-team__task-head { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.ambio-team__task-head strong { flex: 1; min-width: 0; overflow: hidden; color: #213c30; font: 600 13px/1.4 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
+.ambio-team__role { flex: none; color: #2f6a5d; font: 700 9px/1.5 var(--font-mono, monospace); letter-spacing: .08em; text-transform: uppercase; }
+.ambio-team__state { flex: none; color: #64776d; font-size: 11.5px; }
+.ambio-team__state[data-state='working'],
+.ambio-team__state[data-state='starting'] { color: #2f6a5d; }
+.ambio-team__state[data-state='waiting-reset'] { color: #8a5f12; }
+.ambio-team__state[data-state='failed'] { color: #9b3a2a; }
+.ambio-team__who { margin: 0; color: #4f5f58; font-size: 12px; overflow-wrap: anywhere; }
+.ambio-team__who span { color: #6b7a72; }
+.ambio-team__quiet { margin: 0; color: #6b7a72; font-size: 12px; font-style: italic; }
+.ambio-team__waiting { margin: 0; color: #9b3a2a; font-size: 12px; }
+.ambio-team__task .ambio-turn { margin: 0; }
+.ambio-team__files,
+.ambio-team__brief { color: #4f5f58; font-size: 12px; }
+.ambio-team__files summary,
+.ambio-team__brief summary { cursor: pointer; }
+.ambio-team__files ul { margin: 6px 0; padding-left: 18px; }
+.ambio-team__files code { font: 11px var(--font-mono, monospace); overflow-wrap: anywhere; }
+.ambio-team__brief p { margin: 6px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ambio-team__message { display: grid; gap: 6px; }
+.ambio-team__message textarea { box-sizing: border-box; width: 100%; min-height: 60px; resize: vertical; font: 12.5px/1.5 var(--font-ui, sans-serif); }
+.ambio-team__message div { display: flex; gap: 6px; }
+.ambio-team__error { margin: 0; color: #9b3a2a; font-size: 12px; }
+.ambio-team__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.ambio-team__actions button,
+.ambio-team__message button { padding: 3px 10px; border: 1px solid #c3cfc6; border-radius: 6px; color: #2f4c40; background: #fff; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }
+.ambio-team__actions button:hover:not(:disabled),
+.ambio-team__message button:hover:not(:disabled) { border-color: #7fa08f; }
+.ambio-team__actions button:disabled,
+.ambio-team__message button:disabled { opacity: .55; cursor: default; }
+
+.ambio-team__wake { margin: 4px 0 10px; }
+.ambio-team__wake > button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 6px; border: 0; border-top: 1px dashed #c3cfc6; border-bottom: 1px dashed #c3cfc6; color: #4f6f61; background: transparent; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); text-align: left; }
+.ambio-team__wake > button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ambio-team__wake time { color: #7a8780; font-size: 11px; }
+.ambio-team__wake > button:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
+.ambio-team__wake pre { max-height: 320px; margin: 6px 0 0; padding: 8px 10px; overflow: auto; border-radius: 6px; color: #27332f; background: #f3f5ef; font: 11.5px/1.5 var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.ambio-team__child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 7px 10px; border: 1px solid #c3cfc6; border-radius: 8px; color: #4f5f58; background: #f3f5ef; font-size: 12px; }
+.ambio-team__child button { padding: 2px 9px; border: 1px solid #c3cfc6; border-radius: 6px; color: #2f4c40; background: #fff; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-team__chips [data-state='starting'] .ambio-team__dot,
+  .ambio-team__chips [data-state='working'] .ambio-team__dot { animation: none; }
+}
+@media (max-width: 420px) {
+  .ambio-team__task { margin-left: 4px; }
+  .ambio-team__task-head { flex-wrap: wrap; }
+}

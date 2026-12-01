@@ -40,6 +40,8 @@ export interface StripSession {
   asking?: string
   /** The person pinned it: it stays, first, until unpinned. */
   pinned: boolean
+  /** A team's lead: the agents doing its tasks, nested under its square (AGENT_TEAMS_PLAN §8). */
+  team?: Array<{ agent: string; agentName: string; color: string; title: string; working: boolean }>
 }
 
 export interface SessionInput {
@@ -59,6 +61,8 @@ export interface SessionInput {
   replyAt?: number
   turnStartedAt?: number
   asking?: string
+  /** A team's lead: each task's agent (a client id) and whether it is working. */
+  team?: Array<{ agent: string; title: string; working: boolean }>
 }
 
 /** Squares shown before the rest fold into "+N". */
@@ -111,6 +115,10 @@ export function buildStripSessions(
       ...(checkout ? { rootId: checkout.rootId, branch: checkout.branch || undefined } : {}),
       worktree: !!checkout && !checkout.isPrimary,
       onFloor: !checkout || !floor || checkout.rootId === floor.rootId,
+      ...(input.team?.length ? { team: input.team.map(member => {
+        const who = agentIdentity(member.agent)
+        return { agent: who.id, agentName: who.name, color: who.color, title: member.title, working: member.working }
+      }) } : {}),
     }
   })
   // Pinned squares first, in the order they were pinned; the rest keep their
@@ -175,6 +183,11 @@ export function sessionStatus(session: StripSession, activity?: string): { text:
 
 /** What a square says aloud and in its card. */
 export function sessionSentence(session: StripSession): string {
+  const team = session.team?.length ? `. Team: ${session.team.filter(member => member.working).length} of ${session.team.length} tasks working` : ''
+  return `${stateSentence(session)}${team}`
+}
+
+function stateSentence(session: StripSession): string {
   switch (session.state) {
     case 'needs-you': return session.needs === 1 ? 'Needs you: 1 request waiting' : `Needs you: ${session.needs} requests waiting`
     case 'working': return 'Working'

@@ -118,6 +118,16 @@ test('the strip shows each conversation where it works, oldest first, and what i
   assert.equal(sessionState({ needs: 0, working: false, failed: true, unread: true }), 'failed')
 })
 
+test("a team lead's square carries a dot per task, and says how many are working", () => {
+  const now = 1_000_000
+  const [lead] = buildStripSessions([{ id: 'lead', title: 'Plan login', agent: 'claude-code', startedAt: 1, lastAt: now, working: true, failed: false, unread: false, needs: 0,
+    team: [{ agent: 'antigravity-cli', title: 'Build it', working: true }, { agent: 'codex', title: 'Review it', working: false }] }], snapshot.checkouts, '/repo', now)
+  assert.equal(lead.team.length, 2)
+  assert.equal(lead.team[0].working, true)
+  assert.ok(lead.team[0].color && lead.team[0].agentName)
+  assert.equal(sessionSentence(lead), 'Working. Team: 1 of 2 tasks working')
+})
+
 test('a long strip folds quiet sessions into +N, never one that needs the person', () => {
   const sessions = Array.from({ length: 10 }, (_, index) => ({ id: `s${index}`, state: index === 9 ? 'needs-you' : 'idle' }))
   const { shown, more } = visibleSessions(sessions, 7)

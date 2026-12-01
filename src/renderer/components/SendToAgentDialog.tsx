@@ -21,8 +21,9 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
-import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, teamLead } from '../../shared/agentTeams'
-import { teamSummary, useTeamClients, useTeams } from './AgentTeams'
+import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { teamSummary, useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
+import { TeamHeader, TeamTaskCard, TeamWakeRow } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
@@ -112,6 +113,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const [launching, setLaunching] = useState<{ message: CanvasMessage; hostId: string } | null>(null)
   const [stopping, setStopping] = useState(false)
   const delivery = useAgentDelivery(graph.workspaceId, isOpen || queue.some(item => item.kind === 'delivery'), graph.rootPath)
+  // Team conversations (AGENT_TEAMS_PLAN §8): a task's conversation shows inside its lead's.
+  const teamSessions = useTeamSessions(graph.workspaceId)
+  const teamChildren = useMemo(() => childThreads(teamSessions), [teamSessions])
   const [connectionId, setConnectionId] = useState(() => rememberedChatConnection(graph.workspaceId))
   const selectConnection = (id: string) => {
     setConnectionId(id)
@@ -293,7 +297,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
       return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
-  ].map(entry => {
+  ].filter(entry => !teamChildren.has('chat' in entry && entry.chat ? chatThreadId(entry.id) : entry.id)).map(entry => {
     const preference = preferences[conversationKey(graph.workspaceId, entry.id)]
     return { ...entry, title: preference?.title || entry.title, unread: entry.replyAt > (preference?.readAt ?? 0) }
   }).sort((a, b) => b.lastAt - a.lastAt)
@@ -301,7 +305,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const currentThreadId = retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
   // The session strip beside the map shows every conversation, panel open or
   // folded away: who works, on which checkout, and what waits for the person.
-  const stripSessions: SessionInput[] = entries.map(entry => {
+  const ownStrip: SessionInput[] = entries.map(entry => {
     if (entry.chat) {
       const conversation = chat.conversations.find(item => item.id === entry.id)
       return {
@@ -330,6 +334,24 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       asking: asking?.title,
     }
   })
+  // A lead's square carries its team: one dot per task, working while any task
+  // works, and the questions its agents wait on.
+  const teamTaskLive = (task: TeamTask) => task.state === 'starting' || task.state === 'working'
+  const teamTurns = (session: TeamSession) => {
+    const threads = new Set(session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId)))
+    return new Set(delivery.runs.filter(run => run.threadId && threads.has(run.threadId)).map(run => run.messageId))
+  }
+  const stripSessions: SessionInput[] = ownStrip.map((input, index) => {
+    const entry = entries[index]
+    const led = sessionLedBy(teamSessions, entry.chat ? chatThreadId(entry.id) : entry.id)
+    if (!led?.tasks.length) return input
+    const turns = teamTurns(led)
+    return {
+      ...input, working: input.working || led.tasks.some(teamTaskLive),
+      needs: input.needs + permissions.filter(request => request.messageId && turns.has(request.messageId)).length,
+      team: led.tasks.map(task => ({ agent: task.attempts.at(-1)?.member.client ?? 'agent', title: task.title, working: teamTaskLive(task) })),
+    }
+  })
   useEffect(() => { useAgentSessionStore.getState().publish(graph.workspaceId, stripSessions, currentThreadId, isOpen) })
   useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
   const attention = entries.filter(entry => entry.unread).length
@@ -346,6 +368,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
+  const leadThread = chatCurrent ? chatThreadId(chatCurrent.id) : currentThreadId
+  const ledSession = sessionLedBy(teamSessions, leadThread)
+  const taskHere = leadThread ? teamSessions.flatMap(session => session.tasks.map(task => ({ session, task }))).find(item => item.task.attempts.some(attempt => attempt.threadId === leadThread)) : undefined
+  const teamNames = (member: TeamMember) => memberWords(member, teamClients.clientName, teamClients.connectionName)
+  const openTeamThread = (thread: string) => { setCaseTarget(null); setThreadId(thread.startsWith('chat:') ? thread.slice('chat:'.length) : thread) }
+  const taskCards = (startedAt: number | undefined, nextAt: number | undefined) => ledSession && startedAt !== undefined
+    ? tasksOfTurn(ledSession.tasks, startedAt, nextAt).map(task => <TeamTaskCard key={task.id} session={ledSession} task={task} names={teamNames}
+      hosts={delivery.hosts} runs={delivery.runs} events={delivery.events} onOpen={openTeamThread}
+      replyOf={messageId => sheet.messages.find(message => message.id === messageId)?.reply}
+      requests={thread => {
+        const turns = new Set(delivery.runs.filter(run => run.threadId === thread).map(run => run.messageId))
+        return permissions.filter(request => request.messageId && turns.has(request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)
+      }} />)
+    : null
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
@@ -356,7 +392,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // A team starts a new conversation on its first lead that can run, with
   // that lead's model; the conversation then continues with that agent (AGENT_TEAMS_PLAN §8).
   const teams = useTeams(isOpen)
-  const teamClients = useTeamClients(isOpen && teams.length > 0)
+  const teamClients = useTeamClients(isOpen && (teams.length > 0 || teamSessions.length > 0))
   const pickedValue = hostId
   const chosenTeam = isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined
   const teamLeader = chosenTeam && teamLead(chosenTeam, teamClients.usable)
@@ -832,16 +868,21 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />
-        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel="Ambio chat" />}
+        {ledSession && <TeamHeader session={ledSession} names={teamNames} />}
+        {taskHere && <div className="ambio-team__child" role="note">
+          <span>A {taskHere.task.roleName.toLowerCase()} task for {taskHere.session.team.name}: {taskHere.task.title}</span>
+          <button type="button" onClick={() => openTeamThread(taskHere.session.lead.threadId)}>Back to the lead</button>
+        </div>}
+        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel="Ambio chat" between={ledSession ? taskCards : undefined} />}
         {shown.length === 0 && !chat.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
-        {shown.map(message => {
+        {shown.map((message, index) => {
           const run = latestRun(message.id)
           const opening = launching?.message.id === message.id ? launching : undefined
           const events = run ? delivery.events[run.key] : undefined
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {isTeamWake(turnRequest(message).text) ? <TeamWakeRow text={turnRequest(message).text} at={message.createdAt} /> : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
-          </div>
+          </div>}
           {(() => {
             const unanswered = message.status === 'queued' || message.status === 'delivered'
             const details = (message.reply || message.review?.decision === 'reopened') && agentTurnDetails({ message, workspaceId: graph.workspaceId,
@@ -869,6 +910,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {message.status === 'answered' && !message.reply && <p className="ambio-inbox__notice">This older reply is no longer available.</p>}
           {message.status === 'cancelled' && !run && <small className="ambio-inbox__notice">Stopped</small>}
           {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
+          {taskCards(message.createdAt, shown[index + 1]?.createdAt)}
         </article>})}
         {!caseTarget && queuedForThread.length > 0 && <ul className="ambio-inbox__queue" aria-label="Queued messages">
           {queuedForThread.map(item => {

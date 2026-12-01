@@ -200,3 +200,24 @@ export function teamLead(team: AgentTeam, usable: (member: TeamMember) => boolea
 export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
   return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined
 }
+
+/** How a wake message (the lead being given its team's results) starts, so the view shows it as a slim row. */
+export const TEAM_WAKE_OPENERS = ['Results from your team.', 'An update from your team.'] as const
+export const isTeamWake = (text: string | undefined) => !!text && TEAM_WAKE_OPENERS.some(opener => text.trimStart().startsWith(opener))
+/** The task titles a wake message reports. */
+export function wakeTitles(text: string): string[] {
+  return [...text.matchAll(/^### (.+) \([^()]*, task [^()]+\)$/gm)].map(match => match[1])
+}
+
+/** The tasks a lead's turn started: created after it began and before the next turn. */
+export function tasksOfTurn(tasks: readonly TeamTask[], startedAt: number, nextAt = Infinity): TeamTask[] {
+  return tasks.filter(task => task.createdAt >= startedAt && task.createdAt < nextAt)
+}
+
+/** "Antigravity ran out at 4:10 PM; Codex continued." for a task that changed hands. */
+export function handoffWords(task: TeamTask, name: (member: TeamMember) => string): string | undefined {
+  if (task.attempts.length < 2) return undefined
+  const time = (at?: number) => at ? new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : ''
+  const words = task.attempts.slice(0, -1).map(attempt => `${name(attempt.member)} ${attempt.state === 'out-of-usage' ? 'ran out of usage' : attempt.state === 'stopped' ? 'stopped' : 'failed'}${attempt.endedAt ? ` at ${time(attempt.endedAt)}` : ''}`)
+  return `${words.join('; ')}; ${name(task.attempts.at(-1)!.member)} continued.`
+}
