@@ -1,0 +1,184 @@
+/**
+ * Agent teams (docs/AGENT_TEAMS_PLAN.md): a lead that thinks and executing
+ * roles, each an ordered list of candidates, the first available one used.
+ * Shared by main (store, engine) and the renderer (editor, composer, view).
+ */
+
+/** The client id Ambio chat uses in a team; CLI clients use their CLI_CLIENTS id. */
+export const AMBIO_CHAT_CLIENT = 'ambio-chat'
+/** A composer choice that is a team, not one agent: `team:<id>`. */
+export const TEAM_PREFIX = 'team:'
+export const isTeamChoice = (value: string | undefined): value is `team:${string}` => !!value?.startsWith(TEAM_PREFIX)
+export const teamIdOf = (value: string) => value.slice(TEAM_PREFIX.length)
+
+export interface TeamMember {
+  /** 'claude-code', 'codex', 'antigravity-cli', … or 'ambio-chat'. */
+  client: string
+  /** Ambio chat: the saved connection (provider id). */
+  connection?: string
+  /** Unset: the client's own default. */
+  model?: string
+  /** Honoured only when the model lists it. */
+  thinking?: string
+}
+
+export interface TeamRole {
+  /** A short slug the lead uses: 'executor', 'reviewer', 'researcher', … */
+  id: string
+  /** Shown to the lead and the person. */
+  name: string
+  /** One line telling the lead when to use this role. */
+  purpose: string
+  /** In order; the first that is available runs, the next takes over when it runs out. */
+  candidates: TeamMember[]
+}
+
+export interface AgentTeam {
+  id: string
+  name: string
+  /** The lead and its backups, in order. */
+  lead: TeamMember[]
+  roles: TeamRole[]
+  /** Tasks running at once in one conversation. */
+  maxChildren: number
+  /** Where a task works: the lead's checkout, or a worktree of its own. */
+  isolation: 'shared' | 'worktree'
+  createdAt: number
+  updatedAt: number
+}
+
+export const TEAM_LIMITS = { name: 60, roles: 6, candidates: 5, purpose: 240, minChildren: 1, maxChildren: 6 }
+
+/** Roles a new team starts with; the person can rename, remove or add. */
+export const DEFAULT_ROLES: Array<Pick<TeamRole, 'id' | 'name' | 'purpose'>> = [
+  { id: 'executor', name: 'Executor', purpose: 'Carries out a well-defined change: implement, fix, refactor, write tests, run them.' },
+  { id: 'reviewer', name: 'Reviewer', purpose: 'Reviews finished work for bugs, missed requirements and risky changes, and reports findings without editing.' },
+  { id: 'researcher', name: 'Researcher', purpose: 'Reads code or documentation to answer a focused question and reports what it found, without editing.' },
+]
+
+export function roleSlug(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'role'
+}
+
+/** A team ready to save, or the reason it is not. `clients` are the clients that can be in a team. */
+export function validateTeam(team: AgentTeam, clients: ReadonlySet<string>): string | undefined {
+  if (!team.name.trim()) return 'Give the team a name.'
+  if (team.name.length > TEAM_LIMITS.name) return `Keep the name under ${TEAM_LIMITS.name} characters.`
+  const member = (item: TeamMember, where: string) => {
+    if (!item || typeof item.client !== 'string' || !clients.has(item.client)) return `${where} needs an agent Ambio can run.`
+    if (item.client === AMBIO_CHAT_CLIENT && !item.connection) return `${where} uses Ambio chat; choose its connection.`
+    return undefined
+  }
+  if (!team.lead?.length) return 'Choose the lead.'
+  if (team.lead.length > TEAM_LIMITS.candidates) return `A lead has at most ${TEAM_LIMITS.candidates - 1} backups.`
+  for (const [index, item] of team.lead.entries()) {
+    const problem = member(item, index === 0 ? 'The lead' : `Backup lead ${index}`)
+    if (problem) return problem
+  }
+  if (!team.roles?.length) return 'Add at least one role, such as Executor.'
+  if (team.roles.length > TEAM_LIMITS.roles) return `A team has at most ${TEAM_LIMITS.roles} roles.`
+  const ids = new Set<string>()
+  for (const role of team.roles) {
+    if (!role.name.trim()) return 'Name every role.'
+    if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(role.id)) return `The role ${role.name} needs a simple id.`
+    if (ids.has(role.id)) return `Two roles are called ${role.name}.`
+    ids.add(role.id)
+    if (role.purpose.length > TEAM_LIMITS.purpose) return `Keep ${role.name}'s purpose under ${TEAM_LIMITS.purpose} characters.`
+    if (!role.candidates?.length) return `Choose who does ${role.name}.`
+    if (role.candidates.length > TEAM_LIMITS.candidates) return `${role.name} has at most ${TEAM_LIMITS.candidates - 1} backups.`
+    for (const [index, item] of role.candidates.entries()) {
+      const problem = member(item, index === 0 ? role.name : `${role.name} backup ${index}`)
+      if (problem) return problem
+    }
+  }
+  if (!Number.isInteger(team.maxChildren) || team.maxChildren < TEAM_LIMITS.minChildren || team.maxChildren > TEAM_LIMITS.maxChildren) {
+    return `Run between ${TEAM_LIMITS.minChildren} and ${TEAM_LIMITS.maxChildren} tasks at once.`
+  }
+  if (team.isolation !== 'shared' && team.isolation !== 'worktree') return 'Choose where tasks work.'
+  return undefined
+}
+
+/** "Claude Code, Opus 5.5 (high)" for a member, with the clients' own names. */
+export function memberWords(member: TeamMember, clientName: (client: string) => string, connectionName?: (id: string) => string): string {
+  const client = member.client === AMBIO_CHAT_CLIENT && member.connection && connectionName
+    ? `Ambio chat (${connectionName(member.connection)})` : clientName(member.client)
+  const model = member.model ? `, ${member.model}` : ''
+  const thinking = member.thinking ? ` (${member.thinking})` : ''
+  return `${client}${model}${thinking}`
+}
+
+// ─── Team sessions: one per team conversation (main keeps them) ──────────────
+
+export type TeamTaskState = 'starting' | 'working' | 'waiting-reset' | 'done' | 'failed' | 'stopped'
+
+export interface TeamAttempt {
+  /** Index into the role's candidates. */
+  candidate: number
+  member: TeamMember
+  /** The child conversation: an archd thread, or `chat:<id>` for Ambio chat. */
+  threadId: string
+  runKey?: string
+  state: 'working' | 'done' | 'failed' | 'stopped' | 'out-of-usage'
+  failure?: import('./agentFailure').AgentFailure
+  startedAt: number
+  endedAt?: number
+}
+
+export interface TeamResult {
+  outcome: 'done' | 'partial' | 'failed' | 'stopped'
+  /** The executor's final reply, capped. */
+  summary: string
+  filesChanged: string[]
+  worktree?: { path: string }
+}
+
+export interface TeamTask {
+  id: string
+  role: string
+  roleName: string
+  title: string
+  brief: string
+  sheetId?: string
+  isolation: 'shared' | 'worktree'
+  state: TeamTaskState
+  attempts: TeamAttempt[]
+  result?: TeamResult
+  /** The lead has been given the result. */
+  delivered: boolean
+  /** The earliest reset when every candidate is out of usage. */
+  waitingUntil?: string
+  /** The lead's turn that started it, so the view places its card there. */
+  leadTurn?: string
+  createdAt: number
+  updatedAt: number
+}
+
+export interface TeamSession {
+  id: string
+  workspaceId: string
+  /** A frozen copy: editing the team later never changes a running conversation. */
+  team: AgentTeam
+  lead: {
+    /** The lead's conversation: an archd thread, or `chat:<id>`. */
+    threadId: string
+    candidate: number
+    member: TeamMember
+    /** The access level the person chose for the lead; tasks never get more (D3). */
+    access?: string
+    /** Earlier leads, when one ran out and a backup took over. */
+    previous?: Array<{ member: TeamMember; failure?: import('./agentFailure').AgentFailure; at: number }>
+  }
+  tasks: TeamTask[]
+  createdAt: number
+  updatedAt: number
+}
+
+/** The view of a team conversation the renderer shows. */
+export const taskStateWords: Record<TeamTaskState, string> = {
+  starting: 'Starting', working: 'Working', 'waiting-reset': 'Out of usage', done: 'Done', failed: 'Failed', stopped: 'Stopped',
+}
+
+/** Threads that belong to a team as tasks, so the conversation list shows them under their lead. */
+export function childThreads(sessions: readonly TeamSession[]): Set<string> {
+  return new Set(sessions.flatMap(session => session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId))))
+}

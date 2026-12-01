@@ -1,0 +1,639 @@
+import fs from 'node:fs'
+import http from 'node:http'
+import { join } from 'node:path'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
+import {
+  AMBIO_CHAT_CLIENT, validateTeam,
+  type AgentTeam, type TeamAttempt, type TeamMember, type TeamResult, type TeamSession, type TeamTask,
+} from '../src/shared/agentTeams.ts'
+import { resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
+import type { ClientUsage } from '../src/shared/agentUsage.ts'
+
+/**
+ * The team engine (docs/AGENT_TEAMS_PLAN.md §7). It keeps the saved teams and
+ * each team conversation's session, answers the lead's `team` tool, starts
+ * tasks as ordinary conversations of their own client, moves a task to the
+ * role's next candidate when one runs out of usage, and wakes the lead with
+ * the results. Starting turns, steering and stopping are the host's
+ * (main.ts), so every client Ambio runs works here without naming any.
+ */
+
+/** The longest result summary handed to the lead; the rest stays in the task's conversation. */
+export const RESULT_CHARS = 8000
+/** Results that land together reach the lead in one wake. */
+const WAKE_BATCH_MS = 1500
+
+export interface TurnStart {
+  workspaceId: string
+  /** Continue this conversation (a CLI thread or `chat:<id>`); unset starts a new one. */
+  threadId?: string
+  member: TeamMember
+  text: string
+  /** Where a new CLI conversation works. */
+  where?: 'here' | 'worktree'
+  access?: string
+  team: { sessionId: string; taskId?: string }
+}
+
+export interface TeamHost {
+  /** Start a turn for a member; resolves with the conversation it runs in. */
+  startTurn(input: TurnStart): Promise<{ threadId: string; runKey?: string }>
+  /** Give text to the conversation's running turn, when its client takes messages mid-turn. */
+  steer(workspaceId: string, threadId: string, text: string): Promise<boolean>
+  working(workspaceId: string, threadId: string): boolean
+  stop(workspaceId: string, threadId: string): Promise<void>
+  /** The member can run here now (installed, signed in, connection saved). */
+  available(member: TeamMember): boolean
+  usage?(client: string): Promise<ClientUsage | undefined>
+  /** What a member is called, for the lead and the person. */
+  name(member: TeamMember): string
+  /** Team sessions changed in a workspace. */
+  changed?(workspaceId: string, sessions: TeamSession[]): void
+  teamsChanged?(teams: AgentTeam[]): void
+  now?(): number
+}
+
+export interface EndedTurn {
+  state: 'completed' | 'failed' | 'stopped' | 'interrupted' | 'launch-failed'
+  failure?: AgentFailure
+  answer?: string
+  filesChanged?: string[]
+  rootPath?: string
+}
+
+export class TeamEngine {
+  private teams: AgentTeam[] = []
+  private sessions = new Map<string, TeamSession[]>()
+  private wakeTimers = new Map<string, ReturnType<typeof setTimeout>>()
+  private readonly dir: string
+  private readonly host: TeamHost
+  private readonly clients: () => ReadonlySet<string>
+
+  constructor(dir: string, host: TeamHost, clients: () => ReadonlySet<string>) {
+    this.dir = dir
+    this.host = host
+    this.clients = clients
+    try {
+      const saved = JSON.parse(fs.readFileSync(join(dir, 'teams.json'), 'utf8'))
+      if (Array.isArray(saved?.teams)) this.teams = saved.teams
+    } catch { /* no teams yet */ }
+  }
+
+  private now() { return this.host.now?.() ?? Date.now() }
+
+  // ─── Saved teams ───────────────────────────────────────────────────────────
+
+  list(): AgentTeam[] { return this.teams.map(team => structuredClone(team)) }
+
+  save(input: AgentTeam): AgentTeam {
+    const now = this.now()
+    const existing = this.teams.find(team => team.id === input.id)
+    const team: AgentTeam = { ...structuredClone(input), id: existing?.id ?? (input.id || `team-${randomUUID()}`), createdAt: existing?.createdAt ?? now, updatedAt: now, name: input.name.trim() }
+    const problem = validateTeam(team, this.clients())
+    if (problem) throw new Error(problem)
+    this.teams = existing ? this.teams.map(item => item.id === team.id ? team : item) : [...this.teams, team]
+    this.persistTeams()
+    return structuredClone(team)
+  }
+
+  remove(id: string) {
+    this.teams = this.teams.filter(team => team.id !== id)
+    this.persistTeams()
+  }
+
+  private persistTeams() {
+    write(join(this.dir, 'teams.json'), { teams: this.teams })
+    this.host.teamsChanged?.(this.list())
+  }
+
+  // ─── Sessions ──────────────────────────────────────────────────────────────
+
+  sessionsOf(workspaceId: string): TeamSession[] {
+    let sessions = this.sessions.get(workspaceId)
+    if (!sessions) {
+      try { sessions = JSON.parse(fs.readFileSync(this.sessionFile(workspaceId), 'utf8')).sessions } catch { sessions = [] }
+      sessions = (sessions ?? []).filter(valid)
+      this.sessions.set(workspaceId, sessions)
+    }
+    return sessions
+  }
+
+  snapshot(workspaceId: string): TeamSession[] { return structuredClone(this.sessionsOf(workspaceId)) }
+
+  session(sessionId: string): TeamSession | undefined {
+    for (const sessions of this.sessions.values()) {
+      const found = sessions.find(session => session.id === sessionId)
+      if (found) return found
+    }
+    return undefined
+  }
+
+  /** The session a conversation leads, or the task a conversation does. */
+  ofThread(workspaceId: string, threadId: string): { session: TeamSession; task?: TeamTask } | undefined {
+    for (const session of this.sessionsOf(workspaceId)) {
+      if (session.lead.threadId === threadId) return { session }
+      const task = session.tasks.find(item => item.attempts.some(attempt => attempt.threadId === threadId))
+      if (task) return { session, task }
+    }
+    return undefined
+  }
+
+  private sessionFile(workspaceId: string) { return join(this.dir, 'teams', `${workspaceId.replace(/[^\w.-]/g, '_')}.json`) }
+
+  private persist(workspaceId: string) {
+    const sessions = this.sessionsOf(workspaceId)
+    write(this.sessionFile(workspaceId), { sessions })
+    this.host.changed?.(workspaceId, structuredClone(sessions))
+  }
+
+  /**
+   * A conversation starts as a team's lead (the composer chose a team). The
+   * team is frozen into the session. An existing session is returned as is.
+   */
+  bindLead(workspaceId: string, threadId: string, teamId: string, options: { access?: string } = {}): TeamSession {
+    const existing = this.ofThread(workspaceId, threadId)
+    if (existing && !existing.task) return existing.session
+    if (existing?.task) throw new Error('This conversation is a task in another team.')
+    const team = this.teams.find(item => item.id === teamId)
+    if (!team) throw new Error('This team no longer exists. Choose another in the message box.')
+    const now = this.now()
+    const candidate = Math.max(0, team.lead.findIndex(member => this.host.available(member)))
+    const session: TeamSession = {
+      id: `teamsession-${randomUUID()}`, workspaceId, team: structuredClone(team),
+      lead: { threadId, candidate, member: structuredClone(team.lead[candidate]), ...(options.access ? { access: options.access } : {}) },
+      tasks: [], createdAt: now, updatedAt: now,
+    }
+    this.sessionsOf(workspaceId).push(session)
+    this.persist(workspaceId)
+    return session
+  }
+
+  /** The lead's conversation moved to another thread (Ambio chat creates its id after the composer sends). */
+  rebindLead(sessionId: string, threadId: string) {
+    const session = this.session(sessionId)
+    if (!session) return
+    session.lead.threadId = threadId
+    this.persist(session.workspaceId)
+  }
+
+  // ─── What the lead is told ─────────────────────────────────────────────────
+
+  /** The team brief: once per lead session, again after the lead changes (§7.4). */
+  leadBrief(session: TeamSession, options: { sessionArgument?: boolean } = {}): string {
+    const roles = session.team.roles.map(role => `- ${role.id} (${role.name}): ${role.purpose}`).join('\n')
+    return [
+      `You lead an Ambio team ("${session.team.name}"). You think, plan and check; your team's agents do the work you hand them.`,
+      `Roles, by the id you pass to Ambio's \`team\` tool:\n${roles}`,
+      'Hand work to a role with `team` op `delegate` when a role fits it; do small things yourself. For quick exploration in your own client, use your own subagents if you have them.',
+      'Write each task to stand alone: the goal, the files or systems involved, the constraints, how to check it, and what to report. If you drew the plan on an Ambio sheet, pass its id as `sheet`. Do not paste the conversation.',
+      `Run at most ${session.team.maxChildren} tasks at once. Do not split work that touches the same files across tasks.`,
+      'Do not poll. A finished task comes back to you as a message with its result. When you are only waiting for tasks, end your turn.',
+      'Check what comes back (read the changes, run the checks) before you answer the person. Use `team` op `send` for a follow-up to a task, and `cancel` to stop one.',
+      'You cannot choose models: each role already has its agents, with backups when one runs out of usage.',
+      ...(options.sessionArgument ? [`Pass session "${session.id}" with every \`team\` call.`] : []),
+    ].join('\n\n')
+  }
+
+  /** What a task's conversation is told before its brief (§7.4). */
+  taskNote(session: TeamSession, task: TeamTask): string {
+    return [
+      `You are doing one task for the lead of an Ambio team ("${session.team.name}"), as its ${task.roleName}.`,
+      'Do the task yourself; do not hand it to other agents. Ask the person only when you cannot go on without them.',
+      'When you are done, end with a short report: what you did (or found), the files you changed, the checks you ran and their results, and anything left for the lead.',
+    ].join(' ')
+  }
+
+  // ─── The lead's `team` tool (§7.2) ─────────────────────────────────────────
+
+  roles(sessionId: string) {
+    const session = this.required(sessionId)
+    return {
+      team: session.team.name,
+      maxTasksAtOnce: session.team.maxChildren,
+      roles: session.team.roles.map(role => ({ id: role.id, name: role.name, purpose: role.purpose })),
+    }
+  }
+
+  async delegate(sessionId: string, input: { role?: unknown; task?: unknown; title?: unknown; sheet?: unknown; isolation?: unknown; leadTurn?: string }) {
+    const session = this.required(sessionId)
+    const role = session.team.roles.find(item => item.id === input.role) ?? session.team.roles.find(item => item.name.toLowerCase() === String(input.role ?? '').toLowerCase())
+    if (!role) throw new Error(`Unknown role. Use one of: ${session.team.roles.map(item => item.id).join(', ')}.`)
+    const brief = typeof input.task === 'string' ? input.task.trim() : ''
+    if (!brief) throw new Error('Write the task: what to do, where, and what to report.')
+    if (brief.length > 24000) throw new Error('Keep the task under 24,000 characters; point to files or a sheet instead of pasting them.')
+    const running = session.tasks.filter(task => ['starting', 'working', 'waiting-reset'].includes(task.state)).length
+    if (running >= session.team.maxChildren) throw new Error(`${running} tasks are already running, the most this team runs at once. Wait for one to finish, or cancel one.`)
+    const now = this.now()
+    const task: TeamTask = {
+      id: `task-${randomUUID().slice(0, 8)}`, role: role.id, roleName: role.name,
+      title: typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 80) : brief.split(/\r?\n/)[0].slice(0, 80),
+      brief, ...(typeof input.sheet === 'string' && input.sheet ? { sheetId: input.sheet } : {}),
+      isolation: input.isolation === 'worktree' || input.isolation === 'shared' ? input.isolation : session.team.isolation,
+      state: 'starting', attempts: [], delivered: false, ...(input.leadTurn ? { leadTurn: input.leadTurn } : {}), createdAt: now, updatedAt: now,
+    }
+    session.tasks.push(task)
+    session.updatedAt = now
+    this.persist(session.workspaceId)
+    await this.runNext(session, task, 0)
+    return this.taskView(session, task, true)
+  }
+
+  status(sessionId: string, taskId?: unknown) {
+    const session = this.required(sessionId)
+    if (typeof taskId === 'string' && taskId) {
+      const task = session.tasks.find(item => item.id === taskId)
+      if (!task) throw new Error('No task with that id in this team.')
+      if (task.result && !task.delivered) { task.delivered = true; this.persist(session.workspaceId) }
+      return this.taskView(session, task, false)
+    }
+    return { tasks: session.tasks.map(task => this.taskView(session, task, false, true)) }
+  }
+
+  async send(sessionId: string, taskId: unknown, message: unknown) {
+    const session = this.required(sessionId)
+    const task = session.tasks.find(item => item.id === taskId)
+    if (!task) throw new Error('No task with that id in this team.')
+    const text = typeof message === 'string' ? message.trim() : ''
+    if (!text) throw new Error('Write the message for the task.')
+    const attempt = task.attempts.at(-1)
+    if (!attempt) throw new Error('This task has not started yet.')
+    if (this.host.working(session.workspaceId, attempt.threadId) && await this.host.steer(session.workspaceId, attempt.threadId, text)) {
+      return { task: task.id, sent: 'into its running turn' }
+    }
+    // A finished task takes the follow-up as a new turn in its own conversation.
+    task.state = 'working'; task.delivered = false; delete task.result; task.updatedAt = this.now()
+    const started = await this.host.startTurn({ workspaceId: session.workspaceId, threadId: attempt.threadId, member: attempt.member, text, team: { sessionId, taskId: task.id } })
+    task.attempts.push({ ...attempt, threadId: started.threadId, ...(started.runKey ? { runKey: started.runKey } : {}), state: 'working', startedAt: this.now(), endedAt: undefined, failure: undefined })
+    this.persist(session.workspaceId)
+    return { task: task.id, sent: 'as a new turn', next: 'Its result comes back to you as a message. Do not poll.' }
+  }
+
+  async cancel(sessionId: string, taskId: unknown) {
+    const session = this.required(sessionId)
+    const task = session.tasks.find(item => item.id === taskId)
+    if (!task) throw new Error('No task with that id in this team.')
+    await this.stopTask(session, task)
+    return { task: task.id, state: task.state }
+  }
+
+  /** Stopping the lead stops its running tasks (§7.1 step 8). */
+  async stopAll(workspaceId: string, leadThreadId: string) {
+    const found = this.ofThread(workspaceId, leadThreadId)
+    if (!found || found.task) return
+    for (const task of found.session.tasks.filter(item => ['starting', 'working', 'waiting-reset'].includes(item.state))) {
+      await this.stopTask(found.session, task)
+      task.delivered = true
+    }
+    this.persist(workspaceId)
+  }
+
+  private async stopTask(session: TeamSession, task: TeamTask) {
+    const attempt = task.attempts.at(-1)
+    task.state = 'stopped'; task.updatedAt = this.now()
+    task.result = task.result ?? { outcome: 'stopped', summary: 'Stopped before it finished.', filesChanged: [] }
+    if (attempt && attempt.state === 'working') {
+      attempt.state = 'stopped'; attempt.endedAt = this.now()
+      await this.host.stop(session.workspaceId, attempt.threadId).catch(() => {})
+    }
+    this.persist(session.workspaceId)
+  }
+
+  // ─── Running a task on a candidate ─────────────────────────────────────────
+
+  /** The first candidate from `from` on that can run now and is not known to be out of usage (§7.5). */
+  private async pick(session: TeamSession, members: TeamMember[], from: number, skip: Set<number>): Promise<{ index: number; waitUntil?: string } | undefined> {
+    let earliest: string | undefined
+    for (let index = from; index < members.length; index++) {
+      if (skip.has(index) || !this.host.available(members[index])) continue
+      const reading = await this.host.usage?.(members[index].client).catch(() => undefined)
+      const spent = reading?.windows.find(window => window.usedPercent >= 100 && (!window.resetsAt || Date.parse(window.resetsAt) > this.now()))
+      if (spent) {
+        if (spent.resetsAt && (!earliest || spent.resetsAt < earliest)) earliest = spent.resetsAt
+        continue
+      }
+      return { index }
+    }
+    return earliest ? { index: -1, waitUntil: earliest } : undefined
+  }
+
+  private async runNext(session: TeamSession, task: TeamTask, from: number): Promise<void> {
+    const role = session.team.roles.find(item => item.id === task.role)!
+    const outOfUsage = new Set(task.attempts.filter(attempt => attempt.state === 'out-of-usage').map(attempt => attempt.candidate))
+    const choice = await this.pick(session, role.candidates, from, outOfUsage)
+    if (!choice || choice.index < 0) {
+      // Every candidate is out (or unavailable): wait for the earliest reset (D4).
+      const resets = task.attempts.map(attempt => attempt.failure?.resetAt).filter((at): at is string => !!at)
+      const until = [choice?.waitUntil, ...resets].filter((at): at is string => !!at && Date.parse(at) > this.now()).sort()[0]
+      task.state = 'waiting-reset'; task.updatedAt = this.now()
+      if (until) task.waitingUntil = until; else delete task.waitingUntil
+      if (!choice && !task.attempts.length) {
+        task.state = 'failed'
+        task.result = { outcome: 'failed', summary: `None of ${role.name}'s agents can run here now (not installed or not signed in).`, filesChanged: [] }
+        task.delivered = false
+        this.scheduleWake(session)
+      }
+      this.persist(session.workspaceId)
+      return
+    }
+    const member = role.candidates[choice.index]
+    const previous = task.attempts.at(-1)
+    // A CLI backup continues the same conversation (and so its checkout); Ambio chat has its own.
+    const sameThread = previous && (previous.member.client === AMBIO_CHAT_CLIENT) === (member.client === AMBIO_CHAT_CLIENT) ? previous.threadId : undefined
+    const text = previous ? this.continuationBrief(task, previous) : `${this.taskNote(session, task)}\n\n${task.brief}${task.sheetId ? `\n\nThe plan is on Ambio sheet ${task.sheetId}; read its current revision with Ambio's tools.` : ''}`
+    const attempt: TeamAttempt = { candidate: choice.index, member: structuredClone(member), threadId: sameThread ?? '', state: 'working', startedAt: this.now() }
+    task.attempts.push(attempt)
+    task.state = 'working'; delete task.waitingUntil; task.updatedAt = this.now()
+    this.persist(session.workspaceId)
+    try {
+      const started = await this.host.startTurn({
+        workspaceId: session.workspaceId, ...(sameThread ? { threadId: sameThread } : {}), member, text,
+        where: task.isolation === 'worktree' ? 'worktree' : 'here',
+        ...(session.lead.access ? { access: session.lead.access } : {}),
+        team: { sessionId: session.id, taskId: task.id },
+      })
+      attempt.threadId = started.threadId
+      if (started.runKey) attempt.runKey = started.runKey
+    } catch (error) {
+      attempt.state = 'failed'; attempt.endedAt = this.now()
+      attempt.failure = { class: 'other', message: error instanceof Error ? error.message : String(error), retryable: false }
+      // A member that could not start is skipped; the next one tries.
+      this.persist(session.workspaceId)
+      if (choice.index + 1 < role.candidates.length) return this.runNext(session, task, choice.index + 1)
+      task.state = 'failed'
+      task.result = { outcome: 'failed', summary: `Could not start: ${attempt.failure.message}`, filesChanged: [] }
+      this.scheduleWake(session)
+    }
+    this.persist(session.workspaceId)
+  }
+
+  /** What a backup is given: the task, how far the last attempt got, and where it stopped (§7.6). */
+  private continuationBrief(task: TeamTask, previous: TeamAttempt): string {
+    const name = this.host.name(previous.member)
+    const why = previous.state === 'out-of-usage' ? 'it ran out of usage' : previous.failure?.message ? `it stopped (${previous.failure.message})` : 'it stopped'
+    return [
+      `You are continuing a task another agent started for the lead of an Ambio team, as its ${task.roleName}. ${name} worked on it first; ${why}.`,
+      'Its changes are already in the checkout. Read what it did, continue from there, and finish the task yourself.',
+      `The task:\n${task.brief}`,
+      ...(task.sheetId ? [`The plan is on Ambio sheet ${task.sheetId}.`] : []),
+      'When you are done, end with a short report: what you did, the files changed (including the earlier attempt\'s), the checks you ran and their results, and anything left.',
+    ].join('\n\n')
+  }
+
+  // ─── Turns ending ──────────────────────────────────────────────────────────
+
+  /** A team conversation's turn ended. Returns true when the team handled what comes next. */
+  async turnEnded(workspaceId: string, threadId: string, ended: EndedTurn): Promise<boolean> {
+    const found = this.ofThread(workspaceId, threadId)
+    if (!found) return false
+    if (found.task) { await this.taskTurnEnded(found.session, found.task, threadId, ended); return true }
+    return this.leadTurnEnded(found.session, ended)
+  }
+
+  private async taskTurnEnded(session: TeamSession, task: TeamTask, threadId: string, ended: EndedTurn) {
+    const attempt = [...task.attempts].reverse().find(item => item.threadId === threadId && item.state === 'working')
+    if (!attempt) return
+    attempt.endedAt = this.now()
+    if (ended.failure) attempt.failure = ended.failure
+    if (ended.state === 'failed' && ended.failure?.class === 'usage_limit') {
+      attempt.state = 'out-of-usage'
+      this.persist(session.workspaceId)
+      // The next candidate continues; with none left, the task waits for a reset (D4).
+      await this.runNext(session, task, attempt.candidate + 1)
+      if (task.state === 'waiting-reset') {
+        this.scheduleWake(session, `${task.title}: every ${task.roleName} agent is out of usage${task.waitingUntil ? `; Ambio continues it at ${resetWords(task.waitingUntil)}` : ''}.`)
+      }
+      return
+    }
+    attempt.state = ended.state === 'completed' ? 'done' : ended.state === 'stopped' ? 'stopped' : 'failed'
+    if (task.state === 'stopped') { this.persist(session.workspaceId); return }
+    const summary = (ended.answer ?? '').trim()
+    task.result = {
+      outcome: ended.state === 'completed' ? (summary ? 'done' : 'partial') : ended.state === 'stopped' ? 'stopped' : 'failed',
+      summary: summary ? cap(summary) : ended.failure?.message ?? (ended.state === 'completed' ? 'Finished without a report.' : 'Stopped before it finished.'),
+      filesChanged: [...new Set(ended.filesChanged ?? [])].slice(0, 200),
+      ...(task.isolation === 'worktree' && ended.rootPath ? { worktree: { path: ended.rootPath } } : {}),
+    }
+    task.state = ended.state === 'completed' ? 'done' : ended.state === 'stopped' ? 'stopped' : 'failed'
+    task.delivered = false; task.updatedAt = this.now()
+    this.persist(session.workspaceId)
+    this.scheduleWake(session)
+  }
+
+  /** The lead's turn ended: fail over when it ran out, then deliver results that waited for it. */
+  private async leadTurnEnded(session: TeamSession, ended: EndedTurn): Promise<boolean> {
+    if (ended.state === 'failed' && ended.failure?.class === 'usage_limit') {
+      const tried = new Set([session.lead.candidate])
+      const choice = await this.pick(session, session.team.lead, session.lead.candidate + 1, tried)
+      if (choice && choice.index >= 0) {
+        // A backup lead continues the same conversation (D4); its history comes with it.
+        const before = session.lead.member
+        session.lead.previous = [...(session.lead.previous ?? []), { member: before, failure: ended.failure, at: this.now() }]
+        session.lead.candidate = choice.index
+        session.lead.member = structuredClone(session.team.lead[choice.index])
+        this.persist(session.workspaceId)
+        const crossing = (before.client === AMBIO_CHAT_CLIENT) !== (session.lead.member.client === AMBIO_CHAT_CLIENT)
+        const text = [
+          `${this.host.name(before)} led this conversation until it ran out of usage; you are taking over as the lead.`,
+          this.leadBrief(session),
+          this.stateNote(session),
+          'Continue where the last lead left off.',
+        ].join('\n\n')
+        await this.host.startTurn({ workspaceId: session.workspaceId, ...(crossing ? {} : { threadId: session.lead.threadId }), member: session.lead.member, text, team: { sessionId: session.id }, ...(session.lead.access ? { access: session.lead.access } : {}) })
+          .then(started => { if (started.threadId !== session.lead.threadId) this.rebindLead(session.id, started.threadId) })
+        return true
+      }
+      // No backup lead: the conversation waits for its reset like any other (the resume scheduler).
+      return false
+    }
+    this.scheduleWake(session)
+    return false
+  }
+
+  /** The tasks and their states, for a new lead. */
+  private stateNote(session: TeamSession): string {
+    if (!session.tasks.length) return 'No tasks have been handed out yet.'
+    return `Tasks so far:\n${session.tasks.map(task => `- ${task.id} ${task.title} (${task.roleName}): ${task.state}${task.result ? `. ${firstLine(task.result.summary)}` : ''}`).join('\n')}`
+  }
+
+  // ─── Waking the lead (§7.1 step 6, §7.6) ───────────────────────────────────
+
+  private scheduleWake(session: TeamSession, note?: string) {
+    if (note) this.notes.set(session.id, [...(this.notes.get(session.id) ?? []), note])
+    const previous = this.wakeTimers.get(session.id)
+    if (previous) clearTimeout(previous)
+    const timer = setTimeout(() => { this.wakeTimers.delete(session.id); void this.wake(session.id) }, WAKE_BATCH_MS)
+    timer.unref?.()
+    this.wakeTimers.set(session.id, timer)
+  }
+  private notes = new Map<string, string[]>()
+
+  /** Hand finished results to the lead: into its running turn, or as a new turn when it is idle. */
+  async wake(sessionId: string) {
+    const session = this.session(sessionId)
+    if (!session) return
+    const ready = session.tasks.filter(task => task.result && !task.delivered)
+    const notes = this.notes.get(sessionId) ?? []
+    if (!ready.length && !notes.length) return
+    const text = this.wakeText(session, ready, notes)
+    const lead = session.lead.threadId
+    if (this.host.working(session.workspaceId, lead)) {
+      // A lead mid-turn takes it now where its client allows; otherwise it waits for that turn to end.
+      if (!await this.host.steer(session.workspaceId, lead, text).catch(() => false)) return
+    } else {
+      await this.host.startTurn({ workspaceId: session.workspaceId, threadId: lead, member: session.lead.member, text, team: { sessionId }, ...(session.lead.access ? { access: session.lead.access } : {}) })
+    }
+    for (const task of ready) task.delivered = true
+    this.notes.delete(sessionId)
+    this.persist(session.workspaceId)
+  }
+
+  /** The wake message (§7.6): per task, who did it, how it ended, the files and the summary. */
+  wakeText(session: TeamSession, tasks: TeamTask[], notes: string[] = []): string {
+    const parts = tasks.map(task => {
+      const tried = task.attempts.map(attempt => this.host.name(attempt.member))
+      const who = tried.length > 1 ? `${tried.at(-1)}, after ${tried.slice(0, -1).join(' then ')} ran out` : tried[0] ?? 'nobody'
+      const result = task.result!
+      return [
+        `### ${task.title} (${task.roleName}, task ${task.id})`,
+        `Done by ${who}. Outcome: ${result.outcome}.`,
+        ...(result.filesChanged.length ? [`Files changed: ${result.filesChanged.slice(0, 40).join(', ')}${result.filesChanged.length > 40 ? ', and more' : ''}`] : []),
+        ...(result.worktree ? [`It worked in its own worktree at ${result.worktree.path}; its changes are not in your checkout until the person applies them.`] : []),
+        result.summary,
+      ].join('\n')
+    })
+    return [
+      tasks.length ? 'Results from your team.' : 'An update from your team.',
+      ...notes,
+      ...parts,
+      tasks.length ? 'Check the work before you answer the person. Use `team` op `send` for follow-ups.' : '',
+    ].filter(Boolean).join('\n\n')
+  }
+
+  // ─── Resuming after a usage reset (§6.3) ───────────────────────────────────
+
+  /** Tasks waiting for a reset whose time has come; called by the resume scheduler's clock. */
+  async resumeWaiting(now = this.now()) {
+    for (const sessions of this.sessions.values()) for (const session of sessions) {
+      for (const task of session.tasks.filter(item => item.state === 'waiting-reset' && (!item.waitingUntil || Date.parse(item.waitingUntil) + 60_000 <= now))) {
+        // Start again from the first candidate: whichever has reset runs.
+        for (const attempt of task.attempts) if (attempt.state === 'out-of-usage') attempt.state = 'failed'
+        await this.runNext(session, task, 0)
+      }
+    }
+  }
+
+  // ─── The view ──────────────────────────────────────────────────────────────
+
+  private taskView(session: TeamSession, task: TeamTask, justStarted: boolean, brief = false) {
+    const attempt = task.attempts.at(-1)
+    return {
+      task: task.id, title: task.title, role: task.role, state: task.state,
+      ...(attempt ? { agent: this.host.name(attempt.member) } : {}),
+      ...(task.attempts.length > 1 ? { attempts: task.attempts.map(item => `${this.host.name(item.member)}: ${item.state}`) } : {}),
+      ...(task.waitingUntil ? { waitingUntil: task.waitingUntil } : {}),
+      ...(task.result ? brief ? { outcome: task.result.outcome } : { result: task.result } : {}),
+      ...(justStarted ? { next: 'It runs on its own. Its result comes back to you as a message when it finishes. Do not poll; end your turn when you have nothing else to do.' } : {}),
+    }
+  }
+
+  private required(sessionId: string): TeamSession {
+    const session = this.session(sessionId)
+    if (!session) throw new Error('This team conversation is not known to Ambio.')
+    return session
+  }
+
+  dispose() { for (const timer of this.wakeTimers.values()) clearTimeout(timer) }
+}
+
+// ─── The endpoint the lead's MCP server calls ────────────────────────────────
+
+/**
+ * Loopback HTTP for the `team` tool. A CLI lead's MCP server gets a token for
+ * its own session; Ambio chat's harness gets one per project and names the
+ * session in each call. Nothing else can reach a team.
+ */
+export class TeamEndpoint {
+  private server?: http.Server
+  private url = ''
+  private tokens = new Map<string, { sessionId?: string; workspaceId: string }>()
+  private readonly engine: TeamEngine
+
+  constructor(engine: TeamEngine) { this.engine = engine }
+
+  async start(): Promise<string> {
+    if (this.url) return this.url
+    this.server = http.createServer((request, response) => { void this.handle(request, response) })
+    await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', () => resolve()))
+    const address = this.server.address() as { port: number }
+    this.url = `http://127.0.0.1:${address.port}`
+    return this.url
+  }
+
+  /** A token for one lead session (CLI leads). */
+  tokenFor(session: TeamSession): string {
+    for (const [token, owner] of this.tokens) if (owner.sessionId === session.id) return token
+    const token = randomBytes(24).toString('hex')
+    this.tokens.set(token, { sessionId: session.id, workspaceId: session.workspaceId })
+    return token
+  }
+
+  /** A token for a project's Ambio chat harness; calls name their session. */
+  projectToken(workspaceId: string): string {
+    for (const [token, owner] of this.tokens) if (!owner.sessionId && owner.workspaceId === workspaceId) return token
+    const token = randomBytes(24).toString('hex')
+    this.tokens.set(token, { workspaceId })
+    return token
+  }
+
+  private owner(token: unknown) {
+    if (typeof token !== 'string') return undefined
+    for (const [known, owner] of this.tokens) {
+      const a = Buffer.from(known), b = Buffer.from(token)
+      if (a.length === b.length && timingSafeEqual(a, b)) return owner
+    }
+    return undefined
+  }
+
+  private async handle(request: http.IncomingMessage, response: http.ServerResponse) {
+    const reply = (status: number, body: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)) }
+    try {
+      if (request.method !== 'POST' || request.url !== '/team') return reply(404, { error: 'Not found.' })
+      let raw = ''
+      for await (const chunk of request) { raw += chunk; if (raw.length > 256 * 1024) return reply(413, { error: 'Too large.' }) }
+      const body = JSON.parse(raw || '{}')
+      const owner = this.owner(String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))
+      if (!owner) return reply(401, { error: 'This conversation is not a team lead.' })
+      const sessionId = owner.sessionId ?? (typeof body.session === 'string' ? body.session : '')
+      const session = this.engine.session(sessionId)
+      if (!session || session.workspaceId !== owner.workspaceId) return reply(403, { error: 'This conversation is not a team lead. Only a conversation started with a team can hand out tasks.' })
+      const args = body.args ?? {}
+      const result = body.op === 'roles' ? this.engine.roles(sessionId)
+        : body.op === 'delegate' ? await this.engine.delegate(sessionId, args)
+          : body.op === 'status' ? this.engine.status(sessionId, args.task)
+            : body.op === 'send' ? await this.engine.send(sessionId, args.task, args.message)
+              : body.op === 'cancel' ? await this.engine.cancel(sessionId, args.task)
+                : undefined
+      if (result === undefined) return reply(400, { error: 'Unknown op. Use roles, delegate, status, send or cancel.' })
+      reply(200, result)
+    } catch (error) {
+      reply(400, { error: error instanceof Error ? error.message : String(error) })
+    }
+  }
+
+  stop() { this.server?.close() }
+}
+
+function cap(text: string): string {
+  return text.length <= RESULT_CHARS ? text : `${text.slice(0, RESULT_CHARS)}\n[The report goes on; the full text is in the task's conversation, or ask with team op status.]`
+}
+function firstLine(text: string) { return text.split(/\r?\n/).find(line => line.trim())?.trim().slice(0, 160) ?? '' }
+function write(file: string, value: unknown) {
+  fs.mkdirSync(join(file, '..'), { recursive: true })
+  const temp = `${file}.tmp`
+  fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 })
+  fs.renameSync(temp, file)
+}
+function valid(session: any): session is TeamSession {
+  return session && typeof session.id === 'string' && session.team && session.lead && Array.isArray(session.tasks)
+}
+export type { TeamResult }
