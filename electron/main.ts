@@ -1165,6 +1165,7 @@ function setupIPC(): void {
       chatTurns.set(conversation.id, { historyId, sessionId: session.id })
     },
     turnEnded: (conversation, outcome, answer) => {
+      sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true })
       const turn = chatTurns.get(conversation.id)
       chatTurns.delete(conversation.id)
       if (!turn) return
@@ -1176,7 +1177,6 @@ function setupIPC(): void {
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
       return response.body as MappingBinding
     },
-    assertExternalIdle: root => deliveryRunner.assertRootAvailable(root),
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
@@ -2150,7 +2150,6 @@ function setupIPC(): void {
         if (made.status !== 200 || typeof made.body?.path !== 'string') throw failure('Ambio could not make a worktree for this agent', made.body)
         workPath = made.body.path
       }
-      agentChat?.assertRootAvailable(project.rootPath)
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
       const driver = agentDriver(request.hostId, chosen?.transport)
@@ -2175,7 +2174,7 @@ function setupIPC(): void {
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
@@ -2203,7 +2202,7 @@ function setupIPC(): void {
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
-          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, request.messageId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
           // ACP agents offer the model only the servers named here (Antigravity
           // CLI 1.5.6 connects to the ones in its own config but does not list
           // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
@@ -2221,6 +2220,8 @@ function setupIPC(): void {
         agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
       })
       const endHistory = (state: DeliveryRun['state'], answer = '') => {
+        // The agent's cursor on the map says it is done and leaves.
+        sendAgentFileStep({ workspaceId: project.id, threadId, itemId: `ended:${request.messageId}`, at: Date.now(), targets: [], agent: request.hostId, ended: true, rootPath: workPath })
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }

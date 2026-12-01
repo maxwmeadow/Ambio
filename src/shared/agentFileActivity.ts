@@ -15,6 +15,16 @@ export interface AgentFileStep {
   at: number
   targets: AgentFileTarget[]
   phase?: 'running' | 'failed'
+  /** The agent host that took the step ("claude-code", "codex", "ambio-chat"). */
+  agent?: string
+  /** The turn is over: this thread does nothing more until its next turn. Carries no targets. */
+  ended?: boolean
+  /** The folder the agent works in: the project's own, or a worktree on another branch. */
+  rootPath?: string
+  /** A setup mapping run's step: it belongs to the mapping screen, not the Floor. */
+  mapping?: boolean
+  /** What the agent is thinking or running now, in a line; carries no targets. */
+  thought?: string
 }
 
 export function completedFileStep(status?: string): boolean {

@@ -116,19 +116,6 @@ func TestTakingAFileOutOfEverySystemClearsIt(t *testing.T) {
 	}
 }
 
-func TestPlacingAFileInAnInferredSystemAdoptsIt(t *testing.T) {
-	sqlDB := meaningFixture(t)
-	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{
-		{Op: MeaningAssign, FileIDs: []string{"loose"}, SystemID: "refunds"},
-	})
-	must(t, err)
-	refunds, err := GetSystem(sqlDB, "refunds")
-	must(t, err)
-	if refunds.Source != "user" {
-		t.Fatalf("recording an edit changed authorship: source %q", refunds.Source)
-	}
-}
-
 func TestRenameAndNestKeepTheTreeConsistent(t *testing.T) {
 	sqlDB := meaningFixture(t)
 	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{

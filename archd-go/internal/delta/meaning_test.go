@@ -85,6 +85,28 @@ func TestAMoveReadsAsOneUndoableClaim(t *testing.T) {
 	}
 }
 
+func TestARemovedSystemSaysWhatLeftIt(t *testing.T) {
+	sqlDB := meaningDB(t)
+	apply(t, sqlDB, you, db.MeaningEdit{Op: db.MeaningUngroup, SystemID: "orders"})
+	apply(t, sqlDB, you, db.MeaningEdit{Op: db.MeaningUngroup, SystemID: "payments"})
+	summary := reviewOf(t, sqlDB)
+	titles := map[string]string{}
+	for _, claim := range meaningClaimsIn(summary) {
+		titles[claim.ID] = claim.Title
+	}
+	if got := titles["claim:meaning:ungrouped:orders"]; got != "Orders removed; its contents moved to the top level" {
+		t.Fatalf("a system with files reads %q", got)
+	}
+	if got := titles["claim:meaning:ungrouped:payments"]; got != "Payments removed" {
+		t.Fatalf("an empty system reads %q", got)
+	}
+	for _, change := range summary.Meaning {
+		if change.SubjectID == "orders" && len(change.FileIDs) != 2 {
+			t.Fatalf("the review lost the files that left Orders: %+v", change)
+		}
+	}
+}
+
 func TestChangingYourMindLeavesNothingToReview(t *testing.T) {
 	sqlDB := meaningDB(t)
 	// There and back by hand.

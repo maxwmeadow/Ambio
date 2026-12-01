@@ -1,6 +1,7 @@
 import { Chevron } from './ui/Chevron'
 // SheetRail - the drafting-cabinet drawer labels: The Floor pinned on top,
 // sheets beneath (docs/history/UML_UX_PLAN.md "Navigation: the sheet rail").
+import { filesByStructure } from '../canvas/fileStructure'
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import { untakenSheetName } from '../../shared/sheetNames'
@@ -23,7 +24,7 @@ import { emitCommand } from '../app/commands'
  * not change the active editing target or the visible overlay layers. */
 function SheetContents({ sheetId, workspaceId }: { sheetId: string; workspaceId: string }) {
   const layer = useSheetStore(state => state.layersById[sheetId])
-  const { files, systems, infraNodes, floorLayouts } = useGraphStore(useShallow(state => ({ files: state.files, systems: state.systems, infraNodes: state.infraNodes, floorLayouts: state.floorLayouts })))
+  const { files, systems, infraNodes, floorLayouts } = useGraphStore(useShallow(state => ({ files: filesByStructure(state.files), systems: state.systems, infraNodes: state.infraNodes, floorLayouts: state.floorLayouts })))
   const floorParents = useMemo(() => new Map<string, string | null>([
     ...systems.map(node => [node.id, node.parentId] as const),
     ...files.map(node => [node.id, node.systemId] as const),

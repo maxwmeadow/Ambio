@@ -15,6 +15,10 @@ func retireInferredSystems(database *sql.DB) error {
 	}
 	defer tx.Rollback()
 
+	if err := retireBranchGuesses(tx); err != nil {
+		return err
+	}
+
 	const inferred = "source IN ('cluster','directory')"
 	const retired = inferred + " AND kind <> 'repository'"
 	var hasInferred bool

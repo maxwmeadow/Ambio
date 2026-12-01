@@ -75,6 +75,11 @@ it.
 
 The rules that make this feel coherent:
 
+> Superseded on 2026-11-24 (DECISIONS): each branch now has its own map, a
+> layer over the map of the branch it was cut from, merged with the code.
+> Rules 1 and 4 below describe the earlier model; layout stays project-wide.
+> See ARCHITECTURE "Branch maps".
+
 1. **Meaning is project-wide, not per branch.** Systems are Ambio's
    interpretation (PRODUCT §2). Renaming a system while `feature` is checked
    out renames it everywhere. Branching meaning would fork the map every time

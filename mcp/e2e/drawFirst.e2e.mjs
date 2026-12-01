@@ -62,5 +62,5 @@ test('draw-first guidance reaches every MCP client and a real sheet keeps propos
     const after = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
     assert.ok(after.payload.differences.some(difference => difference.kind === 'relationship'))
     assert.equal(after.payload.equivalent, false, 'approval is not proof of implementation')
-  } finally { harness.stop() }
+  } finally { await harness.stop() }
 })

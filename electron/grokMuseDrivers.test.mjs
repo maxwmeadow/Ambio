@@ -257,10 +257,13 @@ test('Grok Stop ends its protocol process while the prompt is pending', async t 
   assert.equal((await settled(runner, started.key)).state, 'stopped')
 })
 
-test('no MCP binding carries a run message id', async () => {
+test('no MCP binding carries the retired permission hook; each names its conversation', async () => {
   const { mcpEnvironment } = await import('./agentDrivers.ts')
   for (const host of ['claude-code', 'codex', 'copilot-cli', 'devin-cli', 'antigravity-cli', 'grok', 'muse']) {
-    assert.deepEqual(mcpEnvironment(host, 'ws', 'turn'), { AMBIO_WORKSPACE_ID: 'ws' })
+    // The thread only says which session a call belongs to (its cursor); it
+    // enables no tool, unlike AMBIO_RUN_MESSAGE_ID did.
+    assert.deepEqual(mcpEnvironment(host, 'ws', 'thread-1'), { AMBIO_WORKSPACE_ID: 'ws', AMBIO_THREAD_ID: 'thread-1' })
+    assert.deepEqual(mcpEnvironment(host, 'ws'), { AMBIO_WORKSPACE_ID: 'ws' })
   }
 })
 

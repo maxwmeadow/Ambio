@@ -11,7 +11,7 @@ import (
 // and today's features work on it. The fixtures were written by the older
 // versions' own code (testdata/schemagen).
 func TestMapsFromEarlierSchemasUpgrade(t *testing.T) {
-	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql"} {
+	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql", "schema-v20.sql"} {
 		t.Run(fixture, func(t *testing.T) {
 			dir := t.TempDir()
 			script, err := os.ReadFile(filepath.Join("testdata", fixture))
@@ -177,5 +177,57 @@ func TestUpgradeRetiresGuessesButKeepsAuthoredChildrenAndRepositoryFrames(t *tes
 		[]MeaningEdit{{Op: MeaningAssign, FileIDs: []string{"stripe"}, SystemID: "payments"}})
 	if err == nil {
 		t.Fatal("retired guesses must no longer be assignment targets")
+	}
+}
+
+func TestUpgradeRetiresGuessesInSavedBranchMaps(t *testing.T) {
+	dir := t.TempDir()
+	fixture, err := os.ReadFile(filepath.Join("testdata", "schema-v20.sql"))
+	must(t, err)
+	raw, err := sql.Open("sqlite3", filepath.Join(dir, "ambio.db"))
+	must(t, err)
+	_, err = raw.Exec(string(fixture))
+	must(t, err)
+	main := BranchMap{WorkspaceID: "ws", Branch: "main", Layer: MapLayer{
+		mapSystemKey("orders", "exists"):     {To: "1"},
+		mapSystemKey("orders", "name"):       {To: "Orders"},
+		mapSystemKey("orders", "source"):     {To: "user"},
+		mapSystemKey("payments", "exists"):   {To: "1"},
+		mapSystemKey("payments", "name"):     {To: "Payments"},
+		mapSystemKey("payments", "source"):   {To: "cluster"},
+		mapFileKey("src/payments/stripe.ts"): {To: "payments"},
+	}}
+	topic := BranchMap{WorkspaceID: "ws", Branch: "feature", Parent: "main", Layer: MapLayer{
+		mapSystemKey("payments", "source"): {From: "cluster", To: "agent"},
+		mapSystemKey("orders", "name"):     {From: "Original orders", To: "Checkout"},
+	}}
+	must(t, SaveBranchMap(raw, main))
+	must(t, SaveBranchMap(raw, topic))
+	must(t, SaveBranchMapState(raw, BranchMapState{
+		WorkspaceID: "ws", LiveBranch: "main", RootBranch: "main",
+		Pending: map[string]string{"src/payments/stripe.ts": "payments"},
+	}))
+	must(t, raw.Close())
+
+	database, err := Open(dir)
+	must(t, err)
+	defer database.Close()
+	maps, err := GetBranchMaps(database, "ws")
+	must(t, err)
+	base, feature := ResolveBranchMap(maps, "main"), ResolveBranchMap(maps, "feature")
+	fileKey := mapFileKey("src/payments/stripe.ts")
+	if base.has("payments") || MapFileSystem(base[fileKey]) != "" {
+		t.Fatalf("old guess survived on main: %#v", base)
+	}
+	if feature.Name("payments") != "Payments" || feature[fileKey] != "payments" || feature[mapSystemKey("payments", "source")] != "agent" {
+		t.Fatalf("feature lost authored work on an older group: %#v", feature)
+	}
+	if got := maps["feature"].Layer[mapSystemKey("orders", "name")]; got != topic.Layer[mapSystemKey("orders", "name")] {
+		t.Fatalf("upgrade changed an unrelated merge base: %#v", got)
+	}
+	state, err := GetBranchMapState(database, "ws")
+	must(t, err)
+	if len(state.Pending) != 0 {
+		t.Fatalf("pending assignment would restore a guess: %#v", state.Pending)
 	}
 }

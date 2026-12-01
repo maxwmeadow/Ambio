@@ -3,7 +3,7 @@ import { useGraphStore } from '../store/graphStore'
 import { entryFiles, isEmptyEntry, useHistoryStore } from '../store/historyStore'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { diffTabId, useSourcePreviewStore, type DiffRequest } from '../store/sourcePreviewStore'
-import { CANVAS_GROUPS, canvasChanges, type CanvasChange } from '../canvas/canvasChanges.ts'
+import { CANVAS_GROUPS, canvasChanges, changeSentence, type CanvasChange } from '../canvas/canvasChanges.ts'
 import { apiUndoArchitecture } from '../canvas/arcdApi.ts'
 import { raiseFailure, raiseNotice } from '../store/interruptionStore.ts'
 import { lineCounts, type ChangedFile, type HistoryEntry } from '../../shared/changeHistory'
@@ -69,8 +69,6 @@ function FileRow({ file, onOpen, active }: { file: ChangedFile; onOpen: () => vo
 
 type UndoState = { status: 'working' | 'done' } | { status: 'error'; message: string }
 
-const CHANGE_SIGNS = { added: '+', changed: '~', removed: '−' } as const
-const CHANGE_WORDS = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
 
 /** What an entry changed on the canvas, with each new file placed in the system it is in now. */
 function useCanvasChanges(map: DeltaSummary | undefined): CanvasChange[] {
@@ -82,7 +80,7 @@ function useCanvasChanges(map: DeltaSummary | undefined): CanvasChange[] {
   }), [map, files, systems])
 }
 
-/** One canvas change: what it is and what happened to it; choosing it frames it on the map. */
+/** One canvas change as a sentence, verb first; choosing it frames it on the map. */
 function CanvasRow({ change, active, onSelect, undo, onUndo }: {
   change: CanvasChange
   active: boolean
@@ -92,9 +90,11 @@ function CanvasRow({ change, active, onSelect, undo, onUndo }: {
 }) {
   return <li className="review-changes__canvas" data-change={change.change} data-active={active || undefined} aria-current={active ? 'true' : undefined}>
     <button type="button" className="review-changes__canvas-head" onClick={onSelect} title={change.path ?? change.name}>
-      <span className="review-changes__sign" data-change={change.change} aria-label={CHANGE_WORDS[change.change]}>{CHANGE_SIGNS[change.change]}</span>
-      <span className="review-changes__canvas-name">{change.name}</span>
-      {change.detail && <span className="review-changes__canvas-detail">{change.detail}</span>}
+      <span className="review-changes__verb" data-change={change.change}>{change.verb}</span>
+      <span className="review-changes__canvas-text">
+        <span className="review-changes__canvas-line"><b>{change.name}</b>{change.target && <> {change.target}</>}</span>
+        {change.detail && <span className="review-changes__canvas-detail">{change.detail}</span>}
+      </span>
     </button>
     {!!change.undoEventIds?.length && (undo?.status === 'done'
       ? <span className="review-changes__undone">Undone</span>
@@ -125,7 +125,7 @@ function openCode(entry: HistoryEntry, files: ChangedFile[], workspaceId: string
 function copyEntry(entry: HistoryEntry, changes: CanvasChange[], code: ChangedFile[] | 'loading' | 'error' | undefined) {
   const map = CANVAS_GROUPS.flatMap(({ group, label }) => {
     const rows = changes.filter(change => change.group === group)
-    return rows.length ? [`**${label}**`, '', ...rows.map(row => `- ${CHANGE_WORDS[row.change]} ${row.name}${row.detail ? ` (${row.detail})` : ''}`), ''] : []
+    return rows.length ? [`**${label}**`, '', ...rows.map(row => `- ${changeSentence(row)}${row.detail ? ` (${row.detail})` : ''}`), ''] : []
   })
   const text = [
     `### ${entryTitle(entry)}`, '', entryOrigin(entry), '',

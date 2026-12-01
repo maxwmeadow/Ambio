@@ -3,12 +3,61 @@ import assert from 'node:assert/strict'
 import { createSceneController } from './sceneController.ts'
 import { prepareFloorGeometry, prepareFloorGeometrySteps, numericGeometryInput } from './sceneGeometry.ts'
 import { sameGeometryInput } from './sceneInputs.ts'
+import { FRAME_ITEM_GAP, frameContentInsets } from '../frameGeometry.ts'
 import { readFileSync } from 'node:fs'
 
 const input = (count = 1) => ({ systems: [], infraNodes: [], dependencies: [], placements: new Map(),
   files: Array.from({ length: count }, (_, i) => ({ id: String(i), systemId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110 })),
   layouts: Array.from({ length: count }, (_, i) => ({ nodeId: String(i), parentNodeId: null, positionX: 1 + i * 300, positionY: 20, width: 220, height: 110, scale: 1, interiorScale: 1 })) })
 const prepare = data => prepareFloorGeometry(data.systems, data.files, data.infraNodes, data.dependencies, data.layouts, data.placements)
+
+test('Floor nesting fits unplaced systems around their contents and keeps that geometry on refresh', () => {
+  const system = (id, parentId = null) => ({ id, parentId, positionX: 0, positionY: 0 })
+  const file = (id, systemId) => ({ id, systemId, positionX: 0, positionY: 0 })
+  const row = (nodeId, parentNodeId, positionX, positionY, width, height, scale = 1, interiorScale = 1) =>
+    ({ nodeId, parentNodeId, positionX, positionY, width, height, scale, interiorScale })
+  const neighbor = system('neighbor')
+  const group = system('group')
+  const neighborLayout = row(neighbor.id, null, 80, 80, 410, 290, 0.8, 0.9)
+  const floor = (systems, files, layouts, placements = new Map()) =>
+    prepare(numericGeometryInput(systems, files, [], [], layouts, placements, [], false, true))
+  const toRow = ({ id, parentId, geometry: { x, y, width, height, scale, interiorScale } }) =>
+    row(id, parentId, x, y, width, height, scale, interiorScale)
+
+  const empty = floor([neighbor, group], [], [neighborLayout])
+  const emptyGroup = empty.descriptors.find(node => node.id === group.id)
+  assert.deepEqual([emptyGroup.geometry.width, emptyGroup.geometry.height], [320, 220])
+
+  const moved = system('moved', group.id)
+  const adopted = system('adopted', group.id)
+  const files = [file('held', moved.id), file('incoming', moved.id), file('one', adopted.id), file('two', adopted.id)]
+  const heldLayout = row('held', moved.id, 12, 40, 220, 110, 0.9)
+  const systems = [neighbor, group, moved, adopted]
+  const layouts = [neighborLayout, toRow(emptyGroup), heldLayout]
+  const nested = floor(systems, files, layouts, empty.generatedPlacements)
+  const geometry = id => nested.geometryById.get(id)
+  assert.deepEqual(geometry(neighbor.id), empty.geometryById.get(neighbor.id))
+  assert.deepEqual(geometry('held'), { x: 12, y: 40, width: 220, height: 110, scale: 0.9, interiorScale: 1 })
+
+  for (const system of [moved, adopted]) {
+    const frame = geometry(system.id)
+    assert.equal(frame.width, 320)
+    assert.ok(frame.height >= 220 && frame.height < 420)
+    const insets = frameContentInsets(frame.height, 1, nested.worldScaleById.get(system.id))
+    for (const child of files.filter(file => file.systemId === system.id)) {
+      const bounds = geometry(child.id)
+      assert.ok(bounds.y >= insets.top)
+      assert.ok(bounds.x + bounds.width * bounds.scale + FRAME_ITEM_GAP <= frame.width)
+      assert.ok(bounds.y + bounds.height * bounds.scale + FRAME_ITEM_GAP <= frame.height)
+    }
+  }
+  assert.equal(geometry(group.id).width, 344)
+  assert.ok(geometry(group.id).height < 650)
+  const refreshed = floor(systems, files, nested.descriptors.map(toRow))
+  assert.deepEqual(refreshed.geometryById, nested.geometryById)
+  assert.equal(refreshed.generatedLayoutNodeIds.size, 0)
+})
+
 test('Floor clears overlap between reviewed systems and inferred repository frames', () => {
   const systems = [
     { id: 'reviewed', source: 'agent' },

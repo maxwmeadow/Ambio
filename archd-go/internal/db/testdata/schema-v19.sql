@@ -531,16 +531,16 @@ CREATE TABLE workspaces (
 		name        TEXT NOT NULL,
 		opened_at   INTEGER NOT NULL
 	, delta_reviewed_at INTEGER NOT NULL DEFAULT 0);
-INSERT INTO "canvas_outbox" VALUES ('order', 'ws', NULL, 'Split checkout', '[]', '', '', '', 'queued', NULL, NULL, 1796092485065, NULL, NULL, 'open', 'order', '', '');
+INSERT INTO "canvas_outbox" VALUES ('order', 'ws', NULL, 'Split checkout', '[]', '', '', '', 'queued', NULL, NULL, 1796097466671, NULL, NULL, 'open', 'order', '', '');
 INSERT INTO "dependencies" VALUES ('cart->stripe', 'ws', 'cart', 'stripe', 'file', 'file', 'IMPORTS', 1, 'parser', '', 'confirmed', NULL);
-INSERT INTO "files" VALUES ('cart', 'root', '/fixture/shop/src/orders/cart.ts', 'src/orders/cart.ts', 'typescript', 'orders', 0, 0, 0, 0, 1796092485065, NULL, NULL, '', '', '', 0, 0, '');
-INSERT INTO "files" VALUES ('stripe', 'root', '/fixture/shop/src/payments/stripe.ts', 'src/payments/stripe.ts', 'typescript', 'payments', 0, 0, 0, 0, 1796092485065, NULL, NULL, '', '', '', 0, 0, '');
+INSERT INTO "files" VALUES ('cart', 'root', '/fixture/shop/src/orders/cart.ts', 'src/orders/cart.ts', 'typescript', 'orders', 0, 0, 0, 0, 1796097466671, NULL, NULL, '', '', '', 0, 0, '');
+INSERT INTO "files" VALUES ('stripe', 'root', '/fixture/shop/src/payments/stripe.ts', 'src/payments/stripe.ts', 'typescript', 'payments', 0, 0, 0, 0, 1796097466671, NULL, NULL, '', '', '', 0, 0, '');
 INSERT INTO "roots" VALUES ('root', 'ws', '/fixture/shop', '', '', 1, 1, NULL, 0, 'null', NULL, NULL, 0);
-INSERT INTO "sheet_elements" VALUES ('00545dcf-45dd-47b3-9f88-bbd1ff8817b3', 'sheet', 'orders', NULL, NULL, NULL, 'Orders', 0, 0, NULL, NULL, NULL, NULL, '{"version":1}', 0, 0, 'user', '', '', '', 1);
-INSERT INTO "sheets" VALUES ('sheet', 'ws', 'Checkout', NULL, 'structure', '', 'user', 2, NULL, 1796092485065, 1796092485065);
-INSERT INTO "structural_events" VALUES (1, 'ws', 'root', NULL, 1796092485065, 'human', '', 'file.created', 'cart', 'src/orders/cart.ts', '', '', '', 1, '');
-INSERT INTO "systems" VALUES ('orders', 'ws', 'Orders', NULL, 'user', NULL, NULL, NULL, 0, 0, 0, 1796092485065, 1796092485065, '', NULL, NULL);
-INSERT INTO "systems" VALUES ('payments', 'ws', 'Payments', NULL, 'cluster', NULL, NULL, NULL, 0, 0, 0, 1796092485065, 1796092485065, '', NULL, NULL);
+INSERT INTO "sheet_elements" VALUES ('85ddf486-e77b-4d78-acd0-dc04f4bd556d', 'sheet', 'orders', NULL, NULL, NULL, 'Orders', 0, 0, NULL, NULL, NULL, NULL, '{"version":1}', 0, 0, 'user', '', '', '', 1);
+INSERT INTO "sheets" VALUES ('sheet', 'ws', 'Checkout', NULL, 'structure', '', 'user', 2, NULL, 1796097466671, 1796097466671);
+INSERT INTO "structural_events" VALUES (1, 'ws', 'root', NULL, 1796097466672, 'human', '', 'file.created', 'cart', 'src/orders/cart.ts', '', '', '', 1, '');
+INSERT INTO "systems" VALUES ('orders', 'ws', 'Orders', NULL, 'user', NULL, NULL, NULL, 0, 0, 0, 1796097466671, 1796097466671, '', NULL, NULL);
+INSERT INTO "systems" VALUES ('payments', 'ws', 'Payments', NULL, 'cluster', NULL, NULL, NULL, 0, 0, 0, 1796097466671, 1796097466671, '', NULL, NULL);
 INSERT INTO "workspaces" VALUES ('ws', 'shop', 0, 0);
 CREATE INDEX agent_actions_root ON agent_actions(workspace_id, root_id, ts);
 CREATE INDEX agent_actions_ws ON agent_actions(workspace_id, ts);

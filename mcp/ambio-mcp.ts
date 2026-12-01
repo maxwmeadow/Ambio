@@ -132,6 +132,8 @@ async function applyMeaningEdits(workspaceId: string, edits: MeaningEdit[]): Pro
       workspaceId,
       actor: { kind: 'agent', agent: agentHostId },
       edits,
+      // An agent working on another branch edits that branch's map.
+      cwd: process.cwd(),
     }),
   })
   if (!res.ok) throw new Error(`Architecture edit failed: ${await res.text()}`)
@@ -206,7 +208,8 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
   const res = await fetch(`${API_BASE}/api/query`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ workspaceId, sql, params }),
+    // An agent working on another branch reads that branch's map.
+    body: JSON.stringify({ workspaceId, sql, params, cwd: process.cwd() }),
   })
   if (!res.ok) {
     throw new Error(`SQL query failed ${res.status}: ${await res.text()}`)
@@ -447,6 +450,8 @@ async function postAgentAction(
         workspaceId,
         cwd: process.cwd(),
         agent: agentHostId,
+        // The conversation this server runs for, when Ambio started the agent.
+        ...(process.env.AMBIO_THREAD_ID ? { threadId: process.env.AMBIO_THREAD_ID } : {}),
         // archd finds the checkout from cwd and the turn's session from it.
         tool,
         kind: actionKind(tool),

@@ -8,6 +8,10 @@ export interface AgentFileMark {
   operation: 'read' | 'write' | 'edit' | 'add' | 'delete'
   key: number
   step?: AgentFileStep
+  /** The agent's colour. */
+  color?: string
+  /** Shown on a visible container for something hidden inside it. */
+  surfaced?: boolean
 }
 
 /**
@@ -42,7 +46,10 @@ export function applyAgentAttention<T extends AttentionNode>(
       ...node,
       data: {
         ...node.data,
-        agentFileMark: write ?? (signal ? { operation: signal.operation ?? 'read', key: signal.pulseKey ?? signal.key, step: signal.step } : undefined),
+        agentFileMark: write ?? (signal ? {
+          operation: signal.operation ?? 'read', key: signal.pulseKey ?? signal.key, step: signal.step,
+          color: signal.color, surfaced: !signal.targets.includes(node.id),
+        } : undefined),
       },
     }
   })

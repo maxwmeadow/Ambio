@@ -49,6 +49,15 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 ## Viewport and camera
 
 - Canvas zoom range is `0.02` through `100`.
+- The Properties panel is a side panel, not an overlay. It docks beside the
+  Message Agent and Terminal stack (or the window edge) and takes its width from the
+  canvas with one animated value (`--detail-panel-inset`), so the canvas edge,
+  the minimap, the depth slider and fit button, the session strip and the
+  notices over the workspace all move with it and stay visible, together with
+  the agent panel's own movement. It takes no room while Code is in front.
+  It opens from a node's Properties menu item (or double-clicking a system);
+  a link to the map elsewhere (a chip or link in a reply, a reference in the
+  agent panel, Show on Map in Code) only selects the node and flies there.
 - The canvas ends at the combined edge of Message Agent and Terminal
   (`--workbench-sidebar-inset`), so fits, search results, selections and chips
   centre in the visible area. Opening a sidebar places it to the right of any
@@ -207,7 +216,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   concurrent canvas updates; default Fit options cannot replace a queued request.
   Navigation issued during preparation waits for its accepted geometry. A manual
   navigation takes priority over initial automatic framing.
-- A node smaller than 14 pixels on its shortest side may use its silhouette.
+- A node smaller than 8 pixels on its shortest side may use its silhouette;
+  anything larger shows at least its icon and name (Max, November 30, 2026:
+  blank cards in compressed systems read as failing to load).
   Other background file cards use compact identity while detail waits. Systems
   and infrastructure retain their normal identity at readable sizes. Selection,
   dragging, hover at rest and live visual signals admit the editable component.
@@ -345,8 +356,11 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   until they do. The shrink is anchored at its children's top-left, so the
   first child stays where it was, clear of the title, and the arrangement is
   unchanged. Only the frame that received new children may grow (or compress,
-  hemmed in by neighbours); frames above it never move. A saved layout with a
-  child sticking out is repaired the same way when it is next drawn.
+  hemmed in by neighbours); frames above it never move. Every compression is
+  anchored this way, including a frame compressing as new children arrive. A
+  saved layout with a child sticking out, or shown under its parent's title,
+  is repaired the same way when it is next drawn. A top-level frame that
+  cannot fit by compressing moves to the nearest spot with the full root gap.
 - A frame closes gaps that departures leave among the members Ambio placed;
   positions you set are never moved. Every Floor layout row records who placed
   it (`placedBy`): a hand drag or resize writes `hand`; Ambio's own placement
@@ -365,6 +379,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Undo restores every row it moved exactly.
 - Child positions and sizes convert through the parent's **content** scale;
   the parent's own box converts through its own world scale.
+- An automatically placed Floor system without saved dimensions starts at
+  `320 x 220`. Before placement, it fits its contents from the deepest systems
+  up, keeping valid child layouts and placing new children with the normal
+  frame gap and tab clearance. The same geometry is used live and on refresh.
 - Every layout write replaces a whole row, so `interiorScale` is mandatory on
   `FloorLayout` - a writer that is not about compression must carry it through.
 - Node shells fill the live frame synchronously. Shell geometry must not trail
@@ -417,18 +435,37 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The system structural silhouette exists at every zoom.
 - The centered identity and the detailed header/grid crossfade according to
   child reveal.
-- Activity on a hidden descendant surfaces on the nearest visible semantic
-  ancestor as a lower-right structural rail. The rail must remain clear of
-  both the collapsed centered identity and the expanded title/tab band.
-- The ancestor marks where the hidden file sits with an outline window at its
-  authored rectangle, and its rail names what happened (`EDITED · rates.ts`).
-  The hidden file card is not popped out over the collapsed system, and the
-  system keeps its centered identity while the window is open. Three or more
-  windows share one rail summary (`ADDED · 5 files`).
-- File activity labels stay screen-sized while they fit the visible target.
-  Smaller targets show a dot, then only the outline or change pulse. The
-  budget comes from the target's screen size, including when the Depth slider
-  reveals small files at overview zoom.
+- A change to a hidden descendant surfaces on the nearest visible semantic
+  ancestor: its edge flashes in the change's colour. No card pops off a
+  system (Max, November 30, 2026): a card for a hidden file belongs to the
+  agent cursor working on it and folds down out of its bubble (Agent
+  cursors). A changed dependency between files is the living-flow trace
+  between them, never a card on a file that did not itself change.
+- Nothing an agent does is drawn on the systems it passes through: no
+  outline, scan or ripple on a system (Max, November 30, 2026).
+- A hidden file is never outlined where it sits: that marks something you
+  cannot see. The system keeps its centered identity throughout.
+- A file card carries no change label (Max, November 30, 2026): a changed
+  file shows its outline in the change's colour, and what an agent is doing
+  is said by its cursor. Other change labels stay screen-sized while they fit
+  their target and are not drawn when they do not; there are no change dots.
+- An agent's work plays on its session's timeline (Max, November 30, 2026).
+  Every file step and map call joins that session's queue, and a player takes
+  one beat at a time: the cursor flies to the beat's targets, the beat shows
+  what it brings there (an edit and its connection lines, a system
+  materialising in green, one dissolving), then pauses briefly. A beat never
+  shows while its cursor is still in flight; behind, the cursor flies faster
+  (up to 1.8x), pauses shorten, consecutive reads fold together and the
+  oldest reads drop, but never a change. Changes from the daemon wait for the
+  beat that brings them, however long the queue (a 30 s safety net); new
+  nodes are placed at once but veiled so the cursor can fly to them; a
+  change no beat claims shows within 0.6 s. Each thing keeps its own order;
+  one session never stalls another. At most six connection lines from one
+  file animate at once. An Ambio call names its conversation, so it plays in
+  that session's queue even with two sessions of one agent. Work with no
+  place on the map (a file in the Unsorted bin) is done in the open, never at
+  the bin and never parked on an unrelated file. With no agent at work, every
+  change shows at once.
 - Dimmed systems render at opacity `0.3`.
 - A system another checkout of the project is also changing (a branch
   collision, `GET /api/checkouts`) carries a branch mark with the number of
@@ -436,17 +473,37 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   right end of the tab band once open. Its tooltip names the branches;
   Properties lists them under "Changing on other branches". Nothing on the
   canvas opens or moves because a worktree appeared.
-- Other checkouts' work is drawn on the Floor without moving, resizing or
-  adding nodes. A file another branch changes or deletes carries a dashed,
-  branch-tinted mark on its lower-left corner (`~ branch`, or struck through
-  for a deletion). New files a branch adds to a system are a dashed caption
-  just below the system's frame (`+ RetryBanner.tsx branch`). Both are
+- Each branch has its own map (DECISIONS 2026-11-24): the Floor shows the
+  map of the branch it is on. What other branches are doing is drawn on the
+  systems they change, without moving, resizing or adding nodes: a dashed tab
+  just below the system's frame per branch, with the branch's name and a
+  diamond in the colour of the agent working there (a branch tint when none
+  is), and that agent's activity ("Codex editing routes.js"). It counts both
+  the branch's map changes and its code changes. A system holding one a
+  branch changes carries a quieter tab with the name only, so a change inside
+  a collapsed system still shows. The tooltip says what the branch does there
+  and that a click shows its map; a branch no checkout has open cannot be
+  shown and says so. Files carry no branch marks of their own. The tabs are
   counter-scaled like activity chrome. Which branches draw is the lens in the
   Checkouts popover: Off, Agents only (default: checkouts with an active work
-  session) or All, remembered per project.
-- Show on the Floor moves the Floor to another checkout of the repository.
-  Files keep their identity, so systems, layout and history stay; the change
-  in contents is reconciled quietly, and nothing is journaled.
+  session or cursor) or All, remembered per project.
+- Show on the Floor (in the popover, on a branch tab, or by opening a session
+  on another branch from the session strip) moves the Floor to that checkout
+  and its branch's map. Files keep their identity; the change in contents is
+  reconciled quietly, and nothing is journaled. The camera does not move, so
+  a system on both maps stays under the eye. While the map comes in, the
+  diagram dims and a drafting card names the branch it is moving to
+  ("SWITCHING MAP fix-login, from main"), which reads "NOW SHOWING" and fades
+  once the branch's map is there. If it takes longer than 12 s the card says
+  it is still loading and can be dismissed.
+- When the project has more than one branch map in play, a drafting label at
+  the Floor's lower left says which map it shows ("MAP fix-login over main").
+- A merge that brought a branch's map in says so once at the foot of the
+  Floor, with a way to Review Changes. Clashes it left are one notice ("MAP
+  CLASH: 1 change from fix-login needs a choice") that opens to one choice per
+  system or file: keep this branch's or take the other's, each said in plain
+  words. A branch Git no longer has whose map changes never came in (squash
+  merged, rebased or deleted) offers to bring them in or set them aside.
 - In a project holding several repositories, each repository is a top-level
   frame of kind `repository` named for its folder. The frame can be
   renamed, moved, resized and nested like a system. Its identity carries a
@@ -698,6 +755,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Ownership is recorded before the layout is saved, through the one recorded
   path for meaning edits, so where a node sits and what it belongs to never
   disagree. A refused edit rolls the layout back with an explanation.
+- A live reparent uses the system's new owner when its saved layout points
+  at the old parent. A drag layout already in the new parent and visual
+  infrastructure hosting stay in place on the live Floor.
 - Rearranging within the same parent is presentation and records nothing.
 - Indexing leaves source unassigned. A Code-first project awaiting mapping
   shows unplaced source in Unsorted. The legacy entry flow can show loose
@@ -979,7 +1039,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   before fading. Choreography never depends on guessing who wrote the file.
 - Flow endpoints resolve to the nearest visible semantic ancestor at the
   current zoom. An internal flow whose endpoints resolve to the same visible
-  container becomes one surfaced container signal instead of a self-loop.
+  container becomes one surfaced container signal instead of a self-loop:
+  no line is ever drawn between files you cannot see (Max, November 29, 2026).
 - Animated motion communicates direction; living and trace flows have no
   arrowheads. While a pulse travels, its whole route is drawn faintly and
   leaves with it, so a pulse never crosses empty canvas unexplained.
@@ -989,6 +1050,18 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Living relationship traces are transient event choreography, not permanent
   all-graph wiring. Persistent edges remain focus/selection driven so the
   Floor cannot collapse into a spaghetti graph.
+
+### Systems change in view (Max, November 24, 2026)
+
+- A live change to an existing system is never silent. A rename turns over
+  like a departures board: each letter of the old name flips through others
+  and lands on the new one, left to right, the tiles melt back into the
+  title, and the folder glows as it lands. A system nested elsewhere, or a file moved to another system, glides
+  there with the same easing as a drop, and the system it joins pulses once.
+  A removed system dissolves where it stood once its contents have moved out,
+  and an undo that restores it while it dissolves keeps it.
+- Reduced motion skips all of these: names change, nodes move and removed
+  systems leave at once.
 
 ## Review Changes
 
@@ -1003,8 +1076,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   command again, Escape, or ×) acknowledges nothing, and nothing counts changes
   as left to review: there is no Mark reviewed, no Later, no seen marks, and
   the launcher shows no review count.
-- Each entry has two halves. Map lists the claims for that entry's window of
-  time; selecting one frames it on the canvas. Code lists the files it changed
+- Each entry has two halves. Map lists changes for that entry's window of
+  time as verb-first sentences, with a short second line when there is more
+  to say. Opening an entry frames and lights everything it changed at once,
+  dimming the rest; selecting one change then frames only that change. Code lists the files it changed
   with +/- line counts; selecting one opens a read-only diff tab in the Code
   workspace.
 - A turn's code is the checkout's difference between the turn's start and
@@ -1189,8 +1264,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 
 ### First-run payoff
 
-- Opening a new codebase goes directly to Code with Files selected. The local
-  index starts in the background. On the unmapped Floor, source without an
+- Opening a new codebase from inside Ambio (home, Open Folder, Open Recent)
+  goes through scope, agent mapping and review. Launched from outside Ambio (a
+  file manager or the command line) it goes directly to Code with Files
+  selected, and the local index starts in the background. On the unmapped Floor, source without an
   authored system or hand-placed layout waits in Unsorted, including files
   under inferred repository frames. Map Project starts the existing source
   scope, agent mapping and review flow for that workspace. Returning from
@@ -1251,20 +1328,129 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   already exist for its consequence? If yes it must not animate from the
   action stream. `agentActionVisual.ts` encodes this per kind and names the
   owning stream, so the rule is executable rather than remembered.
-- Ambio chat and agents Ambio runs share native file attention. When a read
-  starts, a blueprint-blue pulse follows the silhouette of its indexed file
-  or nearest visible system. The mark uses the same drafting label as other
-  live canvas events and says Reading while the tool runs. Failure clears the
-  running mark, and a completed read without a start pings on arrival. New
+- Ambio chat and agents Ambio runs share native file attention. Who and what
+  ride the agent's cursor (below); the node shows where, in the agent's own
+  colour: a scan sweeps down a file being read (and keeps sweeping while the
+  read runs), a dashed edge marks a file being changed, and the edge lingers
+  and fades once the agent moves on. A container standing in for something
+  hidden inside it keeps only the edge. Failure clears the running mark. New
   reads refresh one mark per visible target. Expiry never clears a newer signal.
-- The activity mark opens its step. Reasoning and tool details show their
-  inputs, outputs and changes without Show on map buttons. Untargeted command
-  status belongs in the conversation. Activity never moves the camera on its
-  own. Reopening a conversation does not replay its effects.
-- An active write can mark its target as Editing. Observed edits and additions
-  use the indexer's animation and label, including changes made by tools
-  outside Ambio. A change label opens the agent step when Ambio has a match.
-  External native reads are outside this channel.
+- Reasoning and tool details show their inputs, outputs and changes without
+  Show on map buttons. Untargeted command status belongs in the conversation.
+  Reopening a conversation does not replay its effects.
+- Observed edits and additions use the indexer's animation and label,
+  including changes made by tools outside Ambio. A change label opens the
+  agent step when Ambio has a match. External native reads are outside this
+  channel.
+
+### Agents on the map (Max, November 24, 2026)
+
+- Every agent thread at work has a cursor on the Floor, like a collaborator
+  in a shared document: a dot in the agent's colour with a tag carrying the
+  agent's logo, its conversation's title (so two sessions of one agent read
+  apart; an agent outside Ambio is named instead) and one phrase of what it
+  is doing ("Reading routes.js", "Updating the map", "Deleted a system"),
+  never a verb and a fragment side by side (Max, November 29, 2026). While it
+  thinks, a second line says what it is thinking or the command it runs. An
+  agent working outside Ambio gets a cursor from its MCP calls; an agent
+  Ambio runs uses one cursor for its file steps and its MCP calls.
+- The cursor is attribution, not consequence: it never adds a second
+  animation for a change the map already animates. It says who, and where.
+- It glides between targets on a critically damped spring of about 0.7 s and
+  keeps its speed when a new step arrives mid-flight, curving to the new
+  target instead of snapping. Behind it, a trail of dots marks where it has
+  really been and fades within a second; nothing is drawn ahead of it. Still,
+  it is still: one small pulse as it lands somewhere new, no endless ping.
+- Its home is its conversation's square on the session strip (Max, November
+  29, 2026). It sets out from there at once: to its work, or, while it has
+  nowhere on the map yet, to a clear spot in the upper middle of the map,
+  never thinking parked under the strip or minimap. When the turn ends it
+  says done, its tag goes, and it flies back into its square and dissolves.
+- A cursor is always drawn where it really is, on its trail and its work;
+  nothing moves it aside (Max, November 30, 2026). Its tag is a thought
+  bubble on a leader of any length: it takes the nearest side of the cursor
+  that is clear of other bubbles, other cursors, the view's edges, the strip
+  and the minimap, keeps that side while it stays clear, and glides to a new
+  one when it must. Its thought line is the agent's latest whole sentence;
+  a file name like storage.ts is never split.
+- When a file or system it makes appears where it works, the cursor swells
+  and pops it out; a new system blooms in the same green as a new file.
+- It goes where the work is, including work the map does not show yet: a
+  file being created takes it to the system holding that folder, and onto
+  the file once it is indexed; a system it creates takes it there as the
+  system appears. A cursor without a square (an
+  agent outside Ambio, or a square not shown) says done and fades where it
+  is. Between tool calls it says thinking and a running step keeps it parked.
+  An agent Ambio cannot see finish leaves after 45 s of quiet.
+- Several files at once: one move to their middle and a thread to each.
+- A file hidden inside collapsed systems: a card folds down out of the
+  cursor's bubble (Max, November 30, 2026), so it is always clear whose it
+  is and there is only ever one per cursor. It shows the path down to the
+  file, its name and its code: a band sweeps over the code lines while it
+  reads, and a change plays as a small diff. More files there replace it in
+  place with a count.
+- One thing after another (Max, November 30, 2026): the cursor travels,
+  lands, and only then does its card fold open; it stays long enough to
+  read, folds shut, and only then does the cursor set off for its next step.
+  An agent far behind holds each card for less, never for nothing. A stall
+  in drawing (the map preparing a scene) pauses a journey; it never lets a
+  change appear without its cursor.
+- The camera never moves a cursor: panning, zooming or WASD leave a cursor
+  thinking in the open, or flying home, where it is on screen, with no trail
+  drawn for it.
+- The cursor and its bubble are screen-sized at every zoom and drawn above the
+  map, so they never move a node. Off screen, the cursor waits at the edge
+  as an arrow pointing the way; its name takes you there. Otherwise its name
+  opens the step in the conversation.
+- Activity never moves the camera on its own. There is no follow mode
+  (Max, November 24, 2026): the edge arrow is how you go to an agent.
+- They are drawn in the Floor's own drafting style, never a generic overlay
+  style (Max, November 24, 2026): a diamond plan marker with a hairline leader
+  to a monospace label carrying the agent's colour as its top rule, hard
+  offset shadows, square corners, and the folded card drawn like a file
+  card. The agent's colour is the only ink; a
+  node's edge is in card units like the Floor's other highlights.
+- A cursor is drawn on its own branch's map only (Max, November 24, 2026): an
+  agent working in another checkout shows on this map as that branch's tab on
+  the systems it touches, and its cursor appears where it is once the Floor
+  shows its branch.
+- Setup mapping is not a conversation: its turn, run or Ambio chat
+  conversation never appears in the agent panel's conversations or the session
+  strip, and its steps and Ambio calls draw no cursor on the Floor.
+- The session strip rides the map's right edge beside the agent panel and
+  stays when the panel folds away. It belongs to the map: in Code it is not
+  shown. On its own it shows every conversation
+  that is working, asking, has an unread reply or stopped with an error, and
+  a quiet one for 45 minutes after its last activity; setup mapping never.
+  The person decides over that, from a square's right-click menu or the
+  agent panel's conversation menu: a pinned conversation always shows, first,
+  in the order pinned, with a tack, and never folds into "+N"; a removed one
+  leaves at once, even while working, and returns only when it does
+  something new (a reply, a request, a new turn); one shown by hand returns
+  for 45 minutes from then or from its last activity. Unpinning hands it back
+  to the automatic rule. The choice is kept per project and conversation.
+  Unpinned squares keep their place, oldest first, so squares never jump. It is drawn in the Floor's stock (cream paper squares on a pale
+  drafting sheet, ink hairlines, hard offset shadows, monospace capitals),
+  never the dark chrome. A square carries its agent's colour as its top rule
+  and its official product logo in full colour (never letters), with a word
+  under it saying its state at a glance: WORKING (a small dot of the agent's colour breathes slowly on its corner), READY (a teal tick: a reply not read yet),
+  ASKING (a count in the Floor's alarm red of requests waiting for the
+  person; it nudges once when one arrives) or ERROR; a quiet one says
+  nothing and its logo greys back. A session on another branch's map is dashed, with the branch named
+  under it. Its card is minimal: the agent's logo, the conversation's title
+  and, top right, how long the turn has run or when it answered (teal with a
+  dot when unread); the branch only when it is not the Floor's; then one
+  line of what it is doing or what it waits for (red), or, when quiet, the
+  start of its answer. No state labels, no repeated status. A click opens the conversation and, for another branch,
+  shows that branch's map; clicking the open conversation's square folds the
+  panel away. Past seven squares the rest fold into "+N", never one that
+  needs the person. Hovering a square makes its agent's cursor stand out on
+  the map.
+- A turn's end ends every cursor its agent made in it, including one its
+  Ambio calls made before any file step; a call landing as the turn ends
+  starts no new cursor.
+- Reduced motion: the cursor jumps, nothing sweeps or trails; the
+  strip and switch card do not animate.
 
 ### The log
 

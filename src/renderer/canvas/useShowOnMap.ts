@@ -61,9 +61,10 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
 /**
  * Bring a Floor node into view from outside the canvas (a chip in a reply, a
  * row in a review list), as search does: open its system if it is closed,
- * select it, and fly to it once it has a size.
+ * select it, and fly to it once it has a size. A link only takes you there;
+ * the properties panel opens from the node's own menu (Max, 2026-11-29).
  */
-export function useShowOnMap(inspect = true, options: FlightOptions = {}): (nodeId: string) => void {
+export function useShowOnMap(inspect = false, options: FlightOptions = {}): (nodeId: string) => void {
   const flowStore = useStoreApi()
   const flyToNode = useFlyToNode(options, true)
   return useCallback((nodeId: string) => {

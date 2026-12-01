@@ -1,6 +1,6 @@
 import type { FloorGeometryInput } from './sceneGeometry'
 
-const systemFields = ['id', 'parentId', 'positionX', 'positionY', 'width', 'height', 'inferredRepository'] as const
+const systemFields = ['id', 'parentId', 'positionX', 'positionY', 'width', 'height', 'inferredRepository', 'autoSize'] as const
 const fileFields = ['id', 'systemId', 'positionX', 'positionY', 'width', 'height'] as const
 const infraFields = ['id', 'category', 'positionX', 'positionY'] as const
 const layoutFields = ['nodeId', 'parentNodeId', 'positionX', 'positionY', 'width', 'height', 'scale', 'interiorScale'] as const

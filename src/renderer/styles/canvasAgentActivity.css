@@ -1,43 +1,46 @@
-.ambio-agent-file-outline,
-.ambio-agent-file-highlight {
+/* An agent working on a node: see AgentFileActivityOutline. Who and what ride
+   the agent's cursor (agentCursors.css); the node only shows where. */
+.ambio-agent-file-outline {
   fill: none;
   stroke: var(--agent-activity-ink);
-  vector-effect: non-scaling-stroke;
+  /* In card units, like the card's own edge: 1.6 is the Floor's highlighted
+     perimeter (a Review Changes mark uses the same). */
+  stroke-width: 1.6px;
   pointer-events: none;
 }
+.ambio-agent-file-outline[data-operation='write'] { stroke-dasharray: 5 3; }
+[data-surfaced='true'] > .ambio-agent-file-outline { stroke-width: 1.3px; stroke-dasharray: 6 3; }
+/* Too small to carry a card-sized edge: a one-pixel line on screen. */
+[data-ambio-activity-detail='outline'] > .ambio-agent-file-outline { stroke-width: 1px; vector-effect: non-scaling-stroke; }
 
-[data-ambio-activity-detail='outline'] > .ambio-agent-file-outline { stroke-width: 1px; }
-[data-ambio-activity-detail='outline'] > .ambio-agent-file-highlight { stroke-width: 1.5px; }
+/* What has just been read: a band of the agent's ink sweeping down the card. */
+.ambio-agent-file-scan {
+  height: var(--scan-band);
+  fill: color-mix(in srgb, var(--agent-activity-ink) 20%, transparent);
+  pointer-events: none;
+  transform: translateY(var(--scan-travel));
+}
+[data-ambio-activity-detail='outline'] .ambio-agent-file-scan { display: none; }
 
-.ambio-agent-file-outline {
-  stroke-width: 1.4px;
-  opacity: 0.74;
+/* Where the agent has been: the edge lingers and fades. */
+.ambio-agent-file-outline--after { stroke-width: 1.3px; stroke-dasharray: 2 3; opacity: 0; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-agent-file-scan { animation: ambio-agent-file-scan 0.85s ease-in-out 2 alternate both; }
+  .ambio-agent-file-scan[data-running='true'] { animation-iteration-count: infinite; }
+  .ambio-agent-file-outline--after { animation: ambio-agent-file-after 4.5s ease-in both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambio-agent-file-scan { transform: none; height: 100%; fill: color-mix(in srgb, var(--agent-activity-ink) 10%, transparent); }
 }
 
-.ambio-agent-file-outline[data-operation='write'] {
-  stroke-dasharray: 5 3;
+@keyframes ambio-agent-file-scan {
+  from { transform: translateY(0); }
+  to { transform: translateY(var(--scan-travel)); }
 }
-
-.ambio-agent-file-highlight {
-  stroke-width: 3px;
-  stroke-dasharray: .17 .83;
-  opacity: 0;
-  animation: ambio-agent-read-ping 850ms ease-out both;
-}
-
-@keyframes ambio-agent-read-ping {
-  0% { stroke-dashoffset: 0; opacity: 0.95; }
-  72% { opacity: 0.95; }
-  100% { stroke-dashoffset: -1; opacity: 0; }
-}
-
-.ambio-living-window-label.ambio-agent-file-badge {
-  position: absolute;
-  z-index: 40;
-  left: calc(8px / var(--ambio-zoom, 1));
-  bottom: calc(8px / var(--ambio-zoom, 1));
-  max-width: min(190px, var(--ambio-activity-label-width, 100%));
-  transform-origin: bottom left;
+@keyframes ambio-agent-file-after {
+  from { opacity: 0.7; }
+  to { opacity: 0; }
 }
 
 .ambio-activity-tag {
@@ -54,6 +57,9 @@
 
 .ambio-activity-tag:not([data-ambio-activity-detail]),
 .ambio-activity-tag[data-ambio-activity-detail='outline'] { display: none; }
+/* A change label with no room for its words is not drawn at all: a coloured
+   dot said nothing (Max, 2026-11-30). The node's own outline still shows. */
+.ambio-activity-tag[data-ambio-activity-detail='compact']:not(.ambio-living-window-rail) { display: none; }
 
 .ambio-activity-tag[data-ambio-activity-detail='compact'] :is(.ambio-living-window-label__verb, .ambio-living-window-label__name, .ambio-activity-tag__verb, .ambio-activity-tag__context),
 .ambio-living-window-rail[data-ambio-activity-detail='compact'] > :not(:first-child) { display: none; }
@@ -90,6 +96,3 @@
   outline-offset: 2px;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .ambio-agent-file-highlight { animation: none; }
-}

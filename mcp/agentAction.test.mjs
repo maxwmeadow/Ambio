@@ -116,3 +116,11 @@ test('every advertised tool is classified as the thing it actually does', () => 
   assert.equal(actionKind('update_work'), 'narrate')
   assert.equal(actionKind('get_architecture'), 'read')
 })
+
+test('a call that makes a system names it from its result, so the cursor can go there', () => {
+  const result = { changes: [{ op: 'create', systemId: 'sys_new', changed: true }], upsertedSystems: [{ id: 'sys_new' }, { id: 'sys_parent' }] }
+  assert.deepEqual(actionTargets('edit_systems', { op: 'create', name: 'Metrics' }, result).sort(), ['sys_new', 'sys_parent'])
+  assert.deepEqual(actionTargets('edit_systems', { op: 'create' }, { payload: { changes: [{ systemId: 'sys_wrapped' }] } }), ['sys_wrapped'])
+  // What create_system really answers.
+  assert.deepEqual(actionTargets('create_system', { name: 'Search Engine' }, { status: 'success', systemId: 'sys_made' }), ['sys_made'])
+})

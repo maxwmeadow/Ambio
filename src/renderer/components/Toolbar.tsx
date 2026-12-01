@@ -15,6 +15,8 @@ import { currentPlatform, emitCommand, useCommandHandlers } from '../app/command
 import { ProposalDraftProgress } from './ProposalDraftProgress'
 import { ProjectActivity } from './ProjectActivity'
 import { BranchChip } from './BranchChip'
+import { SessionStrip, CLOSE_AGENT_PANEL } from './SessionStrip'
+import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
 import { useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
@@ -48,6 +50,12 @@ export function Toolbar({
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)
+  // A session square folds the panel away when its conversation is the one open.
+  useEffect(() => {
+    const close = () => setOpen('agent', false)
+    window.addEventListener(CLOSE_AGENT_PANEL, close)
+    return () => window.removeEventListener(CLOSE_AGENT_PANEL, close)
+  }, [setOpen])
   const queuedMsgs = useConversationPreferences(s => s.attention[workspaceId] ?? 0)
 
   useEffect(() => {
@@ -201,6 +209,11 @@ export function Toolbar({
 
       </header>
       <ProjectActivity key={workspaceId} workspaceId={workspaceId} />
+      <BranchMapSync workspaceId={workspaceId} />
+      <SessionStrip />
+      <MapSwitchVeil />
+      <FloorBranchLabel />
+      <BranchMapNotices />
       <ProposalDraftProgress key={`draft:${workspaceId}`} workspaceId={workspaceId} />
       <div className="ambio-workbench-sidebars" ref={stackRef} data-code-view={codeOpen || undefined}>
         {order.map(sidebar => {

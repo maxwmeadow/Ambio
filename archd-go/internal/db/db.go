@@ -28,7 +28,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 20 // 20: Retire indexed system guesses; 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 21 // 21: Retire indexed system guesses; 20: a map per branch (branch_maps); 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -974,6 +974,9 @@ func migrate(db *sql.DB) error {
 	}
 	if err := migrateSheetRemovals(db); err != nil {
 		return fmt.Errorf("migrate sheet removals: %w", err)
+	}
+	if err := migrateBranchMaps(db); err != nil {
+		return fmt.Errorf("migrate branch maps: %w", err)
 	}
 	// Item-level infra edges: "writes orders" and "writes customers" are two
 	// relationships, so the unique key includes target_item.

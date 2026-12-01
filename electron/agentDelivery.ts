@@ -34,6 +34,26 @@ import type { CommandCall } from '../src/shared/agentCommands.ts'
 export interface DeliveryLauncher { command: string; args: string[]; bundledNode?: boolean }
 export interface DeliveryTarget extends DeliveryHost { launcher?: DeliveryLauncher }
 
+/**
+ * The line an agent's cursor shows from what it is thinking: its latest
+ * whole sentence, cut to fit. A sentence ends at a stop followed by a space
+ * or the end, so "storage.ts" stays one word. While the text is still
+ * streaming, its unfinished last sentence waits until it ends, unless it is
+ * all there is and long enough to say something; then it stops at a whole
+ * word. Empty when there is nothing worth showing yet.
+ */
+export function thoughtLine(text: string, live = false): string {
+  const line = text.replace(/[*_`#>]+/g, '').split(/\n+/).map(part => part.trim()).filter(Boolean).at(-1) ?? ''
+  const sentences = line.split(/(?<=[.!?:])\s+/).map(part => part.trim()).filter(Boolean)
+  let sentence = sentences.at(-1) ?? ''
+  if (live && !/[.!?:]$/.test(sentence)) {
+    if (sentences.length > 1) sentence = sentences.at(-2)!
+    else if (sentence.length < 40) return ''
+    else sentence = sentence.replace(/\s+\S*$/, '')
+  }
+  return sentence.length > 110 ? `${sentence.slice(0, 109).replace(/\s+\S*$/, '').trimEnd()}…` : sentence
+}
+
 export function deliveryLauncherEnvironment(launcher: DeliveryLauncher, base = process.env): NodeJS.ProcessEnv {
   const env = { ...base }
   // A GUI app's PATH may omit the directory of its resolved CLI or Node.
@@ -470,16 +490,17 @@ export class DeliveryRunner {
       return recover
     }))
   }
+  /** Moving or removing a project waits for the agents Ambio runs in it. */
   assertRootAvailable(rootPath: string): void {
     const root = fs.realpathSync(rootPath)
-    if ([...this.starting.values()].some(run => run.rootPath === root) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An external agent is working in this project. Stop it or wait before starting integrated chat.')
+    if ([...this.starting.values()].some(run => run.rootPath === root) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An agent is working in this project. Stop it or wait for it to finish first.')
     if (!fs.existsSync(this.directory)) return
     for (const file of fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
       let run: DeliveryRun
       try { run = JSON.parse(fs.readFileSync(join(this.directory, file), 'utf8')) } catch { continue }
       if (!['starting', 'running', 'stopping'].includes(run.state) || !run.pid || !fs.existsSync(run.rootPath) || fs.realpathSync(run.rootPath) !== root) continue
       try { process.kill(run.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
-      throw new Error('An earlier external agent may still be running. Check and stop it before starting integrated chat.')
+      throw new Error('An earlier agent may still be running in this project. Check and stop it first.')
     }
   }
   start(input: RunInput): Promise<DeliveryRun> {
@@ -487,8 +508,10 @@ export class DeliveryRunner {
     const key = createHash('sha256').update(JSON.stringify([input.workspaceId, input.messageId, input.revision])).digest('hex')
     const prior = this.list(input.workspaceId).find(run => run.key === key)
     if (prior && prior.state !== 'launch-failed') return Promise.resolve(prior)
+    // Agents run side by side, in one folder or in their own worktrees
+    // (DECISIONS 2026-11-24); only a process left over from before a restart
+    // has to be dealt with first.
     const rootPath = fs.realpathSync(input.rootPath)
-    if ([...this.starting.values()].some(run => run.rootPath === rootPath) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === rootPath)) throw new Error('An Ambio-launched agent is already running in this project. Stop it or wait for its result first.')
     for (const previous of this.list(input.workspaceId)) {
       if (previous.state !== 'interrupted' || !previous.pid) continue
       try { process.kill(previous.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
@@ -581,6 +604,19 @@ export class DeliveryRunner {
       // that belongs to no turn.
       let superseded = false
       const reportedFileSteps = new Map<string, string>()
+      // What the agent is thinking or running, for its cursor on the map:
+      // the latest line, at most a few times a second.
+      let lastThought = ''
+      let lastThoughtAt = 0
+      const thought = (text: string, at: number, live = false) => {
+        if (input.mapping) return
+        const said = thoughtLine(text, live)
+        if (!said || said === lastThought || at - lastThoughtAt < 400) return
+        lastThought = said
+        lastThoughtAt = at
+        this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
+          itemId: `thought:${at}`, runId: run.key, at, targets: [], agent: run.hostId, rootPath: run.rootPath, thought: said })
+      }
       const titled = (title: string, source: ConversationTitleSource) => {
         if (!input.mapping) this.onTitle?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId, title, source })
       }
@@ -608,13 +644,16 @@ export class DeliveryRunner {
         const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
         const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        if (event.kind === 'thinking' && event.text) thought(event.text, at, !!event.live)
+        else if (event.kind === 'tool' && !targets.length && event.text && phase === 'running') thought(event.text, at)
         if (itemId && phase) {
           const previous = reportedFileSteps.get(itemId)
           const signature = JSON.stringify([phase, targets])
           if (signature !== previous && (previous || (phase !== 'failed' && targets.length))) {
             reportedFileSteps.set(itemId, signature)
             this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
-              itemId, runId: run.key, at, targets,
+              itemId, runId: run.key, at, targets, agent: run.hostId, rootPath: run.rootPath,
+              ...(run.mappingAttemptId ? { mapping: true } : {}),
               ...(phase === 'completed' ? {} : { phase }) })
           }
         }

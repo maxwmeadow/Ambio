@@ -60,6 +60,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
     const page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.route(/\/api\/workspace$/, route => route.fulfill({ json: { ok: true } }))
+    await page.route(/\/api\/workspace-scope\//, route => route.fulfill({ json: { indexed: false } }))
     await app.evaluate(({ dialog }, paths) => {
       dialog.showOpenDialog = async (_window, options?: Electron.OpenDialogOptions) => ({
         canceled: false,
@@ -70,8 +71,8 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
     const openCodebase = page.getByRole('button', { name: 'Open Codebase' })
     const choices = page.getByRole('dialog', { name: 'Open Codebase' })
     const folder = choices.getByRole('button', { name: 'Open Folder…' })
-    const projectName = page.getByLabel('Current project')
-    const code = page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Code' })
+    // Opening from home goes through mapping, starting with the project's scope.
+    const projectName = page.getByRole('textbox', { name: 'Project name' })
     await openCodebase.click()
     await expectCentered(choices)
     await expect(folder).toBeFocused()
@@ -80,8 +81,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
     await expect(openCodebase).toBeFocused()
     await openCodebase.click()
     await folder.click()
-    await expect(projectName).toContainText('source')
-    await expect(code).toHaveAttribute('aria-pressed', 'true')
+    await expect(projectName).toHaveValue('source')
 
     await page.reload()
     await openCodebase.click()
@@ -114,8 +114,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
     await expect(clone.getByRole('status')).toHaveText('Downloading repository…')
     await expect(progress).toBeVisible()
     finishDownload()
-    await expect(projectName).toContainText('checkout')
-    await expect(code).toHaveAttribute('aria-pressed', 'true')
+    await expect(projectName).toHaveValue('checkout')
     expect(readFileSync(join(destination, 'main.ts'), 'utf8')).toBe(contents)
     expect(existsSync(join(destination, '.git'))).toBe(true)
     const recent = await page.evaluate(() => window.ambio.listRecentProjects())

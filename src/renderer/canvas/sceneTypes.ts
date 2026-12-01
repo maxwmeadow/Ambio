@@ -16,7 +16,14 @@ export interface NodeFx {
     | 'enter' | 'edit' | 'classify' | 'exit'
     | 'flow-add' | 'flow-update' | 'flow-remove'
     | 'surface-add' | 'surface-update' | 'surface-remove'
+    // A system's own life on the map: renamed, given a new member, removed.
+    | 'rename' | 'receive' | 'dissolve'
+    // On the map and measured, not yet shown: it waits for the agent's
+    // cursor to arrive, then enters (graphStore, DECISIONS 2026-11-30).
+    | 'veiled'
   key: number
+  /** The name a renamed system had before. */
+  fromName?: string
   /** Backend save identity used to trace one event through the full pipeline. */
   traceId?: string
   /** Original semantic nodes represented when hidden activity is surfaced. */

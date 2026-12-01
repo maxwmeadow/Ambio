@@ -116,5 +116,5 @@ test('a proposal is drawn inside its parent, owns the files it takes over, and r
     assert.match(specText, /Storage > Records to "Record Store"; approved/)
     assert.match(specText, /storage\/index\.py into .*; rejected/)
     assert.match(specText, /planned Task Records uses .*; rejected/)
-  } finally { harness.stop() }
+  } finally { await harness.stop() }
 })

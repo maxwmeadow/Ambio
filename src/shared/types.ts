@@ -735,6 +735,10 @@ export interface DeltaSummary {
 export interface AgentAction {
   rootId?: string
   branch?: string
+  /** Made by a setup mapping run: shown on the mapping screen, never on the Floor. */
+  mapping?: boolean
+  /** The conversation an agent Ambio runs made the call in. */
+  threadId?: string
 }
 
 export interface CollisionBranch {

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { filesByStructure } from '../canvas/fileStructure'
 import { createPortal } from 'react-dom'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
@@ -47,7 +48,8 @@ export function SearchBar({ onClose }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const activeResultRef = useRef<HTMLButtonElement>(null)
   const showOnMap = useShowOnMap(false)
-  const files = useGraphStore(s => s.files)
+  // Structure only: an agent's saves do not rebuild the results (filesByStructure).
+  const files = useGraphStore(s => filesByStructure(s.files))
   const systems = useGraphStore(s => s.systems)
   const infraNodes = useGraphStore(s => s.infraNodes)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')

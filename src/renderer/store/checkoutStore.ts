@@ -5,9 +5,7 @@ import {
   buildCanvasOverlay,
   collisionsBySystem,
   DEFAULT_OVERLAY_LENS,
-  type OverlayArrival,
   type OverlayLens,
-  type OverlayMark,
   type SystemCollisionBranch,
 } from '../components/checkoutModel.ts'
 
@@ -23,8 +21,8 @@ interface CheckoutState {
   /** Derived once per snapshot, each entry kept by reference while it is
    *  unchanged, so a poll that finds nothing new re-renders no node. */
   bySystem: Map<string, SystemCollisionBranch[]>
-  overlayByFile: Map<string, OverlayMark[]>
-  arrivals: Map<string, OverlayArrival[]>
+  /** New files on other branches in folders no system owns. What other
+   *  branches change is drawn on systems (branchMapStore.elsewhere). */
   unplaced: number
   refresh: (workspaceId: string) => Promise<void>
   setLens: (lens: OverlayLens) => void
@@ -50,15 +48,13 @@ function keepUnchanged<T>(previous: Map<string, T>, next: Map<string, T>): Map<s
 }
 
 function derived(
-  state: Pick<CheckoutState, 'bySystem' | 'overlayByFile' | 'arrivals'>,
+  state: Pick<CheckoutState, 'bySystem'>,
   snapshot: CheckoutsSnapshot | null,
   lens: OverlayLens,
 ) {
   const overlay = buildCanvasOverlay(snapshot, lens)
   return {
     bySystem: keepUnchanged(state.bySystem, collisionsBySystem(snapshot)),
-    overlayByFile: keepUnchanged(state.overlayByFile, overlay.byFile),
-    arrivals: keepUnchanged(state.arrivals, overlay.arrivals),
     unplaced: overlay.unplaced,
   }
 }
@@ -70,14 +66,12 @@ export const useCheckoutStore = create<CheckoutState>((set, get) => ({
   snapshot: null,
   lens: DEFAULT_OVERLAY_LENS,
   bySystem: new Map(),
-  overlayByFile: new Map(),
-  arrivals: new Map(),
   unplaced: 0,
   refresh: async (workspaceId: string) => {
     if (get().workspaceId !== workspaceId) {
       set({
         workspaceId, snapshot: null, lens: readLens(workspaceId),
-        bySystem: new Map(), overlayByFile: new Map(), arrivals: new Map(), unplaced: 0,
+        bySystem: new Map(), unplaced: 0,
       })
     }
     if (!workspaceId) return

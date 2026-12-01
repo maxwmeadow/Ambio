@@ -22,7 +22,7 @@ function jsonResponse(value) {
   return new Response(JSON.stringify(value), { status: 200, headers: { 'Content-Type': 'application/json' } })
 }
 
-test('showing an entry frames its first map change, and ending acknowledges nothing', async () => {
+test('showing an entry frames the whole entry until a change is chosen, and ending acknowledges nothing', async () => {
   const originalFetch = globalThis.fetch
   const requests = []
   globalThis.fetch = (url, init) => { requests.push([String(url), init?.method ?? 'GET']); return Promise.resolve(jsonResponse([])) }
@@ -30,7 +30,7 @@ test('showing an entry frames its first map change, and ending acknowledges noth
     useGraphStore.getState().setCurrentProject(project('alpha'))
     useGraphStore.getState().showDelta(summary([{ id: 'first' }, { id: 'second' }]))
     assert.equal(useGraphStore.getState().deltaReviewing, true)
-    assert.equal(useGraphStore.getState().deltaClaimId, 'first')
+    assert.equal(useGraphStore.getState().deltaClaimId, null)
 
     useGraphStore.getState().showDelta(summary([{ id: 'first' }, { id: 'second' }]), 'second')
     assert.equal(useGraphStore.getState().deltaClaimId, 'second')

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -469,6 +470,10 @@ func (s *Server) handleCheckoutFocus(w http.ResponseWriter, r *http.Request) {
 	if !monitored {
 		jsonError(w, "this project is not open", http.StatusConflict)
 		return
+	}
+	// The map as it is now is the leaving branch's, before any file moves.
+	if err := s.captureLiveBranch(sqlDB, body.WorkspaceID); err != nil {
+		log.Printf("[archd] capture branch map before showing another checkout: %v", err)
 	}
 	if err := db.SetFocusedRoot(sqlDB, body.WorkspaceID, body.RootID); err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)

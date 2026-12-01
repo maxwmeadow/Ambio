@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -175,6 +176,8 @@ func (s *Server) handleCreateRunWorktree(w http.ResponseWriter, r *http.Request)
 		jsonError(w, "the worktree was made but the project did not pick it up", http.StatusInternalServerError)
 		return
 	}
+	// The run's map starts from the Floor's, where its branch was cut.
+	s.registerBranchMap(sqlDB, body.WorkspaceID, branch, focused)
 	jsonOK(w, map[string]any{"rootId": root.ID, "path": folder, "branch": branch})
 }
 
@@ -281,6 +284,16 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 		jsonError(w, `action must be "apply" or "discard"`, http.StatusBadRequest)
 		return
 	}
+	// The run's map goes where its code went, or with it.
+	if body.Action == "apply" {
+		if merged, err := s.mergeBranchMap(sqlDB, body.WorkspaceID, branchKey(*run), branchKey(focused)); err != nil {
+			log.Printf("[archd] bring %s's map into %s: %v", run.Branch, focused.Branch, err)
+		} else {
+			result["map"] = merged
+		}
+	} else {
+		s.dismissBranchMap(sqlDB, body.WorkspaceID, branchKey(*run))
+	}
 	if err := gitworktree.RemoveWorktree(focusedCheckout.TopLevel, checkout.TopLevel, run.Branch, true); err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -359,6 +372,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 		}
 		indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
 	}
+	if body.Repository == "" {
+		// The map as it is now is the leaving branch's.
+		if err := s.captureLiveBranch(sqlDB, body.WorkspaceID); err != nil {
+			log.Printf("[archd] capture branch map before switching: %v", err)
+		}
+	}
 	if err := switchTo(focused.Path, body.Branch); err != nil {
 		message := err.Error()
 		if strings.Contains(message, "already exists") {
@@ -379,6 +398,10 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
 			s.launchRootSync(sqlDB, floor, false)
 		}
+	}
+	if body.Repository == "" && body.Create {
+		// A branch made here starts from the map it was made on.
+		s.registerBranchMap(sqlDB, body.WorkspaceID, body.Branch, focused)
 	}
 	s.resyncWorktrees(body.WorkspaceID)
 	jsonOK(w, map[string]any{"branch": body.Branch})

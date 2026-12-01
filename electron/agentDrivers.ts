@@ -36,6 +36,8 @@ export interface DriverTurn {
   hostId: string
   /** The turn's request ID, so the run's questions land on that turn. */
   messageId?: string
+  /** The conversation the turn belongs to; Ambio's MCP server tags each call with it. */
+  threadId?: string
   /** The project folder the run starts in. */
   cwd?: string
   mode: TurnMode
@@ -186,12 +188,15 @@ function parse(line: string): Record<string, any> | null {
 }
 
 /**
- * The Ambio MCP server's environment for one turn: its project, and on a
- * mapping turn the attempt and its scoped credential.
+ * The Ambio MCP server's environment for one turn: its project, the
+ * conversation its calls belong to (so each call moves that session's cursor,
+ * not another session's of the same agent), and on a mapping turn the attempt
+ * and its scoped credential.
  */
-export function mcpEnvironment(_hostId: string, workspaceId: string, _messageId?: string, mapping?: MappingBinding): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
+    ...(threadId ? { AMBIO_THREAD_ID: threadId } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -199,7 +204,7 @@ export function mcpEnvironment(_hostId: string, workspaceId: string, _messageId?
 function mcpServer(turn: DriverTurn) {
   return {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
-    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.messageId, turn.mapping),
+    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping),
   }
 }
 

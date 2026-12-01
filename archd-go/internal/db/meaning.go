@@ -110,8 +110,7 @@ func (a MeaningActor) validate() error {
 	}
 }
 
-// source is the systems.source value for a boundary this actor authored or
-// confirmed. Authored systems are protected from re-clustering.
+// source records who authored a system.
 func (a MeaningActor) source() string {
 	if a.Kind == "agent" {
 		return "agent"
@@ -142,6 +141,23 @@ type meaningBatch struct {
 func ApplyMeaningEdits(
 	database *sql.DB, workspaceID string, actor MeaningActor, edits []MeaningEdit,
 ) (MeaningResult, error) {
+	return ApplyMeaningEditsOn(database, nil, workspaceID, actor, edits)
+}
+
+// MeaningTarget applies a batch to another branch's map instead of the live
+// one: on a shadow map's connection (branch_shadow.go), journaled with that
+// branch's checkout.
+type MeaningTarget struct {
+	Shadow *ShadowMap
+	RootID string
+	Branch string
+}
+
+// ApplyMeaningEditsOn is ApplyMeaningEdits on a chosen map; a nil target is
+// the live map.
+func ApplyMeaningEditsOn(
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, edits []MeaningEdit,
+) (MeaningResult, error) {
 	// Agents no longer declare their work: an agent's edit belongs to the
 	// session Ambio opened for its turn, found from the systems it touches.
 	if actor.Kind == "agent" && actor.SessionID == "" {
@@ -158,7 +174,7 @@ func ApplyMeaningEdits(
 		}
 		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
 	}
-	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
+	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		// Each edit's rows after its reflow are the next edit's snapshot.
 		var rows map[string]FloorLayout
 		for i, edit := range edits {
@@ -186,7 +202,7 @@ func ApplyMeaningEdits(
 }
 
 func withMeaningBatch(
-	database *sql.DB, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
 ) (MeaningResult, error) {
 	result := MeaningResult{
 		Changes: []MeaningChange{}, UpsertedSystems: []System{},
@@ -210,9 +226,19 @@ func withMeaningBatch(
 			base.RootID, base.Branch = session.RootID, session.Branch
 		}
 	}
+	if target != nil {
+		// The branch's own checkout, whatever session the edit came from.
+		base.RootID, base.Branch = target.RootID, target.Branch
+	}
 	base.RootID, base.Branch = completeHistoryIdentity(database, workspaceID, base.RootID, base.Branch)
 
-	tx, err := database.Begin()
+	var tx *sql.Tx
+	var err error
+	if target != nil {
+		tx, err = target.Shadow.Conn.BeginTx(target.Shadow.ctx, nil)
+	} else {
+		tx, err = database.Begin()
+	}
 	if err != nil {
 		return result, err
 	}
@@ -680,26 +706,30 @@ func (b *meaningBatch) moveFile(fileID string, target *string) error {
 	return nil
 }
 
-// emptyInto moves a system's files and child systems to target (nil = out of
-// every system / top level) and reports what moved, for undo.
-func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+func (b *meaningBatch) systemFileIDs(systemID string) ([]string, error) {
 	rows, err := b.tx.Query(`
 		SELECT f.id FROM files f JOIN roots r ON r.id = f.root_id
-		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, system.ID, b.workspaceID)
+		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, systemID, b.workspaceID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	defer rows.Close()
 	files := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		files = append(files, id)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return files, rows.Err()
+}
+
+// emptyInto moves a system's files and child systems to target (nil = out of
+// every system / top level) and reports what moved, for undo.
+func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+	files, err := b.systemFileIDs(system.ID)
+	if err != nil {
 		return nil, nil, err
 	}
 	for _, fileID := range files {

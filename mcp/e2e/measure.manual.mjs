@@ -68,4 +68,4 @@ try {
   const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: sheetId })
   console.log(`compare, old: ~${tokens(JSON.stringify(context.comparison, null, 2))} tokens; new: ~${tokens(compared.text)} tokens`)
   console.log(`sheet, new: ~${tokens(after.text)} tokens\n\n${outline.text.split('\n').slice(0, 25).join('\n')}\n…\n\n${after.text}`)
-} finally { harness.stop() }
+} finally { await harness.stop() }
