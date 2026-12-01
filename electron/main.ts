@@ -2,6 +2,9 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipbo
 import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
+import { ResumeScheduler } from './resumeScheduler'
+import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
+import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
@@ -113,6 +116,10 @@ const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
   hostId => agentSignIn?.accountRejected(hostId))
 let agentChat: AgentChat | undefined
+/** Continues conversations by themselves when their usage resets (AGENT_TEAMS_PLAN §6.3). */
+let resumeScheduler: ResumeScheduler | undefined
+/** Set by the team engine: resumes a team's lead or task its own way; undefined leaves it to the conversation. */
+let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
@@ -1165,6 +1172,10 @@ function setupIPC(): void {
       chatTurns.set(conversation.id, { historyId, sessionId: session.id })
     },
     turnEnded: (conversation, outcome, answer) => {
+      if (outcome === 'failed' && conversation.failure?.class === 'usage_limit' && !conversation.mappingAttemptId) {
+        resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'chat', threadId: `chat:${conversation.id}`, client: 'ambio-chat',
+          clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
+      }
       sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true })
       const turn = chatTurns.get(conversation.id)
       chatTurns.delete(conversation.id)
@@ -1252,13 +1263,13 @@ function setupIPC(): void {
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
   ipcMain.handle('chat:provider-test', (_event, input: ChatProviderInput) => chatProviders.test(input))
   ipcMain.handle('chat:provider-remove', (_event, id: string) => { ensureChatIdle(); chatProviders.remove(id) })
-  ipcMain.handle('chat:delete', (_event, id: string) => agentChat!.remove(id))
+  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); return agentChat!.remove(id) })
   ipcMain.handle('chat:list', async (_event, workspaceId: string, mappingAttemptId?: string) => { if (mappingAttemptId || agentChat!.needsMappingRecovery(workspaceId)) await recoverMappingAttempts(workspaceId); return agentChat!.list(workspaceId) })
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
   ipcMain.handle('chat:cached', (_event, id: string) => agentChat!.cached(id))
-  ipcMain.handle('chat:send', (_event, input: ChatSendInput) => { ensureChatReady(); return agentChat!.send(input) })
-  ipcMain.handle('chat:stop', (_event, id: string) => agentChat!.stop(id))
+  ipcMain.handle('chat:send', (_event, input: ChatSendInput) => { ensureChatReady(); resumeScheduler?.cancelThread(`chat:${input?.conversationId}`); return agentChat!.send(input) })
+  ipcMain.handle('chat:stop', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); return agentChat!.stop(id) })
   ipcMain.handle('chat:approve', (_event, id: string, requestId: string, allow: boolean) => { if (typeof allow !== 'boolean') throw new Error('Invalid approval.'); return agentChat!.approve(id, requestId, allow) })
   ipcMain.handle('chat:answer', (_event, id: string, requestId: string, answers: string[][] | null) => agentChat!.answer(id, requestId, answers))
   // Open a project directory - returns config only; the renderer registers it via REST.
@@ -2081,7 +2092,7 @@ function setupIPC(): void {
   })
   // One bootstrap per attempt: retries must not rotate a live agent's credential.
   const mappingLaunches = new Map<string, Promise<unknown>>()
-  const deliver = async (request: DeliveryRequest) => {
+  const deliver = async (request: DeliveryRequest, origin: { resume?: boolean } = {}) => {
     if (!request || ![request.workspaceId, request.messageId, request.hostId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 256)) throw new Error('Invalid work-order destination.')
     const project = loadRecentProjects().find(item => item.id === request.workspaceId)
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('This project is unavailable. Open or relocate it before sending work.')
@@ -2124,6 +2135,8 @@ function setupIPC(): void {
       // Where the run works: a conversation keeps the worktree it started in;
       // a new one asked for its own worktree gets one from archd.
       const conversation = typeof body.threadId === 'string' && body.threadId ? body.threadId : request.messageId
+      // A turn the person sent replaces any continuation planned for this conversation.
+      if (!origin.resume && !mapping) resumeScheduler?.cancel(project.id, conversation)
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
       const models = antigravity ? antigravityCatalog.read(target.launcher!).models : []
@@ -2236,6 +2249,11 @@ function setupIPC(): void {
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
           const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          if (ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
+            resumeScheduler?.schedule({ workspaceId: project.id, kind: 'cli', threadId, client: request.hostId, clientLabel: target.label,
+              ...(turn.model ? { model: turn.model } : {}), ...(ended.thinking ? { thinking: ended.thinking } : {}),
+              ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
+          }
           endHistory(ended.state, answer)
           return held?.settle(answer)
         } } : {}),
@@ -2263,6 +2281,34 @@ function setupIPC(): void {
       throw error
     }
   }
+  /** A new turn in the same conversation, as if the person had sent it. */
+  const continueConversation = async (entry: ResumeEntry) => {
+    if (entry.kind === 'chat') {
+      ensureChatReady()
+      await agentChat!.send({ conversationId: entry.threadId.slice('chat:'.length), text: RESUME_MESSAGE, mode: 'build', ...(entry.model ? { model: entry.model } : {}) })
+      return
+    }
+    const messageId = resumeId()
+    const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: entry.workspaceId, note: RESUME_MESSAGE, selection: '[]', threadId: entry.threadId, deliveryMode: 'addressed' }) })
+    if (sent.status !== 200 && sent.status !== 201) throw failure('Could not continue the conversation', sent.body)
+    await deliver({ workspaceId: entry.workspaceId, messageId, hostId: entry.client, ...(entry.model ? { model: entry.model } : {}), ...(entry.thinking ? { thinking: entry.thinking } : {}), ...(entry.access ? { access: entry.access as DeliveryRequest['access'] } : {}) }, { resume: true })
+  }
+  resumeScheduler = new ResumeScheduler({
+    file: join(CONFIG_DIR, 'resume.json'),
+    resume: entry => teamResume?.(entry) ?? continueConversation(entry),
+    usage: async hostId => {
+      const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+      return target ? clientUsage(target.id, target.label, target.launcher) : undefined
+    },
+    working: entry => entry.kind === 'chat'
+      ? ['working', 'waiting'].includes(agentChat?.cached(entry.threadId.slice('chat:'.length)).conversation.state ?? '')
+      : deliveryRunner.list(entry.workspaceId).some(run => run.threadId === entry.threadId && ['starting', 'running', 'stopping'].includes(run.state)),
+    changed: state => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('resume:changed', state) },
+  })
+  ipcMain.handle('resume:state', (_event, workspaceId?: string) => ({ enabled: resumeScheduler!.enabled, entries: resumeScheduler!.list(typeof workspaceId === 'string' ? workspaceId : undefined) }))
+  ipcMain.handle('resume:set-enabled', (_event, enabled: unknown) => { if (typeof enabled !== 'boolean') throw new Error('Invalid setting.'); resumeScheduler!.setEnabled(enabled) })
+  ipcMain.handle('resume:now', (_event, id: unknown) => { if (typeof id !== 'string') throw new Error('Invalid id.'); return resumeScheduler!.continueNow(id) })
+  ipcMain.handle('resume:cancel', (_event, id: unknown) => { if (typeof id === 'string') resumeScheduler!.cancelId(id) })
   ipcMain.handle('agent:deliver', (_event, request: DeliveryRequest) => {
     if (!request?.mappingAttemptId) return deliver(request)
     const id = request.mappingAttemptId

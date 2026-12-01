@@ -135,6 +135,10 @@ export interface DeliveryRun {
   mappingAttemptId?: string
   /** The agent finished a prompt early and is waiting in the same mapping session. */
   mappingPaused?: boolean
+  /** Why the turn stopped short, when it did (out of usage, signed out, a service error). */
+  failure?: import('./agentFailure').AgentFailure
+  /** The run belongs to a team: the lead's conversation, or one of its tasks (docs/AGENT_TEAMS_PLAN.md). */
+  team?: { sessionId: string; taskId?: string }
 }
 
 export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chunks as you go. Keep scratch work in memory and avoid long inline shell commands. Do not write any files in the project, including temporary scripts or mapping JSON. If a command fails or a write is refused, proceed using read-only inspection and submit the map through Ambio. Before submitting, call session_status with missingOffset: 0 and check sourceCoverage. Read all missing-file pages using nextOffset as missingOffset before adding the missing files. Recheck from offset 0 after saving more chunks. When session_status lists unhosted systems, set host on each unless that host never ships its code.'
@@ -159,6 +163,8 @@ export interface DeliveryEvent {
   live?: boolean
   /** On an error: the agent is signed out; the turn offers its sign-in. */
   signIn?: import('./agentSignIn').AgentSignInHost
+  /** On an error: why the turn stopped, as one shape for every client. */
+  failure?: import('./agentFailure').AgentFailure
 }
 
 export interface DeliveryRequest {

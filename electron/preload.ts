@@ -6,6 +6,7 @@ import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatu
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { ResumeState } from '../src/shared/agentResume'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
@@ -204,6 +205,15 @@ contextBridge.exposeInMainWorld('ambio', {
   },
   deliverWorkOrder: (request: DeliveryRequest): Promise<DeliveryResult> => ipcRenderer.invoke('agent:deliver', request),
   listDeliveryRuns: (workspaceId: string): Promise<DeliveryRun[]> => ipcRenderer.invoke('agent:delivery-runs', workspaceId),
+  resumeState: (workspaceId?: string): Promise<ResumeState> => ipcRenderer.invoke('resume:state', workspaceId),
+  setResumeEnabled: (enabled: boolean): Promise<void> => ipcRenderer.invoke('resume:set-enabled', enabled),
+  resumeNow: (id: string): Promise<void> => ipcRenderer.invoke('resume:now', id),
+  cancelResume: (id: string): Promise<void> => ipcRenderer.invoke('resume:cancel', id),
+  onResumeChanged: (callback: (state: ResumeState) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, state: ResumeState) => callback(state)
+    ipcRenderer.on('resume:changed', listener)
+    return () => { ipcRenderer.removeListener('resume:changed', listener) }
+  },
   stopDeliveryRun: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:delivery-stop', workspaceId, key),
   steerDeliveryRun: (workspaceId: string, key: string, text: string): Promise<void> => ipcRenderer.invoke('agent:delivery-steer', workspaceId, key, text),
   continueMapping: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:mapping-continue', workspaceId, key),
@@ -544,6 +554,11 @@ declare global {
       onAntigravityCatalogChanged: (callback: () => void) => () => void
       deliverWorkOrder: (request: DeliveryRequest) => Promise<DeliveryResult>
       listDeliveryRuns: (workspaceId: string) => Promise<DeliveryRun[]>
+      resumeState: (workspaceId?: string) => Promise<ResumeState>
+      setResumeEnabled: (enabled: boolean) => Promise<void>
+      resumeNow: (id: string) => Promise<void>
+      cancelResume: (id: string) => Promise<void>
+      onResumeChanged: (callback: (state: ResumeState) => void) => () => void
       stopDeliveryRun: (workspaceId: string, key: string) => Promise<void>
       steerDeliveryRun: (workspaceId: string, key: string, text: string) => Promise<void>
       continueMapping: (workspaceId: string, key: string) => Promise<void>

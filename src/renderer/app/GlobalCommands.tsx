@@ -6,6 +6,7 @@ import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
 import { MarkdownView } from '../components/MarkdownView'
 import { AgentConnections } from '../components/AgentConnections'
+import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
 import { ToolServerSettings } from '../components/ToolServerSettings'
@@ -341,6 +342,22 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
+/** What happens when an agent runs out of usage (AGENT_TEAMS_PLAN §6.3). */
+function UsageLimitSetting() {
+  const [enabled, setEnabled] = useResumeEnabled()
+  return <div className="ambio-settings__row">
+    <div>
+      <strong>When an agent runs out of usage</strong>
+      <small>Ambio can pick the conversation up again by itself once the agent&rsquo;s usage resets.</small>
+    </div>
+    <select value={enabled ? 'continue' : 'leave'} aria-label="When an agent runs out of usage"
+      onChange={event => { void setEnabled(event.target.value === 'continue') }}>
+      <option value="continue">Continue when it resets</option>
+      <option value="leave">Leave it for me</option>
+    </select>
+  </div>
+}
+
 type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
@@ -506,6 +523,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
 
           {section === 'agents' && (
             <>
+              <UsageLimitSetting />
               <AgentConnections
                 workspaceId={project?.id}
                 projectRoot={project?.rootPath}

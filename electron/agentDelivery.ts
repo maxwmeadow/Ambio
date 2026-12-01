@@ -17,6 +17,7 @@ import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type Claude
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import { classifyFailure, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
@@ -604,6 +605,16 @@ export class DeliveryRunner {
       // that belongs to no turn.
       let superseded = false
       const reportedFileSteps = new Map<string, string>()
+      // Why this turn is stopping short, when it does: a driver's own signal
+      // (failureHint) wins over what an error's text says (AGENT_TEAMS_PLAN §6.1).
+      let failureHint: AgentFailure | undefined
+      let lastFailure: AgentFailure | undefined
+      const noteFailure = (failure: AgentFailure | undefined) => {
+        if (!failure) return
+        // A usage limit or sign-in is the reason a turn stopped; a later generic error does not replace it.
+        if (lastFailure && ['usage_limit', 'auth'].includes(lastFailure.class) && !['usage_limit', 'auth'].includes(failure.class)) return
+        lastFailure = mergeFailure(failure, lastFailure?.class === failure.class ? lastFailure : undefined)
+      }
       // What the agent is thinking or running, for its cursor on the map:
       // the latest line, at most a few times a second.
       let lastThought = ''
@@ -634,6 +645,11 @@ export class DeliveryRunner {
             if (!hidden.text.trim()) return
             event = { ...event, text: hidden.text }
           }
+        }
+        if (event.kind === 'error' && !event.id) {
+          const failure = event.failure ?? (event.signIn ? { class: 'auth' as const, message: event.text, retryable: false }
+            : mergeFailure(failureHint?.class === 'usage_limit' ? failureHint : undefined, classifyFailure(event.text)))
+          if (failure) { noteFailure(failure); event = { ...event, failure } }
         }
         reported++
         if (event.kind !== 'error' || event.signIn) spoke = true
@@ -733,6 +749,7 @@ export class DeliveryRunner {
       let sdkEnded = false
       let signInRequired = false
       const readOutput = (output: ReturnType<AgentDriver['read']>) => {
+        if (output.failure) { failureHint = mergeFailure(output.failure, failureHint); if (output.failure.class === 'usage_limit') noteFailure(output.failure) }
         // One sign-in action per turn, however many ways the host says so.
         const read = signInRequired ? { ...output, events: output.events.filter(event => !event.signIn) } : output
         if (read.events.some(event => event.signIn)) signInRequired = true
@@ -788,11 +805,14 @@ export class DeliveryRunner {
       // Some hosts explain a turn that went nowhere on their error output.
       let pendingError = ''
       const understandError = (chunk: Buffer) => {
-        if (!input.driver?.readError) return
         pendingError += chunk.toString('utf8')
         const lines = pendingError.split(/\r?\n/)
         pendingError = (lines.pop() ?? '').slice(-65536)
         for (const line of lines) {
+          // Every client's stderr is read for a spent plan, whether or not its driver reads stderr.
+          const said = classifyFailure(line)
+          if (said?.class === 'usage_limit') noteFailure(said)
+          if (!input.driver?.readError) continue
           try { for (const event of input.driver.readError(line).events) report(event) } catch { /* not something this driver reads */ }
         }
       }
@@ -975,6 +995,8 @@ export class DeliveryRunner {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.
           const done = acpStopReason === 'end_turn'
+          // Antigravity reports a spent quota as the `refusal` stop reason (agy 1.5).
+          if (acpStopReason === 'refusal' && input.hostId === 'antigravity-cli') noteFailure({ class: 'usage_limit', message: 'Antigravity is out of usage.', retryable: true })
           run.state = done ? 'completed' : 'failed'
           run.detail = done ? 'Agent finished its turn.'
             : acpError ? `The agent could not run this turn: ${acpError}`
@@ -991,6 +1013,18 @@ export class DeliveryRunner {
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
         }
+        if (run.state === 'failed' && lastFailure) {
+          run.failure = lastFailure
+          if (lastFailure.class === 'usage_limit') {
+            const when = resetWords(lastFailure.resetAt)
+            run.detail = `The agent is out of usage${when ? `. It resets at ${when}` : ''}.`
+          }
+        } else if (run.state === 'completed' && lastFailure?.class === 'usage_limit' && !spoke) {
+          // A client that exits cleanly after saying it ran out did not do the turn.
+          run.state = 'failed'; run.failure = lastFailure
+          const when = resetWords(lastFailure.resetAt)
+          run.detail = `The agent is out of usage${when ? `. It resets at ${when}` : ''}.`
+        } else delete run.failure
         if (input.ended) {
           try { await input.ended({ ...run }, this.events(run.workspaceId, key)) }
           catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }

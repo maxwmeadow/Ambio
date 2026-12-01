@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { classifyFailure } from '../src/shared/agentFailure.ts'
 import { join } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
@@ -569,6 +570,7 @@ export class AgentChat {
     const wasActive = ['working', 'waiting'].includes(conversation.state)
     let nextState = conversation.state
     let nextError = conversation.error
+    let nextFailure = conversation.failure
     if (['working', 'waiting'].includes(conversation.state) && !this.sending.has(id)) {
       const lastAssistant = [...messages].reverse().find((item: Json) => item.info?.role === 'assistant')?.info
       const failed = lastAssistant?.time?.created >= conversation.updatedAt ? lastAssistant.error : undefined
@@ -577,12 +579,17 @@ export class AgentChat {
       // after a provider error that never produced an assistant message.
       const stalled = !busy && !completed && !failed && Date.now() - conversation.updatedAt > STALL_AFTER
       nextState = approvals.length || pendingQuestions.length ? 'waiting' : stalled ? 'failed' : busy || !completed && !failed ? 'working' : failed ? 'failed' : 'idle'
-      if (failed) nextError = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
-      else if (stalled) nextError = 'The agent stopped without replying. Check your service settings, then send again.'
-      else if (completed && !busy) nextError = undefined
+      if (failed) {
+        nextError = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
+        // The status and body say a plan or rate limit better than the message alone.
+        const said = classifyFailure([failed.data?.message, failed.data?.statusCode, failed.data?.responseBody, failed.name].filter(Boolean).join(' '))
+        nextFailure = said ? { ...said, message: said.class === 'usage_limit' ? 'The model service is out of usage.' : nextError } : undefined
+      } else if (stalled) { nextError = 'The agent stopped without replying. Check your service settings, then send again.'; nextFailure = undefined }
+      else if (completed && !busy) { nextError = undefined; nextFailure = undefined }
     }
     const ended = wasActive && !['working', 'waiting'].includes(nextState)
     conversation.state = nextState; conversation.error = nextError
+    if (nextFailure) conversation.failure = nextFailure; else delete conversation.failure
     if (ended) this.endRecordedTurn(conversation, nextState === 'idle' ? 'completed' : nextState === 'interrupted' ? 'stopped' : 'failed')
     if (conversation.mappingAttemptId && !['working','waiting'].includes(conversation.state)) {
       const ended = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'cancel')

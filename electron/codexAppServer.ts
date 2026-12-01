@@ -5,7 +5,8 @@ import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
 import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
-import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError } from './codexProtocol.ts'
+import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError, codexUsageFailure } from './codexProtocol.ts'
+import { classifyFailure, mergeFailure } from '../src/shared/agentFailure.ts'
 
 export class CodexAuthError extends Error {
   constructor() { super(CODEX_SIGN_IN_MESSAGE) }
@@ -99,6 +100,12 @@ export interface CodexAppServerTurn {
 }
 
 /** Native Codex stdio protocol. Process ownership and launch receipts stay in DeliveryRunner. */
+/** A Codex error with its structured usage-limit fact, when it has one; its text says the reset. */
+function usageOf(error: any): { failure?: import('../src/shared/agentFailure.ts').AgentFailure } {
+  const failure = mergeFailure(codexUsageFailure(error), classifyFailure(String(error?.message ?? '')))
+  return failure ? { failure } : {}
+}
+
 export class CodexAppServer {
   private nextId = 1
   private pending = new Map<number, Pending>()
@@ -283,11 +290,11 @@ export class CodexAppServer {
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
       if (codexAuthError(params.turn?.error)) this.reportAuthError()
-      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
+      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message, ...usageOf(params.turn.error) })
       this.completion?.resolve(params.turn?.status ?? 'failed')
     } else if (message.method === 'error') {
       if (!params.willRetry && codexAuthError(params.error)) this.reportAuthError()
-      else this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
+      else if (!params.willRetry || !codexUsageFailure(params.error)) this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.'), ...usageOf(params.error) })
     } else if (message.method === 'thread/tokenUsage/updated') {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last

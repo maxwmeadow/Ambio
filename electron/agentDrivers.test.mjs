@@ -339,7 +339,7 @@ test('Cursor CLI stays listed when missing and becomes available when installed 
 
 // A stand-in for a host CLI: prints the lines it is given, one a line, and
 // exits with the given code.
-const speak = (lines, code = 0) => ['-e', `for (const line of ${JSON.stringify(lines)}) console.log(line); process.exit(${code})`]
+const speak = (lines, code = 0, stderr = '') => ['-e', `for (const line of ${JSON.stringify(lines)}) console.log(line); ${stderr ? `console.error(${JSON.stringify(stderr)}); ` : ''}process.exit(${code})`]
 
 test('a run records what the agent said and did, and remembers its session for the next turn', async t => {
   const root = fixture(t)
@@ -612,4 +612,40 @@ test('Copilot print mode reports tool calls in place and streams the final answe
   assert.equal(completed.output, 'alder')
   assert.equal(read('assistant.message_delta', { deltaContent: 'alder' }).partial, 'alder')
   assert.deepEqual(read('assistant.message', { content: 'alder/cedar' }).events, [{ kind: 'text', text: 'alder/cedar' }])
+})
+
+test('a Claude run that runs out of usage says so, with when it resets', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  const lines = [
+    JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' } }),
+    JSON.stringify({ type: 'result', is_error: true, result: "You've hit your 5-hour limit" }),
+  ]
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'limited', hostId: 'claude-code', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak(lines, 1), stdin: 'p', prompt: 'p',
+    driver: agentDriver('claude-code'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.equal(run.failure.class, 'usage_limit')
+  assert.equal(run.failure.resetAt, new Date(resetsAt * 1000).toISOString())
+  assert.match(run.detail, /out of usage/)
+  const error = runner.events('ws', run.key).find(event => event.kind === 'error')
+  assert.equal(error.failure.class, 'usage_limit')
+})
+
+test('any client whose error says it ran out is out of usage, with no client-specific code', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'limited-copilot', hostId: 'copilot-cli', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak([], 1, 'Error: You have exceeded your monthly quota. Try again in 2h.'), stdin: 'p', prompt: 'p',
+    driver: agentDriver('copilot-cli'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.equal(run.failure?.class, 'usage_limit')
+  assert.ok(Date.parse(run.failure.resetAt) > Date.now())
 })

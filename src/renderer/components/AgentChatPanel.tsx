@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
+import type { AgentFailure } from '../../shared/agentFailure'
 import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatMode, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
 import { AgentTurnCard, chatWorkItems } from './AgentTurn'
 
@@ -212,13 +214,20 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel }: {
       </div>
     </section>)}
     {snapshot.questions.map(item => <QuestionCard key={item.id} item={item} conversationId={snapshot.conversation.id} fail={chat.fail} done={chat.answered} />)}
+    {/* Out of usage is not an error: it says when it resets, and Ambio continues then. */}
+    {state === 'failed' && snapshot.conversation.failure?.class === 'usage_limit' && <ChatUsageLimit failure={snapshot.conversation.failure} workspaceId={snapshot.conversation.workspaceId} conversationId={snapshot.conversation.id} />}
     {/* Working shows on the turn itself; this is for a turn waiting on the person or one that did not finish. */}
-    {(state === 'waiting' || state === 'failed' || state === 'interrupted' && snapshot.conversation.error) && <div className="ambio-chat__status" role="status">
+    {(state === 'waiting' || state === 'failed' && snapshot.conversation.failure?.class !== 'usage_limit' || state === 'interrupted' && snapshot.conversation.error) && <div className="ambio-chat__status" role="status">
       <span className={chat.running ? 'ambio-chat__pulse' : ''} />
       {state === 'waiting' ? 'Waiting for you' : snapshot.conversation.error ?? 'Stopped'}
       {state === 'interrupted' && <button type="button" disabled={chat.busy} onClick={() => { void chat.stop() }}>Stop previous run</button>}
     </div>}
   </>
+}
+
+function ChatUsageLimit({ failure, workspaceId, conversationId }: { failure: AgentFailure; workspaceId: string; conversationId: string }) {
+  const plan = useResumeEntries(workspaceId).find(entry => entry.threadId === `chat:${conversationId}`)
+  return <UsageLimitNotice agent="Ambio chat" failure={failure} entry={plan} />
 }
 
 function QuestionCard({ item, conversationId, done, fail }: { item: ChatQuestion; conversationId: string; done: () => void; fail: (error: unknown) => void }) {

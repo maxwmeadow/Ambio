@@ -101,3 +101,9 @@ button.ambio-turn__tool:focus-visible { outline: 2px solid #69a799; outline-offs
   .ambio-turn__work > li[data-live='true'] .ambio-inbox__prose > :last-child::after { animation: none; }
   .ambio-turn__step-reveal:not([data-open]) { transition: none; }
 }
+
+/* A turn that ran out of usage: a quiet note, not an error (AGENT_TEAMS_PLAN §6.2). */
+.ambio-usage-limit { display: grid; gap: 6px; }
+.ambio-usage-limit > p { margin: 0; }
+.ambio-usage-limit__actions { display: flex; align-items: center; gap: 10px; }
+.ambio-usage-limit__error { color: #8a3b2a; }

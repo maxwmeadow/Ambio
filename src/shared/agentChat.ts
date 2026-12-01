@@ -51,6 +51,8 @@ export interface ChatConversation {
   titled?: boolean
   /** Follow-up receipts recorded before submission so a queue can recover safely. */
   sendReceipts?: Record<string, 'submitted' | 'acknowledged'>
+  /** Why the last turn stopped short (out of usage, a service error). */
+  failure?: import('./agentFailure').AgentFailure
 }
 export interface ChatPart {
   id: string

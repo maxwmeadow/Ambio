@@ -89,6 +89,8 @@ export interface DriverOutput {
   partial?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
+  /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
+  failure?: import('../src/shared/agentFailure.ts').AgentFailure
 }
 
 export interface AgentDriver {
@@ -396,6 +398,13 @@ export function readClaudeMessage(message: any): DriverOutput {
         return []
       }),
     }
+  }
+  // Claude's own word that the plan is spent, with when it resets; the
+  // result that follows only says the turn failed (AGENT_TEAMS_PLAN §6.1).
+  if (message.type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') {
+    const info = message.rate_limit_info
+    const resetsAt = typeof info.resetsAt === 'number' ? new Date(info.resetsAt * 1000).toISOString() : undefined
+    return { sessionId, events: [], failure: { class: 'usage_limit', message: 'Claude Code is out of usage.', retryable: true, ...(resetsAt ? { resetAt: resetsAt } : {}) } }
   }
   if (message.type === 'result') {
     const usage = claudeUsage(message.usage)
