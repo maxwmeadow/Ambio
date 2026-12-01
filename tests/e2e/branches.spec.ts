@@ -123,7 +123,7 @@ async function launch(checkouts: unknown) {
       createRequests.push(request)
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         id: `file_new_${createRequests.length}`, rootId: 'root_demo', path: `/code/ambio/${request.relPath}`, relPath: request.relPath,
-        language: 'typescript', systemId: request.systemId || null, lineCount: 0, churnScore: 0, activityScore: 0,
+        language: 'typescript', systemId: request.systemId || null, lineCount: 0,
       }) })
       return
     }

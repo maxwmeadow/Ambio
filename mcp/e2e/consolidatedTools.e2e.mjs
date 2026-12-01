@@ -57,7 +57,6 @@ test('every architecture scope returns without error', async () => {
     ['dependency_graph', {}],
     ['infra', {}],
     ['infra_catalog', {}],
-    ['hotspots', { limit: 5 }],
     ['outline', {}],
     ['find', { query: 'routes' }],
     ['find', { files: ['api/routes.py'] }],

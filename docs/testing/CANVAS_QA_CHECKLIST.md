@@ -245,7 +245,7 @@ Fixed during this pass:
 - [ ] **H5** Detail panel: Imports / Imported by lists navigate to the target node
 - [ ] **H6** Detail panel: open file / show in folder
 - [ ] **H7** Source preview dialog opens and closes (Escape)
-- [ ] **H8** Churn/heat border shows on hot files only
+- [ ] **H8** Review Changes colors the perimeter of affected file cards
 - [ ] **H9** Dimmed state under focus mode
 
 ## I. Infrastructure

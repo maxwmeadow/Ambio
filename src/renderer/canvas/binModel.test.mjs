@@ -10,7 +10,6 @@ const file = (relPath, overrides = {}) => ({
   language: 'python',
   systemId: null,
   lineCount: 1,
-  churnScore: 0,
   indexedAt: 0,
   ...overrides,
 })

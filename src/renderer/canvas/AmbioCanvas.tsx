@@ -317,7 +317,6 @@ export interface FileNodeData {
   relPath: string
   language: string
   lineCount: number
-  churnScore: number
   /** Semantic role: '' plain | 'class' (class-first header) | 'cylinder' | 'hexagon'. */
   shape: '' | 'class' | 'cylinder' | 'hexagon'
   /** Class-first title when shape==='class'. */
@@ -1242,7 +1241,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           language: p.kind === 'file' ? plannedFileProperties(p, metadata).language : metadata.language || inferredLanguage,
           systemId: p.parentSystemId,
           lineCount: 0,
-          churnScore: 0,
           shape: p.shape === 'cylinder' || p.shape === 'hexagon'
             ? p.shape
             : (p.kind === 'class' ? 'class' : ''),

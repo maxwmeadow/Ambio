@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Removed the Hot and Active file badges, heat borders, and Churn readout.
+  Use Review Changes to revisit recorded edits.
+
 - Reopening a CLI conversation after choosing Ambio chat restores the CLI
   client and clears the incorrect “Choose an agent” warning.
 

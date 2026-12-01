@@ -175,7 +175,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   const livingSignal = useRetainedLivingFileSignal(d.fx)
   const { onResizeStart, onResizeEnd } = d as any
   const [hovered, setHovered] = React.useState(false)
-  const churn = d.churnScore ?? 0
   const isTraced = !!(d as any).isTraced
   const dimmed = !!(d as any).dimmed
   const sliced = !!(d as any).sliced
@@ -222,10 +221,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
     return () => window.clearTimeout(timer)
   }, [detailRevealed])
   const detailMounted = detailRevealed || retainDetail
-  // Heat is a percentile rank within the workspace, so a small/fresh project
-  // spreads scores across the whole range and everything reads "hot". Keep the
-  // bar high and muted - a just-written file is NEW (green pulse), not hot.
-  const churnColor = churn > 0.82 ? '#b8563f' : churn > 0.62 ? '#a8803c' : 'transparent'
   // Unified shape vocabulary (Rev 2b): class-first header when the file IS its
   // class; cylinder/hexagon files get a shape backdrop over the same card.
   // Class-first only fires when it ADDS information: in class-per-file
@@ -239,27 +234,14 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   // card renders through the SAME ShapeBackdrop so chrome cannot fork.
   const shellShape = d.shape === 'class' ? 'classbox' as const
     : d.shape === 'cylinder' || d.shape === 'hexagon' ? d.shape : 'box' as const
-  // Perimeter stroke = accent + heat in one channel (design spec): quiet
-  // hairline by default, activity heat and states shift the whole silhouette.
-  // Morning Delta review paints the same perimeter channel: during a review
-  // the question is "what changed", so the diff outranks the heat reading it
-  // would otherwise show. Colors match the living choreography exactly -
-  // green created, teal edited - so a mark and a live event read as one
-  // vocabulary rather than two.
-  // An agent reading this file. Deliberately a soft outer halo, not a border
-  // treatment: attention must never be mistaken for a change. The perimeter
-  // channel belongs to churn and to delta marks.
+  // Review Changes uses the same perimeter colors as live file changes.
   const deltaMark = d.deltaMark ?? null
   const deltaColor = deltaMark === 'created' ? '#2fa35d'
     : deltaMark === 'updated' ? '#3c8f92'
       : deltaMark === 'deleted' ? '#b6534b'
         : null
-  const perimeter = (d.relationshipFocus ? '#387769' : null) ?? deltaColor
-    ?? (churn > 0.82 ? '#b8563f'
-      : churn > 0.62 ? '#a8803c'
-        : 'var(--border)')
-  const perimeterW = deltaColor ? (d.deltaFocused ? 2.4 : 1.6)
-    : churn > 0.62 ? 1.3 : 1
+  const perimeter = (d.relationshipFocus ? '#387769' : null) ?? deltaColor ?? 'var(--border)'
+  const perimeterW = deltaColor ? (d.deltaFocused ? 2.4 : 1.6) : 1
 
   const previewOffset = (d as any).previewOffset as { x: number; y: number } | null | undefined
   const translateX = previewOffset?.x ?? 0
@@ -552,7 +534,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       </>}
 
       {(
-        /* State 1: Compact - line count lives in the header, only churn here */
+        /* State 1: Compact */
         <div style={{
           position: 'absolute',
           inset: shellShape === 'cylinder' ? '15px 14px 13px' : '10px 14px',
@@ -585,14 +567,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             textAlign: 'center',
             fontFamily: 'var(--font-mono)',
           }} />
-          {churn > 0.62 && <span style={{
-            position: 'absolute',
-            bottom: 0,
-            fontSize: 8,
-            color: churnColor,
-            fontFamily: 'var(--font-mono)',
-            opacity: 0.7,
-          }}>{churn > 0.82 ? 'hot' : 'active'}</span>}
         </div>
       )}
       {detailMounted && (

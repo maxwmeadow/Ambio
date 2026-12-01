@@ -26,7 +26,6 @@ test('one architecture question reaches every graph read', () => {
     infra: 'list_infra',
     infra_for_files: 'get_infra_for_files',
     infra_catalog: 'list_infra_services',
-    hotspots: 'get_activity_hotspots',
     changes: 'get_architecture_changes',
   }
   for (const [scope, tool] of Object.entries(cases)) {

@@ -511,14 +511,14 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ❓ `dev-daemon-build-identity` A dev checkout can reuse a same-version daemon started from another checkout after rebuilding its own binary. Decide how to surface stale development builds while preserving active agent sessions. (2026-11-29, Windows background Git console fix)
 
-- ⬜ `windows-archd-suite-stall` A Windows `npm run test:archd` run stopped reporting packages for over seven minutes while Go used CPU. The Git package and focused checkout API tests passed independently. (2026-11-29, Windows background Git console fix)
-
 - ⬜ `worktree-dictation-cmake-cache` A Windows worktree that shares node_modules can hit a stale CMake build path when bundling dictation into a fresh out directory. (2026-11-30, interactive minimap merge)
 
 - ⬜ `mcp-windows-fixture-teardown` The full MCP suite hit `EBUSY` while removing temporary branch and investigation directories. Check whether teardown awaits the daemon and recorder processes before removing their fixtures. (2026-11-30, load performance)
 
 ## Done log
 
+- 2026-11-30 `windows-archd-suite-stall` The full uncached Windows daemon suite passed with per-test output (596 passed, 11 skipped). The saved log also confirmed that the earlier isolated API run had printed PASS before its command was stopped. (`codex/chat-connections`)
+- 2026-11-30 `file-heat-on-floor` Removed the hot/active badges, heat borders, Churn readout, and hotspot scoring and routes. Review Changes remains the history of edits. (`codex/chat-connections`)
 - 2026-11-30 `chat-composer-one-menu` Put Ambio chat's connection and model in the shared client menu, in Client, Connection, Model order. (`codex/chat-connections`)
 - 2026-11-30 `chat-composer-readiness` Use the last CLI client for readiness and sending when reopening its conversation while Ambio chat is selected for new chats. (`codex/chat-connections`)
 - 2026-11-30 `chat-connections` / `chatgpt-setup-label` Ambio chat has one client entry, a separate connection choice and a model picker scoped to the connection. Chats keep their original provider. Settings → Connections owns ChatGPT plan usage and API connection management. (`codex/chat-connections`)

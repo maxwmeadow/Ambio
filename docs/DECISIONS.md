@@ -422,7 +422,7 @@ Keyboard accelerators then work everywhere.
   updates automatically, update channel (stable/beta), keep running in
   background (tray)
 - **Appearance:** theme, UI scale, reduce motion, canvas animation intensity
-- **Canvas:** edge style, semantic-zoom thresholds, show churn heat, snap to grid
+- **Canvas:** edge style, semantic-zoom thresholds, snap to grid
 - **Agents:** connected agents, default agent, repair, remove from agents
 - **Indexing:** global exclude patterns, max file size, languages, docs indexing
 - **Privacy:** crash reports on/off, open logs, clear all Ambio data

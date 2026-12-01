@@ -4671,28 +4671,6 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   }
 }
 
-/* Pulsing Hotspot Aura */
-@keyframes hotspotPulse {
-  0%, 100% {
-    box-shadow: 0 0 16px rgba(248, 113, 113, 0.18), 0 0 4px rgba(248, 113, 113, 0.08);
-    border-color: rgba(248, 113, 113, 0.25);
-  }
-  50% {
-    box-shadow: 0 0 32px rgba(248, 113, 113, 0.52), 0 0 14px rgba(248, 113, 113, 0.28);
-    border-color: rgba(248, 113, 113, 0.65);
-  }
-}
-
-.hotspot-glow {
-  position: absolute;
-  inset: -1.5px;
-  border-radius: inherit;
-  pointer-events: none;
-  animation: hotspotPulse 3s ease-in-out infinite;
-  z-index: -1;
-  border: 1px solid transparent;
-}
-
 @keyframes spin {
   from { transform: rotate(0deg); }
   to   { transform: rotate(360deg); }

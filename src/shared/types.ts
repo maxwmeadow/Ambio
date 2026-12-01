@@ -58,7 +58,6 @@ export interface AsmNode {
   // Semantic zoom
   semanticDepth: number       // 0 = top-level system, 1 = subsystem, 2 = file, 3 = symbol
   // runtime
-  churnScore?: number         // 0–1, normalized commit frequency
   agentAuthored?: boolean     // true if an AI agent created/placed this node
 }
 
@@ -266,11 +265,6 @@ export interface DbFile {
   language: string
   systemId: string | null
   lineCount: number
-  /** 0–1 display heat: percentile rank of decayed live-edit activity within the workspace. */
-  churnScore: number
-  /** Raw decayed activity score + its decay anchor (activity engine). */
-  activityScore?: number
-  activityAt?: number
   /** Inferred semantic shape ('' | 'class' | 'cylinder' | 'hexagon'); override wins. */
   shape?: string
   shapeOverride?: string

@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -67,7 +66,7 @@ type Server struct {
 	runtime         *runtime.Manager
 	registry        *registry.Registry // infra service registry (layered; reloaded on workspace open)
 	// watchers holds one running fsnotify watcher per root so live edits
-	// re-index and feed the activity engine. Keyed by root ID; closed on
+	// re-index and update the canvas. Keyed by root ID; closed on
 	// workspace close.
 	watchers map[string]*watcher.Watcher
 	// sourceSaveMu makes a save's stale-content check and its write one step.
@@ -483,7 +482,7 @@ func (s *Server) closeDB(workspaceID string) {
 }
 
 // startWatcher attaches a live fsnotify watcher to a root so saves re-index
-// the file, feed the activity engine, and patch the canvas in real time.
+// the file and patch the canvas in real time.
 // Idempotent per root - re-opening a workspace reuses the running watcher.
 func (s *Server) startWatcher(sqlDB *sql.DB, root db.Root) {
 	s.mu.Lock()
@@ -573,7 +572,6 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/workspace", s.handleAgentWorkspace)
 	mux.HandleFunc("/api/agent/action", s.handleAgentAction)
 	mux.HandleFunc("/api/agent/actions", s.handleAgentActions)
-	mux.HandleFunc("/api/activity/hotspots", s.handleActivityHotspots)
 	mux.HandleFunc("/api/delta", s.handleDelta)
 	mux.HandleFunc("/api/history/mark", s.handleHistoryMark)
 	mux.HandleFunc("/api/history/map", s.handleHistoryMap)
@@ -1206,62 +1204,10 @@ func (s *Server) handleAgentActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Every MCP tool call posts here - that signal attributes watcher-detected
-	// file edits in the next ~90s to the agent (activity engine).
+	// file edits in the next ~90s to the agent.
 	activity.MarkAgent(body.WorkspaceID)
 	s.hub.Broadcast("agent:activity", body)
 	jsonOK(w, map[string]string{"status": "ok"})
-}
-
-// handleActivityHotspots returns files ranked by decayed live-edit activity -
-// "where is the code changing right now". GET /api/activity/hotspots?workspace=&limit=
-func (s *Server) handleActivityHotspots(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.NotFound(w, r)
-		return
-	}
-	workspaceID := r.URL.Query().Get("workspace")
-	sqlDB, err := s.dbFor(workspaceID)
-	if err != nil {
-		jsonError(w, err.Error(), 404)
-		return
-	}
-	limit := 20
-	if l := r.URL.Query().Get("limit"); l != "" {
-		fmt.Sscanf(l, "%d", &limit)
-	}
-	files, err := db.GetFiles(sqlDB, workspaceID)
-	if err != nil {
-		jsonError(w, err.Error(), 500)
-		return
-	}
-	now := time.Now().UnixMilli()
-	type hotspot struct {
-		FileID     string  `json:"fileId"`
-		RelPath    string  `json:"relPath"`
-		Score      float64 `json:"score"`      // decayed raw score
-		Normalized float64 `json:"normalized"` // 0..1 workspace percentile
-		LastEdit   int64   `json:"lastEditAt"` // ms epoch of last burst
-	}
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	norm := activity.Normalize(entries, now)
-	// Empty must serialize as [] - a quiet workspace is a normal answer, and a
-	// null here crashes every client that iterates the result.
-	hots := []hotspot{}
-	for _, f := range files {
-		d := activity.Decayed(f.ActivityScore, f.ActivityAt, now)
-		if d <= 0 {
-			continue
-		}
-		hots = append(hots, hotspot{f.ID, f.RelPath, d, norm[f.ID], f.ActivityAt})
-	}
-	sort.Slice(hots, func(i, j int) bool { return hots[i].Score > hots[j].Score })
-	if len(hots) > limit {
-		hots = hots[:limit]
-	}
-	jsonOK(w, hots)
 }
 
 func jsonOK(w http.ResponseWriter, v any) {

@@ -280,10 +280,7 @@ func migrate(db *sql.DB) error {
 	);
 	CREATE INDEX IF NOT EXISTS investigations_ws ON investigations(workspace_id);
 
-	-- ─── File activity (live edit tracking) ──────────────────────────────────
-	-- One row per edit BURST (saves within 5 min collapse). Powers the live
-	-- churn/heat display and future time-lapse views. The current score is
-	-- cached on files.activity_score with files.activity_at as decay anchor.
+	-- Retired file heat storage, retained for compatibility with older builds.
 	CREATE TABLE IF NOT EXISTS file_activity (
 		id            INTEGER PRIMARY KEY AUTOINCREMENT,
 		workspace_id  TEXT NOT NULL,
@@ -851,9 +848,10 @@ func migrate(db *sql.DB) error {
 		// recorder is live were interrupted, and are reported as such.
 		`ALTER TABLE investigations ADD COLUMN status TEXT NOT NULL DEFAULT 'saved'`,
 		`ALTER TABLE investigations ADD COLUMN origin TEXT NOT NULL DEFAULT 'agent'`,
-		// Live activity tracking (edit bursts, decayed scores)
+		// Retired file heat columns, retained for compatibility with older builds.
 		`ALTER TABLE files ADD COLUMN activity_score REAL    NOT NULL DEFAULT 0`,
 		`ALTER TABLE files ADD COLUMN activity_at    INTEGER NOT NULL DEFAULT 0`,
+		// File content identity for change detection and move tracking.
 		`ALTER TABLE files ADD COLUMN content_hash   TEXT    NOT NULL DEFAULT ''`,
 		// Per-symbol content identity lets live relationship choreography
 		// distinguish a connected function edit from an unrelated file write.

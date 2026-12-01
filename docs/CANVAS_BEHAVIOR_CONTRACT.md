@@ -394,6 +394,7 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - Live filesystem edits always ping the affected file regardless of writer.
   Updates use teal, creation uses green, and deletion performs a red exit
   before semantic removal.
+- Review Changes is where users revisit file changes after the live mark fades.
 - A new file with no home (including one only a clusterer has guessed a
   system for) waits in the Unsorted bin and does not appear on the Floor. The
   bin pulses once for the first arrival of a burst and stays lit until the
@@ -1224,8 +1225,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   like live FX. Reviewing never mutates canvas state, and a live edit still
   animates on top of a mark.
 - Mark colors are the living choreography's vocabulary: green created, teal
-  edited, red deleted. During review the mark outranks the churn heat on the
-  file perimeter.
+  edited, red deleted. Review marks color the file perimeter.
 - Selecting a claim ghosts everything unrelated using the existing dim
   treatment. The subject, everything inside it, and every container around it
   stay lit - never a lit node inside a ghosted parent.

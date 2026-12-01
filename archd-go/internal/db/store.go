@@ -11,8 +11,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"ambio.local/archd/internal/activity"
 )
 
 // ─── Models ───────────────────────────────────────────────────────────────────
@@ -62,22 +60,13 @@ type System struct {
 }
 
 type File struct {
-	ID       string  `json:"id"`
-	RootID   string  `json:"rootId"`
-	Path     string  `json:"path"`
-	RelPath  string  `json:"relPath"`
-	Language string  `json:"language"`
-	SystemID *string `json:"systemId"`
-	// ChurnScore is the DISPLAY value: the 0..1 percentile rank of this file's
-	// decayed activity within the workspace, computed on read (snapshot) or on
-	// burst (live patch). Not persisted as-is.
-	ChurnScore float64 `json:"churnScore"`
-	// ActivityScore/ActivityAt are the raw decayed-score anchor pair persisted
-	// by the activity engine (internal/activity). ContentHash detects
-	// no-op saves so formatters never register as activity.
-	ActivityScore float64 `json:"activityScore"`
-	ActivityAt    int64   `json:"activityAt"`
-	ContentHash   string  `json:"-"`
+	ID          string  `json:"id"`
+	RootID      string  `json:"rootId"`
+	Path        string  `json:"path"`
+	RelPath     string  `json:"relPath"`
+	Language    string  `json:"language"`
+	SystemID    *string `json:"systemId"`
+	ContentHash string  `json:"-"`
 	// Shape is the inferred semantic role (''=plain box | 'class' | 'cylinder'
 	// data store | 'hexagon' service); ShapeOverride wins when set;
 	// DisplayName is the class-first title for shape='class'.
@@ -658,8 +647,8 @@ func UpsertFile(db *sql.DB, f File) error {
 	_, err := db.Exec(`
 		INSERT INTO files
 			(id, root_id, path, rel_path, language, system_id, line_count,
-			 churn_score, shape, display_name, position_x, position_y, indexed_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 shape, display_name, position_x, position_y, indexed_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root_id, rel_path) DO UPDATE SET
 			path=excluded.path, language=excluded.language,
 			system_id=COALESCE(excluded.system_id, files.system_id),
@@ -668,15 +657,12 @@ func UpsertFile(db *sql.DB, f File) error {
 			indexed_at=excluded.indexed_at
 		-- width/height are NOT updated so user resizes survive re-indexing.
 		-- system_id COALESCEs so a watcher re-parse (which passes nil) never
-		-- unassigns a file from its system.
-		-- churn_score/activity_* are owned by the activity engine and never
-		-- touched here.`,
+		-- unassigns a file from its system.`,
 		f.ID, f.RootID, f.Path, f.RelPath, f.Language, f.SystemID, f.LineCount,
-		f.ChurnScore, f.Shape, f.DisplayName, f.PositionX, f.PositionY, f.IndexedAt)
+		f.Shape, f.DisplayName, f.PositionX, f.PositionY, f.IndexedAt)
 	return err
 }
 
-// UpdateFileActivity persists the raw decayed-score anchor + content hash.
 // SetFileContentHash records what a file held when it was indexed, so a later
 // re-read can tell a real edit from a file that was only touched.
 func SetFileContentHash(db *sql.DB, fileID, contentHash string) error {
@@ -684,16 +670,10 @@ func SetFileContentHash(db *sql.DB, fileID, contentHash string) error {
 	return err
 }
 
-func UpdateFileActivity(db *sql.DB, fileID string, score float64, atMs int64, contentHash string) error {
-	_, err := db.Exec(`UPDATE files SET activity_score=?, activity_at=?, content_hash=? WHERE id=?`,
-		score, atMs, contentHash, fileID)
-	return err
-}
-
 func GetFiles(db Reader, workspaceID string) ([]File, error) {
 	rows, err := db.Query(`
 		SELECT f.id, f.root_id, f.path, f.rel_path, f.language, f.system_id,
-		       f.line_count, f.churn_score, f.activity_score, f.activity_at, f.content_hash,
+		       f.line_count, f.content_hash,
 		       f.shape, f.shape_override, f.display_name,
 		       f.position_x, f.position_y, f.width, f.height, f.indexed_at
 		FROM files f
@@ -710,7 +690,7 @@ func GetFiles(db Reader, workspaceID string) ([]File, error) {
 func GetFilesByRoot(db *sql.DB, rootID string) ([]File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE root_id = ? ORDER BY rel_path`, rootID)
@@ -724,7 +704,7 @@ func GetFilesByRoot(db *sql.DB, rootID string) ([]File, error) {
 func GetFileByID(db *sql.DB, id string) (*File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE id=?`, id)
@@ -742,7 +722,7 @@ func GetFileByID(db *sql.DB, id string) (*File, error) {
 func GetFileByRelPath(db *sql.DB, rootID, relPath string) (*File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE root_id=? AND rel_path=?`, rootID, relPath)
@@ -764,7 +744,7 @@ func GetFileByRelPath(db *sql.DB, rootID, relPath string) (*File, error) {
 func FindFileByIDOrPath(db *sql.DB, workspaceID, ref string) (*File, error) {
 	const selectCols = `
 		SELECT f.id, f.root_id, f.path, f.rel_path, f.language, f.system_id,
-		       f.line_count, f.churn_score, f.activity_score, f.activity_at, f.content_hash,
+		       f.line_count, f.content_hash,
 		       f.shape, f.shape_override, f.display_name,
 		       f.position_x, f.position_y, f.width, f.height, f.indexed_at
 		FROM files f
@@ -923,7 +903,7 @@ func scanFiles(rows *sql.Rows) ([]File, error) {
 		var f File
 		if err := rows.Scan(
 			&f.ID, &f.RootID, &f.Path, &f.RelPath, &f.Language, &f.SystemID,
-			&f.LineCount, &f.ChurnScore, &f.ActivityScore, &f.ActivityAt, &f.ContentHash,
+			&f.LineCount, &f.ContentHash,
 			&f.Shape, &f.ShapeOverride, &f.DisplayName,
 			&f.PositionX, &f.PositionY, &f.Width, &f.Height, &f.IndexedAt,
 		); err != nil {
@@ -1446,16 +1426,6 @@ func GetCanvasSnapshot(db *sql.DB, workspaceID string) (*CanvasSnapshot, error) 
 	files, err := GetFiles(db, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("get files: %w", err)
-	}
-	// churn_score display value = percentile rank of the decayed live-activity
-	// score within this workspace (activity engine), computed at read time.
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	norm := activity.Normalize(entries, time.Now().UnixMilli())
-	for i := range files {
-		files[i].ChurnScore = norm[files[i].ID]
 	}
 	infra, err := GetInfraNodes(db, workspaceID)
 	if err != nil {

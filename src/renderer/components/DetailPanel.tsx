@@ -450,7 +450,6 @@ function FileDetail({
 }) {
   const filename = file.relPath.split('/').pop() ?? file.relPath
   const parentSystem = systems.find(system => system.id === file.systemId)
-  const churn = file.churnScore ?? 0
   const outDeps = dependencies.filter(dependency => dependency.src === file.id && dependency.srcType === 'file')
   const inDeps = dependencies.filter(dependency => dependency.dst === file.id && dependency.dstType === 'file')
 
@@ -474,7 +473,6 @@ function FileDetail({
         <div className="ambio-inspector-properties">
           <Stat label="Language" value={file.language} />
           {file.lineCount > 0 && <Stat label="Lines" value={String(file.lineCount)} />}
-          {churn > 0 && <Stat label="Churn" value={`${Math.round(churn * 100)}%`} warn={churn > 0.7} />}
           {parentSystem && <Stat label="System" value={parentSystem.name} />}
         </div>
       </Section>
@@ -637,11 +635,11 @@ function DependencySection({
   )
 }
 
-function Stat({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+function Stat({ label, value }: { label: string; value: string }) {
   return (
     <div className="ambio-inspector-property">
       <span>{label}</span>
-      <strong className={warn ? 'ambio-inspector-property__value--warn' : undefined}>{value}</strong>
+      <strong>{value}</strong>
     </div>
   )
 }

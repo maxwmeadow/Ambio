@@ -20,7 +20,7 @@ test('projects canonical nested geometry into React Flow coordinates without qua
     }],
     files: [{
       id: 'file', relPath: 'src/renderer/App.tsx', language: 'tsx', lineCount: 200,
-      churnScore: 0.4, shape: '', shapeOverride: '', displayName: '', width: 220, height: 110,
+      shape: '', shapeOverride: '', displayName: '', width: 220, height: 110,
     }],
     infraNodes: [],
     descriptors,
@@ -94,7 +94,7 @@ const compressionScene = (interiorScale) => {
     }],
     files: [{
       id: 'file', relPath: 'src/App.tsx', language: 'tsx', lineCount: 10,
-      churnScore: 0, shape: '', shapeOverride: '', displayName: '', width: 220, height: 110,
+      shape: '', shapeOverride: '', displayName: '', width: 220, height: 110,
     }],
     infraNodes: [],
     descriptors: [

@@ -894,10 +894,11 @@ checkout is on (`git branch -m`, read from HEAD's reflog) is not a move: the
 branch's journal, watermark, snapshots and agent history are carried to the
 new name (`db.RenameBranchHistory`). Re-scoping (changing which folders are
 read) is journaled quietly so it never shows up as code change. Content hashes
-make reconcile after a closed period exact. A file moved on disk arrives as a
-delete and a create in either order; the new path takes over the vanished
-file's identity (same content, or the only vanished file with that name,
-within 30 s), so it keeps its system, layout and history
+distinguish content changes from file touches for live canvas marks and the
+Review Changes journal. They also make reconcile after a closed period exact.
+A file moved on disk arrives as a delete and a create in either order. The new
+path takes over the vanished file's identity (same content, or the only vanished
+file with that name, within 30 s), so it keeps its system, layout and history
 (`internal/indexer/moves.go`).
 A project opened by a request rather than by the app (an agent's headless
 daemon, or a project the app does not have open) is made live the same way:
