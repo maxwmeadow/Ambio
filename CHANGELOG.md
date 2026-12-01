@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Selecting infrastructure in the sidebar now highlights the code that uses
+  it instead of drawing lines: those boxes are outlined, everything else
+  dims, and a count on the edge of the view points to any that are off
+  screen. Panning stays smooth on projects with lots of infrastructure, and
+  nothing covers the file names. Hover an outlined box to see what it does
+  with the resource, in plain words like "Reads or writes its data".
+
 - Scanning code leaves architecture to agents and explicit map edits. Upgrading
   clears unconfirmed automatic groups and keeps indexed files and authored systems.
 - The map stays smooth while agents work. An agent's edits no longer send the

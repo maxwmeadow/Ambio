@@ -519,6 +519,16 @@ test('infrastructure properties lead with service details and open their source'
     })
   })
   await page.locator('[data-infra-row="dynamo"]').click()
+  // The box that writes the table is outlined and the rest dims; no lines.
+  await expect(page.locator('[data-ambio-canvas][data-infra-focus]')).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => {
+    const styles = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')].map(node => getComputedStyle(node))
+    return {
+      outlined: styles.filter(style => style.outlineStyle === 'solid' && style.opacity === '1').length,
+      dimmed: styles.filter(style => Number(style.opacity) < 0.5).length > 0,
+    }
+  })).toEqual({ outlined: 1, dimmed: true })
+  await expect(page.locator('.ambio-infra-links svg')).toHaveCount(0)
   const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
   await expect(panel.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible()
   await expect(panel.getByText('customerId (string), placedAt (number)', { exact: true })).toBeVisible()
@@ -529,9 +539,9 @@ test('infrastructure properties lead with service details and open their source'
   await expect(subtitle).toBeHidden()
   await panel.getByText('Resource settings', { exact: true }).click()
   await expect(subtitle).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeHidden()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeHidden()
   await panel.getByText('Code relationships', { exact: true }).click()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeVisible()
   const source = panel.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:3' })
   await expect(source).toBeHidden()
   await panel.locator('summary').getByText('Orders', { exact: true }).click()

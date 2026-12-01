@@ -4673,7 +4673,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             dependencies={sheetModel?.dependencies ?? dependencies}
             files={files}
             systems={systems}
-            selectedNodeId={selectedNodeId ?? null}
             visibilityOptions={livingVisibilityOptions}
             containerRef={canvasRootRef}
           />

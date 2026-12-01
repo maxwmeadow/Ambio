@@ -286,7 +286,14 @@
 }
 .ambio-infra-sidebar__footer strong { color: #28332f; }
 
-/* ─── Lines between the sidebar and the canvas ──────────────────────────── */
+/* ─── What a selected row touches, highlighted on the canvas ────────────── */
+[data-ambio-canvas] {
+  --ambio-infra-focus: #1f6f64;
+  --ambio-infra-focus-halo: rgba(31, 111, 100, 0.16);
+}
+/* React Flow sets an inline opacity on every node, hence !important. */
+[data-ambio-canvas][data-infra-focus] .react-flow__node { opacity: 0.28 !important; transition: opacity 120ms ease-out; }
+[data-ambio-canvas][data-infra-focus] .react-flow__edge { opacity: 0.18 !important; }
 .ambio-infra-links {
   position: absolute;
   inset: 0;
@@ -294,47 +301,24 @@
   overflow: hidden;
   pointer-events: none;
 }
-.ambio-infra-links__svg { position: absolute; top: 0; left: 0; overflow: visible; }
-.ambio-infra-links__outline {
-  fill: rgba(45, 98, 92, 0.06);
-  stroke: #2d625c;
-  stroke-width: 1.5;
-  stroke-dasharray: 5 4;
-}
-.ambio-infra-links__casing {
-  fill: none;
-  stroke: #efede5;
-  stroke-width: 6;
-  stroke-linecap: round;
-  opacity: 0.85;
-}
-.ambio-infra-links__stroke {
-  fill: none;
-  stroke: #2d625c;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.ambio-infra-links__line--generic .ambio-infra-links__stroke {
-  stroke: #4f8a80;
-  stroke-width: 1.6;
-  stroke-dasharray: 6 5;
-}
-.ambio-infra-links__line--away .ambio-infra-links__stroke { opacity: 0.55; }
-.ambio-infra-links__label {
+.ambio-infra-links__hover {
   position: absolute;
   top: 0;
   left: 0;
-  padding: 2px 7px;
+  max-width: 360px;
+  padding: 3px 8px;
   border: 1px solid #2d625c;
   background: #f7f6f1;
   box-shadow: 0 2px 8px rgba(40, 51, 47, 0.14);
   color: #1d5048;
   font-family: var(--font-mono);
   font-size: 11px;
-  font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
+.ambio-infra-links__hover strong { font-weight: 600; margin-right: 4px; }
 .ambio-infra-links__marker {
   position: absolute;
   top: 0;
@@ -357,18 +341,11 @@
   box-shadow: 0 2px 8px rgba(40, 51, 47, 0.22);
 }
 .ambio-infra-links__marker span:first-child { overflow: hidden; text-overflow: ellipsis; }
-.ambio-infra-links__marker small { font-size: 10px; font-weight: 500; opacity: 0.8; }
+
 .ambio-infra-links__marker:hover { background: #1d5048; }
 
 @media (prefers-reduced-motion: reduce) {
   .ambio-infra-sidebar,
   .ambio-infra-sidebar-tab[data-arriving] { animation: none; }
+  [data-ambio-canvas][data-infra-focus] .react-flow__node { transition: none; }
 }
-
-.ambio-infra-links__label--compact {
-  min-width: 20px;
-  padding: 1px 5px;
-  text-align: center;
-  pointer-events: auto;
-}
-.ambio-infra-links__label--row { white-space: nowrap; font-size: 10px; padding: 1px 6px; }

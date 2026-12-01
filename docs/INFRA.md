@@ -157,7 +157,7 @@ before inspection; evidence stores names and hosts, never values.
 | Surface | What infra adds |
 |---|---|
 | **Floor** | only infra that *runs code* is on the canvas, as frames: platforms (Railway, Vercel, Fly), containers (one per Dockerfile), nested as they really are ("backend, in a Docker image, on Fly"). See "Canvas placement" below |
-| **Infra sidebar** | everything code *talks to* (databases, caches, queues, APIs, email, auth, flags, observability, schedulers) lives in a sidebar on the canvas's left edge. Selecting an item draws its relationships out onto the canvas; selecting a file or system with the sidebar open draws lines back to the items it touches. Detection's proposals wait at the top |
+| **Infra sidebar** | everything code *talks to* (databases, caches, queues, APIs, email, auth, flags, observability, schedulers) lives in a sidebar on the canvas's left edge. Selecting an item highlights what uses it on the canvas; selecting a file or system with the sidebar open lights the items it touches. Detection's proposals wait at the top |
 | **Inspector** | who touches it, grouped by relationship and contents item, with `file:line` evidence; the contract; implementations per environment; requirements; policies |
 | **Detection** | the map arrives populated: proposals from manifests, imports, env names and config files, confirmed by the person or the agent |
 | **Agent reads** | `get_architecture` answers "which files write orders", "what does this system talk to", "what does this need to run" |
@@ -184,12 +184,18 @@ good automatic place for a database on a map of code, so it is not on the map.
   Observability, Hosting) with users and gaps; proposals sit at the top under
   "Found in your code" with Confirm / Dismiss / Confirm all. It replaced the
   "Infra found" bin and tray. View > Infrastructure, Shift+Cmd+E.
-- **Lines.** Selecting a row draws lines from it to every visible box that
-  touches it, outlines those boxes and labels each on the box (a count when
-  the box is too small); boxes out of view get an edge marker that pans to
-  them. Selecting a system or file with the sidebar open lights the rows it
-  touches and labels each line beside its row. Lines last as long as the
-  selection.
+- **Highlight, not lines** (2026-11-17, Max: lines were slow to pan and
+  buried the map once files were visible). Selecting a row outlines every
+  visible box that touches it (dashed when only an import is known), keeps the
+  frames holding them lit and dims the rest; hovering an outlined box says
+  what it does with the resource. Touching boxes out of view are counted per
+  edge of the view, and clicking a count brings them into view. Selecting a
+  system or file with the sidebar open lights the rows it touches, each
+  saying what the selection does with it on hover. It lasts as long as the
+  selection. Relationship kinds read as six questions (reads or writes its
+  data, sends or receives messages, calls it, signs in with it, runs on or
+  deploys to it, connected by an import only) in the hover, the rows and
+  Properties.
 - **No rims, no band.** Removed.
 - **Hosting frames.** Detection records source paths in `hosts` contents.
   Docker reads Compose build contexts and Dockerfile COPY/ADD sources. Azure
@@ -422,8 +428,8 @@ and surfaced to the agent.
   and deployed environments are later layers on the same model.
 - **The agent is a first-class reader and writer.** Every phase ships its MCP
   surface and its instructions, measured with a real agent on the lab project.
-- **No spaghetti.** Infra your code talks to lives in the sidebar and draws
-  its lines onto the map only while something is selected; infra that runs
+- **No spaghetti.** Infra your code talks to lives in the sidebar and highlights
+  what uses it only while something is selected; infra that runs
   your code is a hosting frame. Never permanent all-graph wiring.
 - **Secrets never enter the database.** Names and hosts only.
 
