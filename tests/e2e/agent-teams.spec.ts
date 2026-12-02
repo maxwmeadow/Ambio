@@ -2,7 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { agentMenu, skipAgentGuides } from './agentGuides'
+import { agentMenu, agentSetup, skipAgentGuides } from './agentGuides'
 
 /**
  * A team in one conversation (docs/AGENT_TEAMS_PLAN.md §8, §11): the person
@@ -89,15 +89,28 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
     const destination = agentMenu(inbox)
-    // Teams are offered for a new conversation, above single agents, naming who leads.
+    // Teams are offered for a new conversation, above single agents, by name alone.
     await destination.open()
     const teamChoice = destination.group('Teams').filter({ hasText: 'Opus plans' })
     await expect(teamChoice).toBeEnabled()
-    await expect(teamChoice).toContainText('Lead: Claude Code')
+    await expect(teamChoice).toHaveText('Opus plans')
     await destination.close()
     await destination.choose('team:team-e2e')
     await expect(destination.trigger).toHaveAttribute('data-value', 'team:team-e2e')
     await destination.close()
+
+    // A team sets its own models: the menu names the team and offers its page instead.
+    const setup = agentSetup(inbox)
+    await expect(setup.trigger).toContainText('Opus plans')
+    await setup.showRows()
+    await expect(setup.panel.getByRole('button', { name: /^Model:/ })).toHaveCount(0)
+    await expect(setup.panel.getByRole('group', { name: 'Thinking' })).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('composer-team.png') })
+    await setup.panel.getByRole('button', { name: /Edit team/ }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await expect(settings.getByRole('textbox', { name: 'Team name' })).toHaveValue('Opus plans')
+    await settings.getByRole('button', { name: 'Close' }).click()
+    await expect(settings).toHaveCount(0)
 
     const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     await box.fill('Build the widget.')

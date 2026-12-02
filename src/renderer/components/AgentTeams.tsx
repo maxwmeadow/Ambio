@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
 import { chatModels, type ChatProvider } from '../../shared/agentChat'
 import {
-  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, memberWords, newTeam,
+  AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam,
   type AgentTeam, type TeamMember, type TeamSession,
 } from '../../shared/agentTeams'
 import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
@@ -72,25 +72,23 @@ export function useTeamClients(active = true): TeamClients {
   }), [hosts, providers])
 }
 
-/** One line naming the lead and who does each role. */
-export function teamSummary(team: AgentTeam, clients: Pick<TeamClients, 'clientName' | 'connectionName'>): string {
-  const words = (member: TeamMember) => memberWords(member, clients.clientName, clients.connectionName)
-  const backups = (count: number) => count > 1 ? ` (+${count - 1} backup${count > 2 ? 's' : ''})` : ''
-  return [`Lead: ${words(team.lead[0])}${backups(team.lead.length)}`,
-    ...team.roles.map(role => `${role.name}: ${role.candidates[0] ? words(role.candidates[0]) : 'nobody'}${backups(role.candidates.length)}`)].join('. ')
-}
-
 // ─── Settings → Teams ────────────────────────────────────────────────────────
 
 /** Settings → Teams: who leads, who it hands work to, and who steps in when one runs out. */
 let draft: AgentTeam | null = null
 
 /** onSetUp: open a client's setup in Settings → Agents; a team being edited is kept until Teams is opened again. */
-export function TeamSettings({ onSetUp }: { onSetUp?: (client: string) => void } = {}) {
+export function TeamSettings({ onSetUp, editTeam }: { onSetUp?: (client: string) => void; editTeam?: string } = {}) {
   const teams = useTeams()
   const clients = useTeamClients()
-  const [editing, setEditingState] = useState<AgentTeam | null>(() => draft)
+  const [editing, setEditingState] = useState<AgentTeam | null>(() => editTeam ? null : draft)
   const setEditing = (team: AgentTeam | null) => { draft = team; setEditingState(team) }
+  // Opened from the message box's Edit team: that team's page, once it has loaded.
+  const [opened, setOpened] = useState(false)
+  useEffect(() => {
+    const team = editTeam && !opened ? teams.find(item => item.id === editTeam) : undefined
+    if (team) { setOpened(true); setEditing(structuredClone(team)) }
+  }, [editTeam, opened, teams])
   const models = useAllModels(clients)
   const ready = clients.hosts.filter(item => item.available)
   const start: TeamMember | undefined = ready[0] ? { client: ready[0].id }

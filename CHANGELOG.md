@@ -16,6 +16,9 @@ in the app as "What's New" after updating, so write it for users.
   task where the lead started it with its agent's live work, and the results
   going back to the lead. Any agent Ambio runs, and Ambio chat on any
   connection, can lead or execute.
+- In the message box, a team is listed by its name. Choosing it hides the
+  model and thinking choices, since the team sets its own, and offers Edit
+  team, which opens its page in Settings.
 - Settings → Teams is one row per role. Each agent is chosen as in the
   message box: client (with its logo), Ambio chat's connection, model and
   thinking, on one line, with backups under it. Saved teams show the lead and

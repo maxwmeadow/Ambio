@@ -22,7 +22,7 @@ import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
-import { teamSummary, useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
+import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamHeader, TeamTaskCard, TeamWakeRow } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
@@ -30,7 +30,7 @@ import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
-import { openModelServices } from '../modelServiceNavigation'
+import { openModelServices, openTeamSettings } from '../modelServiceNavigation'
 import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { useConversationTitles } from '../store/conversationTitles'
@@ -565,7 +565,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
-    selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: agentModel.value || undefined,
+    selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
     ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id } : {}),
   })
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
@@ -579,8 +579,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const hostId = active ? openRun?.hostId : runHost?.id
     const transport = hostId === 'codex' ? active ? openRun?.codexTransport ?? 'exec' : selectedCodexTransport : undefined
     return { id, ...deliveryText(text, mode, transport), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
-      model: (active && hostId !== runHost?.id ? openRun?.model : agentModel.value) || undefined,
-      thinking: active && hostId !== runHost?.id ? openRun?.thinking : agentModel.thinking,
+      model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam && !current ? teamLeader?.model : agentModel.value) || undefined,
+      thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam && !current ? teamLeader?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
       codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id } : {}) }
   }
@@ -1045,8 +1045,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
         </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
-          teamLead={chosenTeam ? hostId : undefined}
-          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, detail: teamSummary(team, teamClients), disabled: !team.lead.some(teamClients.usable) }))}
+          teamLead={chosenTeam ? hostId : undefined} onEditTeam={openTeamSettings}
+          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, disabled: !team.lead.some(teamClients.usable) }))}
           connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
