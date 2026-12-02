@@ -5496,6 +5496,10 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
   await expect(mascot).toHaveCount(0)
   await expect(sidebar).toContainText('Sign in to this CLI before mapping.')
+  const nextStep = sidebar.getByLabel('Next step')
+  const mapWithClaude = nextStep.getByRole('button', { name: 'Map with Claude Code CLI' })
+  await expect(nextStep.getByText(/may send code and project context/)).toBeVisible()
+  await expect(mapWithClaude).toHaveAccessibleDescription(/runs with full access during mapping/)
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
   // The model and its thinking level are chosen right beside the button that
   // starts the run, in the same control as the message box's (without its Client row).
@@ -5514,7 +5518,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await picker.click()
   await expect(picker).toHaveAccessibleName('Model and thinking: Opus (latest), High thinking')
   await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
-  await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
+  await mapWithClaude.click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
   // The run is the agent's turn card, as in the conversation.
   const card = activity.locator('.ambio-turn')

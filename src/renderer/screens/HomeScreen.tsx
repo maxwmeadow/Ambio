@@ -614,7 +614,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
 
           <footer className="ambio-launcher__local-note">
             <span aria-hidden="true" />
-            <p>Your code and maps stay on this computer.</p>
+            <p>Ambio indexes code and stores maps on this computer. Connected agents may send project context to their model service.</p>
           </footer>
           {window.ambio && <SupportLinks trashCount={trash.length} onOpenTrash={() => { setTrashError(null); setTrashOpen(true) }} />}
         </section>

@@ -37,6 +37,7 @@ test('notices exclude only packages omitted by the Electron Builder file list', 
   const binary = '@anthropic-ai/claude-agent-sdk-win32-x64'
   assert.ok(npmPackageExcluded(binary, build.files))
   assert.ok(npmPackageExcluded('@anthropic-ai/claude-agent-sdk-darwin-arm64', build.files))
+  assert.ok(npmPackageExcluded('opencode-windows-x64-baseline', build.files))
   assert.equal(npmPackageExcluded('@anthropic-ai/claude-agent-sdk', build.files), false)
   assert.equal(npmPackageExcluded(binary, [`!node_modules/${binary}/vendor/**`]), false)
   assert.equal(npmPackageExcluded(binary, [`!node_modules/${binary}/claude.exe`]), false)

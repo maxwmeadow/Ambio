@@ -33,8 +33,9 @@ What Ambio relies on, so reports can say which assumption they break:
 - **Renderer isolation.** The window runs sandboxed with context isolation
   and no Node integration, under a Content Security Policy that allows only
   Ambio's own scripts and loopback connections. It cannot open other
-  windows, navigate away, embed web views or request device permissions;
-  links open in your browser, and only http(s) links do.
+  windows, navigate away or embed web views.
+  HTTP and HTTPS links open in your browser. The main renderer can access audio during
+  user-initiated dictation.
 - **Narrow bridge.** The main process only opens, reveals or lists files
   inside projects you have added. Source files open in your code editor and
   are never handed to the system's default handler, which can execute them.
