@@ -1323,7 +1323,8 @@ test('defers and virtualizes an 805-file fresh-project overview', async () => {
     return { systems, files }
   })
 
-  await expect(page.getByRole('status')).toContainText('Organizing 805 files')
+  // Files no one has placed wait in Unsorted, so nothing is drawn until they have systems.
+  await expect(page.getByRole('button', { name: 'Unsorted files' })).toContainText('805')
   await expect(page.locator('.react-flow__node')).toHaveCount(0)
 
   await page.evaluate(({ systems, files }) => {
