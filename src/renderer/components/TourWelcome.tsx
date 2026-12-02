@@ -37,8 +37,8 @@ export function TourWelcome({ covered, onSkip }: { covered: boolean; onSkip: () 
         <MapSketch />
         <h2 id={titleId} className="ambio-welcome__title">Welcome to Ambio</h2>
         <p className="ambio-welcome__body">
-          Explore Harbor, a sample project. Move a file on its map, send a practice message, and see how
-          Ambio helps you plan and review changes.
+          Get to know Ambio in a short, guided tour. We’ll show you how to navigate the code map,
+          work with agents, and review changes using Harbor, a sample project.
         </p>
         <button ref={primary} type="button" className="ambio-welcome__primary" onClick={take}>Take the tour</button>
         <button type="button" className="ambio-welcome__secondary" onClick={skip}>Skip, open my own project</button>
