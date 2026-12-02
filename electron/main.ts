@@ -2997,6 +2997,12 @@ app.whenReady().then(() => {
   setupIPC()
   if (!mainWindow) createWindow()
   if (!IS_E2E || IS_E2E_EDITOR_OPEN) archdStartup = startOrAttachArchd()
+  else {
+    // A test app uses the daemon its stand-in home publishes, never whatever
+    // holds the default ports on the developer's machine.
+    const running = readDaemonFile()
+    if (running) setArchdPorts(running.ports)
+  }
   if (!IS_E2E) {
     mainWindow?.webContents.once('did-finish-load', () => {
       void refreshStartupIntegrations().catch(error => console.error('[main] startup integration refresh failed', error))

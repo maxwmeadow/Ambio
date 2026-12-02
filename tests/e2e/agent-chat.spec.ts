@@ -42,17 +42,34 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
   })
   await new Promise<void>(resolve => service.listen(0, '127.0.0.1', resolve))
   const address = service.address(); if (!address || typeof address === 'string') throw new Error('No fixture service')
+  // The app, its renderer and the harness's Ambio MCP server all reach this
+  // stand-in archd through the home's daemon.json, never a daemon the
+  // developer has running, and the MCP server finds a token so it starts none.
+  const archdBody = (pathname: string) => pathname === '/api/canvas/history' ? { messages: [], nextCursor: '', availableCount: 0 } : pathname === '/api/agent/presence' ? { connected: false, connections: [] } : []
+  const archd = createServer((req, res) => {
+    const pathname = new URL(req.url ?? '/', 'http://archd').pathname
+    const known = req.method === 'GET' && ['/api/canvas/history', '/api/agent/presence'].includes(pathname)
+    res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
+    res.end(JSON.stringify(known ? archdBody(pathname) : { error: 'Not served by the test daemon.' }))
+  })
+  await new Promise<void>(resolve => archd.listen(0, '127.0.0.1', resolve))
+  const archdPort = (archd.address() as { port: number }).port
+  const daemonData = path.join(home, '.ambio', 'data'); fs.mkdirSync(daemonData)
+  fs.writeFileSync(path.join(daemonData, 'api-token'), 'e2e-stand-in-archd-token-0123456789abcdef')
+  fs.writeFileSync(path.join(daemonData, 'daemon.json'), JSON.stringify({ pid: process.pid, version: 'e2e', headless: true, apiPort: archdPort, wsPort: archdPort, runtimePort: archdPort }))
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   // Electron's crash reporter needs a profile under the stand-in home on Windows.
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
-  const launch = () => electron.launch({ args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])], env: { ...env, HOME: home, USERPROFILE: home, ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root } })
+  const launch = () => electron.launch({ args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])], env: {
+    ...env, HOME: home, USERPROFILE: home, ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root,
+    // OpenCode finds the real profile on Windows whatever HOME says; keep the developer's Claude Code and agent skills out.
+    OPENCODE_DISABLE_CLAUDE_CODE: '1', OPENCODE_DISABLE_EXTERNAL_SKILLS: '1',
+  } })
   let app = await launch()
   const routeArchd = async (page: Awaited<ReturnType<typeof app.firstWindow>>) => {
-    await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
-      const url = new URL(route.request().url())
-      const body = url.pathname === '/api/canvas/history' ? { messages: [], nextCursor: '', availableCount: 0 } : url.pathname === '/api/agent/presence' ? { connected: false, connections: [] } : []
-      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    await page.route(new RegExp(`^http://127\\.0\\.0\\.1:(774[34]|${archdPort})/`), async route => {
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(archdBody(new URL(route.request().url()).pathname)) })
     })
   }
   try {
@@ -235,5 +252,5 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await expect(page.getByLabel('Messages')).not.toContainText('Explain this architecture.')
-  } finally { await app.close(); service.closeAllConnections(); service.close(); fs.rmSync(home, { recursive: true, force: true }) }
+  } finally { await app.close(); service.closeAllConnections(); service.close(); archd.closeAllConnections(); archd.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })
