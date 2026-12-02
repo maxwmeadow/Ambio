@@ -26,8 +26,9 @@ export function canvasComponentCounts() {
 
 /** Wait for the real camera queue and animation to settle, rather than assuming
  * a fixed startup delay is enough on a busy Windows runner. */
-export function canvasViewportSettled() {
-  const element = document.querySelector('.react-flow') as any
+export function canvasViewportSettled(canvasSelector?: string) {
+  // The first canvas unless told which: review keeps the live map mounted beside its own.
+  const element = document.querySelector(canvasSelector ? `${canvasSelector} .react-flow` : '.react-flow') as any
   const canvas = element?.closest('[data-ambio-canvas]')
   if (!element || canvas?.classList.contains('layout-transition') || canvas?.dataset.scenePreparing === 'true') return false
   const key = Object.keys(element).find(key => key.startsWith('__reactFiber$'))

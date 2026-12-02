@@ -10,9 +10,11 @@ export interface ChatTurnDraft {
   sheetId: string | null
   codeFitFileIds: string[]
   model?: string
+  /** A new conversation started with a team leads it. */
+  team?: string
 }
 
-export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> {
+export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team'> {
   id: string
   note: string
   selection: string[]

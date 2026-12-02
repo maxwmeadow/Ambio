@@ -8,8 +8,10 @@ import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
 import { MarkdownView } from '../components/MarkdownView'
 import { AgentConnections } from '../components/AgentConnections'
+import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
+import { TeamSettings } from '../components/AgentTeams'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { OPEN_MODEL_SERVICES, type ModelServiceSetupRequest } from '../modelServiceNavigation'
@@ -348,12 +350,29 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
+/** What happens when an agent runs out of usage (AGENT_TEAMS_PLAN §6.3). */
+function UsageLimitSetting() {
+  const [enabled, setEnabled] = useResumeEnabled()
+  return <div className="ambio-settings__row">
+    <div>
+      <strong>When an agent runs out of usage</strong>
+      <small>Ambio can pick the conversation up again by itself once the agent&rsquo;s usage resets.</small>
+    </div>
+    <select value={enabled ? 'continue' : 'leave'} aria-label="When an agent runs out of usage"
+      onChange={event => { void setEnabled(event.target.value === 'continue') }}>
+      <option value="continue">Continue when it resets</option>
+      <option value="leave">Leave it for me</option>
+    </select>
+  </div>
+}
+
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'teams', label: 'Teams' },
   { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
@@ -513,6 +532,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
 
           {section === 'agents' && (
             <>
+              <UsageLimitSetting />
               <AgentConnections
                 workspaceId={project?.id}
                 projectRoot={project?.rootPath}
@@ -522,6 +542,8 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
+
+          {section === 'teams' && <TeamSettings />}
 
           {section === 'connections' && <div className="ambio-chat">
             <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}

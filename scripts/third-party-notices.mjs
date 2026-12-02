@@ -93,16 +93,10 @@ function npmPackages() {
       let manifest = null
       try { manifest = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')) } catch { /* optional, not installed here */ }
       if (manifest && manifest.version === child.version) {
-        let license = typeof manifest.license === 'string'
+        const license = typeof manifest.license === 'string'
           ? manifest.license
           : manifest.license?.type ?? manifest.licenses?.map(entry => entry.type ?? entry).join(' OR ')
-        let texts = licenseTexts(dir)
-        // The pinned native packages omit SPDX metadata. Use the license from
-        // the matching upstream release, never a blanket unknown-license pass.
-        if (/^opencode-(linux|darwin|windows)-(x64|arm64)(-baseline)?$/.test(name) && child.version === '1.18.34') {
-          license = 'MIT'
-          texts = [fs.readFileSync(path.join(ROOT, 'scripts', 'licenses', 'opencode-1.18.34.txt'), 'utf8').trim()]
-        }
+        const texts = licenseTexts(dir)
         found.set(key, { name, version: child.version, license, texts, source: 'npm' })
       }
       walk(child)
@@ -141,19 +135,28 @@ function goModules() {
   return [...found.values()]
 }
 
-// Components that ship inside a prebuilt artifact instead of through a package
-// manager: ASM, relocated into the JVM run recorder (adapters/java/build.mjs
-// pins the version and checksum).
+// Components copied into release resources as prebuilt artifacts.
 function bundledComponents() {
   const build = fs.readFileSync(path.join(ROOT, 'adapters', 'java', 'build.mjs'), 'utf8')
   const version = /ASM_VERSION = '([^']+)'/.exec(build)?.[1] ?? 'unknown'
+  const { optionalDependencies } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'))
+  const openCodeVersions = new Set(Object.entries(optionalDependencies)
+    .filter(([name]) => name.startsWith('opencode-'))
+    .map(([, version]) => version))
+  const openCode = [...openCodeVersions].map(version => ({
+    name: 'OpenCode',
+    version,
+    license: 'MIT',
+    texts: [fs.readFileSync(path.join(ROOT, 'scripts', 'licenses', `opencode-${version}.txt`), 'utf8').trim()],
+    source: 'bundled',
+  }))
   return [{
     name: 'org.ow2.asm (asm, asm-commons) in adapters/java/ambio-agent.jar',
     version,
     license: 'BSD-3-Clause',
     texts: [fs.readFileSync(path.join(ROOT, 'adapters', 'java', 'ASM-LICENSE.txt'), 'utf8').split('\n').slice(3).join('\n').trim()],
     source: 'bundled',
-  }]
+  }, ...openCode]
 }
 
 function main() {

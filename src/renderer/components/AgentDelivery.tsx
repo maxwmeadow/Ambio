@@ -113,7 +113,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     return () => { active = false; clearTimeout(timer) }
   }, [workspaceId, isOpen, enabled])
   // `place` is the turn's own: only a conversation's first Build can ask for a worktree.
-  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> = {}, reportFailure = false) => {
+  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team'> = {}, reportFailure = false) => {
     if (!destination || lock.current) {
       if (reportFailure) throw new Error('Another message is being sent.')
       return
@@ -159,8 +159,12 @@ interface ChatConnectionChoice {
   set: (value: string) => void
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled }: {
+export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamLead }: {
   hosts: DeliveryHost[]; hostId: string; onChange: (value: string) => void; disabled: boolean
+  /** Saved teams (value `team:<id>`), offered for a new conversation; the detail names the lead. */
+  teams?: AgentChoice[]
+  /** The chosen team's lead (a host ID): its guide, access and sign-in stand for the team's. */
+  teamLead?: string
   /** Present while composing with Ambio chat, including before setup. */
   connection?: ChatConnectionChoice
   /** Set while another client's conversation is open: Ambio chat cannot continue it, so choosing chat starts a new one. */
@@ -176,17 +180,19 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   const [seen, setSeen] = useState(seenGuides)
   // The agent whose guide was opened from the menu's info button or the fixed agent's name.
   const [reading, setReading] = useState<string | null>(null)
-  const guideOf = (value: string) => fixed?.guideId ?? value
+  // A team is introduced, given access and signed in as the agent that leads it.
+  const hostOf = (value: string) => value.startsWith('team:') ? teamLead ?? '' : value
+  const guideOf = (value: string) => fixed?.guideId ?? hostOf(value)
   const nameOf = (value: string) => fixed?.label ?? (value === CHAT_DELIVERY ? 'Ambio chat'
-    : hosts.find(item => item.id === value)?.label ?? 'No agent chosen')
+    : hosts.find(item => item.id === value)?.label ?? teams.find(item => item.value === value)?.label ?? 'No agent chosen')
   // An agent Ambio starts runs at a level Ambio sets.
   const accessHostOf = (value: string) => {
-    const host = hosts.find(item => item.id === value)
+    const host = hosts.find(item => item.id === hostOf(value))
     return !fixed && host?.route === 'run' && host.access?.length ? host : undefined
   }
   const signInHostOf = (value: string) => hosts.find(item => item.id === guideOf(value))?.signIn
   const choose = (value: string) => {
-    if (value === CHAT_DELIVERY) onNewConversation?.()
+    if (value === CHAT_DELIVERY || value.startsWith('team:')) onNewConversation?.()
     onChange(value)
   }
   const choice = (item: DeliveryHost): AgentChoice => ({ value: item.id, label: item.label, disabled: !item.available })
@@ -196,6 +202,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   // The picker, the guides it opens and the first-use introduction are one
   // choice: changing any of them changes the destination.
   const groups: AgentChoiceGroup[] = [
+    { label: 'Teams', items: teams },
     { label: 'Built into Ambio', items: [{ value: CHAT_DELIVERY, label: 'Ambio chat', detail: onNewConversation ? 'Starts a new conversation' : undefined }] },
     { label: 'Ambio runs it for you', items: started.map(choice) },
     { label: 'Not found on this computer', items: missing.map(choice) },

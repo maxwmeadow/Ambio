@@ -23,16 +23,16 @@ const base = {
   ],
 }
 
-test('selecting a sidebar row shows who touches it, one line per visible box', () => {
+test('selecting a sidebar row shows who touches it, one per visible box', () => {
   const lines = infraLinks({ ...base, selectedInfraId: 'pg' })
   const bookings = lines.find(line => line.nodeId === 'sys_bookings')
   assert.equal(lines.length, 2)
   assert.ok(lines.every(line => line.infraId === 'pg'))
-  assert.equal(bookings.label, 'writes, reads, 2 files', 'specific kinds first, and how many files are behind the line')
+  assert.equal(bookings.label, 'Reads or writes its data, 2 files', 'in plain words, and how many files are behind it')
   assert.equal(bookings.generic, false)
   const adapters = lines.find(line => line.nodeId === 'sys_adapters')
-  assert.equal(adapters.label, 'implements')
-  assert.equal(adapters.generic, true, 'only implementation is known: a quieter line')
+  assert.equal(adapters.label, 'Connected by an import only')
+  assert.equal(adapters.generic, true, 'only an import is known: a quieter highlight')
 })
 
 test('selecting a system shows the rows it touches; dismissed relationships are not drawn', () => {
@@ -41,15 +41,22 @@ test('selecting a system shows the rows it touches; dismissed relationships are 
   assert.ok(lines.every(line => line.nodeId === 'sys_bookings'))
   const stripe = lines.find(line => line.infraId === 'stripe')
   assert.equal(stripe.files, 1, 'the dismissed use from availability.ts is not counted')
-  assert.equal(stripe.label, 'uses')
+  assert.equal(stripe.label, 'Connected by an import only')
 })
 
-test('a sidebar selection wins over a canvas selection, and nothing selected draws nothing', () => {
+test('a sidebar selection wins over a canvas selection, and nothing selected shows nothing', () => {
   const lines = infraLinks({ ...base, selectedInfraId: 'stripe', selectedNodeId: 'sys_adapters' })
   assert.deepEqual(lines.map(line => line.nodeId), ['sys_bookings'])
   assert.deepEqual(infraLinks(base), [])
 })
 
-test('rows the sidebar does not list draw nothing', () => {
+test('rows the sidebar does not list show nothing', () => {
   assert.deepEqual(infraLinks({ ...base, infraIds: new Set(), selectedNodeId: 'sys_bookings' }), [])
+})
+
+test('an import is named only when nothing more is known', async () => {
+  const { relationshipSummary } = await import('./infraRoles.ts')
+  assert.equal(relationshipSummary(['USES', 'CALLS', 'WRITES'], 3), 'Reads or writes its data, calls it, 3 files')
+  assert.equal(relationshipSummary(['IMPLEMENTS', 'USES'], 12), 'Connected by an import only, 12 files')
+  assert.equal(relationshipSummary(['SOMETHING_NEW'], 1), 'Connected by an import only')
 })

@@ -1,0 +1,136 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+
+/**
+ * A team in one conversation (docs/AGENT_TEAMS_PLAN.md §8, §11): the person
+ * starts a conversation with a team; the lead hands a task to its executor;
+ * the executor runs out of usage and its backup finishes it in the same
+ * conversation; the result goes back to the lead, which answers. The person
+ * sees all of it in the lead's conversation. Stand-in Claude Code
+ * (fixtures/claude-team-agent.cjs) plays every part; archd is stood in for in
+ * main, as in agent-delivery.spec.ts.
+ */
+test('a team\'s lead delegates, a backup takes over when the executor runs out, and the lead is given the result', async () => {
+  test.setTimeout(150_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-teams-ui-'))
+  const root = path.join(home, 'project')
+  const bin = path.join(home, 'bin')
+  const journal = path.join(home, 'team-journey.log')
+  fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
+  fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Team fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
+  fs.writeFileSync(path.join(home, '.ambio', 'teams.json'), JSON.stringify({ teams: [{
+    id: 'team-e2e', name: 'Opus plans', createdAt: 1, updatedAt: 1, maxChildren: 3, isolation: 'shared',
+    lead: [{ client: 'claude-code', model: 'opus' }],
+    roles: [{ id: 'executor', name: 'Executor', purpose: 'Builds what the lead plans.', candidates: [{ client: 'claude-code', model: 'tired' }, { client: 'claude-code', model: 'fresh' }] }],
+  }] }))
+  const agent = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-team-agent.cjs'), 'utf8')
+  const script = path.join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
+  fs.mkdirSync(path.dirname(script), { recursive: true }); fs.writeFileSync(script, agent)
+  if (process.platform !== 'win32') fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\n${agent}`, { mode: 0o755 })
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const launchPath = process.platform === 'win32' ? [bin, path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32')].join(path.delimiter) : bin
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_TEST_TEAM_LOG: journal, AMBIO_API_TOKEN: 'ambio-isolated-ui-teams-test-token-12345' },
+  })
+  try {
+    // archd in main: every request a turn makes, including the ones the team starts itself.
+    await app.evaluate(() => {
+      const runtime = globalThis as any
+      runtime.deliveryOrders = {}; runtime.deliveryReplies = {}
+      runtime.fetch = async (input: string, init?: RequestInit) => {
+        const url = new URL(String(input))
+        const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
+        const sent = init?.body ? JSON.parse(String(init.body)) : {}
+        if (url.pathname === '/api/canvas/send') {
+          runtime.deliveryOrders[sent.id] = { ...sent, status: 'queued', createdAt: Date.now() }
+          return json(runtime.deliveryOrders[sent.id], 201)
+        }
+        if (url.pathname === '/api/canvas/claim') {
+          const held = runtime.deliveryOrders[sent.messageId]
+          return held ? json({ messages: [{ ...held, leaseToken: `held:${held.id}` }] }) : json({ error: 'not found' }, 409)
+        }
+        if (url.pathname === '/api/canvas/context') return json({ text: '', nextOffset: -1 })
+        if (url.pathname === '/api/canvas/reply') { runtime.deliveryReplies[sent.msgId] = sent.body; return json({ message: {} }) }
+        if (url.pathname === '/api/canvas/release') return json({})
+        const found = runtime.deliveryOrders[url.searchParams.get('messageId') ?? '']
+        return json(found ?? { error: 'not found' }, found ? 200 : 404)
+      }
+    })
+    const page = await app.firstWindow()
+    await skipAgentGuides(page)
+    await page.setViewportSize({ width: 1280, height: 1000 })
+    // The renderer's archd: the person's turns go to main's stand-in; history shows every turn main knows.
+    await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
+      const url = new URL(route.request().url())
+      let body: any = []
+      if (url.pathname === '/api/canvas/send') {
+        const sent = route.request().postDataJSON()
+        body = await app.evaluate((_, order) => {
+          const runtime = globalThis as any
+          runtime.deliveryOrders[order.id] = { ...order, status: 'queued', createdAt: Date.now() }
+          return runtime.deliveryOrders[order.id]
+        }, sent)
+      }
+      if (url.pathname === '/api/canvas/history') {
+        const { orders, replies } = await app.evaluate(() => ({ orders: Object.values((globalThis as any).deliveryOrders) as any[], replies: (globalThis as any).deliveryReplies as Record<string, string> }))
+        const messages = orders.map(order => replies[order.id] ? { ...order, status: 'answered', reply: { agent: 'claude-code', body: replies[order.id], createdAt: Date.now() } } : order)
+        body = { messages: messages.sort((a, b) => b.createdAt - a.createdAt), nextCursor: '', availableCount: messages.length }
+      }
+      if (url.pathname === '/api/agent/presence') body = { connected: false, connections: [] }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
+    })
+
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+    const destination = agentMenu(inbox)
+    // Teams are offered for a new conversation, above single agents, naming who leads.
+    await destination.open()
+    const teamChoice = destination.group('Teams').filter({ hasText: 'Opus plans' })
+    await expect(teamChoice).toBeEnabled()
+    await expect(teamChoice).toContainText('Lead: Claude Code')
+    await destination.close()
+    await destination.choose('team:team-e2e')
+    await expect(destination.trigger).toHaveAttribute('data-value', 'team:team-e2e')
+    await destination.close()
+
+    const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+    await box.fill('Build the widget.')
+    await box.press('Enter')
+
+    // One conversation shows the team, the task with who did it, the handoff, and the lead's answer.
+    const header = inbox.getByRole('region', { name: 'Team Opus plans' })
+    await expect(header).toBeVisible({ timeout: 30_000 })
+    await expect(header).toContainText('Lead: Claude Code')
+    const task = inbox.getByRole('region', { name: 'Executor task: Build the widget' })
+    await expect(task).toBeVisible({ timeout: 30_000 })
+    await expect(task.getByRole('status').first()).toHaveText('Done', { timeout: 60_000 })
+    await expect(task).toContainText('ran out of usage')
+    await expect(task).toContainText('continued.')
+    await expect(task).toContainText('Built the widget in widget.txt.')
+    await expect(inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ })).toBeVisible({ timeout: 30_000 })
+    await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
+    expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
+    await page.screenshot({ path: 'test-results/team-conversation.png' })
+
+    // The wake row opens to what the lead was given.
+    await inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ }).click()
+    await expect(inbox.locator('.ambio-team__wake pre')).toContainText('Done by Claude Code')
+
+    // What happened, in order, in the agents' own words.
+    const said = fs.readFileSync(journal, 'utf8')
+    expect(said).toMatch(/opus lead delegating \(endpoint given\)[\s\S]*delegate answered 200[\s\S]*tired executor out of usage[\s\S]*fresh executor building[\s\S]*lead woken with results/)
+  } catch (error) {
+    // What the stand-in agents did, for a failure's report.
+    if (fs.existsSync(journal)) console.log(fs.readFileSync(journal, 'utf8'))
+    throw error
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true, maxRetries: 5 })
+  }
+})

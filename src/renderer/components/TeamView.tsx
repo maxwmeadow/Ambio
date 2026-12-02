@@ -1,0 +1,168 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
+import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
+import { resetWords } from '../../shared/agentFailure'
+import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { AgentRunTurn, AgentTurnCard, chatWorkItems } from './AgentTurn'
+import { Chevron } from './ui/Chevron'
+import '../styles/teamView.css'
+
+/**
+ * A team conversation in one place (docs/AGENT_TEAMS_PLAN.md §8): who leads,
+ * every task with the agent doing it and its live work, and the lead being
+ * given results. The lead's own turns render as any conversation's do.
+ */
+
+const cleanError = (error: unknown) => error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(error)
+const live = (task: TeamTask) => task.state === 'starting' || task.state === 'working'
+
+/** A task's state in words: "Out of usage until 9:00 PM" says when it continues. */
+export function taskStateText(task: TeamTask): string {
+  if (task.state === 'waiting-reset') {
+    const until = resetWords(task.waitingUntil)
+    return until ? `Out of usage until ${until}` : 'Out of usage'
+  }
+  return taskStateWords[task.state]
+}
+
+/** Under the conversation's title: the team, its lead, and a chip per task that jumps to its card. */
+export function TeamHeader({ session, names }: { session: TeamSession; names: (member: TeamMember) => string }) {
+  const previous = session.lead.previous?.at(-1)
+  return <section className="ambio-team__header" aria-label={`Team ${session.team.name}`}>
+    <div className="ambio-team__header-line">
+      <span className="ambio-team__badge">Team</span>
+      <strong>{session.team.name}</strong>
+      <span className="ambio-team__lead">Lead: {names(session.lead.member)}{previous && <small> (took over from {names(previous.member)})</small>}</span>
+    </div>
+    {session.tasks.length > 0 && <ul className="ambio-team__chips" aria-label="Tasks">
+      {session.tasks.map(task => {
+        const attempt = task.attempts.at(-1)
+        return <li key={task.id}>
+          <button type="button" data-state={task.state} title={task.title}
+            onClick={() => document.getElementById(`team-task-${task.id}`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
+            <span className="ambio-team__dot" aria-hidden="true" />
+            <span>{task.roleName}</span>
+            {attempt && <span className="ambio-team__chip-who">{names(attempt.member)}</span>}
+            <em>{taskStateText(task)}</em>
+          </button>
+        </li>
+      })}
+    </ul>}
+  </section>
+}
+
+/** The lead being given its team's results: a slim row that opens to the message. */
+export function TeamWakeRow({ text, at }: { text: string; at?: number }) {
+  const [open, setOpen] = useState(false)
+  const titles = wakeTitles(text)
+  const summary = titles.length === 0 ? 'An update from the team went to the lead'
+    : titles.length === 1 ? `Results of ${titles[0]} went to the lead`
+    : `Results of ${titles.length} tasks went to the lead`
+  return <div className="ambio-team__wake" data-open={open || undefined}>
+    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Chevron expanded={open} />
+      <span>{summary}</span>
+      {at && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
+    </button>
+    {open && <pre>{text}</pre>}
+  </div>
+}
+
+export interface TeamTaskCardProps {
+  session: TeamSession
+  task: TeamTask
+  names: (member: TeamMember) => string
+  hosts: DeliveryHost[]
+  runs: DeliveryRun[]
+  events: Record<string, DeliveryEvent[]>
+  /** The answer an agent Ambio runs gave on a turn, from that turn's message. */
+  replyOf: (messageId: string) => { agent: string; body: string } | undefined
+  /** Questions and approvals the task's agent is waiting on. */
+  requests?: (threadId: string) => ReactNode
+  /** Open the task's conversation on its own. */
+  onOpen: (threadId: string) => void
+}
+
+/** One task: its role, title and state, who is doing it, their live work, and what came back. */
+export function TeamTaskCard({ session, task, names, hosts, runs, events, replyOf, requests, onOpen }: TeamTaskCardProps) {
+  const attempt = task.attempts.at(-1)
+  const [message, setMessage] = useState<string | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const handoff = handoffWords(task, names)
+  const act = async (action: () => Promise<unknown>) => {
+    setBusy(true); setError('')
+    try { await action(); return true } catch (failure) { setError(cleanError(failure)); return false } finally { setBusy(false) }
+  }
+  return <section id={`team-task-${task.id}`} className="ambio-team__task" data-state={task.state} aria-label={`${task.roleName} task: ${task.title}`}>
+    <header className="ambio-team__task-head">
+      <span className="ambio-team__role">{task.roleName}</span>
+      <strong title={task.title}>{task.title}</strong>
+      <span className="ambio-team__state" data-state={task.state} role="status">{taskStateText(task)}</span>
+    </header>
+    {/* A task that changed hands says who ran out and who continued; otherwise who is doing it. */}
+    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}</p>
+    {attempt && (attempt.threadId.startsWith('chat:')
+      ? <ChatTaskActivity conversationId={attempt.threadId.slice('chat:'.length)} label={names(attempt.member)} working={live(task)} />
+      : <CliTaskActivity threadId={attempt.threadId} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)}
+    {attempt && requests?.(attempt.threadId)}
+    {task.result && task.result.filesChanged.length > 0 && <details className="ambio-team__files">
+      <summary>{task.result.filesChanged.length === 1 ? '1 file changed' : `${task.result.filesChanged.length} files changed`}{task.result.worktree ? ' in its own worktree' : ''}</summary>
+      <ul>{task.result.filesChanged.map(file => <li key={file}><code>{file}</code></li>)}</ul>
+      {task.result.worktree && <small>Its changes stay in {task.result.worktree.path} until you apply them.</small>}
+    </details>}
+    <details className="ambio-team__brief"><summary>The brief</summary><p>{task.brief}</p></details>
+    {message !== null && <form className="ambio-team__message" onSubmit={event => {
+      event.preventDefault()
+      const text = message.trim()
+      if (text) void act(() => window.ambio.sendTeamTask(session.id, task.id, text)).then(sent => { if (sent) setMessage(null) })
+    }}>
+      <textarea aria-label={`Message for ${task.title}`} value={message} maxLength={8000} autoFocus placeholder="A follow-up for this agent" onChange={event => setMessage(event.target.value)} />
+      <div><button type="submit" disabled={busy || !message.trim()}>Send</button><button type="button" onClick={() => setMessage(null)}>Cancel</button></div>
+    </form>}
+    {error && <p className="ambio-team__error" role="alert">{error}</p>}
+    <div className="ambio-team__actions">
+      {(live(task) || task.state === 'waiting-reset') && <button type="button" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}>Stop</button>}
+      {attempt && message === null && <button type="button" disabled={busy} onClick={() => setMessage('')}>Message</button>}
+      {attempt && <button type="button" onClick={() => onOpen(attempt.threadId)}>Open</button>}
+    </div>
+  </section>
+}
+
+/** A task run by a CLI client: its latest turn, streaming like any turn. */
+function CliTaskActivity({ threadId, hosts, runs, events, replyOf }: { threadId: string } & Pick<TeamTaskCardProps, 'hosts' | 'runs' | 'events' | 'replyOf'>) {
+  const run = runs.filter(item => item.threadId === threadId).sort((a, b) => b.startedAt - a.startedAt)[0]
+  if (!run) return <p className="ambio-team__quiet">Starting…</p>
+  return <AgentRunTurn run={run} hosts={hosts} events={events[run.key]} reply={replyOf(run.messageId)} />
+}
+
+/** A task run by Ambio chat: its latest turn, read from the conversation while it works. */
+function ChatTaskActivity({ conversationId, label, working }: { conversationId: string; label: string; working: boolean }) {
+  const [snapshot, setSnapshot] = useState<ChatSnapshot | null>(null)
+  useEffect(() => {
+    let active = true
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const read = () => {
+      void window.ambio.cachedChat(conversationId).then(value => {
+        if (!active) return
+        setSnapshot(current => JSON.stringify(current) === JSON.stringify(value) ? current : value)
+        if (working) timer = setTimeout(read, 1200)
+      }, () => { if (active && working) timer = setTimeout(read, 3000) })
+    }
+    read()
+    return () => { active = false; clearTimeout(timer) }
+  }, [conversationId, working])
+  if (!snapshot) return <p className="ambio-team__quiet">Starting…</p>
+  const messages = snapshot.messages
+  const lastUser = messages.findLastIndex(item => item.role === 'user')
+  const replies = messages.slice(lastUser + 1)
+  const state = snapshot.conversation.state
+  const busy = state === 'working' || state === 'waiting'
+  const answer = busy ? '' : chatMessageAnswer(replies.at(-1))
+  return <>
+    <AgentTurnCard agent={label} working={busy} items={chatWorkItems(replies.flatMap(reply => reply.parts))} rootPath={snapshot.conversation.rootPath}
+      startedAt={messages[lastUser]?.createdAt} lastAt={replies.at(-1)?.completedAt ?? replies.at(-1)?.createdAt}
+      answer={answer ? { text: answer } : undefined} />
+    {(snapshot.approvals.length > 0 || snapshot.questions.length > 0) && <p className="ambio-team__waiting" role="status">Waiting for you. Open the task to answer.</p>}
+  </>
+}

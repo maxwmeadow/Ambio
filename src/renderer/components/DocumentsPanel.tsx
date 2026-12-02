@@ -41,12 +41,19 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
     [files],
   )
 
+  const requestedDocument = useGraphStore(state => state.requestedDocument)
   const [query, setQuery] = useState('')
-  const [browsing, setBrowsing] = useState(true)
-  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [browsing, setBrowsing] = useState(!requestedDocument)
+  const [selectedId, setSelectedId] = useState<string | null>(requestedDocument?.fileId ?? null)
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (!requestedDocument) return
+    setSelectedId(requestedDocument.fileId)
+    setBrowsing(false)
+  }, [requestedDocument])
 
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase()

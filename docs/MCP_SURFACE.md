@@ -16,6 +16,12 @@ work orders, sheet connect/move/rename, server runs) bring it to about **3,850**
 (2026-10-20), still 60% below where it started; `mcp/toolSurface.test.mjs`
 fails the build when it passes its budget.
 
+## Tools only some sessions see
+
+`team` (docs/AGENT_TEAMS_PLAN.md) is listed only by a team lead's server, so no
+other session pays for it, and never during mapping. It has its own budget of
+400 tokens in `mcp/toolSurface.test.mjs`, outside the core budget.
+
 ## The merge rule
 
 > **Merge when the question is identical and only the selector varies.

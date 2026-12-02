@@ -555,12 +555,18 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - A gateway (API Gateway, subtype `gateway`) is never a frame, on the Floor
   or in review. The sidebar lists it under Services as a Gateway with its
   route count, and a mapping cannot place a system on it.
-- Selecting a sidebar row draws its relationships onto the canvas: lines to
-  visible boxes, outlines, a label on each box, and edge markers for boxes out
-  of view. Selecting a system or file while the sidebar is open lights the rows
-  it touches and draws lines back to them. Lines exist only while the
-  selection holds, have no arrowheads, and are dashed when only an import is
-  known.
+- Selecting a sidebar row highlights what touches it: each visible box that
+  touches it is outlined (dashed when only an import is known), the frames
+  holding those boxes stay lit, and every other box and edge dims. No lines
+  and no labels are drawn on boxes; hovering an outlined box names the
+  resource and what the box does with it. Touching boxes out of view are
+  counted once per edge of the view, and clicking a count fits them into view.
+  Choosing a hosting row frames its host the same way. Both frame in the part
+  of the canvas the sidebar leaves showing, after Properties has made room.
+  Selecting a system or file while the sidebar is open lights the rows it
+  touches; hovering a lit row says what the selection does with it. All of it
+  lasts only while the selection holds, and panning or zooming does no extra
+  work for it.
 - Systems carry no infrastructure chips.
 - A contract gap (a topic published with no consumer, or the reverse) marks
   the sidebar row and heads the inspector.

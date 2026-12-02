@@ -26,7 +26,7 @@
     "test:e2e": "npm run build:archd && npm run build && playwright test",
     "test:e2e:update": "npm run build:archd && npm run build && playwright test --update-snapshots",
     "preview": "electron-vite preview",
-    "prepackage": "npm run build:archd && npm run build:mcp && npm run notices && npm run build:agent && npm run build:dictation",
+    "prepackage": "npm run build:archd && npm run build:mcp && npm run build:adapters && npm run notices && npm run build:agent && npm run build:dictation",
     "package": "electron-vite build && electron-builder",
     "build:archd": "node scripts/archd.mjs build",
     "dbquery": "node scripts/archd.mjs dbquery",
@@ -322,10 +322,11 @@
       ]
     },
     "files": [
-      "**/*",
-      "!out/dictation/**",
-      "!test-results/**",
-      "!playwright-report/**",
+      "out/main/**",
+      "out/preload/**",
+      "out/renderer/**",
+      "LICENSE",
+      "!node_modules/opencode-*/**",
       "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
     ]
   },

@@ -4,6 +4,7 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agen
 import { normalizeThinkingText, type ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
+import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import { AgentMessageContent } from './AgentMessageContent'
 import { InboxIcon } from './InboxIcon'
 import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
@@ -345,14 +346,19 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const working = run ? run.state === 'starting' || run.state === 'running' || run.state === 'stopping' : !!opening && !reply
   const lastAt = run ? events.reduce((latest, event) => Math.max(latest, event.at), run.startedAt) : undefined
   const wasStopped = !reply && run?.state === 'stopped'
-  const ended = run && !working && !reply && !wasStopped
+  // Out of usage is not an error: say when it resets and that Ambio continues then.
+  const outOfUsage = !working && !reply && run?.failure?.class === 'usage_limit' ? run.failure : undefined
+  const resumes = useResumeEntries(run?.workspaceId)
+  const plan = outOfUsage ? resumes.find(entry => entry.threadId === run?.threadId) : undefined
+  const ended = outOfUsage ? <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
+    : run && !working && !reply && !wasStopped
     ? run.state === 'completed' ? `${label} finished without replying.`
         : `${label} stopped without an answer.`
     : undefined
   const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
   // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
   // signing in, the person sends the message again from the composer.
-  const retry = onRetry && !signInHost && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
+  const retry = onRetry && !signInHost && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
   const footer = run && <>
     {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
     {/* The raw log is for after the fact; while it works, the stream is the output. */}

@@ -51,6 +51,8 @@ export interface ChatConversation {
   titled?: boolean
   /** Follow-up receipts recorded before submission so a queue can recover safely. */
   sendReceipts?: Record<string, 'submitted' | 'acknowledged'>
+  /** Why the last turn stopped short (out of usage, a service error). */
+  failure?: import('./agentFailure').AgentFailure
 }
 export interface ChatPart {
   id: string
@@ -93,7 +95,9 @@ export interface ChatSnapshot {
   questions: ChatQuestion[]
 }
 /** model picks one of the service's models for this turn; unset keeps the conversation's. */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; requestId?: string }
+export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; requestId?: string
+  /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
+  team?: string }
 
 /** The models a conversation on this service can use, its default first. */
 export function chatModels(provider: Pick<ChatProvider, 'model' | 'models'>): string[] {

@@ -559,6 +559,105 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-sync__checked { margin-left: auto; flex: 0 0 auto; color: var(--scm-quiet); font-size: 10px; white-space: nowrap; }
 
+.ambio-scm__plain { padding: 2px 0 6px; }
+.ambio-scm__plain .ambio-sync__status { align-items: center; padding: 10px 10px 6px; }
+.ambio-scm__plain .ambio-sync__status > svg { color: var(--scm-quiet); }
+.ambio-scm__plain .ambio-sync__headline { font-weight: 600; }
+
+.ambio-sync__remote-url {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--scm-quiet);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-sync__remote-tools {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 1px;
+  margin-right: -4px;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.ambio-sync__remote:hover .ambio-sync__remote-tools,
+.ambio-sync__remote:focus-within .ambio-sync__remote-tools { opacity: 1; }
+.ambio-sync__remote-tools .ambio-tool { width: 20px; height: 20px; }
+.ambio-sync__remote-tools .ambio-tool > svg { width: 12px; height: 12px; }
+
+.ambio-sync__confirm { margin: 6px 10px 4px; }
+
+.ambio-scm-remote-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid #f5f4ef;
+  border-bottom: 1px solid #c0c3bf;
+  background: var(--scm-row);
+}
+
+.ambio-scm-remote-form__heading {
+  color: var(--scm-muted);
+  font-size: 11px;
+}
+
+.ambio-scm-remote-form__heading code {
+  color: var(--scm-ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.ambio-scm-remote-form__field {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.ambio-scm-remote-form__field span {
+  color: var(--scm-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-scm-remote-form__field input {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #858d89;
+  border-radius: 2px;
+  background: #fffef8;
+  color: var(--scm-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ambio-scm-remote-form__field input:focus { border-color: var(--scm-accent); outline: 1px solid var(--scm-accent); }
+
+.ambio-scm-remote-form__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ambio-scm-remote-form__actions .ambio-sync__action {
+  flex: 1 1 auto;
+  width: auto;
+  height: 26px;
+  margin: 0;
+}
+
+.ambio-scm-remote-form__actions .ambio-checkouts__back { height: 26px; }
+
 .ambio-sync__tree > svg { color: #2f7044; }
 .ambio-sync__tree[data-dirty] > svg { color: #a86a1d; }
 

@@ -7,6 +7,35 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Clicking a documentation file chip (such as `README.md`) in an agent reply,
+  message attachment, or project search now opens that document directly in
+  Documents (or in Code when Code is already open), and unplaced source files
+  open in Code instead of failing to focus on the map.
+- Before mapping, Ambio explains what the selected agent can read, what may
+  reach its model service, and when Claude Code runs with full access.
+- Installers package the app and its runtime resources without duplicate
+  OpenCode binaries or files from the developer's checkout.
+- Teams: one agent plans and others do the work. In Settings → Teams, choose
+  a lead (for example Claude Code on Opus) and the agents it can hand work to
+  (an executor on Antigravity, a reviewer on Codex), each with backups. Choose
+  the team in the message box's agent menu and talk to the lead as usual. It
+  hands out tasks with only the brief each needs, and their results come back
+  to it. One conversation shows everything: the team under its title, each
+  task where the lead started it with its agent's live work, and the results
+  going back to the lead. Any agent Ambio runs, and Ambio chat on any
+  connection, can lead or execute.
+- Running out of usage is handled for every agent. The turn says the agent is
+  out and when it resets, and Ambio picks the conversation up again by itself
+  once it does (Settings → Agents to leave it to you). In a team, a task whose
+  agent runs out moves to the next backup in the same conversation, and a lead
+  that runs out hands the conversation to its backup lead.
+- Selecting infrastructure in the sidebar now highlights the code that uses
+  it instead of drawing lines: those boxes are outlined, everything else
+  dims, and a count on the edge of the view points to any that are off
+  screen. Panning stays smooth on projects with lots of infrastructure, and
+  nothing covers the file names. Hover an outlined box to see what it does
+  with the resource, in plain words like "Reads or writes its data".
+
 - Scanning code leaves architecture to agents and explicit map edits. Upgrading
   clears unconfirmed automatic groups and keeps indexed files and authored systems.
 - The map stays smooth while agents work. An agent's edits no longer send the

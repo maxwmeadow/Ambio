@@ -1,3 +1,5 @@
+import { isDocumentationFile } from '../../shared/fileKinds'
+import { openFileCode } from '../canvas/openFileCode'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { canvasScene } from '../canvas/scene/canonicalScene'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -21,6 +23,9 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
+import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { teamSummary, useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
+import { TeamHeader, TeamTaskCard, TeamWakeRow } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
@@ -112,6 +117,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const [launching, setLaunching] = useState<{ message: CanvasMessage; hostId: string } | null>(null)
   const [stopping, setStopping] = useState(false)
   const delivery = useAgentDelivery(graph.workspaceId, isOpen || queue.some(item => item.kind === 'delivery'), graph.rootPath, !tutorial)
+  // Team conversations (AGENT_TEAMS_PLAN §8): a task's conversation shows inside its lead's.
+  const teamSessions = useTeamSessions(tutorial ? undefined : graph.workspaceId)
+  const teamChildren = useMemo(() => childThreads(teamSessions), [teamSessions])
   const [connectionId, setConnectionId] = useState(() => rememberedChatConnection(graph.workspaceId))
   const selectConnection = (id: string) => {
     setConnectionId(id)
@@ -295,7 +303,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
       return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
-  ].map(entry => {
+  ].filter(entry => !teamChildren.has('chat' in entry && entry.chat ? chatThreadId(entry.id) : entry.id)).map(entry => {
     const preference = preferences[conversationKey(graph.workspaceId, entry.id)]
     return { ...entry, title: preference?.title || entry.title, unread: entry.replyAt > (preference?.readAt ?? 0) }
   }).sort((a, b) => b.lastAt - a.lastAt)
@@ -303,7 +311,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const currentThreadId = tutorial ? null : retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
   // The session strip beside the map shows every conversation, panel open or
   // folded away: who works, on which checkout, and what waits for the person.
-  const stripSessions: SessionInput[] = entries.map(entry => {
+  const ownStrip: SessionInput[] = entries.map(entry => {
     if (entry.chat) {
       const conversation = chat.conversations.find(item => item.id === entry.id)
       return {
@@ -332,6 +340,24 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       asking: asking?.title,
     }
   })
+  // A lead's square carries its team: one dot per task, working while any task
+  // works, and the questions its agents wait on.
+  const teamTaskLive = (task: TeamTask) => task.state === 'starting' || task.state === 'working'
+  const teamTurns = (session: TeamSession) => {
+    const threads = new Set(session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId)))
+    return new Set(delivery.runs.filter(run => run.threadId && threads.has(run.threadId)).map(run => run.messageId))
+  }
+  const stripSessions: SessionInput[] = ownStrip.map((input, index) => {
+    const entry = entries[index]
+    const led = sessionLedBy(teamSessions, entry.chat ? chatThreadId(entry.id) : entry.id)
+    if (!led?.tasks.length) return input
+    const turns = teamTurns(led)
+    return {
+      ...input, working: input.working || led.tasks.some(teamTaskLive),
+      needs: input.needs + permissions.filter(request => request.messageId && turns.has(request.messageId)).length,
+      team: led.tasks.map(task => ({ agent: task.attempts.at(-1)?.member.client ?? 'agent', title: task.title, working: teamTaskLive(task) })),
+    }
+  })
   useEffect(() => { useAgentSessionStore.getState().publish(graph.workspaceId, stripSessions, currentThreadId, isOpen) })
   useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
   const attention = entries.filter(entry => entry.unread).length
@@ -348,20 +374,42 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
+  const leadThread = chatCurrent ? chatThreadId(chatCurrent.id) : currentThreadId
+  const ledSession = sessionLedBy(teamSessions, leadThread)
+  const taskHere = leadThread ? teamSessions.flatMap(session => session.tasks.map(task => ({ session, task }))).find(item => item.task.attempts.some(attempt => attempt.threadId === leadThread)) : undefined
+  const teamNames = (member: TeamMember) => memberWords(member, teamClients.clientName, teamClients.connectionName)
+  const openTeamThread = (thread: string) => { setCaseTarget(null); setThreadId(thread.startsWith('chat:') ? thread.slice('chat:'.length) : thread) }
+  const taskCards = (startedAt: number | undefined, nextAt: number | undefined) => ledSession && startedAt !== undefined
+    ? tasksOfTurn(ledSession.tasks, startedAt, nextAt).map(task => <TeamTaskCard key={task.id} session={ledSession} task={task} names={teamNames}
+      hosts={delivery.hosts} runs={delivery.runs} events={delivery.events} onOpen={openTeamThread}
+      replyOf={messageId => sheet.messages.find(message => message.id === messageId)?.reply}
+      requests={thread => {
+        const turns = new Set(delivery.runs.filter(run => run.threadId === thread).map(run => run.messageId))
+        return permissions.filter(request => request.messageId && turns.has(request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)
+      }} />)
+    : null
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
   let hostId = delivery.hostId
   if (chatCurrent) hostId = CHAT_DELIVERY
   else if (retry.current) hostId = retry.current.hostId ?? ''
-  else if (current && hostId === CHAT_DELIVERY) hostId = threadRuns[0]?.hostId ?? ''
+  else if (current && (hostId === CHAT_DELIVERY || isTeamChoice(hostId))) hostId = threadRuns[0]?.hostId ?? ''
   if (tutorial) hostId = 'tutorial'
+  // A team starts a new conversation on its first lead that can run, with
+  // that lead's model; the conversation then continues with that agent (AGENT_TEAMS_PLAN §8).
+  const teams = useTeams(isOpen && !tutorial)
+  const teamClients = useTeamClients(!tutorial && isOpen && (teams.length > 0 || teamSessions.length > 0))
+  const pickedValue = hostId
+  const chosenTeam = isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined
+  const teamLeader = chosenTeam && teamLead(chosenTeam, teamClients.usable)
+  if (isTeamChoice(hostId)) hostId = !teamLeader ? '' : teamLeader.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : teamLeader.client
   const toChat = hostId === CHAT_DELIVERY
   const deliveryHost = delivery.hosts.find(host => host.id === hostId)
   const runHost = deliveryHost?.route === 'run' ? deliveryHost : undefined
   // Existing conversations always use their original connection. A new
   // conversation can start on the only connection, or the last one chosen here.
-  const selectedConnectionId = chatCurrent?.providerId ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
+  const selectedConnectionId = chatCurrent?.providerId ?? (teamLeader?.client === AMBIO_CHAT_CLIENT ? teamLeader.connection : undefined) ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
   const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
@@ -388,9 +436,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
     chatOptions: toChat ? (chatProvider ? chatModels(chatProvider).map(id => ({ id, label: id })) : []) : undefined,
-    current: chatCurrent?.model ?? conversationRun?.model,
-    currentThinking: conversationRun?.thinking,
-    context: `${graph.workspaceId}:${currentThreadId ?? 'new'}`,
+    current: chatCurrent?.model ?? conversationRun?.model ?? teamLeader?.model,
+    currentThinking: conversationRun?.thinking ?? teamLeader?.thinking,
+    context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
   useEffect(() => {
     setAgentCommands([])
@@ -526,6 +574,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: agentModel.value || undefined,
+    ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id } : {}),
   })
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
     const codexReview = codexTransport === 'app-server' && text === '/review'
@@ -541,11 +590,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       model: (active && hostId !== runHost?.id ? openRun?.model : agentModel.value) || undefined,
       thinking: active && hostId !== runHost?.id ? openRun?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
-      codexTransport: transport }
+      codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id } : {}) }
   }
   const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, mode: draft.mode })
   const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
-    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command }, reportFailure)
+    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command, ...(draft.team ? { team: draft.team } : {}) }, reportFailure)
   const showStarting = (draft: DeliveryTurnDraft) => {
     if (!draft.hostId) return
     delivery.setNotice('')
@@ -625,6 +674,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const lines = referenceLines(ref)
     if (lines && useGraphStore.getState().files.some(file => file.id === target.id)) {
       useSourcePreviewStore.getState().open({ fileId: target.id, workspaceId: graph.workspaceId, name: target.label, lineStart: lines.start, lineEnd: lines.end })
+      return
+    }
+    const file = useGraphStore.getState().getFile(target.id)
+    if (file && isDocumentationFile(file)) {
+      if (useSourcePreviewStore.getState().visible) openFileCode(graph.workspaceId, file)
+      else useGraphStore.getState().openDocument(file.id)
       return
     }
     if (!canvasScene(flowStore)?.byId.has(target.id) && !getNode(target.id)) { setError('This item is no longer visible. Open its original sheet or expand its system.'); return }
@@ -828,16 +883,21 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         {!tutorial && <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />}
-        {(chatCurrent || tutorial) && <ChatTranscript chat={transcript} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={tutorial ? 'Tutorial' : 'Ambio chat'} />}
+        {ledSession && <TeamHeader session={ledSession} names={teamNames} />}
+        {taskHere && <div className="ambio-team__child" role="note">
+          <span>A {taskHere.task.roleName.toLowerCase()} task for {taskHere.session.team.name}: {taskHere.task.title}</span>
+          <button type="button" onClick={() => openTeamThread(taskHere.session.lead.threadId)}>Back to the lead</button>
+        </div>}
+        {(chatCurrent || tutorial) && <ChatTranscript chat={transcript} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={tutorial ? 'Tutorial' : 'Ambio chat'} between={ledSession ? taskCards : undefined} />}
         {shown.length === 0 && !transcript.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
-        {shown.map(message => {
+        {shown.map((message, index) => {
           const run = latestRun(message.id)
           const opening = launching?.message.id === message.id ? launching : undefined
           const events = run ? delivery.events[run.key] : undefined
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {isTeamWake(turnRequest(message).text) ? <TeamWakeRow text={turnRequest(message).text} at={message.createdAt} /> : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
-          </div>
+          </div>}
           {(() => {
             const unanswered = message.status === 'queued' || message.status === 'delivered'
             const details = (message.reply || message.review?.decision === 'reopened') && agentTurnDetails({ message, workspaceId: graph.workspaceId,
@@ -865,6 +925,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {message.status === 'answered' && !message.reply && <p className="ambio-inbox__notice">This older reply is no longer available.</p>}
           {message.status === 'cancelled' && !run && <small className="ambio-inbox__notice">Stopped</small>}
           {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
+          {taskCards(message.createdAt, shown[index + 1]?.createdAt)}
         </article>})}
         {!caseTarget && queuedForThread.length > 0 && <ul className="ambio-inbox__queue" aria-label="Queued messages">
           {queuedForThread.map(item => {
@@ -999,8 +1060,10 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
-          connection={toChat ? {
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+          teamLead={chosenTeam ? hostId : undefined}
+          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, detail: teamSummary(team, teamClients), disabled: !team.lead.some(teamClients.usable) }))}
+          connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
             set: selectConnection,

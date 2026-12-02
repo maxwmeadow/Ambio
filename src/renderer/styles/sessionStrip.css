@@ -253,6 +253,28 @@
   white-space: nowrap;
 }
 
+/* A team's tasks under its lead's square. */
+.ambio-session-strip__team {
+  display: flex;
+  max-width: 54px;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 3px;
+  margin-top: -1px;
+}
+.ambio-session-strip__team > span {
+  width: 7px;
+  height: 7px;
+  border: 1px solid var(--strip-line);
+  border-radius: 1px;
+  background: var(--strip-paper);
+}
+.ambio-session-strip__team > span[data-working] {
+  border-color: var(--member-ink);
+  background: var(--member-ink);
+  animation: ambioSessionPulse 0.9s ease-in-out infinite alternate;
+}
+
 .ambio-session-strip__more {
   width: 36px;
   height: 22px;
@@ -352,7 +374,8 @@
   .ambio-session-strip__card,
   .ambio-session-strip__square[data-alert],
   .ambio-session-strip__square[data-switching] { animation: none; }
-  .ambio-session-strip__pulse { animation: none; }
+  .ambio-session-strip__pulse,
+  .ambio-session-strip__team > span[data-working] { animation: none; }
 }
 
 /* The map's top-right controls slide over to keep clear of the strip. */

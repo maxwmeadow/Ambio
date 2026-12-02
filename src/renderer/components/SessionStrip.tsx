@@ -137,6 +137,10 @@ export function SessionStrip() {
               {session.state === 'failed' && <span className="ambio-session-strip__failed" aria-hidden="true">!</span>}
             </button>
             {word && <span className="ambio-session-strip__word" data-state={session.state} aria-hidden="true">{word}</span>}
+            {/* A team's lead: one dot per task in its agent's colour, pulsing while it works. */}
+            {!!session.team?.length && <span className="ambio-session-strip__team" aria-hidden="true">
+              {session.team.slice(0, 6).map((member, index) => <span key={index} title={`${member.agentName}: ${member.title}`} data-working={member.working || undefined} style={{ '--member-ink': member.color } as React.CSSProperties} />)}
+            </span>}
             {!session.onFloor && session.branch && <span className="ambio-session-strip__branch" aria-hidden="true" title={session.branch}>{branchLabel(session.branch)}</span>}
             {card === session.id && !menu && (
               <div className="ambio-session-strip__card" role="tooltip">

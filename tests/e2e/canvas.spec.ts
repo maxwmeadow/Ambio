@@ -519,6 +519,16 @@ test('infrastructure properties lead with service details and open their source'
     })
   })
   await page.locator('[data-infra-row="dynamo"]').click()
+  // The box that writes the table is outlined and the rest dims; no lines.
+  await expect(page.locator('[data-ambio-canvas][data-infra-focus]')).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => {
+    const styles = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')].map(node => getComputedStyle(node))
+    return {
+      outlined: styles.filter(style => style.outlineStyle === 'solid' && style.opacity === '1').length,
+      dimmed: styles.filter(style => Number(style.opacity) < 0.5).length > 0,
+    }
+  })).toEqual({ outlined: 1, dimmed: true })
+  await expect(page.locator('.ambio-infra-links svg')).toHaveCount(0)
   const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
   await expect(panel.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible()
   await expect(panel.getByText('customerId (string), placedAt (number)', { exact: true })).toBeVisible()
@@ -529,9 +539,9 @@ test('infrastructure properties lead with service details and open their source'
   await expect(subtitle).toBeHidden()
   await panel.getByText('Resource settings', { exact: true }).click()
   await expect(subtitle).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeHidden()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeHidden()
   await panel.getByText('Code relationships', { exact: true }).click()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeVisible()
   const source = panel.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:3' })
   await expect(source).toBeHidden()
   await panel.locator('summary').getByText('Orders', { exact: true }).click()
@@ -668,6 +678,17 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await expect(page.locator('.react-flow__node[data-id="host_gateway"]')).toHaveCount(0)
   await sidebar.screenshot({ path: 'test-results/infra-sidebar-hosts.png' })
   await expect(sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Functions host' })).toContainText('1 hosted item')
+  // Choosing a host frames it in the canvas the sidebar leaves showing.
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Where it lands, after Properties has opened and the camera is still.
+  await page.waitForTimeout(1500)
+  const [frame, side, canvas] = await Promise.all([full.boundingBox(), sidebar.boundingBox(), page.locator('[data-ambio-canvas]').first().boundingBox()])
+  expect(frame!.x).toBeGreaterThanOrEqual(side!.x + side!.width)
+  expect(frame!.x + frame!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width)
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Choosing the row also opened Properties; later tests expect it closed.
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().setInspectedNode(null))
+  await expect(page.locator('.ambio-detail-panel')).toHaveCount(0)
   await row.getByRole('button', { name: 'Show Edge host on map' }).click()
   await expect(row).toContainText('empty on the map')
   await expect(empty).toBeVisible()
@@ -1302,7 +1323,8 @@ test('defers and virtualizes an 805-file fresh-project overview', async () => {
     return { systems, files }
   })
 
-  await expect(page.getByRole('status')).toContainText('Organizing 805 files')
+  // Files no one has placed wait in Unsorted, so nothing is drawn until they have systems.
+  await expect(page.getByRole('button', { name: 'Unsorted files' })).toContainText('805')
   await expect(page.locator('.react-flow__node')).toHaveCount(0)
 
   await page.evaluate(({ systems, files }) => {
@@ -5474,6 +5496,10 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
   await expect(mascot).toHaveCount(0)
   await expect(sidebar).toContainText('Sign in to this CLI before mapping.')
+  const nextStep = sidebar.getByLabel('Next step')
+  const mapWithClaude = nextStep.getByRole('button', { name: 'Map with Claude Code CLI' })
+  await expect(nextStep.getByText(/may send code and project context/)).toBeVisible()
+  await expect(mapWithClaude).toHaveAccessibleDescription(/runs with full access during mapping/)
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
   // The model and its thinking level are chosen right beside the button that
   // starts the run, in the same control as the message box's (without its Client row).
@@ -5492,7 +5518,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await picker.click()
   await expect(picker).toHaveAccessibleName('Model and thinking: Opus (latest), High thinking')
   await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
-  await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
+  await mapWithClaude.click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
   // The run is the agent's turn card, as in the conversation.
   const card = activity.locator('.ambio-turn')
@@ -5655,6 +5681,51 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
     const panel = document.querySelector('.ambio-inbox')!.getBoundingClientRect()
     return Math.abs(map.right - panel.left) < 2 && Math.abs((card.left + card.right) / 2 - (map.left + map.right) / 2) < 8
   }), { timeout: 5_000 }).toBe(true)
+  await page.unroute(/\/api\/canvas\/history\?/)
+})
+
+test('clicking a document file chip in an agent reply opens it in Documents', async () => {
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const root = String(state.currentProject.rootPath).replace(/\\/g, '/')
+    store.setState({
+      files: [
+        ...state.files,
+        {
+          id: 'file_infra_readme',
+          rootId: 'root_demo',
+          path: `${root}/infra/README.md`,
+          relPath: 'infra/README.md',
+          language: 'markdown',
+          systemId: null,
+          lineCount: 3,
+        },
+      ],
+    })
+  })
+  const reply = {
+    id: 'doc-1', workspaceId: 'demo', sheetId: null, note: 'Where is infra documented?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
+    status: 'answered', mode: 'ask', threadId: 'doc-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null,
+    reply: { agent: 'antigravity', body: 'See `infra/README.md` for deployment notes.', createdAt: 61 },
+  }
+  await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
+  await page.route(/\/api\/files\/file_infra_readme\/source\?/, route => route.fulfill({
+    json: { relPath: 'infra/README.md', language: 'markdown', content: '# Infrastructure\n\nDeploy from this folder.' },
+  }))
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose')
+  const chip = prose.locator('.ambio-inbox__file-link', { hasText: 'infra/README.md' })
+  await expect(chip).toHaveAttribute('title', 'Open infra/README.md')
+  await chip.click()
+
+  const documents = page.getByRole('region', { name: 'Documents' })
+  await expect(documents).toBeVisible()
+  await expect(documents.getByText('infra/README.md')).toBeVisible()
+  await expect(documents.getByRole('heading', { name: 'Infrastructure' })).toBeVisible()
+  await expect(documents.getByText('Deploy from this folder.')).toBeVisible()
+  await documents.getByRole('button', { name: 'Close' }).click()
+  await page.unroute(/\/api\/files\/file_infra_readme\/source\?/)
   await page.unroute(/\/api\/canvas\/history\?/)
 })
 
