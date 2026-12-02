@@ -273,6 +273,7 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `windows-update-attached-daemon` Before `autoUpdater.quitAndInstall()` (`electron/updates.ts`), shut down `attachedDaemon` (`POST /api/daemon/shutdown`) if Ambio attached to a `-headless` daemon, and account for external MCP hosts holding `archd.exe` / `Ambio.exe` (`ELECTRON_RUN_AS_NODE=1`) open so Windows NSIS updates and uninstalls are not blocked by locked binaries. (2026-12-02)
 - ⬜ `team-worktree-apply` A task with isolation "worktree" reports its worktree to the lead, but nothing in the task card offers to apply or open it. Add Open and Apply (through the branch menu's existing flow) to the card. (2026-12-01, agent-teams)
 - ⬜ `team-chat-child-requests` An Ambio chat task waiting for an approval or answer says so in its card but is answered only by opening it. Answer it in the card, as CLI tasks' requests are. (2026-12-01, agent-teams)
 - ⬜ `team-later` From AGENT_TEAMS_PLAN §12: each task's map changes on its own branch map, the lead asking before a costlier backup, team token budgets. (2026-12-01, agent-teams)
