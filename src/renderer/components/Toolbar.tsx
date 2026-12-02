@@ -48,7 +48,8 @@ export function Toolbar({
   const setPlacingNote = useGraphStore(s => s.setPlacingNote)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
-  const tutorialAgent = useTutorialStore(state => workspaceId === TUTORIAL_PROJECT_ID && state.open && TOUR_STOPS[state.stop].practice === 'agent')
+  const tutorialStop = useTutorialStore(state => workspaceId === TUTORIAL_PROJECT_ID && state.open ? TOUR_STOPS[state.stop] : undefined)
+  const tutorialAgent = tutorialStop?.practice === 'agent'
   const projectName = useGraphStore(s => s.currentProject?.name)
   const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars()
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
@@ -105,7 +106,7 @@ export function Toolbar({
 
   return (
     <>
-      <header className="ambio-toolbar">
+      <header className="ambio-toolbar" data-tour-agent-layout={tutorialAgent || tutorialStop?.id === 'compare' || undefined}>
       <div className="ambio-title-strip">
         <div className="ambio-title-strip__identity">
           <AmbioWordmark reversed />

@@ -123,7 +123,8 @@ button.ambio-tour__close--floating[data-dialog] {
   z-index: 10003;
 }
 .ambio-tour-file {
-  min-width: 58px;
+  min-width: max-content;
+  padding-inline: 4px;
   color: #26332f;
   background: #f1efe7;
   border: 2px solid #397e72;
@@ -144,12 +145,36 @@ button.ambio-tour__close--floating[data-dialog] {
   pointer-events: none;
 }
 .ambio-tour-drop-status { left: 50%; bottom: 24px; transform: translateX(-50%); }
+/* Leave the map enough room alongside the two tour conversations. */
+@media (max-width: 1200px) {
+  .ambio-project-workbench:has(.ambio-toolbar[data-tour-agent-layout]) {
+    --tour-agent-width: max(360px, 41vw);
+    --workbench-agent-layout-width: min(var(--workbench-agent-visible-width), var(--tour-agent-width));
+  }
+  .ambio-project-workbench:has(.ambio-toolbar[data-tour-agent-layout]) [data-sidebar='agent'] > .ambio-workbench-sidebar__body {
+    --sidebar-content-width: min(var(--sidebar-committed-width), var(--tour-agent-width));
+  }
+}
 .ambio-tour-agent__label { margin-inline-start: auto; font-size: 12px; }
 .ambio-tour-agent__compose, .ambio-tour-agent__reply { display: grid; gap: 8px; padding: 12px 16px; }
 .ambio-tour-agent__compose { border-top: 1px solid var(--border); }
-.ambio-tour-agent__compose textarea { width: 100%; padding: 8px; resize: none; }
-.ambio-tour-agent__compose button.ambio-tour__button { justify-self: end; color: #fff; background: #317669; }
-.ambio-tour-agent__compose textarea { border: 1px solid var(--border); background: var(--bg-raised); }
+.ambio-tour-agent__compose textarea {
+  width: 100%;
+  padding: 8px 10px;
+  resize: none;
+  border: 1px solid #a6b2a9;
+  border-radius: 3px;
+  background: #f8f7f1;
+  color: #26332f;
+  font: inherit;
+}
+.ambio-tour-agent__compose button.ambio-tour__button {
+  justify-self: end;
+  padding: 6px 14px;
+  color: #fff;
+  background: #317669;
+}
+.ambio-tour-agent__compose button.ambio-tour__button:hover:not(:disabled) { background: #285f55; }
 .ambio-tour__button--primary {
   border-color: #3d8a7b;
   background: #3d8a7b;

@@ -177,11 +177,20 @@ function placeCard(target: Box | null, holes: Box[], height: number): { left: nu
     return { left: clampX(centreX), top: target.top + target.height + GAP }
   }
   if (target.top - GAP - height >= MARGIN) return { left: clampX(centreX), top: target.top - GAP - height }
+  const sideY = target.height > window.innerHeight * 0.6 ? target.top + GAP : centreY
   if (target.left + target.width + GAP + width <= window.innerWidth - MARGIN) {
-    return { left: target.left + target.width + GAP, top: clampY(centreY) }
+    return { left: target.left + target.width + GAP, top: clampY(sideY) }
   }
-  if (target.left - GAP - width >= MARGIN) return { left: target.left - GAP - width, top: clampY(centreY) }
+  if (target.left - GAP - width >= MARGIN) return { left: target.left - GAP - width, top: clampY(sideY) }
   return { left: clampX(centreX), top: clampY(centreY) }
+}
+
+function stopCardPosition(stop: TourStop, target: Box | null, holes: Box[], height: number) {
+  if (stop.practice === 'approve') return { left: MARGIN, top: (target?.top ?? 82) + 22 }
+  if (stop.practice === 'move-file' || stop.practice === 'agent' || stop.id === 'compare') {
+    return { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
+  }
+  return placeCard(target, holes, height)
 }
 
 function shortcut(id: CommandId) {
@@ -202,13 +211,16 @@ function sameView(from: TourStop | undefined, to: TourStop) {
     && (from.targets ?? []).join() === (to.targets ?? []).join() && (from.also ?? []).join() === (to.also ?? []).join()
 }
 
-/** Frame the map, keeping clear of the card on the left. */
-async function frameMap(cardRight: number) {
+/** Frame the map beside the card, or above it when the conversation narrows the map. */
+async function frameMap(cardRight: number, compactComparison: boolean) {
   const canvas = document.querySelector('[data-tutorial-target="canvas"]')
   const box = canvas && boxOf(canvas)
   if (!box) return
   const left = Math.max(40, cardRight - box.left + 32)
-  window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding: { top: '60px', right: '60px', bottom: '60px', left: `${left}px` } } }))
+  const padding = compactComparison
+    ? { top: '118px', right: '24px', bottom: '306px', left: '110px' }
+    : { top: '60px', right: '60px', bottom: '60px', left: `${left}px` }
+  window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding } }))
   await nextFrame(); await nextFrame()
 }
 
@@ -279,8 +291,8 @@ export function TourCard() {
       if (stop.fit) {
         const target = findTarget(stop.targets)
         const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
-        const place = placeCard(target?.box ?? null, holes, card.current?.offsetHeight || height)
-        await frameMap(place.left + cardWidth())
+        const place = stopCardPosition(stop, target?.box ?? null, holes, card.current?.offsetHeight || height)
+        await frameMap(place.left + cardWidth(), stop.id === 'compare' && window.innerWidth <= 1200)
       }
       if (left) return
       // What is already open now belongs to the stop; anything that opens later is the person's.
@@ -456,11 +468,7 @@ export function TourCard() {
 
   const last = index === TOUR_STOPS.length - 1
   const lockedNext = !!stop.practice && !practiced && !missing
-  const position = stop.practice === 'approve'
-    ? { left: MARGIN, top: (spot.box?.top ?? 82) + 22 }
-    : stop.practice === 'move-file' || stop.practice === 'agent'
-      ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
-      : placeCard(spot.box, spot.holes, height)
+  const position = stopCardPosition(stop, spot.box, spot.holes, height)
 
   return (
     <>
@@ -537,6 +545,28 @@ function sameViewKey(a: Spot, b: Spot) {
   return a.key === b.key
 }
 
+type Hole = { left: number; right: number; top: number; bottom: number }
+
+/** Split the union into rectangles so the even-odd path cannot re-dim overlapping targets. */
+function disjointHoles(holes: Hole[]): Hole[] {
+  const sides = [...new Set(holes.flatMap(hole => [hole.left, hole.right]))].sort((a, b) => a - b)
+  const result: Hole[] = []
+  for (let i = 0; i + 1 < sides.length; i++) {
+    const left = sides[i]
+    const right = sides[i + 1]
+    const band = holes.filter(hole => hole.left <= left && hole.right >= right).sort((a, b) => a.top - b.top)
+    let last: Hole | undefined
+    for (const hole of band) {
+      if (last && hole.top <= last.bottom) last.bottom = Math.max(last.bottom, hole.bottom)
+      else {
+        last = { left, right, top: hole.top, bottom: hole.bottom }
+        result.push(last)
+      }
+    }
+  }
+  return result
+}
+
 /**
  * The dimmed layer over everything but the spotlit part and whatever is lit
  * beside it. Its holes are live; the rest takes every click, scroll and
@@ -549,7 +579,7 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
   // One even-odd polygon: the window, then each hole, joined back to the
   // corner along zero-width seams.
   const points = ['0 0', '100% 0', '100% 100%', '0 100%', '0 0']
-  for (const hole of holes) {
+  for (const hole of disjointHoles(holes)) {
     points.push(`${hole.left}px ${hole.top}px`, `${hole.right}px ${hole.top}px`, `${hole.right}px ${hole.bottom}px`,
       `${hole.left}px ${hole.bottom}px`, `${hole.left}px ${hole.top}px`, '0 0')
   }

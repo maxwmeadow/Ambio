@@ -108,8 +108,9 @@ tutorial project, Harbor: its source (`resources/tutorial/harbor`) and map
 (`resources/tutorial/harbor.ambiomap`) ship with the app, and
 `electron/tutorialProject.ts` installs them on first use by copying the source
 into the app-data folder, creating a local sample Git repository when Git is
-available, and relocating the imported map. `npm run build:tutorial` uses a
-private daemon to index and seed the sample, then exports the map with
+available, and relocating the imported map before the daemon reconciles its
+files. `npm run build:tutorial` uses a private daemon to index and seed the
+sample, then exports the map with
 machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
 stops. `TourCard` spotlights surfaces marked `data-tutorial-target`, and
 `tourDemos.ts` opens and cleans them up in sequence. `TourCard` keeps Exit tour

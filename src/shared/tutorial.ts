@@ -173,6 +173,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'When something is built differently from the plan, the difference is listed, so you review the shape of the change instead of a long diff.',
     ],
     targets: ['agent-conversation', 'agent-panel', 'canvas'],
+    also: ['canvas'],
+    fit: true,
     demo: 'loyalty-build',
   },
   {
@@ -223,6 +225,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Terminal ({view.terminal}) opens a shell beside the workspace. Documents ({view.documents}) opens the project’s Markdown files.',
     ],
     targets: ['code-editor', 'code'],
+    also: ['terminal'],
+    shortcuts: ['view.terminal', 'view.documents'],
     demo: 'code-editor',
   },
   {
@@ -234,6 +238,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     ],
     targets: ['canvas'],
     also: ['add-note'],
+    fit: true,
     shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
   },
   {
@@ -243,7 +248,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Keyboard shortcuts ({help.shortcuts}), the documentation and this tour are all in the Help menu. Start Tutorial Over there resets Harbor.',
       'When you are done, Ambio takes you to the start screen to open your own project.',
     ],
-    targets: ['menubar'],
+    targets: ['help-menu', 'menubar'],
     shortcuts: ['help.shortcuts'],
   },
 ]

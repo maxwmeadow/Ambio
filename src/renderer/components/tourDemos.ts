@@ -53,7 +53,7 @@ export function showDemo(demo: TourDemo | undefined, isActive: () => boolean): P
 
 async function open(demo: TourDemo): Promise<ShownDemo> {
   switch (demo) {
-    case 'gift-cards-sheet': return showSheet(TUTORIAL_SHEETS.drawn)
+    case 'gift-cards-sheet': return showSheet(TUTORIAL_SHEETS.drawn, 1)
     case 'refunds-sheet': return showProposal()
     case 'loyalty-build': return showBuild()
     case 'agent-conversation': return showPracticeAgent()
@@ -87,37 +87,37 @@ async function showOnly(workspaceId: string, sheetId: string | null): Promise<Un
 }
 
 /** Lay one of Harbor's sheets over the Floor. */
-async function showSheet(name: string): Promise<ShownDemo> {
+async function showSheet(name: string, depth?: number): Promise<ShownDemo> {
   const workspaceId = workspace()
   if (!workspaceId) return { undo: nothing, missing: true }
   const findSheet = () => useSheetStore.getState().sheets.find(item => item.name === name)
   if (!findSheet()) await useSheetStore.getState().fetchSheets(workspaceId)
   const sheet = findSheet()
   if (!sheet || workspaceId !== workspace()) return { undo: nothing, missing: true }
-  return { undo: await showOnly(workspaceId, sheet.id) }
+  window.dispatchEvent(new Event('ambio:tour-clear-selection'))
+  const undoSheet = await showOnly(workspaceId, sheet.id)
+  if (depth === undefined || workspaceId !== workspace()) return { undo: undoSheet }
+  // Keep the example visible inside Commerce when fit would close the parent.
+  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: depth }))
+  return { undo: async () => {
+    if (workspaceId === workspace()) window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
+    await undoSheet()
+  } }
 }
 
 /** Refunds, with the agent's proposal still waiting under To review. */
 async function showProposal(): Promise<ShownDemo> {
-  const workspaceId = workspace()
-  const shown = await showSheet(TUTORIAL_SHEETS.proposed)
-  if (shown.missing || workspaceId !== workspace()) return shown
-  // Keep the proposal visible inside Commerce even when the sheet is fit
-  // at a zoom where the parent would normally close.
-  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 1 }))
-  const undo = async () => {
-    if (workspaceId === workspace()) window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
-    await shown.undo()
-  }
+  const shown = await showSheet(TUTORIAL_SHEETS.proposed, 1)
+  if (shown.missing) return shown
   const sheet = useSheetStore.getState().sheets.find(item => item.name === TUTORIAL_SHEETS.proposed)
   const layer = sheet ? useSheetStore.getState().layersById[sheet.id] : undefined
   if (layer?.planned.some(node => node.name === 'Refunds' && node.approvalStatus === 'approved')) {
     useTutorialStore.getState().completePractice('approve')
-    return { undo }
+    return shown
   }
   const pending = !!layer && (layer.planned.some(node => node.approvalStatus === 'pending')
     || layer.plannedEdges.some(edge => edge.approvalStatus === 'pending'))
-  return { undo, missing: !pending }
+  return { ...shown, missing: !pending }
 }
 
 /**
@@ -171,6 +171,7 @@ async function showMoveFile(): Promise<ShownDemo> {
   for (let attempt = 0; attempt < 30 && targetIds().some(id => !id); attempt++) await sleep(100)
   const [file, system] = targetIds()
   if (!file || !system || workspaceId !== workspace()) return { undo: undoSheets, missing: true }
+  window.dispatchEvent(new Event('ambio:tour-clear-selection'))
   window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
   const fit = () => window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
     detail: { padding: { top: '36px', right: '42px', bottom: '220px', left: '42px' }, maxZoom: 1.1 },
@@ -189,7 +190,7 @@ async function showMoveFile(): Promise<ShownDemo> {
 async function showBuild(): Promise<ShownDemo> {
   const conversation = await openBuildConversation()
   if (conversation.missing) return conversation
-  const sheet = await showSheet(TUTORIAL_SHEETS.built)
+  const sheet = await showSheet(TUTORIAL_SHEETS.built, 1)
   return {
     missing: sheet.missing,
     undo: async () => { await sheet.undo(); await conversation.undo() },
@@ -202,7 +203,8 @@ async function showReviewChanges(): Promise<ShownDemo> {
   if (!workspaceId) return { undo: nothing, missing: true }
   const history = useHistoryStore.getState()
   if (history.open) return { undo: nothing }
-  history.toggle(workspaceId)
+  useHistoryStore.setState({ open: true })
+  await history.load(workspaceId)
   return { undo: async () => history.close() }
 }
 
@@ -218,7 +220,9 @@ async function showCodeEditor(): Promise<ShownDemo> {
   const editor = useSourcePreviewStore.getState()
   if (!workspaceId) return { undo: nothing, missing: true }
   if (editor.visible && editor.workspaceId === workspaceId) return { undo: nothing }
-  editor.showEditor(workspaceId)
+  const pricing = useGraphStore.getState().files.find(file => file.relPath === 'src/orders/pricing.ts')
+  if (pricing) editor.open({ fileId: pricing.id, workspaceId, name: 'pricing.ts', wholeFile: true, lineStart: 1, lineEnd: 1 })
+  else editor.showEditor(workspaceId)
   return { undo: async () => { useSourcePreviewStore.getState().hide() } }
 }
 

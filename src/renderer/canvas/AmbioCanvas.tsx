@@ -3628,6 +3628,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     setInspectedNode(null)
   }, [applySelection, setSelectedNode, setInspectedNode, notePlacementArmed])
 
+  useEffect(() => {
+    if (isolatedScene) return
+    window.addEventListener('ambio:tour-clear-selection', onPaneClick)
+    return () => window.removeEventListener('ambio:tour-clear-selection', onPaneClick)
+  }, [isolatedScene, onPaneClick])
+
   // Escape puts the Note tool down without placing anything.
   useEffect(() => {
     if (!placingNote) return

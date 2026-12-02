@@ -17,6 +17,7 @@ export async function commitMeaningEdits(
   workspaceId: string,
   edits: MeaningEdit[],
   confirmation: string,
+  { announce = true }: { announce?: boolean } = {},
 ): Promise<boolean> {
   if (edits.length === 0) return true
   const before = useGraphStore.getState()
@@ -43,6 +44,7 @@ export async function commitMeaningEdits(
         },
       }
       pushUndo(entry)
+      if (!announce) return true
       const actions = [{
         label: 'Undo',
         run: () => {

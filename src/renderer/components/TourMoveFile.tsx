@@ -58,7 +58,7 @@ export function TourMoveFile() {
     setRetry(false)
     const changed = await commitMeaningEdits(TUTORIAL_PROJECT_ID, [
       { op: 'assign', systemId: system.id, fileIds: [file.id] },
-    ], 'Moved receipts.ts into Notifications')
+    ], 'Moved receipts.ts into Notifications', { announce: false })
     setBusy(false)
     if (changed) useTutorialStore.getState().completePractice('move-file')
     else setRetry(true)
@@ -76,7 +76,7 @@ export function TourMoveFile() {
 
   return <>
     {destination && <div className="ambio-tour-drop" data-tutorial-target="practice-destination"
-      data-ready={over || undefined} style={destination} aria-hidden="true" />}
+      data-ready={over || undefined} style={destination} />}
     {!done && source && <button type="button" className="ambio-tour-file" data-tutorial-target="practice-file"
       data-tour-action aria-label="Move receipts.ts to Notifications" style={source} disabled={busy}
       onPointerDown={event => {

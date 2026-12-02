@@ -9,7 +9,7 @@ import { TOUR_STOPS, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 // Ambio installs Harbor, the tutorial project, and offers the tour. Every
 // stop must show real content from Harbor, let the person use the spotlit
 // part, hold everything else, and finishing must leave for the launcher.
-test('a first launch opens Harbor and walks the tour through real, usable parts of Ambio', async () => {
+test('a first launch opens Harbor and walks the tour through real, usable parts of Ambio', async ({}, testInfo) => {
   test.setTimeout(240_000)
   const home = mkdtempSync(join(tmpdir(), 'ambio-tutorial-home-'))
   const appData = join(home, 'AppData', 'Roaming')
@@ -24,7 +24,13 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: join(home, '.config') },
     })
     const page = await app.firstWindow()
-    await page.setViewportSize({ width: 1400, height: 900 })
+    const compact = process.env.AMBIO_TUTORIAL_COMPACT === '1'
+    await page.setViewportSize(compact ? { width: 1024, height: 720 } : { width: 1400, height: 900 })
+    const capture = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) })
+    const captureWindow = async (name: string) => {
+      await expect(page.locator('.ambio-tour__veil')).toHaveCount(0)
+      return capture(name)
+    }
 
     // ── The welcome ──────────────────────────────────────────────────────
     // Straight from the startup splash into Harbor: the launcher never shows,
@@ -44,16 +50,18 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     expect(sawLauncher, 'the launcher flashed before Harbor opened').toBe(false)
     expect(sawSettingUp, 'the splash never said it was setting up Harbor').toBe(true)
     await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toContainText('Harbor')
-    await page.screenshot({ path: 'test-results/tutorial-welcome.png' })
+    await capture('00-welcome')
     await welcome.getByRole('button', { name: 'Take the tour' }).click()
 
     const tour = page.getByRole('dialog', { name: 'Getting started' })
     const title = tour.getByRole('heading')
     const next = () => tour.getByRole('button', { name: 'Next' }).click()
-    const at = async (id: string) => {
-      await expect(title).toHaveText(TOUR_STOPS.find(stop => stop.id === id)!.title)
+    const at = async (id: string, ready?: () => Promise<void>) => {
+      const index = TOUR_STOPS.findIndex(stop => stop.id === id)
+      await expect(title).toHaveText(TOUR_STOPS[index].title)
+      await ready?.()
       await page.waitForTimeout(400)
-      await page.screenshot({ path: `test-results/tutorial-${id}.png` })
+      await capture(`${String(index + 1).padStart(2, '0')}-${id}`)
     }
 
     // ── 1 The Floor: the map is live, the rest is held ───────────────────
@@ -90,17 +98,21 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     // mention it come first).
     const fn = search.getByRole('option').filter({ hasText: 'orderService' }).filter({ hasNotText: 'AGENT' }).first()
     await expect(fn).toBeVisible()
+    await captureWindow('03a-search-results')
     await fn.click()
     const result = page.locator('[data-tutorial-target="code-editor"]')
     await expect(result).toBeVisible()
     await expect(result).toContainText('placeOrder')
     await expect(tour).toHaveCount(0)
+    await captureWindow('03b-source-from-search')
     await page.getByRole('button', { name: 'Map', exact: true }).click()
     await expect(result).toBeHidden()
-    await at('find')
+    await expect(title).toHaveText('Finding things')
 
     // ── The stops that open the real thing ───────────────────────────────
-    await next(); await at('meaning')
+    await next(); await at('meaning', async () => {
+    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0)
+  })
     const nextButton = tour.getByRole('button', { name: 'Next' })
     await expect(nextButton).toBeDisabled()
     await page.keyboard.press('ArrowRight')
@@ -127,11 +139,23 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await page.mouse.up()
     await expect(tour).toContainText('receipts.ts is now in Notifications')
     await expect(nextButton).toBeEnabled()
+    const moved = page.locator('.react-flow__node').filter({ has: page.getByText('receipts.ts', { exact: true }) }).first()
+    await expect.poll(async () => {
+      const [fileBox, destinationBox] = await Promise.all([moved.boundingBox(), destination.boundingBox()])
+      if (!fileBox || !destinationBox) return false
+      const x = fileBox.x + fileBox.width / 2
+      const y = fileBox.y + fileBox.height / 2
+      return x >= destinationBox.x && x <= destinationBox.x + destinationBox.width
+        && y >= destinationBox.y && y <= destinationBox.y + destinationBox.height
+    }).toBe(true)
+    await expect(page.locator('.ambio-tour__veil[data-leaving]')).toHaveCount(0)
+    await capture('04a-file-moved')
     await next(); await at('sheets')
     await expect(page.getByRole('complementary', { name: 'Drawings' })).toContainText('Gift cards')
-    await next(); await at('draw')
-    await expect(page.getByLabel('Sheet stencils')).toBeVisible()
-    await expect(page.getByText('Gift Cards', { exact: true }).first()).toBeVisible()
+    await next(); await at('draw', async () => {
+      await expect(page.getByLabel('Sheet stencils')).toBeVisible()
+      await expect(page.getByText('Gift Cards', { exact: true }).first()).toBeInViewport()
+    })
     await next(); await at('agent')
     const practice = page.getByRole('complementary', { name: 'Agent practice' })
     await expect(practice.getByRole('textbox', { name: 'Practice message' })).toHaveValue(TUTORIAL_QUESTION)
@@ -140,6 +164,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     page.on('request', request => { if (request.url().includes('/api/canvas/send')) deliveries.push(request.url()) })
     await practice.getByRole('button', { name: 'Send' }).click()
     await expect(page.locator('.ambio-agent-cursor__tag').filter({ hasText: 'Demo agent' })).toBeVisible()
+    await capture('07a-agent-cursor')
     await expect(practice).toContainText('Commerce prices the order')
     await expect(nextButton).toBeEnabled()
     expect(deliveries).toEqual([])
@@ -156,29 +181,45 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     const review = page.getByRole('complementary', { name: 'Review Changes' })
     await review.getByRole('button', { name: /Add loyalty points/ }).click()
     await expect(page.getByRole('region', { name: /Changes to/ })).toBeVisible()
+    const diff = page.getByLabel('Added src/loyalty/points.ts', { exact: true })
+    await expect(diff.locator('.cm-content')).toContainText('pointsFor')
     await expect(tour).toHaveCount(0)
+    await captureWindow('10a-commit-diff')
     await page.getByRole('button', { name: 'Map', exact: true }).click()
     await expect(title).toHaveText('Review Changes')
     await next(); await at('infrastructure')
     await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toContainText('PostgreSQL')
     await next(); await at('branches')
-    await expect(page.locator('[data-tutorial-target="branch-chip"]')).toBeVisible()
+    const branch = page.locator('[data-tutorial-target="branch-chip"]')
+    await expect(branch).toBeVisible()
+    await branch.click()
+    const sourceControl = page.getByRole('dialog', { name: 'Branches and worktrees' })
+    await expect(sourceControl).toBeVisible()
+    await expect(sourceControl).toContainText('main')
+    await captureWindow('12a-source-control')
+    await page.keyboard.press('Escape')
+    await expect(title).toHaveText('Branches and worktrees')
     await next(); await at('investigations')
     await page.getByRole('dialog', { name: 'Saved investigations' }).getByRole('button', { name: /Checkout total off by a cent/ }).first().click()
     const exitReplay = page.getByRole('button', { name: 'Exit replay' })
     await expect(exitReplay).toBeVisible()
     await expect(tour).toHaveCount(0)
+    await captureWindow('13a-investigation-replay')
     await exitReplay.click()
     await expect(title).toHaveText('Investigations')
-    await next(); await at('tools')
-    await expect(page.locator('[data-tutorial-target="code-editor"]')).toBeVisible()
-    await next(); await at('notes')
+    await next(); await at('tools', async () => {
+      await expect(page.locator('[data-tutorial-target="code-editor"]')).toContainText('priceLines')
+    })
+    await next(); await at('notes', async () => {
+      await expect(page.locator('.react-flow__node').filter({ hasText: 'Start here.' })).toBeInViewport()
+    })
     await next(); await at('help')
 
     // ── Done: off to the launcher to open your own code ──────────────────
     await tour.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
-    await page.screenshot({ path: 'test-results/tutorial-done.png' })
+    if (compact) await launcher.scrollIntoViewIfNeeded()
+    await capture('17-done')
     // Reset is a true reinstall, including completed practice and edited sample data.
     if (process.platform !== 'darwin') {
       await page.getByRole('menuitem', { name: 'Help', exact: true }).click()

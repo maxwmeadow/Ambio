@@ -1299,8 +1299,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const previous = state.files.find(file => file.id === fileId)
           if (!previous) return state
           const files = state.files.map(file => file.id === fileId ? { ...file, systemId } : file)
+          // Match archd: geometry tied to the previous owner is removed,
+          // while hosting and an optimistic drop into the new owner stay put.
+          const staleLayout = state.floorLayouts.find(layout =>
+            layout.nodeType === 'file' && layout.nodeId === fileId && layout.containmentKind !== 'hosted_by'
+            && (layout.containmentKind === 'part_of' && layout.parentNodeType === 'system' ? layout.parentNodeId : null) !== systemId)
+          const floorLayouts = staleLayout ? state.floorLayouts.filter(layout => layout !== staleLayout) : state.floorLayouts
           if (previous.systemId === systemId || !hasShownSystem(state.systems, systemId)) {
-            return { files }
+            return { files, floorLayouts }
           }
           // Assignment is when a new file reaches the canvas: it waited in
           // Unsorted until an agent (or you) gave it a home. Leaving the bin
@@ -1310,6 +1316,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           scheduleFxExpiry(fileId, key)
           return {
             files,
+            floorLayouts,
             nodeFx: receiveFx({ ...state.nodeFx, [fileId]: { kind: fromBin ? 'enter' : 'classify', key } }, systemId),
             // A file moving between systems glides there; one leaving the bin
             // already has its arrival.

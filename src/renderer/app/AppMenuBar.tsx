@@ -78,6 +78,7 @@ export function AppMenuBar() {
             type="button"
             role="menuitem"
             aria-haspopup="menu"
+            data-tutorial-target={item.id === 'help' ? 'help-menu' : undefined}
             aria-expanded={open === item.id}
             className={open === item.id ? 'ambio-menubar__top ambio-menubar__top--open' : 'ambio-menubar__top'}
             onMouseDown={event => {
