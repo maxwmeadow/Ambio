@@ -658,8 +658,8 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
                     fontFamily: 'var(--font-mono)',
                     cursor: 'pointer',
                     borderRadius: 0,
-                    border: `1px solid ${activeTab === tab && !plannedSummary ? 'var(--accent)' : 'var(--border)'}`,
-                    color: activeTab === tab && !plannedSummary ? 'var(--accent)' : 'var(--text-secondary)',
+                    border: `1px solid ${activeTab === tab && !plannedSummary ? 'var(--text-primary)' : 'var(--border)'}`,
+                    color: activeTab === tab && !plannedSummary ? 'var(--text-primary)' : 'var(--text-secondary)',
                     background: activeTab === tab && !plannedSummary ? 'var(--bg-raised)' : 'transparent',
                     fontWeight: activeTab === tab && !plannedSummary ? 700 : 400,
                   }}

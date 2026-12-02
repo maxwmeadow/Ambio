@@ -370,6 +370,20 @@ export async function apiUpdateSystem(system: DbSystem): Promise<void> {
   if (!res.ok) throw new Error(await res.text() || `Unable to update system (${res.status})`)
 }
 
+export async function apiSetSystemColor(
+  workspaceId: string,
+  systemId: string,
+  color: string | null,
+): Promise<DbSystem> {
+  const res = await fetch(`${archdWsHttp()}/api/systems/${encodeURIComponent(systemId)}/color`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId, color }),
+  })
+  if (!res.ok) throw new Error(await res.text() || `Unable to update system color (${res.status})`)
+  return res.json() as Promise<DbSystem>
+}
+
 export async function apiSaveNodePosition(
   nodeId: string,
   x: number,

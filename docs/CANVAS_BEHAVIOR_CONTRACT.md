@@ -460,6 +460,13 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   into free space, preserving reviewed frame positions and file ownership.
 - Drop preview translation affects the visual shell, not the logical React
   Flow frame or interaction chrome.
+- Systems support custom colors (`systems.color`, editable in Properties, the
+  system right-click menu, and `edit_systems`). A system with an explicit
+  color tints its folder fill by `15%` over its depth `--panel-*` base; an
+  uncolored descendant inherits the nearest colored ancestor's hue stepped
+  deeper (`+7%` per level, capped at `26%`), while systems with no custom color
+  in their lineage keep neutral `--panel-*` fills and depth-palette accents.
+  Color changes on the Floor are presentation-only and undoable via Edit → Undo.
 
 ### Infrastructure
 

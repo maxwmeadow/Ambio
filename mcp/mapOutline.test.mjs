@@ -97,6 +97,15 @@ test('a system in detail says what it holds and what it touches', () => {
   ].join('\n'))
 })
 
+test('systemDetail includes custom color when set', () => {
+  const index = new MapIndex({
+    systems: [{ id: 'api', name: 'Platform API', parentId: null, color: '#3b6ea5' }],
+    files: [{ id: 'f1', path: 'api/index.ts', systemId: 'api' }],
+  })
+  const text = systemDetail(index, index.resolve('Platform API'), { uses: [], usedBy: [], infra: [] })
+  assert.match(text, /\nColor: #3b6ea5\n/)
+})
+
 test('cross_dependencies gives totals between top-level systems, and one system\'s links with file evidence', () => {
   const index = small()
   const pairs = [

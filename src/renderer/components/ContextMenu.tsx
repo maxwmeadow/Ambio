@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 
 export interface ContextMenuItem {
   label: string
@@ -9,10 +9,19 @@ export interface ContextMenuItem {
   shortcut?: string
 }
 export type ContextMenuEntry = ContextMenuItem | 'separator'
+export interface ContextMenuCustomRow {
+  kind: 'custom'
+  render: () => ReactNode
+}
+export type AnyContextMenuEntry = ContextMenuEntry | ContextMenuCustomRow
+
+function isCustomRow(entry: AnyContextMenuEntry): entry is ContextMenuCustomRow {
+  return typeof entry === 'object' && 'kind' in entry && entry.kind === 'custom'
+}
 
 /** A right-click menu at a point, kept inside the window; Escape, a click elsewhere or scrolling closes it. */
 export function ContextMenu({ x, y, entries, onClose, onEscape, label, preserveFocus }: {
-  x: number; y: number; entries: ContextMenuEntry[]; onClose: () => void; onEscape?: () => void; label?: string
+  x: number; y: number; entries: AnyContextMenuEntry[]; onClose: () => void; onEscape?: () => void; label?: string
   preserveFocus?: boolean
 }) {
   const menu = useRef<HTMLDivElement>(null)
@@ -108,24 +117,29 @@ export function ContextMenu({ x, y, entries, onClose, onEscape, label, preserveF
     >
       {entries.map((entry, index) => entry === 'separator'
         ? <hr key={`separator-${index}`} />
-        : (
-          <button
-            key={index}
-            type="button"
-            role="menuitem"
-            disabled={entry.disabled}
-            tabIndex={preserveFocus ? -1 : undefined}
-            data-menu-index={preserveFocus ? index : undefined}
-            data-active={activeItem === index ? 'true' : undefined}
-            className={entry.danger ? 'ambio-context-menu__danger' : undefined}
-            onClick={() => { onClose(); entry.run() }}
-          >
-            <span>{entry.label}</span>
-            {entry.shortcut && <kbd className="ambio-context-menu__shortcut">{entry.shortcut}</kbd>}
-          </button>
-        ))}
+        : isCustomRow(entry)
+          ? <div key={`custom-${index}`}>{entry.render()}</div>
+          : (
+            <button
+              key={index}
+              type="button"
+              role="menuitem"
+              disabled={entry.disabled}
+              tabIndex={preserveFocus ? -1 : undefined}
+              data-menu-index={preserveFocus ? index : undefined}
+              data-active={activeItem === index ? 'true' : undefined}
+              className={entry.danger ? 'ambio-context-menu__danger' : undefined}
+              onClick={() => { onClose(); entry.run() }}
+            >
+              <span>{entry.label}</span>
+              {entry.shortcut && <kbd className="ambio-context-menu__shortcut">{entry.shortcut}</kbd>}
+            </button>
+          ))}
       {preserveFocus && <span className="ambio-context-menu__announcement" role="status">
-        {activeItem >= 0 && (entries[activeItem] as ContextMenuItem | undefined)?.label}
+        {activeItem >= 0 && (() => {
+          const active = entries[activeItem]
+          return active && active !== 'separator' && !isCustomRow(active) ? active.label : undefined
+        })()}
       </span>}
     </div>
   )

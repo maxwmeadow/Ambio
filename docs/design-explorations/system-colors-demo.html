@@ -1,0 +1,1793 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Ambio — Tinted System Fills, Neutral Cards & Stylized Color Wheel</title>
+<style>
+  :root {
+    --font-mono: 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --font-ui: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+
+    --inspector-panel: #ddded8;
+    --inspector-paper: #efede6;
+    --inspector-ink: #232d29;
+    --inspector-muted: #5a6560;
+    --inspector-accent: #3c7d76;
+    --inspector-accent-dark: #2d625c;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    font-family: var(--font-ui);
+    background: #cfcbbd;
+    color: #28332f;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app-shell {
+    display: grid;
+    grid-template-rows: 46px 1fr;
+    grid-template-columns: 1fr 292px;
+    height: 100vh;
+    width: 100vw;
+  }
+
+  /* ─── Top instrument bar ───────────────────────────────────────────────── */
+  .topbar {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 14px;
+    background: linear-gradient(#455451, #2d3937);
+    border-bottom: 1px solid #151d1c;
+    box-shadow: inset 0 1px #61706c;
+    color: #f4f3ed;
+    z-index: 20;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .brand-mark {
+    width: 10px;
+    height: 10px;
+    border: 1px solid #a9d9c8;
+    background: #3c7d76;
+  }
+
+  .segmented {
+    display: inline-flex;
+    border: 1px solid #1b2422;
+    background: #232d2b;
+    padding: 2px;
+    gap: 2px;
+  }
+  .segmented button {
+    border: 1px solid transparent;
+    background: transparent;
+    color: #c7d4d0;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.02em;
+    padding: 5px 9px;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .segmented button:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+  .segmented button[aria-pressed="true"] {
+    background: linear-gradient(#f2efe6, #d9d8cf);
+    border-color: #7c8782;
+    box-shadow: inset 0 1px #fff;
+    color: #20302c;
+  }
+
+  .topbar-controls {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #d6e1dd;
+  }
+  .topbar-btn {
+    height: 26px;
+    padding: 0 9px;
+    border: 1px solid #6b7b76;
+    background: linear-gradient(#52635f, #394744);
+    box-shadow: inset 0 1px rgba(255,255,255,0.18);
+    color: #f4f3ed;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+  .topbar-btn:hover { background: linear-gradient(#5c6e6a, #41504d); }
+  .topbar-btn[aria-pressed="true"] {
+    background: linear-gradient(#f2efe6, #d9d8cf);
+    border-color: #7c8782;
+    color: #20302c;
+  }
+
+  /* ─── Real Ambio Floor Surface ─────────────────────────────────────────── */
+  .stage {
+    position: relative;
+    overflow: hidden;
+    display: flex;
+  }
+
+  .board-pane {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow: auto;
+
+    --bg-deep: #d7d3c5;
+    --bg-base: #cfcbbd;
+    --bg-surface: #f4f0e3;
+    --bg-raised: #e6e3d9;
+    --bg-overlay: #eeece2;
+    --card-head-neutral: #e5e1d4;
+    --card-head-sage: #c7d2bd;
+
+    --panel-0: #cccdc4;
+    --panel-1: #c7c8bf;
+    --panel-2: #c2c3ba;
+    --panel-3: #bdbeb5;
+
+    --border: #5f6b68;
+    --border-dim: #c4c1b6;
+    --grid-minor: rgba(120, 128, 120, 0.10);
+    --grid-major: rgba(120, 128, 120, 0.22);
+
+    --text-primary: #28332f;
+    --text-secondary: #59635f;
+    --text-dim: #79817c;
+    --accent: #3c7d76;
+
+    background-color: var(--bg-deep);
+    background-image:
+      linear-gradient(var(--grid-major) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-major) 1px, transparent 1px),
+      linear-gradient(var(--grid-minor) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid-minor) 1px, transparent 1px);
+    background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  }
+
+  .board-pane + .board-pane { border-left: 2px solid #5f6b68; }
+
+  .pane-badge {
+    position: sticky;
+    top: 12px;
+    left: 12px;
+    z-index: 30;
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0 0 12px;
+    padding: 6px 10px;
+    border: 1px solid #6f7b76;
+    background: linear-gradient(#efede5, #d6d6cd);
+    box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.34), inset 0 1px #fff;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    color: #263d38;
+    pointer-events: none;
+  }
+  .pane-badge strong { text-transform: uppercase; letter-spacing: 0.06em; }
+  .pane-badge span { color: #59635f; font-family: var(--font-ui); font-size: 11px; }
+
+  .scene-viewport {
+    position: relative;
+    width: 1040px;
+    height: 760px;
+    margin: 8px auto 36px;
+  }
+
+  /* ─── System Node ──────────────────────────────────────────────────────── */
+  .system-node { position: absolute; user-select: none; cursor: pointer; }
+  .system-node.selected > .selection-ring {
+    position: absolute;
+    inset: -2px;
+    border: 1.5px solid #28332f;
+    pointer-events: none;
+    z-index: 40;
+  }
+  .system-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    filter: drop-shadow(4px 4px 0 rgba(76, 81, 75, 0.34));
+  }
+  .system-header {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    z-index: 20;
+    pointer-events: none;
+  }
+  .system-title {
+    font-family: var(--font-mono);
+    font-weight: 600;
+    color: var(--text-primary);
+    letter-spacing: -0.01em;
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .system-big-title {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 15;
+    pointer-events: none;
+    text-align: center;
+  }
+  .system-big-title__name {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    color: var(--text-primary);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+  }
+  .system-big-title__count {
+    font-family: var(--font-mono);
+    font-weight: 700;
+    border: 1px solid var(--border-dim);
+    background: var(--bg-raised);
+  }
+
+  /* ─── File Node ────────────────────────────────────────────────────────── */
+  .file-node { position: absolute; user-select: none; pointer-events: none; }
+  .file-content-plane {
+    position: relative;
+    transform-origin: top left;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: 4px;
+    padding: 6px 10px 6px 12px;
+  }
+  .file-backdrop {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: visible;
+    z-index: -1;
+  }
+  .file-backdrop-path { filter: drop-shadow(3px 3px 0 rgba(86, 91, 85, 0.38)); }
+  .file-header {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    flex-shrink: 0;
+    padding-bottom: 5px;
+    padding-right: 20px;
+    border-bottom: 1px solid var(--border-dim);
+    gap: 7px;
+  }
+  .file-name {
+    font-size: 12px;
+    color: var(--text-primary);
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    flex: 1;
+    min-width: 0;
+    font-family: var(--font-mono);
+  }
+  .file-lines {
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 7.5px;
+    color: var(--text-dim);
+    font-family: var(--font-mono);
+    letter-spacing: 0.04em;
+  }
+  .file-lines.classbox { top: 13px; }
+  .file-body { display: flex; flex-direction: row; flex: 1; min-height: 0; gap: 4px; margin-top: 2px; }
+  .file-symbols { flex: 1; min-width: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+  .symbol-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 8px;
+    font-family: var(--font-mono);
+    color: var(--text-primary);
+    padding: 1px 2px;
+    line-height: 1.3;
+  }
+  .symbol-left { display: flex; align-items: center; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+  .symbol-glyph { margin-right: 4px; font-family: var(--font-mono); }
+  .symbol-line { color: var(--text-dim); font-size: 7px; flex-shrink: 0; margin-left: 4px; }
+  .file-tabs { display: flex; flex-direction: column; gap: 3px; flex-shrink: 0; margin-left: auto; }
+  .file-tab-btn {
+    width: 14px;
+    height: 14px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 9px;
+    line-height: 1;
+    font-family: var(--font-mono);
+    border: 1px solid var(--border);
+    color: var(--text-secondary);
+    background: transparent;
+  }
+  .file-tab-btn.active {
+    border-color: var(--text-primary);
+    color: var(--text-primary);
+    background: var(--bg-raised);
+    font-weight: 700;
+  }
+  .file-tab-btn.active.sage-mode { border-color: var(--accent); color: var(--accent); }
+
+  .edges-layer { position: absolute; inset: 0; pointer-events: none; overflow: visible; z-index: 10; }
+
+  /* ─── Quiet Properties Inspector ───────────────────────────────────────── */
+  .inspector {
+    display: flex;
+    flex-direction: column;
+    border-left: 1px solid #59625f;
+    background: var(--inspector-panel);
+    box-shadow: -3px 0 0 rgba(15, 20, 18, 0.14);
+    color: var(--inspector-ink);
+    overflow: hidden;
+    z-index: 25;
+  }
+  .inspector-titlebar {
+    height: 29px;
+    display: flex;
+    align-items: center;
+    padding: 0 10px;
+    border-bottom: 1px solid #151d1c;
+    background: linear-gradient(#455451, #2d3937);
+    box-shadow: inset 0 1px #61706c;
+    color: #f4f3ed;
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 0.075em;
+    text-transform: uppercase;
+  }
+  .inspector-titlebar__type {
+    margin-left: auto;
+    color: #b9cbc6;
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    font-weight: 600;
+  }
+  .inspector-body { flex: 1; overflow-y: auto; }
+  .inspector-identity {
+    padding: 14px;
+    border-bottom: 1px solid #afb5b1;
+    background: var(--inspector-paper);
+    box-shadow: inset 0 1px #fff;
+  }
+  .inspector-kicker {
+    color: var(--inspector-accent-dark);
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+  }
+  .inspector-identity h2 { margin: 4px 0 3px; font-size: 14px; font-weight: 700; color: #1d2724; }
+  .inspector-identity p { margin: 0; font-size: 11px; line-height: 1.4; color: var(--inspector-muted); }
+  .inspector-section { border-bottom: 1px solid #afb5b1; }
+  .inspector-section h3 {
+    margin: 0;
+    padding: 7px 12px;
+    border-top: 1px solid #f5f5f1;
+    border-bottom: 1px solid #9ca39f;
+    background: #cdd0cc;
+    color: #35403d;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .inspector-section__content { padding: 12px; display: grid; gap: 10px; }
+
+  .prop-table { border: 1px solid #b1b7b3; background: #efede6; }
+  .prop-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 7px 9px;
+    font-size: 11px;
+    border-top: 1px solid #d5d7d2;
+  }
+  .prop-row:first-child { border-top: 0; }
+  .prop-row > span:first-child { color: var(--inspector-muted); flex-shrink: 0; }
+  .prop-row > strong { font-family: var(--font-mono); font-size: 10px; color: #232d29; }
+
+  /* Compact swatch strip */
+  .swatch-strip {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .swatch-dot {
+    position: relative;
+    width: 15px;
+    height: 15px;
+    padding: 0;
+    border: 1px solid rgba(35, 45, 41, 0.38);
+    background: transparent;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+  .swatch-dot:hover { border-color: #1d2724; transform: translateY(-1px); }
+  .swatch-dot[aria-pressed="true"] {
+    border-color: #1d2724;
+    box-shadow: inset 0 0 0 2px #efede6;
+  }
+  .swatch-dot.reset {
+    background: linear-gradient(135deg, #efede6 46%, #8e9691 49%, #8e9691 51%, #efede6 54%);
+  }
+  .swatch-dot.wheel-trigger {
+    display: grid;
+    place-items: center;
+    background: #efede6;
+    border: 1px solid #5f6b68;
+  }
+  .swatch-dot.wheel-trigger svg { display: block; }
+
+  .recent-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 9px;
+    border-top: 1px solid #d5d7d2;
+    font-size: 10px;
+    color: var(--inspector-muted);
+  }
+  .recent-row__label {
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .hint-box { font-size: 11px; line-height: 1.45; color: #46534e; padding: 0 2px; }
+  .hint-box strong { color: #232d29; font-weight: 600; }
+
+  /* ─── Exact Ambio Context Menu ─────────────────────────────────────────── */
+  .ambio-context-menu {
+    position: fixed;
+    z-index: 10020;
+    display: flex;
+    min-width: 244px;
+    flex-direction: column;
+    padding: 4px;
+    border: 1px solid #56635f;
+    background: #f1efe8;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.28);
+  }
+  .ambio-context-menu[hidden] { display: none; }
+  .ambio-context-menu > button {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 24px;
+    padding: 6px 10px;
+    border: 0;
+    background: transparent;
+    color: #1f2a26;
+    font-family: var(--font-ui);
+    font-size: 12.5px;
+    text-align: left;
+    cursor: pointer;
+  }
+  .ambio-context-menu > button:hover { background: #dcd9ce; }
+  .ambio-context-menu hr { margin: 4px 0; border: 0; border-top: 1px solid #cfccc0; }
+  .ambio-context-menu__danger { color: #824139 !important; }
+  .ambio-context-menu__color-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 5px 10px;
+    color: #1f2a26;
+    font-size: 12.5px;
+  }
+
+  /* ─── Ambio Stylized Color Wheel Popover ───────────────────────────────── */
+  .color-wheel-popover {
+    position: fixed;
+    z-index: 10040;
+    width: 256px;
+    border: 1px solid #56635f;
+    background: #efede6;
+    box-shadow: 4px 4px 0 rgba(29, 35, 32, 0.34), 0 14px 28px rgba(0, 0, 0, 0.22);
+    color: #232d29;
+  }
+  .color-wheel-popover[hidden] { display: none; }
+
+  .cwp-header {
+    height: 25px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 6px 0 9px;
+    border-bottom: 1px solid #9ca39f;
+    background: linear-gradient(#d8d9d2, #c7c9c2);
+    box-shadow: inset 0 1px #f7f7f2;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #2f3b37;
+  }
+  .cwp-close {
+    width: 18px;
+    height: 18px;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #35403d;
+    font-size: 14px;
+    line-height: 1;
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+  }
+  .cwp-close:hover { border-color: #7e8984; background: #e6e4dc; }
+
+  .cwp-body {
+    padding: 11px;
+    display: grid;
+    gap: 10px;
+  }
+
+  .cwp-picker-area {
+    display: flex;
+    align-items: stretch;
+    gap: 10px;
+    justify-content: space-between;
+  }
+
+  .cwp-wheel-wrap {
+    position: relative;
+    width: 182px;
+    height: 182px;
+    border: 1px solid #8c948f;
+    background: #e2dfd5;
+    box-shadow: inset 0 1px rgba(255,255,255,0.5);
+    padding: 6px;
+    flex-shrink: 0;
+  }
+  .cwp-wheel-canvas {
+    display: block;
+    width: 168px;
+    height: 168px;
+    cursor: crosshair;
+    touch-action: none;
+  }
+  .cwp-reticle {
+    position: absolute;
+    width: 11px;
+    height: 11px;
+    border: 1.5px solid #fff;
+    box-shadow: 0 0 0 1px #1f2a26;
+    border-radius: 50%;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+  }
+
+  .cwp-val-wrap {
+    position: relative;
+    width: 34px;
+    height: 182px;
+    border: 1px solid #8c948f;
+    background: #e2dfd5;
+    padding: 4px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+  .cwp-val-bar {
+    width: 100%;
+    height: 100%;
+    border: 1px solid #5f6b68;
+    cursor: ns-resize;
+    touch-action: none;
+    position: relative;
+  }
+  .cwp-val-thumb {
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    height: 5px;
+    border: 1px solid #1f2a26;
+    background: #f4f0e3;
+    pointer-events: none;
+    transform: translateY(-50%);
+  }
+
+  /* Live raw vs 15% folder tint preview */
+  .cwp-preview-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    border: 1px solid #9ca39f;
+    background: #f4f0e3;
+  }
+  .cwp-preview-cell {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 7px;
+    font-family: var(--font-mono);
+    font-size: 8.5px;
+    color: #46534e;
+  }
+  .cwp-preview-cell + .cwp-preview-cell { border-left: 1px solid #c4c1b6; }
+  .cwp-preview-box {
+    width: 16px;
+    height: 16px;
+    border: 1px solid #5f6b68;
+    flex-shrink: 0;
+  }
+
+  /* HEX + RGB numerical fields */
+  .cwp-fields {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr 1fr 1fr;
+    gap: 5px;
+  }
+  .cwp-field {
+    display: grid;
+    gap: 3px;
+  }
+  .cwp-field label {
+    font-family: var(--font-mono);
+    font-size: 7.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: #59635f;
+    text-transform: uppercase;
+  }
+  .cwp-field input {
+    width: 100%;
+    height: 24px;
+    padding: 0 5px;
+    border: 1px solid #8c948f;
+    background: #fffdf7;
+    box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.06);
+    color: #1f2a26;
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-weight: 600;
+    outline: none;
+  }
+  .cwp-field input:focus { border-color: #2d625c; }
+
+  .cwp-history {
+    border-top: 1px solid #c4c1b6;
+    padding-top: 8px;
+    display: grid;
+    gap: 5px;
+  }
+  .cwp-history-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-mono);
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #59635f;
+  }
+  .cwp-history-list {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    flex-wrap: wrap;
+    min-height: 16px;
+  }
+  .cwp-history-empty {
+    font-size: 10px;
+    color: #79817c;
+  }
+
+  .cwp-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 6px;
+    padding-top: 2px;
+  }
+  .cwp-btn {
+    height: 24px;
+    padding: 0 10px;
+    border: 1px solid #7e8984;
+    background: linear-gradient(#f8f6ef, #dddcd5);
+    box-shadow: inset 1px 1px #fff, inset -1px -1px #babeb9;
+    color: #232d29;
+    font-family: var(--font-mono);
+    font-size: 9px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+  }
+  .cwp-btn:hover { border-color: #2d625c; background: #edf2ec; }
+  .cwp-btn.primary {
+    border-color: #244b46;
+    background: linear-gradient(#4d857d, #35675f);
+    box-shadow: inset 1px 1px rgba(255,255,255,0.22);
+    color: #f7f6f1;
+  }
+  .cwp-btn.primary:hover { background: linear-gradient(#569289, #3b7168); }
+</style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true"></span>
+      <span>Ambio Floor</span>
+    </div>
+
+    <div class="segmented" role="group" aria-label="Inner system color strategy">
+      <button type="button" data-inner="split" aria-pressed="true">Side-by-Side (Tonal vs Distinct)</button>
+      <button type="button" data-inner="tonal" aria-pressed="false">Tonal Family (Inherit + Step)</button>
+      <button type="button" data-inner="neutral" aria-pressed="false">Neutral Inner</button>
+      <button type="button" data-inner="distinct" aria-pressed="false">Distinct Inner Colors</button>
+    </div>
+
+    <div class="topbar-controls">
+      <button id="card-head-toggle" type="button" class="topbar-btn" aria-pressed="true">Neutral File Headers</button>
+      <button id="collapse-toggle" type="button" class="topbar-btn" aria-pressed="false">Collapsed View</button>
+      <button id="menu-preview-btn" type="button" class="topbar-btn">Right-Click Menu</button>
+    </div>
+  </header>
+
+  <main id="stage" class="stage"></main>
+
+  <aside class="inspector" aria-label="System properties">
+    <div class="inspector-titlebar">
+      <span>Properties</span>
+      <span class="inspector-titlebar__type">System</span>
+    </div>
+    <div class="inspector-body" id="inspector-body"></div>
+  </aside>
+</div>
+
+<div id="ctx-menu" class="ambio-context-menu" role="menu" hidden></div>
+
+<div id="color-wheel-popover" class="color-wheel-popover" role="dialog" aria-label="Custom system color" hidden>
+  <div class="cwp-header">
+    <span>Custom System Color</span>
+    <button id="cwp-close" type="button" class="cwp-close" aria-label="Close color picker">×</button>
+  </div>
+  <div class="cwp-body">
+    <div class="cwp-picker-area">
+      <div class="cwp-wheel-wrap">
+        <canvas id="cwp-wheel" class="cwp-wheel-canvas" width="168" height="168"></canvas>
+        <div id="cwp-reticle" class="cwp-reticle"></div>
+      </div>
+      <div class="cwp-val-wrap" title="Value / Brightness">
+        <div id="cwp-val-bar" class="cwp-val-bar">
+          <div id="cwp-val-thumb" class="cwp-val-thumb"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="cwp-preview-row">
+      <div class="cwp-preview-cell">
+        <span id="cwp-raw-box" class="cwp-preview-box"></span>
+        <span>Accent</span>
+      </div>
+      <div class="cwp-preview-cell">
+        <span id="cwp-tint-box" class="cwp-preview-box"></span>
+        <span>15% Folder</span>
+      </div>
+    </div>
+
+    <div class="cwp-fields">
+      <div class="cwp-field">
+        <label for="cwp-hex">Hex</label>
+        <input id="cwp-hex" type="text" maxlength="7" spellcheck="false" />
+      </div>
+      <div class="cwp-field">
+        <label for="cwp-r">R</label>
+        <input id="cwp-r" type="number" min="0" max="255" />
+      </div>
+      <div class="cwp-field">
+        <label for="cwp-g">G</label>
+        <input id="cwp-g" type="number" min="0" max="255" />
+      </div>
+      <div class="cwp-field">
+        <label for="cwp-b">B</label>
+        <input id="cwp-b" type="number" min="0" max="255" />
+      </div>
+    </div>
+
+    <div class="cwp-history">
+      <div class="cwp-history-head">
+        <span>Saved Palette History</span>
+        <span id="cwp-history-count">0 / 8</span>
+      </div>
+      <div id="cwp-history-list" class="cwp-history-list"></div>
+    </div>
+
+    <div class="cwp-actions">
+      <button id="cwp-cancel" type="button" class="cwp-btn">Cancel</button>
+      <button id="cwp-save" type="button" class="cwp-btn primary">Use &amp; Save</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const DEPTH_TITLE_PX = [24, 14, 10, 8]
+const SYSTEM_PALETTE = ['#3c7d76', '#a06a34', '#5a7d4f', '#8a5a67']
+const PANEL_TOKENS = ['#cccdc4', '#c7c8bf', '#c2c3ba', '#bdbeb5']
+const MONO_ADVANCE_EM = 0.62
+const TITLE_LINE_HEIGHT = 1.25
+const TAB_HEIGHT_PER_TITLE_PX = 0.95
+const MAX_TAB_HEIGHT_FRACTION = 0.15
+const MIN_TAB_HEIGHT = 8
+const TINT_PCT = 15
+const HISTORY_KEY = 'ambio_demo_color_history_v1'
+
+const SWATCHES = [
+  { title: 'Slate Blue', hex: '#3b6ea5' },
+  { title: 'Teal',       hex: '#3c7d76' },
+  { title: 'Sage',       hex: '#5a7d4f' },
+  { title: 'Amber',      hex: '#a06a34' },
+  { title: 'Terracotta', hex: '#b0513c' },
+  { title: 'Rose',       hex: '#8a5a67' },
+  { title: 'Indigo',     hex: '#5b58b0' },
+  { title: 'Slate',      hex: '#58656b' },
+]
+
+const LANG = {
+  ts:  { short: 'TS',  color: '#3178c6', textColor: '#fff' },
+  tsx: { short: 'TSX', color: '#61dafb', textColor: '#1f2933' },
+  go:  { short: 'GO',  color: '#00add8', textColor: '#fff' },
+}
+
+const SYMBOL_GLYPHS = {
+  function:  { ch: 'ƒ', color: '#29746a' },
+  class:     { ch: 'C', color: '#a06a34' },
+  interface: { ch: 'I', color: '#4f7d5a' },
+  type:      { ch: 'T', color: '#8a5a67' },
+}
+
+// ─── Color conversion utilities (HSV <-> RGB <-> Hex) ──────────────────────
+function hsvToRgb(h, s, v) {
+  const c = v * s
+  const x = c * (1 - Math.abs(((h / 60) % 2) - 1))
+  const m = v - c
+  let r1 = 0, g1 = 0, b1 = 0
+  if (h < 60)       { r1 = c; g1 = x; b1 = 0 }
+  else if (h < 120) { r1 = x; g1 = c; b1 = 0 }
+  else if (h < 180) { r1 = 0; g1 = c; b1 = x }
+  else if (h < 240) { r1 = 0; g1 = x; b1 = c }
+  else if (h < 300) { r1 = x; g1 = 0; b1 = c }
+  else              { r1 = c; g1 = 0; b1 = x }
+  return {
+    r: Math.round((r1 + m) * 255),
+    g: Math.round((g1 + m) * 255),
+    b: Math.round((b1 + m) * 255),
+  }
+}
+
+function rgbToHsv(r, g, b) {
+  const r1 = r / 255, g1 = g / 255, b1 = b / 255
+  const max = Math.max(r1, g1, b1), min = Math.min(r1, g1, b1)
+  const d = max - min
+  let h = 0
+  if (d !== 0) {
+    if (max === r1) h = 60 * (((g1 - b1) / d) % 6)
+    else if (max === g1) h = 60 * ((b1 - r1) / d + 2)
+    else h = 60 * ((r1 - g1) / d + 4)
+  }
+  if (h < 0) h += 360
+  const s = max === 0 ? 0 : d / max
+  return { h, s, v: max }
+}
+
+function rgbToHex(r, g, b) {
+  return '#' + [r, g, b].map(n => Math.max(0, Math.min(255, n)).toString(16).padStart(2, '0')).join('')
+}
+
+function parseHex(str) {
+  const clean = String(str || '').trim().replace(/^#/, '')
+  if (/^[0-9a-f]{3}$/i.test(clean)) {
+    const r = parseInt(clean[0] + clean[0], 16)
+    const g = parseInt(clean[1] + clean[1], 16)
+    const b = parseInt(clean[2] + clean[2], 16)
+    return { r, g, b }
+  }
+  if (/^[0-9a-f]{6}$/i.test(clean)) {
+    return {
+      r: parseInt(clean.slice(0, 2), 16),
+      g: parseInt(clean.slice(2, 4), 16),
+      b: parseInt(clean.slice(4, 6), 16),
+    }
+  }
+  return null
+}
+
+function loadHistory() {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    const parsed = raw ? JSON.parse(raw) : null
+    if (Array.isArray(parsed)) return parsed.filter(x => /^#[0-9a-f]{6}$/i.test(x)).slice(0, 8)
+  } catch { /* ignore */ }
+  return ['#2d7a78', '#8c6b32']
+}
+
+function saveHistory(list) {
+  try { localStorage.setItem(HISTORY_KEY, JSON.stringify(list)) } catch { /* ignore */ }
+}
+
+// ─── Scene geometry ─────────────────────────────────────────────────────────
+function systemTabChrome(shellWidth, shellHeight, depth, title) {
+  const depthIdx = Math.min(depth, DEPTH_TITLE_PX.length - 1)
+  const depthTitlePx = DEPTH_TITLE_PX[depthIdx]
+  const tabHeight = Math.max(MIN_TAB_HEIGHT, Math.min(depthTitlePx * TAB_HEIGHT_PER_TITLE_PX, shellHeight * MAX_TAB_HEIGHT_FRACTION))
+  const tabSlant = tabHeight * 0.65
+  const gap = Math.max(1.5, tabHeight * 0.14)
+  const bandTop = 1 + gap
+  const bandHeight = Math.max(1, tabHeight - bandTop)
+  const titleFont = Math.max(1, Math.min(depthTitlePx, bandHeight / TITLE_LINE_HEIGHT))
+  const titleLeft = depthTitlePx * 0.55
+  const titleIdealWidth = title.length * titleFont * MONO_ADVANCE_EM
+  const idealTabWidth = titleLeft + titleIdealWidth + gap
+  const maxTabWidth = Math.max(tabHeight, shellWidth - tabSlant - 2)
+  const minTabWidth = Math.min(Math.max(shellWidth * 0.3, titleFont * 6), shellWidth * 0.5)
+  const tabWidth = Math.min(maxTabWidth, Math.max(minTabWidth, idealTabWidth))
+  const titleWidth = Math.max(0, tabWidth - gap - titleLeft)
+  return { tabHeight, tabWidth, tabSlant, bandTop, bandHeight, titleFont, titleLeft, titleWidth }
+}
+
+function monoFontFittingWidth(text, available, ceiling) {
+  if (!text) return ceiling
+  return Math.min(ceiling, (available * 0.96) / (text.length * MONO_ADVANCE_EM))
+}
+
+function shellPath(shape, w, h) {
+  if (shape === 'classbox') {
+    const c = 11
+    return `M ${c} 1 L ${w - c} 1 L ${w - 1} ${c} L ${w - 1} ${h - 1} L 1 ${h - 1} L 1 ${c} Z`
+  }
+  return `M 1 1 L ${w - 1} 1 L ${w - 1} ${h - 1} L 1 ${h - 1} Z`
+}
+
+const INITIAL_SYSTEMS = [
+  {
+    id: 'sys_billing',
+    name: 'Billing & Checkout',
+    description: 'Subscriptions, invoicing, and payment settlement',
+    depth: 0,
+    parentId: null,
+    color: '#3b6ea5',
+    distinctColor: '#3b6ea5',
+    x: 32, y: 24, w: 506, h: 432,
+    childCount: 6,
+    files: [
+      {
+        name: 'checkout.ts', lang: 'ts', lines: 214, shape: 'box',
+        x: 16, y: 38, scale: 0.86,
+        symbols: [
+          { kind: 'interface', name: 'CheckoutSession', line: 12 },
+          { kind: 'function', name: 'createCheckout', line: 48 },
+          { kind: 'function', name: 'applyPromoCode', line: 119 },
+          { kind: 'function', name: 'finalizeOrder', line: 164 },
+        ],
+      },
+      {
+        name: 'pricing.ts', lang: 'ts', lines: 148, shape: 'box',
+        x: 222, y: 38, scale: 0.86,
+        symbols: [
+          { kind: 'function', name: 'calculateTax', line: 14 },
+          { kind: 'function', name: 'proratePlan', line: 59 },
+          { kind: 'type', name: 'PriceQuote', line: 112 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sys_stripe',
+    name: 'Stripe Adapter',
+    description: 'Webhook verification and idempotent charge dispatch',
+    depth: 1,
+    parentId: 'sys_billing',
+    color: null,
+    distinctColor: '#a06a34',
+    x: 48, y: 176, w: 232, h: 264,
+    childCount: 2,
+    files: [
+      {
+        name: 'webhook.go', lang: 'go', lines: 142, shape: 'box',
+        x: 14, y: 30, scale: 0.86,
+        symbols: [
+          { kind: 'function', name: 'VerifySignature', line: 19 },
+          { kind: 'function', name: 'HandleInvoicePaid', line: 62 },
+          { kind: 'function', name: 'HandleChargeFailed', line: 108 },
+        ],
+      },
+      {
+        name: 'retryQueue.go', lang: 'go', lines: 98, shape: 'box',
+        x: 14, y: 136, scale: 0.86,
+        symbols: [
+          { kind: 'class', name: 'BackoffWorker', line: 14 },
+          { kind: 'function', name: 'EnqueueWebhook', line: 47 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sys_ledger',
+    name: 'Invoice Ledger',
+    description: 'Double-entry journal and period reconciliation',
+    depth: 1,
+    parentId: 'sys_billing',
+    color: null,
+    distinctColor: '#5a7d4f',
+    x: 292, y: 176, w: 230, h: 264,
+    childCount: 2,
+    files: [
+      {
+        name: 'ledger.ts', lang: 'ts', lines: 186, shape: 'classbox',
+        x: 14, y: 30, scale: 0.86,
+        symbols: [
+          { kind: 'class', name: 'InvoiceLedger', line: 18 },
+          { kind: 'function', name: 'recordEntry', line: 64 },
+          { kind: 'function', name: 'reconcilePeriod', line: 121 },
+        ],
+      },
+      {
+        name: 'statements.ts', lang: 'ts', lines: 110, shape: 'box',
+        x: 14, y: 136, scale: 0.86,
+        symbols: [
+          { kind: 'function', name: 'buildStatement', line: 22 },
+          { kind: 'type', name: 'LedgerDelta', line: 84 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sys_auth',
+    name: 'Auth & Sessions',
+    description: 'OAuth tokens, session rotation, and RBAC policy guards',
+    depth: 0,
+    parentId: null,
+    color: '#b0513c',
+    distinctColor: '#b0513c',
+    x: 572, y: 24, w: 432, h: 256,
+    childCount: 2,
+    files: [
+      {
+        name: 'sessionStore.ts', lang: 'ts', lines: 164, shape: 'box',
+        x: 16, y: 38, scale: 0.84,
+        symbols: [
+          { kind: 'function', name: 'issueTokenPair', line: 24 },
+          { kind: 'function', name: 'rotateRefresh', line: 78 },
+          { kind: 'function', name: 'revokeSession', line: 132 },
+        ],
+      },
+      {
+        name: 'policyGuard.tsx', lang: 'tsx', lines: 118, shape: 'box',
+        x: 214, y: 38, scale: 0.84,
+        symbols: [
+          { kind: 'function', name: 'RequireScope', line: 15 },
+          { kind: 'function', name: 'usePermissions', line: 54 },
+          { kind: 'type', name: 'RoleGrant', line: 96 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sys_storage',
+    name: 'Storage Engine',
+    description: 'Uncolored system (falls back to neutral depth palette)',
+    depth: 0,
+    parentId: null,
+    color: null,
+    distinctColor: null,
+    x: 572, y: 310, w: 432, h: 146,
+    childCount: 4,
+    forceCollapsed: true,
+    files: [],
+  },
+  {
+    id: 'sys_notifications',
+    name: 'Notifications',
+    description: 'Email templates, webhook fanout, and delivery logs',
+    depth: 0,
+    parentId: null,
+    color: '#5a7d4f',
+    distinctColor: '#5a7d4f',
+    x: 32, y: 484, w: 506, h: 224,
+    childCount: 2,
+    files: [
+      {
+        name: 'mailer.ts', lang: 'ts', lines: 132, shape: 'box',
+        x: 16, y: 38, scale: 0.86,
+        symbols: [
+          { kind: 'function', name: 'sendReceipt', line: 22 },
+          { kind: 'function', name: 'renderTemplate', line: 74 },
+          { kind: 'interface', name: 'MailPayload', line: 110 },
+        ],
+      },
+      {
+        name: 'dispatch.go', lang: 'go', lines: 175, shape: 'box',
+        x: 222, y: 38, scale: 0.86,
+        symbols: [
+          { kind: 'function', name: 'FanoutEvent', line: 31 },
+          { kind: 'function', name: 'RecordDelivery', line: 98 },
+          { kind: 'type', name: 'DeliveryStatus', line: 149 },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'sys_telemetry',
+    name: 'Metrics & Audit',
+    description: 'Structured event sink and retention rollup jobs',
+    depth: 0,
+    parentId: null,
+    color: '#5b58b0',
+    distinctColor: '#5b58b0',
+    x: 572, y: 484, w: 432, h: 224,
+    childCount: 2,
+    files: [
+      {
+        name: 'auditSink.go', lang: 'go', lines: 126, shape: 'box',
+        x: 16, y: 38, scale: 0.84,
+        symbols: [
+          { kind: 'function', name: 'AppendEvent', line: 18 },
+          { kind: 'function', name: 'FlushBatch', line: 68 },
+          { kind: 'interface', name: 'AuditRecord', line: 103 },
+        ],
+      },
+      {
+        name: 'rollup.ts', lang: 'ts', lines: 94, shape: 'box',
+        x: 214, y: 38, scale: 0.84,
+        symbols: [
+          { kind: 'function', name: 'aggregateHourly', line: 14 },
+          { kind: 'function', name: 'pruneExpired', line: 56 },
+        ],
+      },
+    ],
+  },
+]
+
+const state = {
+  innerMode: 'split',
+  neutralCards: true,
+  collapsed: false,
+  selectedId: 'sys_billing',
+  systems: structuredClone(INITIAL_SYSTEMS),
+  history: loadHistory(),
+  wheelTargetId: null,
+  wheelPriorColor: null,
+  hsv: { h: 211, s: 0.64, v: 0.65 },
+}
+
+function parentOf(sys) {
+  return sys.parentId ? state.systems.find(s => s.id === sys.parentId) : null
+}
+
+function resolveVisuals(sys, innerMode) {
+  const basePanelBg = PANEL_TOKENS[Math.min(sys.depth, 3)]
+  const depthFallback = SYSTEM_PALETTE[sys.depth % SYSTEM_PALETTE.length]
+  const parent = parentOf(sys)
+
+  if (sys.color) {
+    return {
+      panelBg: `color-mix(in srgb, ${sys.color} ${TINT_PCT}%, ${basePanelBg})`,
+      stripeColor: sys.color,
+      borderColor: 'var(--border)',
+    }
+  }
+
+  if (sys.parentId && parent) {
+    if (innerMode === 'tonal' && parent.color) {
+      const childMix = Math.min(26, TINT_PCT + sys.depth * 7)
+      return {
+        panelBg: `color-mix(in srgb, ${parent.color} ${childMix}%, ${basePanelBg})`,
+        stripeColor: parent.color,
+        borderColor: 'var(--border)',
+      }
+    }
+    if (innerMode === 'distinct') {
+      const c = sys.distinctColor || depthFallback
+      return {
+        panelBg: `color-mix(in srgb, ${c} ${TINT_PCT}%, ${basePanelBg})`,
+        stripeColor: c,
+        borderColor: 'var(--border)',
+      }
+    }
+    return {
+      panelBg: basePanelBg,
+      stripeColor: parent.color ? '#7a827e' : depthFallback,
+      borderColor: 'var(--border)',
+    }
+  }
+
+  return {
+    panelBg: basePanelBg,
+    stripeColor: depthFallback,
+    borderColor: 'var(--border)',
+  }
+}
+
+function renderLangIcon(langKey, size = 14) {
+  const def = LANG[langKey] || { short: '?', color: '#6b736e', textColor: '#fff' }
+  const fontSize = def.short.length > 2 ? 7 : 9
+  return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" style="flex-shrink:0">
+    <rect width="24" height="24" rx="2" fill="${def.color}" />
+    <text x="12" y="15.5" fill="${def.textColor}" font-size="${fontSize}" font-weight="900" font-family="var(--font-mono)" text-anchor="middle">${def.short}</text>
+  </svg>`
+}
+
+function renderFileNode(file) {
+  const w = 220
+  const h = 110
+  const s = file.scale
+  const clipId = `clip-${Math.random().toString(36).slice(2, 9)}`
+  const dPath = shellPath(file.shape, w, h)
+  const headFill = state.neutralCards ? 'var(--card-head-neutral)' : 'var(--card-head-sage)'
+  const rowsHtml = file.symbols.map(sym => {
+    const g = SYMBOL_GLYPHS[sym.kind] || { ch: 'v', color: 'var(--text-secondary)' }
+    return `<div class="symbol-row">
+      <span class="symbol-left"><span class="symbol-glyph" style="color:${g.color}">${g.ch}</span>${sym.name}</span>
+      <span class="symbol-line">: ${sym.line}</span>
+    </div>`
+  }).join('')
+
+  return `<div class="file-node" style="left:${file.x}px;top:${file.y}px;width:${w * s}px;height:${h * s}px;">
+    <div class="file-content-plane" style="width:${w}px;height:${h}px;transform:scale(${s});">
+      <svg class="file-backdrop" width="100%" height="100%" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none">
+        <path class="file-backdrop-path" d="${dPath}" fill="var(--bg-surface)" stroke="var(--border)" stroke-width="1" />
+        <clipPath id="${clipId}"><path d="${dPath}" /></clipPath>
+        <rect x="0" y="0" width="100%" height="29" clip-path="url(#${clipId})" fill="${headFill}" />
+      </svg>
+      <div class="file-header">
+        ${renderLangIcon(file.lang, 14)}
+        <span class="file-name">${file.name}</span>
+      </div>
+      <span class="file-lines ${file.shape === 'classbox' ? 'classbox' : ''}">${file.lines}</span>
+      <div class="file-body">
+        <div class="file-symbols">${rowsHtml}</div>
+        <div class="file-tabs">
+          <span class="file-tab-btn active ${state.neutralCards ? '' : 'sage-mode'}">ƒ</span>
+          <span class="file-tab-btn">v</span>
+          <span class="file-tab-btn">C</span>
+        </div>
+      </div>
+    </div>
+  </div>`
+}
+
+function renderSystemNode(sys, innerMode) {
+  const w = sys.w
+  const h = sys.h
+  const { tabHeight: tabH, tabWidth: tabW, tabSlant, bandTop, bandHeight, titleFont, titleLeft, titleWidth } =
+    systemTabChrome(w, h, sys.depth, sys.name)
+  const path = `M 1 ${h - 1} L 1 1 L ${tabW} 1 L ${tabW + tabSlant} ${tabH} L ${w - 1} ${tabH} L ${w - 1} ${h - 1} Z`
+
+  const { panelBg, stripeColor, borderColor } = resolveVisuals(sys, innerMode)
+  const isCollapsed = state.collapsed || sys.forceCollapsed
+  if (sys.parentId && state.collapsed) return ''
+
+  const padX = Math.round(DEPTH_TITLE_PX[Math.min(sys.depth, 3)] * 0.75)
+  const bigCeiling = Math.max(0.5, Math.min(w * 0.11, h * 0.2, 72))
+  const bigFont = monoFontFittingWidth(sys.name, Math.max(1, w - padX * 2), bigCeiling)
+  const isSelected = state.selectedId === sys.id
+  const filesHtml = isCollapsed ? '' : sys.files.map(renderFileNode).join('')
+
+  return `<div class="system-node ${isSelected ? 'selected' : ''}" data-system-id="${sys.id}"
+      style="left:${sys.x}px;top:${sys.y}px;width:${w}px;height:${h}px;z-index:${sys.depth + 1}">
+    ${isSelected ? '<div class="selection-ring"></div>' : ''}
+    <svg class="system-backdrop" width="${w}" height="${h}">
+      <path d="${path}" fill="${panelBg}" stroke="${borderColor}" stroke-width="1" />
+      <line x1="2" y1="2" x2="2" y2="${h - 2}" stroke="${stripeColor}" stroke-width="3" />
+    </svg>
+    ${isCollapsed ? `
+      <div class="system-big-title" style="padding:0 ${padX}px;gap:${bigFont * 0.22}px">
+        <div class="system-big-title__name" style="font-size:${bigFont}px">${sys.name}</div>
+        <div class="system-big-title__count" style="font-size:${Math.max(9, bigFont * 0.3)}px;color:${stripeColor};padding:${bigFont * 0.08}px ${bigFont * 0.25}px">${sys.childCount}</div>
+      </div>
+    ` : `
+      <div class="system-header" style="top:${bandTop}px;left:${titleLeft}px;width:${titleWidth}px;height:${bandHeight}px">
+        <span class="system-title" style="font-size:${titleFont}px">${sys.name}</span>
+      </div>
+      ${filesHtml}
+    `}
+  </div>`
+}
+
+function renderEdges() {
+  return `<svg class="edges-layer" width="1040" height="760">
+    <defs>
+      <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+        <path d="M 1 1 L 9 5 L 1 9 z" fill="#5f6b68" />
+      </marker>
+    </defs>
+    <path d="M 538 118 L 555 118 L 555 152 L 572 152" fill="none" stroke="#5f6b68" stroke-width="1" marker-end="url(#arrow)" />
+    <path d="M 285 456 L 285 484" fill="none" stroke="#5f6b68" stroke-width="1" marker-end="url(#arrow)" />
+    <path d="M 788 280 L 788 310" fill="none" stroke="#5f6b68" stroke-width="1" marker-end="url(#arrow)" />
+    <path d="M 538 596 L 572 596" fill="none" stroke="#5f6b68" stroke-width="1" marker-end="url(#arrow)" />
+  </svg>`
+}
+
+function renderPane(innerMode, title, subtitle) {
+  const systemsHtml = state.systems.map(sys => renderSystemNode(sys, innerMode)).join('')
+  return `<section class="board-pane">
+    <div class="pane-badge"><strong>${title}</strong><span>${subtitle}</span></div>
+    <div class="scene-viewport">
+      ${renderEdges()}
+      ${systemsHtml}
+    </div>
+  </section>`
+}
+
+function wheelIconSvg() {
+  return `<svg width="11" height="11" viewBox="0 0 16 16" aria-hidden="true">
+    <path d="M8 1a7 7 0 0 1 6.06 3.5L8 8Z" fill="#b0513c"/>
+    <path d="M14.06 4.5A7 7 0 0 1 14.06 11.5L8 8Z" fill="#a06a34"/>
+    <path d="M14.06 11.5A7 7 0 0 1 8 15L8 8Z" fill="#5a7d4f"/>
+    <path d="M8 15A7 7 0 0 1 1.94 11.5L8 8Z" fill="#3c7d76"/>
+    <path d="M1.94 11.5A7 7 0 0 1 1.94 4.5L8 8Z" fill="#3b6ea5"/>
+    <path d="M1.94 4.5A7 7 0 0 1 8 1L8 8Z" fill="#7b528c"/>
+    <circle cx="8" cy="8" r="2.2" fill="#efede6" stroke="#46534e" stroke-width="1"/>
+  </svg>`
+}
+
+function renderSwatchStrip(sys, includeHistory) {
+  const historyToShow = includeHistory ? state.history.slice(0, 4) : []
+  return `<div class="swatch-strip" role="group" aria-label="System color">
+    <button type="button" class="swatch-dot reset" data-pick-color="" title="Default (by depth / parent)" aria-pressed="${sys.color === null}"></button>
+    ${SWATCHES.map(sw => `
+      <button type="button" class="swatch-dot" data-pick-color="${sw.hex}" title="${sw.title} (${sw.hex})"
+        style="background:${sw.hex}" aria-pressed="${(sys.color || '').toLowerCase() === sw.hex}"></button>
+    `).join('')}
+    ${historyToShow.map(hex => `
+      <button type="button" class="swatch-dot" data-pick-color="${hex}" title="Saved custom (${hex})"
+        style="background:${hex}" aria-pressed="${(sys.color || '').toLowerCase() === hex.toLowerCase()}"></button>
+    `).join('')}
+    <button type="button" class="swatch-dot wheel-trigger" data-open-wheel="true" title="Open custom color wheel…" aria-label="Open custom color wheel">${wheelIconSvg()}</button>
+  </div>`
+}
+
+function bindSwatchClicks(container, sysId) {
+  for (const btn of container.querySelectorAll('[data-pick-color]')) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      const hex = btn.getAttribute('data-pick-color')
+      const target = state.systems.find(s => s.id === sysId)
+      if (!target) return
+      target.color = hex || null
+      renderAll()
+      if (!document.getElementById('ctx-menu').hidden) openContextMenuFor(sysId)
+    })
+  }
+  for (const btn of container.querySelectorAll('[data-open-wheel]')) {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation()
+      openColorWheelPopover(sysId, btn.getBoundingClientRect())
+    })
+  }
+}
+
+function renderStage() {
+  const stage = document.getElementById('stage')
+  if (state.innerMode === 'split') {
+    stage.innerHTML =
+      renderPane('tonal', 'Tonal Family', 'Inner systems inherit parent hue + step darker') +
+      renderPane('distinct', 'Distinct Inner', 'Each inner system takes its own hue')
+  } else if (state.innerMode === 'tonal') {
+    stage.innerHTML = renderPane('tonal', '15% Tinted Fill + Tonal Family', 'Uncolored subsystems step deeper in the parent hue; explicit override still works')
+  } else if (state.innerMode === 'neutral') {
+    stage.innerHTML = renderPane('neutral', '15% Tinted Fill + Neutral Inner', 'Only colored systems tint; uncolored inner systems stay neutral depth gray')
+  } else {
+    stage.innerHTML = renderPane('distinct', '15% Tinted Fill + Distinct Inner', 'Inner systems carry their own hues inside the parent')
+  }
+
+  for (const el of stage.querySelectorAll('[data-system-id]')) {
+    el.addEventListener('click', (e) => {
+      e.stopPropagation()
+      closeContextMenu()
+      state.selectedId = el.getAttribute('data-system-id')
+      renderAll()
+    })
+    el.addEventListener('contextmenu', (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      const id = el.getAttribute('data-system-id')
+      state.selectedId = id
+      renderAll()
+      openContextMenuFor(id, e.clientX, e.clientY)
+    })
+  }
+}
+
+function renderInspector() {
+  const sys = state.systems.find(s => s.id === state.selectedId) || state.systems[0]
+  const body = document.getElementById('inspector-body')
+  const historyHtml = state.history.map(hex => `
+    <button type="button" class="swatch-dot" data-pick-color="${hex}" title="Saved ${hex}"
+      style="background:${hex}" aria-pressed="${(sys.color || '').toLowerCase() === hex.toLowerCase()}"></button>
+  `).join('')
+
+  body.innerHTML = `
+    <div class="inspector-identity">
+      <div class="inspector-kicker">Selected system</div>
+      <h2>${sys.name}</h2>
+      <p>${sys.description}</p>
+    </div>
+
+    <section class="inspector-section">
+      <h3>General</h3>
+      <div class="inspector-section__content">
+        <div class="prop-table">
+          <div class="prop-row"><span>Files</span><strong>${sys.files.length}</strong></div>
+          <div class="prop-row"><span>Depth</span><strong>${sys.depth}</strong></div>
+          <div class="prop-row"><span>Color</span>${renderSwatchStrip(sys, false)}</div>
+          ${state.history.length > 0 ? `
+            <div class="recent-row">
+              <span class="recent-row__label">Recent</span>
+              <div class="swatch-strip">${historyHtml}</div>
+            </div>
+          ` : ''}
+        </div>
+        <div class="hint-box">
+          Click the <strong>color wheel</strong> icon in Properties or right-click any system on the canvas to open the Ambio color wheel with RGB, Hex, and saved history.
+        </div>
+      </div>
+    </section>
+  `
+  bindSwatchClicks(body, sys.id)
+}
+
+let lastMenuPos = { x: 300, y: 180 }
+function openContextMenuFor(sysId, x, y) {
+  const sys = state.systems.find(s => s.id === sysId)
+  if (!sys) return
+  if (typeof x === 'number' && typeof y === 'number') lastMenuPos = { x, y }
+  const menu = document.getElementById('ctx-menu')
+  menu.innerHTML = `
+    <button type="button">Properties</button>
+    <button type="button">Zoom to System</button>
+    <button type="button">Copy Name</button>
+    <hr />
+    <div class="ambio-context-menu__color-row">
+      <span>Color</span>
+      ${renderSwatchStrip(sys, true)}
+    </div>
+    <hr />
+    <button type="button">New Sheet from Selection…</button>
+    <button type="button">Split System…</button>
+    <button type="button">Ungroup</button>
+    <button type="button" class="ambio-context-menu__danger">Delete ${sys.name}'s Code…</button>
+  `
+  menu.hidden = false
+  const rect = menu.getBoundingClientRect()
+  menu.style.left = `${Math.max(8, Math.min(lastMenuPos.x, window.innerWidth - rect.width - 8))}px`
+  menu.style.top = `${Math.max(8, Math.min(lastMenuPos.y, window.innerHeight - rect.height - 8))}px`
+  bindSwatchClicks(menu, sysId)
+}
+
+function closeContextMenu() {
+  document.getElementById('ctx-menu').hidden = true
+}
+
+// ─── Stylized Ambio Color Wheel Logic ───────────────────────────────────────
+const wheelCanvas = document.getElementById('cwp-wheel')
+const wheelCtx = wheelCanvas.getContext('2d')
+const wheelPopover = document.getElementById('color-wheel-popover')
+const valBar = document.getElementById('cwp-val-bar')
+const valThumb = document.getElementById('cwp-val-thumb')
+const reticle = document.getElementById('cwp-reticle')
+const hexInput = document.getElementById('cwp-hex')
+const rInput = document.getElementById('cwp-r')
+const gInput = document.getElementById('cwp-g')
+const bInput = document.getElementById('cwp-b')
+
+function drawWheel() {
+  const w = wheelCanvas.width
+  const h = wheelCanvas.height
+  const cx = w / 2
+  const cy = h / 2
+  const radius = w / 2 - 2
+  const img = wheelCtx.createImageData(w, h)
+  const data = img.data
+  const val = state.hsv.v
+
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const dx = x - cx
+      const dy = y - cy
+      const dist = Math.hypot(dx, dy)
+      const idx = (y * w + x) * 4
+      if (dist <= radius) {
+        let angle = (Math.atan2(dy, dx) * 180) / Math.PI
+        if (angle < 0) angle += 360
+        const sat = Math.min(1, dist / radius)
+        const { r, g, b } = hsvToRgb(angle, sat, val)
+        data[idx] = r
+        data[idx + 1] = g
+        data[idx + 2] = b
+        // Smooth 1px edge antialias
+        data[idx + 3] = dist > radius - 1 ? Math.round((radius - dist) * 255) : 255
+      } else {
+        data[idx + 3] = 0
+      }
+    }
+  }
+  wheelCtx.putImageData(img, 0, 0)
+  // Crisp hairline ring matching Ambio's drafting border
+  wheelCtx.beginPath()
+  wheelCtx.arc(cx, cy, radius, 0, Math.PI * 2)
+  wheelCtx.strokeStyle = '#5f6b68'
+  wheelCtx.lineWidth = 1
+  wheelCtx.stroke()
+}
+
+function syncWheelControls(liveUpdateSystem = true) {
+  const { h, s, v } = state.hsv
+  const { r, g, b } = hsvToRgb(h, s, v)
+  const hex = rgbToHex(r, g, b)
+
+  drawWheel()
+
+  // Position reticle inside .cwp-wheel-wrap (6px padding + 168px canvas)
+  const cx = 6 + wheelCanvas.width / 2
+  const cy = 6 + wheelCanvas.height / 2
+  const radius = wheelCanvas.width / 2 - 2
+  const rad = (h * Math.PI) / 180
+  reticle.style.left = `${cx + Math.cos(rad) * s * radius}px`
+  reticle.style.top = `${cy + Math.sin(rad) * s * radius}px`
+
+  // Value bar gradient from full brightness hue+sat to black
+  const topRgb = hsvToRgb(h, s, 1)
+  valBar.style.background = `linear-gradient(to bottom, ${rgbToHex(topRgb.r, topRgb.g, topRgb.b)}, #000000)`
+  valThumb.style.top = `${(1 - v) * 100}%`
+
+  document.getElementById('cwp-raw-box').style.background = hex
+  document.getElementById('cwp-tint-box').style.background = `color-mix(in srgb, ${hex} ${TINT_PCT}%, #cccdc4)`
+
+  if (document.activeElement !== hexInput) hexInput.value = hex.toUpperCase()
+  if (document.activeElement !== rInput) rInput.value = r
+  if (document.activeElement !== gInput) gInput.value = g
+  if (document.activeElement !== bInput) bInput.value = b
+
+  if (liveUpdateSystem && state.wheelTargetId) {
+    const sys = state.systems.find(item => item.id === state.wheelTargetId)
+    if (sys) {
+      sys.color = hex
+      renderStage()
+      renderInspector()
+    }
+  }
+}
+
+function renderPopoverHistory() {
+  const list = document.getElementById('cwp-history-list')
+  document.getElementById('cwp-history-count').textContent = `${state.history.length} / 8`
+  if (state.history.length === 0) {
+    list.innerHTML = `<span class="cwp-history-empty">Custom colors you apply appear here.</span>`
+    return
+  }
+  const currentHex = (() => {
+    const { r, g, b } = hsvToRgb(state.hsv.h, state.hsv.s, state.hsv.v)
+    return rgbToHex(r, g, b).toLowerCase()
+  })()
+  list.innerHTML = state.history.map(hex => `
+    <button type="button" class="swatch-dot" data-history-hex="${hex}" title="${hex}"
+      style="background:${hex}" aria-pressed="${hex.toLowerCase() === currentHex}"></button>
+  `).join('')
+
+  for (const btn of list.querySelectorAll('[data-history-hex]')) {
+    btn.addEventListener('click', () => {
+      const rgb = parseHex(btn.getAttribute('data-history-hex'))
+      if (!rgb) return
+      state.hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
+      syncWheelControls(true)
+      renderPopoverHistory()
+    })
+  }
+}
+
+function openColorWheelPopover(sysId, anchorRect) {
+  const sys = state.systems.find(s => s.id === sysId)
+  if (!sys) return
+  state.wheelTargetId = sysId
+  state.wheelPriorColor = sys.color
+  const initialHex = sys.color || SYSTEM_PALETTE[sys.depth % SYSTEM_PALETTE.length]
+  const rgb = parseHex(initialHex) || { r: 59, g: 110, b: 165 }
+  state.hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
+
+  wheelPopover.hidden = false
+  const rect = wheelPopover.getBoundingClientRect()
+  const left = Math.max(8, Math.min(anchorRect.left - rect.width - 8, window.innerWidth - rect.width - 8))
+  const top = Math.max(54, Math.min(anchorRect.top - 40, window.innerHeight - rect.height - 8))
+  wheelPopover.style.left = `${left < 8 ? anchorRect.right + 8 : left}px`
+  wheelPopover.style.top = `${top}px`
+
+  syncWheelControls(false)
+  renderPopoverHistory()
+}
+
+function closeColorWheelPopover(revert) {
+  if (wheelPopover.hidden) return
+  if (revert && state.wheelTargetId) {
+    const sys = state.systems.find(s => s.id === state.wheelTargetId)
+    if (sys) {
+      sys.color = state.wheelPriorColor
+      renderAll()
+    }
+  }
+  wheelPopover.hidden = true
+  state.wheelTargetId = null
+}
+
+function pickWheelPoint(clientX, clientY) {
+  const rect = wheelCanvas.getBoundingClientRect()
+  const cx = rect.width / 2
+  const cy = rect.height / 2
+  const radius = rect.width / 2 - 2
+  const dx = clientX - rect.left - cx
+  const dy = clientY - rect.top - cy
+  let angle = (Math.atan2(dy, dx) * 180) / Math.PI
+  if (angle < 0) angle += 360
+  const sat = Math.min(1, Math.hypot(dx, dy) / radius)
+  state.hsv.h = angle
+  state.hsv.s = sat
+  syncWheelControls(true)
+}
+
+let draggingWheel = false
+wheelCanvas.addEventListener('pointerdown', (e) => {
+  draggingWheel = true
+  wheelCanvas.setPointerCapture(e.pointerId)
+  pickWheelPoint(e.clientX, e.clientY)
+})
+wheelCanvas.addEventListener('pointermove', (e) => { if (draggingWheel) pickWheelPoint(e.clientX, e.clientY) })
+wheelCanvas.addEventListener('pointerup', () => { draggingWheel = false })
+
+function pickValPoint(clientY) {
+  const rect = valBar.getBoundingClientRect()
+  const ratio = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height))
+  state.hsv.v = 1 - ratio
+  syncWheelControls(true)
+}
+
+let draggingVal = false
+valBar.addEventListener('pointerdown', (e) => {
+  draggingVal = true
+  valBar.setPointerCapture(e.pointerId)
+  pickValPoint(e.clientY)
+})
+valBar.addEventListener('pointermove', (e) => { if (draggingVal) pickValPoint(e.clientY) })
+valBar.addEventListener('pointerup', () => { draggingVal = false })
+
+hexInput.addEventListener('input', () => {
+  const rgb = parseHex(hexInput.value)
+  if (!rgb) return
+  state.hsv = rgbToHsv(rgb.r, rgb.g, rgb.b)
+  syncWheelControls(true)
+})
+
+for (const input of [rInput, gInput, bInput]) {
+  input.addEventListener('input', () => {
+    const r = Math.max(0, Math.min(255, Number(rInput.value) || 0))
+    const g = Math.max(0, Math.min(255, Number(gInput.value) || 0))
+    const b = Math.max(0, Math.min(255, Number(bInput.value) || 0))
+    state.hsv = rgbToHsv(r, g, b)
+    syncWheelControls(true)
+  })
+}
+
+document.getElementById('cwp-save').addEventListener('click', () => {
+  const { r, g, b } = hsvToRgb(state.hsv.h, state.hsv.s, state.hsv.v)
+  const hex = rgbToHex(r, g, b).toLowerCase()
+  if (!SWATCHES.some(sw => sw.hex.toLowerCase() === hex)) {
+    state.history = [hex, ...state.history.filter(h => h.toLowerCase() !== hex)].slice(0, 8)
+    saveHistory(state.history)
+  }
+  if (state.wheelTargetId) {
+    const sys = state.systems.find(s => s.id === state.wheelTargetId)
+    if (sys) sys.color = hex
+  }
+  wheelPopover.hidden = true
+  state.wheelTargetId = null
+  renderAll()
+  if (!document.getElementById('ctx-menu').hidden) openContextMenuFor(state.selectedId)
+})
+
+document.getElementById('cwp-cancel').addEventListener('click', () => closeColorWheelPopover(true))
+document.getElementById('cwp-close').addEventListener('click', () => closeColorWheelPopover(true))
+
+function renderAll() {
+  renderStage()
+  renderInspector()
+}
+
+for (const btn of document.querySelectorAll('[data-inner]')) {
+  btn.addEventListener('click', () => {
+    state.innerMode = btn.getAttribute('data-inner')
+    for (const other of document.querySelectorAll('[data-inner]')) {
+      other.setAttribute('aria-pressed', String(other === btn))
+    }
+    renderAll()
+  })
+}
+
+document.getElementById('card-head-toggle').addEventListener('click', (e) => {
+  state.neutralCards = !state.neutralCards
+  e.currentTarget.setAttribute('aria-pressed', String(state.neutralCards))
+  renderStage()
+})
+
+document.getElementById('collapse-toggle').addEventListener('click', (e) => {
+  state.collapsed = !state.collapsed
+  e.currentTarget.setAttribute('aria-pressed', String(state.collapsed))
+  renderStage()
+})
+
+document.getElementById('menu-preview-btn').addEventListener('click', (e) => {
+  e.stopPropagation()
+  const menu = document.getElementById('ctx-menu')
+  if (!menu.hidden) { closeContextMenu(); return }
+  const node = document.querySelector(`[data-system-id="${state.selectedId}"]`)
+  const rect = node ? node.getBoundingClientRect() : { left: 260, top: 160 }
+  openContextMenuFor(state.selectedId, rect.left + 80, rect.top + 48)
+})
+
+window.addEventListener('mousedown', (e) => {
+  const menu = document.getElementById('ctx-menu')
+  if (!menu.hidden && !menu.contains(e.target) && !wheelPopover.contains(e.target)) {
+    closeContextMenu()
+  }
+  if (!wheelPopover.hidden && !wheelPopover.contains(e.target) && !e.target.closest('[data-open-wheel]')) {
+    closeColorWheelPopover(false)
+  }
+})
+window.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') {
+    if (!wheelPopover.hidden) closeColorWheelPopover(true)
+    else closeContextMenu()
+  }
+})
+
+renderAll()
+</script>
+</body>
+</html>

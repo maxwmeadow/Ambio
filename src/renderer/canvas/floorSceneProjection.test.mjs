@@ -158,3 +158,30 @@ test('presentationScale carries no world-scale term, so depth is counted once', 
   assert.equal(nodes[0].data.presentationScale, 1)
   assert.equal(nodes[1].data.presentationScale, 1)
 })
+
+test('projects custom system colors and tonal family inheritance onto system nodes', () => {
+  const rootGeometry = geometry(0, 0, 620, 420, 1)
+  const nestedGeometry = geometry(20, 40, 320, 220, 0.5)
+  const nodes = projectFloorNodes({
+    systems: [
+      { id: 'root', name: 'Billing', parentId: null, source: 'user', color: '#3b6ea5', description: null, agentNotes: null, width: 620, height: 420 },
+      { id: 'nested', name: 'Stripe', parentId: 'root', source: 'user', color: null, description: null, agentNotes: null, width: 320, height: 220 },
+    ],
+    files: [],
+    infraNodes: [],
+    descriptors: [
+      { id: 'root', nodeType: 'system', parentId: null, depth: 0, geometry: rootGeometry, worldScale: 1, contentScale: 1 },
+      { id: 'nested', nodeType: 'system', parentId: 'root', depth: 1, geometry: nestedGeometry, worldScale: 0.5, contentScale: 0.5 },
+    ],
+    siblingsByParent: new Map([[null, ['root']], ['root', ['nested']]]),
+    geometryById: new Map([['root', rootGeometry], ['nested', nestedGeometry]]),
+    worldScaleById: new Map([['root', 1], ['nested', 0.5]]),
+    contentScaleById: new Map([['root', 1], ['nested', 0.5]]),
+    currentZoom: 1,
+  })
+
+  assert.equal(nodes[0].data.color, '#3b6ea5')
+  assert.equal(nodes[0].data.tintPercent, 15)
+  assert.equal(nodes[1].data.color, '#3b6ea5')
+  assert.equal(nodes[1].data.tintPercent, 22)
+})

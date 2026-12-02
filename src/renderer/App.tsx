@@ -6,6 +6,7 @@ import { AmbioCanvas } from './canvas/AmbioCanvas'
 import { subscribeToDeltaRefresh } from './canvas/deltaRefresh'
 import { Toolbar } from './components/Toolbar'
 import { DetailPanel } from './components/DetailPanel'
+import { SystemColorWheelHost } from './components/SystemColorPicker'
 import { DocumentsPanel } from './components/DocumentsPanel'
 import { BinDragGhostLayer } from './components/BinDragGhostLayer'
 import { SearchBar } from './components/SearchBar'
@@ -1136,6 +1137,7 @@ export default function App() {
 
           {/* Detail panel (right side) */}
           {panels.detailPanel && <DetailPanel />}
+          <SystemColorWheelHost />
 
           {/* Raises a decision when an agent asks to override a runtime value */}
           <InjectConfirmBanner />

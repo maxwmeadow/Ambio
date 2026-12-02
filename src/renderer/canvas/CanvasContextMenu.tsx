@@ -1,4 +1,5 @@
-import { ContextMenu, type ContextMenuEntry, type ContextMenuItem } from '../components/ContextMenu'
+import { ContextMenu, type AnyContextMenuEntry, type ContextMenuItem } from '../components/ContextMenu'
+import { SystemColorStrip } from '../components/SystemColorPicker'
 import { startSplitSheet, systemPath } from './splitSystem.ts'
 import { emitCommand } from '../app/commands'
 import { COMMANDS } from '../../shared/appMenu'
@@ -35,17 +36,18 @@ interface Props {
 }
 
 type Item = ContextMenuItem
-type Entry = ContextMenuEntry
+type Entry = AnyContextMenuEntry
 
 /** Right-click menu for the live canvas. */
 export function CanvasContextMenu({ x, y, target, onClose, onShowDetails, onZoomTo, floorEdits }: Props) {
-  return <ContextMenu x={x} y={y} entries={buildEntries(target, onShowDetails, onZoomTo, floorEdits, { x, y })} onClose={onClose} />
+  return <ContextMenu x={x} y={y} entries={buildEntries(target, onShowDetails, onZoomTo, onClose, floorEdits, { x, y })} onClose={onClose} />
 }
 
 function buildEntries(
   target: CanvasContextTarget,
   onShowDetails: (id: string) => void,
   onZoomTo: (id: string) => void,
+  onClose: () => void,
   floorEdits?: Props['floorEdits'],
   at: { x: number; y: number } = { x: 0, y: 0 },
 ): Entry[] {
@@ -107,6 +109,26 @@ function buildEntries(
       { label: 'Properties', run: () => onShowDetails(system.id) },
       { label: 'Zoom to System', run: () => onZoomTo(system.id) },
       { label: 'Copy Name', run: () => copyText(system.name) },
+      ...(floorEdits && workspaceId ? [
+        'separator' as const,
+        {
+          kind: 'custom' as const,
+          render: () => (
+            <div className="ambio-context-menu__color-row">
+              <span>Color</span>
+              <SystemColorStrip
+                workspaceId={workspaceId}
+                systemId={system.id}
+                systemName={system.name}
+                color={system.color}
+                depth={system.depth}
+                includeHistory
+                onPicked={onClose}
+              />
+            </div>
+          ),
+        },
+      ] : []),
       ...(floorEdits ? [
         'separator' as const,
         { label: 'New Sheet from Selection…', run: () => floorEdits.newSheetFrom(system.id) },

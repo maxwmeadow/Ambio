@@ -471,10 +471,15 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   )
 
   // Opaque panel fill per depth - deeper nesting sits one step "higher" on the board.
+  // Systems with an explicit color (or inheriting a colored parent's tonal family)
+  // tint the panel wash while keeping depth stepping intact.
   const basePanelBg = `var(--panel-${Math.min(depth ?? 0, 3)})`
+  const tintPercent = d.tintPercent ?? 0
   const panelBg = isDeploymentBoundary
     ? `color-mix(in srgb, ${color} 12%, ${basePanelBg})`
-    : basePanelBg
+    : tintPercent > 0
+      ? `color-mix(in srgb, ${color} ${tintPercent}%, ${basePanelBg})`
+      : basePanelBg
 
   const dimmed = !!(d as any).dimmed
 
