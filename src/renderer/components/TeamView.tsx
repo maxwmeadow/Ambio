@@ -100,7 +100,8 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <strong title={task.title}>{task.title}</strong>
       <span className="ambio-team__state" data-state={task.state} role="status">{taskStateText(task)}</span>
     </header>
-    <p className="ambio-team__who">{attempt ? names(attempt.member) : 'Choosing an agent'}{handoff && <span> {handoff}</span>}</p>
+    {/* A task that changed hands says who ran out and who continued; otherwise who is doing it. */}
+    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}</p>
     {attempt && (attempt.threadId.startsWith('chat:')
       ? <ChatTaskActivity conversationId={attempt.threadId.slice('chat:'.length)} label={names(attempt.member)} working={live(task)} />
       : <CliTaskActivity threadId={attempt.threadId} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)}

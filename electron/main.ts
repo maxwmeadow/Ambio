@@ -2430,7 +2430,26 @@ function setupIPC(): void {
     changed: (workspaceId, sessions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions }) },
     teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
   }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
-  teamEndpoint = new TeamEndpoint(teamEngine)
+  // A lead whose Ambio server comes from its client's own settings finds the
+  // endpoint through a file and is matched to its running turn by client and folder.
+  const within = (child: string, parent: string) => {
+    const key = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    return key(child) === key(parent) || key(child).startsWith(`${key(parent)}/`)
+  }
+  teamEndpoint = new TeamEndpoint(teamEngine, {
+    discoveryFile: join(CONFIG_DIR, 'team-endpoint.json'),
+    findLead: (host, cwd) => {
+      // Only when this client has exactly one turn running in this folder and it
+      // is a lead's: a task of the same client there must never get the lead's token.
+      const workspaces = new Set(teamEngine!.leadSessions().map(session => session.workspaceId))
+      const running = [...workspaces].flatMap(workspaceId => deliveryRunner.list(workspaceId))
+        .filter(run => run.hostId === host && ['starting', 'running', 'stopping'].includes(run.state) && within(cwd, run.rootPath))
+      if (running.length !== 1) return undefined
+      const found = running[0].threadId ? teamEngine!.ofThread(running[0].workspaceId, running[0].threadId) : undefined
+      return found && !found.task ? found.session : undefined
+    },
+  })
+  app.on('will-quit', () => teamEndpoint?.stop())
   void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})
   // Tasks waiting for a usage reset are looked at every minute (AGENT_TEAMS_PLAN §6.3).
   setInterval(() => { void teamEngine?.resumeWaiting().catch(() => {}) }, 60_000).unref()

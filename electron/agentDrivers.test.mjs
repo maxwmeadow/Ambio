@@ -649,3 +649,18 @@ test('any client whose error says it ran out is out of usage, with no client-spe
   assert.equal(run.failure?.class, 'usage_limit')
   assert.ok(Date.parse(run.failure.resetAt) > Date.now())
 })
+
+test("a team's lead gets the team endpoint on the Ambio server Ambio configures for its turn; nobody else does", () => {
+  const team = { url: 'http://127.0.0.1:5', token: 'lead-token' }
+  // Clients Ambio configures per turn. ACP clients get it with their session (main.ts);
+  // clients whose Ambio server comes from their own settings claim it (TeamEndpoint discovery).
+  for (const host of ['claude-code', 'codex', 'copilot-cli']) {
+    const lead = deliveryPlan(host, mcp, 'ws', 'Plan the widget', { team })
+    const plain = deliveryPlan(host, mcp, 'ws', 'Plan the widget')
+    const text = JSON.stringify(lead)
+    assert.ok(text.includes('lead-token') && text.includes('AMBIO_TEAM_URL'), `${host} passes the team endpoint to Ambio's server`)
+    assert.ok(!JSON.stringify(plain).includes('AMBIO_TEAM'), `${host} gives no team tool to a conversation that does not lead one`)
+  }
+  const mapping = deliveryPlan('claude-code', mcp, 'ws', 'Map it', { team, mapping: { attempt: { id: 'a' }, token: 't' } })
+  assert.ok(!JSON.stringify(mapping).includes('AMBIO_TEAM'), 'a mapping turn never leads a team')
+})

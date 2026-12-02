@@ -834,8 +834,25 @@ const MAPPING_EDIT_SYSTEMS = {
 // §7.2). Only a lead's server has the endpoint, so no other session pays for
 // the tool. Ambio chat's harness serves every conversation in a project, so
 // its calls name their session, and OpenCode shows the tool only to a lead.
-const TEAM_URL = process.env.AMBIO_TEAM_URL ?? ''
-const TEAM_TOKEN = process.env.AMBIO_TEAM_TOKEN ?? ''
+let TEAM_URL = process.env.AMBIO_TEAM_URL ?? ''
+let TEAM_TOKEN = process.env.AMBIO_TEAM_TOKEN ?? ''
+// A server started from the client's own MCP settings (Cursor, Antigravity's
+// print route) has no endpoint of its own: it asks Ambio whether its client's
+// running turn in this folder leads a team. Once, before the tools are listed.
+// A server Ambio started for a turn knows its thread and was given an endpoint if it leads.
+const teamReady = TEAM_URL || mappingAttemptId || process.env.AMBIO_THREAD_ID || agentHostId === 'unknown' ? Promise.resolve() : (async () => {
+  try {
+    const found = JSON.parse(fs.readFileSync(join(homedir(), '.ambio', 'team-endpoint.json'), 'utf8')) as { url?: string; token?: string }
+    if (!found.url || !found.token) return
+    const response = await globalThis.fetch(`${found.url}/team/claim`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${found.token}` },
+      body: JSON.stringify({ host: agentHostId, cwd: process.cwd() }), signal: AbortSignal.timeout(1500),
+    })
+    if (!response.ok) return
+    const claimed = await response.json() as { token?: string }
+    if (claimed.token) { TEAM_URL = found.url; TEAM_TOKEN = claimed.token }
+  } catch { /* Ambio is closed, or no team here */ }
+})()
 const TEAM_TOOL = {
   name: 'team',
   description: 'Lead your Ambio team. roles: the roles you can hand work to (call once). delegate: start a task for a role with a self-contained brief; it runs on its own and its result comes back to you as a message, so do not poll. status: one task or all. send: a follow-up to a task. cancel: stop a task.',
@@ -873,12 +890,15 @@ async function teamCall(args: Record<string, any>) {
   }
 }
 
-server.setRequestHandler(ListToolsRequestSchema, async () => ({
-  tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
-    ...tool,
-    ...(tool.name === 'edit_systems' ? MAPPING_EDIT_SYSTEMS : {}),
-  })) : TEAM_URL && TEAM_TOKEN ? [...CORE_TOOLS, TEAM_TOOL] : CORE_TOOLS,
-}))
+server.setRequestHandler(ListToolsRequestSchema, async () => {
+  await teamReady
+  return {
+    tools: mappingAttemptId ? CORE_TOOLS.filter(tool => MAPPING_TOOLS.has(tool.name)).map(tool => ({
+      ...tool,
+      ...(tool.name === 'edit_systems' ? MAPPING_EDIT_SYSTEMS : {}),
+    })) : TEAM_URL && TEAM_TOKEN ? [...CORE_TOOLS, TEAM_TOOL] : CORE_TOOLS,
+  }
+})
 
 // ─── Tool execution ────────────────────────────────────────────────────────
 

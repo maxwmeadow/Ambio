@@ -22,7 +22,7 @@ const entry = join(root, 'mcp', 'ambio-mcp.ts')
 
 async function connect(home, cwd, extra) {
   const env = { ...process.env, HOME: home, USERPROFILE: home, AMBIO_ACTIVE_PROJECT: join(home, 'data', 'active_project.json'), AMBIO_WORKSPACE_ID: 'team-fixture', ...extra }
-  for (const key of ['AMBIO_API_URL', 'AMBIO_API_TOKEN', 'AMBIO_API_TOKEN_FILE', 'AMBIO_SELF_TEST', 'AMBIO_MAPPING_ATTEMPT', ...(extra.AMBIO_TEAM_URL ? [] : ['AMBIO_TEAM_URL', 'AMBIO_TEAM_TOKEN'])]) if (!(key in extra)) delete env[key]
+  for (const key of ['AMBIO_API_URL', 'AMBIO_API_TOKEN', 'AMBIO_API_TOKEN_FILE', 'AMBIO_SELF_TEST', 'AMBIO_MAPPING_ATTEMPT', 'AMBIO_THREAD_ID', ...(extra.AMBIO_TEAM_URL ? [] : ['AMBIO_TEAM_URL', 'AMBIO_TEAM_TOKEN'])]) if (!(key in extra)) delete env[key]
   const transport = new StdioClientTransport({ command, args: ['mcp-run', process.execPath, entry, '--ambio-host=claude-code'], cwd, env })
   const client = new Client({ name: 'ambio-team-tool-test', version: '1' })
   await client.connect(transport, { timeout: 8000 })
@@ -51,7 +51,13 @@ test('only a team lead\'s server offers the team tool, and a delegation reaches 
     steer: async () => false, working: () => false, stop: async () => {}, available: () => true,
     name: member => `${member.client}${member.model ? ` ${member.model}` : ''}`,
   }, () => new Set(['claude-code', 'codex', 'antigravity-cli', 'ambio-chat']))
-  const endpoint = new TeamEndpoint(engine)
+  // Ambio's answer to "which lead is running here?", for servers started from a client's own settings.
+  let leadHere = false
+  const claims = []
+  const endpoint = new TeamEndpoint(engine, {
+    discoveryFile: join(home, '.ambio', 'team-endpoint.json'),
+    findLead: (host, folder) => { claims.push({ host, folder }); return leadHere && host === 'claude-code' ? engine.leadSessions()[0] : undefined },
+  })
   t.after(async () => {
     endpoint.stop(); engine.dispose()
     await shutDaemon(home)
@@ -95,6 +101,26 @@ test('only a team lead\'s server offers the team tool, and a delegation reaches 
     const refused = await lead.callTool({ name: 'team', arguments: { op: 'delegate', role: 'nobody', task: 'x' } }, undefined, { timeout: 15_000 })
     assert.equal(refused.isError, true)
   } finally { await lead.close() }
+
+  // A server from the client's own settings (Cursor, Antigravity's print route) has no
+  // endpoint: it finds Ambio through the discovery file and is told which lead it serves.
+  leadHere = true
+  const settings = await connect(home, cwd, {})
+  try {
+    const { tools } = await settings.listTools(undefined, { timeout: 8000 })
+    assert.ok(tools.some(tool => tool.name === 'team'), 'a lead found through the discovery file gets the tool')
+    assert.deepEqual(claims.at(-1), { host: 'claude-code', folder: cwd })
+    const roles = JSON.parse((await settings.callTool({ name: 'team', arguments: { op: 'roles' } }, undefined, { timeout: 15_000 })).content[0].text)
+    assert.equal(roles.team, 'Opus lead')
+  } finally { await settings.close() }
+  // A server Ambio started for a turn knows its thread, and never asks.
+  const asked = claims.length
+  const started = await connect(home, cwd, { AMBIO_THREAD_ID: 'task-thread-1' })
+  try {
+    const { tools } = await started.listTools(undefined, { timeout: 8000 })
+    assert.ok(!tools.some(tool => tool.name === 'team'), "a task never claims its lead's tool")
+    assert.equal(claims.length, asked)
+  } finally { await started.close() }
 
   const stranger = await connect(home, cwd, { AMBIO_TEAM_URL: url, AMBIO_TEAM_TOKEN: 'not-a-token' })
   try {

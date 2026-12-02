@@ -108,6 +108,9 @@ export class TeamEngine {
 
   // ─── Sessions ──────────────────────────────────────────────────────────────
 
+  /** Every lead session in the projects open in this run of Ambio. */
+  leadSessions(): TeamSession[] { return [...this.sessions.values()].flat() }
+
   sessionsOf(workspaceId: string): TeamSession[] {
     let sessions = this.sessions.get(workspaceId)
     if (!sessions) {
@@ -552,13 +555,27 @@ export class TeamEngine {
  * its own session; Ambio chat's harness gets one per project and names the
  * session in each call. Nothing else can reach a team.
  */
+export interface TeamEndpointOptions {
+  /**
+   * Where a lead's Ambio server, started from its client's own MCP settings
+   * rather than by Ambio, finds the endpoint (Cursor, Antigravity's print
+   * route). Readable only by this user, like the daemon's token.
+   */
+  discoveryFile?: string
+  /** The lead session a client's running turn in this folder belongs to, when exactly one does. */
+  findLead?: (host: string, cwd: string) => TeamSession | undefined
+}
+
 export class TeamEndpoint {
   private server?: http.Server
   private url = ''
   private tokens = new Map<string, { sessionId?: string; workspaceId: string }>()
   private readonly engine: TeamEngine
+  private readonly options: TeamEndpointOptions
+  /** Lets a server found through the discovery file ask which lead it serves, nothing more. */
+  private readonly discovery = randomBytes(24).toString('hex')
 
-  constructor(engine: TeamEngine) { this.engine = engine }
+  constructor(engine: TeamEngine, options: TeamEndpointOptions = {}) { this.engine = engine; this.options = options }
 
   async start(): Promise<string> {
     if (this.url) return this.url
@@ -566,6 +583,7 @@ export class TeamEndpoint {
     await new Promise<void>(resolve => this.server!.listen(0, '127.0.0.1', () => resolve()))
     const address = this.server.address() as { port: number }
     this.url = `http://127.0.0.1:${address.port}`
+    if (this.options.discoveryFile) write(this.options.discoveryFile, { url: this.url, token: this.discovery })
     return this.url
   }
 
@@ -597,10 +615,18 @@ export class TeamEndpoint {
   private async handle(request: http.IncomingMessage, response: http.ServerResponse) {
     const reply = (status: number, body: unknown) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)) }
     try {
-      if (request.method !== 'POST' || request.url !== '/team') return reply(404, { error: 'Not found.' })
+      if (request.method !== 'POST' || (request.url !== '/team' && request.url !== '/team/claim')) return reply(404, { error: 'Not found.' })
       let raw = ''
       for await (const chunk of request) { raw += chunk; if (raw.length > 256 * 1024) return reply(413, { error: 'Too large.' }) }
       const body = JSON.parse(raw || '{}')
+      if (request.url === '/team/claim') {
+        // A server found through the discovery file: the lead token for its client's turn in its folder, if one is running.
+        const given = Buffer.from(String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))
+        const known = Buffer.from(this.discovery)
+        if (given.length !== known.length || !timingSafeEqual(given, known)) return reply(401, { error: 'Not allowed.' })
+        const session = typeof body.host === 'string' && typeof body.cwd === 'string' ? this.options.findLead?.(body.host, body.cwd) : undefined
+        return session ? reply(200, { token: this.tokenFor(session) }) : reply(404, { error: 'No team lead is running here.' })
+      }
       const owner = this.owner(String(request.headers.authorization ?? '').replace(/^Bearer\s+/i, ''))
       if (!owner) return reply(401, { error: 'This conversation is not a team lead.' })
       const sessionId = owner.sessionId ?? (typeof body.session === 'string' ? body.session : '')
@@ -620,7 +646,10 @@ export class TeamEndpoint {
     }
   }
 
-  stop() { this.server?.close() }
+  stop() {
+    this.server?.close()
+    if (this.options.discoveryFile) fs.rmSync(this.options.discoveryFile, { force: true })
+  }
 }
 
 function cap(text: string): string {
