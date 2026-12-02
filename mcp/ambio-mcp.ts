@@ -860,7 +860,8 @@ async function teamCall(args: Record<string, any>) {
   const body = op === 'delegate' ? { role: args.role, task: args.task, title: args.title, sheet: args.sheet, isolation: args.isolation }
     : op === 'send' ? { task: args.task, message: args.message } : { task: args.task }
   try {
-    const response = await fetch(`${TEAM_URL}/team`, {
+    // The platform fetch: this module's fetch adds the daemon's own token, which the team endpoint must never see.
+    const response = await globalThis.fetch(`${TEAM_URL}/team`, {
       method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${TEAM_TOKEN}` },
       body: JSON.stringify({ op, args: body, ...(typeof args.session === 'string' ? { session: args.session } : {}) }),
       signal: AbortSignal.timeout(120_000),

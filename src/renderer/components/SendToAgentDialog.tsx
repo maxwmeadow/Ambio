@@ -1045,6 +1045,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
         </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+          teamLead={chosenTeam ? hostId : undefined}
           teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, detail: teamSummary(team, teamClients), disabled: !team.lead.some(teamClients.usable) }))}
           connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,

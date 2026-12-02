@@ -158,10 +158,12 @@ interface ChatConnectionChoice {
   set: (value: string) => void
 }
 
-export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [] }: {
+export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, connection, onNewConversation, fixed, access, model, modelDisabled, teams = [], teamLead }: {
   hosts: DeliveryHost[]; hostId: string; onChange: (value: string) => void; disabled: boolean
   /** Saved teams (value `team:<id>`), offered for a new conversation; the detail names the lead. */
   teams?: AgentChoice[]
+  /** The chosen team's lead (a host ID): its guide, access and sign-in stand for the team's. */
+  teamLead?: string
   /** Present while composing with Ambio chat, including before setup. */
   connection?: ChatConnectionChoice
   /** Set while another client's conversation is open: Ambio chat cannot continue it, so choosing chat starts a new one. */
@@ -177,12 +179,14 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   const [seen, setSeen] = useState(seenGuides)
   // The agent whose guide was opened from the menu's info button or the fixed agent's name.
   const [reading, setReading] = useState<string | null>(null)
-  const guideOf = (value: string) => fixed?.guideId ?? value
+  // A team is introduced, given access and signed in as the agent that leads it.
+  const hostOf = (value: string) => value.startsWith('team:') ? teamLead ?? '' : value
+  const guideOf = (value: string) => fixed?.guideId ?? hostOf(value)
   const nameOf = (value: string) => fixed?.label ?? (value === CHAT_DELIVERY ? 'Ambio chat'
     : hosts.find(item => item.id === value)?.label ?? teams.find(item => item.value === value)?.label ?? 'No agent chosen')
   // An agent Ambio starts runs at a level Ambio sets.
   const accessHostOf = (value: string) => {
-    const host = hosts.find(item => item.id === value)
+    const host = hosts.find(item => item.id === hostOf(value))
     return !fixed && host?.route === 'run' && host.access?.length ? host : undefined
   }
   const signInHostOf = (value: string) => hosts.find(item => item.id === guideOf(value))?.signIn
