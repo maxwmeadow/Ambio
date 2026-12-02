@@ -59,11 +59,14 @@ export function classifyProjectFile(path: string, isDirectory = false): ProjectF
   return 'unsupported'
 }
 
+export function canvasFileKind(file: { language?: string; relPath: string }): ProjectFileKind {
+  return file.language === 'markdown' || file.language === 'text' ? 'document' : classifyProjectFile(file.relPath)
+}
+
 export function isDocumentationFile(file: { language?: string; relPath: string }): boolean {
-  return file.language === 'markdown' || file.language === 'text' ||
-    classifyProjectFile(file.relPath) === 'document'
+  return canvasFileKind(file) === 'document'
 }
 
 export function isCanvasSourceFile(file: { language?: string; relPath: string }): boolean {
-  return file.language !== 'markdown' && file.language !== 'text' && classifyProjectFile(file.relPath) === 'source'
+  return canvasFileKind(file) === 'source'
 }

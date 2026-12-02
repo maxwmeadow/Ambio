@@ -10,28 +10,7 @@ import {
 } from '../store/interruptionStore.ts'
 import { archdApi } from '../archdEndpoint.ts'
 
-/**
- * "Your map is named by guesswork - let an agent name it properly."
- *
- * Renders nothing of its own; it raises an `invitation` in the interruption
- * lane, which ranks it below anything actually blocked or broken and gives it
- * the same dismissal behaviour as every other offer in the app.
- *
- * Two things about it were wrong and are worth recording so they are not
- * reintroduced.
- *
- * It asked whether files were UNCLASSIFIED, which is a question about coverage.
- * A workspace whose every file sat in an auto-generated pile answered "nothing
- * to see" while the canvas read Bar, Lane, Phase and Cochange. The condition is
- * now authorship (see `architectureAuthorship.ts`): a map made of guesses is
- * the state worth offering to fix, however complete it is.
- *
- * And its one action copied `${archdApi()}/mcp`, which archd does not
- * serve and never has - the daemon registers no such route. Ambio speaks MCP
- * over stdio, so following the app's own instruction could not possibly work.
- * It now offers the real server entry for this install.
- */
-
+// Offer mapping or placement through the interruption lane once indexing settles.
 const ID = 'agent-connect'
 
 export function AgentConnectBanner() {
@@ -49,11 +28,6 @@ export function AgentConnectBanner() {
   // invitation being raised twice for the same facts. Dismissing is a judgement
   // about this codebase, not a global preference, so opening a different one
   // asks again.
-  // Keyed on the whole sentence rather than the title. The title is constant
-  // for a given condition, so keying on it froze the wording at whatever the
-  // counts were when the invitation first appeared - which on a fresh project
-  // is before indexing has finished. It read "0 systems were named
-  // automatically" over a canvas showing fifteen.
   const invited = useRef<{ workspace: string; said: string } | null>(null)
   useEffect(() => {
     invited.current = null

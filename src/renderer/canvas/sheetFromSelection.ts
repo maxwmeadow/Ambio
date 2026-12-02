@@ -94,13 +94,13 @@ export function sheetMembersFor(
  * sheet opens as the Floor does and stays live.
  */
 export function floorCopyMembers(map: {
-  systems: Array<{ id: string; parentId?: string | null; source?: string }>
+  systems: Array<{ id: string; parentId?: string | null; source?: string; kind?: string }>
   files: Array<{ id: string }>
   infraNodes: Array<{ id: string }>
   floorLayouts: Array<{ nodeId: string; nodeType: string; parentNodeId: string | null }>
 }): SheetMember[] {
-  // Inferred (cluster) systems are not drawn; their files already sit at the top.
-  const drawn = map.systems.filter(system => system.source !== 'cluster')
+  // Show authored systems and Git frames when taking a selection into a sheet.
+  const drawn = map.systems.filter(system => system.kind === 'repository' || (system.source !== 'cluster' && system.source !== 'directory'))
   const placed = new Set(map.floorLayouts.map(layout => layout.nodeId))
   const ids = [
     ...map.floorLayouts.filter(layout => layout.parentNodeId === null).map(layout => layout.nodeId),

@@ -286,12 +286,10 @@ func (s *Server) broadcastMeaning(workspaceID string, result db.MeaningResult) {
 	for _, system := range result.UpsertedSystems {
 		s.broadcastPatch("system:upserted", system)
 	}
-	for _, assignments := range [][]db.FileAssignmentChange{result.Assignments, result.AdoptedSystemFiles} {
-		for _, assignment := range assignments {
-			s.broadcastPatch("file:assigned", map[string]any{
-				"fileId": assignment.FileID, "systemId": assignment.SystemID, "workspaceId": workspaceID,
-			})
-		}
+	for _, assignment := range result.Assignments {
+		s.broadcastPatch("file:assigned", map[string]any{
+			"fileId": assignment.FileID, "systemId": assignment.SystemID, "workspaceId": workspaceID,
+		})
 	}
 	for _, id := range result.DeletedSystemIDs {
 		s.broadcastPatch("system:deleted", map[string]string{"id": id, "workspaceId": workspaceID})
@@ -315,13 +313,6 @@ func meaningEditsBetween(stored, requested db.System) []db.MeaningEdit {
 		edits = append(edits, db.MeaningEdit{Op: db.MeaningDescribe, SystemID: stored.ID, Description: requested.Description})
 	}
 	return edits
-}
-
-// confirmsInferredBoundary is the one source change an older caller may make
-// directly: a person confirming a clustered system as theirs.
-func confirmsInferredBoundary(stored, requested db.System) bool {
-	inferred := stored.Source == "cluster" || stored.Source == "directory"
-	return inferred && (requested.Source == "user" || requested.Source == "agent")
 }
 
 func sameOptional(a, b *string) bool {

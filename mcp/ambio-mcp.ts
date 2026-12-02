@@ -25,9 +25,12 @@ import { daemonFetch as fetch } from '../electron/daemonAuth.ts'
 import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 import { infraCatalog, nearestServices, type CatalogCategory, type CatalogService } from './infraCatalog.ts'
 import type { InfraRecordEntry } from '../src/shared/infraRecord.ts'
+import type { DbSystem } from '../src/shared/types.ts'
+import { canvasFileKind } from '../src/shared/fileKinds.ts'
+import { floorFilePlacement, isShownSystem } from '../src/shared/floorPlacement.ts'
 import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { readinessLine, type LanguageReadiness } from './readiness.ts'
-import { MapIndex, crossDependencies, systemDetail, type SystemLinks } from './mapOutline.ts'
+import { MapIndex, crossDependencies, systemDetail, type MapFile, type SystemLinks } from './mapOutline.ts'
 import { sheetChanges, type SheetRecord } from './sheetView.ts'
 
 // Helper: UUID generator for system nodes
@@ -214,11 +217,58 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
   return res.json() as Promise<any[]>
 }
 
+type IndexedFloorSystem = Pick<DbSystem, 'id' | 'name' | 'parentId' | 'description' | 'source' | 'kind'>
+type IndexedFloorFile = { id: string; relPath: string; language: string; systemId: string | null; lineCount: number }
+
+async function loadFloorMap(workspaceId: string) {
+  // Read all placement inputs in one SQLite statement so an assignment cannot
+  // land between reading the systems and their files.
+  const [rows] = await queryDb(workspaceId, `
+    SELECT
+      (SELECT json_group_array(json_object(
+        'id', id, 'name', name, 'parentId', parent_id, 'description', description, 'source', source, 'kind', kind))
+       FROM systems WHERE workspace_id = ?) AS systems,
+      (SELECT json_group_array(json_object(
+        'id', f.id, 'relPath', f.rel_path, 'language', f.language, 'systemId', f.system_id, 'lineCount', f.line_count))
+       FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?) AS files,
+      (SELECT json_group_array(node_id) FROM floor_layouts
+       WHERE workspace_id = ? AND node_type = 'file' AND containment_kind = 'root') AS looseFileIds
+  `, [workspaceId, workspaceId, workspaceId])
+  const indexedSystems = JSON.parse(rows.systems) as IndexedFloorSystem[]
+  const indexedFiles = JSON.parse(rows.files) as IndexedFloorFile[]
+  const systems = indexedSystems.filter(isShownSystem)
+  const looseFiles = new Set<string>(JSON.parse(rows.looseFileIds))
+  const placement = floorFilePlacement(systems, looseFiles)
+  const files: MapFile[] = []
+  const unsorted: Array<Omit<IndexedFloorFile, 'systemId'>> = []
+  for (const { systemId, ...file } of indexedFiles) {
+    const kind = canvasFileKind(file)
+    if (kind === 'document') {
+      files.push({ id: file.id, path: file.relPath, systemId: null, location: 'Documents' })
+    } else if (kind === 'source') {
+      const home = placement.systemHome(systemId)
+      const hasHome = placement.hasHome({ id: file.id, systemId: home })
+      if (!hasHome) {
+        unsorted.push(file)
+        files.push({ id: file.id, path: file.relPath, systemId: null, location: 'Unsorted' })
+      } else {
+        files.push({ id: file.id, path: file.relPath, systemId: home, ...(!home ? { location: 'Floor' } : {}) })
+      }
+    }
+  }
+  return { systems, files, unsorted: unsorted.sort((a, b) => a.relPath.localeCompare(b.relPath)) }
+}
+
 /** The map as one index: systems, files and the hosts top-level systems deploy to. */
-async function loadMap(workspaceId: string): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
-  const [systems, files, hosts, nesting, deploys] = await Promise.all([
-    queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description FROM systems WHERE workspace_id = ?', [workspaceId]),
-    queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
+async function loadMap(workspaceId: string, useFloor = false): Promise<{ index: MapIndex; hostOf: Map<string, string> }> {
+  const population = useFloor
+    ? loadFloorMap(workspaceId).then(({ systems, files, unsorted }) => ({ systems, files, unsortedCount: unsorted.length }))
+    : Promise.all([
+      queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description FROM systems WHERE workspace_id = ?', [workspaceId]),
+      queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
+    ]).then(([systems, files]) => ({ systems, files }))
+  const [map, hosts, nesting, deploys] = await Promise.all([
+    population,
     queryDb(workspaceId, "SELECT id, name, subtitle FROM infra_nodes WHERE workspace_id = ? AND category = 'platform' AND subtype != 'gateway' AND status != 'dismissed'", [workspaceId]),
     queryDb(workspaceId, "SELECT node_id AS id, parent_node_id AS parentId FROM floor_layouts WHERE workspace_id = ? AND node_type = 'infra' AND parent_node_type = 'infra'", [workspaceId]),
     queryDb(workspaceId, "SELECT src, dst FROM dependencies WHERE workspace_id = ? AND src_type = 'system' AND dst_type = 'infra' AND dependency_type = 'DEPLOYS_TO' AND status != 'dismissed'", [workspaceId]),
@@ -228,7 +278,7 @@ async function loadMap(workspaceId: string): Promise<{ index: MapIndex; hostOf: 
   const hostOf = new Map<string, string>()
   for (const row of deploys) if (hostIds.has(row.dst) && !hostOf.has(row.src)) hostOf.set(row.src, row.dst)
   const index = new MapIndex({
-    systems, files,
+    ...map,
     hosts: hosts.map((host: any) => ({ ...host, parentId: parentOf.get(host.id) ?? null })),
     hostOf,
   })
@@ -527,12 +577,7 @@ server.setRequestHandler(ListPromptsRequestSchema, async () => ({
 
 // The instructions an agent follows to give a codebase its architecture.
 //
-// This deliberately hands over NO analysis. An earlier version of this workflow
-// began from the clusters the indexer had already produced and asked the agent
-// to repair them, which is a harder task than starting fresh: it inherits a
-// hundred boundaries it did not set and cannot evaluate, and it anchors every
-// answer to a partition chosen by symbol frequency. Reading code is the thing
-// models are good at; arguing with someone else's partition is not.
+// The agent derives boundaries from the code and its indexed evidence.
 const NAME_ARCHITECTURE_PROMPT = `Map this codebase's architecture for its owner, who is watching a spatial map of it in Ambio.
 
 Produce a TREE OF SEMANTIC SYSTEMS.
@@ -545,7 +590,7 @@ A system is NOT a folder. Folders are for navigation; use them to find your way 
 
 **Shape.** Around a dozen systems at the top - the parts you would list if asked what this application is made of. Then nest. For each: a name of two to four words in the vocabulary of the domain, one sentence saying what it is responsible for, and for leaf systems the files that belong to it. Parents own their children rather than files directly, unless a file genuinely sits at that level. Every source file lands somewhere, or is reported unplaced with a reason.
 
-**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. Where a boundary is genuinely ambiguous, say so and say what would settle it; you can call get_architecture with scope cross_dependencies or neighbors to ask what a specific file actually talks to, but only when a boundary is unclear. Do not begin from the systems that already exist on the map: those were named automatically from word frequency and describe nothing.
+**How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. When a boundary is unclear, inspect the imports and calls. Use get_architecture scope unclassified for file IDs and neighbors for a specific file’s links.
 
 **What matters most.** Someone who did NOT write this code - because an agent wrote it for them - should read your tree and understand what this software is and how it is put together.
 
@@ -687,7 +732,7 @@ function humanMessagesText(messages: HumanMessage[]): string {
 const CORE_TOOLS = [
   {
     name: 'get_architecture',
-    description: "Read the map. Systems are named by path (\"API > Billing\"). Scopes: outline (default; folds what does not fit; path opens a system or host) | find (query: a word; files: who owns each path) | system (path: what it holds, uses and is used by) | cross_dependencies (totals between systems; path: one system's, with file links) | infra (path: one node in full) | infra_catalog (query: product or role) | changes | branches (other branches' work; id picks one).",
+    description: "Read the map. Name systems by path (\"API > Billing\"). Scopes: outline (default; path opens a system or host) | unclassified (Unsorted bin; recheck after sorting) | find (word or file paths) | system (files and links) | cross_dependencies (totals or links for a system path) | infra (outline or node path) | infra_catalog (product or role) | changes | branches (other branch work; id picks one).",
     inputSchema: {
       type: 'object',
       properties: {
@@ -937,13 +982,13 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     switch (call) {
       // ── READS (Queried via Go REST API Query Gateway) ──────────────────────
       case 'map_outline': {
-        const { index } = await loadMap(project.workspaceId)
+        const { index } = await loadMap(project.workspaceId, true)
         result = index.outline(args.path as string | undefined)
         break
       }
 
       case 'map_find': {
-        const { index } = await loadMap(project.workspaceId)
+        const { index } = await loadMap(project.workspaceId, true)
         const files = Array.isArray(args.files) ? args.files as string[] : typeof args.files === 'string' ? [args.files] : []
         result = files.length ? index.owners(files) : index.find(String(args.query ?? ''), Number(args.limit) || 20)
         break
@@ -1009,15 +1054,8 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
       }
 
       case 'get_unclassified_files': {
-        await postAgentActivity(project.workspaceId, 'Agent queried unclassified files', 'info')
-        const sql = `
-          SELECT f.id, f.rel_path as relPath, f.language, f.line_count as lineCount
-          FROM files f
-          JOIN roots r ON f.root_id = r.id
-          WHERE r.workspace_id = ? AND (f.system_id IS NULL OR f.system_id = '')
-          ORDER BY f.rel_path ASC
-        `
-        result = await queryDb(project.workspaceId, sql, [project.workspaceId])
+        await postAgentActivity(project.workspaceId, 'Agent queried the Unsorted bin', 'info')
+        result = (await loadFloorMap(project.workspaceId)).unsorted
         break
       }
 
@@ -1906,7 +1944,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           instructions: `Review the UML architecture baseline for this project using the registered ambio MCP tools.
 
 IMPORTANT AUDIT RULES:
-1. Do NOT assume get_unclassified_files has files. If it returns empty, it means files are already clustered and you must perform a structural audit.
+1. An empty Unsorted bin means no files are waiting in the bin. Inspect file ownership during the structural audit.
 2. You MUST run get_cross_system_dependencies first to identify cross-boundary dependencies. This is your primary signal for misclassified files.
 3. Call get_systems_with_files or get_family to inspect multiple systems and their files efficiently in bulk.
 4. Call get_symbols_for_files to see symbol lists (classes, functions, etc.) for suspect files to understand their purpose without downloading full file contents.

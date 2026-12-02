@@ -519,6 +519,16 @@ test('infrastructure properties lead with service details and open their source'
     })
   })
   await page.locator('[data-infra-row="dynamo"]').click()
+  // The box that writes the table is outlined and the rest dims; no lines.
+  await expect(page.locator('[data-ambio-canvas][data-infra-focus]')).toHaveCount(1)
+  await expect.poll(() => page.evaluate(() => {
+    const styles = [...document.querySelectorAll<HTMLElement>('.react-flow__node[data-id]')].map(node => getComputedStyle(node))
+    return {
+      outlined: styles.filter(style => style.outlineStyle === 'solid' && style.opacity === '1').length,
+      dimmed: styles.filter(style => Number(style.opacity) < 0.5).length > 0,
+    }
+  })).toEqual({ outlined: 1, dimmed: true })
+  await expect(page.locator('.ambio-infra-links svg')).toHaveCount(0)
   const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
   await expect(panel.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible()
   await expect(panel.getByText('customerId (string), placedAt (number)', { exact: true })).toBeVisible()
@@ -529,9 +539,9 @@ test('infrastructure properties lead with service details and open their source'
   await expect(subtitle).toBeHidden()
   await panel.getByText('Resource settings', { exact: true }).click()
   await expect(subtitle).toBeVisible()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeHidden()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeHidden()
   await panel.getByText('Code relationships', { exact: true }).click()
-  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Reads or writes its data (1)' })).toBeVisible()
   const source = panel.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:3' })
   await expect(source).toBeHidden()
   await panel.locator('summary').getByText('Orders', { exact: true }).click()
@@ -668,6 +678,17 @@ test('a host holding nothing stays in the sidebar until it is shown on the map',
   await expect(page.locator('.react-flow__node[data-id="host_gateway"]')).toHaveCount(0)
   await sidebar.screenshot({ path: 'test-results/infra-sidebar-hosts.png' })
   await expect(sidebar.locator('.ambio-infra-sidebar__item').filter({ hasText: 'Functions host' })).toContainText('1 hosted item')
+  // Choosing a host frames it in the canvas the sidebar leaves showing.
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Where it lands, after Properties has opened and the camera is still.
+  await page.waitForTimeout(1500)
+  const [frame, side, canvas] = await Promise.all([full.boundingBox(), sidebar.boundingBox(), page.locator('[data-ambio-canvas]').first().boundingBox()])
+  expect(frame!.x).toBeGreaterThanOrEqual(side!.x + side!.width)
+  expect(frame!.x + frame!.width).toBeLessThanOrEqual(canvas!.x + canvas!.width)
+  await sidebar.locator('[data-infra-row="host_full"]').click()
+  // Choosing the row also opened Properties; later tests expect it closed.
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().setInspectedNode(null))
+  await expect(page.locator('.ambio-detail-panel')).toHaveCount(0)
   await row.getByRole('button', { name: 'Show Edge host on map' }).click()
   await expect(row).toContainText('empty on the map')
   await expect(empty).toBeVisible()

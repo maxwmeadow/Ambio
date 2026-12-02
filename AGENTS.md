@@ -33,7 +33,7 @@ sessions run in parallel on this repo, each on its own branch.
 
 ## Repository map
 
-- `archd-go/` - the Go daemon: indexing, clustering, journal, Review Changes,
+- `archd-go/` - the Go daemon: indexing, journal, Review Changes,
   sheets, work orders, infra detection, runtime. Per-project SQLite.
 - `electron/` - the Electron main process and preload.
 - `src/renderer/` - React + React Flow UI; the canvas is `src/renderer/canvas/`.

@@ -21,6 +21,15 @@ in the app as "What's New" after updating, so write it for users.
   once it does (Settings → Agents to leave it to you). In a team, a task whose
   agent runs out moves to the next backup in the same conversation, and a lead
   that runs out hands the conversation to its backup lead.
+- Selecting infrastructure in the sidebar now highlights the code that uses
+  it instead of drawing lines: those boxes are outlined, everything else
+  dims, and a count on the edge of the view points to any that are off
+  screen. Panning stays smooth on projects with lots of infrastructure, and
+  nothing covers the file names. Hover an outlined box to see what it does
+  with the resource, in plain words like "Reads or writes its data".
+
+- Scanning code leaves architecture to agents and explicit map edits. Upgrading
+  clears unconfirmed automatic groups and keeps indexed files and authored systems.
 - The map stays smooth while agents work. An agent's edits no longer send the
   map back to "Preparing map", a file that changes redraws only its own card,
   and the agent panel no longer re-renders the whole conversation on every
@@ -82,8 +91,7 @@ in the app as "What's New" after updating, so write it for users.
   empty systems start compact. The layout stays consistent after refresh.
 
 - The Floor updates immediately when an agent nests a system. Previously
-  placed systems move into their new parent, and newly adopted systems show
-  their existing files.
+  placed systems move into their new parent.
 
 - Review Changes reads each map change as a sentence, such as "Moved
   routes.test.js to HTTP Interface", with where it came from underneath. A
@@ -93,6 +101,9 @@ in the app as "What's New" after updating, so write it for users.
 - Source Control shows a cleaner branch header and larger change rows.
   System names are in file tooltips, the commit box grows as you type,
   and Open in editor takes you to Ambio’s Code workspace.
+- Agents and the canvas agree on Unsorted from the first indexed file.
+  Assigning files to a system updates the bin immediately. An architecture
+  system can use the same name as a Git repository.
 
 - Removed the Hot and Active file badges, heat borders, and Churn readout.
   Use Review Changes to revisit recorded edits.

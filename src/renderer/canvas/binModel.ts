@@ -1,25 +1,5 @@
-import { classifyProjectFile } from '../../shared/fileKinds.ts'
-import type { DbFile, FloorLayout } from '../../shared/types.ts'
-
-/**
- * Most files already have a shown system, so their placement does not consult
- * root layouts. Build this index only on the first loose-file query, and once
- * per layout revision; subsequent queries must not rescan the project.
- */
-export function createLooseFileLookup(layouts: readonly FloorLayout[]): Pick<ReadonlySet<string>, 'has'> {
-  let ids: Set<string> | undefined
-  return {
-    has(id) {
-      if (!ids) {
-        ids = new Set<string>()
-        for (const layout of layouts) {
-          if (layout.nodeType === 'file' && layout.containmentKind === 'root') ids.add(layout.nodeId)
-        }
-      }
-      return ids.has(id)
-    },
-  }
-}
+import { canvasFileKind } from '../../shared/fileKinds.ts'
+import type { DbFile } from '../../shared/types.ts'
 
 /**
  * Which files belong on the canvas, and which belong in a bin.
@@ -54,7 +34,7 @@ export interface BinPartition {
 export interface PartitionOptions {
   /**
    * Whether this file already belongs somewhere on the canvas. Live Floor:
-   * `file => !!file.systemId`. Proposal review: membership in the proposal.
+   * shared placement rules. Proposal review: membership in the proposal.
    */
   hasHome: (file: DbFile) => boolean
 }
@@ -73,8 +53,7 @@ export function partitionCanvasFiles(
     // classifier once attached to a system is still a README; letting a stale
     // `system_id` promote it back onto the map is how docs leaked onto the
     // Floor before there was anywhere else for them to go.
-    const kind = file.language === 'markdown' || file.language === 'text'
-      ? 'document' : classifyProjectFile(file.relPath)
+    const kind = canvasFileKind(file)
     if (kind === 'document') {
       documents.push(file)
       continue

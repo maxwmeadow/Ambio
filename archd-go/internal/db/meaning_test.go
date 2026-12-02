@@ -25,7 +25,7 @@ func meaningFixture(t *testing.T) *sql.DB {
 	for _, system := range []System{
 		{ID: "orders", WorkspaceID: "ws", Name: "Orders", Source: "user"},
 		{ID: "payments", WorkspaceID: "ws", Name: "Payments", Source: "user"},
-		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "cluster", ParentID: &parent, Depth: 1},
+		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "user", ParentID: &parent, Depth: 1},
 	} {
 		must(t, UpsertSystem(sqlDB, system))
 	}
@@ -116,42 +116,27 @@ func TestTakingAFileOutOfEverySystemClearsIt(t *testing.T) {
 	}
 }
 
-func TestPlacingAFileInAnInferredSystemAdoptsIt(t *testing.T) {
-	sqlDB := meaningFixture(t)
-	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{
-		{Op: MeaningAssign, FileIDs: []string{"loose"}, SystemID: "refunds"},
+func TestCreateSystemTakesItsNameFromARepositoryFrame(t *testing.T) {
+	database := meaningFixture(t)
+	frame := System{ID: "repo-api", WorkspaceID: "ws", Name: "API", Source: "repository", Kind: "repository"}
+	must(t, UpsertSystem(database, frame))
+	agent := MeaningActor{Kind: "agent", Agent: "test-agent"}
+	result, err := ApplyMeaningEdits(database, "ws", agent, []MeaningEdit{
+		{Op: MeaningCreate, SystemID: "authored-api", Name: "API", FileIDs: []string{"loose"}},
 	})
 	must(t, err)
-	refunds, err := GetSystem(sqlDB, "refunds")
+	updates := make(map[string]System)
+	for _, system := range result.UpsertedSystems {
+		updates[system.ID] = system
+	}
+	if len(updates) != 2 || updates["authored-api"].Name != "API" || updates["authored-api"].Source != "agent" ||
+		updates[frame.ID].Name != "API (repository)" || updates[frame.ID].Kind != "repository" {
+		t.Fatalf("expected both the authored system and the renamed Git frame: %#v", updates)
+	}
+	file, err := GetFileByID(database, "loose")
 	must(t, err)
-	if refunds.Source != "user" {
-		t.Fatalf("the clusterer could still rewrite a boundary a person used: source %q", refunds.Source)
-	}
-}
-
-func TestNestingAnInferredSystemReportsItsExistingFiles(t *testing.T) {
-	sqlDB := meaningFixture(t)
-	actor := MeaningActor{Kind: "agent", Agent: "codex"}
-	result, err := ApplyMeaningEdits(sqlDB, "ws", actor, []MeaningEdit{
-		{Op: MeaningNest, SystemID: "orders", ParentID: strPtr("payments")},
-		{Op: MeaningNest, SystemID: "refunds", ParentID: strPtr("payments")},
-		{Op: MeaningAssign, FileIDs: []string{"loose"}, SystemID: "refunds"},
-	})
-	must(t, err)
-	if len(result.AdoptedSystemFiles) != 1 {
-		t.Fatalf("want one existing file restored for the live map, got %+v", result.AdoptedSystemFiles)
-	}
-	file := result.AdoptedSystemFiles[0]
-	if file.FileID != "refund" || file.SystemID == nil || *file.SystemID != "refunds" {
-		t.Fatalf("wrong membership for adopted system: %+v", file)
-	}
-	if len(result.Assignments) != 1 || result.Assignments[0].FileID != "loose" {
-		t.Fatalf("only the explicit assignment should run code fit: %+v", result.Assignments)
-	}
-	stored, err := GetSystem(sqlDB, "refunds")
-	must(t, err)
-	if stored.Source != "agent" || stored.ParentID == nil || *stored.ParentID != "payments" {
-		t.Fatalf("system was not adopted under payments: %+v", stored)
+	if file == nil || file.SystemID == nil || *file.SystemID != "authored-api" {
+		t.Fatalf("file was not assigned to the authored system: %#v", file)
 	}
 }
 

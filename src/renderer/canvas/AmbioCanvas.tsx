@@ -63,9 +63,9 @@ import { useGraphStore } from '../store/graphStore'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType, InfraContent } from '../../shared/types'
 import { isCanvasSourceFile } from '../../shared/fileKinds'
-import { projectAwaitsMapping } from '../../shared/projectLifecycle'
 import { BINNED_FILE_MIME, CanvasBins } from '../components/CanvasBins'
-import { createLooseFileLookup, partitionCanvasFiles } from './binModel'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement'
+import { partitionCanvasFiles } from './binModel'
 import { dropOnFloorAt, registerFloorDropTarget, systemAtFloorPoint } from './binDropBridge'
 import { hideBinGhost, hideRealNode, moveBinGhost, showBinGhost } from './binDragGhost'
 import { GroupDialog } from '../components/GroupDialog'
@@ -601,36 +601,26 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
    * is what separates "on the map, just not in a system" from "still unsorted".
    */
   const looseFileIds = useMemo(() => createLooseFileLookup(floorLayouts), [floorLayouts])
-  // A file has a home only in a system the canvas shows. A system_id that
-  // points at a withheld inferred grouping is not a home: without this the
-  // file floated loose on the Floor instead of waiting in the Unsorted bin.
-  // The scene's own systems (the proposal's, during review); bin mode empties
-  // its scene's systems on purpose, so it answers from the live Floor.
+  // Review supplies its own membership. The live Floor uses the placement
+  // rule shared with the agent's Unsorted read.
   const homeSystems = binScene ? liveSystems : systems
   const currentProject = useGraphStore(s => s.currentProject)
-  const waitingForMap = !reviewScene && projectAwaitsMapping(currentProject,
-    liveSystems.some(system => system.source === 'user' || system.source === 'agent'))
-  const shownSystemIds = useMemo(() => new Set(homeSystems.filter(system => !waitingForMap || system.kind !== 'repository').map(system => system.id)), [homeSystems, waitingForMap])
-  const fileBelongsOnFloor = useCallback(
-    (file: DbFile) => (!!file.systemId && shownSystemIds.has(file.systemId)) || looseFileIds.has(file.id),
-    [looseFileIds, shownSystemIds],
+  const placement = useMemo(
+    () => floorFilePlacement(homeSystems, looseFileIds),
+    [homeSystems, looseFileIds],
   )
+  const fileBelongsOnFloor = placement.hasHome
   const bins = useMemo(() => partitionCanvasFiles(binSourceFiles, {
     hasHome: reviewPlacedFileIds
       ? (file: DbFile) => reviewPlacedFileIds.has(file.id)
       : fileBelongsOnFloor,
   }), [binSourceFiles, reviewPlacedFileIds, fileBelongsOnFloor])
 
-  // A Code-first project exposes unplaced files through the bin from the start.
-  const binsHoldUnclassified = !binMode && (waitingForMap || systems.some(system => system.kind !== 'repository'))
-  const files = useMemo(
-    () => sceneFiles === binSourceFiles && !reviewPlacedFileIds
-      ? binsHoldUnclassified ? bins.placed : bins.source
-      : binsHoldUnclassified
-      ? sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
-      : sceneFiles.filter(isCanvasSourceFile),
-    [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins, binsHoldUnclassified, fileBelongsOnFloor],
-  )
+  const files = useMemo(() => {
+    if (binMode) return sceneFiles.filter(isCanvasSourceFile)
+    if (sceneFiles === binSourceFiles && !reviewPlacedFileIds) return bins.placed
+    return sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
+  }, [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins.placed, binMode, fileBelongsOnFloor])
   // What the scene is built from: the files as placed and named. An edit
   // that only changes a file's contents (its lines, when it was indexed)
   // keeps this list as it was, so the map is not prepared and rebuilt
@@ -2792,8 +2782,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // Persist the complete result immediately; after this, authored freeform
     // geometry is the sole source of truth and the force layout never reruns.
     // Only freeze an initial layout once real containers exist. Persisting root
-    // positions for still-unclassified files would pin them, blocking live
-    // classification from later moving them into their system.
+    // positions for still-unclassified files would move them out of Unsorted.
     if (reviewMode && saveReviewLayouts && reviewEditableNodeIds) {
       // The live Floor freezes every generated row before the first gesture.
       // Review must do the same. Leaving proposal geometry sparse meant the
@@ -2852,8 +2841,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         } }])
       })
     } else if (!reviewMode && !binMode && !readOnly && currentProject && floorLayouts.length > 0 && (generatedLayoutNodeIds.size > 0 || resizedContainerIds.size > 0)) {
-      // Do not pin a just-created, still-unclassified file to the Floor root.
-      // Its semantic parent arrives in the classifier's atomic snapshot.
+      // Leave new files in Unsorted until someone places them.
       const persistableGeneratedIds = [...generatedLayoutNodeIds].filter(nodeId => {
         if (!hostingEvidenceReady && persistence().infra.has(nodeId)) return false
         const file = persistence().files.get(nodeId)
@@ -4671,7 +4659,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           <Panel position="bottom-right" className="ambio-canvas-bins-panel">
             <CanvasBins
               documents={bins.documents}
-              unclassified={binsHoldUnclassified ? bins.unclassified : []}
+              unclassified={bins.unclassified}
               documentsOpen={documentsOpen}
               onToggleDocuments={() => {
                 const store = useGraphStore.getState()
@@ -4692,7 +4680,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             dependencies={sheetModel?.dependencies ?? dependencies}
             files={files}
             systems={systems}
-            selectedNodeId={selectedNodeId ?? null}
             visibilityOptions={livingVisibilityOptions}
             containerRef={canvasRootRef}
           />

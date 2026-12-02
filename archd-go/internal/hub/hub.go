@@ -182,10 +182,10 @@ func (h *Hub) BroadcastSnapshot(payload any) {
 	h.Broadcast("graph:snapshot", payload)
 }
 
-// BroadcastClassification sends a complete semantic reconciliation without
+// BroadcastGraphBatch sends a complete indexed batch without
 // treating it as a cold-load snapshot. The renderer preserves interaction
 // state and choreographs files moving into newly proposed systems.
-func (h *Hub) BroadcastClassification(payload any) {
+func (h *Hub) BroadcastGraphBatch(payload any) {
 	h.Broadcast("classification:updated", payload)
 }
 

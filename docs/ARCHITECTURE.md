@@ -378,6 +378,13 @@ The same check inside the commit transaction records incomplete coverage as
 partial. Review shows the count from the current index and lists missing files
 in Unsorted.
 
+On the live Floor, the renderer and MCP share `src/shared/floorPlacement.ts`.
+The agent outline, file lookup, and `get_architecture` scope `unclassified`
+use the files and systems visible on that Floor. Unsorted includes indexed
+source without a home even when the project has no systems or desktop project
+record. Git repository frames appear in the same map reads. Root-placed files
+stay on the Floor, and documentation is in Documents.
+
 `internal/api/mapping_attempts.go` issues a random task credential whose hash is
 persisted. Every mapped MCP/HTTP call is scoped to the attempt and workspace;
 only code/map inspection, mapping draft operations, notes and activity are
@@ -455,7 +462,7 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
         |  HTTP + WebSocket              |  HTTP
         v                                v
             archd (archd-go/): the Go daemon on 127.0.0.1
-            indexing, clustering, journal, delta, sheets, inbox,
+            indexing, journal, delta, sheets, inbox,
             infra detection, runtime, per-project SQLite
 ```
 
@@ -601,9 +608,8 @@ to API-key billing or another account. Setup and live-account validation:
 - **Files** (one node each, fixed-size cards) and **symbols** (in files, from
   tree-sitter; not canvas nodes on the Floor).
 - **Systems**: semantic groupings of files, nested as a tree; a file belongs
-  to one leaf system. Folders never define systems. Sources: `cluster`
-  (automatic), `agent`, `user`. Human- and agent-authored systems are protected
-  from re-clustering.
+  to one system. Source is `agent` or `user`. A Git boundary is a separate
+  frame with source and kind `repository`.
 - **Relationships**: import edges and a call graph (calls matched by name
   across the project, imports as a tie-breaker; no type resolution), plus
   variable references for data flow (TS/JS, Python, Go).
@@ -756,14 +762,12 @@ to API-key billing or another account. Setup and live-account validation:
   to - goes through one path, `POST /api/architecture/edits`
   (`internal/db/meaning.go`). A batch is one transaction; each change writes a
   journal row with before/after detail and a stated actor (`human`, or a named
-  agent and its work session; never inferred). Touching an inferred (cluster)
-  system adopts it so re-clustering cannot undo the decision. The older
+  agent and its work session). The older
   `/api/systems` and `/api/files/:id/assign` routes funnel meaning changes
   through the same path and refuse them without an actor; geometry (position,
   size, colour) stays presentation and is never journaled.
-  The daemon sends `system:upserted` before `file:assigned` patches. On adoption,
-  the file patches also restore existing memberships hidden by the renderer's
-  inferred-system projection. Code fit checks files whose ownership changed.
+  The daemon sends `system:upserted` before `file:assigned` patches.
+  Code fit checks files whose ownership changed.
   The renderer clears stale system layouts on a parent mismatch, preserving
   drag layouts that already match and infrastructure hosting on the live Floor.
   The Floor geometry worker fits systems without saved dimensions around
@@ -944,12 +948,9 @@ to API-key billing or another account. Setup and live-account validation:
   folder of repositories); the chip reads "N repos". The map is one
   projection of the parent folder, with a top-level frame per repository: a
   system of kind `repository` (`systems.kind`, schema 10) with an ID stable
-  per folder (`repositoryFrameID`). The classifier clusters each
-  repository's files on their own, under its frame, with that repository's
-  co-change (`indexer.clusterRepositories`), so no inferred system spans two
-  repositories; files outside every repository cluster at the top level. A
-  map indexed before frames existed reclusters once on its next sync
-  (`NeedsRepositoryFrames`). Imports resolve against the whole project, so an
+  per folder (`RepositoryFrameID`). Root sync maintains frames from the Git
+  inventory. File membership comes from explicit architecture edits. Imports
+  resolve against the whole project, so an
   edge between repositories is drawn wherever an import resolves across them
   (DECISIONS 2026-10-21). The Source Control handlers accept an optional
   repository folder and resolve it against the focused root's discovered
@@ -978,9 +979,9 @@ to API-key billing or another account. Setup and live-account validation:
 **Indexing** (`internal/indexer`, `internal/parser`, `internal/watcher`):
 walk the root with ignore rules and the 1 MB / `*.min.*` limits → parse with
 tree-sitter → symbols, imports, calls, variable references, package imports
-and environment reads → call graph → clustering → infra detection. fsnotify
+and environment reads → call graph → infra detection. fsnotify
 changes are gathered into bursts (150 ms quiet, at most 2 s) and a 1.5 s
-re-cluster debounce; hitting the OS watch limit degrades loudly. A burst of
+settle debounce; hitting the OS watch limit degrades loudly. A burst of
 fewer than 8 files is indexed file by file and animates; a larger one, or any
 holding a file Git wrote (`indexer.GitWroteAny`; a save in the minute after
 a cherry-pick still animates), and a reconcile
@@ -990,8 +991,7 @@ changed files' parses reused, and a file's imports rewritten only when they
 differ), one relationship diff, no per-file canvas patches (the settle sends
 `classification:updated`). Per file, a switch had cost a whole-project
 reparse and an animation each. Changes to one root's map are serialized
-(`lockRoot`), and live classification (`ClusterLive`, `ClusterOnly`) waits
-on the same lock, so it never sees a batch half read in. Relationships a switch shifts between files it did not touch
+(`lockRoot`). One-time evidence refreshes wait on the same lock. Relationships a switch shifts between files it did not touch
 are not journaled; after a pull they are Git's. The Floor moving to another
 checkout (a quiet-all reconcile) always takes the batch path, so it replays
 nothing on the canvas, and Review Changes neither diffs nor saves an
@@ -1039,12 +1039,12 @@ language, and the toolchain each needs: [INVESTIGATION_RUNTIMES.md](INVESTIGATIO
 The [README language table](../README.md#file-policy) lists supported file
 extensions and investigation run capabilities.
 
-**Clustering** (`internal/cluster`): Louvain over a weighted graph of import
-edges (3.0), TF-IDF similarity of symbol and file-name tokens (3.0) and git
-co-change (1.5, from `git log`), recursive into nested systems with stable IDs
-and TF-IDF names; in a folder of repositories, per repository under its
-frame. Agents are asked to author the real tree (`name-architecture`
-prompt) rather than repair clusters.
+**Architecture mapping** uses the file, symbol, import and call evidence.
+The agent drafts systems and memberships for review or makes explicit live
+edits through the meaning API. Schema 21 retires unconfirmed automatically
+created systems and their memberships from the Floor and saved branch maps.
+It preserves indexed evidence, authored systems, and Git frames. Existing hand-placed root layouts still count as
+placed.
 
 **Review Changes** is a history of entries, each with a code half and a map
 half; nothing in it is acknowledged (DECISIONS 2026-11-17).
@@ -1444,7 +1444,7 @@ fit and selection centres in what is visible.
 
 The editor explorer (`SourceExplorer.tsx`) has two views. Systems groups
 source files by live system membership and uses the shared document
-classifier for its Documents group. It initializes expansion from the first
+file kind for its Documents group. It initializes expansion from the first
 active item's ancestors and reads note membership from canonical Floor and
 visible sheet layouts. Files uses the current checkout's indexed relative
 paths to group the same files and documents by folder. Both views use the
@@ -2073,8 +2073,7 @@ run and pass their JSON reports to `node scripts/playwright-shards.mjs --record
 - The MCP connection binds to one root; multi-folder projects are held.
 - Name-matched calls can create false edges; languages outside TS/JS, Python
   and Go get a weaker map.
-- Full re-cluster reads the whole git history and rebuilds the root graph;
-  not benchmarked on very large repos.
+- Initial indexing and re-indexing still need benchmarks on very large repositories.
 - Sheet Note creation persists positioned annotations, but the canvas does not
   yet project or edit them; completion is tracked by `sheet-note-rendering`.
 - macOS auto-update needs code signing.

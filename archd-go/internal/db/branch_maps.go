@@ -247,6 +247,7 @@ func applyLayer(model MapModel, layer MapLayer) {
 // fields of missing systems go, parents that are gone become the top level,
 // nesting cycles are cut, and files in a missing system belong to none.
 func sanitizeMap(model MapModel) MapModel {
+	retireMapGuesses(model)
 	for key := range model {
 		if id, field, ok := MapKeySystem(key); ok && field != "exists" && !model.has(id) {
 			delete(model, key)
@@ -291,6 +292,10 @@ func sanitizeMap(model MapModel) MapModel {
 // ResolveBranchMap builds a branch's map: its root ancestor's layer, then
 // each descendant's down to the branch.
 func ResolveBranchMap(maps map[string]BranchMap, branch string) MapModel {
+	return sanitizeMap(readBranchLayers(maps, branch))
+}
+
+func readBranchLayers(maps map[string]BranchMap, branch string) MapModel {
 	chain := []BranchMap{}
 	seen := map[string]bool{}
 	for current := branch; current != "" && !seen[current]; {
@@ -306,7 +311,7 @@ func ResolveBranchMap(maps map[string]BranchMap, branch string) MapModel {
 	for i := len(chain) - 1; i >= 0; i-- {
 		applyLayer(model, chain[i].Layer)
 	}
-	return sanitizeMap(model)
+	return model
 }
 
 // CaptureLayer records what the live map now differs by from its parent.

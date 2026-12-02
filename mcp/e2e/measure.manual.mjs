@@ -12,9 +12,30 @@ const harness = await startHarness({ projectDir, minFiles: 300 })
 try {
   const { client, apiBase, workspaceId } = harness
   const query = async (sql, params = []) => (await fetch(`${apiBase}/api/query`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, sql, params }) })).json()
-  // Clustering runs once indexing finishes.
-  for (let i = 0; i < 120 && !(await query('SELECT COUNT(*) AS n FROM systems WHERE workspace_id = ?', [workspaceId]))[0].n; i++) await new Promise(r => setTimeout(r, 2000))
-  await new Promise(r => setTimeout(r, 5000))
+  const deadline = Date.now() + 120_000
+  for (;;) {
+    const response = await fetch(`${apiBase}/api/snapshot/${workspaceId}`)
+    if (!response.ok) throw new Error(await response.text())
+    const indexing = response.headers.get('X-Ambio-Indexing') === 'true'
+    await response.body?.cancel()
+    if (!indexing) break
+    if (Date.now() >= deadline) throw new Error('The benchmark project did not finish indexing')
+    await new Promise(resolve => setTimeout(resolve, 2000))
+  }
+
+  // Set up an authored test map in the disposable database.
+  const edit = async args => {
+    const result = await client.callTool('edit_systems', args)
+    if (result.isError) throw new Error(result.text)
+    return result.payload
+  }
+  for (const [name, folder] of [['Application', 'electron'], ['Agent interface', 'mcp'], ['Canvas', 'src/renderer'], ['Indexer', 'archd-go']]) {
+    const rows = await query(`SELECT f.id FROM files f JOIN roots r ON r.id=f.root_id
+      WHERE r.workspace_id=? AND f.rel_path LIKE ? AND f.language NOT IN ('markdown','text')`, [workspaceId, `${folder}/%`])
+    if (rows.length === 0) continue
+    const { systemId } = await edit({ op: 'create', name })
+    await edit({ op: 'assign', systemId, fileIds: rows.map(file => file.id) })
+  }
   const [{ systems }] = await query('SELECT COUNT(*) AS systems FROM systems WHERE workspace_id = ?', [workspaceId])
   const [{ files }] = await query('SELECT COUNT(*) AS files FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId])
   console.log(`Map: ${systems} systems, ${files} files`)

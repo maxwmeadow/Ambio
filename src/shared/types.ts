@@ -239,7 +239,7 @@ export interface DbSystem {
   workspaceId: string
   name: string
   parentId: string | null
-  source: 'directory' | 'user' | 'agent' | 'cluster'
+  source: 'repository' | 'user' | 'agent' | 'directory' | 'cluster'
   /** "repository": the frame holding one repository inside a project. */
   kind?: string
   color: string | null

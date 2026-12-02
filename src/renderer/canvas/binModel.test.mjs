@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { createLooseFileLookup, partitionCanvasFiles, sortForBin } from './binModel.ts'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement.ts'
+import { partitionCanvasFiles, sortForBin } from './binModel.ts'
 
 const file = (relPath, overrides = {}) => ({
   id: relPath,
@@ -132,4 +133,23 @@ test('the three populations always account for every source and document file', 
 test('bin order is stable and path-sorted', () => {
   const sorted = sortForBin([file('z/a.py'), file('a/z.py'), file('a/a.py')])
   assert.deepEqual(sorted.map(f => f.relPath), ['a/a.py', 'a/z.py', 'z/a.py'])
+})
+
+test('unplaced source goes to Unsorted before the first system exists', () => {
+  const files = [file('waiting.ts'), file('placed.ts'), file('README.md')]
+  const placement = floorFilePlacement([], new Set(['placed.ts']))
+  const bins = partitionCanvasFiles(files, placement)
+  assert.deepEqual(bins.unclassified, [files[0]])
+  assert.deepEqual(bins.placed, [files[1]])
+  assert.deepEqual(bins.documents, [files[2]])
+})
+
+test('Git frames only hold files that have been explicitly assigned', () => {
+  const systems = [{ id: 'repository', source: 'repository', kind: 'repository' }]
+  const files = [file('waiting.ts'), file('assigned.ts', { systemId: 'repository' })]
+  const placement = floorFilePlacement(systems, new Set())
+  const bins = partitionCanvasFiles(files, placement)
+  assert.deepEqual(bins.unclassified, [files[0]])
+  assert.deepEqual(bins.placed, [files[1]])
+  assert.equal(placement.systemHome(files[1].systemId), 'repository')
 })

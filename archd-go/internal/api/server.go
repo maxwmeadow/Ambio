@@ -869,7 +869,7 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && sub == "":
 		// Presentation (position, size, colour) is saved directly. Meaning
 		// (name, parent, description) goes through the recorded path and
-		// needs a stated actor; confirming an inferred boundary only adopts it.
+		// needs a stated actor.
 		var body struct {
 			db.System
 			Actor *db.MeaningActor `json:"actor"`
@@ -908,9 +908,6 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 		presented.PositionX, presented.PositionY = sys.PositionX, sys.PositionY
 		presented.Width, presented.Height = sys.Width, sys.Height
 		presented.Color, presented.AgentNotes = sys.Color, sys.AgentNotes
-		if confirmsInferredBoundary(*stored, sys) {
-			presented.Source = sys.Source
-		}
 		if err := db.UpsertSystem(sqlDB, presented); err != nil {
 			jsonError(w, err.Error(), 500)
 			return

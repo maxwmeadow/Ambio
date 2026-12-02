@@ -1,8 +1,7 @@
 import React from 'react'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbDependency, DbFile, DbInfraNode, DbSystem } from '../../shared/types'
-import { IMPLEMENTATION_LABEL, RELATIONSHIP_LABEL, RELATIONSHIP_ORDER, ROLE_LABEL, readDetectedBy } from '../canvas/infraRoles'
-import { apiUpdateSystem } from '../canvas/arcdApi'
+import { IMPLEMENTATION_LABEL, RELATIONSHIP_GROUPS, RELATIONSHIP_VERB, ROLE_LABEL, readDetectedBy, relationshipGroup } from '../canvas/infraRoles'
 import { filenameForLanguage, languageDefinition, languageFromFilename, LanguagePicker } from '../canvas/languages'
 import { plannedFileProperties, plannedFileSymbols, renamePlannedFile, fileSymbolTab, plannedDescription } from '../canvas/plannedFileIdentity'
 import { UmlMetadataPanel } from '../canvas/nodes/UmlMetadataPanel'
@@ -529,22 +528,6 @@ function SystemDetail({
   const childFiles = files.filter(file => file.systemId === system.id)
   const childSystems = systems.filter(candidate => candidate.parentId === system.id)
   const parent = systems.find(candidate => candidate.id === system.parentId)
-  const [confirming, setConfirming] = React.useState(false)
-  const [confirmationError, setConfirmationError] = React.useState<string | null>(null)
-
-  const confirmArchitecture = async () => {
-    if (confirming || system.source !== 'cluster') return
-    setConfirming(true)
-    setConfirmationError(null)
-    try {
-      await apiUpdateSystem({ ...system, source: 'user' })
-    } catch (error) {
-      setConfirmationError(error instanceof Error ? error.message : 'Unable to confirm system')
-    } finally {
-      setConfirming(false)
-    }
-  }
-
   return (
     <>
       <InspectorIdentity
@@ -561,26 +544,6 @@ function SystemDetail({
           {parent && <Stat label="Parent" value={parent.name} />}
         </div>
       </Section>
-
-      {system.source === 'cluster' && (
-        <Section title="Architectural proposal">
-          <div className="ambio-inspector-note">
-            Ambio inferred this boundary from authored names, parsed symbols, dependencies, and co-change signals.
-            Confirm it to protect this system from future automatic reclustering.
-          </div>
-          <button
-            type="button"
-            className="ambio-inspector-command"
-            disabled={confirming}
-            onClick={() => void confirmArchitecture()}
-          >
-            {confirming ? 'Confirming…' : 'Confirm as architecture'}
-          </button>
-          {confirmationError && (
-            <div className="ambio-inspector-property__value--warn">{confirmationError}</div>
-          )}
-        </Section>
-      )}
 
       {system.agentNotes && (
         <Section title="Agent notes">
@@ -709,21 +672,24 @@ function InfraDetail({
   const [error, setError] = React.useState<string | null>(null)
 
   const touching = dependencies.filter(d => d.dst === infra.id && d.dstType === 'infra' && d.status !== 'dismissed')
-  // One row per file and kind, with the items it touches: "bookings.ts -
-  // bookings, slips" rather than a row per table. A file already listed with
-  // a specific relationship is not repeated under the generic "uses".
-  const specificSources = new Set(touching.filter(d => d.dependencyType !== 'USES').map(d => d.src))
-  const byKind = new Map<string, Map<string, { dep: DbDependency; items: string[]; proposed: boolean }>>()
+  // One row per file and question ("Reads or writes its data"), with what it
+  // does and the items it touches: "bookings.ts writes, reads - bookings,
+  // slips". A file already listed with a specific relationship is not
+  // repeated under "Connected by an import only".
+  const specificSources = new Set(touching.filter(d => relationshipGroup(d.dependencyType).id !== 'connected').map(d => d.src))
+  const byGroup = new Map<string, Map<string, { dep: DbDependency; verbs: Set<string>; items: string[]; proposed: boolean }>>()
   for (const dep of touching) {
-    if (dep.dependencyType === 'USES' && specificSources.has(dep.src)) continue
-    const rows = byKind.get(dep.dependencyType) ?? new Map()
-    const row = rows.get(dep.src) ?? { dep, items: [], proposed: false }
-    if (dep.targetItem) row.items.push(dep.targetItem)
+    const group = relationshipGroup(dep.dependencyType)
+    if (group.id === 'connected' && specificSources.has(dep.src)) continue
+    const rows = byGroup.get(group.id) ?? new Map()
+    const row = rows.get(dep.src) ?? { dep, verbs: new Set<string>(), items: [], proposed: false }
+    row.verbs.add(RELATIONSHIP_VERB[dep.dependencyType] ?? dep.dependencyType.toLowerCase())
+    if (dep.targetItem && !row.items.includes(dep.targetItem)) row.items.push(dep.targetItem)
     row.proposed ||= dep.status === 'proposed'
     rows.set(dep.src, row)
-    byKind.set(dep.dependencyType, rows)
+    byGroup.set(group.id, rows)
   }
-  const kinds = [...byKind.keys()].sort((a, b) => RELATIONSHIP_ORDER.indexOf(a) - RELATIONSHIP_ORDER.indexOf(b))
+  const groups = RELATIONSHIP_GROUPS.filter(group => byGroup.has(group.id))
   const items = contents.filter(item => item.infraId === infra.id)
   // A near-identical name on the other side (a likely typo) is the gap most
   // often behind a bug; it leads.
@@ -819,19 +785,20 @@ function InfraDetail({
 
         <InfraProfile infra={infra} workspaceId={workspaceId} items={items} dependencies={touching}
           nameOf={nameOf} onOpen={onOpen} evidence={evidence}>
-          {kinds.length > 0 && (
+          {groups.length > 0 && (
             <details>
               <DisclosureSummary>Code relationships</DisclosureSummary>
               <div className="ambio-infra-more__body">
-              {kinds.map(kind => {
-                const rows = [...(byKind.get(kind)?.values() ?? [])]
+              {groups.map(group => {
+                const rows = [...(byGroup.get(group.id)?.values() ?? [])]
                 return (
-                  <div key={kind}>
-                    <h4>{`${RELATIONSHIP_LABEL[kind] ?? kind} (${rows.length})`}</h4>
+                  <div key={group.id}>
+                    <h4>{`${group.title} (${rows.length})`}</h4>
                     <ul className="ambio-inspector-list">
-                      {rows.map(({ dep, items: touched, proposed }) => (
+                      {rows.map(({ dep, verbs, items: touched, proposed }) => (
                         <li key={dep.id}>
                           <button type="button" className="ambio-inspector-link" onClick={() => onOpen(dep.src)}>{nameOf(dep.src)}</button>
+                          {group.id !== 'connected' && <span>{[...verbs].join(', ')}</span>}
                           {touched.length > 0 && <code>{touched.sort().join(', ')}</code>}
                           {proposed && <span className="ambio-inspector-list__proposed">proposed</span>}
                         </li>

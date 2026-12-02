@@ -87,6 +87,47 @@ export const RELATIONSHIP_ORDER = [
   'RUNS_ON', 'USES',
 ]
 
+/**
+ * The questions a person asks about who touches a resource. The detector's
+ * twenty-odd kinds fold into these; an import alone ("uses", "implements")
+ * says only that the code is connected.
+ */
+export const RELATIONSHIP_GROUPS: ReadonlyArray<{ id: string; title: string; kinds: readonly string[] }> = [
+  { id: 'data', title: 'Reads or writes its data', kinds: ['WRITES', 'READS', 'MIGRATES', 'INVALIDATES', 'QUERIES', 'INDEXES'] },
+  { id: 'messages', title: 'Sends or receives messages', kinds: ['PUBLISHES', 'CONSUMES', 'SUBSCRIBES', 'SENDS_VIA', 'HANDLES_WEBHOOK'] },
+  { id: 'calls', title: 'Calls it', kinds: ['CALLS', 'EVALUATES', 'REPORTS_TO', 'CAPTURES'] },
+  { id: 'auth', title: 'Signs in with it', kinds: ['AUTHENTICATES_VIA', 'PROTECTS'] },
+  { id: 'hosting', title: 'Runs on or deploys to it', kinds: ['RUNS_ON', 'DEPLOYS_TO', 'SCHEDULED_BY'] },
+  { id: 'connected', title: 'Connected by an import only', kinds: ['IMPLEMENTS', 'USES'] },
+]
+
+/** The group a relationship kind belongs to; an unknown kind counts as connected. */
+export function relationshipGroup(kind: string) {
+  return RELATIONSHIP_GROUPS.find(group => group.kinds.includes(kind)) ?? RELATIONSHIP_GROUPS[RELATIONSHIP_GROUPS.length - 1]
+}
+
+/** One relationship kind as a short verb, beside a file in a group. */
+export const RELATIONSHIP_VERB: Record<string, string> = {
+  READS: 'reads', WRITES: 'writes', MIGRATES: 'migrates', INVALIDATES: 'invalidates',
+  PUBLISHES: 'publishes', CONSUMES: 'consumes', SUBSCRIBES: 'subscribes', QUERIES: 'queries',
+  INDEXES: 'indexes', CALLS: 'calls', HANDLES_WEBHOOK: 'handles webhooks', AUTHENTICATES_VIA: 'signs in',
+  PROTECTS: 'protects', DEPLOYS_TO: 'deploys', RUNS_ON: 'runs on', REPORTS_TO: 'reports',
+  CAPTURES: 'reports errors', SENDS_VIA: 'sends mail', SCHEDULED_BY: 'scheduled', EVALUATES: 'evaluates',
+  IMPLEMENTS: 'implements', USES: 'imports',
+}
+
+/**
+ * "Reads or writes its data, 2 files": what some code does with a resource,
+ * in the groups' words. An import counts only when nothing more is known.
+ */
+export function relationshipSummary(kinds: Iterable<string>, files: number): string {
+  const present = new Set([...kinds].map(kind => relationshipGroup(kind).id))
+  const specific = RELATIONSHIP_GROUPS.filter(group => group.id !== 'connected' && present.has(group.id))
+  const groups = specific.length > 0 ? specific : RELATIONSHIP_GROUPS.filter(group => group.id === 'connected')
+  const words = groups.map((group, index) => index === 0 ? group.title : group.title.charAt(0).toLowerCase() + group.title.slice(1))
+  return files > 1 ? `${words.join(', ')}, ${files} files` : words.join(', ')
+}
+
 export interface DetectedBy {
   evidence?: Array<{ signal: string; ref: string; detail?: string }>
   declaredOnly?: boolean

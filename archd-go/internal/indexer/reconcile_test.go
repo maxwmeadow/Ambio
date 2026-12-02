@@ -42,11 +42,8 @@ func TestReconcileCatchesUpOnWorkDoneWhileClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if seed == nil || worker == nil || seed.SystemID == nil || worker.SystemID == nil {
-		t.Fatalf("reopen catch-up left new semantic peers unclassified: seed=%#v worker=%#v", seed, worker)
-	}
-	if *seed.SystemID != *worker.SystemID {
-		t.Fatalf("reopen classification split semantic peers: %s != %s", *seed.SystemID, *worker.SystemID)
+	if seed == nil || worker == nil || seed.SystemID != nil || worker.SystemID != nil {
+		t.Fatalf("catch-up must index both files without assigning them: seed=%#v worker=%#v", seed, worker)
 	}
 
 	summary := journalSummary(t, sqlDB, reviewed)

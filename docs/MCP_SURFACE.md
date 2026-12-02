@@ -80,7 +80,11 @@ top-level systems, or with `path` one system's uses and users with its heaviest
 file links (about 2,800 tokens for 100 file rows before, 550 for every crossing
 now). `infra` is one line per node by role, with how much is recorded; `path`
 opens one node's full profile, and `edit_infra` takes a node's name as `id`.
-overview, systems, system_files, node, neighbors, files, unclassified, family,
+`unclassified` lists the source files in the live Floor's Unsorted bin.
+The outline reports the same count, including before the first system exists.
+Indexing gathers source evidence and leaves new files unassigned. Re-read this
+scope after assigning files to verify what still waits in the bin.
+overview, systems, system_files, node, neighbors, files, family,
 dependency_graph, and infra_for_files still route. `edit_sheet` `get` returns
 only what the sheet changes, each with its approval, and names what it shows
 for context (`mcp/sheetView.ts`). A Floor copy with 50 systems and one drawn
