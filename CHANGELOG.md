@@ -19,8 +19,10 @@ in the app as "What's New" after updating, so write it for users.
 - In the message box, a team is listed by its name. Choosing it hides the
   model and thinking choices, since the team sets its own, and offers Edit
   team, which opens its page in Settings.
-- A team's tasks in the conversation look like agents' replies, with the
-  agent's logo, a plain state and the brief folded under the card. A reply in
+- A team's task is one row in the conversation: the agent's logo, its role,
+  the title and the state. Open it to see the agent's work. While it works it is
+  pinned under the conversation; when it finishes it takes its place there.
+  Agents' replies show their client's logo. A reply in
   a team conversation stays with the team. Fixed: a team's helper could never
   start, which showed as its backup being out of usage.
 - Each agent on a team runs at the access level you set for that agent in

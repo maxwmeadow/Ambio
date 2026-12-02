@@ -25,7 +25,7 @@ export function OutsideAgentTurn({ agent, actions, working, answer, hosts, foote
   hosts: readonly DeliveryHost[]
   footer?: React.ReactNode
 }) {
-  return <AgentTurnCard agent={agentLabel(hosts, agent)} working={working} startedAt={actions[0]?.ts} lastAt={actions.at(-1)?.ts}
+  return <AgentTurnCard agent={agentLabel(hosts, agent)} clientId={agent} working={working} startedAt={actions[0]?.ts} lastAt={actions.at(-1)?.ts}
     items={actions.map(actionWorkItem)} answer={answer} footer={footer} />
 }
 

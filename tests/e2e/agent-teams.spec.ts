@@ -125,12 +125,27 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     const header = inbox.getByRole('region', { name: 'Team Opus plans' })
     await expect(header).toBeVisible({ timeout: 30_000 })
     await expect(header).toContainText('Lead: Claude Code')
+    // While it works, the task is a row pinned under the conversation.
+    const pinned = inbox.getByRole('group', { name: 'Team tasks in progress' })
+    await expect(pinned.getByRole('region', { name: 'Executor task: Build the widget' })).toBeVisible({ timeout: 30_000 })
+    await page.screenshot({ path: 'test-results/team-task-pinned.png' })
+    // Done, it takes its place in the conversation, still one row: logo, role, title and state.
     const task = inbox.getByRole('region', { name: 'Executor task: Build the widget' })
-    await expect(task).toBeVisible({ timeout: 30_000 })
     await expect(task.getByRole('status').first()).toHaveText('Done', { timeout: 60_000 })
+    await expect(pinned).toHaveCount(0)
+    const row = task.getByRole('button', { name: /Executor\s*Build the widget/ })
+    await expect(row).toHaveAttribute('aria-expanded', 'false')
+    await expect(task.locator('.ambio-team__logo')).toHaveCount(1)
+    expect((await task.boundingBox())!.height).toBeLessThan(40)
+    await expect(task).not.toContainText('Built the widget in widget.txt.')
+    // Opened, it shows the handoff and the agent's work, with no card or heading of its own.
+    await row.click()
     await expect(task).toContainText('ran out of usage')
     await expect(task).toContainText('continued.')
     await expect(task).toContainText('Built the widget in widget.txt.')
+    await expect(task.locator('.ambio-inbox__reply-heading')).toHaveCount(0)
+    // An agent's reply names its client by its logo.
+    await expect(inbox.locator('.ambio-turn .ambio-inbox__reply-heading .ambio-turn__logo').first()).toBeVisible()
     await expect(inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ })).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')

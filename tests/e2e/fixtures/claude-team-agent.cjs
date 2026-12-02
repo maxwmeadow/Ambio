@@ -57,6 +57,9 @@ async function turn(prompt) {
     return out({ type: 'result', subtype: 'success', is_error: true, result: "You've hit your usage limit.", session_id: session })
   }
   log('executor building')
+  // Long enough for the person to see the task pinned while it works.
+  say('Building the widget.')
+  await new Promise(resolve => setTimeout(resolve, 2500))
   fs.writeFileSync('widget.txt', 'widget\n')
   // Answered as real executors do: headings, a long command, a code block and long inline names.
   const report = ['Built the widget in widget.txt.', '', '### Checks run', '- `python -m pytest -q tests/test_interpolate.py::test_shortest_angle_delta_wraps_across_the_minus_180_boundary`', '', '```text', '.'.repeat(160) + ' [100%]', '34 passed in 0.07s', '```', '', 'Left for the lead: export `normalize_angle_into_half_open_interval_minus_180_to_180` from `pose_engine/__init__.py`.'].join('\n')

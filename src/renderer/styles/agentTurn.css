@@ -1,5 +1,6 @@
 /* An agent's turn: its work streams into the reply card, then folds above the answer. */
 .ambio-turn .ambio-inbox__reply-heading { gap: 7px; }
+.ambio-turn__logo { display: block; flex: none; width: 16px; height: 16px; object-fit: contain; }
 .ambio-turn__working { margin-left: auto; color: #4f6f61; font: 600 10px var(--font-ui, sans-serif); letter-spacing: 0; }
 .ambio-turn[data-state='stopped'] .ambio-turn__working { color: #5c6b63; }
 .ambio-turn__starting { margin: 2px 0 6px; color: #6b7a72; font-size: 12px; font-style: italic; }

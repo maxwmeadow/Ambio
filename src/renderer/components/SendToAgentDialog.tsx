@@ -21,7 +21,7 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
-import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamHeader, TeamTaskCard, TeamWakeRow } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
@@ -373,15 +373,18 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const taskHere = leadThread ? teamSessions.flatMap(session => session.tasks.map(task => ({ session, task }))).find(item => item.task.attempts.some(attempt => attempt.threadId === leadThread)) : undefined
   const teamNames = (member: TeamMember) => memberWords(member, teamClients.clientName, teamClients.connectionName)
   const openTeamThread = (thread: string) => { setCaseTarget(null); setThreadId(thread.startsWith('chat:') ? thread.slice('chat:'.length) : thread) }
-  const taskCards = (startedAt: number | undefined, nextAt: number | undefined) => ledSession && startedAt !== undefined
-    ? tasksOfTurn(ledSession.tasks, startedAt, nextAt).map(task => <TeamTaskCard key={task.id} session={ledSession} task={task} names={teamNames}
+  const taskCard = (session: TeamSession, task: TeamTask) => <TeamTaskCard key={task.id} session={session} task={task} names={teamNames}
       hosts={delivery.hosts} runs={delivery.runs} events={delivery.events} onOpen={openTeamThread}
       replyOf={messageId => sheet.messages.find(message => message.id === messageId)?.reply}
       requests={thread => {
         const turns = new Set(delivery.runs.filter(run => run.threadId === thread).map(run => run.messageId))
         return permissions.filter(request => request.messageId && turns.has(request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)
-      }} />)
+      }} />
+  // A finished task takes its place in the conversation; one still working stays pinned below it.
+  const taskCards = (startedAt: number | undefined, nextAt: number | undefined) => ledSession && startedAt !== undefined
+    ? tasksOfTurn(ledSession.tasks, startedAt, nextAt).map(task => taskCard(ledSession, task))
     : null
+  const pinnedTasks = ledSession?.tasks.filter(taskPending) ?? []
   const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
   // Reopening a CLI thread uses its last client even when Ambio chat is
   // selected for new conversations.
@@ -952,6 +955,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         </article>)}
         {/* A question that names no turn on screen is still a question. */}
         {permissions.filter(request => !shown.some(message => message.id === request.messageId)).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
+        {/* Last, so it stays pinned to the bottom while its tasks work. */}
+        {ledSession && pinnedTasks.length > 0 && <div className="ambio-team__dock" role="group" aria-label="Team tasks in progress">{pinnedTasks.map(task => taskCard(ledSession, task))}</div>}
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>

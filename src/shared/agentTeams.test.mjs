@@ -29,8 +29,9 @@ test('a team choice names its team, and a conversation starts on its first lead 
   assert.equal(teamLead(team, () => false), undefined)
 })
 
-test('tasks show after the lead turn that started them', () => {
-  const tasks = [task('a', 100), task('b', 250), task('c', 400)]
+test('a finished task takes its place after the lead turn it finished during; a pending one is left for the pinned rows', () => {
+  const done = (id, endedAt) => ({ ...task(id, 50, [{ endedAt }]), state: 'done', updatedAt: endedAt })
+  const tasks = [done('b', 250), done('a', 120), done('c', 400), task('working', 100)]
   assert.deepEqual(tasksOfTurn(tasks, 100, 300).map(item => item.id), ['a', 'b'])
   assert.deepEqual(tasksOfTurn(tasks, 300).map(item => item.id), ['c'])
   const sessions = [{ lead: { threadId: 'lead' }, tasks }]

@@ -214,8 +214,16 @@ export function wakeTitles(text: string): string[] {
 }
 
 /** The tasks a lead's turn started: created after it began and before the next turn. */
+/** A task still working or waiting for a reset: pinned below the conversation until it finishes. */
+export const taskPending = (task: TeamTask) => task.state === 'starting' || task.state === 'working' || task.state === 'waiting-reset'
+
+/** When a task finished: its last attempt's end, else its last change. */
+export const taskFinishedAt = (task: TeamTask) => task.attempts.at(-1)?.endedAt ?? task.updatedAt
+
+/** The finished tasks that take their place after a lead turn: those that finished before the next one, in the order they finished. */
 export function tasksOfTurn(tasks: readonly TeamTask[], startedAt: number, nextAt = Infinity): TeamTask[] {
-  return tasks.filter(task => task.createdAt >= startedAt && task.createdAt < nextAt)
+  return tasks.filter(task => !taskPending(task) && taskFinishedAt(task) >= startedAt && taskFinishedAt(task) < nextAt)
+    .sort((a, b) => taskFinishedAt(a) - taskFinishedAt(b))
 }
 
 /** "Antigravity ran out at 4:10 PM; Codex continued." for a task that changed hands. */
