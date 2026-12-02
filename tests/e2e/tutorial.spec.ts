@@ -60,7 +60,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
       const index = TOUR_STOPS.findIndex(stop => stop.id === id)
       await expect(title).toHaveText(TOUR_STOPS[index].title)
       await ready?.()
-      await page.waitForTimeout(400)
+      await page.waitForTimeout(600)
       await capture(`${String(index + 1).padStart(2, '0')}-${id}`)
     }
 
@@ -118,6 +118,11 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     const beforeFit = await viewport()
     await page.getByRole('button', { name: 'Fit view' }).click()
     await expect.poll(viewport).not.toBe(beforeFit)
+    await expect.poll(async () => {
+      const frame = await viewport()
+      await page.waitForTimeout(100)
+      return frame === await viewport()
+    }).toBe(true)
 
     await page.mouse.move(panPoint.x, panPoint.y)
     await page.keyboard.down('d')
