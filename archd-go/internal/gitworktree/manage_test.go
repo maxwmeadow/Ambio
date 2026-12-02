@@ -100,3 +100,65 @@ func TestBranchOnRemoteMatchesTheLongestRemoteName(t *testing.T) {
 		t.Fatalf("got %q, want nothing", got)
 	}
 }
+
+func TestInitAndRemoteLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	if err := Init(ctx, dir, "main"); err != nil {
+		t.Fatal(err)
+	}
+	checkout, err := Locate(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, err := checkout.ReadHead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head.Branch != "main" || head.Commit != "" {
+		t.Fatalf("head after init = %#v, want unborn main", head)
+	}
+
+	remotes, err := ListRemotes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remotes) != 0 {
+		t.Fatalf("initial remotes = %#v, want none", remotes)
+	}
+
+	if err := AddRemote(ctx, dir, "origin", "https://example.com/one.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetRemoteURL(ctx, dir, "origin", "https://example.com/two.git"); err != nil {
+		t.Fatal(err)
+	}
+	if err := AddRemote(ctx, dir, "upstream", "https://example.com/upstream.git"); err != nil {
+		t.Fatal(err)
+	}
+	remotes, err = ListRemotes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remotes) != 2 || remotes[0].Name != "origin" || remotes[0].URL != "https://example.com/two.git" || remotes[1].Name != "upstream" {
+		t.Fatalf("remotes after add/set-url = %#v", remotes)
+	}
+
+	if err := RemoveRemote(ctx, dir, "upstream"); err != nil {
+		t.Fatal(err)
+	}
+	remotes, err = ListRemotes(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(remotes) != 1 || remotes[0].Name != "origin" {
+		t.Fatalf("remotes after remove = %#v", remotes)
+	}
+
+	if err := AddRemote(ctx, dir, "-bad", "https://example.com/x.git"); err == nil {
+		t.Fatal("accepted remote name starting with -")
+	}
+	if err := AddRemote(ctx, dir, "bad", "--upload-pack=evil"); err == nil {
+		t.Fatal("accepted remote URL starting with -")
+	}
+}

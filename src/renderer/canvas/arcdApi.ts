@@ -59,17 +59,21 @@ export async function apiGetBranchReview(workspaceId: string, rootId?: string, b
   return res.json() as Promise<BranchReview>
 }
 
+async function readCheckoutResponse<T>(res: Response, failure: string): Promise<T> {
+  const text = await res.text()
+  let parsed: any = null
+  try { parsed = text ? JSON.parse(text) : null } catch { /* plain text */ }
+  if (!res.ok) throw new Error(typeof parsed?.error === 'string' ? parsed.error : text || `${failure} (${res.status})`)
+  return parsed as T
+}
+
 async function postCheckout<T>(path: string, body: Record<string, unknown>, failure: string): Promise<T> {
   const res = await fetch(`${archdWsHttp()}${path}`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
   })
-  const text = await res.text()
-  let parsed: any = null
-  try { parsed = text ? JSON.parse(text) : null } catch { /* plain text */ }
-  if (!res.ok) throw new Error(typeof parsed?.error === 'string' ? parsed.error : text || `${failure} (${res.status})`)
-  return parsed as T
+  return readCheckoutResponse<T>(res, failure)
 }
 
 function checkoutQuery(workspaceId: string, repository?: string) {
@@ -99,9 +103,24 @@ export function apiDeleteBranch(workspaceId: string, branch: string, repository?
 
 export type CheckoutSyncAction = 'fetch' | 'pull' | 'push' | 'publish'
 
+/** Initialize the open project folder as a Git repository. */
+export function apiInitGit(workspaceId: string, branch?: string) {
+  return postCheckout<{ branch: string; headState: string }>('/api/checkouts/init', { workspaceId, ...(branch ? { branch } : {}) }, 'Unable to initialize Git')
+}
+
+export type RemoteAction = 'add' | 'set-url' | 'remove'
+
+/** Add, update, or remove a Git remote for the Floor's checkout or a nested repository. */
+export function apiManageRemote(
+  workspaceId: string,
+  params: { action: RemoteAction; name: string; url?: string; repository?: string },
+) {
+  return postCheckout<{ remotes: Array<{ name: string; url: string }> }>('/api/checkouts/remotes', { workspaceId, ...params }, 'Unable to update remote')
+}
+
 /** Fetch, fast-forward pull, push or publish the Floor's branch (docs/GIT_WORKFLOW.md stage 1). */
-export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string) {
-  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository }, 'Unable to reach the remote')
+export function apiSyncCheckout(workspaceId: string, action: CheckoutSyncAction, repository?: string, remote?: string) {
+  return postCheckout<{ action: CheckoutSyncAction; branch: string }>('/api/checkouts/sync', { workspaceId, action, repository, ...(remote ? { remote } : {}) }, 'Unable to reach the remote')
 }
 
 /** A changed file in the Floor's checkout, with Git's one-letter states
@@ -128,8 +147,7 @@ export async function apiListChanges(workspaceId: string, signal?: AbortSignal, 
   const query = checkoutQuery(workspaceId, repository)
   if (ignored) query.set('ignored', '1')
   const res = await fetch(`${archdWsHttp()}/api/checkouts/changes?${query}`, { signal })
-  if (!res.ok) throw new Error(await res.text() || `Unable to list changes (${res.status})`)
-  return res.json()
+  return readCheckoutResponse(res, 'Unable to list changes')
 }
 
 /** Stage or unstage files in the Floor's checkout. */
@@ -166,18 +184,12 @@ export interface BranchListing {
 
 export async function apiListBranches(workspaceId: string, repository?: string): Promise<{ current: string; branches: BranchListing[] }> {
   const res = await fetch(`${archdWsHttp()}/api/checkouts/branches?${checkoutQuery(workspaceId, repository)}`)
-  if (!res.ok) throw new Error(await res.text() || `Unable to list branches (${res.status})`)
-  return res.json()
+  return readCheckoutResponse(res, 'Unable to list branches')
 }
 
 /** Show another checkout on the Floor ("Show on the Floor"). */
 export async function apiFocusCheckout(workspaceId: string, rootId: string): Promise<void> {
-  const res = await fetch(`${archdWsHttp()}/api/checkouts/focus`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ workspaceId, rootId }),
-  })
-  if (!res.ok) throw new Error(await res.text() || `Unable to show that checkout (${res.status})`)
+  await postCheckout('/api/checkouts/focus', { workspaceId, rootId }, 'Unable to show that checkout')
 }
 
 export type { FileSource, SaveSourceResult } from '../../shared/editorFiles'

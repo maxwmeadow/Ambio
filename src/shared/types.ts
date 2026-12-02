@@ -758,6 +758,12 @@ export interface BranchCollision {
  *  commits yet, or no Git at all (a plain folder). */
 export type CheckoutHeadState = 'commit' | 'detached' | 'unborn' | 'none'
 
+/** One configured Git remote (GET /api/checkouts). */
+export interface CheckoutRemote {
+  name: string
+  url: string
+}
+
 /** One working copy of the project (GET /api/checkouts). */
 export interface CheckoutStatus {
   rootId: string
@@ -778,6 +784,8 @@ export interface CheckoutStatus {
   fetchedAt?: number
   /** Where a branch with no upstream would be published; the Floor's checkout only. */
   publishRemote?: string
+  /** Configured remotes for the Floor's checkout. */
+  remotes?: CheckoutRemote[]
   agents: Array<{ sessionId: string; agent?: string; goal: string; startedAt: number }>
   touchedSystems: number
   collidingSystems: number
@@ -829,6 +837,7 @@ export interface RepositoryStatus {
   behind: number
   fetchedAt?: number
   publishRemote?: string
+  remotes?: CheckoutRemote[]
   submodule?: boolean
   worktrees?: CheckoutStatus[]
   error?: string

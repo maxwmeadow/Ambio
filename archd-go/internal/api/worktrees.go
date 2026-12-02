@@ -703,6 +703,12 @@ func (s *Server) startWorktreeMonitor(
 					reconcile()
 				}
 			case <-resync:
+				if notGit != nil {
+					if _, err := os.Stat(filepath.Join(anchorPath, ".git")); err == nil && watch() {
+						notGit = nil
+						log.Printf("api: %s became a Git checkout", anchorPath)
+					}
+				}
 				reconcile()
 			case <-checkoutPoll.C:
 				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {

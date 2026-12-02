@@ -2,9 +2,29 @@ package gitworktree
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"strings"
 )
+
+// Init creates a new Git repository in path. When branch is empty, Git's
+// configured init.defaultBranch is used if set, otherwise "main".
+func Init(ctx context.Context, path, branch string) error {
+	branch = strings.TrimSpace(branch)
+	if branch == "" {
+		if configured, err := gitOutput(path, "config", "--get", "init.defaultBranch"); err == nil {
+			branch = strings.TrimSpace(string(configured))
+		}
+		if branch == "" {
+			branch = "main"
+		}
+	}
+	if !ValidBranchName(path, branch) {
+		return fmt.Errorf("%q is not a name Git allows for a branch", branch)
+	}
+	_, err := writeGit(ctx, path, "", "init", "-b", branch)
+	return err
+}
 
 // Ambio changes a repository in exactly these ways (docs/DECISIONS.md
 // 2026-10-20 "Git: one map, many checkouts"): it adds and removes worktrees
