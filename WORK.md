@@ -274,6 +274,8 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `edit-systems-bulk-new-parent` `edit_systems` op bulk cannot create a parent and its children in one call: children naming the new parent fail with "No system \"Pose Engine\"". A Claude Code lead on an empty map fell back to six single creates. Resolve parents created earlier in the same bulk. (2026-12-02, agent-teams)
+- ⬜ `team-dependent-tasks-race` In the pose-engine team trial the lead delegated the CLI task at the same time as kinematics, which the CLI imports; the CLI executor used kinematics.py while it was still being written, and it worked only because the lead had fixed the signatures in its brief. Consider telling the lead (team brief or `team` tool text) to hold a task until the tasks it depends on are done, or to say why it need not wait. (2026-12-02, agent-teams)
 - ⬜ `team-worktree-apply` A task with isolation "worktree" reports its worktree to the lead, but nothing in the task card offers to apply or open it. Add Open and Apply (through the branch menu's existing flow) to the card. (2026-12-01, agent-teams)
 - ⬜ `team-chat-child-requests` An Ambio chat task waiting for an approval or answer says so in its card but is answered only by opening it. Answer it in the card, as CLI tasks' requests are. (2026-12-01, agent-teams)
 - ⬜ `team-later` From AGENT_TEAMS_PLAN §12: each task's map changes on its own branch map, the lead asking before a costlier backup, team token budgets. (2026-12-01, agent-teams)
