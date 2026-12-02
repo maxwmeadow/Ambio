@@ -554,6 +554,13 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
+Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
+and dictation before invoking electron-builder. The app archive contains the
+compiled main, preload and renderer bundles plus production dependencies.
+The daemon, MCP bundles, adapters, OpenCode, dictation, branding, notices and
+changelog live under `process.resourcesPath`. The platform-specific OpenCode
+package supplies the binary at build time.
+
 ### Direct ChatGPT plan connection
 
 `electron/chatgptAuth.ts` owns browser OAuth, dynamic client registration,

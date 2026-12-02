@@ -68,9 +68,9 @@ you and your agents that keeps you both on the same page:
   beside the map, and you can talk back.
 - **Keyboard first.** A command palette (`⇧⌘P` / `Ctrl+Shift+P`) reaches every
   command; `⌘/` / `Ctrl+/` lists the shortcuts.
-- **Local.** Architecture, layouts and history live on your computer. There is
-  no account, no analytics, and your code is never uploaded - except what Ambio
-  chat sends to the model service you choose to set up (see [PRIVACY.md](PRIVACY.md)).
+- **Local.** Ambio indexes code and stores architecture, layouts and history on
+  your computer. Ambio collects no analytics. Connected agents, including Ambio
+  chat, may send code and project context to their model services. See [Privacy](PRIVACY.md).
 
 ## Install
 
@@ -107,8 +107,8 @@ Install the command-line launcher from the same settings page to open a folder
 with `ambio .` or a file with `ambio path/to/file`. Ambio also accepts
 `ambio://open?path=/absolute/path` links.
 
-Everything Ambio knows about your code stays on your machine - see
-[PRIVACY.md](PRIVACY.md).
+Indexing and map storage run on your machine. Review the agent's data and access
+details before starting a mapping run. See [Privacy](PRIVACY.md).
 
 ## How it works
 
@@ -169,7 +169,8 @@ does.
   also the way to keep a copy somewhere else.
 - **Moved a folder?** Ambio notices and asks where it went; the map follows.
 - **Something wrong?** Report a bug and Copy diagnostics are on the launcher
-  and in the Help menu. Diagnostics list versions and settings, never code.
+  and in the Help menu. Full diagnostics include recent logs and may contain
+  sensitive project details. Review them before sharing.
 
 ## File policy
 
