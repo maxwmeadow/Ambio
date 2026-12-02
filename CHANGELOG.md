@@ -16,10 +16,11 @@ in the app as "What's New" after updating, so write it for users.
   task where the lead started it with its agent's live work, and the results
   going back to the lead. Any agent Ambio runs, and Ambio chat on any
   connection, can lead or execute.
-- Settings → Teams is one row per role: pick the agent and its model in one
-  menu, add backups under it, and leave the name and options as suggested or
-  change them. Choices in Settings open Ambio's own menus, and its switches
-  look like switches.
+- Settings → Teams is one row per role. Each agent is chosen as in the
+  message box: client (with its logo), Ambio chat's connection, model and
+  thinking, on one line, with backups under it. Saved teams show the lead and
+  each role side by side. Choices in Settings open Ambio's own menus, and its
+  switches look like switches.
 - Running out of usage is handled for every agent. The turn says the agent is
   out and when it resets, and Ambio picks the conversation up again by itself
   once it does (turn off "Continue after a usage reset" in Settings → Agents to

@@ -15,6 +15,8 @@ export interface SelectOption<T extends string = string> {
   /** Options with the same group sit under its heading, in the order given. */
   group?: string
   disabled?: boolean
+  /** A small mark before the label (a client's logo), in the list and on the button. */
+  icon?: ReactNode
 }
 
 export function Select<T extends string>({ value, options, onChange, label, placeholder = 'Choose', disabled, className, renderValue }: {
@@ -120,7 +122,7 @@ export function Select<T extends string>({ value, options, onChange, label, plac
       onClick={() => open ? close() : show()} onKeyDown={onKeyDown}>
       <span className="ambio-select__value">
         {renderValue ? renderValue(chosen) : chosen
-          ? <>{chosen.label}{chosen.detail && <small>{chosen.detail}</small>}</>
+          ? <>{chosen.icon}{chosen.label}{chosen.detail && <small>{chosen.detail}</small>}</>
           : <span className="ambio-select__placeholder">{placeholder}</span>}
       </span>
       <Chevron direction="down" size={11} />
@@ -139,7 +141,7 @@ export function Select<T extends string>({ value, options, onChange, label, plac
               data-active={index === active || undefined} data-grouped={option.group ? true : undefined}
               onPointerMove={() => { if (!option.disabled && active !== index) setActive(index) }}
               onClick={() => pick(index)}>
-              <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+              <span>{option.icon}{option.label}{option.detail && <small>{option.detail}</small>}</span>
               {option.value === value && <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d="m2.5 6.2 2.3 2.3 4.7-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>}
             </li>,
           ]

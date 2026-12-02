@@ -6,6 +6,7 @@ import {
   type AgentTeam, type TeamMember, type TeamSession,
 } from '../../shared/agentTeams'
 import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
+import { ConnectorLogo } from './ConnectorLogo'
 import { DisclosureSummary } from './ui/Chevron'
 import { ConfirmDialog } from './ui/ConfirmDialog'
 import { Select, type SelectOption } from './ui/Select'
@@ -86,42 +87,95 @@ export function TeamSettings() {
   const teams = useTeams()
   const clients = useTeamClients()
   const [editing, setEditing] = useState<AgentTeam | null>(null)
-  const firstMember = (): TeamMember | undefined => {
-    const host = clients.hosts.find(item => item.available)
-    if (host) return { client: host.id }
-    const provider = clients.providers[0]
-    return provider ? { client: AMBIO_CHAT_CLIENT, connection: provider.id } : undefined
-  }
-  const start = firstMember()
   const models = useAllModels(clients)
+  const ready = clients.hosts.filter(item => item.available)
+  const start: TeamMember | undefined = ready[0] ? { client: ready[0].id }
+    : clients.providers[0] ? { client: AMBIO_CHAT_CLIENT, connection: clients.providers[0].id } : undefined
   if (editing) return <TeamEditor team={editing} clients={clients} onDone={() => setEditing(null)} />
-  const words = (member: TeamMember) => memberWords({ ...member, ...(member.model ? { model: models(member).find(item => item.id === member.model)?.label ?? member.model } : {}) }, clients.clientName, clients.connectionName)
-  return <section className="ambio-teams" aria-label="Teams">
-    <header className="ambio-teams__intro">
-      <p>A lead agent plans with you and hands work to the agents on its team.</p>
-      <small>Choose a team in the message box&rsquo;s agent menu to talk to its lead. When an agent runs out of usage, its backup carries on.</small>
-    </header>
-    {teams.length > 0 && <ul className="ambio-teams__list" aria-label="Saved teams">
-      {teams.map(team => <li key={team.id}>
-        <div className="ambio-teams__card">
-          <strong>{team.name}</strong>
-          <dl>
-            <div><dt>Lead</dt><dd>{words(team.lead[0])}{team.lead.length > 1 && <small>{backupWords(team.lead.length - 1)}</small>}</dd></div>
-            {team.roles.map(role => <div key={role.id}><dt>{role.name}</dt><dd>{role.candidates[0] ? words(role.candidates[0]) : 'Nobody yet'}{role.candidates.length > 1 && <small>{backupWords(role.candidates.length - 1)}</small>}</dd></div>)}
-          </dl>
-        </div>
-        <button type="button" className="ambio-settings__button" aria-label={`Edit ${team.name}`} onClick={() => setEditing(structuredClone(team))}>Edit</button>
-      </li>)}
-    </ul>}
-    <div className="ambio-teams__new">
-      <button type="button" className="ambio-settings__button ambio-teams__primary" disabled={!start}
-        onClick={() => { if (start) setEditing(newTeam('', Date.now(), start)) }}>New team</button>
-      {!start && <small>Set up an agent in Agents, or an Ambio chat connection in Connections, first.</small>}
+  const create = () => { if (start) setEditing(newTeam('', Date.now(), start)) }
+  const newButton = <button type="button" className="ambio-settings__button ambio-teams__primary" disabled={!start} onClick={create}>New team</button>
+  if (!teams.length) return <section className="ambio-teams ambio-teams--empty" aria-label="Teams">
+    <div className="ambio-teams__diagram" aria-hidden="true">
+      <Seat role="Lead" client={ready[0]?.id ?? AMBIO_CHAT_CLIENT} />
+      <span className="ambio-teams__arrow" />
+      <div className="ambio-teams__diagram-helpers">
+        <Seat role="Executor" client={(ready[1] ?? ready[0])?.id ?? AMBIO_CHAT_CLIENT} />
+        <Seat role="Reviewer" client={(ready[2] ?? ready[0])?.id ?? AMBIO_CHAT_CLIENT} />
+      </div>
     </div>
+    <h3>Put your agents on one team</h3>
+    <ol className="ambio-teams__steps">
+      <li><strong>The lead plans with you.</strong> Pick the team in the message box and talk to it like any agent.</li>
+      <li><strong>It hands out the work.</strong> Executors build, reviewers check, several at once.</li>
+      <li><strong>Backups take over.</strong> When an agent runs out of usage, the next one carries on.</li>
+    </ol>
+    {newButton}
+    {!start && <small className="ambio-teams__hint">Set up an agent in Agents, or an Ambio chat connection in Connections, first.</small>}
+  </section>
+  // Ambio chat runs its connection's model when none is chosen; another client its own default.
+  const label = (member: TeamMember) => {
+    const list = models(member)
+    const id = member.model ?? (member.client === AMBIO_CHAT_CLIENT ? list[0]?.id : undefined)
+    return id ? list.find(item => item.id === id)?.label ?? id : undefined
+  }
+  return <section className="ambio-teams" aria-label="Teams">
+    <header className="ambio-teams__header">
+      <p>A lead plans with you and hands work to its team. Pick a team in the message box to use it.</p>
+      {newButton}
+    </header>
+    <ul className="ambio-teams__list" aria-label="Saved teams">
+      {teams.map(team => <li key={team.id} className="ambio-teams__team">
+        <div className="ambio-teams__team-head">
+          <strong>{team.name}</strong>
+          <button type="button" className="ambio-settings__button" aria-label={`Edit ${team.name}`} onClick={() => setEditing(structuredClone(team))}>Edit</button>
+        </div>
+        <div className="ambio-teams__flow">
+          <MemberCard role="Lead" members={team.lead} clients={clients} label={label} />
+          <span className="ambio-teams__arrow" aria-hidden="true" />
+          <div className="ambio-teams__flow-helpers">
+            {team.roles.map(role => <MemberCard key={role.id} role={role.name} members={role.candidates} clients={clients} label={label} />)}
+          </div>
+        </div>
+      </li>)}
+    </ul>
   </section>
 }
 
-const backupWords = (count: number) => count === 1 ? '1 backup' : `${count} backups`
+/** The empty page's picture: a role and a client's mark. */
+function Seat({ role, client }: { role: string; client: string }) {
+  return <div className="ambio-teams__seat"><ConnectorLogo clientId={client} className="ambio-teams__logo" /><span>{role}</span></div>
+}
+
+/** One role on a saved team: who does it, on what, and who takes over. */
+function MemberCard({ role, members, clients, label }: {
+  role: string; members: TeamMember[]; clients: TeamClients; label: (member: TeamMember) => string | undefined
+}) {
+  const [first, ...backups] = members
+  const chat = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
+  const client = (member: TeamMember) => chat(member) ? 'Ambio chat' : shortName(clients.clientName(member.client))
+  // The model leads; without one chosen, the client does, on its default model.
+  const title = (member: TeamMember) => label(member) ?? client(member)
+  const detail = (member: TeamMember) => [label(member) ? client(member) : 'Default model',
+    chat(member) && clients.connectionName(member.connection ?? ''), member.thinking && `${member.thinking} thinking`].filter(Boolean).join(', ')
+  const backupWords = (member: TeamMember) => label(member) ? `${client(member)}, ${label(member)}` : client(member)
+  return <div className="ambio-teams__member">
+    <span className="ambio-teams__role-label">{role}</span>
+    {first ? <>
+      <div className="ambio-teams__who">
+        <ConnectorLogo clientId={first.client} className="ambio-teams__logo" />
+        <div>
+          <strong>{title(first)}</strong>
+          <small>{detail(first)}</small>
+        </div>
+      </div>
+      {backups.map((member, index) => <div key={index} className="ambio-teams__backup">
+        <span>{index === 0 ? 'Out of usage?' : 'Then'}</span>
+        <div><ConnectorLogo clientId={member.client} className="ambio-teams__logo ambio-teams__logo--small" />
+          <span title={detail(member)}>{backupWords(member)}</span></div>
+      </div>)}
+    </> : <small>Nobody yet</small>}
+  </div>
+}
 
 const ROLE_VERBS: Record<string, string> = { executor: 'builds', reviewer: 'reviews', researcher: 'researches' }
 
@@ -142,7 +196,7 @@ function TeamEditor({ team: initial, clients, onDone }: { team: AgentTeam; clien
   const setRole = (index: number, candidates: TeamMember[]) => update({ roles: team.roles.map((role, at) => at === index ? { ...role, candidates } : role) })
   const who = (member: TeamMember) => {
     const model = member.model && models(member).find(item => item.id === member.model)
-    return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
+    return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : shortName(clients.clientName(member.client))
   }
   const suggestion = suggestedName(team, who)
   const unused = DEFAULT_ROLES.filter(role => !team.roles.some(item => item.id === role.id))
@@ -199,6 +253,9 @@ function TeamEditor({ team: initial, clients, onDone }: { team: AgentTeam; clien
   </section>
 }
 
+/** "Claude Code CLI" reads as "Claude Code" where the logo already says what it is. */
+const shortName = (label: string) => label.replace(/\s+(\(CLI\)|\(IDE\)|CLI|IDE)$/, '')
+
 /** One role: what it is for, the agent that does it, and the backups that take over in order. */
 function RoleRow({ name, purpose, members, clients, models, onChange, onRemove }: {
   name: string; purpose: string; members: TeamMember[]; clients: TeamClients
@@ -209,24 +266,25 @@ function RoleRow({ name, purpose, members, clients, models, onChange, onRemove }
     <div className="ambio-teams__role-name">
       <strong>{name}</strong>
       <small>{purpose}</small>
+      {onRemove && <button type="button" className="ambio-teams__icon" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={onRemove}>×</button>}
     </div>
     <div className="ambio-teams__agents">
       {members.map((member, index) => <div key={index} className="ambio-teams__agent">
-        {index > 0 && <span className="ambio-teams__then">then</span>}
+        <span className="ambio-teams__then">{index > 0 ? 'then' : ''}</span>
         <AgentPicker member={member} clients={clients} models={models} label={index === 0 ? name : `${name} backup ${index}`} onChange={next => set(index, next)} />
         {index > 0 && <button type="button" className="ambio-teams__icon" aria-label={`Remove ${name} backup ${index}`} title="Remove backup"
           onClick={() => onChange(members.filter((_, at) => at !== index))}>×</button>}
       </div>)}
-      {members.length < TEAM_LIMITS.candidates && <button type="button" className="ambio-teams__link" onClick={() => onChange([...members, { ...members.at(-1)! }])}>
+      {members.length < TEAM_LIMITS.candidates && <button type="button" className="ambio-teams__link" title="Takes over when the agent above runs out of usage"
+        onClick={() => onChange([...members, { ...members.at(-1)! }])}>
         + Backup
       </button>}
     </div>
-    {onRemove && <button type="button" className="ambio-teams__icon ambio-teams__remove-role" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={onRemove}>×</button>}
   </li>
 }
 
 const modelCache = new Map<string, Promise<ModelOption[]>>()
-/** Every usable client's models, read once each, so one menu can offer them all. */
+/** Every usable client's models, read once each. */
 function useAllModels(clients: TeamClients): (member: TeamMember) => ModelOption[] {
   const [byClient, setByClient] = useState<Record<string, ModelOption[]>>({})
   useEffect(() => {
@@ -245,33 +303,40 @@ function useAllModels(clients: TeamClients): (member: TeamMember) => ModelOption
   }
 }
 
-const memberKey = (member: TeamMember) => JSON.stringify([member.client, member.connection ?? '', member.model ?? ''])
-
-/** One menu for the agent and its model, grouped by client; thinking beside it when the model has levels. */
+/**
+ * One agent, chosen the way the message box chooses one: the client, Ambio
+ * chat's connection, the model, then the thinking level when the model has
+ * levels. All on one line.
+ */
 function AgentPicker({ member, clients, models, label, onChange }: { member: TeamMember; clients: TeamClients; models: (member: TeamMember) => ModelOption[]; label: string; onChange: (member: TeamMember) => void }) {
-  const options: Array<SelectOption> = []
-  const add = (base: TeamMember, group: string, list: ModelOption[]) => {
-    options.push({ value: memberKey(base), label: 'Default model', group })
-    for (const model of list) options.push({ value: memberKey({ ...base, model: model.id }), label: model.label, group })
-  }
-  for (const host of clients.hosts.filter(item => item.available)) add({ client: host.id }, host.label, models({ client: host.id }))
-  for (const provider of clients.providers) add({ client: AMBIO_CHAT_CLIENT, connection: provider.id }, `Ambio chat, ${provider.name}`, chatModels(provider).map(id => ({ id, label: id })))
-  const current = memberKey(member)
-  if (!options.some(option => option.value === current)) options.push({ value: current, label: member.model ?? 'Default model', group: `${member.client === AMBIO_CHAT_CLIENT ? 'Ambio chat' : clients.clientName(member.client)} (not available)` })
-  const model = models(member).find(item => item.id === member.model)
-  const client = member.client === AMBIO_CHAT_CLIENT ? `Ambio chat, ${clients.connectionName(member.connection ?? '')}` : clients.clientName(member.client)
-  return <>
-    <Select label={`Agent for ${label}`} value={current} options={options} className="ambio-teams__picker"
-      renderValue={() => <>{client}<small>{model?.label ?? member.model ?? 'default model'}</small></>}
-      onChange={value => {
-        const [client, connection, chosen] = JSON.parse(value) as [string, string, string]
-        onChange({ client, ...(connection ? { connection } : {}), ...(chosen ? { model: chosen } : {}) })
-      }} />
-    {!!model?.thinkingLevels?.length && <Select label={`Thinking for ${label}`} value={member.thinking ?? ''} className="ambio-teams__thinking"
-      options={[{ value: '', label: 'Default thinking' }, ...model.thinkingLevels.map(level => ({ value: level.id, label: level.label }))]}
-      renderValue={option => <>{option && option.value ? option.label : 'Thinking'}</>}
-      onChange={thinking => { const { thinking: _old, ...rest } = member; onChange(thinking ? { ...rest, thinking } : rest) }} />}
-  </>
+  const chat = member.client === AMBIO_CHAT_CLIENT
+  const logo = (client: string) => <ConnectorLogo clientId={client} className="ambio-select__icon" />
+  const clientOptions: SelectOption[] = clients.hosts.filter(host => host.available).map(host => ({ value: host.id, label: shortName(host.label), icon: logo(host.id) }))
+  if (clients.providers.length) clientOptions.push({ value: AMBIO_CHAT_CLIENT, label: 'Ambio chat', icon: logo(AMBIO_CHAT_CLIENT) })
+  if (!clientOptions.some(option => option.value === member.client)) clientOptions.push({ value: member.client, label: shortName(clients.clientName(member.client)), detail: 'not found', icon: logo(member.client) })
+  const list = models(member)
+  const provider = chat ? clients.providers.find(item => item.id === member.connection) : undefined
+  // Ambio chat always runs a model of its connection's; another client may keep its own default.
+  const modelValue = member.model ?? (chat ? provider?.model ?? '' : '')
+  const modelOptions: SelectOption[] = [...(chat ? [] : [{ value: '', label: 'Default model' }]), ...list.map(model => ({ value: model.id, label: model.label }))]
+  if (!modelOptions.some(option => option.value === modelValue)) modelOptions.push({ value: modelValue, label: modelValue || 'Default model' })
+  const model = list.find(item => item.id === modelValue)
+  const levels = model?.thinkingLevels ?? []
+  const thinkingOptions: SelectOption[] = [...(model?.defaultThinking ? [] : [{ value: '', label: 'Default' }]), ...levels.map(level => ({ value: level.id, label: level.label }))]
+  const thinkingValue = member.thinking && levels.some(level => level.id === member.thinking) ? member.thinking : model?.defaultThinking ?? ''
+  const { model: _model, thinking: _thinking, ...base } = member
+  return <div className="ambio-teams__picker">
+    <Select label={`Client for ${label}`} value={member.client} options={clientOptions} className="ambio-teams__client"
+      onChange={client => onChange(client === AMBIO_CHAT_CLIENT ? { client, connection: member.connection && chat ? member.connection : clients.providers[0]?.id } : { client })} />
+    {chat && <Select label={`Connection for ${label}`} value={member.connection ?? ''} className="ambio-teams__connection" placeholder="Connection"
+      options={clients.providers.map(item => ({ value: item.id, label: item.name }))}
+      onChange={connection => onChange({ client: AMBIO_CHAT_CLIENT, connection })} />}
+    <Select label={`Model for ${label}`} value={modelValue} options={modelOptions} className="ambio-teams__model"
+      onChange={chosen => { const { connection, client } = base; onChange({ client, ...(connection ? { connection } : {}), ...(chosen ? { model: chosen } : {}) }) }} />
+    {levels.length > 0 && <Select label={`Thinking for ${label}`} value={thinkingValue} options={thinkingOptions} className="ambio-teams__thinking"
+      renderValue={option => <>{option?.label ?? 'Default'}<small>thinking</small></>}
+      onChange={thinking => onChange({ ...base, ...(member.model ? { model: member.model } : {}), ...(thinking ? { thinking } : {}) })} />}
+  </div>
 }
 
 /** A short choice shown all at once: a row of buttons, one pressed. */

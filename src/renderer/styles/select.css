@@ -71,6 +71,9 @@
 }
 
 .ambio-select__list [role='option'] > span { display: flex; align-items: baseline; gap: 6px; }
+.ambio-select__value .ambio-select__icon,
+.ambio-select__list .ambio-select__icon { flex: none; align-self: center; width: 16px; height: 16px; object-fit: contain; }
+.ambio-select__list [role='option']:has(.ambio-select__icon) > span { gap: 8px; }
 .ambio-select__list [role='option'][data-grouped] { padding-left: 18px; }
 .ambio-select__list [role='option'][data-active] { background: #dcd9ce; }
 .ambio-select__list [role='option'][aria-selected='true'] { font-weight: 600; }

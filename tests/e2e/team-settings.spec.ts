@@ -53,8 +53,16 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await resume.scrollIntoViewIfNeeded()
     await page.screenshot({ path: test.info().outputPath('agents-usage-switch.png') })
 
+    // An Ambio chat connection, so a team can mix it in.
+    await page.evaluate(async () => {
+      await window.ambio.saveChatProvider({ name: 'Local models', kind: 'compatible', baseUrl: 'http://127.0.0.1:9/v1', model: 'model-a', models: ['model-b'], apiKey: 'test' })
+      window.dispatchEvent(new Event('ambio:chat-providers-changed'))
+    })
+
     await sections.getByRole('button', { name: 'Teams', exact: true }).click()
-    await expect(settings.getByText('A lead agent plans with you')).toBeVisible()
+    // No teams yet: a picture of one, what each part does, and one button.
+    await expect(settings.getByRole('heading', { name: 'Put your agents on one team' })).toBeVisible()
+    await expect(settings.locator('.ambio-teams__diagram img')).toHaveCount(3)
     await page.screenshot({ path: test.info().outputPath('teams-empty.png') })
     await settings.getByRole('button', { name: 'New team', exact: true }).click()
 
@@ -65,33 +73,45 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await expect(lineup.getByText('Lead', { exact: true })).toBeVisible()
     await expect(lineup.getByText('Executor', { exact: true })).toBeVisible()
 
-    // One menu picks the agent and its model, grouped by client, in Ambio's own list.
-    const lead = settings.getByRole('combobox', { name: 'Agent for Lead' })
-    await expect(lead).toContainText('Claude Code')
-    await lead.click()
-    const menu = page.getByRole('listbox', { name: 'Agent for Lead' })
-    await expect(menu).toBeVisible()
-    await expect(menu.getByRole('option').first()).toHaveText('Default model')
-    expect(await menu.getByRole('option').count()).toBeGreaterThan(1)
-    await page.screenshot({ path: test.info().outputPath('teams-agent-menu.png') })
-    const second = menu.getByRole('option').nth(1)
-    const model = (await second.textContent())!.trim()
-    await second.click()
-    await expect(menu).toHaveCount(0)
-    await expect(lead).toContainText(model)
-    // The keyboard works as a native list does.
-    await lead.focus(); await page.keyboard.press('ArrowDown')
-    await expect(menu).toBeVisible()
+    // An agent is chosen as in the message box: client (with its mark), model, thinking.
+    const client = settings.getByRole('combobox', { name: 'Client for Lead' })
+    await expect(client).toContainText('Claude Code')
+    await expect(client.locator('img')).toHaveCount(1)
+    await client.click()
+    const clients = page.getByRole('listbox', { name: 'Client for Lead' })
+    await expect(clients.getByRole('option', { name: 'Claude Code' }).locator('img')).toHaveCount(1)
+    await expect(clients.getByRole('option', { name: 'Ambio chat' })).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('teams-client-menu.png') })
     await page.keyboard.press('Escape')
-    await expect(menu).toHaveCount(0)
-    await expect(lead).toBeFocused()
+    await expect(clients).toHaveCount(0)
+    await expect(client).toBeFocused()
 
-    // A backup goes under the agent it stands in for.
+    const model = settings.getByRole('combobox', { name: 'Model for Lead' })
+    await model.click()
+    const models = page.getByRole('listbox', { name: 'Model for Lead' })
+    await expect(models.getByRole('option').first()).toHaveText('Default model')
+    const second = models.getByRole('option').nth(1)
+    const chosen = (await second.textContent())!.trim()
+    await second.click()
+    await expect(model).toContainText(chosen)
+    // The lead's menus share one line.
+    const lineOf = async (label: string) => (await settings.getByRole('combobox', { name: label }).boundingBox())!.y
+    expect(await lineOf('Model for Lead')).toBe(await lineOf('Client for Lead'))
+    if (await settings.getByRole('combobox', { name: 'Thinking for Lead' }).count()) expect(await lineOf('Thinking for Lead')).toBe(await lineOf('Client for Lead'))
+    await page.screenshot({ path: test.info().outputPath('teams-lead.png') })
+
+    // A backup goes under the agent it stands in for; this one is Ambio chat on a connection.
     await lineup.getByRole('listitem').filter({ hasText: 'Executor' }).getByRole('button', { name: '+ Backup' }).click()
-    await expect(settings.getByRole('combobox', { name: 'Agent for Executor backup 1' })).toBeVisible()
+    const backup = settings.getByRole('combobox', { name: 'Client for Executor backup 1' })
+    await backup.click()
+    await page.getByRole('listbox', { name: 'Client for Executor backup 1' }).getByRole('option', { name: 'Ambio chat' }).click()
+    await expect(settings.getByRole('combobox', { name: 'Connection for Executor backup 1' })).toContainText('Local models')
+    await expect(settings.getByRole('combobox', { name: 'Model for Executor backup 1' })).toContainText('model-a')
+    expect(await lineOf('Connection for Executor backup 1')).toBe(await lineOf('Client for Executor backup 1'))
+    expect(await lineOf('Model for Executor backup 1')).toBe(await lineOf('Client for Executor backup 1'))
     await expect(lineup.getByText('then', { exact: true })).toHaveCount(1)
     await settings.getByRole('button', { name: '+ Reviewer' }).click()
-    await expect(settings.getByRole('combobox', { name: 'Agent for Reviewer' })).toBeVisible()
+    await expect(settings.getByRole('combobox', { name: 'Client for Reviewer' })).toBeVisible()
 
     // The options most teams never change are folded away, and are plain buttons.
     await expect(settings.getByRole('radiogroup', { name: 'Where tasks work' })).toBeHidden()
@@ -103,23 +123,28 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await page.screenshot({ path: test.info().outputPath('teams-editor.png') })
 
     await settings.getByRole('button', { name: 'Save team' }).click()
+    // A saved team reads as a lineup: the lead, then each role, each with its mark and model.
     const saved = settings.getByRole('list', { name: 'Saved teams' }).getByRole('listitem').first()
-    await expect(saved).toContainText('Claude Code')
+    await expect(saved).toContainText(chosen)
     await expect(saved).toContainText('Reviewer')
-    await expect(saved).toContainText('1 backup')
+    await expect(saved).toContainText('Out of usage?')
+    await expect(saved).toContainText('model-a')
+    await expect(saved.locator('img').first()).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('teams-saved.png') })
     const stored = JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams[0]
     expect(stored.name).toMatch(/plans, .* builds$/)
     expect(stored.lead[0].model).toBeTruthy()
     expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer'])
     expect(stored.roles[0].candidates).toHaveLength(2)
+    expect(stored.roles[0].candidates[1]).toMatchObject({ client: 'ambio-chat' })
+    expect(stored.roles[0].candidates[1].connection).toBeTruthy()
     expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree' })
 
     // Deleting asks in Ambio's own dialog.
     await saved.getByRole('button', { name: /^Edit / }).click()
     await settings.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('button', { name: 'Delete team', exact: true }).click()
-    await expect(settings.getByRole('list', { name: 'Saved teams' })).toHaveCount(0)
+    await expect(settings.getByRole('heading', { name: 'Put your agents on one team' })).toBeVisible()
     expect(JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams).toEqual([])
   } finally {
     await app.close()
