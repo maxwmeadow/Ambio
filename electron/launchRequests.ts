@@ -6,8 +6,44 @@ import { fileURLToPath } from 'url'
 // becomes one of these before anything acts on it.
 
 export type LaunchRequest =
-  | { kind: 'path'; path: string; fromLink?: boolean }
+  | { kind: 'path'; path: string; fromLink?: boolean; inWindow?: boolean }
   | { kind: 'project'; projectId: string; fromLink?: boolean }
+
+export interface PathLaunchInput {
+  kind: 'directory' | 'file'
+  ownerProjectId: string | null
+  activeProjectId: string | null
+  inWindow?: boolean
+}
+
+export type PathLaunchDecision =
+  | { mode: 'open-project'; projectId: string | null }
+  | { mode: 'project-file'; projectId: string }
+  | { mode: 'standalone-file' }
+
+/**
+ * Decide whether a path launch opens a project, opens a file inside a project,
+ * or opens a standalone editor tab so the current window's project stays open.
+ */
+export function resolvePathLaunch({
+  kind,
+  ownerProjectId,
+  activeProjectId,
+  inWindow = false,
+}: PathLaunchInput): PathLaunchDecision {
+  if (kind === 'directory') {
+    return { mode: 'open-project', projectId: ownerProjectId }
+  }
+  if (activeProjectId !== null) {
+    return ownerProjectId === activeProjectId
+      ? { mode: 'project-file', projectId: activeProjectId }
+      : { mode: 'standalone-file' }
+  }
+  if (!inWindow && ownerProjectId !== null) {
+    return { mode: 'project-file', projectId: ownerProjectId }
+  }
+  return { mode: 'standalone-file' }
+}
 
 /**
  * ambio://open?path=/abs/path   open (or add) the folder or file's project

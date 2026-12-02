@@ -43,12 +43,16 @@ underline below the native window controls.
 The launcher’s Open Codebase dialog can pick a local folder or clone a Git
 remote into a new subfolder of the selected location. The main process runs
 system Git with its configured credential helpers and SSH settings, and both
-paths use `registerFolder`. A new folder opened from inside Ambio (home, Open
-Folder, Open Recent) starts the mapping journey; one launched from outside (a
-file manager or the command line, `openRequested` with `allowQuickOpen`) opens
-in Code with the Files explorer while archd indexes with its built-in
-exclusions. `ProjectConfig.openedForCode`
-records direct entry separately from source-boundary and mapping-review completion.
+paths use `registerFolder`. Opening an unmapped folder from anywhere (Home,
+Open Codebase, File → Open Folder, a folder drop, or CLI `ambio <dir>`) routes
+through `routeProjectBySourceBoundaryState(..., { preferSetup: true })` to start
+`ProjectSetupScreen`, ignoring any background `indexed` state left by prior
+quick-file opens (`resolveProjectSourceBoundaries`). Only launching a file
+inside a registered unmapped project when no project is active opens that
+project straight in Code with the Files explorer while archd indexes with its
+built-in exclusions; `ProjectConfig.openedForCode` records that direct entry
+separately from source-boundary and mapping-review completion, and confirming
+project setup clears `openedForCode` to run agent mapping and review.
 The Floor offers Map Project, which opens the source-boundary setup if needed,
 then the existing agent mapping flow and Mapping Review. The project workbench
 stays mounted behind those screens, so returning preserves the editor and canvas.
@@ -82,11 +86,14 @@ migrations; `internal/indexer/limits.go`) in every project, and the count
 mirrors it. Excluded files, not only folders, are honoured by a full index.
 
 Electron queues ordered file and folder requests from native dialogs, desktop
-drops, command-line arguments, Finder and the `ambio:` protocol. The narrowest
-registered project containing a file owns the open request. A loose file opens
-in a standalone tab and receives access through its selected path only. The
-Files explorer loads directories from the registered project as they expand and
-joins indexed files with their disk entries. `editorFiles.ts` serves UTF-8 text
+drops, command-line arguments, Finder and the `ambio:` protocol, and routes
+path requests through `resolvePathLaunch` (`electron/launchRequests.ts`). When a
+project is active, files inside it open as project tabs, while files outside
+it (even inside another registered project) open as external `standalone` tabs
+in `SourceTabs` without closing the active project. With no active project,
+external launches of a file inside a registered project open that project in
+Code, while loose files (and in-window standalone opens) stay in
+`STANDALONE_EDITOR` with no Map access. `editorFiles.ts` serves UTF-8 text
 outside the index, validates resolved project containment, and checks the disk
 hash before saving. Indexed tabs keep the archd source API and their map actions.
 The Windows installer and macOS bundle declare alternate document handlers.

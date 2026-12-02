@@ -15,7 +15,7 @@ interface HomeScreenProps {
   request?: { kind: 'new'; nonce: number } | null
   /** Opens Project Settings for a project without opening it. */
   onEditProject?: (config: ProjectConfig) => void
-  onOpenProject: (config: ProjectConfig) => void
+  onOpenProject: (config: ProjectConfig, options?: { preferSetup?: boolean }) => void
   onCreateProject: (config: ProjectConfig) => void
 }
 
@@ -787,7 +787,7 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
           onClose={() => setOpeningCodebase(false)}
           onOpen={config => {
             setOpeningCodebase(false)
-            onOpenProject(config)
+            onOpenProject(config, { preferSetup: true })
           }}
         />
       )}
