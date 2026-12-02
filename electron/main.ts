@@ -623,17 +623,18 @@ function startArchd(): void {
     archdProcess = null
     archdPortsConfirmed = false
     if (quitting) return
+    if (code !== 3) { handleArchdCrash(code); return }
     // Exit 3: another archd already holds this data folder (an agent started
     // one a moment earlier). Use it rather than treating this as a crash.
-    const running = code === 3 ? readDaemonFile() : null
-    if (running && processAlive(running.pid)) {
+    // A project opening meanwhile waits for this search (publishedArchdPorts).
+    archdPortPublication = findRunningDaemon().then(running => {
+      if (quitting) return
+      if (!running) { handleArchdCrash(code); return }
       console.log(`[main] archd pid ${running.pid} already owns the data folder; attaching`)
       attachedDaemon = running
       setArchdPorts(running.ports)
       watchAttachedDaemon()
-      return
-    }
-    handleArchdCrash(code)
+    })
   })
 
   console.log('[main] archd started, pid:', archdProcess.pid)
@@ -677,6 +678,43 @@ function processAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
+}
+
+/** Ask a port which daemon answers there, as daemon.json would say. */
+async function daemonAt(api: number): Promise<RunningDaemon | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${api}/api/daemon/info`, {
+      headers: { Authorization: `Bearer ${readDaemonToken()}` },
+      signal: AbortSignal.timeout(1500),
+    })
+    if (!response.ok) return null
+    const info = await response.json() as { pid?: unknown; version?: unknown; headless?: unknown; apiPort?: unknown; wsPort?: unknown; runtimePort?: unknown }
+    if (typeof info.pid !== 'number' || !processAlive(info.pid)) return null
+    const port = (value: unknown, fallback: number) => (typeof value === 'number' && value > 0 ? value : fallback)
+    return {
+      pid: info.pid, version: String(info.version ?? ''), headless: Boolean(info.headless),
+      ports: { api: port(info.apiPort, api), ws: port(info.wsPort, PREFERRED_PORTS.ws), runtime: port(info.runtimePort, PREFERRED_PORTS.runtime) },
+    }
+  } catch { return null }
+}
+
+/**
+ * The daemon holding the data folder. Its daemon.json can be missing or name
+ * a daemon that has gone (one that was killed, or a write that did not land);
+ * archd writes it again within a couple of seconds, and meanwhile the daemon
+ * usually answers on the default port.
+ */
+async function findRunningDaemon(timeoutMs = 6000): Promise<RunningDaemon | null> {
+  const deadline = Date.now() + timeoutMs
+  while (!quitting) {
+    const published = readDaemonFile()
+    if (published && processAlive(published.pid) && await daemonAnswers(published.ports)) return published
+    const answering = await daemonAt(PREFERRED_PORTS.api)
+    if (answering) return answering
+    if (Date.now() >= deadline) return null
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+  return null
 }
 
 async function daemonAnswers(ports: ArchdPorts = archdPorts): Promise<boolean> {
@@ -813,7 +851,10 @@ function handleArchdCrash(code: number | null): void {
 
 async function publishedArchdPorts(): Promise<ArchdPorts | null> {
   await archdStartup
-  await archdPortPublication
+  // The spawned daemon may step aside for one already running; the search for
+  // that one replaces the publication being waited on.
+  let waited: Promise<void> | undefined
+  while (waited !== archdPortPublication) { waited = archdPortPublication; await waited }
   return archdPortsConfirmed ? archdPorts : null
 }
 
