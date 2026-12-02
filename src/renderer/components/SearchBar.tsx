@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { isDocumentationFile } from '../../shared/fileKinds'
 import { filesByStructure } from '../canvas/fileStructure'
 import { createPortal } from 'react-dom'
-import { useShowOnMap } from '../canvas/useShowOnMap'
+import { openFileCode } from '../canvas/openFileCode'
+import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { searchSymbols } from '../canvas/symbolSearch'
 import {
@@ -48,6 +50,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const activeResultRef = useRef<HTMLButtonElement>(null)
   const showOnMap = useShowOnMap(false)
+  const isFileOnMap = useIsFileOnMap()
   // Structure only: an agent's saves do not rebuild the results (filesByStructure).
   const files = useGraphStore(s => filesByStructure(s.files))
   const systems = useGraphStore(s => s.systems)
@@ -159,13 +162,24 @@ export function SearchBar({ onClose }: SearchBarProps) {
           startReplay(doc as InvestigationDoc)
         }).catch(() => {})
         return
+      case 'file':
+        if (isDocumentationFile(result.file)) {
+          if (editor.visible) openFileCode(workspaceId, result.file)
+          else useGraphStore.getState().openDocument(result.file.id)
+          return
+        }
+        if (!isFileOnMap(result.file)) {
+          openFileCode(workspaceId, result.file)
+          return
+        }
+        break
     }
     showOnMap(result.nodeId)
     if (result.kind === 'symbol') {
       const { fileId, name, kind, lineStart, lineEnd } = result.symbol
       editor.open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
     }
-  }, [showOnMap, onClose, workspaceId, startReplay])
+  }, [showOnMap, isFileOnMap, onClose, workspaceId, startReplay])
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {

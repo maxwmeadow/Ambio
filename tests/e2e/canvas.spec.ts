@@ -5680,6 +5680,51 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   await page.unroute(/\/api\/canvas\/history\?/)
 })
 
+test('clicking a document file chip in an agent reply opens it in Documents', async () => {
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const root = String(state.currentProject.rootPath).replace(/\\/g, '/')
+    store.setState({
+      files: [
+        ...state.files,
+        {
+          id: 'file_infra_readme',
+          rootId: 'root_demo',
+          path: `${root}/infra/README.md`,
+          relPath: 'infra/README.md',
+          language: 'markdown',
+          systemId: null,
+          lineCount: 3,
+        },
+      ],
+    })
+  })
+  const reply = {
+    id: 'doc-1', workspaceId: 'demo', sheetId: null, note: 'Where is infra documented?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
+    status: 'answered', mode: 'ask', threadId: 'doc-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null,
+    reply: { agent: 'antigravity', body: 'See `infra/README.md` for deployment notes.', createdAt: 61 },
+  }
+  await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
+  await page.route(/\/api\/files\/file_infra_readme\/source\?/, route => route.fulfill({
+    json: { relPath: 'infra/README.md', language: 'markdown', content: '# Infrastructure\n\nDeploy from this folder.' },
+  }))
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose')
+  const chip = prose.locator('.ambio-inbox__file-link', { hasText: 'infra/README.md' })
+  await expect(chip).toHaveAttribute('title', 'Open infra/README.md')
+  await chip.click()
+
+  const documents = page.getByRole('region', { name: 'Documents' })
+  await expect(documents).toBeVisible()
+  await expect(documents.getByText('infra/README.md')).toBeVisible()
+  await expect(documents.getByRole('heading', { name: 'Infrastructure' })).toBeVisible()
+  await expect(documents.getByText('Deploy from this folder.')).toBeVisible()
+  await documents.getByRole('button', { name: 'Close' }).click()
+  await page.unroute(/\/api\/files\/file_infra_readme\/source\?/)
+  await page.unroute(/\/api\/canvas\/history\?/)
+})
+
 
 async function seedSensorInvestigation() {
   await page.evaluate(() => {

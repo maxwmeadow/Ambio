@@ -48,10 +48,14 @@ test('a file card playing an effect paints last; nothing else moves', () => {
 })
 
 test('a message\'s link index stays the same while paths and names do', () => {
-  const files = [file('a'), file('b')]
+  const doc = file('readme', { relPath: 'infra/README.md', language: 'markdown', systemId: null })
+  const files = [file('a'), file('b'), doc]
   const index = filePathIndex(files)
-  assert.equal(filePathIndex([file('a', { lineCount: 99 }), files[1]]), index)
-  assert.notEqual(filePathIndex([file('a', { relPath: 'c.ts' }), files[1]]), index)
+  assert.equal(index.documents.has('infra/README.md'), true)
+  assert.equal(index.documents.has('a.ts'), false)
+  assert.equal(filePathIndex([file('a', { lineCount: 99 }), files[1], doc]), index)
+  assert.notEqual(filePathIndex([file('a', { relPath: 'c.ts' }), files[1], doc]), index)
+  assert.notEqual(filePathIndex([file('a', { language: 'markdown' }), files[1], doc]), index)
   const systems = [{ id: 's', name: 'Search' }]
   const names = systemNameIndex(systems)
   assert.equal(systemNameIndex([{ id: 's', name: 'Search', description: 'changed' }]), names)
