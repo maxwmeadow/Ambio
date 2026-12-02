@@ -58,8 +58,10 @@ async function turn(prompt) {
   }
   log('executor building')
   fs.writeFileSync('widget.txt', 'widget\n')
-  say('Built the widget in widget.txt.')
-  return done('Built the widget in widget.txt.')
+  // Answered as real executors do: headings, a long command, a code block and long inline names.
+  const report = ['Built the widget in widget.txt.', '', '### Checks run', '- `python -m pytest -q tests/test_interpolate.py::test_shortest_angle_delta_wraps_across_the_minus_180_boundary`', '', '```text', '.'.repeat(160) + ' [100%]', '34 passed in 0.07s', '```', '', 'Left for the lead: export `normalize_angle_into_half_open_interval_minus_180_to_180` from `pose_engine/__init__.py`.'].join('\n')
+  say(report)
+  return done(report)
 }
 
 readline.createInterface({ input: process.stdin }).on('line', line => {

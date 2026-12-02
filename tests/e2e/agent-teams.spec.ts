@@ -134,6 +134,11 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ })).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
+    // A task's long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
+    const history = inbox.getByLabel('Messages')
+    expect(await history.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0)
+    const card = await task.boundingBox(), panel = await history.boundingBox()
+    expect(card!.x + card!.width).toBeLessThanOrEqual(panel!.x + panel!.width + 0.5)
     // The conversation keeps its team: the reply box names it, not the lead's client and model.
     await expect(setup.trigger).toContainText('Opus plans')
     await setup.showRows()

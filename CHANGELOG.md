@@ -27,6 +27,8 @@ in the app as "What's New" after updating, so write it for users.
   Settings → Agents, as it would on its own, so a helper is no longer refused
   because the lead uses a level its client lacks. A helper that could not start
   no longer stays on the agents rail as if it were working.
+- A team task's long reply (a code block, a long command) no longer makes the
+  whole conversation scroll sideways; it wraps or scrolls inside its card.
 - Settings → Teams is one row per role. Each agent is chosen as in the
   message box: client (with its logo), Ambio chat's connection, model and
   thinking, on one line, with backups under it. Saved teams show the lead and
