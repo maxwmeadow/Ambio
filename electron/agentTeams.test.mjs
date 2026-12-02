@@ -113,6 +113,22 @@ test('when every executor is out, the task waits for the earliest reset and the 
   assert.match(wake.text, /every Executor agent is out of usage/)
 })
 
+test('an executor that cannot start is not reported as out of usage when only its backup is', async t => {
+  let calls = 0
+  const f = fixture(t, {
+    startTurn: async () => { calls++; throw new Error('Could not start the task: refused') },
+    usage: async client => client === 'codex' ? { windows: [{ usedPercent: 100, resetsAt: '2099-01-01T02:00:00.000Z' }] } : { windows: [{ usedPercent: 6 }] },
+  })
+  const team = f.engine.save(teamInput())
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  await f.engine.delegate(session.id, { role: 'executor', task: 'Fix it.' })
+  const task = f.engine.snapshot('ws')[0].tasks[0]
+  assert.equal(calls, 1, 'the backup out of usage is not started')
+  assert.equal(task.state, 'failed')
+  assert.match(task.result.summary, /antigravity-cli gemini-4-hydrogen could not start: Could not start the task: refused/)
+  assert.match(task.result.summary, /backups are out of usage/)
+})
+
 test('a finished task wakes an idle lead with its result, once', async t => {
   const f = fixture(t)
   const team = f.engine.save(teamInput())

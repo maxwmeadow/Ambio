@@ -1055,7 +1055,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           } : undefined}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
-          fixed={chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
+          fixed={ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : hostId, teamId: ledSession.team.id } : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
           model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"

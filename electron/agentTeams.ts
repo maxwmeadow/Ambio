@@ -361,7 +361,18 @@ export class TeamEngine {
       attempt.failure = { class: 'other', message: error instanceof Error ? error.message : String(error), retryable: false }
       // A member that could not start is skipped; the next one tries.
       this.persist(session.workspaceId)
-      if (choice.index + 1 < role.candidates.length) return this.runNext(session, task, choice.index + 1)
+      if (choice.index + 1 < role.candidates.length) {
+        await this.runNext(session, task, choice.index + 1)
+        // Waiting for a backup's reset would hide why this agent never ran: say so, and let the lead decide.
+        if ((task.state as TeamTask['state']) !== 'waiting-reset') return
+        const until = task.waitingUntil ? ` until ${resetWords(task.waitingUntil)}` : ''
+        task.state = 'failed'; delete task.waitingUntil
+        task.result = { outcome: 'failed', summary: `${this.host.name(member)} could not start: ${attempt.failure.message} Its backups are out of usage${until}.`, filesChanged: [] }
+        task.delivered = false; task.updatedAt = this.now()
+        this.scheduleWake(session)
+        this.persist(session.workspaceId)
+        return
+      }
       task.state = 'failed'
       task.result = { outcome: 'failed', summary: `Could not start: ${attempt.failure.message}`, filesChanged: [] }
       this.scheduleWake(session)

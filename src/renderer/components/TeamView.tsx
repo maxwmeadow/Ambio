@@ -4,6 +4,7 @@ import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { AgentRunTurn, AgentTurnCard, chatWorkItems } from './AgentTurn'
+import { ConnectorLogo } from './ConnectorLogo'
 import { Chevron } from './ui/Chevron'
 import '../styles/teamView.css'
 
@@ -89,19 +90,23 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [briefOpen, setBriefOpen] = useState(false)
   const handoff = handoffWords(task, names)
+  const doing = attempt?.member ?? session.team.roles.find(role => role.id === task.role)?.candidates[0]
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true); setError('')
     try { await action(); return true } catch (failure) { setError(cleanError(failure)); return false } finally { setBusy(false) }
   }
   return <section id={`team-task-${task.id}`} className="ambio-team__task" data-state={task.state} aria-label={`${task.roleName} task: ${task.title}`}>
     <header className="ambio-team__task-head">
+      {doing && <ConnectorLogo clientId={doing.client} className="ambio-team__logo" />}
       <span className="ambio-team__role">{task.roleName}</span>
       <strong title={task.title}>{task.title}</strong>
-      <span className="ambio-team__state" data-state={task.state} role="status">{taskStateText(task)}</span>
+      <span className="ambio-team__state" data-state={task.state} role="status"><i aria-hidden="true" />{taskStateText(task)}</span>
     </header>
     {/* A task that changed hands says who ran out and who continued; otherwise who is doing it. */}
     <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}</p>
+    {task.state === 'failed' && task.result && <p className="ambio-team__failure">{task.result.summary}</p>}
     {attempt && (attempt.threadId.startsWith('chat:')
       ? <ChatTaskActivity conversationId={attempt.threadId.slice('chat:'.length)} label={names(attempt.member)} working={live(task)} />
       : <CliTaskActivity threadId={attempt.threadId} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)}
@@ -111,7 +116,6 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <ul>{task.result.filesChanged.map(file => <li key={file}><code>{file}</code></li>)}</ul>
       {task.result.worktree && <small>Its changes stay in {task.result.worktree.path} until you apply them.</small>}
     </details>}
-    <details className="ambio-team__brief"><summary>The brief</summary><p>{task.brief}</p></details>
     {message !== null && <form className="ambio-team__message" onSubmit={event => {
       event.preventDefault()
       const text = message.trim()
@@ -121,11 +125,16 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <div><button type="submit" disabled={busy || !message.trim()}>Send</button><button type="button" onClick={() => setMessage(null)}>Cancel</button></div>
     </form>}
     {error && <p className="ambio-team__error" role="alert">{error}</p>}
-    <div className="ambio-team__actions">
-      {(live(task) || task.state === 'waiting-reset') && <button type="button" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}>Stop</button>}
+    {briefOpen && <p className="ambio-team__brief" id={`team-brief-${task.id}`}>{task.brief}</p>}
+    <footer className="ambio-team__actions">
+      <button type="button" className="ambio-team__brief-toggle" aria-expanded={briefOpen} aria-controls={`team-brief-${task.id}`} onClick={() => setBriefOpen(!briefOpen)}>
+        <Chevron direction={briefOpen ? 'down' : 'right'} size={10} />Brief
+      </button>
+      <span />
       {attempt && message === null && <button type="button" disabled={busy} onClick={() => setMessage('')}>Message</button>}
       {attempt && <button type="button" onClick={() => onOpen(attempt.threadId)}>Open</button>}
-    </div>
+      {(live(task) || task.state === 'waiting-reset') && <button type="button" className="ambio-team__stop" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}>Stop</button>}
+    </footer>
   </section>
 }
 

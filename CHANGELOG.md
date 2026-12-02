@@ -19,6 +19,10 @@ in the app as "What's New" after updating, so write it for users.
 - In the message box, a team is listed by its name. Choosing it hides the
   model and thinking choices, since the team sets its own, and offers Edit
   team, which opens its page in Settings.
+- A team's tasks in the conversation look like agents' replies, with the
+  agent's logo, a plain state and the brief folded under the card. A reply in
+  a team conversation stays with the team. Fixed: a team's helper could never
+  start, which showed as its backup being out of usage.
 - Settings → Teams is one row per role. Each agent is chosen as in the
   message box: client (with its logo), Ambio chat's connection, model and
   thinking, on one line, with backups under it. Saved teams show the lead and

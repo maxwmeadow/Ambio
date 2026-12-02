@@ -48,6 +48,11 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
         const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status })
         const sent = init?.body ? JSON.parse(String(init.body)) : {}
         if (url.pathname === '/api/canvas/send') {
+          // As archd: a turn continues a thread only if that thread already has one.
+          const thread = sent.threadId || sent.id
+          if (thread !== sent.id && !Object.values(runtime.deliveryOrders).some((order: any) => (order.threadId || order.id) === thread)) {
+            return json({ error: 'message changed, claim expired, or another agent owns it; check the inbox again' }, 409)
+          }
           runtime.deliveryOrders[sent.id] = { ...sent, status: 'queued', createdAt: Date.now() }
           return json(runtime.deliveryOrders[sent.id], 201)
         }
@@ -129,6 +134,12 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ })).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
+    // The conversation keeps its team: the reply box names it, not the lead's client and model.
+    await expect(setup.trigger).toContainText('Opus plans')
+    await setup.showRows()
+    await expect(setup.panel).toContainText('Team kept for this conversation')
+    await expect(setup.panel.getByRole('button', { name: /^Model:/ })).toHaveCount(0)
+    await setup.close()
     await page.screenshot({ path: 'test-results/team-conversation.png' })
 
     // The wake row opens to what the lead was given.

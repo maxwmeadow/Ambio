@@ -2426,8 +2426,10 @@ function setupIPC(): void {
         await agentChat!.send({ conversationId: id, text: input.text, mode: 'build', ...(member.model ? { model: member.model } : {}) })
         return { threadId: `chat:${id}` }
       }
-      const threadId = input.threadId ?? `team-${resumeId()}`
+      // A new conversation is named by its first message: archd takes a turn
+      // on another thread only when that thread already exists.
       const messageId = resumeId()
+      const threadId = input.threadId ?? messageId
       const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId, deliveryMode: 'addressed' }) })
       if (sent.status !== 200 && sent.status !== 201) throw failure('Could not start the task', sent.body)
       const result = await deliver({
