@@ -506,6 +506,11 @@ function pushFloorLayoutUndo(
 
 const NO_GEOMETRY_DEPENDENCIES: DbDependency[] = []
 
+/** The stable `empty` when `value` holds nothing, so an empty-to-empty store write keeps its identity. */
+function settled<T extends object>(value: T, empty: T): T {
+  return (Array.isArray(value) ? value.length : Object.keys(value).length) === 0 ? empty : value
+}
+
 export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, reviewScene, binScene }: AmbioCanvasProps = {}) {
   recordCanvasRender()
   const reviewMode = reviewScene !== undefined
@@ -547,11 +552,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     deltaReviewing: liveDeltaReviewing, deltaClaimId: liveDeltaClaimId,
     agentAttention: liveAgentAttention, agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
   } = useGraphStore(useShallow(s => ({
-    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : s.agentAttention,
+    // Every empty overlay is the same overlay: clearing one that is already
+    // clear (the daemon does, often) must not re-render the canvas.
+    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : settled(s.agentAttention, emptyReviewLiveState.agentAttention),
     agentFileSteps: isolatedScene ? emptyReviewLiveState.agentFileSteps : s.agentFileSteps,
     observedFileChanges: isolatedScene ? emptyReviewLiveState.observedFileChanges : s.observedFileChanges,
     delta:           isolatedScene ? null : s.delta,
-    activeWorkSessions: isolatedScene ? emptyReviewLiveState.activeWorkSessions : s.activeWorkSessions,
+    activeWorkSessions: isolatedScene ? emptyReviewLiveState.activeWorkSessions : settled(s.activeWorkSessions, emptyReviewLiveState.activeWorkSessions),
     deltaReviewing:  isolatedScene ? false : s.deltaReviewing,
     deltaClaimId:    isolatedScene ? null : s.deltaClaimId,
     systems:         s.systems,
@@ -564,10 +571,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     selectionMode:   s.selectionMode,
     placingNote:     s.placingNote,
     activeTrace:     isolatedScene ? emptyReviewLiveState.activeTrace : s.activeTrace,
-    runtimeNodes:    isolatedScene ? emptyReviewLiveState.runtimeNodes : s.runtimeNodes,
+    runtimeNodes:    isolatedScene ? emptyReviewLiveState.runtimeNodes : settled(s.runtimeNodes, emptyReviewLiveState.runtimeNodes),
     dataFlow:        isolatedScene ? null : s.dataFlow,
-    nodeFx:          isolatedScene ? emptyReviewLiveState.nodeFx : s.nodeFx,
-    relationshipFx:  isolatedScene ? emptyReviewLiveState.relationshipFx : s.relationshipFx,
+    nodeFx:          isolatedScene ? emptyReviewLiveState.nodeFx : settled(s.nodeFx, emptyReviewLiveState.nodeFx),
+    relationshipFx:  isolatedScene ? emptyReviewLiveState.relationshipFx : settled(s.relationshipFx, emptyReviewLiveState.relationshipFx),
     isIndexing:      isolatedScene ? false : s.isIndexing,
   })))
 

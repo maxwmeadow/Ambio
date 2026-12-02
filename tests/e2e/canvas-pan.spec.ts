@@ -18,7 +18,7 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
       app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
         APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
       const page = await app.firstWindow()
-      const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
+      const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));;;
       await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1400, height: 900 })
       await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
       const url = new URL(page.url()); url.searchParams.delete('home'); await page.goto(url.toString())
@@ -49,7 +49,12 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
       })
       if (mode === 'review') { url.searchParams.set('review', '1'); await page.goto(url.toString()); await page.waitForFunction(() => Boolean((window as any).__ambioGraphStore)) }
       await page.evaluate(data => (window as any).__ambioGraphStore.getState().applySnapshot(data), snapshot)
-      const canvas = page.locator('[data-ambio-canvas]').first()
+      // The live map stays mounted under review and would reframe to the grown
+      // snapshot mid-pan; cancel that reframe as Floor mode does below.
+      if (mode === 'review') await page.locator('.ambio-map-workspace [data-ambio-canvas] .react-flow').first().dispatchEvent('ambio:camera-navigation', { bubbles: true })
+      // Review keeps the live map mounted beside it; pan the review's own canvas.
+      const root = mode === 'review' ? '.ambio-review__canvas [data-ambio-canvas]' : '[data-ambio-canvas]'
+      const canvas = page.locator(root).first()
       await expect(canvas).toHaveAttribute('data-canonical-node-count', String(snapshot.systems.length + snapshot.files.length))
       await expect(canvas).not.toHaveAttribute('data-scene-preparing', 'true')
       if (mode === 'review') await expect(canvas).toHaveClass(/ambio-canvas-review-ready/)
@@ -61,7 +66,7 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
         await page.getByRole('button', { name: 'Fit view', exact: true }).click()
       }
       await expect(canvas.locator('.react-flow__node').first()).toBeVisible()
-      await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+      await page.waitForFunction(canvasViewportSettled, root, { polling: 'raf' })
       // Diagnostic-only CSS experiments are reported separately from app builds.
       if (process.env.AMBIO_PAN_STYLE) await page.addStyleTag({ content: process.env.AMBIO_PAN_STYLE })
       // Start the drag on exposed pane, rather than accidentally dragging a node.
@@ -98,8 +103,8 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
         fixtureFingerprint: createHash('sha256').update(JSON.stringify(snapshot)).digest('hex'),
       }
       const before = await cdp.send('Performance.getMetrics'), saves = layoutSaves
-      const initial = await page.evaluate(() => {
-        const w = window as any
+      const initial = await page.evaluate(root => {
+        const w = window as any, viewport = () => document.querySelector(`${root} .react-flow__viewport`)!
         w.__ambioPerfTrace.start()
         w.__panTrace = { frames: [], running: true, tasks: [], moves: 0 }
         const frame = (at: number) => {
@@ -107,7 +112,7 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
           if (!s.running) return
           if (s.previous) s.frames.push(at - s.previous)
           s.previous = at
-          const transform = document.querySelector('.react-flow__viewport')!.getAttribute('style')
+          const transform = viewport().getAttribute('style')
           if (s.transform && s.transform !== transform) s.moves++
           s.transform = transform
           requestAnimationFrame(frame)
@@ -115,8 +120,8 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
         requestAnimationFrame(frame)
         w.__panObserver = new PerformanceObserver(list => w.__panTrace.tasks.push(...list.getEntries().map(entry => entry.duration)))
         w.__panObserver.observe({ type: 'longtask' })
-        return { transform: document.querySelector('.react-flow__viewport')!.getAttribute('style'), metrics: { ...w.__ambioPerfMetrics } }
-      })
+        return { transform: viewport().getAttribute('style'), metrics: { ...w.__ambioPerfMetrics } }
+      }, root)
       if (input === 'mouse') {
         await page.mouse.down()
         for (let i = 0; i < 96; i++) { const step = i % 48; await page.mouse.move(point.x + (step < 24 ? step + 1 : 47 - step) * 8, point.y + Math.sin(i / 8) * 10); await page.waitForTimeout(8) }
@@ -141,18 +146,18 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
       }
       await page.waitForTimeout(250)
       const after = await cdp.send('Performance.getMetrics')
-      const result = await page.evaluate(initial => {
-        const w = window as any, s = w.__panTrace; s.running = false; w.__panObserver.disconnect()
+      const result = await page.evaluate(({ initial, root }) => {
+        const w = window as any, s = w.__panTrace, scene = document.querySelector(root)!; s.running = false; w.__panObserver.disconnect()
         s.frames.sort((a: number, b: number) => a - b)
         return { frames: { count: s.frames.length, p95: s.frames[Math.floor(s.frames.length * .95)], p99: s.frames[Math.floor(s.frames.length * .99)], max: s.frames.at(-1) },
-          cameraMoves: s.moves, longTasks: s.tasks, stages: w.__ambioPerfTrace.summary(), nodes: document.querySelectorAll('.react-flow__node').length, dom: document.querySelectorAll('*').length,
-          handles: document.querySelectorAll('.react-flow__handle').length,
-          canonicalNodes: Number(document.querySelector('[data-ambio-canvas]')!.getAttribute('data-canonical-node-count')),
+          cameraMoves: s.moves, longTasks: s.tasks, stages: w.__ambioPerfTrace.summary(), nodes: scene.querySelectorAll('.react-flow__node').length, dom: document.querySelectorAll('*').length,
+          handles: scene.querySelectorAll('.react-flow__handle').length,
+          canonicalNodes: Number(scene.getAttribute('data-canonical-node-count')),
           startTransform: initial.transform,
           renders: w.__ambioPerfMetrics.canvasRenderCount - initial.metrics.canvasRenderCount,
           visibilityPasses: w.__ambioPerfMetrics.zoomVisibilityPasses - initial.metrics.zoomVisibilityPasses,
-          transform: document.querySelector('.react-flow__viewport')!.getAttribute('style') }
-      }, initial)
+          transform: scene.querySelector('.react-flow__viewport')!.getAttribute('style') }
+      }, { initial, root })
       const browserWork = Object.fromEntries(after.metrics.filter(m => ['ScriptDuration', 'TaskDuration', 'LayoutDuration', 'RecalcStyleDuration'].includes(m.name)).map(m => [m.name, m.value - (before.metrics.find(b => b.name === m.name)?.value ?? 0)]))
       // Reference-machine acceptance is opt-in; ordinary CI checks work bounds.
       const budgets = { frameP95Ms: 16.7, frameP99Ms: 33.3, timestampToleranceMs: 0.1 }
