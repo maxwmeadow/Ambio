@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { NO_DELIVERY, chooseDeliveryHost } from './agentDelivery.ts'
-import { APP_CLIENTS, CLI_CLIENTS } from './agentDelivery.ts'
+import { APP_CLIENTS, CLI_CLIENTS, accessAtMost } from './agentDelivery.ts'
 import { agentDriver } from '../../electron/agentDrivers.ts'
 
 const host = (id, available = true, route = 'run') => ({ id, label: id, route, available, detail: '' })
@@ -61,4 +61,12 @@ test('setup and Settings classify launch support without depending on successful
     assert.equal(CLI_CLIENTS.some(client => client.id === id), false)
     assert.ok(APP_CLIENTS.some(client => client.id === id), id)
   }
+})
+
+test('a team task steps down to the most its agent offers, never above the lead', () => {
+  // Antigravity's Gemini connection offers Ask me and Full access; under an Auto lead it asks.
+  assert.equal(accessAtMost('auto', agentDriver('antigravity-cli', 'acp').access), 'ask')
+  assert.equal(accessAtMost('full', agentDriver('antigravity-cli', 'acp').access), 'full')
+  assert.equal(accessAtMost('auto', ['full']), undefined)
+  assert.equal(accessAtMost('edits', ['ask', 'auto', 'full']), 'ask')
 })

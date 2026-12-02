@@ -126,7 +126,7 @@ test('an executor that cannot start is not reported as out of usage when only it
   assert.equal(calls, 1, 'the backup out of usage is not started')
   assert.equal(task.state, 'failed')
   assert.match(task.result.summary, /antigravity-cli gemini-4-hydrogen could not start: Could not start the task: refused/)
-  assert.match(task.result.summary, /backups are out of usage/)
+  assert.match(task.result.summary, /Its backup, codex gpt-6-luna, is out of usage/)
 })
 
 test('a finished task wakes an idle lead with its result, once', async t => {

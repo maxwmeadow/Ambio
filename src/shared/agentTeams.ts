@@ -118,6 +118,8 @@ export interface TeamAttempt {
   /** The child conversation: an archd thread, or `chat:<id>` for Ambio chat. */
   threadId: string
   runKey?: string
+  /** The access it runs at, when its agent does not offer the lead's level. */
+  access?: string
   state: 'working' | 'done' | 'failed' | 'stopped' | 'out-of-usage'
   failure?: import('./agentFailure').AgentFailure
   startedAt: number

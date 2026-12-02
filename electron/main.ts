@@ -52,7 +52,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -2267,6 +2267,9 @@ function setupIPC(): void {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
       const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
+      // A team's task runs at the lead's level, or the most its agent offers below it; never above (teams D3).
+      const stepped = origin.team?.taskId && isAgentAccess(request.access) && honoured && !honoured.includes(request.access) ? accessAtMost(request.access, honoured) : undefined
+      if (stepped) request = { ...request, access: stepped }
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
       // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
@@ -2359,7 +2362,7 @@ function setupIPC(): void {
       // A launch that never ran, or a run that had already happened, records nothing new.
       if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       if (run.state === 'launch-failed') await held?.settle(undefined)
-      return { detail: run.detail, run }
+      return { detail: run.detail, run, ...(stepped ? { access: stepped } : {}) }
       } catch (error) {
         void changeHistory.end(project.id, historyId, 'failed')
         void turnSessions.close(project.id, opened.id, 'Failed.')
@@ -2432,12 +2435,18 @@ function setupIPC(): void {
       const threadId = input.threadId ?? messageId
       const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId, deliveryMode: 'addressed' }) })
       if (sent.status !== 200 && sent.status !== 201) throw failure('Could not start the task', sent.body)
-      const result = await deliver({
-        workspaceId: input.workspaceId, messageId, hostId: member.client,
-        ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
-        ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
-      }, { resume: true, team: input.team })
-      return { threadId, runKey: result.run.key }
+      try {
+        const result = await deliver({
+          workspaceId: input.workspaceId, messageId, hostId: member.client,
+          ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
+          ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
+        }, { resume: true, team: input.team })
+        return { threadId, runKey: result.run.key, ...('access' in result && result.access ? { access: result.access } : {}) }
+      } catch (error) {
+        // A request no agent took is withdrawn, so it does not wait in the conversations as if someone were on it.
+        await archdJson('/api/canvas/cancel', { method: 'POST', body: JSON.stringify({ workspaceId: input.workspaceId, msgId: messageId }) }).catch(() => {})
+        throw error
+      }
     },
     steer: async (workspaceId, threadId, text) => {
       if (chatIdOf(threadId)) return false

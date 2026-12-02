@@ -83,6 +83,12 @@ export const AGENT_ACCESS: { id: AgentAccess; label: string; hint: string }[] = 
 
 export const isAgentAccess = (value: unknown): value is AgentAccess => AGENT_ACCESS.some(level => level.id === value)
 
+/** The most an agent offers without going above a level: how a team's task runs when its agent lacks the lead's level (teams D3). */
+export function accessAtMost(ceiling: AgentAccess, offered: readonly string[]): AgentAccess | undefined {
+  const top = AGENT_ACCESS.findIndex(level => level.id === ceiling)
+  return AGENT_ACCESS.slice(0, top + 1).reverse().find(level => offered.includes(level.id))?.id
+}
+
 /**
  * The level suggested when an agent is first chosen, never preselected: the
  * agent's own safety check where it has one, else full access (DECISIONS

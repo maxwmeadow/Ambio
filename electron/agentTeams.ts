@@ -37,7 +37,7 @@ export interface TurnStart {
 
 export interface TeamHost {
   /** Start a turn for a member; resolves with the conversation it runs in. */
-  startTurn(input: TurnStart): Promise<{ threadId: string; runKey?: string }>
+  startTurn(input: TurnStart): Promise<{ threadId: string; runKey?: string; access?: string }>
   /** Give text to the conversation's running turn, when its client takes messages mid-turn. */
   steer(workspaceId: string, threadId: string, text: string): Promise<boolean>
   working(workspaceId: string, threadId: string): boolean
@@ -356,6 +356,7 @@ export class TeamEngine {
       })
       attempt.threadId = started.threadId
       if (started.runKey) attempt.runKey = started.runKey
+      if (started.access) attempt.access = started.access
     } catch (error) {
       attempt.state = 'failed'; attempt.endedAt = this.now()
       attempt.failure = { class: 'other', message: error instanceof Error ? error.message : String(error), retryable: false }
@@ -366,8 +367,10 @@ export class TeamEngine {
         // Waiting for a backup's reset would hide why this agent never ran: say so, and let the lead decide.
         if ((task.state as TeamTask['state']) !== 'waiting-reset') return
         const until = task.waitingUntil ? ` until ${resetWords(task.waitingUntil)}` : ''
+        const backups = role.candidates.slice(choice.index + 1).map(backup => this.host.name(backup))
+        const out = backups.length === 1 ? `Its backup, ${backups[0]}, is out of usage` : `Its backups (${backups.join('; ')}) are out of usage`
         task.state = 'failed'; delete task.waitingUntil
-        task.result = { outcome: 'failed', summary: `${this.host.name(member)} could not start: ${attempt.failure.message} Its backups are out of usage${until}.`, filesChanged: [] }
+        task.result = { outcome: 'failed', summary: `${this.host.name(member)} could not start: ${attempt.failure.message} ${out}${until}.`, filesChanged: [] }
         task.delivered = false; task.updatedAt = this.now()
         this.scheduleWake(session)
         this.persist(session.workspaceId)

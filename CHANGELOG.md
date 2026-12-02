@@ -23,6 +23,10 @@ in the app as "What's New" after updating, so write it for users.
   agent's logo, a plain state and the brief folded under the card. A reply in
   a team conversation stays with the team. Fixed: a team's helper could never
   start, which showed as its backup being out of usage.
+- A team's helper whose client lacks the lead's access level now runs at the
+  most it offers below that level (Antigravity under an Auto lead asks before it
+  edits), and its card says so. A helper that could not start no longer stays on
+  the agents rail as if it were working.
 - Settings → Teams is one row per role. Each agent is chosen as in the
   message box: client (with its logo), Ambio chat's connection, model and
   thinking, on one line, with backups under it. Saved teams show the lead and

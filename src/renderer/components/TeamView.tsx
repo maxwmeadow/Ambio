@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
+import { AGENT_ACCESS, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../../shared/agentDelivery'
 import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
@@ -87,6 +87,8 @@ export interface TeamTaskCardProps {
 /** One task: its role, title and state, who is doing it, their live work, and what came back. */
 export function TeamTaskCard({ session, task, names, hosts, runs, events, replyOf, requests, onOpen }: TeamTaskCardProps) {
   const attempt = task.attempts.at(-1)
+  // The latest attempt that got a conversation: one refused before it ran has none.
+  const ran = task.attempts.findLast(item => item.threadId)
   const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
@@ -105,12 +107,13 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <span className="ambio-team__state" data-state={task.state} role="status"><i aria-hidden="true" />{taskStateText(task)}</span>
     </header>
     {/* A task that changed hands says who ran out and who continued; otherwise who is doing it. */}
-    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}</p>
+    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}{attempt && accessNote(attempt.access, session.lead.access)}</p>
     {task.state === 'failed' && task.result && <p className="ambio-team__failure">{task.result.summary}</p>}
-    {attempt && (attempt.threadId.startsWith('chat:')
-      ? <ChatTaskActivity conversationId={attempt.threadId.slice('chat:'.length)} label={names(attempt.member)} working={live(task)} />
-      : <CliTaskActivity threadId={attempt.threadId} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)}
-    {attempt && requests?.(attempt.threadId)}
+    {ran ? (ran.threadId.startsWith('chat:')
+      ? <ChatTaskActivity conversationId={ran.threadId.slice('chat:'.length)} label={names(ran.member)} working={live(task)} />
+      : <CliTaskActivity threadId={ran.threadId} working={live(task)} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)
+      : live(task) && <p className="ambio-team__quiet">Starting…</p>}
+    {ran && requests?.(ran.threadId)}
     {task.result && task.result.filesChanged.length > 0 && <details className="ambio-team__files">
       <summary>{task.result.filesChanged.length === 1 ? '1 file changed' : `${task.result.filesChanged.length} files changed`}{task.result.worktree ? ' in its own worktree' : ''}</summary>
       <ul>{task.result.filesChanged.map(file => <li key={file}><code>{file}</code></li>)}</ul>
@@ -131,17 +134,24 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
         <Chevron direction={briefOpen ? 'down' : 'right'} size={10} />Brief
       </button>
       <span />
-      {attempt && message === null && <button type="button" disabled={busy} onClick={() => setMessage('')}>Message</button>}
-      {attempt && <button type="button" onClick={() => onOpen(attempt.threadId)}>Open</button>}
+      {ran && message === null && <button type="button" disabled={busy} onClick={() => setMessage('')}>Message</button>}
+      {ran && <button type="button" onClick={() => onOpen(ran.threadId)}>Open</button>}
       {(live(task) || task.state === 'waiting-reset') && <button type="button" className="ambio-team__stop" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}>Stop</button>}
     </footer>
   </section>
 }
 
+/** Why an agent runs below the lead's access: its client does not offer the lead's level. */
+function accessNote(access: string | undefined, lead: string | undefined) {
+  const level = (id: string | undefined) => AGENT_ACCESS.find(item => item.id === id)?.label
+  if (!access || !lead || access === lead || !level(access) || !level(lead)) return null
+  return `. It runs at ${level(access)}, since its client has no ${level(lead)}.`
+}
+
 /** A task run by a CLI client: its latest turn, streaming like any turn. */
-function CliTaskActivity({ threadId, hosts, runs, events, replyOf }: { threadId: string } & Pick<TeamTaskCardProps, 'hosts' | 'runs' | 'events' | 'replyOf'>) {
+function CliTaskActivity({ threadId, working, hosts, runs, events, replyOf }: { threadId: string; working: boolean } & Pick<TeamTaskCardProps, 'hosts' | 'runs' | 'events' | 'replyOf'>) {
   const run = runs.filter(item => item.threadId === threadId).sort((a, b) => b.startedAt - a.startedAt)[0]
-  if (!run) return <p className="ambio-team__quiet">Starting…</p>
+  if (!run) return working ? <p className="ambio-team__quiet">Starting…</p> : null
   return <AgentRunTurn run={run} hosts={hosts} events={events[run.key]} reply={replyOf(run.messageId)} />
 }
 
