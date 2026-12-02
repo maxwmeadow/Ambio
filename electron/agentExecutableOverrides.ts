@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { CLI_CLIENTS, currentClientId } from '../src/shared/agentDelivery.ts'
 import { selectedDeliveryCli } from './agentDelivery.ts'
-import { DRIVER_CLI_NAMES } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES } from './agentDrivers.ts'
 
 const FILE = 'agent-executable-overrides.json'
 const known = (id: string) => CLI_CLIENTS.some(client => client.id === id)
@@ -48,7 +48,7 @@ export async function setExecutableOverride(directory: string, hostId: string, f
     const version = await new Promise<string>((resolve, reject) => {
       const child = spawn(launcher.command, [...launcher.args, '--version'], {
         shell: false, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+        env: { ...process.env, ...(hostId === 'antigravity-cli' ? ANTIGRAVITY_CLI_ENV : {}), ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
       })
       let output = ''
       let failure: Error | undefined

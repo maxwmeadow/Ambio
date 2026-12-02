@@ -6,7 +6,7 @@ import { createInterface } from 'node:readline'
 import type { AgentSignInPhase, AgentSignInState } from '../src/shared/agentSignIn.ts'
 import { AcpClient } from './acpClient.ts'
 import type { DeliveryEvent } from '../src/shared/agentDelivery.ts'
-import type { DriverLauncher } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
 import type { AgentSignInProvider } from './agentSignIn.ts'
 
@@ -82,7 +82,7 @@ async function runAgy(launcher: DriverLauncher, args: string[], signal: AbortSig
   const cwd = await mkdtemp(join(tmpdir(), 'ambio-agy-sign-in-'))
   try {
     if (signal?.aborted) return { cancelled: true, timedOut: false, code: null }
-    const env = { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
+    const env = { ...process.env, ...ANTIGRAVITY_CLI_ENV, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }
     const child = spawn(launcher.command, [...launcher.args, ...args], {
       cwd, env, windowsHide: true, detached: process.platform !== 'win32', stdio: ['pipe', 'pipe', 'pipe'],
     })

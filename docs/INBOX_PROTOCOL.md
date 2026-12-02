@@ -419,14 +419,14 @@ tools and is kept as history.
 ### What each client gets (2026-11-12)
 
 "Checked" means run against a real install (Claude Code 2.1.322, Codex 0.162.1,
-agy 1.5.6, Copilot CLI 1.0.98). "Docs" means built from the vendor's documentation
+agy 1.5.6 / 1.5.22, Copilot CLI 1.0.98). "Docs" means built from the vendor's documentation
 or protocol and covered by stand-in tests, not yet run against a real install.
 
 | Client | Transport | Attached images | Its own commands | Plan limits (/usage) |
 |---|---|---|---|---|
 | Claude Code | stream-json | image blocks (checked) | `.claude` commands and skills, run before the request (checked) | `claude -p "/usage"`, no turn (checked) |
 | Codex | App Server | `localImage` (checked) | `skills/list`, sent as a skill item (checked) | `account/rateLimits/read` (checked) |
-| Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy -p "/usage" --output-format stream-json` (checked) |
+| Antigravity | ACP | `image` blocks, declared (checked) | `available_commands_update` (checked) | `agy usage --json`, with `-p "/usage"` fallback (checked) |
 | Copilot | ACP, print fallback | ACP `image` if declared; print `--attachment` (docs) | `available_commands_update` (docs) | none headless: status bar and github.com/settings/billing (checked) |
 | Devin | ACP | ACP `image` if declared (docs: not documented) | `available_commands_update` (docs) | its `/usage` over ACP when listed (docs) |
 | Cursor | print, stream-json | by path (`--image` unconfirmed) | not run in print mode | its `/usage` over ACP when listed (docs) |

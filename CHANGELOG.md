@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing
+  a Windows Terminal window on Windows, and updated Antigravity usage checks to
+  use `agy usage --json`.
 - Clicking a documentation file chip (such as `README.md`) in an agent reply,
   message attachment, or project search now opens that document directly in
   Documents (or in Code when Code is already open), and unplaced source files

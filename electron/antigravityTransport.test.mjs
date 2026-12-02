@@ -6,7 +6,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AcpClient, acpModeFor, acpToolDetail } from './acpClient.ts'
 import { antigravityOptions, antigravityRoute, inspectAntigravity } from './antigravityTransport.ts'
-import { DeliveryRunner } from './agentDelivery.ts'
+import { DeliveryRunner, deliveryLauncherEnvironment } from './agentDelivery.ts'
 import { AntigravityCatalog } from './antigravityCatalog.ts'
 
 // Shape captured from signed-in agy 1.5.0; names are arbitrary to prevent
@@ -257,4 +257,18 @@ test('the retired Antigravity ACP agent\'s conversations continue as Antigravity
   assert.deepEqual(runner.list('ws').map(run => [run.hostId, run.transport]), [['antigravity-cli', 'acp']])
   assert.equal(runner.conversationTransport('ws', 'acp', 'antigravity-cli'), 'acp')
   assert.equal(runner.session('ws', 'acp', 'antigravity-cli'), 'agy-session')
+})
+
+test('Antigravity launches disable agy background self-updates so Windows does not flash a terminal', async () => {
+  const launcher = { command: process.execPath, args: [fileURLToPath(new URL('../tests/e2e/fixtures/antigravity-agent.cjs', import.meta.url))] }
+  assert.equal(deliveryLauncherEnvironment(launcher, { ...process.env, AMBIO_AGENT_HOST: 'antigravity-cli' }).AGY_CLI_DISABLE_AUTO_UPDATE, 'true')
+  assert.equal(deliveryLauncherEnvironment(launcher, { ...process.env, AMBIO_AGENT_HOST: 'codex' }).AGY_CLI_DISABLE_AUTO_UPDATE, process.env.AGY_CLI_DISABLE_AUTO_UPDATE)
+
+  let seenEnv
+  const { spawn } = await import('node:child_process')
+  await inspectAntigravity(launcher, (cmd, args, opts) => {
+    seenEnv = opts.env
+    return spawn(cmd, args, opts)
+  })
+  assert.equal(seenEnv.AGY_CLI_DISABLE_AUTO_UPDATE, 'true')
 })

@@ -32,6 +32,13 @@ export type TurnMode = 'ask' | 'propose' | 'build'
 
 export interface DriverLauncher { command: string; args: string[]; bundledNode?: boolean }
 
+/**
+ * Disable Antigravity CLI's detached background self-updater when Ambio spawns
+ * `agy`: its detached `--bg-updater` child starts `agy --version` without a
+ * console, which flashes a visible terminal window on Windows.
+ */
+export const ANTIGRAVITY_CLI_ENV: Readonly<Record<string, string>> = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
+
 export interface DriverTurn {
   hostId: string
   /** The turn's request ID, so the run's questions land on that turn. */
