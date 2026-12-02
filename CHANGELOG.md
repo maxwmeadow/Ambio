@@ -270,6 +270,9 @@ in the app as "What's New" after updating, so write it for users.
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
 
+- Getting Started keeps instructions visible alongside Search and Code, and
+  guides you to one file and one search result. The Floor shows camera
+  controls first, and the file move uses Ambio’s normal drag and drop.
 - Getting Started offers a guided tour of Ambio in Harbor, a sample project.
   Move a file on the Floor, send a practice message and watch the agent cursor,
   then approve a proposed system. The tour also shows Code, sheets, Review

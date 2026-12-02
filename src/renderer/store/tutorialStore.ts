@@ -31,6 +31,8 @@ interface TutorialState extends Stored {
   /** The one-time welcome that offers the tour is showing. */
   welcome: boolean
   practiced: Partial<Record<TourPractice, true>>
+  moveFeedback: string | null
+  setMoveFeedback: (message: string | null) => void
   completePractice: (exercise: TourPractice) => void
   /** Show the welcome that offers the tour; records the offer as made. */
   showWelcome: () => void
@@ -47,6 +49,8 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   open: false,
   welcome: false,
   practiced: {},
+  moveFeedback: null,
+  setMoveFeedback: moveFeedback => set({ moveFeedback }),
   completePractice: exercise => set(state => ({ practiced: { ...state.practiced, [exercise]: true } })),
   showWelcome: () => {
     get().markOffered()
@@ -55,12 +59,12 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   dismissWelcome: () => set({ welcome: false }),
   start: (stop, fresh) => {
     const next = clampStop(stop ?? get().stop)
-    set({ open: true, stop: next, offered: true, ...(fresh ? { practiced: {} } : {}) })
+    set({ open: true, stop: next, offered: true, moveFeedback: null, ...(fresh ? { practiced: {} } : {}) })
     save({ offered: true, stop: next })
   },
   go: stop => {
     const next = clampStop(stop)
-    set({ stop: next })
+    set({ stop: next, moveFeedback: null })
     save({ offered: get().offered, stop: next })
   },
   close: () => set({ open: false }),

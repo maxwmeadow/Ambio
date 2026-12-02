@@ -130,7 +130,7 @@ export function Toolbar({
           <div className="ambio-command-separator" />
 
           <div className="ambio-command-group ambio-segmented" role="group" aria-label="Workspace view">
-            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} active={!codeOpen} ariaPressed={!codeOpen}>
+            <ChromeButton onClick={() => emitCommand('view.map')} label={COMMANDS['view.map'].label} tutorialTarget="map" active={!codeOpen} ariaPressed={!codeOpen}>
               <InboxIcon name="map" size={14} />
             </ChromeButton>
             <ChromeButton onClick={() => emitCommand('view.code')} label={COMMANDS['view.code'].label} tutorialTarget="code" active={codeOpen} ariaPressed={codeOpen}>

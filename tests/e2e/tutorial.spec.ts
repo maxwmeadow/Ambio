@@ -70,6 +70,23 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     const canvas = page.locator('[data-tutorial-target="canvas"]')
     const box = (await canvas.boundingBox())!
     const viewport = () => page.locator('.react-flow__viewport').getAttribute('style')
+    const beforePan = await viewport()
+    const panPoint = await canvas.locator('.react-flow__pane').evaluate(pane => {
+      const rect = pane.getBoundingClientRect()
+      for (const column of [.55, .7, .85]) {
+        for (const row of [.25, .45, .65]) {
+          const x = rect.x + rect.width * column
+          const y = rect.y + rect.height * row
+          if (document.elementFromPoint(x, y) === pane) return { x, y }
+        }
+      }
+      throw new Error('The practice map has no open space to pan')
+    })
+    await page.mouse.move(panPoint.x, panPoint.y)
+    await page.mouse.down()
+    await page.mouse.move(panPoint.x - 43, panPoint.y + 24, { steps: 6 })
+    await page.mouse.up()
+    await expect.poll(viewport).not.toBe(beforePan)
     const before = await viewport()
     await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.4)
     await page.mouse.wheel(0, -400)
@@ -77,10 +94,40 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     // Review Changes on the toolbar is outside the spotlight: nothing happens.
     await page.getByRole('button', { name: 'Review Changes' }).click({ force: true })
     await expect(page.getByRole('complementary', { name: 'Review Changes' })).toHaveCount(0)
+    const infrastructure = page.getByRole('button', { name: 'Open infrastructure' })
+    const unsorted = page.getByRole('button', { name: 'Unsorted files' })
+    const documents = page.getByRole('button', { name: 'Project documents' })
+    const session = page.getByRole('navigation', { name: 'Agent sessions' }).getByRole('button').first()
+    for (const control of [infrastructure, unsorted, documents, session]) await control.click({ force: true })
+    for (const control of [infrastructure, unsorted, documents]) await expect(control).toHaveAttribute('aria-expanded', 'false')
+    await expect(page.locator('.ambio-workbench-sidebar[data-sidebar="agent"]:not([hidden])')).toHaveCount(0)
+    await expect(session).toBeVisible()
     await expect(title).toHaveText(TOUR_STOPS[0].title)
+    await expect(page.locator('.ambio-tour__veil:not([data-leaving])')).toBeVisible()
+    const beforeFit = await viewport()
+    await page.getByRole('button', { name: 'Fit view' }).click()
+    await expect.poll(viewport).not.toBe(beforeFit)
 
     await next()
     await at('zoom')
+    const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+    await depth.focus()
+    await depth.press('End')
+    const pricing = page.locator('.react-flow__node-file').filter({ hasText: 'pricing.ts' }).first()
+    const other = page.locator('.react-flow__node-file').filter({ hasText: 'orderTypes.ts' }).first()
+    await expect(pricing).toBeVisible()
+    await other.dblclick({ force: true })
+    const result = page.locator('[data-tutorial-target="code-editor"]')
+    await expect(result).toBeHidden()
+    await pricing.dblclick()
+    await expect(result).toContainText('priceLines')
+    await expect(tour).toContainText('You’re viewing pricing.ts.')
+    await expect(tour).toContainText('Click the highlighted Map button')
+    await expect(page.locator('.ambio-tour__veil:not([data-leaving])')).toBeVisible()
+    await capture('02a-pricing-source')
+    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await expect(result).toBeHidden()
+    await expect(title).toHaveText('From map to source')
 
     // Search opens the current Code workspace.
     await next()
@@ -88,60 +135,78 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await page.locator('[data-tutorial-target="search"]').click()
     const search = page.getByRole('dialog', { name: PROJECT_SEARCH_LABEL })
     await expect(search).toBeVisible()
-    await expect(tour).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Exit tour' })).toBeVisible()
-    await search.getByRole('combobox').or(search.locator('input')).first().fill('placeOrder')
-    await expect(search).toContainText('placeOrder')
-    // Opening a result shows it in the editor with the tour out of the way,
-    // and the same stop comes back when the editor closes.
-    // The function itself, found once symbol search answers (conversations that
-    // mention it come first).
+    await expect(tour).toContainText('Type placeOrder in the search box.')
+    await expect(tour.getByRole('button', { name: 'Exit tour' })).toBeVisible()
+    const query = search.locator('input')
+    await query.fill('Commerce')
+    await expect(search.getByRole('status')).toContainText('Search for placeOrder')
+    const wrong = search.getByRole('option', { name: /Commerce/ }).first()
+    await expect(wrong).toBeDisabled()
+    await wrong.click({ force: true })
+    await query.press('Enter')
+    await expect(search).toBeVisible()
+    await query.fill('placeOrder')
     const fn = search.getByRole('option').filter({ hasText: 'orderService' }).filter({ hasNotText: 'AGENT' }).first()
-    await expect(fn).toBeVisible()
-    await captureWindow('03a-search-results')
+    await expect(fn).toBeEnabled()
+    await expect(search.getByRole('option').filter({ hasText: 'AGENT' }).first()).toBeDisabled()
+    await capture('03a-search-results')
     await fn.click()
-    const result = page.locator('[data-tutorial-target="code-editor"]')
     await expect(result).toBeVisible()
     await expect(result).toContainText('placeOrder')
-    await expect(tour).toHaveCount(0)
-    await captureWindow('03b-source-from-search')
+    await expect(tour).toContainText('Search opened orderService.ts at placeOrder.')
+    await expect(tour).toContainText('Click the highlighted Map button')
+    await capture('03b-source-from-search')
     await page.getByRole('button', { name: 'Map', exact: true }).click()
     await expect(result).toBeHidden()
     await expect(title).toHaveText('Finding things')
 
     // ── The stops that open the real thing ───────────────────────────────
     await next(); await at('meaning', async () => {
-    await expect(page.locator('.react-flow__node.selected')).toHaveCount(0)
-  })
+      await expect(page.locator('.react-flow__node.selected')).toHaveCount(0)
+    })
     const nextButton = tour.getByRole('button', { name: 'Next' })
     await expect(nextButton).toBeDisabled()
     await page.keyboard.press('ArrowRight')
     await expect(title).toHaveText('Changing the map')
-    const file = page.getByRole('button', { name: 'Move receipts.ts to Notifications' })
-    const destination = page.locator('[data-tutorial-target="practice-destination"]')
+    const file = page.locator('.react-flow__node-file[data-tutorial-target="practice-file"]')
+    const destination = page.locator('.react-flow__node-system[data-tutorial-target="practice-destination"]')
     await expect(file).toBeVisible()
     await expect(destination).toBeVisible()
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
     await expect(search).toHaveCount(0)
+    await expect(file).toHaveClass(/\bdraggable\b/)
+    await expect(file).toContainText('receipts.ts')
     const from = (await file.boundingBox())!
     const to = (await destination.boundingBox())!
     const grab = async () => {
-      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await expect.poll(() => file.evaluate(node => {
+        const rect = node.getBoundingClientRect()
+        return node.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2))
+      })).toBe(true)
+      const origin = (await file.boundingBox())!
+      await page.mouse.move(origin.x + origin.width / 2, origin.y + origin.height / 2)
       await page.mouse.down()
     }
     await grab()
     await page.mouse.move(from.x + from.width / 2, 50, { steps: 8 })
     await page.mouse.up()
-    await expect(page.getByText('Drop receipts.ts inside Notifications to finish the move.')).toBeVisible()
+    await expect(tour).toContainText('Drop receipts.ts inside Notifications to finish the move.')
     await expect(nextButton).toBeDisabled()
+    await expect.poll(async () => {
+      const position = await file.boundingBox()
+      return position && [Math.round(position.x), Math.round(position.y)]
+    }).toEqual([Math.round(from.x), Math.round(from.y)])
     await grab()
     await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 })
+    await expect(file).toHaveClass(/\bdragging\b/)
+    await expect(unsorted).not.toHaveAttribute('data-receiving', 'true')
+    await expect.poll(async () => (await file.boundingBox())?.x).not.toBe(from.x)
+    await capture('04a-native-drag')
     await page.mouse.up()
     await expect(tour).toContainText('receipts.ts is now in Notifications')
     await expect(nextButton).toBeEnabled()
-    const moved = page.locator('.react-flow__node').filter({ has: page.getByText('receipts.ts', { exact: true }) }).first()
     await expect.poll(async () => {
-      const [fileBox, destinationBox] = await Promise.all([moved.boundingBox(), destination.boundingBox()])
+      const [fileBox, destinationBox] = await Promise.all([file.boundingBox(), destination.boundingBox()])
       if (!fileBox || !destinationBox) return false
       const x = fileBox.x + fileBox.width / 2
       const y = fileBox.y + fileBox.height / 2
@@ -149,7 +214,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
         && y >= destinationBox.y && y <= destinationBox.y + destinationBox.height
     }).toBe(true)
     await expect(page.locator('.ambio-tour__veil[data-leaving]')).toHaveCount(0)
-    await capture('04a-file-moved')
+    await capture('04b-file-moved')
     await next(); await at('sheets')
     await expect(page.getByRole('complementary', { name: 'Drawings' })).toContainText('Gift cards')
     await next(); await at('draw', async () => {

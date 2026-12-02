@@ -118,33 +118,28 @@ button.ambio-tour__close--floating[data-dialog] {
 .ambio-tour__success { color: #b7ded1; }
 .ambio-tour__veil[data-plain]:not([data-leaving]) { z-index: 10004; }
 
-.ambio-tour-file, .ambio-tour-drop, .ambio-tour-file-ghost, .ambio-tour-drop-status {
-  position: fixed;
-  z-index: 10003;
+/* Let the file itself receive the lesson gesture across its normal artwork. */
+:is([data-tutorial-target='pricing-file'], [data-tutorial-target='practice-file']) .ambio-file-node__normal * {
+  pointer-events: none !important;
 }
-.ambio-tour-file {
-  min-width: max-content;
-  padding-inline: 4px;
-  color: #26332f;
-  background: #f1efe7;
-  border: 2px solid #397e72;
-  border-radius: 4px;
-  cursor: grab;
-  touch-action: none;
-  font: 600 11px/1.25 var(--font-mono);
-}
-.ambio-tour-file:active { cursor: grabbing; }
-.ambio-tour-file:focus-visible { outline: 2px solid #6bc4af; outline-offset: 5px; }
-.ambio-tour-drop { border: 2px solid #5fa596; border-radius: 4px; pointer-events: none; }
-.ambio-tour-drop[data-ready] { background: #72c3ac40; border-color: #74dcc2; }
-.ambio-tour-file-ghost, .ambio-tour-drop-status {
-  padding: 6px 10px;
-  background: #26302d;
-  color: #e6f1ed;
-  border: 1px solid #5fa596;
+[data-tutorial-target='pricing-file'] .ambio-file-node__normal { cursor: pointer; }
+
+.ambio-project-workbench:has(.ambio-tour[data-tour-phase='map']:is([data-tour-step='floor'], [data-tour-step='zoom']))
+  :is(.ambio-infra-sidebar-tab, .ambio-bins, .ambio-session-strip) {
+  opacity: .5;
   pointer-events: none;
 }
-.ambio-tour-drop-status { left: 50%; bottom: 24px; transform: translateX(-50%); }
+
+.ambio-search-backdrop[data-tour-practice] { justify-content: flex-end; background: transparent; backdrop-filter: none; }
+.ambio-search-backdrop[data-tour-practice] .ambio-search-window { width: min(620px, calc(100vw - 388px)); }
+.ambio-search-backdrop[data-tour-practice] .ambio-search-result:disabled { opacity: .5; cursor: default; pointer-events: none; }
+.ambio-search-tour-hint {
+  margin: 0;
+  padding: 8px 16px;
+  background: #e7ebe3;
+  color: #324a42;
+  font-size: 12px;
+}
 /* Leave the map enough room alongside the two tour conversations. */
 @media (max-width: 1200px) {
   .ambio-project-workbench:has(.ambio-toolbar[data-tour-agent-layout]) {

@@ -56,9 +56,10 @@ export function GlobalCommands() {
   // keys (Shift+1) never fire while typing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat || useTutorialStore.getState().welcome) return
+      const tour = useTutorialStore.getState()
+      if (event.defaultPrevented || event.repeat || tour.welcome) return
       const id = commandForKey(event, platform)
-      if (!id) return
+      if (!id || (tour.open && !TOUR_STOPS[tour.stop].shortcuts?.includes(id))) return
       // The terminal owns editing, signals and shell shortcuts. Only its toggle
       // and the command palette escape to Ambio while it has keyboard focus.
       if ((event.target as Element)?.closest?.('.ambio-terminal__screen') && id !== 'view.terminal' && id !== 'view.commandPalette') return
@@ -78,7 +79,7 @@ export function GlobalCommands() {
   // The native macOS menu reports clicks here.
   useEffect(() => window.ambio?.onMenuCommand?.(id => {
     const tour = useTutorialStore.getState()
-    if (tour.welcome || (tour.open && TOUR_STOPS[tour.stop].practice)) return
+    if (tour.welcome || (tour.open && !TOUR_STOPS[tour.stop].shortcuts?.includes(id))) return
     emitCommand(id)
   }), [])
 

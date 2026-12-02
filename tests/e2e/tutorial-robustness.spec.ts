@@ -44,15 +44,11 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     }
     await whole('floor')
 
-    // ── A right-click on the map opens its menu, lit; Escape closes the menu, not the tour.
+    // Camera practice holds the map’s editing menu.
     const canvas = (await page.locator('[data-tutorial-target="canvas"]').boundingBox())!
     await page.mouse.click(canvas.x + canvas.width * 0.8, canvas.y + canvas.height * 0.15, { button: 'right' })
     const menu = page.locator('.ambio-context-menu')
-    if (await menu.count()) {
-      await expect(menu).toBeVisible()
-      await page.keyboard.press('Escape')
-      await expect(menu).toHaveCount(0)
-    }
+    await expect(menu).toHaveCount(0)
     await whole('floor')
 
     // The saved build opens in the real conversation panel.
@@ -129,13 +125,13 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await whole('proposals')
     await page.screenshot({ path: 'test-results/break-changed.png' })
 
-    // Exit remains available while Search has taken over the screen.
+    // Search keeps its instructions and exit control visible.
     await goTo('find')
     await page.getByRole('button', { name: PROJECT_SEARCH_LABEL, exact: true }).click()
     const search = page.getByRole('dialog', { name: PROJECT_SEARCH_LABEL })
     await expect(search).toBeVisible()
-    await expect(tour).toHaveCount(0)
-    await page.getByRole('button', { name: 'Exit tour' }).click()
+    await expect(tour).toContainText('Type placeOrder in the search box.')
+    await tour.getByRole('button', { name: 'Exit tour' }).click()
     await expect(search).toHaveCount(0)
     const launcher = page.locator('.ambio-launcher')
     await expect(launcher).toBeVisible()

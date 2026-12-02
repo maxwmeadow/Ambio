@@ -23,7 +23,6 @@ import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
 import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
-import { TourMoveFile } from './components/TourMoveFile'
 import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
 import { FirstRunCurtain } from './components/FirstRunCurtain'
@@ -179,6 +178,12 @@ async function stepHistory(direction: 'undo' | 'redo'): Promise<void> {
 
 export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
+  useEffect(() => useTutorialStore.subscribe((state, previous) => {
+    if (!previous.open || (state.open && state.stop === previous.stop)) return
+    const id = TOUR_STOPS[previous.stop].id
+    if (id === 'find') setSearchOpen(false)
+    if (id === 'zoom' || id === 'find') useSourcePreviewStore.getState().hide()
+  }), [])
   const panels = {
     sheetRail: usePanelStore(s => s.sheetRail),
     detailPanel: usePanelStore(s => s.detailPanel),
@@ -954,11 +959,12 @@ export default function App() {
     const onDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      if (event.dataTransfer) event.dataTransfer.dropEffect = useTutorialStore.getState().open ? 'none' : 'copy'
     }
     const onDrop = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
+      if (useTutorialStore.getState().open) return
       const files = event.dataTransfer?.files
       if (files?.length) void window.ambio.openDroppedFiles(Array.from(files))
     }
@@ -1251,7 +1257,6 @@ export default function App() {
         </div>
 
         {currentProject.id === TUTORIAL_PROJECT_ID && <>
-          <TourMoveFile />
           <TourCard />
           <TourWelcome covered={firstRun === 'installing'} onSkip={() => { void closeProject() }} />
           {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} onSkip={skipFirstRun} />}

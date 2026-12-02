@@ -1,16 +1,6 @@
-// The Getting Started tour. One card that spotlights the part of Ambio a stop
-// is about and explains it. The spotlit part is live, so the person can try it
-// (pan the map, open a file, search); everything else is held until they move
-// on. Nothing waits for them to act, and closing leaves the app as it was.
-//
-// People will try to break it, so the rules are general, not per stop:
-// - Any window opened while a stop is up (the editor, search, a dialog, a
-//   replay, Message agent) steps the tour aside until it closes. Menus,
-//   Properties and notices opened from the spotlight are lit and live.
-// - Moving to a stop that shows something else happens in order: the old
-//   spotlight and card fade out, the app changes under a plain dim (panels
-//   put away, the next opened, the map framed), then the new spotlight and
-//   card fade in where they belong. The card never shows at the old place.
+// The spotlight shows what a lesson is about. Guided lessons separately
+// decide which actions are available and keep their card on the next surface.
+
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
@@ -64,8 +54,16 @@ export function visibleWindows(): Set<Element> {
 
 function boxOf(element: Element): Box | null {
   if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return null
+  const style = getComputedStyle(element)
+  if (style.visibility !== 'visible' || style.opacity === '0') return null
   const rect = element.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility === 'visible' ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+  const canvas = element.matches('.react-flow__node') ? element.closest('[data-tutorial-target="canvas"]') : null
+  const frame = canvas?.getBoundingClientRect()
+  const left = Math.max(rect.left, frame?.left ?? 0)
+  const top = Math.max(rect.top, frame?.top ?? 0)
+  const width = Math.min(rect.right, frame?.right ?? window.innerWidth) - left
+  const height = Math.min(rect.bottom, frame?.bottom ?? window.innerHeight) - top
+  return width > 0 && height > 0 ? { left, top, width, height } : null
 }
 
 function targetElements(names: readonly string[] | undefined): HTMLElement[] {
@@ -75,7 +73,7 @@ function targetElements(names: readonly string[] | undefined): HTMLElement[] {
 /** The first of a stop's targets on screen, with the name it was found by. */
 function findTarget(targets: readonly string[] | undefined): { name: string; element: HTMLElement; box: Box } | null {
   for (const target of targets ?? []) {
-    for (const element of document.querySelectorAll<HTMLElement>(`[data-tutorial-target="${target}"]`)) {
+    for (const element of targetElements([target])) {
       const box = boxOf(element)
       if (box) return { name: target, element, box }
     }
@@ -124,6 +122,76 @@ function findOverlays(stop: TourStop, baseline: Set<Element>): { aside: boolean;
  * whole app dimmed): two stops about the same thing share it, so moving
  * between them changes the words on the card and nothing else.
  */
+type GuidedPhase = 'map' | 'search' | 'code'
+
+function isGuided(stop: TourStop) {
+  return ['floor', 'zoom', 'find', 'meaning'].includes(stop.id)
+}
+
+function guidedView(stop: TourStop): { phase: GuidedPhase; targets?: string[]; also?: string[] } {
+  if ((stop.id === 'zoom' || stop.id === 'find') && findTarget(['code-editor'])) {
+    return { phase: 'code', targets: ['source-content', 'code-editor'], also: ['map'] }
+  }
+  if (stop.id === 'find' && findTarget(['search-window'])) return { phase: 'search', targets: ['search-window'] }
+  if (stop.id === 'zoom') return { phase: 'map', targets: ['pricing-file', 'canvas'], also: ['canvas'] }
+  return { phase: 'map', targets: stop.targets, also: stop.also }
+}
+
+function guidedBody(stop: TourStop, phase: GuidedPhase) {
+  if (phase === 'search' && stop.id === 'find') {
+    return ['Type placeOrder in the search box. Open the placeOrder function in orderService.ts when it appears.']
+  }
+  if (phase === 'code') {
+    return [
+      stop.id === 'find'
+        ? 'Search opened orderService.ts at placeOrder. The highlighted lines show where Harbor prices an order, charges the card, and sends a receipt.'
+        : 'You’re viewing pricing.ts. This file calculates the order total. Opening it from the map takes you straight to its source.',
+      'Click the highlighted Map button to return to the Floor, or continue to the next step.',
+    ]
+  }
+  return stop.body
+}
+
+function cameraAction(target: Element, eventType: string) {
+  if (target.closest('.ambio-canvas-view, .ambio-canvas-minimap')) return eventType !== 'contextmenu'
+  if (target.matches('.react-flow__pane, .react-flow__viewport, .react-flow__background')) {
+    return ['pointerdown', 'click', 'wheel'].includes(eventType)
+  }
+  return eventType === 'wheel' && !!target.closest('.react-flow__node')
+}
+
+function guidedPointerAllowed(stop: TourStop, phase: GuidedPhase, target: Element, eventType: string) {
+  if (eventType === 'contextmenu' || eventType === 'dragstart') return false
+  if (phase === 'search') return !!target.closest('[data-tutorial-target="search-window"]')
+  if (phase === 'code') {
+    return !!target.closest('[data-tutorial-target="map"]')
+      || (eventType === 'wheel' && !!target.closest('[data-tutorial-target="source-content"]'))
+  }
+  if (stop.id === 'find') return !!target.closest('[data-tutorial-target="search"]')
+  if (!target.closest('[data-tutorial-target="canvas"]')) return false
+  if (stop.id === 'meaning' || stop.id === 'zoom') {
+    const file = targetElements([stop.id === 'meaning' ? 'practice-file' : 'pricing-file'])[0]
+    if (file?.contains(target) && !target.closest('button, input, textarea, [contenteditable="true"], .react-flow__handle')) {
+      return ['pointerdown', 'click', ...(stop.id === 'zoom' ? ['dblclick', 'wheel'] : [])].includes(eventType)
+    }
+  }
+  return stop.id !== 'meaning' && cameraAction(target, eventType)
+}
+
+function canvasLessonAllows(stop: TourStop, target: Element, eventType: string) {
+  if (!target.closest('[data-tutorial-target="canvas"]')) return true
+  switch (stop.id) {
+    case 'draw':
+      return !!target.closest('[data-tutorial-target="stencils"], .react-flow__handle') || cameraAction(target, eventType)
+    case 'compare':
+      return cameraAction(target, eventType)
+    case 'notes':
+      return !!target.closest('.canvas-note, [aria-label="Unsorted files"]') || cameraAction(target, eventType)
+    default:
+      return true
+  }
+}
+
 interface Spot { key: string; box: Box | null; holes: Box[] }
 const NO_SPOT: Spot = { key: 'none', box: null, holes: [] }
 
@@ -232,6 +300,8 @@ export function TourCard() {
   const welcome = useTutorialStore(s => s.welcome)
   const stop = TOUR_STOPS[index]
   const practiced = useTutorialStore(s => stop.practice && s.practiced[stop.practice])
+  const moveFeedback = useTutorialStore(s => stop.practice === 'move-file' ? s.moveFeedback : null)
+  const [phase, setPhase] = useState<GuidedPhase>('map')
   const card = useRef<HTMLElement>(null)
   const [spot, setSpot] = useState<Spot>(NO_SPOT)
   // A window the person opened is in front: the tour waits.
@@ -315,15 +385,23 @@ export function TourCard() {
     if (!open) return
     const track = (event: PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY } }
     const guardPointer = (event: Event) => {
-      if (!stopRef.current.practice) return
-      const target = event.target instanceof HTMLElement ? event.target : null
+      const step = stopRef.current
+      const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.ambio-tour, .ambio-tour__veil, [data-tour-exit]')) return
-      if (['pointerdown', 'click'].includes(event.type) && target?.closest('[data-tour-action]')) return
+      if (isGuided(step)) {
+        if (!changingRef.current && target && guidedPointerAllowed(step, guidedView(step).phase, target, event.type)) return
+      } else {
+        if (!step.practice && (asideRef.current || (target && canvasLessonAllows(step, target, event.type)))) return
+        if (['pointerdown', 'click'].includes(event.type) && target?.closest('[data-tour-action]')) return
+      }
       event.preventDefault()
       event.stopImmediatePropagation()
     }
     const guard = (event: KeyboardEvent) => {
-      if (asideRef.current) return
+      const step = stopRef.current
+      const guided = isGuided(step)
+      const lesson = guided ? guidedView(step) : null
+      if (!guided && asideRef.current) return
       const target = event.target instanceof Node ? event.target : null
       if (target === floatingExit.current && ['Enter', ' '].includes(event.key)) return
       const inCard = !!target && !!card.current?.contains(target)
@@ -332,6 +410,11 @@ export function TourCard() {
       const inLive = !!target && (!!spotlit?.contains(target) || inLit)
       const overLive = target === document.body && !!pointer.current && !!spotlit
         && inside(boxOf(spotlit), pointer.current.x, pointer.current.y)
+      if (event.key === 'Escape' && guided && !changingRef.current) {
+        if (lesson?.phase === 'search' && target instanceof Element && target.closest('[data-tutorial-target="search-window"]')) return
+        if (lesson?.phase === 'code') { event.preventDefault(); event.stopImmediatePropagation(); emitCommand('view.map'); return }
+        event.preventDefault(); event.stopImmediatePropagation(); close(); return
+      }
       if (event.key === 'Escape') {
         // Escape belongs to a field being typed in or a lit menu; otherwise it closes the tour.
         const typing = target instanceof HTMLElement && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName))
@@ -347,10 +430,15 @@ export function TourCard() {
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
       if (event.key === 'Tab') {
         const { target: spotlit, lit } = live.current
-        const roots = stopRef.current.practice ? [card.current] : [card.current, spotlit, ...lit]
+        const guidedControls = lesson?.phase === 'search' ? targetElements(['search-window'])
+          : lesson?.phase === 'code' ? targetElements(['map'])
+            : step.id === 'find' ? targetElements(['search'])
+              : step.id === 'meaning' ? [] : [document.querySelector<HTMLElement>('.ambio-canvas-view')]
+        const roots = guided ? [card.current, ...guidedControls] : step.practice ? [card.current] : [card.current, spotlit, ...lit]
         const controls = [...new Set(roots.flatMap(root => root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE), ...(root.matches(FOCUSABLE) ? [root] : [])] : []))]
-        if (stopRef.current.practice) controls.push(...document.querySelectorAll<HTMLElement>('[data-tour-action]'))
-        const shown = controls.filter(element => !element.closest('[inert], [hidden], [aria-hidden="true"]') && !element.matches(':disabled') && !!boxOf(element))
+        if (step.practice && !guided) controls.push(...document.querySelectorAll<HTMLElement>('[data-tour-action]'))
+        const shown = controls.filter(element => !element.closest('[inert], [hidden], [aria-hidden="true"]') && !element.matches(':disabled')
+          && !!boxOf(element) && (guided || canvasLessonAllows(step, element, 'click')))
         const at = shown.indexOf(document.activeElement as HTMLElement)
         const next = event.shiftKey ? (at <= 0 ? shown.length - 1 : at - 1) : (at + 1) % shown.length
         event.preventDefault()
@@ -358,7 +446,17 @@ export function TourCard() {
         shown[next]?.focus()
         return
       }
-      if (stopRef.current.practice && !inCard) {
+      if (guided && !inCard) {
+        const command = commandForKey(event, currentPlatform())
+        const control = target instanceof Element ? target : null
+        if (lesson?.phase === 'search' && control?.closest('[data-tutorial-target="search-window"]')) return
+        if (lesson?.phase === 'code' && (command === 'view.map' || (plain && ['Enter', ' '].includes(event.key)
+          && control?.closest('[data-tutorial-target="map"]')))) return
+        if (lesson?.phase === 'map' && step.id !== 'meaning' && (command ? step.shortcuts?.includes(command) : control &&
+          (step.id === 'find' ? control.closest('[data-tutorial-target="search"]') : control.closest('.ambio-canvas-view')))) return
+        event.preventDefault(); event.stopImmediatePropagation(); return
+      }
+      if (step.practice && !inCard) {
         if (plain && target instanceof HTMLElement && target.closest('[data-tour-action]') && ['Enter', ' '].includes(event.key)) return
         event.preventDefault()
         event.stopImmediatePropagation()
@@ -368,7 +466,8 @@ export function TourCard() {
         if (plain && CARD_KEYS.includes(event.key)) return
       } else {
         const command = commandForKey(event, currentPlatform())
-        if (command ? stopRef.current.shortcuts?.includes(command) : (inLive || overLive)) return
+        if (command ? step.shortcuts?.includes(command) : (inLive || overLive)
+          && (!(target instanceof Element) || canvasLessonAllows(step, target, 'click'))) return
       }
       event.preventDefault(); event.stopPropagation()
     }
@@ -389,16 +488,19 @@ export function TourCard() {
     if (!open) { setSpot(NO_SPOT); setAside(false); setExitDialog(null); return }
     let frame = 0
     const measure = () => {
-      const overlays = findOverlays(stop, baseline.current)
-      // While the stop is changing, its own panels come and go: not a window
-      // the person opened.
+      const guide = isGuided(stop) ? guidedView(stop) : null
+      const overlays = guide
+        ? { aside: false, lit: targetElements(guide.also).filter(element => boxOf(element)) }
+        : findOverlays(stop, baseline.current)
+      setPhase(guide?.phase ?? 'map')
+      // While the stop changes, its own surfaces can come and go.
       setAside(!stop.practice && !changingRef.current && overlays.aside)
       // Keep Exit inside a modal's focus scope, including native dialogs
       // that make the rest of the window inert.
       const dialog = document.querySelector<HTMLElement>('dialog:modal')
         ?? (overlays.aside ? [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].filter(boxOf).at(-1) : null)
       setExitDialog(dialog ?? null)
-      const found = findTarget(stop.targets)
+      const found = findTarget(guide?.targets ?? stop.targets)
       live.current = { target: found?.element ?? null, lit: overlays.lit }
       const holes = overlays.lit.filter(element => element !== found?.element).map(boxOf).filter((box): box is Box => !!box)
       const next: Spot = found ? { key: found.name, box: found.box, holes } : { ...NO_SPOT, holes }
@@ -413,7 +515,8 @@ export function TourCard() {
   // The old spotlight fades out where it was whenever what is shown changes:
   // a new stop, a window stepping the tour aside, the tour closing.
   const showing = open && !aside && !changing && !exitDialog
-  const shownKey = showing ? `${previousSameViewGroup(index)}:${spot.key}` : null
+  const viewKey = isGuided(stop) ? `lesson:${index}` : `${previousSameViewGroup(index)}:${spot.key}`
+  const shownKey = showing ? viewKey : null
   // A fade owns its own timer: a later change replaces it, but nothing else
   // may cancel it, or the fading layer would stay on screen for good.
   const leavingTimer = useRef(0)
@@ -468,18 +571,22 @@ export function TourCard() {
 
   const last = index === TOUR_STOPS.length - 1
   const lockedNext = !!stop.practice && !practiced && !missing
-  const position = stopCardPosition(stop, spot.box, spot.holes, height)
+  const position = phase === 'code' ? { left: MARGIN, top: Math.max(MARGIN, Math.min(88, window.innerHeight - height - MARGIN)) }
+    : phase === 'search' ? { left: MARGIN, top: spot.box?.top ?? 90 }
+      : stop.id === 'zoom' ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
+        : stopCardPosition(stop, spot.box, spot.holes, height)
 
   return (
     <>
       {leavingVeil}
       {leavingPlain && <Veil key="changed" spot={NO_SPOT} plain leaving />}
-      <Veil key={`spot:${previousSameViewGroup(index)}:${spot.key}`} spot={spot} onBlocked={() => card.current?.focus()} />
+      <Veil key={`spot:${viewKey}`} spot={spot} onBlocked={() => card.current?.focus()} />
       <section
         // Redrawn, and so faded in, only when it moves to something else.
-        key={`card:${previousSameViewGroup(index)}:${spot.key}`}
+        key={`card:${index}`}
         ref={card}
         className="ambio-tour"
+        data-tour-step={stop.id} data-tour-phase={phase}
         role="dialog"
         aria-modal="false"
         aria-label="Getting started"
@@ -499,7 +606,7 @@ export function TourCard() {
           <ol className="ambio-tour__contents" aria-label="Tour contents">
             {TOUR_STOPS.map((item, at) => (
               <li key={item.id}>
-                <button type="button" aria-current={at === index ? 'step' : undefined} disabled={at > index && lockedNext} onClick={() => go(at)}>
+                <button type="button" aria-current={at === index ? 'step' : undefined} disabled={at > index && lockedNext} onClick={() => { setContents(false); go(at) }}>
                   {item.title}
                 </button>
               </li>
@@ -507,7 +614,8 @@ export function TourCard() {
           </ol>
         ) : (
           <div className="ambio-tour__body">
-            {stop.body.map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {guidedBody(stop, phase).map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {moveFeedback && !practiced && <p className="ambio-tour__missing" role="status">{moveFeedback}</p>}
             {stop.practice && practiced && !missing && <p className="ambio-tour__success" role="status">{stop.practice === 'move-file' ? 'receipts.ts is now in Notifications.' : stop.practice === 'agent' ? 'The demo agent finished tracing the checkout.' : 'Refunds is approved and ready to send.'}</p>}
             {missing && (
               <p className="ambio-tour__missing">
@@ -583,7 +691,8 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
     points.push(`${hole.left}px ${hole.top}px`, `${hole.right}px ${hole.top}px`, `${hole.right}px ${hole.bottom}px`,
       `${hole.left}px ${hole.bottom}px`, `${hole.left}px ${hole.top}px`, '0 0')
   }
-  const ring = !plain && spot.box && spot.key !== 'canvas' && !isLarge(spot.box) ? spot.box : null
+  const rings = !plain && spot.box && spot.key !== 'canvas' && !isLarge(spot.box) ? [spot.box] : []
+  if (spot.key === 'practice-file' || spot.key === 'source-content') rings.push(...spot.holes)
   return (
     <>
       <div
@@ -596,14 +705,15 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
         onWheel={event => event.stopPropagation()}
         onContextMenu={event => event.preventDefault()}
       />
-      {ring && (
+      {rings.map((ring, index) => (
         <div
+          key={index}
           className="ambio-tour__ring"
           aria-hidden="true"
           data-leaving={leaving || undefined}
           style={{ left: ring.left - PAD, top: ring.top - PAD, width: ring.width + PAD * 2, height: ring.height + PAD * 2 }}
         />
-      )}
+      ))}
     </>
   )
 }

@@ -171,10 +171,17 @@ async function showMoveFile(): Promise<ShownDemo> {
   for (let attempt = 0; attempt < 30 && targetIds().some(id => !id); attempt++) await sleep(100)
   const [file, system] = targetIds()
   if (!file || !system || workspaceId !== workspace()) return { undo: undoSheets, missing: true }
+  if (useGraphStore.getState().files.find(item => item.id === file)?.systemId === system) {
+    useTutorialStore.getState().completePractice('move-file')
+  }
   window.dispatchEvent(new Event('ambio:tour-clear-selection'))
   window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
   const fit = () => window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
-    detail: { padding: { top: '36px', right: '42px', bottom: '220px', left: '42px' }, maxZoom: 1.1 },
+    detail: {
+      nodes: [{ id: file }, { id: system }],
+      padding: { top: '136px', right: '42px', bottom: '196px', left: '42px' },
+      maxZoom: 1.1,
+    },
   }))
   await sleep(150)
   fit()

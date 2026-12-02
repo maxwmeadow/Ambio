@@ -521,6 +521,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-02 `tutorial-guided-actions` Scoped the Floor’s camera interactions, kept instructions visible through Code and Search, restricted Search to the Harbor exercise, and reused the Floor’s native drag and drop for receipts.ts. (`claude/tutorial-tour`)
+
 - 2026-12-01 `tutorial-welcome-copy` Described Getting Started as a short, guided tour and led with what people will learn in Harbor. (`claude/tutorial-tour`)
 
 - 2026-12-01 `tutorial-visual-qa` Reviewed every Harbor stop at desktop and compact sizes. Fixed spotlight overlap, unreadable practice input, stale selection and notices, and framed the sample content for each lesson. The practice move now shows the file in its new system. Relocating a closed map now preserves its file assignments before indexing starts. (`claude/tutorial-tour`)

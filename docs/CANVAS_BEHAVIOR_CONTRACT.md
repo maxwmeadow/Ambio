@@ -1289,27 +1289,25 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   or from the start once finished; Start Tutorial Over reinstalls Harbor.
   Finishing or closing the tour leaves Harbor for the launcher, and opening
   another project ends it. (Max, 2026-11-16.)
-- Each stop spotlights one part of Ambio and lets the person use it: the
-  spotlit area is live (pan, zoom and the depth slider on the map, Search,
-  the sheet rail, a stencil, Approve). Everything else is dimmed and held: a
-  veil with holes takes clicks, scrolls and right-clicks outside them. Where
-  spotlights overlap, their shared area stays lit. Keys reach the card, the
-  live surface, and the shortcuts the stop names.
-  The file move, practice message and Refunds approval stops hold Next
-  until the designated action completes. The toured file can only be dropped
-  into Notifications, where the reassigned file appears after the drop. The
-  practice message moves the agent cursor through Api, Commerce and Storage
-  and displays a scripted reply. Back and Close remain available. Skip leaves
-  for the launcher during Harbor setup or the welcome. Exit tour stays visible
-  when a step is changing and when an open workspace, panel, or dialog has
-  replaced the card.
-- Outside the guided exercises, opening a window from the spotlight (the
-  editor from a file or symbol link, search, a dialog or a replay) steps the
-  tour aside until it closes, then the same
-  stop returns. A menu, Properties or a notice opened from the spotlight is
-  lit and live, but only where it is actually on top. Escape goes first to a
-  field being typed in or an open menu; otherwise it closes the tour. An
-  agent's first-use guide waits until the tour closes.
+- Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
+  share a single lit area. Pointer and keyboard input follow the lesson’s
+  actions, so a lit canvas can support panning and zooming while its bins,
+  infrastructure tab and session rail stay held. Native menu shortcuts
+  follow the same lesson allowlist.
+- From map to source opens Harbor’s pricing.ts in Code. Finding things keeps
+  the instructions beside project search, enables only the placeOrder symbol
+  in orderService.ts, and tells the person what they are viewing once Code
+  opens. Both lessons keep the tour card visible and spotlight Map for the
+  return to the Floor. Other lessons may step aside for a surface they ask
+  the person to open, such as investigation replay.
+- The file move, practice message and Refunds approval hold Next until the
+  exercise completes. The native file drag and drop can reassign receipts.ts
+  to Notifications. An invalid drop restores its original placement and asks
+  the person to try again. The practice message moves the agent cursor through
+  Api, Commerce and Storage and displays a scripted reply. Back and Exit
+  tour remain available, including during transitions and opened surfaces.
+  Skip leaves for the launcher during Harbor setup or the welcome. An agent’s
+  first-use guide waits until the tour closes.
 - A stop opens what it is about from Harbor's own content and puts the app
   back when the person moves on. These changes run strictly in turn: one
   stop's panels and sheets are put away before the next stop opens anything,

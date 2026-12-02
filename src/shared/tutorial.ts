@@ -2,7 +2,7 @@
 // coffee-ordering service whose map is already made (scripts/build-tutorial-project.mjs),
 // so every part of Ambio has something real to show and nothing touches the
 // person's own code. Each stop spotlights one part and lets the person try it;
-// everything else is held until they move on. Nothing waits for them to act.
+// everything else is held until they move on.
 // (Max, 2026-11-16.)
 import type { CommandId } from './appMenu'
 
@@ -10,6 +10,8 @@ import type { CommandId } from './appMenu'
 export const TUTORIAL_PROJECT_ID = 'ambio-tutorial-harbor'
 
 export const TUTORIAL_MOVE = { file: 'src/billing/receipts.ts', system: 'Notifications' } as const
+export const TUTORIAL_PRICING_FILE = 'src/orders/pricing.ts'
+export const TUTORIAL_SEARCH = { query: 'placeOrder', file: 'src/orders/orderService.ts' } as const
 export const TUTORIAL_QUESTION = 'How does Harbor handle a checkout?'
 
 /** Harbor's sheets, by what they show. The generator makes them with these names. */
@@ -70,7 +72,7 @@ export interface TourStop {
 }
 
 /** Moving around the map, wherever the map is live. */
-const MAP_KEYS: CommandId[] = ['view.fitView', 'view.zoomMapIn', 'view.zoomMapOut', 'view.zoomSelection']
+const MAP_KEYS: CommandId[] = ['view.fitView', 'view.zoomMapIn', 'view.zoomMapOut']
 
 export const TOUR_STOPS: readonly TourStop[] = [
   {
@@ -78,7 +80,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'The Floor',
     body: [
       'This is the Floor: a live map of Harbor\'s code. Each box is a system, a part of the project, and the files that belong to it are inside.',
-      'Try it: drag to move around, scroll to zoom, and use the slider beside the minimap to show more or fewer levels.',
+      'Drag the background to pan and scroll to zoom. Use the depth slider beside the minimap to show more or fewer levels, or click Fit view beneath it to bring the map back into view.',
     ],
     targets: ['canvas'],
     fit: true,
@@ -88,29 +90,27 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'zoom',
     title: 'From map to source',
     body: [
-      'Zoom into Commerce to open it and see Orders, Menu, Billing and Loyalty; zoom further to see the functions inside each file.',
-      'Double-click a file, such as pricing.ts, to read its code. Choose Map in the toolbar to come back.',
+      'Scroll up over Commerce until the files inside Orders are visible. You can also set the depth slider beside the minimap to level 2.',
+      'Double-click pricing.ts when it lights up to open it in Code.',
     ],
     targets: ['canvas'],
-    shortcuts: MAP_KEYS,
+    shortcuts: [...MAP_KEYS, 'view.map'],
   },
   {
     id: 'find',
     title: 'Finding things',
     body: [
-      'Search ({view.search}) finds files, functions and sheets and takes you to them. Try searching for placeOrder.',
-      'The command palette ({view.commandPalette}) reaches every command in Ambio by name.',
+      'Click Search the project ({view.search}). Then type placeOrder to find the function that handles a checkout.',
     ],
     targets: ['search'],
-    // A result opens in the code editor; the tour waits until it is closed.
-    shortcuts: ['view.search', 'view.commandPalette'],
+    shortcuts: ['view.search', 'view.map'],
   },
   {
     id: 'meaning',
     title: 'Changing the map',
     body: [
       'Move receipts.ts from Billing into Notifications to show that Notifications owns receipts. Drag the highlighted file onto the highlighted system.',
-      'This changes the map your agents see while leaving the source in place. You can undo map edits with {edit.undo}.',
+      'The file stays in the same folder on disk. The move updates which system owns it on the map your agents see.',
     ],
     targets: ['practice-file', 'practice-destination'],
     also: ['practice-destination'],
@@ -234,7 +234,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'Notes and bins',
     body: [
       'The note at the top of the map was left by the agent. Notes take Markdown; double-click one to edit it, or use Note on the toolbar to add your own.',
-      'Unsorted holds indexed files with no system yet, like Harbor’s seedMenu.ts. On your own project, Map Project can help you group files into systems.',
+      'Open Unsorted to see indexed files with no system yet, like Harbor’s seedMenu.ts. On your own project, Map Project can help you group files into systems.',
     ],
     targets: ['canvas'],
     also: ['add-note'],
@@ -249,7 +249,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'When you are done, Ambio takes you to the start screen to open your own project.',
     ],
     targets: ['help-menu', 'menubar'],
-    shortcuts: ['help.shortcuts'],
+    shortcuts: ['help.shortcuts', 'help.docs'],
   },
 ]
 

@@ -76,7 +76,8 @@ export const SourcePreviewHost = React.memo(function SourcePreviewHost({ layers,
           {tabs.map(tab => {
             const selected = tab.id === activeId
             return <div key={tab.id} className="source-preview-panel" role="tabpanel"
-              id={`editor-panel-${tab.id}`} aria-labelledby={`editor-tab-${tab.id}`} hidden={!selected}>
+              id={`editor-panel-${tab.id}`} aria-labelledby={`editor-tab-${tab.id}`} hidden={!selected}
+              data-tutorial-target={visible && selected ? 'source-content' : undefined}>
               <Suspense fallback={<div className="source-preview-empty" role="status">Loading editor…</div>}>
                 {tab.kind === 'note' ? <NotePreview request={tab.request} tabId={tab.id} active={visible && selected} />
                   : tab.kind === 'diff' ? <HistoryDiff request={tab.request} active={visible && selected} />
