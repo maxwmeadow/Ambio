@@ -81,6 +81,10 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     const clients = page.getByRole('listbox', { name: 'Client for Lead' })
     await expect(clients.getByRole('option', { name: 'Claude Code' }).locator('img')).toHaveCount(1)
     await expect(clients.getByRole('option', { name: 'Ambio chat' })).toBeVisible()
+    // Clients go by their full names, and those not on this computer are listed too.
+    await expect(client).toContainText('Claude Code CLI')
+    await expect(clients.getByRole('option', { name: /^Codex CLI/ })).toContainText('Set up')
+    await expect(clients.getByText('Not found on this computer')).toBeVisible()
     await page.screenshot({ path: test.info().outputPath('teams-client-menu.png') })
     await page.keyboard.press('Escape')
     await expect(clients).toHaveCount(0)
@@ -112,6 +116,18 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await expect(lineup.getByText('then', { exact: true })).toHaveCount(1)
     await settings.getByRole('button', { name: '+ Reviewer' }).click()
     await expect(settings.getByRole('combobox', { name: 'Client for Reviewer' })).toBeVisible()
+
+    // A client not on this computer opens its setup in Agents; the team waits in Teams.
+    await settings.getByRole('combobox', { name: 'Client for Reviewer' }).click()
+    await page.getByRole('listbox', { name: 'Client for Reviewer' }).getByRole('option', { name: /^Codex CLI/ }).click()
+    const setup = settings.getByRole('region', { name: 'Set up Codex CLI' })
+    await expect(setup).toBeVisible()
+    await expect(setup).toContainText('Codex')
+    await setup.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath('agents-setup.png') })
+    await sections.getByRole('button', { name: 'Teams', exact: true }).click()
+    await expect(settings.getByRole('combobox', { name: 'Client for Reviewer' })).toContainText('Claude Code CLI')
+    await expect(settings.getByRole('combobox', { name: 'Client for Executor backup 1' })).toContainText('Ambio chat')
 
     // The options most teams never change are folded away, and are plain buttons.
     await expect(settings.getByRole('radiogroup', { name: 'Where tasks work' })).toBeHidden()

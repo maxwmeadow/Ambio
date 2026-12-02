@@ -10,6 +10,7 @@ import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
 import { TeamSettings } from '../components/AgentTeams'
+import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
 import { Select } from '../components/ui/Select'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
@@ -367,6 +368,8 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
 
 function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup }: { onClose: () => void; initialSection?: SettingsSection; modelServiceSetup?: ModelServiceSetupRequest }) {
   const [section, setSection] = useState<SettingsSection>(initialSection)
+  // The client Teams sent someone to set up.
+  const [setUpClient, setSetUpClient] = useState<string>()
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [initialMotion, setInitialMotion] = useState<AppSettings['reduceMotion'] | null>(null)
@@ -519,13 +522,17 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 projectRoot={project?.rootPath}
                 projectName={project?.name}
                 onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
+                key={setUpClient} initialClient={setUpClient}
               />
               <UsageLimitSetting />
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
 
-          {section === 'teams' && <TeamSettings />}
+          {section === 'teams' && <TeamSettings onSetUp={client => {
+            if (client === AMBIO_CHAT_CLIENT) { setSection('connections'); return }
+            setSetUpClient(client); setSection('agents')
+          }} />}
 
           {section === 'connections' && <div className="ambio-chat">
             <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}
