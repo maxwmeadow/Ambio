@@ -64,7 +64,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await agentMenu(panel).choose('antigravity-cli')
     const setup = agentSetup(panel)
     // Selecting the client should load the cold catalog without a manual refresh.
-    await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
+    // Cold means starting the ACP route too, which can take longer than 8s after other journeys.
+    await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort(), { timeout: 20000 }).toEqual(['acp', 'print'])
     await setup.chooseModel('Gemini Fixture')
     // The thinking level is chosen in the same control, back on its rows.
     await setup.chooseThinking('Low')

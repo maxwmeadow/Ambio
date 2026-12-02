@@ -417,11 +417,41 @@ body[data-detail-panel-state='closing'] {
   cursor: pointer;
 }
 
+/* A switch, as on the MCP servers page, not the system's checkbox. */
 .ambio-settings__toggle input {
+  position: relative;
   width: 34px;
   height: 18px;
   flex: 0 0 auto;
-  accent-color: #2f5f56;
+  margin: 0;
+  border: 1px solid #8a948f;
+  border-radius: 9px;
+  background: #dcd9ce;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ambio-settings__toggle input::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f7f6f1;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
+  content: '';
+  transition: transform 120ms ease;
+}
+
+.ambio-settings__toggle input:checked { border-color: #2f5f56; background: #2f5f56; }
+.ambio-settings__toggle input:checked::before { transform: translateX(16px); }
+.ambio-settings__toggle input:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-settings__toggle input,
+  .ambio-settings__toggle input::before { transition: none; }
 }
 
 .ambio-settings__button {

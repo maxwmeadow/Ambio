@@ -1,35 +1,169 @@
-/* Settings → Teams (docs/AGENT_TEAMS_PLAN.md §5.1). */
-.ambio-teams__list { list-style: none; margin: 0 0 14px; padding: 0; }
-.ambio-teams__list li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-bottom: 1px solid #dce0d6; }
-.ambio-teams__list li > div { display: grid; gap: 4px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ambio-teams__list strong { color: #344e3e; font-size: 13.5px; }
-.ambio-teams__list small { color: #6b7967; font-size: 12px; line-height: 1.45; }
-.ambio-teams__editor { display: grid; gap: 14px; }
-.ambio-teams__field { display: grid; gap: 5px; font-size: 12px; color: #49624e; }
-.ambio-teams__field input { width: 100%; box-sizing: border-box; }
-.ambio-teams__group { display: grid; gap: 10px; margin: 0; padding: 14px 16px; border: 1px solid #d6ded2; border-radius: 10px; background: #fbfaf6; min-width: 0; }
-.ambio-teams__group legend { padding: 0 6px; color: #213c30; font: 600 13.5px/1.3 var(--font-ui); }
-.ambio-teams__group > small { color: #6b7967; font-size: 12px; line-height: 1.45; }
-.ambio-teams__role-head { display: flex; align-items: end; gap: 10px; }
-.ambio-teams__role-head .ambio-teams__field { flex: 1; }
-.ambio-teams__members { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
-.ambio-teams__members li { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ambio-teams__order { flex: none; width: 62px; color: #6b7967; font-size: 11.5px; }
-.ambio-teams__picker { display: flex; flex: 1; gap: 6px; flex-wrap: wrap; min-width: 0; }
-.ambio-teams__picker select { flex: 1 1 140px; min-width: 0; max-width: 100%; }
-.ambio-teams__member-actions { display: flex; gap: 4px; }
-.ambio-teams__member-actions button,
-.ambio-teams__add { border: 0; border-radius: 6px; padding: 3px 8px; color: #49624e; background: transparent; cursor: pointer; font: 12px/1.3 var(--font-ui); }
-.ambio-teams__member-actions button:hover,
-.ambio-teams__add:hover { background: #e6e8df; }
-.ambio-teams__add { margin-left: 62px; text-decoration: underline; text-underline-offset: 2px; }
-.ambio-teams__error { margin: 0; color: #9b3a2a; font-size: 12.5px; }
-.ambio-teams__actions { display: flex; gap: 8px; align-items: center; }
+/* Settings → Teams (components/AgentTeams.tsx). Same ruled rows, paper and
+   ink as the other Settings pages. */
+
+.ambio-teams,
+.ambio-teams__editor { display: flex; flex-direction: column; }
+
+.ambio-teams__intro {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-teams__intro p { margin: 0; color: #1f2a26; font-size: 13.5px; line-height: 1.5; }
+.ambio-teams__intro small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
+
+/* Saved teams: a card each, with who leads and who does each role. */
+.ambio-teams__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+
+.ambio-teams__list > li {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-teams__card { display: flex; min-width: 0; flex-direction: column; gap: 8px; }
+.ambio-teams__card strong { color: #1f2a26; font-size: 13.5px; overflow-wrap: anywhere; }
+.ambio-teams__card dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 14px; margin: 0; }
+.ambio-teams__card dl > div { display: contents; }
+.ambio-teams__card dt,
+.ambio-teams__name span,
+.ambio-teams__then {
+  color: #5f6b66;
+  font: 700 10px/1.8 var(--font-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.ambio-teams__card dd { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; color: #1f2a26; font-size: 12.5px; line-height: 1.6; overflow-wrap: anywhere; }
+.ambio-teams__card dd small { color: #5f6b66; font-size: 12px; }
+
+.ambio-teams__new { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 16px 0; }
+.ambio-teams__new small { color: #5f6b66; font-size: 12px; }
+
+.ambio-settings__button.ambio-teams__primary { border-color: #2f5f56; background: #2f5f56; color: #f7f6f1; }
+.ambio-settings__button.ambio-teams__primary:hover:not(:disabled) { border-color: #224740; background: #224740; }
+
+/* The editor: a name, then one row per role. */
+.ambio-teams__name { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid #dcd9ce; }
+
+.ambio-teams__name input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #8a948f;
+  background: #f7f6f1;
+  color: #1f2a26;
+  font: 13px var(--font-ui);
+}
+
+.ambio-teams__name input::placeholder { color: #7d8681; }
+.ambio-teams__name input:hover { border-color: #2f5f56; }
+.ambio-teams__name input:focus-visible { border-color: #2f5f56; outline: 2px solid #69a799; outline-offset: 1px; }
+
+.ambio-teams__lineup { margin: 0; padding: 0; list-style: none; }
+
+.ambio-teams__role {
+  display: grid;
+  grid-template-columns: minmax(130px, 200px) minmax(0, 1fr) 24px;
+  align-items: start;
+  gap: 16px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-teams__role-name { display: flex; min-width: 0; flex-direction: column; gap: 3px; padding-top: 6px; }
+.ambio-teams__role-name strong { color: #1f2a26; font-size: 13.5px; }
+.ambio-teams__role-name small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
+
+.ambio-teams__agents { display: flex; min-width: 0; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ambio-teams__agent { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 100%; }
+.ambio-teams__then { width: 34px; text-align: right; }
+.ambio-teams__picker { width: 250px; }
+.ambio-teams__agent + .ambio-teams__agent .ambio-teams__picker { width: 250px; }
+.ambio-teams__thinking { width: 116px; }
+
+.ambio-teams__link,
+.ambio-teams__icon,
+.ambio-teams__add-roles button {
+  border: 0;
+  background: transparent;
+  color: #2f5f56;
+  cursor: pointer;
+  font: 12.5px/1.3 var(--font-ui);
+}
+
+.ambio-teams__link { padding: 4px 2px; }
+.ambio-teams__link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.ambio-teams__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: #5f6b66;
+  font-size: 16px;
+}
+
+.ambio-teams__icon:hover { background: #dcd9ce; color: #1f2a26; }
+.ambio-teams__remove-role { margin-top: 4px; }
+
+.ambio-teams__add-roles { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__add-roles button { padding: 5px 10px; border: 1px dashed #8a948f; }
+.ambio-teams__add-roles button:hover { border-style: solid; border-color: #2f5f56; }
+
+.ambio-teams__link:focus-visible,
+.ambio-teams__icon:focus-visible,
+.ambio-teams__add-roles button:focus-visible,
+.ambio-teams__segmented button:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
+
+/* Options most teams never change, folded away. */
+.ambio-teams__options { border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__options > summary { padding: 12px 0; color: #1f2a26; font-size: 13px; }
+
+.ambio-teams__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 0 14px 20px;
+}
+
+.ambio-teams__option > div:first-child { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.ambio-teams__option strong { font-size: 13px; }
+.ambio-teams__option small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
+
+.ambio-teams__segmented { display: inline-flex; flex: none; border: 1px solid #8a948f; }
+
+.ambio-teams__segmented button {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  background: #f7f6f1;
+  color: #1f2a26;
+  cursor: pointer;
+  font: 12.5px var(--font-ui);
+}
+
+.ambio-teams__segmented button + button { border-left: 1px solid #c9ccc3; }
+.ambio-teams__segmented button:hover { background: #ebe8df; }
+.ambio-teams__segmented button[aria-checked='true'] { background: #2f5f56; color: #f7f6f1; }
+
+.ambio-teams__error { margin: 12px 0 0; color: #9b3a2a; font-size: 12.5px; }
+.ambio-teams__actions { display: flex; align-items: center; gap: 8px; padding: 16px 0; }
 .ambio-teams__actions > span { flex: 1; }
-.ambio-teams__save { color: #fff; background: #35634d; border-color: #35634d; }
-.ambio-teams__delete { color: #9b3a2a; }
-@media (max-width: 580px) {
-  .ambio-teams__order { width: auto; }
-  .ambio-teams__add { margin-left: 0; }
-  .ambio-teams__role-head { flex-wrap: wrap; }
+
+@media (max-width: 640px) {
+  .ambio-teams__role { grid-template-columns: minmax(0, 1fr) 24px; }
+  .ambio-teams__agents { grid-column: 1; }
+  .ambio-teams__picker,
+  .ambio-teams__agent + .ambio-teams__agent .ambio-teams__picker { width: min(300px, 100%); }
+  .ambio-teams__option { flex-direction: column; align-items: flex-start; padding-left: 0; }
 }

@@ -16,9 +16,14 @@ in the app as "What's New" after updating, so write it for users.
   task where the lead started it with its agent's live work, and the results
   going back to the lead. Any agent Ambio runs, and Ambio chat on any
   connection, can lead or execute.
+- Settings → Teams is one row per role: pick the agent and its model in one
+  menu, add backups under it, and leave the name and options as suggested or
+  change them. Choices in Settings open Ambio's own menus, and its switches
+  look like switches.
 - Running out of usage is handled for every agent. The turn says the agent is
   out and when it resets, and Ambio picks the conversation up again by itself
-  once it does (Settings → Agents to leave it to you). In a team, a task whose
+  once it does (turn off "Continue after a usage reset" in Settings → Agents to
+  leave it to you). In a team, a task whose
   agent runs out moves to the next backup in the same conversation, and a lead
   that runs out hands the conversation to its backup lead.
 - Selecting infrastructure in the sidebar now highlights the code that uses

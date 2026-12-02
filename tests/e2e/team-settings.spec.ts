@@ -1,0 +1,128 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+
+/**
+ * Settings → Teams: making a team is one row per role, one menu per agent,
+ * backups under it and the rarely changed options folded away. Every choice
+ * is Ambio's own menu, never the operating system's list.
+ */
+test('a team is set up from Settings with Ambio\'s own menus, saved, edited and deleted', async () => {
+  test.setTimeout(120_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-team-settings-'))
+  const root = path.join(home, 'project')
+  const bin = path.join(home, 'bin')
+  fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
+  fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Team fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
+  // A stand-in Claude Code, so one client is installed to choose.
+  const agent = fs.readFileSync(path.join(__dirname, 'fixtures', 'claude-team-agent.cjs'), 'utf8')
+  const script = path.join(bin, 'node_modules', '@anthropic-ai', 'claude-code', 'cli.js')
+  fs.mkdirSync(path.dirname(script), { recursive: true }); fs.writeFileSync(script, agent)
+  if (process.platform !== 'win32') fs.writeFileSync(path.join(bin, 'claude'), `#!${process.execPath}\n${agent}`, { mode: 0o755 })
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const launchPath = process.platform === 'win32' ? [bin, path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32')].join(path.delimiter) : bin
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1' },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForURL(/e2e=1/)
+    await page.setViewportSize({ width: 1300, height: 960 })
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const sections = settings.getByRole('navigation', { name: 'Settings sections' })
+
+    // Every choice in Settings opens Ambio's own list.
+    await expect(settings.getByRole('combobox', { name: 'Open files in' })).toContainText('Automatic')
+    await expect(settings.locator('select')).toHaveCount(0)
+    await sections.getByRole('button', { name: 'Appearance', exact: true }).click()
+    await settings.getByRole('combobox', { name: 'Reduce motion' }).click()
+    await page.getByRole('listbox', { name: 'Reduce motion' }).getByRole('option', { name: 'Always' }).click()
+    await expect(settings.getByRole('combobox', { name: 'Reduce motion' })).toContainText('Always')
+    await expect(settings.locator('select')).toHaveCount(0)
+
+    // Continuing after a usage reset is a switch, on unless turned off.
+    await sections.getByRole('button', { name: 'Agents', exact: true }).click()
+    const resume = settings.getByRole('switch', { name: /Continue after a usage reset/ })
+    await expect(resume).toBeChecked()
+    await expect(settings.locator('select')).toHaveCount(0)
+    await resume.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: test.info().outputPath('agents-usage-switch.png') })
+
+    await sections.getByRole('button', { name: 'Teams', exact: true }).click()
+    await expect(settings.getByText('A lead agent plans with you')).toBeVisible()
+    await page.screenshot({ path: test.info().outputPath('teams-empty.png') })
+    await settings.getByRole('button', { name: 'New team', exact: true }).click()
+
+    // A name is suggested from the lineup; the person need not type one.
+    const name = settings.getByRole('textbox', { name: 'Team name' })
+    await expect(name).toHaveAttribute('placeholder', /plans, .* builds$/)
+    const lineup = settings.getByRole('list', { name: 'Who does what' })
+    await expect(lineup.getByText('Lead', { exact: true })).toBeVisible()
+    await expect(lineup.getByText('Executor', { exact: true })).toBeVisible()
+
+    // One menu picks the agent and its model, grouped by client, in Ambio's own list.
+    const lead = settings.getByRole('combobox', { name: 'Agent for Lead' })
+    await expect(lead).toContainText('Claude Code')
+    await lead.click()
+    const menu = page.getByRole('listbox', { name: 'Agent for Lead' })
+    await expect(menu).toBeVisible()
+    await expect(menu.getByRole('option').first()).toHaveText('Default model')
+    expect(await menu.getByRole('option').count()).toBeGreaterThan(1)
+    await page.screenshot({ path: test.info().outputPath('teams-agent-menu.png') })
+    const second = menu.getByRole('option').nth(1)
+    const model = (await second.textContent())!.trim()
+    await second.click()
+    await expect(menu).toHaveCount(0)
+    await expect(lead).toContainText(model)
+    // The keyboard works as a native list does.
+    await lead.focus(); await page.keyboard.press('ArrowDown')
+    await expect(menu).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(menu).toHaveCount(0)
+    await expect(lead).toBeFocused()
+
+    // A backup goes under the agent it stands in for.
+    await lineup.getByRole('listitem').filter({ hasText: 'Executor' }).getByRole('button', { name: '+ Backup' }).click()
+    await expect(settings.getByRole('combobox', { name: 'Agent for Executor backup 1' })).toBeVisible()
+    await expect(lineup.getByText('then', { exact: true })).toHaveCount(1)
+    await settings.getByRole('button', { name: '+ Reviewer' }).click()
+    await expect(settings.getByRole('combobox', { name: 'Agent for Reviewer' })).toBeVisible()
+
+    // The options most teams never change are folded away, and are plain buttons.
+    await expect(settings.getByRole('radiogroup', { name: 'Where tasks work' })).toBeHidden()
+    await settings.getByText('Options', { exact: true }).click()
+    await settings.getByRole('radiogroup', { name: 'Where tasks work' }).getByRole('radio', { name: 'Own worktree' }).click()
+    await settings.getByRole('radiogroup', { name: 'Tasks at once' }).getByRole('radio', { name: '2' }).click()
+    await expect(settings.getByRole('radio', { name: 'Own worktree' })).toHaveAttribute('aria-checked', 'true')
+    await expect(settings.locator('select')).toHaveCount(0)
+    await page.screenshot({ path: test.info().outputPath('teams-editor.png') })
+
+    await settings.getByRole('button', { name: 'Save team' }).click()
+    const saved = settings.getByRole('list', { name: 'Saved teams' }).getByRole('listitem').first()
+    await expect(saved).toContainText('Claude Code')
+    await expect(saved).toContainText('Reviewer')
+    await expect(saved).toContainText('1 backup')
+    await page.screenshot({ path: test.info().outputPath('teams-saved.png') })
+    const stored = JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams[0]
+    expect(stored.name).toMatch(/plans, .* builds$/)
+    expect(stored.lead[0].model).toBeTruthy()
+    expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer'])
+    expect(stored.roles[0].candidates).toHaveLength(2)
+    expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree' })
+
+    // Deleting asks in Ambio's own dialog.
+    await saved.getByRole('button', { name: /^Edit / }).click()
+    await settings.getByRole('button', { name: 'Delete', exact: true }).click()
+    await page.getByRole('button', { name: 'Delete team', exact: true }).click()
+    await expect(settings.getByRole('list', { name: 'Saved teams' })).toHaveCount(0)
+    expect(JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams).toEqual([])
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

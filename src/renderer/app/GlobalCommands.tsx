@@ -10,6 +10,7 @@ import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
 import { TeamSettings } from '../components/AgentTeams'
+import { Select } from '../components/ui/Select'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { OPEN_MODEL_SERVICES, type ModelServiceSetupRequest } from '../modelServiceNavigation'
@@ -346,17 +347,9 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 /** What happens when an agent runs out of usage (AGENT_TEAMS_PLAN §6.3). */
 function UsageLimitSetting() {
   const [enabled, setEnabled] = useResumeEnabled()
-  return <div className="ambio-settings__row">
-    <div>
-      <strong>When an agent runs out of usage</strong>
-      <small>Ambio can pick the conversation up again by itself once the agent&rsquo;s usage resets.</small>
-    </div>
-    <select value={enabled ? 'continue' : 'leave'} aria-label="When an agent runs out of usage"
-      onChange={event => { void setEnabled(event.target.value === 'continue') }}>
-      <option value="continue">Continue when it resets</option>
-      <option value="leave">Leave it for me</option>
-    </select>
-  </div>
+  return <Toggle label="Continue after a usage reset"
+    detail="When an agent runs out of usage, Ambio picks the conversation up again by itself once its usage resets."
+    checked={enabled} onChange={value => { void setEnabled(value) }} />
 }
 
 type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'privacy' | 'advanced'
@@ -461,14 +454,12 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                       : 'No code editor found. Install VS Code, Cursor, Zed or another editor with a command-line launcher.'}
                   </small>
                 </div>
-                <select
+                <Select
                   value={editors.some(editor => editor.id === settings.editor) ? settings.editor : 'auto'}
-                  aria-label="Open files in"
-                  onChange={event => update({ editor: event.target.value })}
-                >
-                  <option value="auto">{editors[0] ? `Automatic (${editors[0].label})` : 'Automatic'}</option>
-                  {editors.map(editor => <option key={editor.id} value={editor.id}>{editor.label}</option>)}
-                </select>
+                  label="Open files in"
+                  options={[{ value: 'auto', label: 'Automatic', ...(editors[0] ? { detail: editors[0].label } : {}) }, ...editors.map(editor => ({ value: editor.id, label: editor.label }))]}
+                  onChange={editor => update({ editor })}
+                />
               </div>
               <div className="ambio-settings__row">
                 <div>
@@ -511,27 +502,25 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                     {initialMotion !== null && initialMotion !== settings.reduceMotion && ' Takes effect the next time Ambio starts.'}
                   </small>
                 </div>
-                <select
+                <Select<AppSettings['reduceMotion']>
                   value={settings.reduceMotion}
-                  aria-label="Reduce motion"
-                  onChange={event => update({ reduceMotion: event.target.value as AppSettings['reduceMotion'] })}
-                >
-                  <option value="system">Match system setting</option>
-                  <option value="always">Always</option>
-                </select>
+                  label="Reduce motion"
+                  options={[{ value: 'system', label: 'Match system setting' }, { value: 'always', label: 'Always' }]}
+                  onChange={reduceMotion => update({ reduceMotion })}
+                />
               </div>
             </>
           )}
 
           {section === 'agents' && (
             <>
-              <UsageLimitSetting />
               <AgentConnections
                 workspaceId={project?.id}
                 projectRoot={project?.rootPath}
                 projectName={project?.name}
                 onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
               />
+              <UsageLimitSetting />
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
