@@ -1,6 +1,6 @@
 # Agent teams: a thinking lead, executing agents, and usage limits handled everywhere
 
-Status: in progress (Max, 2026-12-01). Branch `claude/agent-teams`.
+Status: built (2026-12-01, branch `claude/agent-teams`). How it works now is in docs/ARCHITECTURE.md (Agent teams and usage limits); §12 and the WORK.md inbox hold what is left.
 
 This is the working plan for the whole feature. It is long on purpose: it is
 what keeps the implementation oriented across many commits. Keep it current

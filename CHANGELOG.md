@@ -7,6 +7,20 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Teams: one agent plans and others do the work. In Settings → Teams, choose
+  a lead (for example Claude Code on Opus) and the agents it can hand work to
+  (an executor on Antigravity, a reviewer on Codex), each with backups. Choose
+  the team in the message box's agent menu and talk to the lead as usual. It
+  hands out tasks with only the brief each needs, and their results come back
+  to it. One conversation shows everything: the team under its title, each
+  task where the lead started it with its agent's live work, and the results
+  going back to the lead. Any agent Ambio runs, and Ambio chat on any
+  connection, can lead or execute.
+- Running out of usage is handled for every agent. The turn says the agent is
+  out and when it resets, and Ambio picks the conversation up again by itself
+  once it does (Settings → Agents to leave it to you). In a team, a task whose
+  agent runs out moves to the next backup in the same conversation, and a lead
+  that runs out hands the conversation to its backup lead.
 - The map stays smooth while agents work. An agent's edits no longer send the
   map back to "Preparing map", a file that changes redraws only its own card,
   and the agent panel no longer re-renders the whole conversation on every

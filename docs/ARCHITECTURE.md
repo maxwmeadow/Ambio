@@ -460,6 +460,48 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
 ```
 
 
+## Agent teams and usage limits
+
+A team (`src/shared/agentTeams.ts`) is a lead and roles, each an ordered list
+of members (client, Ambio chat connection, model, thinking). Saved teams live
+in `~/.ambio/teams.json`; each team conversation is a **team session**
+(`~/.ambio/teams/<workspace>.json`) with a frozen copy of the team, its lead
+and its tasks, each task with its attempts (who ran it, in which thread, how it
+ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md).
+
+- **Engine** (`electron/agentTeams.ts`, `TeamEngine`): binds a conversation
+  as a lead, delegates a task to a role's first available member, moves a task
+  to the next member when one runs out (a continuation brief, same thread for
+  CLI clients), waits for the earliest reset when all are out
+  (`resumeWaiting`, every minute), wakes the lead with results in one batched
+  turn (`wakeText`) or a steer, and fails the lead over to a backup. It names
+  no client: main implements `TeamHost` (start a turn, steer, stop, working,
+  available, usage), so a new client in `CLI_CLIENTS` joins teams as is.
+- **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
+  lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
+  gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by
+  `mcpEnvironment` and `deliveryPlan`); Ambio chat's harness gets a project
+  token and names its session, and OpenCode allows the tool only to the
+  `ambio-team` agent. A server started from a client's own settings claims a
+  lead token through `~/.ambio/team-endpoint.json` (`/team/claim`, matched to
+  the one running turn of that client in its folder).
+- **Delivery** (`deliver()` in `electron/main.ts`): `DeliveryRequest.team` binds
+  the lead; a lead's fresh session is prepended its brief; runs carry
+  `DeliveryRun.team`; a turn's end goes to `teamEngine.turnEnded` before the
+  resume scheduler. Stop on a lead stops its tasks. Ambio chat does the same
+  through `ChatSendInput.team` and its `turnEnded`.
+- **Usage limits** (`src/shared/agentFailure.ts`): drivers report a structured
+  failure where the client has one; every error event and stderr line goes
+  through `classifyFailure`. `DeliveryRun.failure` and `conversation.failure`
+  carry it; `electron/resumeScheduler.ts` (`~/.ambio/resume.json`) continues the
+  conversation after the reset, and the turn shows `UsageLimitNotice`.
+- **View** (`src/renderer/components/TeamView.tsx`): the lead's conversation
+  shows `TeamHeader`, a `TeamTaskCard` after the turn that started each task
+  (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
+  `AgentTurnCard`), and `TeamWakeRow` for results going back. Task
+  conversations leave the conversation list (`childThreads`) and show as dots
+  under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`.
+
 ## External MCP clients
 
 On Windows, Claude Desktop's config may live under
