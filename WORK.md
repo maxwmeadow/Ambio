@@ -517,6 +517,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `mcp-windows-fixture-teardown` The full MCP suite hit `EBUSY` while removing temporary branch and investigation directories. Check whether teardown awaits the daemon and recorder processes before removing their fixtures. The mapping recovery test can also write a turn record after its temporary folder has been removed (2026-12-01). (2026-11-30, load performance)
 - ❓ `checkout-preview-folder-guesses` Other-checkout previews and branch review still group new files under the nearest folder’s majority system for display (`api/overlays.go`, `api/branch_review.go`). Confirm how those previews should show unassigned files with authored branch maps. (2026-12-01)
 
+- ⬜ `windows-branch-map-cache-test` The Windows branch-map cache check `TestAnAgentsReadsReuseItsBranchMapUntilAMapChanges` failed twice during tutorial verification with “a read with nothing changed opened the map again”. Daemon sources match main. Start in `archd-go/internal/api/branch_maps_test.go`. (2026-12-01, tutorial merge)
+
 ## Done log
 
 - 2026-12-01 `tutorial-overhaul` Brought Harbor onto the current workbench, Code editor, Review Changes and Source Control. Added guided file assignment, a local scripted agent turn with the map cursor, and approval of the Refunds proposal. (`claude/tutorial-tour`)
