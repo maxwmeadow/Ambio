@@ -39,7 +39,8 @@ export function useGitFileStatuses(workspaceId: string): Map<string, GitFileStat
       request?.abort()
       const current = request = new AbortController()
       void Promise.all(folders.map(folder => apiListChanges(workspaceId, current.signal, folder || undefined, true)
-        .then(result => ({ folder: folder || undefined, files: result.files, ignored: result.ignored }))
+        // A malformed answer marks nothing rather than taking the explorer down.
+        .then(result => ({ folder: folder || undefined, files: Array.isArray(result?.files) ? result.files : [], ignored: Array.isArray(result?.ignored) ? result.ignored : [] }))
         // One repository that cannot be read leaves the others marked.
         .catch(() => null)))
         .then(results => {

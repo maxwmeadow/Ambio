@@ -1,8 +1,15 @@
+import { normalizeThinkingText } from '../src/shared/agentChat.ts'
 import type { DeliveryEvent, DeliveryUsage, ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
 import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
 import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
+import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
+import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError } from './codexProtocol.ts'
+
+export class CodexAuthError extends Error {
+  constructor() { super(CODEX_SIGN_IN_MESSAGE) }
+}
 
 type Activity = Omit<DeliveryEvent, 'at'>
 type Pending = { resolve: (value: any) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }
@@ -86,6 +93,8 @@ export interface CodexAppServerTurn {
   onUsage?: (usage: DeliveryUsage) => void
   onReady?: (ready: boolean) => void
   onServer?: (userAgent: string) => void
+  /** Codex named the thread (thread/name/updated). */
+  onThreadName?: (name: string) => void
   approve?: (question: { title: string; detail: string; kind: string; questions?: Question[] }, signal: AbortSignal) => Promise<boolean | { answers: Record<string, string> }>
 }
 
@@ -99,6 +108,7 @@ export class CodexAppServer {
   private closed = false
   private cancelled = false
   private accepting = false
+  private authReported = false
   private initialized?: Promise<void>
   private completion?: { resolve: (status: string) => void; reject: (error: Error) => void }
   private items = new Map<string, Activity>()
@@ -128,7 +138,7 @@ export class CodexAppServer {
 
   initialize(): Promise<void> {
     return this.initialized ??= (async () => {
-      const result = await this.request('initialize', { clientInfo: { name: 'ambio', title: 'Ambio', version: '0.1.0' }, ...(this.turn.reviewer === 'auto_review' ? { capabilities: { experimentalApi: true } } : {}) })
+      const result = await this.request('initialize', { clientInfo: CODEX_CLIENT_INFO, ...(this.turn.reviewer === 'auto_review' ? { capabilities: { experimentalApi: true } } : {}) })
       this.userAgent = String(result.userAgent ?? 'Codex App Server')
       this.turn.onServer?.(this.userAgent)
       this.turn.send(JSON.stringify({ method: 'initialized', params: {} }))
@@ -181,7 +191,7 @@ export class CodexAppServer {
       const status = await this.startTurn('review/start', { threadId: this.threadId, delivery: 'inline', target: { type: 'uncommittedChanges' } })
       if (status !== 'completed') return { stopReason: status, resumed: !!this.turn.resume }
     }
-    const text = this.turn.prompt + (this.turn.review ? `\n\nCodex's native review has finished. Use the following review as evidence, claim this Ambio request and return the review through Ambio's normal reply workflow. Do not change files.\n\n${this.reviewText || 'The reviewer returned no written findings.'}` : '')
+    const text = this.turn.prompt + (this.turn.review ? `\n\nCodex's native review has finished. Use the following review as evidence and give the findings as your answer. Do not change files.\n\n${this.reviewText || 'The reviewer returned no written findings.'}` : '')
     const images = this.turn.images ?? []
     // A called skill is named in the text ($name) and sent beside it, as Codex documents.
     const skill = this.turn.skill?.path ? this.turn.skill : undefined
@@ -193,7 +203,7 @@ export class CodexAppServer {
 
   private async startTurn(method: string, params: unknown): Promise<string> {
     if (this.closed || this.cancelled) throw new Error('The Codex session is closed.')
-    this.turnId = ''; this.accepting = true
+    this.turnId = ''; this.accepting = true; this.authReported = false
     const completed = new Promise<string>((resolve, reject) => { this.completion = { resolve, reject } })
     // A server can finish before the start response arrives. Install the waiter first.
     void completed.catch(() => {})
@@ -230,6 +240,12 @@ export class CodexAppServer {
 
   private abortApprovals(): void { for (const controller of this.approvals.values()) controller.abort(); this.approvals.clear() }
 
+  private reportAuthError(): void {
+    if (this.authReported) return
+    this.authReported = true
+    this.turn.onEvent({ kind: 'error', text: CODEX_SIGN_IN_MESSAGE, signIn: 'codex' })
+  }
+
   receive(line: string): void {
     if (this.closed) return
     let message: any
@@ -239,12 +255,16 @@ export class CodexAppServer {
       const waiting = this.pending.get(message.id)
       if (!waiting) return
       clearTimeout(waiting.timer); this.pending.delete(message.id)
-      if (message.error) waiting.reject(new Error(String(message.error.message ?? 'Codex refused the request.')))
+      if (message.error) waiting.reject(codexAuthError(message.error) ? new CodexAuthError() : new Error(String(message.error.message ?? 'Codex refused the request.')))
       else waiting.resolve(message.result ?? {})
       return
     }
     const params = message.params ?? {}
     if (message.id !== undefined) { void this.serverRequest(message.id, message.method, params); return }
+    if (message.method === 'thread/name/updated') {
+      if (params.threadId === this.threadId && typeof params.threadName === 'string' && params.threadName.trim()) this.turn.onThreadName?.(params.threadName)
+      return
+    }
     if (message.method === 'serverRequest/resolved') { this.approvals.get(params.requestId)?.abort('resolved'); this.approvals.delete(params.requestId); return }
     if (message.method === 'thread/started' && (params.thread?.parentThreadId === this.threadId || this.agents.has(params.thread?.parentThreadId))) {
       const thread = params.thread
@@ -262,10 +282,12 @@ export class CodexAppServer {
       this.accepting = false; this.turn.onReady?.(false)
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
-      if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
+      if (codexAuthError(params.turn?.error)) this.reportAuthError()
+      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
       this.completion?.resolve(params.turn?.status ?? 'failed')
     } else if (message.method === 'error') {
-      this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
+      if (!params.willRetry && codexAuthError(params.error)) this.reportAuthError()
+      else this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
     } else if (message.method === 'thread/tokenUsage/updated') {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last
@@ -280,7 +302,11 @@ export class CodexAppServer {
       const old = this.items.get(id)
       const delta = String(params.delta ?? '')
       if (message.method.endsWith('outputDelta')) this.update(id, { kind: 'tool', text: old?.text ?? 'Shell', ...old, output: ((old?.output ?? '') + delta).slice(-16000) })
-      else this.update(id, { kind: message.method.includes('reasoning') ? 'thinking' : 'text', text: ((old?.text ?? '') + delta).slice(0, 64000) })
+      else {
+        const reasoning = message.method === 'item/reasoning/summaryTextDelta'
+        const nextText = ((old?.text ?? '') + delta).slice(0, 64000)
+        this.update(id, { kind: reasoning ? 'thinking' : 'text', text: reasoning ? normalizeThinkingText(nextText) : nextText, ...(reasoning ? { live: true } : {}) })
+      }
     } else if (message.method === 'item/started' || message.method === 'item/completed') this.item(params.item, message.method === 'item/completed')
   }
 
@@ -313,15 +339,19 @@ export class CodexAppServer {
     const update = (id: string, activity: Activity) => this.update(actor ? `${actor.threadId}:${id}` : id, actor && !activity.text.startsWith('Subagent ·') ? { ...activity, text: `Subagent · ${actor.label} · ${activity.text}` } : activity, done)
     const old = this.items.get(actor ? `${actor.threadId}:${item.id}` : item.id)
     if (item.type === 'agentMessage' && (done || !old)) update(item.id, { kind: 'text', text: String(item.text ?? '').slice(0, 64000) })
-    if (item.type === 'reasoning' && done) update(item.id, { kind: 'thinking', text: (item.summary ?? []).join('\n\n').slice(0, 64000) })
-    if (item.type === 'commandExecution') update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status: item.status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode })
-    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status, diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000) })
+    if (item.type === 'reasoning' && done) update(item.id, { kind: 'thinking', text: normalizeThinkingText((item.summary ?? []).join('\n\n')).slice(0, 64000) })
+    if (item.type === 'commandExecution') {
+      const files = commandReadTargets(item.commandActions)
+      const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
+      update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) })
+    }
+    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status, diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
     if (item.type === 'mcpToolCall') {
       // What it was asked and what it answered, so the step can be opened.
       const answered = Array.isArray(item.result?.content) ? item.result.content.filter((part: any) => part?.type === 'text').map((part: any) => String(part.text ?? '')).join('\n') : ''
       const input = item.arguments && typeof item.arguments === 'object' && Object.keys(item.arguments).length ? JSON.stringify(item.arguments, null, 2).slice(0, 4000) : undefined
       const output = (item.error?.message ? String(item.error.message) : answered).slice(0, 8000)
-      update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status, ...(input ? { input } : {}), ...(output ? { output } : {}) })
+      update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status ?? (done ? item.error ? 'failed' : 'completed' : 'inProgress'), ...(input ? { input } : {}), ...(output ? { output } : {}) })
     }
     if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status })
     if (item.type === 'collabAgentToolCall') {

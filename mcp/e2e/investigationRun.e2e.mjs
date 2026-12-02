@@ -266,8 +266,8 @@ test.before(async () => {
   client = harness.client
 }, { timeout: 90000 })
 
-test.after(() => {
-  harness?.stop()
+test.after(async () => {
+  await harness?.stop()
   // On Windows a toolchain process a run started (a build server) can hold the
   // folder for a moment after the harness stops.
   if (project) rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
@@ -457,7 +457,7 @@ test('closing the case leaves a timeline the canvas can replay step by step', as
 // an agent is told to follow is run, fix, run, conclude - three calls, with the
 // case opened, the hypothesis recorded and the case saved along the way.
 test('the short loop opens, tests, settles and saves a case in three calls', async () => {
-  const investigating = harness.initialization.instructions.match(/When you are asked to find the cause[\s\S]*?(?=\n\nKeep reading)/)?.[0] ?? ''
+  const investigating = harness.initialization.instructions.match(/^- To find the cause of a bug.*$/m)?.[0] ?? ''
   assert.ok(investigating, 'the server instructions describe the investigation loop')
   assert.ok(investigating.length < 1300, `the investigation instructions are ${investigating.length} characters; every session pays for them`)
   assert.doesNotMatch(investigating, /op "start"|op "stop"|op "verdict"/, 'the default loop needs none of the bookkeeping ops')

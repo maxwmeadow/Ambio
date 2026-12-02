@@ -9,6 +9,9 @@ import type { CommandId } from './appMenu'
 /** The tutorial project's id: Harbor, installed from resources/tutorial (electron/tutorialProject.ts). */
 export const TUTORIAL_PROJECT_ID = 'ambio-tutorial-harbor'
 
+export const TUTORIAL_MOVE = { file: 'src/billing/receipts.ts', system: 'Notifications' } as const
+export const TUTORIAL_QUESTION = 'How does Harbor handle a checkout?'
+
 /** Harbor's sheets, by what they show. The generator makes them with these names. */
 export const TUTORIAL_SHEETS = {
   /** Sent to the agent and built: its planned parts are real. */
@@ -24,6 +27,7 @@ export const TUTORIAL_SHEETS = {
  * (renderer/components/tourDemos.ts).
  */
 export type TourDemo =
+  | 'move-file'
   | 'gift-cards-sheet'
   | 'refunds-sheet'
   | 'loyalty-build'
@@ -32,6 +36,8 @@ export type TourDemo =
   | 'infrastructure'
   | 'code-editor'
   | 'investigations'
+
+export type TourPractice = 'move-file' | 'agent' | 'approve'
 
 export interface TourStop {
   id: string
@@ -51,6 +57,8 @@ export interface TourStop {
   also?: string[]
   /** Frame the map around what is on it, leaving room for the card. */
   fit?: boolean
+  /** A short exercise with a single completion condition. */
+  practice?: TourPractice
   /** Shortcuts that work on this stop; every other one is held while the tour is open. */
   shortcuts?: CommandId[]
   /**
@@ -81,7 +89,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'From map to source',
     body: [
       'Zoom into Commerce to open it and see Orders, Menu, Billing and Loyalty; zoom further to see the functions inside each file.',
-      'Double-click a file, such as pricing.ts, to read its code. Close the editor to come back here.',
+      'Double-click a file, such as pricing.ts, to read its code. Choose Map in the toolbar to come back.',
     ],
     targets: ['canvas'],
     shortcuts: MAP_KEYS,
@@ -101,11 +109,13 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'meaning',
     title: 'Changing the map',
     body: [
-      'Systems are how Ambio reads the code, so you can change them freely: rename a system by its title, drag a file into another system, or drop one system inside another.',
-      'None of this touches the code. Each change can be undone ({edit.undo}) and shows up in Review Changes, so your agents see it too.',
+      'Move receipts.ts from Billing into Notifications to show that Notifications owns receipts. Drag the highlighted file onto the highlighted system.',
+      'This changes the map your agents see while leaving the source in place. You can undo map edits with {edit.undo}.',
     ],
-    targets: ['canvas'],
-    shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
+    targets: ['practice-file', 'practice-destination'],
+    also: ['practice-destination'],
+    demo: 'move-file',
+    practice: 'move-file',
   },
   {
     id: 'sheets',
@@ -134,23 +144,26 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'agent',
     title: 'Working with your agent',
     body: [
-      'Message agent is a conversation with a coding agent about this project. Here someone asked how checkout works, and the agent answered from the code.',
-      'Ask gets an answer and changes nothing; Propose has the agent draw its plan on a sheet first; Build has it do the work.',
+      'Send the prepared checkout question and watch the demo agent trace the request on the Floor.',
+      'In your own project, use Message agent to ask questions, request changes, or start a message with /plan to ask for a plan first.',
     ],
-    targets: ['agent-conversation', 'message-agent'],
+    targets: ['practice-agent'],
+    also: ['canvas'],
     demo: 'agent-conversation',
+    practice: 'agent',
   },
   {
     id: 'proposals',
     title: 'Reviewing what an agent proposes',
     body: [
       'The agent has proposed Refunds, a new system inside Commerce. Whatever an agent proposes (systems, moves, renames, connections) waits here under To review.',
-      'Approve what you agree with and reject the rest. Nothing an agent proposes is built until you have said yes.',
+      'Approve Refunds to make it eligible to build. In your own project, use Request changes to tell the agent what to revise.'
     ],
     targets: ['canvas'],
     also: ['proposal-review'],
     fit: true,
     demo: 'refunds-sheet',
+    practice: 'approve',
   },
   {
     id: 'compare',
@@ -159,15 +172,15 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Loyalty points was sent to the agent as a work order, and the agent built it. Here is that order: what was sent, what the agent did, and how the code compares with the sheet.',
       'When something is built differently from the plan, the difference is listed, so you review the shape of the change instead of a long diff.',
     ],
-    targets: ['agent-conversation', 'canvas'],
+    targets: ['agent-conversation', 'agent-panel', 'canvas'],
     demo: 'loyalty-build',
   },
   {
     id: 'changes',
     title: 'Review Changes',
     body: [
-      'Review Changes lists what changed in the architecture since you last looked. Here the agent built Loyalty and someone renamed Notify to Notifications.',
-      'Each change says who made it. Select one to see it on the map; accept what is right, or undo a map change you do not want.',
+      'Review Changes records agent conversations that changed the project, Git commits, and uncommitted work.',
+      'Open Map to frame a change on the Floor. With Git installed, select Add loyalty points to see its file diffs in Code.',
     ],
     targets: ['review-changes-panel', 'review-changes'],
     demo: 'review-changes',
@@ -187,7 +200,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'Branches and worktrees',
     body: [
       'In a Git project, the branch control at the top left shows which checkout you are looking at. Open it ({view.checkouts}) to switch, or to see other branches and worktrees.',
-      'Systems another checkout is also changing are marked on the Floor, so you notice before two pieces of work collide. Harbor is not a Git project, so there is nothing to show here.',
+      'A worktree gives another branch its own folder. If Git is installed, open the branch control to see Harbor’s branches and Source Control.',
     ],
     targets: ['branch-chip'],
     shortcuts: ['view.checkouts'],
@@ -206,8 +219,8 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'tools',
     title: 'Code and terminal',
     body: [
-      'This is the code editor, with a file explorer and Git status for the whole project. Code on the toolbar opens it, and you can edit right here.',
-      'Terminal ({view.terminal}) opens a shell beside the map, and Documents ({view.documents}) reads the project\'s Markdown files.',
+      'Code opens the project’s editor and file explorer. Switch back with Map on the toolbar and your tabs stay open.',
+      'Terminal ({view.terminal}) opens a shell beside the workspace. Documents ({view.documents}) opens the project’s Markdown files.',
     ],
     targets: ['code-editor', 'code'],
     demo: 'code-editor',
@@ -217,9 +230,10 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'Notes and bins',
     body: [
       'The note at the top of the map was left by the agent. Notes take Markdown; double-click one to edit it, or use Note on the toolbar to add your own.',
-      'In the corner, Unsorted holds files no system owns yet, like Harbor\'s seedMenu.ts. Drag one onto a system to place it.',
+      'Unsorted holds indexed files with no system yet, like Harbor’s seedMenu.ts. On your own project, Map Project can help you group files into systems.',
     ],
     targets: ['canvas'],
+    also: ['add-note'],
     shortcuts: [...MAP_KEYS, 'edit.undo', 'edit.redo'],
   },
   {

@@ -15,7 +15,7 @@ test('matching is by name, names that start with what is typed first; descriptio
   assert.deepEqual(matchCommands('pl', commands).map(command => command.name), ['plan', 'replan'])
   assert.deepEqual(matchCommands('summ', commands).map(command => command.name), [])
   assert.deepEqual(matchCommands('summ', commands, 'description').map(command => command.name), ['compact'])
-  assert.deepEqual(matchCommands('', AMBIO_COMMANDS).map(command => command.name), ['ask', 'propose', 'build', 'new', 'attach', 'mcp', 'usage', 'usage-all'])
+  assert.deepEqual(matchCommands('', AMBIO_COMMANDS).map(command => command.name), ['plan', 'worktree', 'new', 'attach', 'mcp', 'usage', 'usage-all'])
 })
 
 test("a message that starts with one of the agent's commands calls it; anything else is a plain message", () => {

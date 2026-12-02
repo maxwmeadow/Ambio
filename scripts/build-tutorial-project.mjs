@@ -2,26 +2,22 @@
 // it to resources/tutorial/harbor.ambiomap, which ships with Ambio and is
 // installed on first launch (electron/tutorialProject.ts).
 //
-// The map is made the way a person and an agent would make it, through the
-// real archd and the real MCP server: an agent maps the systems and a person
-// approves them; a person draws two sheets and sends one; the agent builds it
-// in an attributed work session, answers a question and proposes a third
-// sheet; a person renames a system; the agent saves an investigation. So
-// everything the tour shows is real Ambio data, not a mock-up.
-//
-// Run after a schema change (an older map still imports, but regenerate so it
+// A private daemon indexes Harbor and records its sample work, sheets and
+// investigation. No agent client runs while building or using the sample.
+// Regenerate with npm run build:tutorial.
 // shows current features):  npm run build:archd && node scripts/build-tutorial-project.mjs
-import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { copyFileSync, cpSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
 import { homedir, tmpdir, userInfo } from 'node:os'
 import { DatabaseSync } from 'node:sqlite'
 import { join, relative } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { startHarness, harnessFetch as fetch } from '../mcp/e2e/mcpHarness.mjs'
+import { commitTutorialLoyalty, initTutorialGit } from '../electron/tutorialGit.ts'
 import { TUTORIAL_PROJECT_ID, TUTORIAL_SHEETS } from '../src/shared/tutorial.ts'
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url))
 const SOURCE = join(ROOT, 'resources', 'tutorial', 'harbor')
-const BEFORE = join(ROOT, 'scripts', 'tutorial', 'before')
+const BEFORE = join(ROOT, 'resources', 'tutorial', 'before')
 const OUT = join(ROOT, 'resources', 'tutorial', 'harbor.ambiomap')
 const AGENT = 'Claude Code'
 /**
@@ -39,12 +35,6 @@ function filesUnder(dir) {
     const path = join(dir, name)
     return statSync(path).isDirectory() ? filesUnder(path) : [path]
   })
-}
-
-async function must(promise, what) {
-  const result = await promise
-  if (result?.isError) throw new Error(`${what}: ${result.text}`)
-  return result?.payload ?? result
 }
 
 async function api(apiBase, path, body, method = 'POST') {
@@ -73,13 +63,19 @@ async function main() {
   rmSync(join(projectDir, 'src', 'loyalty'), { recursive: true, force: true })
   cpSync(BEFORE, projectDir, { recursive: true })
   const sourceFiles = filesUnder(projectDir).filter(file => file.endsWith('.ts')).length
+  await initTutorialGit(projectDir)
 
   const harness = await startHarness({
     projectDir, workspaceId: TUTORIAL_PROJECT_ID, projectName: 'Harbor', minFiles: sourceFiles,
-    // Attributed to a named agent, as a real Claude Code session would be.
-    mcpLauncher: ({ command, args }) => ({ command, args: [...args, '--ambio-host=claude-code'] }),
+    daemonOnly: true,
   })
-  const { client: agent, apiBase, workspaceId } = harness
+  const { apiBase, workspaceId } = harness
+  const post = (path, body) => api(apiBase, path, { workspaceId, ...body })
+  const get = path => api(apiBase, path, undefined, 'GET')
+  const claim = async messageId => {
+    const result = await post('/api/canvas/claim', { messageId, connectionId: 'harbor-example', agent: AGENT })
+    return result.messages[0].leaseToken
+  }
   const snapshot = async () => api(apiBase, `/api/snapshot/${workspaceId}`, undefined, 'GET')
   const fileId = async rel => {
     const file = (await snapshot()).files.find(item => item.relPath === rel)
@@ -91,10 +87,7 @@ async function main() {
     // ── The agent maps Harbor; the person approves it ──────────────────────
     step('mapping the systems')
     const files = dir => readdirSync(join(projectDir, dir)).map(name => `${dir}/${name}`)
-    const session = await must(agent.callTool('edit_systems', { op: 'begin_session', rationale: 'Map Harbor by responsibility' }), 'begin mapping')
-    await must(agent.callTool('edit_systems', {
-      op: 'add_chunk', sessionId: session.sessionId, chunkId: 'harbor',
-      systems: [
+    const definitions = [
         { systemKey: 'api', name: 'Api', description: 'Takes HTTP requests and checks who is asking', files: files('src/api') },
         { systemKey: 'commerce', name: 'Commerce', description: 'Everything about selling: the menu, orders and payment' },
         { systemKey: 'orders', name: 'Orders', parentKey: 'commerce', description: 'Builds carts, prices them and places orders', files: files('src/orders') },
@@ -104,21 +97,25 @@ async function main() {
         // Named "Notify" so the person can rename it (Review Changes shows that).
         { systemKey: 'notify', name: 'Notify', description: 'Sends email through SendGrid', files: files('src/notifications') },
         { systemKey: 'shared', name: 'Shared', description: 'Money, logging and configuration used everywhere', files: files('src/shared') },
-      ],
-    }), 'add mapping chunk')
-    await must(agent.callTool('edit_systems', { op: 'commit_session', sessionId: session.sessionId }), 'commit mapping')
-
-    const proposals = await api(apiBase, `/api/architecture-proposals?workspace=${workspaceId}`, undefined, 'GET')
-    const head = Array.isArray(proposals) ? proposals[0] : (proposals.proposals?.[0] ?? proposals.proposal ?? proposals)
-    let proposal = await api(apiBase, `/api/architecture-proposals/${head.id}?workspace=${workspaceId}`, undefined, 'GET')
-    proposal = proposal.proposal ?? proposal
+    ]
+    const indexed = await snapshot()
+    const proposal = await post('/api/architecture-proposals', {
+      createdBy: AGENT, parentScopeType: 'workspace',
+      round: {
+        rationale: 'Map Harbor by responsibility', coverage: 'partial',
+        systems: definitions.map(({ systemKey, name, description, parentKey }) => ({
+          systemKey, name, description, parentRefType: parentKey ? 'proposed_system' : 'scope', parentRefId: parentKey, depth: parentKey ? 1 : 0,
+        })),
+        memberships: definitions.flatMap(system => (system.files ?? []).map(filePath => {
+          const file = indexed.files.find(item => item.relPath === filePath)
+          return { id: crypto.randomUUID(), fileId: file.id, rootId: file.rootId, filePath, targetSystemKey: system.systemKey, disposition: 'assign' }
+        })),
+      },
+    })
     for (const key of ['api', 'commerce', 'storage', 'notify', 'shared']) {
-      const decided = await api(apiBase, `/api/architecture-proposals/${proposal.id}/systems/${key}/decision`,
-        { workspaceId, revision: proposal.currentRevision, decision: 'approved' })
-      proposal = { ...proposal, currentRevision: decided.currentRevision ?? decided.revision ?? decided.proposal?.currentRevision ?? proposal.currentRevision }
+      await post(`/api/architecture-proposals/${proposal.id}/systems/${key}/decision`, { revision: proposal.currentRevision, decision: 'approved' })
     }
-    await api(apiBase, `/api/architecture-proposals/${proposal.id}/finalize`,
-      { workspaceId, revision: proposal.currentRevision, decidedBy: 'user', establishDeltaBaseline: true })
+    await post(`/api/architecture-proposals/${proposal.id}/finalize`, { revision: proposal.currentRevision, decidedBy: 'user', establishDeltaBaseline: true })
     const systemNamed = async name => {
       const found = (await snapshot()).systems?.find(system => system.name === name)
       if (!found) throw new Error(`no system ${name}`)
@@ -128,10 +125,10 @@ async function main() {
 
     // A note on the Floor, as an agent leaves for the person.
     step('leaving a note on the Floor')
-    await must(agent.callTool('edit_sheet', {
-      op: 'annotate', sheet: 'floor', positionX: 40, positionY: -160,
+    await post('/api/annotations', {
+      author: 'agent', positionX: 40, positionY: -160,
       body: '**Start here.** A request comes in through Api, Orders does the work, Storage keeps it. Zoom into Commerce to see inside it.',
-    }), 'floor note')
+    })
 
     // ── The person draws Loyalty points and sends it ───────────────────────
     step('drawing and sending Loyalty points')
@@ -157,9 +154,10 @@ async function main() {
 
     // ── The agent builds it in an attributed work session ──────────────────
     step('the agent builds Loyalty')
-    const claim = await must(agent.callTool('get_inbox', { messageId: buildId, expectedWorkspaceId: workspaceId }), 'claim build')
-    const handle = claim.messageHandle ?? claim.messages?.[0]?.messageHandle ?? claim.message?.messageHandle
-    const work = await must(agent.callTool('start_work', { goal: 'Build Loyalty points', agent: AGENT, messageHandle: handle }), 'start work')
+    const leaseToken = await claim(buildId)
+    const work = await post('/api/work/start', { goal: 'Build Loyalty points', agent: AGENT, cwd: projectDir,
+      messageId: buildId, claimOwner: 'harbor-example', ownerKey: 'harbor-example', leaseToken,
+    })
     cpSync(join(SOURCE, 'src', 'loyalty'), join(projectDir, 'src', 'loyalty'), { recursive: true })
     cpSync(join(SOURCE, 'src', 'orders', 'orderService.ts'), join(projectDir, 'src', 'orders', 'orderService.ts'))
     // Planned files are realized by themselves once code exists at their path.
@@ -168,28 +166,27 @@ async function main() {
       const files = (await sheetLayer()).planned.filter(node => node.kind === 'file')
       return files.length === 2 && files.every(node => node.status === 'realized')
     })
-    await must(agent.callTool('update_work', { sessionId: work.sessionId, note: 'Added src/loyalty with points and rewards; Orders awards points after payment.' }), 'work note')
-    // The agent gives the new files their system on the Floor, as the sheet drew it.
-    const created = await must(agent.callTool('edit_systems', {
-      op: 'create', name: 'Loyalty', parentId: commerce, description: 'Points for every order and the free drink they add up to',
-    }), 'create Loyalty')
-    const loyaltySystem = created.id ?? created.system?.id ?? created.systemId ?? await systemNamed('Loyalty')
-    await must(agent.callTool('edit_systems', {
-      op: 'assign', systemId: loyaltySystem, filePaths: ['src/loyalty/points.ts', 'src/loyalty/rewards.ts'],
-    }), 'assign Loyalty files')
-    const latest = await must(agent.callTool('edit_sheet', { op: 'compare', sheet: loyaltySheetId }), 'compare')
-    await must(agent.callTool('edit_sheet', {
-      op: 'bind', sheet: loyaltySheetId, plannedId: loyalty.id, liveId: loyaltySystem, revision: latest.revision, token: latest.token,
-    }), 'bind Loyalty')
-    const afterBind = await must(agent.callTool('edit_sheet', { op: 'compare', sheet: loyaltySheetId }), 'compare after bind')
+    await post('/api/work/note', { sessionId: work.id, text: 'Added src/loyalty with points and rewards. Orders awards points after payment.' })
+    const actor = { kind: 'agent', agent: AGENT, sessionId: work.id }
+    await post('/api/architecture/edits', { actor, edits: [
+      { op: 'create', name: 'Loyalty', parentId: commerce, description: 'Points for every order and the free drink they add up to' },
+    ] })
+    const loyaltySystem = await systemNamed('Loyalty')
+    await post('/api/architecture/edits', { actor, edits: [
+      { op: 'assign', systemId: loyaltySystem, fileIds: await Promise.all(['src/loyalty/points.ts', 'src/loyalty/rewards.ts'].map(fileId)) },
+    ] })
+    const comparison = () => get(`/api/sheets/${loyaltySheetId}/compare?workspace=${workspaceId}`)
+    const { revision, token } = await comparison()
+    await post(`/api/sheets/${loyaltySheetId}/bind`, { plannedId: loyalty.id, liveId: loyaltySystem, revision, token })
+    const afterBind = await comparison()
     // The tour says this sheet matches the code; make sure it does.
     if (!afterBind.equivalent) throw new Error('Loyalty points does not match the code: ' + JSON.stringify(afterBind.differences))
-    await must(agent.callTool('update_work', { sessionId: work.sessionId, done: true, summary: 'Loyalty points built: one point per dollar, free drink at 100 points.' }), 'finish work')
-    await must(agent.callTool('reply_to_canvas', {
-      messageHandle: handle,
+    await commitTutorialLoyalty(projectDir)
+    await post('/api/work/finish', { sessionId: work.id, summary: 'Loyalty points built: one point per dollar, free drink at 100 points.' })
+    await post('/api/canvas/reply', {
+      msgId: buildId, leaseToken,
       body: 'Built **Loyalty** inside Commerce:\n\n- `src/loyalty/points.ts` gives one point per whole dollar.\n- `src/loyalty/rewards.ts` says when a free drink is ready (100 points).\n- `placeOrder` in `src/orders/orderService.ts` awards points once the card is charged.\n\nThe sheet now matches the code.',
-      result: { checks: [{ command: 'npm test', outcome: 'passed' }] },
-    }), 'reply to build')
+    })
 
     // ── A question, answered ──────────────────────────────────────────────
     step('asking the agent a question')
@@ -198,11 +195,10 @@ async function main() {
       id: askId, workspaceId, deliveryMode: 'addressed', mode: 'ask', selection: '[]',
       note: 'How does checkout work, from the request to the receipt?',
     })
-    const asked = await must(agent.callTool('get_inbox', { messageId: askId, expectedWorkspaceId: workspaceId }), 'claim question')
-    await must(agent.callTool('reply_to_canvas', {
-      messageHandle: asked.messageHandle ?? asked.messages?.[0]?.messageHandle ?? asked.message?.messageHandle,
+    await post('/api/canvas/reply', {
+      msgId: askId, leaseToken: await claim(askId),
       body: 'A checkout goes through four systems:\n\n1. **Api** takes `POST /shops/:shopId/orders` in `src/api/routes.ts` and checks the customer in `auth.ts`.\n2. **Orders** builds a `Cart`, prices it in `pricing.ts` and calls `placeOrder`.\n3. **Billing** charges the card through Stripe (`payments.ts`).\n4. **Storage** saves the order, then **Notify** emails the receipt and **Loyalty** adds points.\n\nOne thing to watch: `pricing.ts` rounds tax per line, so a big order can be a cent off.',
-    }), 'answer question')
+    })
 
     // ── The person renames a system on the Floor ──────────────────────────
     step('renaming Notify to Notifications')
@@ -222,17 +218,16 @@ async function main() {
 
     // ── The agent proposes Refunds and waits for review ───────────────────
     step('the agent proposes Refunds')
-    const refunds = await must(agent.callTool('edit_sheet', {
-      op: 'create', name: TUTORIAL_SHEETS.proposed, purpose: 'Give money back for a wrong or cancelled order', members: [billing],
-    }), 'create refunds sheet')
-    const refundsSheetId = refunds.created.id
-    const refundsSystem = await must(agent.callTool('plan_element', {
-      sheet: refundsSheetId, name: 'Refunds', kind: 'system', parent: commerce,
+    const refunds = await post('/api/sheets', {
+      name: TUTORIAL_SHEETS.proposed, purpose: 'Give money back for a wrong or cancelled order', createdBy: 'agent', elements: [{ systemId: billing }],
+    })
+    const refundsSystem = await planned(refunds.id, {
+      name: 'Refunds', kind: 'system', shape: 'folder', parentSystemId: commerce, createdBy: 'agent',
       notes: 'Owns refund rules and calls Stripe through Billing. Billing keeps charging.',
-    }), 'plan refunds')
-    await must(agent.callTool('edit_sheet', {
-      op: 'connect', sheet: refundsSheetId, from: refundsSystem.id, to: billing, kind: 'DEPENDS_ON', body: 'Refunds go back through the original charge',
-    }), 'connect refunds')
+    })
+    await post(`/api/sheets/${refunds.id}/planned-edges`, {
+      srcPlanned: refundsSystem.id, dstLive: billing, kind: 'DEPENDS_ON', createdBy: 'agent', note: 'Refunds go back through the original charge',
+    })
 
     // ── Lay out the Floor ─────────────────────────────────────────────────
     // A real mapping review saves the first layout; this map skips that
@@ -254,22 +249,24 @@ async function main() {
 
     // ── The agent saves an investigation ──────────────────────────────────
     step('saving an investigation')
-    await must(agent.callTool('investigation', { op: 'start', name: 'Checkout total off by a cent' }), 'start investigation')
-    await must(agent.callTool('trace_calls', { fileIds: [await fileId('src/orders/orderService.ts')], direction: 'out', depth: 2 }), 'trace')
-    await must(agent.callTool('investigation', { op: 'note', text: 'priceLines() rounds tax per line, then sums: 3 lattes at $4.50 come to $14.62, the receipt says $14.61.' }), 'note')
-    await must(agent.callTool('investigation', { op: 'stop' }), 'stop investigation')
+    await post('/api/investigation/start', { name: 'Checkout total off by a cent', symptom: 'A checkout total differs from the receipt.' })
+    await post('/api/investigation/note', { file: 'src/orders/pricing.ts', symbol: 'priceLines',
+      text: 'priceLines() rounds tax per line, then sums. Three lattes at $4.50 come to $14.62, and the receipt says $14.61.',
+    })
+    await post('/api/investigation/stop', {})
 
     // ── Export ────────────────────────────────────────────────────────────
     step(`exporting to ${relative(ROOT, OUT)}`)
-    if (existsSync(OUT)) rmSync(OUT)
-    await api(apiBase, '/api/workspace-export', { workspaceId, path: OUT, manifest: { name: 'Harbor', rootPath: PLACEHOLDER_ROOT } })
-    scrubMachinePaths(OUT, projectDir)
+    const exportPath = join(projectDir, 'harbor.ambiomap')
+    await post('/api/workspace-export', { path: exportPath, manifest: { name: 'Harbor', rootPath: PLACEHOLDER_ROOT } })
+    scrubMachinePaths(exportPath, projectDir)
+    copyFileSync(exportPath, OUT)
     console.log('done')
   } catch (error) {
     console.error(harness.archdLog().split('\n').slice(-40).join('\n'))
     throw error
   } finally {
-    harness.stop()
+    await harness.stop()
     rmSync(projectDir, { recursive: true, force: true })
   }
 }

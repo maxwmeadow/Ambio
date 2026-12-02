@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { infraGaps, infraSummary } from './infraSummary.ts'
+import { infraGaps, infraOutline, infraSummary } from './infraSummary.ts'
 
 const names = { f1: 'src/infra/db/postgres.ts', f2: 'src/repos/bookings.ts', f3: 'src/repos/marinas.ts', sys: 'Bookings' }
 const input = {
@@ -65,6 +65,19 @@ test('contract gaps are offered to an agent that starts debugging', () => {
   assert.deepEqual(infraGaps({ ...input, nodes: [] }), [], 'gaps on unknown or dismissed nodes are not mentioned')
 })
 
+test('agent reads include service properties and their evidence', () => {
+  const text = infraSummary({
+    ...input,
+    nodes: [{ id: 'ddb', name: 'Amazon DynamoDB', service: 'aws/dynamodb', category: 'database', status: 'confirmed' }],
+    contents: [
+      { infraId: 'ddb', kind: 'table', name: 'orders', detail: { partitionKey: 'tenant (string)' }, evidence: 'infra/stack.py:8' },
+      { infraId: 'ddb', kind: 'table', name: 'sessions', detail: { resourceSource: 'reference' } },
+    ],
+  })
+  assert.match(text, /orders .* Partition key: tenant \(string\) \(infra\/stack\.py:8\)/)
+  assert.match(text, /sessions .* Resource: Existing resource referenced by name/)
+})
+
 test('a gateway is listed as routing, never as a place to put systems', () => {
   const text = infraSummary({
     ...input,
@@ -80,4 +93,26 @@ test('a gateway is listed as routing, never as a place to put systems', () => {
   assert.match(gateway, /Not a host/)
   assert.doesNotMatch(gateway, /Record as/)
   assert.match(lambda, /Record as: DEPLOYS_TO, RUNS_ON/)
+})
+
+test('a host that deploys the project root says the whole repository, not a folder named app', () => {
+  const text = infraSummary({ ...input,
+    nodes: [{ id: 'rw', name: 'Railway', category: 'platform', service: 'railway/platform', status: 'proposed' }],
+    edges: [], requirements: [], unresolved: [],
+    contents: [
+      { infraId: 'rw', kind: 'hosts', name: 'app', detail: { dir: '.', config: 'railway.json' } },
+      { infraId: 'rw', kind: 'hosts', name: 'api', detail: { dir: 'api', config: 'api/railway.json' } },
+    ] })
+  assert.match(text, /Deploys the folders: the whole repository, api/)
+})
+
+test('the infra outline is one line per node by role; a node opens in full by itself', () => {
+  const outline = infraOutline(input)
+  assert.match(outline, /^Infrastructure: \d+ nodes?/)
+  assert.match(outline, /Open one with path "<its name>"/)
+  assert.doesNotMatch(outline, / - id /, 'no IDs: edit_infra takes the name')
+  const first = input.nodes[0]
+  const only = infraSummary({ ...input, only: first.id })
+  assert.match(only, /^Infrastructure: 1 node/)
+  for (const other of input.nodes.slice(1)) assert.doesNotMatch(only, new RegExp(`id ${other.id}`))
 })

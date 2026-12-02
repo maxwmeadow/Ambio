@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 )
 
 // mcpRunCommand is the subcommand agent configs invoke to start Ambio's MCP
@@ -10,12 +11,10 @@ import (
 //
 //	archd mcp-run <runtime> <script> [args...]
 //
-// <runtime> is the Ambio application executable itself. Electron runs as a
-// plain Node process when ELECTRON_RUN_AS_NODE=1, so Ambio ships its own Node
-// and users never install one. That variable has to be set by whoever starts
-// the process, and every agent host spells environment configuration
-// differently (JSON, TOML, XML) - some not at all. This launcher sets it
-// once, here, so every host only needs a command and arguments.
+// Packaged builds use the Ambio application as <runtime>. Development uses
+// Node from the developer's environment. ELECTRON_RUN_AS_NODE=1 makes the
+// packaged executable run as Node. The launcher sets it centrally so every
+// host only needs a command and arguments.
 const mcpRunCommand = "mcp-run"
 
 func mcpRunEnv() []string {
@@ -33,10 +32,10 @@ func runMCP(args []string) {
 		fmt.Fprintln(os.Stderr, "usage: archd mcp-run <runtime> <script> [args...]")
 		os.Exit(2)
 	}
-	runtimePath := args[0]
-	if _, err := os.Stat(runtimePath); err != nil {
-		fmt.Fprintf(os.Stderr, "Ambio's MCP server could not start: the Ambio app was not found at %s. "+
-			"Reinstall Ambio, or open it and use Connect an Agent to repair this agent's configuration.\n", runtimePath)
+	runtimePath, err := exec.LookPath(args[0])
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "Ambio's MCP server could not start: could not find its runtime (%s): %v. "+
+			"Use Connect an Agent in Ambio to repair the configuration.\n", args[0], err)
 		os.Exit(1)
 	}
 	os.Exit(execRuntime(runtimePath, args[1:]))

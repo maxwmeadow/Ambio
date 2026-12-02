@@ -1,8 +1,7 @@
 import { create } from 'zustand'
 
 /**
- * Which panels are shown (View → Panels ▸). Remembered per machine, so a
- * person who hides a panel does not get it back on every launch.
+ * Which panels are expanded (View → Panels ▸). Remembered per machine.
  * Storage can be missing or refuse writes; panels then simply start shown.
  */
 export interface PanelVisibility {

@@ -6,13 +6,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
-
-	"ambio.local/archd/internal/activity"
 )
 
 // ─── Models ───────────────────────────────────────────────────────────────────
@@ -32,7 +29,7 @@ type Root struct {
 	IsPrimary                  bool     `json:"isPrimary"`
 	IsActive                   bool     `json:"isActive"`
 	IndexedAt                  *int64   `json:"indexedAt"`
-	ClassifierVersion          int      `json:"classifierVersion"`
+	SemanticEvidenceVersion    int      `json:"semanticEvidenceVersion"`
 	IgnoredPaths               []string `json:"ignoredPaths"`
 	SourceBoundariesReviewedAt *int64   `json:"sourceBoundariesReviewedAt"`
 	// IsFocused marks the checkout someone chose to show on the Floor. It is
@@ -45,7 +42,7 @@ type System struct {
 	WorkspaceID string  `json:"workspaceId"`
 	Name        string  `json:"name"`
 	ParentID    *string `json:"parentId"`
-	Source      string  `json:"source"` // 'cluster'|'user'|'agent' ('directory' is legacy auto-owned)
+	Source      string  `json:"source"` // user, agent, or repository. cluster and directory exist in old maps.
 	// Kind says what sort of boundary this is: "" for an ordinary system,
 	// "repository" for the frame holding one repository inside a project.
 	Kind        string   `json:"kind,omitempty"`
@@ -62,22 +59,13 @@ type System struct {
 }
 
 type File struct {
-	ID       string  `json:"id"`
-	RootID   string  `json:"rootId"`
-	Path     string  `json:"path"`
-	RelPath  string  `json:"relPath"`
-	Language string  `json:"language"`
-	SystemID *string `json:"systemId"`
-	// ChurnScore is the DISPLAY value: the 0..1 percentile rank of this file's
-	// decayed activity within the workspace, computed on read (snapshot) or on
-	// burst (live patch). Not persisted as-is.
-	ChurnScore float64 `json:"churnScore"`
-	// ActivityScore/ActivityAt are the raw decayed-score anchor pair persisted
-	// by the activity engine (internal/activity). ContentHash detects
-	// no-op saves so formatters never register as activity.
-	ActivityScore float64 `json:"activityScore"`
-	ActivityAt    int64   `json:"activityAt"`
-	ContentHash   string  `json:"-"`
+	ID          string  `json:"id"`
+	RootID      string  `json:"rootId"`
+	Path        string  `json:"path"`
+	RelPath     string  `json:"relPath"`
+	Language    string  `json:"language"`
+	SystemID    *string `json:"systemId"`
+	ContentHash string  `json:"-"`
 	// Shape is the inferred semantic role (''=plain box | 'class' | 'cylinder'
 	// data store | 'hexagon' service); ShapeOverride wins when set;
 	// DisplayName is the class-first title for shape='class'.
@@ -208,7 +196,7 @@ func UpsertRoot(db *sql.DB, r Root) error {
 				roots.source_boundaries_reviewed_at
 			)`,
 		r.ID, r.WorkspaceID, r.Path, r.Branch, r.HeadCommit, r.IsPrimary, r.IsActive,
-		r.IndexedAt, r.ClassifierVersion,
+		r.IndexedAt, r.SemanticEvidenceVersion,
 		string(ignoredJSON), r.SourceBoundariesReviewedAt)
 	return err
 }
@@ -230,7 +218,7 @@ func GetRoots(db *sql.DB, workspaceID string) ([]Root, error) {
 		var ignoredJSON string
 		if err := rows.Scan(
 			&r.ID, &r.WorkspaceID, &r.Path, &r.Branch, &r.HeadCommit,
-			&r.IsPrimary, &r.IsActive, &r.IndexedAt, &r.ClassifierVersion,
+			&r.IsPrimary, &r.IsActive, &r.IndexedAt, &r.SemanticEvidenceVersion,
 			&ignoredJSON, &r.SourceBoundariesReviewedAt, &r.IsFocused,
 		); err != nil {
 			return nil, err
@@ -395,14 +383,14 @@ func DeactivateRoot(db *sql.DB, rootID string) error {
 	return tx.Commit()
 }
 
-func MarkRootIndexed(db *sql.DB, rootID string, classifierVersion int) error {
+func MarkRootIndexed(db *sql.DB, rootID string, semanticEvidenceVersion int) error {
 	now := time.Now().UnixMilli()
-	_, err := db.Exec(`UPDATE roots SET indexed_at = ?, classifier_version = ? WHERE id = ?`, now, classifierVersion, rootID)
+	_, err := db.Exec(`UPDATE roots SET indexed_at = ?, classifier_version = ? WHERE id = ?`, now, semanticEvidenceVersion, rootID)
 	return err
 }
 
-func MarkRootClassifierVersion(db *sql.DB, rootID string, classifierVersion int) error {
-	_, err := db.Exec(`UPDATE roots SET classifier_version = ? WHERE id = ?`, classifierVersion, rootID)
+func MarkRootSemanticEvidenceVersion(db *sql.DB, rootID string, semanticEvidenceVersion int) error {
+	_, err := db.Exec(`UPDATE roots SET classifier_version = ? WHERE id = ?`, semanticEvidenceVersion, rootID)
 	return err
 }
 
@@ -480,167 +468,6 @@ func DeleteSystem(db *sql.DB, id string) error {
 	return err
 }
 
-// DeleteDirectorySystemsByWorkspace deletes auto-generated (source='directory') systems
-// for a workspace so stale entries are removed before re-indexing.
-// User-created systems (source='user') and agent systems are preserved.
-func DeleteDirectorySystemsByWorkspace(db *sql.DB, workspaceID string) error {
-	_, err := db.Exec(`DELETE FROM systems WHERE workspace_id=? AND source='directory'`, workspaceID)
-	return err
-}
-
-// DeleteSystemsBySource deletes all systems with the given source value for a workspace.
-func DeleteSystemsBySource(db *sql.DB, workspaceID, source string) error {
-	_, err := db.Exec(`DELETE FROM systems WHERE workspace_id=? AND source=?`, workspaceID, source)
-	return err
-}
-
-// FileSystemAssignment is one semantic ownership change produced by the
-// clustering planner. A nil SystemID deliberately leaves the file visible at
-// the Floor root until the classifier has a credible group for it.
-type FileSystemAssignment struct {
-	FileID   string
-	SystemID *string
-}
-
-// ApplyClusterPlan commits one complete auto-classification reconciliation.
-//
-// Cluster systems use stable IDs, so the conflict path intentionally updates
-// only classifier-owned fields. Authored color, notes, geometry, and creation
-// time survive every live recluster. Files are moved before stale systems are
-// removed, preventing ON DELETE SET NULL from producing an observable partial
-// state. The whole plan is transactional so snapshots can never see half of a
-// new architecture.
-func ApplyClusterPlan(
-	db *sql.DB,
-	workspaceID string,
-	systems []System,
-	assignments []FileSystemAssignment,
-	staleSystemIDs []string,
-) (err error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = tx.Rollback()
-		}
-	}()
-
-	now := time.Now().UnixMilli()
-	for _, system := range systems {
-		createdAt := system.CreatedAt
-		if createdAt == 0 {
-			createdAt = now
-		}
-		if _, err = tx.Exec(`
-			INSERT INTO systems
-				(id, workspace_id, name, parent_id, source, color, description, agent_notes,
-				 depth, position_x, position_y, width, height, created_at, updated_at, kind)
-			VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-			ON CONFLICT(id) DO UPDATE SET
-				name=excluded.name,
-				parent_id=excluded.parent_id,
-				source='cluster',
-				kind=excluded.kind,
-				depth=excluded.depth,
-				updated_at=excluded.updated_at
-			WHERE systems.source IN ('cluster','directory')`,
-			system.ID, workspaceID, system.Name, system.ParentID, "cluster",
-			system.Color, system.Description, system.AgentNotes, system.Depth,
-			system.PositionX, system.PositionY, system.Width, system.Height,
-			createdAt, now, system.Kind,
-		); err != nil {
-			return fmt.Errorf("upsert cluster system %q: %w", system.Name, err)
-		}
-	}
-
-	layoutChanged := false
-	for _, assignment := range assignments {
-		// A prior classifier can leave root/part-of layout containment that
-		// contradicts semantic ownership. Remove only those contradictory
-		// semantic layouts; hosted_by is deliberately visual-only and survives.
-		result, deleteErr := tx.Exec(`
-			DELETE FROM floor_layouts
-			WHERE workspace_id=? AND node_type='file' AND node_id=?
-			  AND containment_kind IN ('root','part_of')
-			  AND COALESCE(
-				CASE
-					WHEN containment_kind='part_of' AND parent_node_type='system'
-					THEN parent_node_id
-					ELSE ''
-				END,
-				''
-			  ) <> COALESCE(?, '')`,
-			workspaceID, assignment.FileID, assignment.SystemID,
-		)
-		if deleteErr != nil {
-			return fmt.Errorf("reconcile clustered file layout %s: %w", assignment.FileID, deleteErr)
-		}
-		if affected, affectedErr := result.RowsAffected(); affectedErr == nil && affected > 0 {
-			layoutChanged = true
-		}
-
-		if _, err = tx.Exec(`
-			UPDATE files
-			SET system_id=?
-			WHERE id=? AND root_id IN (
-				SELECT id FROM roots WHERE workspace_id=?
-			)
-			AND (
-				system_id IS NULL OR system_id IN (
-					SELECT id FROM systems WHERE source IN ('cluster','directory')
-				)
-			)`,
-			assignment.SystemID, assignment.FileID, workspaceID,
-		); err != nil {
-			return fmt.Errorf("assign clustered file %s: %w", assignment.FileID, err)
-		}
-	}
-
-	// Deepest first: deleting a parent sets its children's parent to NULL,
-	// which lifts them to the top level, where one named like a top-level
-	// system broke systems_unique_name and rolled the whole plan back.
-	depth := make(map[string]int, len(staleSystemIDs))
-	for _, id := range staleSystemIDs {
-		var level int
-		if tx.QueryRow(`SELECT depth FROM systems WHERE id=?`, id).Scan(&level) == nil {
-			depth[id] = level
-		}
-	}
-	ordered := append([]string(nil), staleSystemIDs...)
-	sort.SliceStable(ordered, func(i, j int) bool { return depth[ordered[i]] > depth[ordered[j]] })
-	for _, id := range ordered {
-		result, deleteErr := tx.Exec(`
-			DELETE FROM systems
-			WHERE id=? AND workspace_id=? AND source IN ('cluster','directory')
-			  AND NOT EXISTS (SELECT 1 FROM files WHERE system_id=systems.id)`,
-			id, workspaceID,
-		)
-		if deleteErr != nil {
-			return fmt.Errorf("delete stale cluster system %s: %w", id, deleteErr)
-		}
-		if affected, affectedErr := result.RowsAffected(); affectedErr == nil && affected > 0 {
-			layoutChanged = true
-		}
-	}
-
-	if layoutChanged {
-		if _, err = tx.Exec(`
-			INSERT INTO floor_layout_revisions(workspace_id,revision) VALUES(?,1)
-			ON CONFLICT(workspace_id) DO UPDATE SET revision=revision+1`,
-			workspaceID,
-		); err != nil {
-			return fmt.Errorf("advance floor layout revision: %w", err)
-		}
-	}
-
-	if err = tx.Commit(); err != nil {
-		return err
-	}
-	return nil
-}
-
 func UpdateSystemPosition(db *sql.DB, id string, x, y float64) error {
 	_, err := db.Exec(`UPDATE systems SET position_x=?, position_y=? WHERE id=?`, x, y, id)
 	return err
@@ -658,8 +485,8 @@ func UpsertFile(db *sql.DB, f File) error {
 	_, err := db.Exec(`
 		INSERT INTO files
 			(id, root_id, path, rel_path, language, system_id, line_count,
-			 churn_score, shape, display_name, position_x, position_y, indexed_at)
-		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+			 shape, display_name, position_x, position_y, indexed_at)
+		VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(root_id, rel_path) DO UPDATE SET
 			path=excluded.path, language=excluded.language,
 			system_id=COALESCE(excluded.system_id, files.system_id),
@@ -668,15 +495,12 @@ func UpsertFile(db *sql.DB, f File) error {
 			indexed_at=excluded.indexed_at
 		-- width/height are NOT updated so user resizes survive re-indexing.
 		-- system_id COALESCEs so a watcher re-parse (which passes nil) never
-		-- unassigns a file from its system.
-		-- churn_score/activity_* are owned by the activity engine and never
-		-- touched here.`,
+		-- unassigns a file from its system.`,
 		f.ID, f.RootID, f.Path, f.RelPath, f.Language, f.SystemID, f.LineCount,
-		f.ChurnScore, f.Shape, f.DisplayName, f.PositionX, f.PositionY, f.IndexedAt)
+		f.Shape, f.DisplayName, f.PositionX, f.PositionY, f.IndexedAt)
 	return err
 }
 
-// UpdateFileActivity persists the raw decayed-score anchor + content hash.
 // SetFileContentHash records what a file held when it was indexed, so a later
 // re-read can tell a real edit from a file that was only touched.
 func SetFileContentHash(db *sql.DB, fileID, contentHash string) error {
@@ -684,16 +508,10 @@ func SetFileContentHash(db *sql.DB, fileID, contentHash string) error {
 	return err
 }
 
-func UpdateFileActivity(db *sql.DB, fileID string, score float64, atMs int64, contentHash string) error {
-	_, err := db.Exec(`UPDATE files SET activity_score=?, activity_at=?, content_hash=? WHERE id=?`,
-		score, atMs, contentHash, fileID)
-	return err
-}
-
 func GetFiles(db Reader, workspaceID string) ([]File, error) {
 	rows, err := db.Query(`
 		SELECT f.id, f.root_id, f.path, f.rel_path, f.language, f.system_id,
-		       f.line_count, f.churn_score, f.activity_score, f.activity_at, f.content_hash,
+		       f.line_count, f.content_hash,
 		       f.shape, f.shape_override, f.display_name,
 		       f.position_x, f.position_y, f.width, f.height, f.indexed_at
 		FROM files f
@@ -710,7 +528,7 @@ func GetFiles(db Reader, workspaceID string) ([]File, error) {
 func GetFilesByRoot(db *sql.DB, rootID string) ([]File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE root_id = ? ORDER BY rel_path`, rootID)
@@ -724,7 +542,7 @@ func GetFilesByRoot(db *sql.DB, rootID string) ([]File, error) {
 func GetFileByID(db *sql.DB, id string) (*File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE id=?`, id)
@@ -742,7 +560,7 @@ func GetFileByID(db *sql.DB, id string) (*File, error) {
 func GetFileByRelPath(db *sql.DB, rootID, relPath string) (*File, error) {
 	rows, err := db.Query(`
 		SELECT id, root_id, path, rel_path, language, system_id,
-		       line_count, churn_score, activity_score, activity_at, content_hash,
+		       line_count, content_hash,
 		       shape, shape_override, display_name,
 		       position_x, position_y, width, height, indexed_at
 		FROM files WHERE root_id=? AND rel_path=?`, rootID, relPath)
@@ -764,7 +582,7 @@ func GetFileByRelPath(db *sql.DB, rootID, relPath string) (*File, error) {
 func FindFileByIDOrPath(db *sql.DB, workspaceID, ref string) (*File, error) {
 	const selectCols = `
 		SELECT f.id, f.root_id, f.path, f.rel_path, f.language, f.system_id,
-		       f.line_count, f.churn_score, f.activity_score, f.activity_at, f.content_hash,
+		       f.line_count, f.content_hash,
 		       f.shape, f.shape_override, f.display_name,
 		       f.position_x, f.position_y, f.width, f.height, f.indexed_at
 		FROM files f
@@ -923,7 +741,7 @@ func scanFiles(rows *sql.Rows) ([]File, error) {
 		var f File
 		if err := rows.Scan(
 			&f.ID, &f.RootID, &f.Path, &f.RelPath, &f.Language, &f.SystemID,
-			&f.LineCount, &f.ChurnScore, &f.ActivityScore, &f.ActivityAt, &f.ContentHash,
+			&f.LineCount, &f.ContentHash,
 			&f.Shape, &f.ShapeOverride, &f.DisplayName,
 			&f.PositionX, &f.PositionY, &f.Width, &f.Height, &f.IndexedAt,
 		); err != nil {
@@ -1446,16 +1264,6 @@ func GetCanvasSnapshot(db *sql.DB, workspaceID string) (*CanvasSnapshot, error) 
 	files, err := GetFiles(db, workspaceID)
 	if err != nil {
 		return nil, fmt.Errorf("get files: %w", err)
-	}
-	// churn_score display value = percentile rank of the decayed live-activity
-	// score within this workspace (activity engine), computed at read time.
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	norm := activity.Normalize(entries, time.Now().UnixMilli())
-	for i := range files {
-		files[i].ChurnScore = norm[files[i].ID]
 	}
 	infra, err := GetInfraNodes(db, workspaceID)
 	if err != nil {

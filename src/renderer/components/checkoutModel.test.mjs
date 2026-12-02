@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { buildBranchChip, buildBranchRows, buildCanvasOverlay, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, homePath, overlaySummary, timeAgo } from './checkoutModel.ts'
+import { buildBranchChip, buildBranchRows, buildCanvasOverlay, buildCheckoutRows, buildRepositoryRows, checkoutName, checkoutState, buildSync, collisionsBySystem, conversationWorkplace, overlaySummary, timeAgo } from './checkoutModel.ts'
 
 function checkout(overrides = {}) {
   return {
@@ -204,14 +204,6 @@ test('the Floor\'s branch says where it stands against its remote and offers the
   assert.equal(buildSync(undefined).headline, '')
 })
 
-test('a home folder is written as ~', () => {
-  assert.equal(homePath('/Users/maximmeadow/dev/CSE498/Magna'), '~/dev/CSE498/Magna')
-  assert.equal(homePath('/home/dev/.codex/worktrees/a1b2/ambio'), '~/.codex/worktrees/a1b2/ambio')
-  assert.equal(homePath('C:\\Users\\Max\\code\\shop'), '~\\code\\shop')
-  assert.equal(homePath('/code/ambio'), '/code/ambio')
-  assert.equal(homePath('/Users/maxim-other'), '~')
-})
-
 test('time since is said in a few words', () => {
   const now = Date.parse('2026-10-28T20:00:00Z')
   assert.equal(timeAgo(now - 10_000, now), 'just now')
@@ -241,4 +233,16 @@ test('the branch list puts the Floor first, narrows by what was typed and offers
   assert.equal(buildBranchRows(listing, ' new idea ', now).create, 'new-idea')
   assert.equal(buildBranchRows(listing, 'main', now).create, null)
   assert.deepEqual(buildBranchRows(null, 'x', now), { rows: [], create: null })
+})
+
+test('a branch only on a remote is listed under its local name and is not offered as new', () => {
+  const listing = { current: 'main', branches: [
+    { name: 'main', upstream: 'origin/main' },
+    { name: 'seo/prerender', remote: 'origin/seo/prerender', subject: 'Prerender' },
+  ] }
+  const { rows } = buildBranchRows(listing, '', Date.UTC(2026, 9, 29))
+  assert.equal(rows[1].remote, 'origin/seo/prerender')
+  assert.equal(rows[1].onRemote, 'origin')
+  assert.equal(rows[0].remote, undefined)
+  assert.equal(buildBranchRows(listing, 'seo/prerender').create, null)
 })

@@ -1,4 +1,6 @@
-import { Chevron } from './ui/Chevron'
+import { DisclosureSummary } from './ui/Chevron'
+import { InboxIcon } from './InboxIcon'
+import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
@@ -10,7 +12,26 @@ import '../styles/terminal.css'
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 
-export default function TerminalPanel({ workspaceId, open, width, onResize, onClose }: { workspaceId: string; open: boolean; width: number; onResize: (width: number) => void; onClose: () => void }) {
+function observeTerminalSize(element: HTMLElement, resize: () => void) {
+  const workbench = element.closest<HTMLElement>('.ambio-project-workbench')
+  const update = () => {
+    if (workbench?.dataset.sidebarResizing !== 'terminal') resize()
+  }
+  const observer = new ResizeObserver(update)
+  observer.observe(element)
+  const dragEnd = new MutationObserver(records => {
+    if (records.some(record => record.oldValue === 'terminal')) update()
+  })
+  if (workbench) dragEnd.observe(workbench, { attributeFilter: ['data-sidebar-resizing'], attributeOldValue: true })
+  return {
+    update,
+    disconnect: () => { observer.disconnect(); dragEnd.disconnect() },
+  }
+}
+
+export default function TerminalPanel({ workspaceId, open, visible, resize, onClose }: {
+  workspaceId: string; open: boolean; visible: boolean; resize: SidebarResize; onClose: () => void
+}) {
   const [profiles, setProfiles] = useState<TerminalProfile[]>([])
   const [profileId, setProfileId] = useState('')
   const [sessions, setSessions] = useState<Session[]>([])
@@ -69,31 +90,20 @@ export default function TerminalPanel({ workspaceId, open, width, onResize, onCl
       if (tab.left < viewport.left) strip.scrollLeft += tab.left - viewport.left
       else if (tab.right > viewport.right) strip.scrollLeft += tab.right - viewport.right
     }
-    reveal()
-    const observer = new ResizeObserver(reveal)
-    observer.observe(strip)
-    return () => observer.disconnect()
+    const observer = observeTerminalSize(strip, reveal)
+    observer.update()
+    return observer.disconnect
   }, [active, open, sessions])
   const remove = (id: string) => {
     const next = sessions.filter(session => session.id !== id)
     if (active === id) setActive({ id: next.at(-1)?.id ?? '', focusTab: false })
     setSessions(next)
   }
-  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault(); event.currentTarget.setPointerCapture(event.pointerId)
-  }
   const selectedProfile = profiles.find(profile => profile.id === profileId)
   return (
-    <aside ref={panel} className="ambio-terminal" aria-label="Terminal" hidden={!open}>
-      <div className="ambio-terminal__resize" role="separator" aria-label="Terminal width" aria-orientation="vertical" aria-valuenow={Math.round(width)} aria-valuemin={360} aria-valuemax={Math.round(Math.max(360, window.innerWidth * .85))} tabIndex={0}
-        onPointerDown={resize} onPointerMove={event => {
-          if (event.currentTarget.hasPointerCapture(event.pointerId)) onResize(window.innerWidth - event.clientX)
-        }} onPointerUp={event => {
-          event.currentTarget.releasePointerCapture(event.pointerId)
-        }} onKeyDown={event => {
-          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') { event.preventDefault(); onResize(width + (event.key === 'ArrowLeft' ? 32 : -32)) }
-        }} />
-      <header className="ambio-terminal__header">
+    <aside ref={panel} className="ambio-terminal" aria-label="Terminal" hidden={!visible}>
+      <SidebarResizeHandle {...resize} label="Terminal width" />
+      <header className="ambio-workbench-sidebar__header ambio-terminal__header">
       <div ref={tabs} className="ambio-terminal__tabs" role="tablist" aria-label="Terminal sessions" onKeyDown={event => {
         if (!(event.target as HTMLElement).matches('[role=tab]')) return
         const index = sessions.findIndex(session => session.id === active)
@@ -107,20 +117,20 @@ export default function TerminalPanel({ workspaceId, open, width, onResize, onCl
           return <div key={session.id} className="ambio-terminal__tab" data-active={session.id === active}>
             <button type="button" role="tab" id={`tab-${session.id}`} aria-controls={`screen-${session.id}`} aria-selected={session.id === active} tabIndex={session.id === active ? 0 : -1}
               title={label} onClick={() => setActive({ id: session.id, focusTab: false })}>{label}</button>
-            <button type="button" aria-label={`Close terminal ${index + 1}`} title="Kill terminal" onClick={() => remove(session.id)}>×</button>
+            <button type="button" aria-label={`Close terminal ${index + 1}`} title="Kill terminal" onClick={() => remove(session.id)}><InboxIcon name="close" size={13} /></button>
           </div>
         })}
         {!sessions.length && <span className="ambio-terminal__idle">{loading ? 'Finding shells…' : 'Terminal'}</span>}
       </div>
       <div className="ambio-terminal__actions">
-        <button type="button" disabled={!selectedProfile || sessions.length >= 16} onClick={() => {
+        <button type="button" className="ambio-workbench-sidebar__action" disabled={!selectedProfile || sessions.length >= 16} onClick={() => {
           if (options.current) options.current.open = false
           if (selectedProfile) add(selectedProfile)
-        }} aria-label="New terminal" title={`New terminal${selectedProfile ? ` (${selectedProfile.label})` : ''}`}>+</button>
+        }} aria-label="New terminal" title={`New terminal${selectedProfile ? ` (${selectedProfile.label})` : ''}`}><InboxIcon name="plus" /></button>
         <details ref={options} className="ambio-terminal__options" onKeyDown={event => {
           if (event.key === 'Escape') { event.preventDefault(); event.currentTarget.open = false; event.currentTarget.querySelector('summary')?.focus() }
         }}>
-          <summary aria-label="Shell options" title="Shell options">…</summary>
+          <DisclosureSummary className="ambio-workbench-sidebar__action" aria-label="Shell options" title="Shell options" />
           <div className="ambio-terminal__menu">
             <label>New terminals use
               <select aria-label="Shell profile" value={profileId} onChange={event => {
@@ -143,20 +153,23 @@ export default function TerminalPanel({ workspaceId, open, width, onResize, onCl
             }}>Locate another shell…</button>
           </div>
         </details>
-        <button type="button" onClick={onClose} aria-label="Hide terminal" title="Hide terminal (Ctrl+`)"><Chevron size={15} /></button>
+        <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} aria-label="Hide terminal" title="Hide terminal (Ctrl+`)"><InboxIcon name="close" /></button>
       </div>
       </header>
       {error && <p role="alert" className="ambio-terminal__error">{error}</p>}
       <div className="ambio-terminal__body">
         {!sessions.length && !loading && <div className="ambio-terminal__empty"><p>Your workspace, at the command line.</p><p>Choose a shell and open a new terminal.</p></div>}
-        {sessions.map(session => <TerminalScreen key={session.id} session={session} workspaceId={workspaceId} visible={open && active === session.id} focusTab={focusTab}
+        {sessions.map(session => <TerminalScreen key={session.id} session={session} workspaceId={workspaceId}
+          visible={visible && active === session.id} active={open && active === session.id} focusTab={focusTab}
           onExit={exitCode => setSessions(current => current.map(item => item.id === session.id ? { ...item, exitCode } : item))} />)}
       </div>
     </aside>
   )
 }
 
-function TerminalScreen({ session, workspaceId, visible, focusTab, onExit }: { session: Session; workspaceId: string; visible: boolean; focusTab: boolean; onExit: (exitCode: number) => void }) {
+function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExit }: {
+  session: Session; workspaceId: string; visible: boolean; active: boolean; focusTab: boolean; onExit: (exitCode: number) => void
+}) {
   const host = useRef<HTMLDivElement>(null)
   const instance = useRef<{ terminal: Terminal; fit: FitAddon }>()
   const exit = useRef(onExit); exit.current = onExit
@@ -167,6 +180,9 @@ function TerminalScreen({ session, workspaceId, visible, focusTab, onExit }: { s
     // cannot kill the replacement while an asynchronous start is in flight.
     const ptyId = crypto.randomUUID()
     const terminal = new Terminal({ cursorBlink: true, fontFamily: '"JetBrains Mono", monospace', fontSize: 12, lineHeight: 1.25, scrollback: 5000,
+      // CSS hides the scrollbar. FitAddon treats zero as its default gutter,
+      // so give it the smallest positive width to fit the available columns.
+      overviewRuler: { width: 1 },
       theme: { background: '#202b28', foreground: '#e2e8de', cursor: '#a1d4ba', selectionBackground: '#527d6c88',
         black: '#26332d', red: '#ed8e86', green: '#a3c991', yellow: '#ddc282', blue: '#8ebad0', magenta: '#c5a3cf', cyan: '#8cccc0', white: '#e2e8de',
         brightBlack: '#82968a', brightRed: '#ffaaa1', brightGreen: '#c0e4ab', brightYellow: '#f2d89c', brightBlue: '#a8d4eb', brightMagenta: '#dfbfe8', brightCyan: '#a7e6d6', brightWhite: '#ffffff' } })
@@ -211,13 +227,17 @@ function TerminalScreen({ session, workspaceId, visible, focusTab, onExit }: { s
     })
     const input = terminal.onData(data => { if (pasting) queuedInput += data; else writeInput(data) })
     const resized = terminal.onResize(size => { if (started) bridge.resize(ptyId, size.cols, size.rows) })
-    const fitVisible = () => { if (host.current?.offsetWidth && host.current.offsetHeight) fit.fit() }
-    const observer = new ResizeObserver(fitVisible); observer.observe(host.current)
-    fitVisible()
+    const screen = host.current
+    // Changing columns reflows scrollback and resizes the PTY. Fit the shell
+    // at the final width after the panel follows the divider during the drag.
+    const observer = observeTerminalSize(screen, () => {
+      if (screen.offsetWidth && screen.offsetHeight) fit.fit()
+    })
+    observer.update()
     void bridge.start({ id: ptyId, workspaceId, profileId: session.profile.id, cols: terminal.cols, rows: terminal.rows }).then(() => {
       started = true
       if (disposed) void bridge.stop(ptyId)
-      else { fitVisible(); bridge.resize(ptyId, terminal.cols, terminal.rows); writeInput(startupInput); startupInput = '' }
+      else { observer.update(); bridge.resize(ptyId, terminal.cols, terminal.rows); writeInput(startupInput); startupInput = '' }
     }).catch(error => {
       if (disposed) return
       terminal.write(`\r\nCould not start ${session.profile.label}: ${String(error)}\r\nClose this tab and try a new terminal.\r\n`)
@@ -229,13 +249,15 @@ function TerminalScreen({ session, workspaceId, visible, focusTab, onExit }: { s
     }
   }, [session.id, session.profile.id, workspaceId])
   useEffect(() => {
-    if (!visible) return
+    if (!active) return
     const frame = requestAnimationFrame(() => {
       instance.current?.fit.fit()
       if (focusTab && document.activeElement?.id === `tab-${session.id}`) return
       instance.current?.terminal.focus()
     })
     return () => cancelAnimationFrame(frame)
-  }, [visible, focusTab, session.id])
-  return <div id={`screen-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="ambio-terminal__screen" ref={host} hidden={!visible} />
+  }, [active, focusTab, session.id])
+  return <div id={`screen-${session.id}`} role="tabpanel" aria-labelledby={`tab-${session.id}`} className="ambio-terminal__screen" hidden={!visible}>
+    <div ref={host} className="ambio-terminal__host" />
+  </div>
 }

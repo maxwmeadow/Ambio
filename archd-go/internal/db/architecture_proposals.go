@@ -624,7 +624,7 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		}
 	}
 	materializedID := uuid.NewString()
-	if err := yieldPlaceholderNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
+	if _, _, err := yieldRepositoryFrameNameTx(tx, workspaceID, parentID, system.Name, now); err != nil {
 		return false, err
 	}
 	if _, err := tx.Exec(`INSERT INTO systems(id,workspace_id,name,parent_id,source,description,depth,created_at,updated_at) VALUES(?,?,?,?,'agent',?,?,?,?)`, materializedID, workspaceID, system.Name, parentID, system.Description, system.Depth, now, now); err != nil {
@@ -646,7 +646,7 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		if parentID != nil {
 			containment = "part_of"
 		}
-		if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at) VALUES(?,?,'system',?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at`, workspaceID, materializedID, parentID, parentType, containment, systemLayout.PositionX, systemLayout.PositionY, systemLayout.Width, systemLayout.Height, systemLayout.Scale, systemLayout.InteriorScale, now); err != nil {
+		if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,placed_by) VALUES(?,?,'system',?,?,?,?,?,?,?,?,?,?,'auto') ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at,placed_by=excluded.placed_by`, workspaceID, materializedID, parentID, parentType, containment, systemLayout.PositionX, systemLayout.PositionY, systemLayout.Width, systemLayout.Height, systemLayout.Scale, systemLayout.InteriorScale, now); err != nil {
 			return false, err
 		}
 		wroteFloorLayout = true
@@ -680,7 +680,7 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 		}
 		if x != nil && y != nil && width != nil && height != nil && scale != nil && interiorScale != nil {
 			parentType := "system"
-			if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at) VALUES(?,?,'file',?,?,'part_of',?,?,?,?,?,?,?) ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at`, workspaceID, *fileID, materializedID, parentType, *x, *y, *width, *height, *scale, *interiorScale, now); err != nil {
+			if _, err := tx.Exec(`INSERT INTO floor_layouts(workspace_id,node_id,node_type,parent_node_id,parent_node_type,containment_kind,position_x,position_y,width,height,scale,interior_scale,updated_at,placed_by) VALUES(?,?,'file',?,?,'part_of',?,?,?,?,?,?,?,'auto') ON CONFLICT(workspace_id,node_type,node_id) DO UPDATE SET parent_node_id=excluded.parent_node_id,parent_node_type=excluded.parent_node_type,containment_kind=excluded.containment_kind,position_x=excluded.position_x,position_y=excluded.position_y,width=excluded.width,height=excluded.height,scale=excluded.scale,interior_scale=excluded.interior_scale,updated_at=excluded.updated_at,placed_by=excluded.placed_by`, workspaceID, *fileID, materializedID, parentType, *x, *y, *width, *height, *scale, *interiorScale, now); err != nil {
 				rows.Close()
 				return false, err
 			}
@@ -709,72 +709,6 @@ func approveArchitectureProposalSystemTx(tx *sql.Tx, proposalID, workspaceID str
 func bumpFloorLayoutRevisionTx(tx *sql.Tx, workspaceID string) error {
 	_, err := tx.Exec(`INSERT INTO floor_layout_revisions(workspace_id,revision) VALUES(?,1) ON CONFLICT(workspace_id) DO UPDATE SET revision=revision+1`, workspaceID)
 	return err
-}
-
-// pruneEmptyClassifierSystemsTx removes the provisional classifier scaffolding
-// that a reviewed proposal has superseded. Proposal memberships move files into
-// authored systems, but the old cluster tree can otherwise remain as empty
-// shells until a later live-clustering pass. That delayed cleanup is not code
-// drift and must not become a Morning Delta asking the user to review the map
-// they just approved.
-//
-// Delete empty leaves repeatedly so a classifier parent survives whenever it
-// still contains a file or any authored/classifier child. The systems delete
-// trigger removes their obsolete Floor layouts in the same transaction.
-// yieldPlaceholderNameTx moves a classifier placeholder out of the way of an
-// approved system that wants its name. Indexing names placeholders after
-// folders ("Tax" for tax/), and an agent naming the same responsibility the
-// obvious way then hit the unique-name index: finalize failed on the last
-// step of onboarding. The placeholder keeps its files under a suffixed name
-// until they move into the approved system, and is pruned once empty.
-func yieldPlaceholderNameTx(tx *sql.Tx, workspaceID string, parentID *string, name string, now int64) error {
-	parent := ""
-	if parentID != nil {
-		parent = *parentID
-	}
-	var placeholderID string
-	err := tx.QueryRow(`SELECT id FROM systems
-		WHERE workspace_id=? AND COALESCE(parent_id,'')=? AND name=? AND source IN ('cluster','directory')`,
-		workspaceID, parent, name).Scan(&placeholderID)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	suffix := " (auto)"
-	if len(placeholderID) >= 6 {
-		suffix = " (auto " + placeholderID[:6] + ")"
-	}
-	_, err = tx.Exec(`UPDATE systems SET name=?, updated_at=? WHERE id=?`, name+suffix, now, placeholderID)
-	return err
-}
-
-func pruneEmptyClassifierSystemsTx(tx *sql.Tx, workspaceID string) (int64, error) {
-	var total int64
-	for {
-		result, err := tx.Exec(`
-			DELETE FROM systems
-			WHERE workspace_id=?
-			  AND source IN ('cluster','directory')
-			  AND NOT EXISTS (
-				SELECT 1 FROM files WHERE files.system_id=systems.id
-			  )
-			  AND NOT EXISTS (
-				SELECT 1 FROM systems child WHERE child.parent_id=systems.id
-			  )`, workspaceID)
-		if err != nil {
-			return total, err
-		}
-		removed, err := result.RowsAffected()
-		if err != nil {
-			return total, err
-		}
-		total += removed
-		if removed == 0 {
-			return total, nil
-		}
-	}
 }
 
 func DecideArchitectureProposalSystem(database *sql.DB, proposalID, workspaceID, systemKey string, revision int, decision ArchitectureProposalDecision) (*ArchitectureProposalSystem, error) {
@@ -997,11 +931,7 @@ func FinalizeArchitectureProposal(database *sql.DB, proposalID, workspaceID stri
 	if err := recordProposalHostsTx(tx, workspaceID, systems); err != nil {
 		return nil, fmt.Errorf("record where systems run: %w", err)
 	}
-	prunedClassifierSystems, err := pruneEmptyClassifierSystemsTx(tx, workspaceID)
-	if err != nil {
-		return nil, fmt.Errorf("prune superseded classifier systems: %w", err)
-	}
-	if wroteFloorLayout || prunedClassifierSystems > 0 {
+	if wroteFloorLayout {
 		if err := bumpFloorLayoutRevisionTx(tx, workspaceID); err != nil {
 			return nil, err
 		}

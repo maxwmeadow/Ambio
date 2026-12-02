@@ -1,13 +1,17 @@
+import { CODEX_SIGN_IN_MESSAGE } from './codexProtocol.ts'
 import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
+import os from 'node:os'
 import { delimiter, join } from 'node:path'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess, MappingBinding } from '../src/shared/agentDelivery.ts'
 import { followCodexTranscript } from './codexTranscript.ts'
-import { attachedImagesNote, inlineImage } from './attachments.ts'
+import { attachedImagesNote } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
-import { commandLine, type CommandCall } from '../src/shared/agentCommands.ts'
+import type { CommandCall } from '../src/shared/agentCommands.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
+import { startClaudeSdk, claudeSdkOptions, type ClaudeSdkPlan } from './claudeAgentSdk.ts'
+import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agentFileTargets.ts'
 
 /**
  * How Ambio drives each agent CLI for one turn of a conversation.
@@ -19,7 +23,7 @@ import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
  * a host name.
  *
  * Continuing a session is an optimisation. The conversation itself is kept by
- * Ambio and handed to whichever agent claims the turn (get_inbox), so a host
+ * Ambio and put in the prompt of a turn that does not continue one, so a host
  * that cannot resume, or a resume that fails, loses nothing but the agent's
  * own working memory.
  */
@@ -32,6 +36,8 @@ export interface DriverTurn {
   hostId: string
   /** The turn's request ID, so the run's questions land on that turn. */
   messageId?: string
+  /** The conversation the turn belongs to; Ambio's MCP server tags each call with it. */
+  threadId?: string
   /** The project folder the run starts in. */
   cwd?: string
   mode: TurnMode
@@ -64,8 +70,7 @@ const modelFlag = (turn: DriverTurn): string[] => turn.model ? ['--model', turn.
 
 export interface DriverPlan {
   args: string[]
-  /** Sent to a streaming host once its first turn ends: the request that follows a command the person ran. */
-  followUp?: string
+  sdk?: ClaudeSdkPlan
   /** Written to the process's stdin, for hosts that read the prompt there. */
   stdin?: string
   /** A session ID Ambio chose, for hosts that let the caller name the session. */
@@ -76,7 +81,7 @@ export interface DriverPlan {
 export interface DriverOutput {
   sessionId?: string
   events: Array<Omit<DeliveryEvent, 'at'>>
-  /** The turn is over: a host that reads a stream (AgentDriver.stream) is then sent nothing more. */
+  /** The turn is over and accepts no more messages. */
   ended?: boolean
   /** The host has taken in the message Ambio sent with this ID. */
   delivered?: string
@@ -84,18 +89,6 @@ export interface DriverOutput {
   partial?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
-}
-
-/**
- * A host that keeps reading its stdin while a turn runs. The prompt is the
- * first line; more messages can join the running turn, and the turn can be
- * interrupted without killing the process, which keeps its session whole.
- */
-export interface DriverStream {
-  /** One line that sends the agent a message; the host acknowledges `id` (DriverOutput.delivered). */
-  message(text: string, id: string): string
-  /** One line that asks the running turn to stop. */
-  interrupt(): string
 }
 
 export interface AgentDriver {
@@ -118,14 +111,15 @@ export interface AgentDriver {
   acpAuthentication?: 'grok'
   /** Muse Session Protocol over muse serve. */
   muse?: boolean
-  /** The host reads its turn as a stream on stdin, kept open until read() says the turn has ended. */
-  stream?: DriverStream
+  /** A transport that owns the wire protocol and starts the process through the runner. */
+  startProtocol?: typeof startClaudeSdk
   /** The access levels this host can be run at (DriverTurn.access); unset is full access only. */
   access?: AgentAccess[]
   /** Check local prerequisites before spawning, without widening permissions. */
   preflight?(mode: TurnMode, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void
   plan(turn: DriverTurn): DriverPlan
   read(line: string): DriverOutput
+  readMessage?: typeof readClaudeMessage
   /** What a line of the host's error output means, for hosts that explain a failed turn there. */
   readError?(line: string): DriverOutput
   /**
@@ -134,6 +128,34 @@ export interface AgentDriver {
    * the stop. Best effort: it reports nothing rather than failing the turn.
    */
   follow?(session: { sessionId: string, since: number, env: NodeJS.ProcessEnv, report: (event: DriverOutput['events'][number]) => void, note: (text: string) => void }): () => void
+  /** The name the host's own app gave the session, when it keeps one. Best effort. */
+  sessionTitle?(sessionId: string, env: NodeJS.ProcessEnv): string | undefined
+}
+
+/**
+ * The title Claude Code gives a session (an "ai-title" record in its
+ * transcript, under ~/.claude/projects), when it wrote one; the latest wins.
+ */
+export function claudeSessionTitle(sessionId: string, env: NodeJS.ProcessEnv = process.env, home = os.homedir()): string | undefined {
+  if (!/^[0-9a-f-]{8,64}$/i.test(sessionId)) return undefined
+  const projects = join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'projects')
+  let folders: string[]
+  try { folders = fs.readdirSync(projects) } catch { return undefined }
+  for (const folder of folders) {
+    const file = join(projects, folder, `${sessionId}.jsonl`)
+    let text: string
+    try { text = fs.readFileSync(file, 'utf8') } catch { continue }
+    let title: string | undefined
+    for (const line of text.split('\n')) {
+      if (!line.includes('"ai-title"')) continue
+      try {
+        const record = JSON.parse(line)
+        if (record?.type === 'ai-title' && typeof record.aiTitle === 'string' && record.aiTitle.trim()) title = record.aiTitle
+      } catch { /* a line being written */ }
+    }
+    return title
+  }
+  return undefined
 }
 
 const NOTHING: DriverOutput = { events: [] }
@@ -166,16 +188,15 @@ function parse(line: string): Record<string, any> | null {
 }
 
 /**
- * The Ambio MCP server's environment for one turn. The run message id exposes
- * a host permission hook, not ordinary turn identity, so only Claude Code gets
- * it - except on a mapping turn, where it binds the attempt to its request and
- * travels with the attempt's scoped credential (the server then withholds the
- * permission hook).
+ * The Ambio MCP server's environment for one turn: its project, the
+ * conversation its calls belong to (so each call moves that session's cursor,
+ * not another session's of the same agent), and on a mapping turn the attempt
+ * and its scoped credential.
  */
-export function mcpEnvironment(hostId: string, workspaceId: string, messageId?: string, mapping?: MappingBinding): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
-    ...((hostId === 'claude-code' || mapping) && messageId ? { AMBIO_RUN_MESSAGE_ID: messageId } : {}),
+    ...(threadId ? { AMBIO_THREAD_ID: threadId } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -183,7 +204,7 @@ export function mcpEnvironment(hostId: string, workspaceId: string, messageId?: 
 function mcpServer(turn: DriverTurn) {
   return {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
-    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.messageId, turn.mapping),
+    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping),
   }
 }
 
@@ -221,23 +242,20 @@ function toolTarget(input: unknown): string {
 }
 
 // Agents Ambio runs are given as much access as each one allows: nobody is at
-// their keyboard to approve a step, and a refused step ends the turn. A build
-// runs unrestricted. Ask and Propose may run any command (searching, listing,
-// tests) but have their file-editing tools switched off where the agent can
-// do that; the turn's contract tells them not to change anything. Each
-// destination's guide says what this means for it. Claude Code also runs at
-// the access level the user chooses (claudePermissions); full access is its
-// default too.
+// their keyboard to approve a step, and a refused step ends the turn. A turn
+// is not told what kind of work it is (DECISIONS 2026-11-23): the agent works
+// out from the request whether to answer, plan or change code, at the access
+// level the person chose where the agent offers levels. A /plan turn (mode
+// 'propose') may run any command (searching, listing, tests) but has its
+// file-editing tools switched off where the agent can do that, and is told to
+// plan without changing anything. Each destination's guide says what this
+// means for it.
 
-// Claude Code reads stream-json on stdin (Claude Code 2.1): a message sent
-// while a turn runs joins that turn, each message is echoed back with its
-// uuid once taken in (--replay-user-messages), and an interrupt ends the turn
-// with the session intact. Closing stdin lets it finish what it was sent and exit.
 // Each tool call is one activity item (`claude:<tool_use id>`): its result
 // replaces it with how it went, a command's output and exit code, and an
 // edit's diff. Claude 2.1.198 reports a failed command as an error result
 // beginning "Exit code N" and an edit's change as `tool_use_result.structuredPatch`.
-const claudeTools = new Map<string, { text: string; name: string; diff?: string; input?: string }>()
+const claudeTools = new Map<string, Pick<DeliveryEvent, 'text' | 'diff' | 'input' | 'fileTargets'> & { name: string }>()
 const COMMAND_TOOLS = new Set(['Bash', 'PowerShell'])
 const EDIT_TOOLS = new Set(['Edit', 'MultiEdit', 'Write', 'NotebookEdit'])
 
@@ -277,8 +295,9 @@ function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'>
   const input = claudeInput(name, block.input)
   if (typeof block.id !== 'string') return { kind: 'tool', text, ...(input ? { input } : {}) }
   if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
-  claudeTools.set(block.id, { text, name, ...(diff ? { diff } : {}), ...(input ? { input } : {}) })
-  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...(diff ? { diff } : {}), ...(input ? { input } : {}) }
+  const files = nativeFileTargets(name, block.input)
+  claudeTools.set(block.id, { text, name, ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) })
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'inProgress', ...(diff ? { diff } : {}), ...(input ? { input } : {}), ...(files.length ? { fileTargets: files } : {}) }
 }
 
 function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | undefined {
@@ -297,6 +316,7 @@ function claudeToolResult(block: any, detail: any): Omit<DeliveryEvent, 'at'> | 
   return {
     // A failed call stays a step, marked failed, beside the calls around it.
     id: `claude:${block.tool_use_id}`, kind: 'tool', text: known.text, status: failed ? 'failed' : 'completed',
+    ...(known.fileTargets ? { fileTargets: known.fileTargets } : {}),
     ...(known.input ? { input: known.input } : {}),
     ...(command && content.trim() ? { output: keep(content.replace(/^Exit code \d+\n?/, ''), 16000) } : {}),
     ...(!command && failed && content.trim() ? { output: keep(content, 4000) } : {}),
@@ -316,116 +336,80 @@ export function claudeUsage(usage: any): DeliveryUsage | undefined {
   return { inputTokens: input, cachedInputTokens: cached, outputTokens: output, reasoningOutputTokens: 0, totalTokens: input + output }
 }
 
-const claudeStream: DriverStream & { opening: (text: string, id: string, attachments?: Attachment[]) => string } = {
-  message: (text, id) => JSON.stringify({ type: 'user', message: { role: 'user', content: text }, parent_tool_use_id: null, session_id: '', uuid: id }),
-  // The opening message carries attached images as image blocks (Claude Code
-  // 2.1 stream-json); one too large or of a kind it cannot read stays a path.
-  opening: (text, id, attachments = []) => {
-    const images = attachments.filter(item => item.kind === 'image').flatMap(item => { const image = inlineImage(item.path); return image ? [image] : [] })
-    if (!images.length) return claudeStream.message(text, id)
-    const content = [
-      { type: 'text', text: text + attachedImagesNote(images.length) },
-      ...images.map(image => ({ type: 'image', source: { type: 'base64', media_type: image.mimeType, data: image.data } })),
-    ]
-    return JSON.stringify({ type: 'user', message: { role: 'user', content }, parent_tool_use_id: null, session_id: '', uuid: id })
-  },
-  interrupt: () => JSON.stringify({ type: 'control_request', request_id: randomUUID(), request: { subtype: 'interrupt' } }),
-}
-
-/**
- * The turn's access level as Claude Code's own permission mode. Below full
- * access, what Claude would ask is asked in the conversation: Ambio's server
- * answers Claude's permission prompts (approve_action, the archd permission
- * desk). Headless, Claude 2.1.198 asks for edits and commands in `default`,
- * for commands in `acceptEdits`, and in `auto` runs ordinary steps itself and
- * refuses those its classifier flags. At full access the prompt tool is still
- * named, for Claude's questions: AskUserQuestion is offered only with one, and
- * goes to it in every mode, while nothing else does in `bypassPermissions`
- * (both seen with 2.1.198). A mapping turn is always full access, asks
- * nothing, and its server offers no approve_action.
- */
-function claudePermissions(turn: DriverTurn): string[] {
-  const mode = turn.mapping ? 'bypassPermissions'
-    : turn.access === 'ask' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
-  const asks = !turn.mapping && (mode !== 'bypassPermissions' || !!turn.messageId)
-  // Ambio's own tools are how the turn is claimed and answered; they never ask.
-  return ['--permission-mode', mode, ...(asks ? ['--permission-prompt-tool', 'mcp__ambio__approve_action', '--allowedTools', 'mcp__ambio'] : [])]
-}
-
 const claudeCode: AgentDriver = {
   resumable: true,
-  stream: claudeStream,
+  startProtocol: startClaudeSdk,
+  readMessage: readClaudeMessage,
+  sessionTitle: (sessionId, env) => claudeSessionTitle(sessionId, env),
   access: ['ask', 'edits', 'auto', 'full'],
   plan(turn) {
-    // The session is named up front, so a turn that is stopped before it
-    // prints anything can still be continued.
+    // Name a new session before launch so an early Stop retains its ID.
     const sessionId = turn.resume ? undefined : randomUUID()
-    const building = turn.mode === 'build'
     return {
+      args: [],
       sessionId,
-      // A command the person called runs first (Claude Code reads "/name args"
-      // only at the start of a message); Ambio's request follows once it ends.
-      ...(turn.command
-        ? { stdin: `${claudeStream.message(commandLine(turn.command), randomUUID())}\n`, followUp: `${claudeStream.opening(turn.prompt, randomUUID(), turn.attachments)}\n` }
-        : { stdin: `${claudeStream.opening(turn.prompt, randomUUID(), turn.attachments)}\n` }),
-      args: [
-        '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--replay-user-messages',
-        ...(turn.resume ? ['--resume', turn.resume] : ['--session-id', sessionId!]),
-        // Text arrives as it is written (stream_event deltas), as well as whole.
-        '--include-partial-messages',
-        ...modelFlag(turn),
-        // Claude Code steps a level the model lacks down to the highest it has.
-        ...(turn.effort ? ['--effort', turn.effort] : []),
-        ...claudePermissions(turn),
-        // The user's own MCP servers load beside Ambio's, which is named here
-        // and so wins over an "ambio" entry in their settings (Claude Code
-        // 2.1.198). A mapping turn holds a scoped credential and uses only Ambio.
-        ...(turn.mapping ? ['--strict-mcp-config'] : []),
-        '--mcp-config', JSON.stringify({ mcpServers: mcpServers(turn) }),
-        // A question or a proposal loses the tools that write files, at every
-        // level (deny rules hold even when bypassing).
-        ...(building ? [] : ['--disallowedTools', 'Edit,Write,MultiEdit,NotebookEdit']),
-      ],
+      sdk: {
+        prompt: turn.prompt, command: turn.command, attachments: turn.attachments,
+        options: claudeSdkOptions(turn, sessionId, mcpServers(turn)),
+      },
     }
   },
   read(line) {
-    const message = parse(line)
-    if (!message) return NOTHING
-    const sessionId = typeof message.session_id === 'string' ? message.session_id : undefined
-    if (message.type === 'user' && message.isReplay && typeof message.uuid === 'string') return { sessionId, delivered: message.uuid, events: [] }
-    // A tool's result comes back as a user message; it completes its call's item.
-    if (message.type === 'user' && Array.isArray(message.message?.content)) {
-      return { sessionId, events: message.message.content.flatMap((block: any) => block?.type === 'tool_result' ? [claudeToolResult(block, message.tool_use_result)].filter(event => !!event) : []) }
+    return readClaudeMessage(parse(line))
+  },
+}
+
+export function readClaudeMessage(message: any): DriverOutput {
+  if (!message) return NOTHING
+  const sessionId = typeof message.session_id === 'string' ? message.session_id : undefined
+  if (message.type === 'user' && message.isReplay && typeof message.uuid === 'string') return { sessionId, delivered: message.uuid, events: [] }
+  // A tool's result comes back as a user message; it completes its call's item.
+  if (message.type === 'user' && Array.isArray(message.message?.content)) {
+    return { sessionId, events: message.message.content.flatMap((block: any) => block?.type === 'tool_result' ? [claudeToolResult(block, message.tool_use_result)].filter(event => !!event) : []) }
+  }
+  // The main agent's text as it is written; the whole message follows as `assistant`.
+  if (message.type === 'stream_event') {
+    const event = message.event
+    return !message.parent_tool_use_id && event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string'
+      ? { sessionId, partial: event.delta.text, events: [] } : { sessionId, events: [] }
+  }
+  if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
+    const authText = message.message.content.find((block: any) => block?.type === 'text' && claudeNeedsSignIn(block.text))?.text
+    if (message.error === 'authentication_failed' && authText) {
+      return { sessionId, events: [{ kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' }] }
     }
-    // The main agent's text as it is written; the whole message follows as `assistant`.
-    if (message.type === 'stream_event') {
-      const event = message.event
-      return !message.parent_tool_use_id && event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string'
-        ? { sessionId, partial: event.delta.text, events: [] } : { sessionId, events: [] }
-    }
-    if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
-      // A subagent's words belong to its own transcript; what it does is
-      // still this turn's work, so its tool calls are shown, marked as its.
-      if (message.parent_tool_use_id) {
-        return {
-          sessionId,
-          events: message.message.content.filter((block: any) => block?.type === 'tool_use').map((block: any) => claudeToolUse(block, true)),
-        }
-      }
+    // A subagent's words belong to its own transcript; what it does is
+    // still this turn's work, so its tool calls are shown, marked as its.
+    if (message.parent_tool_use_id) {
       return {
         sessionId,
-        events: message.message.content.flatMap((block: any) => {
-          if (block?.type === 'text' && block.text?.trim()) return [{ kind: 'text' as const, text: prose(block.text) }]
-          // A thinking block carries its text when the model shows it; some leave it empty.
-          if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) return thinkingEvents(block.thinking)
-          if (block?.type === 'tool_use') return [claudeToolUse(block, false)]
-          return []
-        }),
+        events: message.message.content.filter((block: any) => block?.type === 'tool_use').map((block: any) => claudeToolUse(block, true)),
       }
     }
-    if (message.type === 'result') return { sessionId, ended: true, ...(claudeUsage(message.usage) ? { usage: claudeUsage(message.usage) } : {}), events: message.is_error ? [{ kind: 'error', text: prose(String(message.result || message.subtype || 'The run ended with an error.')) }] : [] }
-    return { sessionId, events: [] }
-  },
+    return {
+      sessionId,
+      events: message.message.content.flatMap((block: any) => {
+        if (block?.type === 'text' && block.text?.trim()) return [{ kind: 'text' as const, text: prose(block.text) }]
+        // A thinking block carries its text when the model shows it; some leave it empty.
+        if (block?.type === 'thinking' && typeof block.thinking === 'string' && block.thinking.trim()) return thinkingEvents(block.thinking)
+        if (block?.type === 'tool_use') return [claudeToolUse(block, false)]
+        return []
+      }),
+    }
+  }
+  if (message.type === 'result') {
+    const usage = claudeUsage(message.usage)
+    const text = prose(String(message.result || message.errors?.join('\n') || message.subtype || 'The run ended with an error.'))
+    const auth = claudeNeedsSignIn(text)
+    return { sessionId, ended: true, usage, events: message.is_error ? [
+      auth ? { kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' } : { kind: 'error', text },
+    ] : [] }
+  }
+  return { sessionId, events: [] }
+}
+
+export function claudeNeedsSignIn(text: unknown): boolean {
+  return typeof text === 'string' && /\bnot (?:logged|signed) in\b|please run \/login/i.test(text)
 }
 
 /**
@@ -460,6 +444,7 @@ export function thinkingEvents(text: unknown): DriverOutput['events'] {
 
 /** Cursor streams thinking in pieces; each session's is said whole when it completes. */
 const cursorThinking = new Map<string, string>()
+const antigravityToolSteps = new Map<string, Omit<DeliveryEvent, 'at'>>()
 
 const codex: AgentDriver = {
   resumable: true,
@@ -486,7 +471,6 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.command=${JSON.stringify(server.command)}`,
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
-      ...(turn.messageId ? ['-c', `mcp_servers.ambio.env.AMBIO_RUN_MESSAGE_ID=${JSON.stringify(turn.messageId)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
       // Ambio tools keeps Codex's own approvals: they are other people's tools.
@@ -529,15 +513,29 @@ const codex: AgentDriver = {
     const message = parse(line)
     if (!message) return NOTHING
     if (message.type === 'thread.started' && typeof message.thread_id === 'string') return { sessionId: message.thread_id, events: [] }
-    if (message.type === 'turn.failed' || message.type === 'error') return { events: [{ kind: 'error', text: prose(String(message.error?.message ?? message.message ?? 'The turn failed.')) }] }
+    if (message.type === 'turn.failed' || message.type === 'error') {
+      const text = String(message.error?.message ?? message.message ?? 'The turn failed.')
+      if (message.type === 'turn.failed' && /^unexpected status 401 Unauthorized:/i.test(text)) {
+        return { events: [{ kind: 'error', text: CODEX_SIGN_IN_MESSAGE, signIn: 'codex' }] }
+      }
+      return { events: [{ kind: 'error', text: prose(text) }] }
+    }
     const item = message.type === 'item.completed' || message.type === 'item.started' ? message.item : undefined
     if (!item) return NOTHING
     const finished = message.type === 'item.completed'
     if (item.type === 'agent_message' && finished && item.text?.trim()) return { events: [{ kind: 'text', text: prose(item.text) }] }
     if (item.type === 'reasoning' && finished && item.text?.trim()) return { events: thinkingEvents(item.text) }
-    if (item.type === 'command_execution' && !finished) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}` }] }
-    if (item.type === 'mcp_tool_call' && !finished) return { events: [{ kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server ?? 'MCP'} · ${item.tool ?? 'tool'}` }] }
-    if (item.type === 'file_change' && finished && Array.isArray(item.changes)) return { events: [{ kind: 'tool', text: `Edit · ${clip(item.changes.map((change: any) => change?.path).filter(Boolean).join(', '), 1000)}` }] }
+    if (item.type === 'command_execution') {
+      const files = commandReadTargets(item.command_actions ?? item.parsed_cmd)
+      if (!finished || item.id || files.length) return { events: [{ kind: 'tool', text: `Shell · ${clip(String(item.command ?? ''), 1000)}`,
+        ...(item.id ? { id: item.id } : {}), status: !finished ? 'inProgress' : item.exit_code === 0 ? 'completed' : 'failed',
+        ...(files.length ? { fileTargets: files } : {}) }] }
+    }
+    if (item.type === 'mcp_tool_call' && (item.id || !finished)) return { events: [{
+      kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server ?? 'MCP'} · ${item.tool ?? 'tool'}`,
+      ...(item.id ? { id: item.id, status: item.status ?? (finished ? item.error ? 'failed' : 'completed' : 'inProgress') } : {}),
+    }] }
+    if (item.type === 'file_change' && finished && Array.isArray(item.changes)) return { events: [{ kind: 'tool', text: `Edit · ${clip(item.changes.map((change: any) => change?.path).filter(Boolean).join(', '), 1000)}`, ...(item.status ? { status: item.status } : {}), fileTargets: patchFileTargets(item.changes) }] }
     return NOTHING
   },
   // In code mode a script that only works on data in memory prints nothing on
@@ -545,7 +543,7 @@ const codex: AgentDriver = {
   follow: session => followCodexTranscript(session),
 }
 
-/** Copilot CLI: everything for a build; every tool but writing files otherwise. */
+/** Copilot CLI: everything for a turn; every tool but writing files for a /plan turn. */
 const copilotAccess = (turn: DriverTurn): string[] => turn.mode === 'build'
   ? ['--yolo']
   : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
@@ -555,10 +553,10 @@ const COPILOT_IMAGE = /\.(png|jpe?g|gif|webp|heic|heif)$/i
 /** Attached images for Copilot's print mode; ACP turns get them from acpPrompt. */
 const copilotImages = (turn: DriverTurn) => (turn.attachments ?? []).filter(item => item.kind === 'image' && COPILOT_IMAGE.test(item.path))
 
+const copilotCalls = new Map<string, Omit<DeliveryEvent, 'at'>>()
+
 const copilotCli: AgentDriver = {
-  // Copilot's print mode does not report the session it ran in. Its ACP
-  // server (a public preview) keeps sessions, so that is tried first and
-  // print mode is what a turn falls back to.
+  // ACP keeps sessions, so it is tried first. Print mode is the fallback.
   resumable: true,
   // Copilot's ACP server does not load MCP servers a client names in
   // session/new (copilot 1.0.98: the session had none of Ambio's tools), so
@@ -572,12 +570,36 @@ const copilotCli: AgentDriver = {
         ...modelFlag(turn),
         '--additional-mcp-config', JSON.stringify({ mcpServers: mcpServers(turn, { tools: ['*'] }) }),
         ...copilotAccess(turn),
-        '--no-ask-user',
+        '--no-ask-user', '--output-format', 'json',
       ],
     }
   },
   read(line) {
-    return line.trim() ? { events: [{ kind: 'text', text: prose(line) }] } : NOTHING
+    const message = parse(line)
+    if (!message) return line.trim() ? { events: [{ kind: 'text', text: prose(line) }] } : NOTHING
+    const data = message.data ?? {}
+    if (message.type === 'assistant.message_delta' && typeof data.deltaContent === 'string') return { partial: data.deltaContent, events: [] }
+    if (message.type === 'assistant.message' && typeof data.content === 'string' && data.content.trim()) return { events: [{ kind: 'text', text: prose(data.content) }] }
+    if (typeof data.toolCallId !== 'string') return NOTHING
+    const id = `copilot:${data.toolCallId}`
+    if (message.type === 'tool.execution_start') {
+      const name = typeof data.toolName === 'string' ? data.toolName : 'Tool'
+      const title = [name, toolTarget(data.arguments)].filter(Boolean).join(' · ')
+      const targets = nativeFileTargets(name === 'view' ? 'read' : name, data.arguments)
+      const input = data.arguments && Object.keys(data.arguments).length ? keep(JSON.stringify(data.arguments, null, 2), 8000) : undefined
+      const event = { id, kind: 'tool' as const, text: title, status: 'inProgress', input, fileTargets: targets }
+      if (copilotCalls.size >= 500) copilotCalls.delete(copilotCalls.keys().next().value!)
+      copilotCalls.set(id, event)
+      return { events: [event] }
+    }
+    if (message.type === 'tool.execution_complete') {
+      const call = copilotCalls.get(id)
+      if (!call) return NOTHING
+      copilotCalls.delete(id)
+      const output = data.result?.content ?? data.error?.message
+      return { events: [{ ...call, status: data.success === false ? 'failed' : 'completed', ...(typeof output === 'string' ? { output: keep(output, 16000) } : {}) }] }
+    }
+    return NOTHING
   },
 }
 
@@ -619,10 +641,16 @@ const cursorCli: AgentDriver = {
       cursorThinking.delete(key)
       return { sessionId, events: thinkingEvents(text) }
     }
-    if (message.type === 'tool_call' && message.subtype === 'started') {
+    if (message.type === 'tool_call' && ['started', 'completed'].includes(message.subtype)) {
       const call = message.tool_call ?? {}
       const name = Object.keys(call)[0] ?? 'tool'
-      return { sessionId, events: [{ kind: 'tool', text: [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ') }] }
+      const text = [name.replace(/ToolCall$/, ''), toolTarget(call[name]?.args)].filter(Boolean).join(' · ')
+      const id = typeof message.call_id === 'string' ? `cursor:${message.call_id}` : undefined
+      const files = nativeFileTargets(name, call[name]?.args)
+      if (message.subtype === 'started') return { sessionId, events: [{ kind: 'tool', text, ...(id ? { id, status: 'inProgress', ...(files.length ? { fileTargets: files } : {}) } : {}) }] }
+      const result = call[name]?.result
+      if (!id && (!files.length || !result || (result.success === undefined && !result.error))) return { sessionId, events: [] }
+      return { sessionId, events: [{ kind: 'tool', text, id, status: result?.error || result?.success === false ? 'failed' : 'completed', ...(files.length ? { fileTargets: files } : {}) }] }
     }
     if (message.type === 'result' && message.is_error) return { sessionId, events: [{ kind: 'error', text: prose(String(message.result ?? 'The run ended with an error.')) }] }
     return { sessionId, events: [] }
@@ -658,7 +686,7 @@ const antigravityCli: AgentDriver = {
       // The folder is named as the workspace: print mode otherwise has none,
       // and the project's .agents/mcp_config.json is never loaded.
       // Its print mode cannot ask, so without this any command ends the turn.
-      // Nothing narrower exists: Ask and Propose rely on the turn's contract.
+      // Nothing narrower exists: a /plan turn relies on its instruction.
       args: ['-p', turn.prompt, '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions', ...(turn.cwd ? ['--add-dir', turn.cwd] : []), ...(turn.resume ? ['--conversation', turn.resume] : []), ...modelFlag(turn)],
       // Closed at once: agy reads stdin even when the prompt is an argument.
       stdin: undefined,
@@ -690,10 +718,18 @@ const antigravityCli: AgentDriver = {
     if (event !== 'step_update') return { sessionId, events: [] }
     const kind = String(payload.step_type ?? payload.type ?? '')
     const state = String(payload.state ?? payload.status ?? '')
-    // A step is reported once, when it begins (or when nothing says it has a state).
+    // A step without a reported phase still has a label in the transcript.
     const beginning = !state || /^active$|start|pending|running/i.test(state)
     if (kind === 'tool') {
-      if (!beginning) return { sessionId, events: [] }
+      const stepId = sessionId && Number.isInteger(payload.step_index) ? `agy:${sessionId}:${payload.step_index}` : undefined
+      if (!beginning) {
+        const started = stepId ? antigravityToolSteps.get(stepId) : undefined
+        if (!started || !stepId) return { sessionId, events: [] }
+        const failed = !!payload.error || !!payload.tool_info?.error || /fail|error|cancel|reject/i.test(state)
+        const status = failed ? 'failed' : /^(done|completed|success)$/i.test(state) ? 'completed' : undefined
+        if (status) antigravityToolSteps.delete(stepId)
+        return { sessionId, events: status ? [{ ...started, status }] : [] }
+      }
       let name = String(payload.tool_name ?? payload.tool_info?.name ?? payload.tool?.name ?? payload.name ?? 'tool')
       const parameters = payload.tool_info?.parameters ?? payload.tool?.args ?? payload.args ?? payload.input
       let target = ''
@@ -711,7 +747,18 @@ const antigravityCli: AgentDriver = {
           : typeof parameters.command === 'string' ? clip(parameters.command, 1000) : ''
         target = command || toolTarget(parameters)
       }
-      return { sessionId, events: [{ kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }] }
+      const event: Omit<DeliveryEvent, 'at'> = { kind: 'tool', text: [name, target].filter(Boolean).join(' · ') }
+      const files = nativeFileTargets(name, parameters)
+      if (stepId) {
+        if (antigravityToolSteps.size >= 500) antigravityToolSteps.delete(antigravityToolSteps.keys().next().value!)
+        const prior = antigravityToolSteps.get(stepId)
+        event.id = stepId
+        if (prior && !parameters) event.text = prior.text
+        event.status = /pending/i.test(state) ? 'pending' : state ? 'inProgress' : prior?.status
+        if (files.length || prior?.fileTargets) event.fileTargets = files.length ? files : prior?.fileTargets
+        antigravityToolSteps.set(stepId, event)
+      }
+      return { sessionId, events: [event] }
     }
     // agy 1.4 reports only how many thinking tokens a step used; a build that
     // sends the thinking itself is shown like the other agents'.
@@ -757,7 +804,7 @@ const DRIVERS: Record<string, AgentDriver> = {
       const found = (env[pathKey] ?? '').split(delimiter).filter(Boolean).some(directory => {
         try { const file = join(directory, 'bwrap'); fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile() } catch { return false }
       })
-      if (!found) throw new Error('Grok Ask, Propose and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again. Ambio has kept the read-only sandbox enabled.')
+      if (!found) throw new Error('Grok /plan turns and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again. Ambio has kept the read-only sandbox enabled.')
     },
     plan: turn => ({ args: ['--sandbox', turn.mode === 'build' ? 'off' : 'read-only', 'agent', '--no-leader', ...modelFlag(turn), 'stdio'] }),
     readError: line => /bwrap.*(?:failed|not found)|could not apply.*sandbox|Refusing to start.*(?:unprotected|protections missing)/i.test(line)
@@ -803,12 +850,12 @@ export const DRIVER_CLI_NAMES: Record<string, string[]> = {
 }
 
 /**
- * Codex's sandbox for a turn. A question or a proposal runs any command but
- * cannot write (read-only); a build has full access. On Windows Codex's
- * read-only sandbox cannot start a shell at all ("helper_unknown_error: setup
- * refresh had errors"), which left a question or a proposal unable to read a
- * single source file, so there every mode runs with full access and the turn's
- * instructions - not the sandbox - keep a question or proposal from editing.
+ * Codex's sandbox for a turn. A /plan turn (or Codex's own /review) runs any
+ * command but cannot write (read-only); any other turn has full access. On
+ * Windows Codex's read-only sandbox cannot start a shell at all
+ * ("helper_unknown_error: setup refresh had errors"), which left a plan unable
+ * to read a single source file, so there every turn runs with full access and
+ * the plan's instruction - not the sandbox - keeps it from editing.
  */
 export function codexSandbox(mode: string | undefined, platform: NodeJS.Platform = process.platform): 'read-only' | 'danger-full-access' {
   return mode === 'build' || platform === 'win32' ? 'danger-full-access' : 'read-only'

@@ -6,8 +6,8 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { ChatProviders, providerUrl } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
-import { chatAgentConfig, normalizeChatMessages } from './agentChat.ts'
-import { chatContextWindow } from '../src/shared/agentChat.ts'
+import { chatAgentConfig, chatInstructionFiles, chatSystemPrompt, chatTitle, normalizeChatMessages } from './agentChat.ts'
+import { CHAT_MODES, chatContextWindow } from '../src/shared/agentChat.ts'
 
 const secure = { available: () => true, encrypt: value => Buffer.from(`encrypted:${value}`), decrypt: value => value.toString().slice(10) }
 const ephemeral = { available: () => false, encrypt: () => { throw Error('Unavailable') }, decrypt: () => { throw Error('Unavailable') } }
@@ -71,23 +71,52 @@ test('credential proxy redacts upstream credential echoes across stream chunks',
   assert.equal(await response.text(), 'data: before [redacted] after\n\n')
 })
 
-test('Ask denies shell, edits, delegation and all unknown tools; Build requests approvals', () => {
-  const ask = chatAgentConfig('ask').permission
-  assert.equal(ask['*'], 'deny'); assert.equal(ask.read, 'allow'); assert.equal(ask.ambio_get_architecture, 'allow')
-  assert.equal(ask.bash, undefined); assert.equal(ask.edit, undefined); assert.equal(ask.task, undefined)
+test('a /plan turn denies shell, edits, delegation and unknown tools; any other turn asks before changing anything', () => {
+  const plan = chatAgentConfig('propose').permission
+  assert.equal(plan['*'], 'deny'); assert.equal(plan.read, 'allow'); assert.equal(plan.ambio_get_architecture, 'allow')
+  assert.equal(plan.bash, undefined); assert.equal(plan.edit, undefined); assert.equal(plan.task, undefined)
+  assert.equal(plan.ambio_edit_sheet, 'allow')
   const build = chatAgentConfig('build').permission
   assert.equal(build['*'], 'ask'); assert.equal(build.external_directory, 'deny'); assert.equal(build.task, 'deny')
-  assert.equal(build.ambio_reply_to_canvas, 'allow'); assert.equal(ask.ambio_reply_to_canvas, undefined)
-  assert.equal(build.ambio_edit_sheet, undefined); assert.equal(build.ambio_edit_systems, undefined)
+  // Ambio opens and closes each turn's work session; agents never declare it.
+  assert.equal(build.ambio_start_work, undefined); assert.equal(build.ambio_update_work, undefined)
+  // Ambio records each turn's answer itself; there is no inbox to claim or reply through.
+  assert.equal(build.ambio_get_inbox, undefined); assert.equal(build.ambio_reply_to_canvas, undefined)
+  // Any turn may plan on the map, which changes no code.
+  assert.equal(build.ambio_edit_sheet, 'allow'); assert.equal(build.ambio_edit_systems, 'allow')
+  // There is no Ask agent any more, and neither prompt tells the agent what kind of work it is.
+  assert.deepEqual(CHAT_MODES, ['propose', 'build'])
+  assert.equal(chatAgentConfig('build').prompt, undefined)
+  assert.doesNotMatch(chatSystemPrompt('build'), /Implement only|read-only discussion|This is a/)
+})
+
+test('chat agents keep the OpenCode coding prompt and carry the Ambio rules per message', () => {
+  for (const [mode, mapping] of [['propose'], ['build'], ['propose', true]]) assert.equal(chatAgentConfig(mode, mapping).prompt, undefined)
+  assert.match(chatSystemPrompt('propose'), /They asked for a plan first\. Do not modify files/)
+  assert.match(chatSystemPrompt('build'), /Do what the person asks, whether that is an answer, a plan or a change/)
+  assert.match(chatSystemPrompt('propose', true), /FINAL action/)
+})
+
+test('the project instruction file is the first OpenCode would read, by absolute path', t => {
+  const root = fixture(t)
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'AGENTS.md')])
+  fs.writeFileSync(path.join(root, 'CONTEXT.md'), 'context')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CONTEXT.md')])
+  fs.writeFileSync(path.join(root, 'CLAUDE.md'), 'claude')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CLAUDE.md')])
+  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'agents')
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'AGENTS.md')])
+  fs.rmSync(path.join(root, 'AGENTS.md')); fs.mkdirSync(path.join(root, 'AGENTS.md'))
+  assert.deepEqual(chatInstructionFiles(root), [path.join(root, 'CLAUDE.md')], 'a folder is not an instruction file')
 })
 
 test('every Ambio tool the chat agents pre-allow is one the MCP server advertises', () => {
   // A misspelt permission silently falls back to '*', so check the names.
   const source = fs.readFileSync(new URL('../mcp/ambio-mcp.ts', import.meta.url), 'utf8').replace(/\r\n/g, '\n')
-  const core = source.slice(source.indexOf('const CORE_TOOLS = ['), source.indexOf('const DEBUG_PROFILE_TOOLS = ['))
+  const core = source.slice(source.indexOf('const CORE_TOOLS = ['), source.indexOf('const MAPPING_EDIT_SYSTEMS = {'))
   const advertised = new Set([...core.matchAll(/^    name: '([^']+)',$/gm)].map(match => `ambio_${match[1]}`))
   assert.ok(advertised.size > 0)
-  for (const mode of ['ask', 'propose', 'build']) for (const name of Object.keys(chatAgentConfig(mode).permission).filter(key => key.startsWith('ambio_'))) assert.ok(advertised.has(name), `${mode}: ${name} is not an advertised tool`)
+  for (const mode of CHAT_MODES) for (const name of Object.keys(chatAgentConfig(mode).permission).filter(key => key.startsWith('ambio_'))) assert.ok(advertised.has(name), `${mode}: ${name} is not an advertised tool`)
 })
 
 test('context windows default per provider and reject values the harness cannot use', t => {
@@ -100,7 +129,50 @@ test('context windows default per provider and reject values the harness cannot 
 })
 
 test('message normalization renders text, the model\'s reasoning and tool activity while excluding synthetic context', () => {
-  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [{ id: 'a', type: 'text', text: 'Hello' }, { id: 'b', type: 'reasoning', text: 'Checking the map first' }, { id: 'e', type: 'reasoning', text: '  ' }, { id: 'c', type: 'text', text: 'injected', synthetic: true }, { id: 'd', type: 'tool', tool: 'read', state: { status: 'completed', output: 'source' } }] }])
-  // Reasoning is shown collapsed in the transcript; an empty one is left out.
-  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text]), [['text', 'Hello'], ['reasoning', 'Checking the map first'], ['tool', 'source']])
+  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [
+    { id: 'a', type: 'text', text: 'Hello' },
+    { id: 'b', type: 'reasoning', text: 'Checking the map first', time: { start: 1, end: 2 } },
+    { id: 'e', type: 'reasoning', text: '  ' },
+    { id: 'c', type: 'text', text: 'injected', synthetic: true },
+    { id: 'd', type: 'tool', tool: 'read', state: { status: 'completed', output: 'source' } },
+    { id: 'f', type: 'reasoning', text: 'Checking the source', time: { start: 3 } },
+  ] }])
+  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text, part.live]), [
+    ['text', 'Hello', undefined],
+    ['reasoning', 'Checking the map first', undefined],
+    ['tool', 'source', undefined],
+    ['reasoning', 'Checking the source', true],
+  ])
+})
+
+test('Ambio chat takes the conversation title out of replies and reasoning, and reads it once', () => {
+  const messages = [
+    { info: { id: 'u', role: 'user' }, parts: [{ id: 'p', type: 'text', text: 'Add a route' }, { id: 'q', type: 'text', text: 'title instruction', synthetic: true }] },
+    { info: { id: 'm', role: 'assistant' }, parts: [
+      { id: 'r', type: 'reasoning', text: 'Start with <ambio-title>Item route</ambio-title> then work.' },
+      { id: 'a', type: 'text', text: '<ambio-title>Item quantity route</ambio-title>\nAdded the route.' },
+      { id: 'b', type: 'text', text: '<ambio-title>Item quantity route</ambio-title>' },
+    ] },
+  ]
+  const result = normalizeChatMessages(messages)
+  assert.deepEqual(result.map(message => message.parts.map(part => [part.kind, part.text])), [
+    [['text', 'Add a route']],
+    [['reasoning', 'Start with then work.'], ['text', 'Added the route.']],
+  ])
+  assert.equal(chatTitle(messages), 'Item quantity route')
+  assert.equal(chatTitle([messages[0]]), undefined)
+})
+
+test('reasoning normalization strips bold stars from ChatGPT thoughts while preserving code and reply markdown', () => {
+  const result = normalizeChatMessages([{ info: { id: 'm', role: 'assistant' }, parts: [
+    { id: 'r1', type: 'reasoning', text: '**Implementing generic request handler**' },
+    { id: 'r2', type: 'reasoning', text: '**Checking `a ** b` and **routes.ts**', time: { start: 1 } },
+    { id: 'r3', type: 'reasoning', text: '**', time: { start: 2 } },
+    { id: 't1', type: 'text', text: '**Done** implementing.' },
+  ] }])
+  assert.deepEqual(result[0].parts.map(part => [part.kind, part.text]), [
+    ['reasoning', 'Implementing generic request handler'],
+    ['reasoning', 'Checking `a ** b` and routes.ts'],
+    ['text', '**Done** implementing.'],
+  ])
 })

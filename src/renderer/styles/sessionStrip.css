@@ -1,0 +1,367 @@
+/* The session strip (components/SessionStrip.tsx): one square per agent
+   conversation, riding the edge of the map beside the agent panel. It is
+   drawn in the Floor's own stock, not the dark chrome: cream paper cards on a
+   pale drafting sheet, ink hairlines, hard offset shadows and monospace
+   capitals, with each provider's own logo in full colour. The agent's colour
+   is its rule and its working dot; state words say the rest at a glance. */
+
+.ambio-session-strip {
+  --strip-sheet: #f0eee7;
+  --strip-paper: #f8f5ea;
+  --strip-frame: #e6e3d9;
+  --strip-ink: #28332f;
+  --strip-ink-2: #59635f;
+  --strip-dim: #79817c;
+  --strip-line: #5f6b68;
+  --strip-line-dim: #c4c1b6;
+  --strip-accent: #3c7d76;
+  --strip-alarm: #b0412c;
+  --strip-shadow: 2px 2px 0 rgba(40, 51, 47, 0.24);
+  position: fixed;
+  z-index: 175;
+  top: calc(var(--chrome-toolbar-height, 82px) + 14px);
+  right: calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px) + 12px);
+  display: flex;
+  width: 60px;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 0 9px;
+  border: 1px solid #b7bbb7;
+  border-radius: 2px;
+  background:
+    linear-gradient(rgba(120, 128, 120, 0.08) 1px, transparent 1px) 0 0 / 100% 8px,
+    var(--strip-sheet);
+  box-shadow: var(--strip-shadow);
+  color: var(--strip-ink);
+  animation: ambioSessionStripIn 0.24s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+@keyframes ambioSessionStripIn {
+  from { opacity: 0; translate: 6px 0; }
+  to   { opacity: 1; translate: 0 0; }
+}
+
+.ambio-session-strip__heading {
+  width: 100%;
+  padding: 0 0 5px;
+  border-bottom: 1px solid var(--strip-line-dim);
+  color: var(--strip-ink-2);
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  line-height: 1;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.ambio-session-strip__slot {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+/* A square is a small cream card: the agent's colour on its top rule, the
+   provider's logo in the middle, a hard shadow like every card on the Floor. */
+.ambio-session-strip__square {
+  position: relative;
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  overflow: visible;
+  padding: 0;
+  border: 1px solid var(--strip-line);
+  border-top: 3px solid var(--agent-ink);
+  border-radius: 2px;
+  background: var(--strip-paper);
+  box-shadow: var(--strip-shadow);
+  cursor: pointer;
+  transition: translate 0.12s ease, box-shadow 0.12s ease, background 0.15s ease;
+}
+.ambio-session-strip__square:hover,
+.ambio-session-strip__square:focus-visible {
+  translate: -1px -1px;
+  box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.3);
+  outline: none;
+}
+.ambio-session-strip__square:focus-visible { box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.3), 0 0 0 2px var(--strip-sheet), 0 0 0 3px var(--agent-ink); }
+.ambio-session-strip__square:active { translate: 1px 1px; box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.3); }
+
+/* Open in the panel: the card is inked in with its agent's colour. */
+.ambio-session-strip__square[data-selected] {
+  background: color-mix(in srgb, var(--agent-ink) 16%, var(--strip-paper));
+  box-shadow: inset 0 0 0 1px var(--agent-ink), var(--strip-shadow);
+}
+
+/* Working on another branch's map: dashed, like everything that belongs to
+   a branch the Floor is not showing. */
+.ambio-session-strip__square[data-floor='elsewhere'] {
+  border-style: dashed;
+  border-top-style: solid;
+}
+
+.ambio-session-strip__glyph {
+  display: block;
+  width: 20px;
+  height: 20px;
+  object-fit: contain;
+  color: var(--strip-ink-2);
+  font-size: 15px;
+  line-height: 20px;
+  text-align: center;
+  transition: opacity 0.2s ease, filter 0.2s ease;
+}
+/* Idle: the logo fades back so live sessions stand out. */
+.ambio-session-strip__square[data-state='idle'] .ambio-session-strip__glyph { opacity: 0.45; filter: grayscale(1); }
+.ambio-session-strip__square[data-state='idle'] { border-top-color: color-mix(in srgb, var(--agent-ink) 45%, var(--strip-line-dim)); }
+
+/* Pinned: a drawing-board tack in the top-left corner. */
+.ambio-session-strip__tack {
+  position: absolute;
+  top: -7px;
+  left: -6px;
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--strip-sheet);
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #6f7b77 0 25%, var(--strip-ink) 60%);
+  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.35);
+}
+
+/* Working: a small dot in the agent's colour, breathing slowly on the
+   corner. Quiet enough to sit beside the map for minutes. */
+.ambio-session-strip__pulse {
+  position: absolute;
+  right: -5px;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--strip-sheet);
+  border-radius: 50%;
+  background: var(--agent-ink);
+  animation: ambioSessionPulse 1.8s ease-in-out infinite alternate;
+}
+@keyframes ambioSessionPulse { from { opacity: 1; } to { opacity: 0.35; } }
+
+/* Needs you: a count on the corner in the Floor's alarm red. */
+.ambio-session-strip__count {
+  position: absolute;
+  top: -9px;
+  right: -9px;
+  display: grid;
+  min-width: 17px;
+  height: 17px;
+  place-items: center;
+  padding: 0 3px;
+  border: 1.5px solid var(--strip-sheet);
+  background: var(--strip-alarm);
+  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.35);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 900;
+  line-height: 1;
+}
+.ambio-session-strip__square[data-state='needs-you'] {
+  border-color: var(--strip-alarm);
+  border-top-color: var(--agent-ink);
+  background: color-mix(in srgb, var(--strip-alarm) 7%, var(--strip-paper));
+}
+.ambio-session-strip__square[data-alert] { animation: ambioSessionNudge 0.7s cubic-bezier(0.36, 0, 0.2, 1) 2; }
+@keyframes ambioSessionNudge {
+  0%, 100% { translate: 0 0; }
+  20% { translate: -3px 0; }
+  40% { translate: 2px 0; }
+  60% { translate: -1px 0; }
+}
+
+/* A reply waiting: a teal tick on the corner. */
+.ambio-session-strip__ready {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  width: 15px;
+  height: 15px;
+  border: 1.5px solid var(--strip-sheet);
+  border-radius: 50%;
+  background: var(--strip-accent);
+  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.3);
+}
+.ambio-session-strip__ready::after {
+  content: '';
+  position: absolute;
+  top: 2.5px;
+  left: 4.2px;
+  width: 3px;
+  height: 6px;
+  border: solid #fff;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+.ambio-session-strip__square[data-state='unread'] { border-color: var(--strip-accent); border-top-color: var(--agent-ink); }
+
+.ambio-session-strip__failed {
+  position: absolute;
+  right: -7px;
+  bottom: -7px;
+  display: grid;
+  width: 15px;
+  height: 15px;
+  place-items: center;
+  border: 1.5px solid var(--strip-sheet);
+  background: var(--strip-alarm);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+}
+
+/* The Floor is on its way to this session's map. */
+.ambio-session-strip__square[data-switching] { animation: ambioSessionSwitch 0.9s ease-in-out infinite alternate; }
+@keyframes ambioSessionSwitch { to { box-shadow: var(--strip-shadow), 0 0 0 3px color-mix(in srgb, var(--agent-ink) 30%, transparent); } }
+
+/* The word under a square: what it is doing, without hovering. */
+.ambio-session-strip__word {
+  color: var(--strip-dim);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  line-height: 1;
+}
+.ambio-session-strip__word[data-state='working'] { color: var(--agent-ink); }
+.ambio-session-strip__word[data-state='unread'] { color: var(--strip-accent); }
+.ambio-session-strip__word[data-state='needs-you'],
+.ambio-session-strip__word[data-state='failed'] { color: var(--strip-alarm); }
+
+.ambio-session-strip__branch {
+  max-width: 54px;
+  margin-top: -1px;
+  overflow: hidden;
+  padding: 1px 3px;
+  border: 1px dashed var(--strip-line);
+  color: var(--strip-ink-2);
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-session-strip__more {
+  width: 36px;
+  height: 22px;
+  padding: 0;
+  border: 1px dashed var(--strip-line);
+  border-radius: 2px;
+  background: transparent;
+  color: var(--strip-ink-2);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.ambio-session-strip__more:hover { color: var(--strip-ink); border-style: solid; background: var(--strip-paper); }
+
+/* The card beside a square: a conversation's title, when, and either what it
+   is doing or the start of its answer. Nothing else. */
+.ambio-session-strip__card {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  right: calc(100% + 12px);
+  width: 264px;
+  padding: 10px 12px 11px;
+  border: 1px solid var(--strip-line);
+  border-radius: 2px;
+  background: var(--strip-paper);
+  box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.2);
+  color: var(--strip-ink);
+  pointer-events: none;
+  text-align: left;
+  animation: ambioSessionCardIn 0.14s ease-out both;
+}
+@keyframes ambioSessionCardIn {
+  from { opacity: 0; translate: 3px 0; }
+  to   { opacity: 1; translate: 0 0; }
+}
+.ambio-session-strip__card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.ambio-session-strip__card-logo { width: 16px; height: 16px; flex: none; margin-top: 1px; object-fit: contain; }
+.ambio-session-strip__card-head strong {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.3;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.ambio-session-strip__card-head time {
+  flex: none;
+  margin-top: 1px;
+  color: var(--strip-dim);
+  font-size: 11px;
+}
+/* An answer not read yet: its time in teal, with a dot. */
+.ambio-session-strip__card-head time[data-unread] { color: var(--strip-accent); font-weight: 650; }
+.ambio-session-strip__card-head time[data-unread]::before {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: 5px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 1px;
+}
+.ambio-session-strip__card-branch {
+  margin: 3px 0 0 24px;
+  color: var(--strip-dim);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+}
+.ambio-session-strip__card-status,
+.ambio-session-strip__card-preview {
+  margin: 6px 0 0 24px;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.ambio-session-strip__card-status[data-tone='working'] { color: var(--strip-ink); }
+.ambio-session-strip__card-status[data-tone='alarm'] { color: var(--strip-alarm); font-weight: 600; }
+.ambio-session-strip__card-preview {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--strip-ink-2);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-session-strip,
+  .ambio-session-strip__card,
+  .ambio-session-strip__square[data-alert],
+  .ambio-session-strip__square[data-switching] { animation: none; }
+  .ambio-session-strip__pulse { animation: none; }
+}
+
+/* The map's top-right controls slide over to keep clear of the strip. */
+.react-flow__minimap.ambio-canvas-minimap,
+.ambio-canvas-view {
+  translate: calc(-1 * var(--session-strip-space, 0px)) 0;
+  transition: translate 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  .react-flow__minimap.ambio-canvas-minimap,
+  .ambio-canvas-view { transition: none; }
+}

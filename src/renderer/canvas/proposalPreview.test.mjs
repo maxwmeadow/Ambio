@@ -43,7 +43,7 @@ test('proposal preview preserves proposed nesting and Markdown memberships', () 
 test('proposal preview clones indexed metadata without reusing canonical identity', () => {
   const indexed = {
     id: 'canonical-file', rootId: 'root-1', path: 'C:/repo/README.md', relPath: 'README.md',
-    language: 'markdown', systemId: null, lineCount: 42, churnScore: 0.3,
+    language: 'markdown', systemId: null, lineCount: 42,
     positionX: 100, positionY: 200, indexedAt: 12,
   }
   const withFileId = {

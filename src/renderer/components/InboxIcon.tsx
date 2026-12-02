@@ -1,13 +1,15 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'chevron' | 'check' | 'copy' | 'help' | 'search' | 'agent' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'file' | 'symbol' | 'folder' | 'image' | 'text'
+type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'copy' | 'help' | 'search' | 'agent' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18" />,
   attach: <path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9m-6 12 9-9" />,
   send: <path d="M12 19V5m-6 6 6-6 6 6" />,
+  mic: <><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3" /></>,
   sheet: <><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5" /></>,
   canvas: <><rect x="3" y="4" width="18" height="16" rx="2" /><path d="M3 9h18M9 9v11" /></>,
+  map: <><rect x="3" y="3" width="18" height="18" rx="2" /><path d="M7 7h4v10H7zM15 7h2v4h-2zM15 15h2v2h-2z" /></>,
   check: <path d="m5 12 4 4L19 6" />,
   copy: <><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H3v13h5" /></>,
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4m0 3v.1" /></>,
@@ -18,6 +20,7 @@ const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.1" /></>,
   stop: <rect x="6" y="6" width="12" height="12" rx="1.5" fill="currentColor" />,
   code: <path d="m8 7-5 5 5 5M16 7l5 5-5 5" />,
+  diff: <><path d="M7 4v6M4 7h6M4 17h6" /><path d="M14 4h6v16h-6z" /></>,
   system: <path d="M3 6h7l2 2h9v11H3z" />,
   infra: <><ellipse cx="12" cy="6" rx="7" ry="3" /><path d="M5 6v12c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12c0 1.7 3.1 3 7 3s7-1.3 7-3" /></>,
   file: <><path d="M6 3h8l4 4v14H6z" /><path d="M14 3v4h4" /></>,

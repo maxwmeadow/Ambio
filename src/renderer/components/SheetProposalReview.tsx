@@ -6,6 +6,8 @@ import { useGraphStore } from '../store/graphStore'
 import { relationshipVerb, useSheetView } from '../canvas/sheetView'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { sheetReviewGroups } from './sheetReviewGroups'
+import { TUTORIAL_PROJECT_ID, TUTORIAL_SHEETS, TOUR_STOPS } from '../../shared/tutorial'
+import { useTutorialStore } from '../store/tutorialStore'
 import { plannedDescription, plannedFilename } from '../canvas/plannedFileIdentity'
 
 /** One thing an agent proposed on the sheet, waiting for the human. */
@@ -85,6 +87,8 @@ export function SheetProposalReview({ workspaceId }: { workspaceId: string }) {
 /** The last layer remains visible, but inert, while its review closes. */
 function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId: string; layer: SheetLayerData; closing: boolean; root: RefObject<HTMLElement> }) {
   const sheetId = layer.sheet.id
+  const practice = useTutorialStore(state => workspaceId === TUTORIAL_PROJECT_ID && layer.sheet.name === TUTORIAL_SHEETS.proposed
+    && state.open && TOUR_STOPS[state.stop].practice === 'approve')
   useLayoutEffect(() => { root.current?.toggleAttribute('inert', closing) }, [closing, root])
   const { decidePlanned, decideMove, decideRename, decideRelationship, reviewProposals } = useSheetStore(useShallow(s => ({
     decidePlanned: s.setPlannedApproval, decideMove: s.decideSheetMove, decideRename: s.decideSheetRename, decideRelationship: s.decideSheetRelationship,
@@ -154,6 +158,7 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
       } else {
         for (const item of chosen) await item.decide(decision, why)
       }
+      if (practice && decision === 'approved') useTutorialStore.getState().completePractice('approve')
       setRejecting(null)
       setReason('')
     } catch (error) {
@@ -173,7 +178,7 @@ function SheetReviewContent({ workspaceId, layer, closing, root }: { workspaceId
     <button type="button" disabled={busy || closing} onClick={() => setRejecting(null)}>Cancel</button>
   </form>
   const actions = (group: typeof groups[number]) => <div className="ambio-sheet-review-actions">
-    <button type="button" disabled={busy || closing} aria-label={`Approve ${group.name}`} onClick={() => void run(group.items, 'approved')}>Approve</button>
+    <button type="button" disabled={busy || closing} aria-label={`Approve ${group.name}`} data-tour-action={practice || undefined} onClick={() => void run(group.items, 'approved')}>Approve</button>
     <button type="button" disabled={busy || closing} onClick={() => requestChanges(group.key, group.items)}>{group.items.some(item => item.asksWhy) ? 'Request changes' : 'Reject'}</button>
   </div>
   const inspected = groups.find(group => group.key === inspecting)

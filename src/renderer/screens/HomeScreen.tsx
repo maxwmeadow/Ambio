@@ -7,7 +7,7 @@ import { SEARCH_FROM_PROJECTS, handleLauncherKey, launcherProjects } from './hom
 import { projectSetupInProgress } from '../../shared/projectLifecycle'
 import { useUpdateStatus } from '../useUpdateStatus'
 import { emitCommand } from '../app/commands'
-import { archdApi } from '../archdEndpoint.ts'
+import { archdApi, waitForArchdPorts } from '../archdEndpoint.ts'
 import { OpenCodebaseDialog } from './OpenCodebaseDialog'
 
 interface HomeScreenProps {
@@ -24,9 +24,6 @@ interface CommandDeckStatus {
   indexed: boolean
   files: number
   systems: number
-  unreviewedClaims: number
-  unexplained: number
-  unexpected: number
   activeWork: Array<{ id: string; agent?: string; goal: string; startedAt: number }>
   openPlans: number
   pendingProposals: number
@@ -36,7 +33,7 @@ interface CommandDeckStatus {
 const WORKBENCH_CAPABILITIES = [
   { index: '01', title: 'Draw it, and your agent builds it', detail: 'Sketch a change on a sheet and send it as a work order. Ambio checks what was built against what you drew.' },
   { index: '02', title: 'Agents show you the plan first', detail: 'Your agents draw what they intend to build on your map. You approve, correct or reject it before any code moves.' },
-  { index: '03', title: 'Review changes on the map', detail: 'See what an agent changed as systems and relationships, then accept or undo it, instead of reading a 40-file diff.' },
+  { index: '03', title: 'See what every turn changed', detail: 'Each agent turn shows what it did to the map and to the code, side by side, whenever you want to look back.' },
 ] as const
 
 // Mirror of the folder-name sanitiser in main.ts, for the live path preview.
@@ -163,36 +160,43 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
     return () => { active = false }
   }, [])
 
-  // Status follows whatever rows are on screen. Fetching a fixed first few
-  // left every later row reading "READING MAP…" forever.
-  const requestedStatus = useRef(new Set<string>())
+  // Publish each status as it arrives and bound the work when Show All or a
+  // search exposes many projects. Obsolete searches release their requests.
+  const loadedStatus = useRef(new Set<string>())
   useEffect(() => {
     if (!window.ambio) return
     const pending = filteredProjects.filter(project =>
-      !project.rootMissing && !requestedStatus.current.has(project.id))
+      !project.rootMissing && !loadedStatus.current.has(project.id))
     if (pending.length === 0) return
-    pending.forEach(project => requestedStatus.current.add(project.id))
-    let active = true
-    void Promise.all(pending.map(async project => {
-      try {
-        const response = await fetch(
-          `${archdApi()}/api/command-deck?workspace=${encodeURIComponent(project.id)}`,
-        )
-        if (!response.ok) return null
-        return await response.json() as CommandDeckStatus
-      } catch {
-        return null
+    const controller = new AbortController()
+    const { signal } = controller
+    let next = 0
+    const readStatuses = async () => {
+      while (!signal.aborted && next < pending.length) {
+        const project = pending[next++]
+        for (let attempt = 0; attempt < 3 && !signal.aborted; attempt++) {
+          try {
+            const response = await fetch(
+              `${archdApi()}/api/command-deck?workspace=${encodeURIComponent(project.id)}`, { signal },
+            )
+            if (!response.ok) break
+            const status = await response.json() as CommandDeckStatus
+            if (!signal.aborted && status.workspaceId === project.id) {
+              loadedStatus.current.add(project.id)
+              setDeckStatus(previous => ({ ...previous, [project.id]: status }))
+            }
+            break
+          } catch {
+            // The launcher can render while the local daemon is starting.
+            if (attempt < 2 && !signal.aborted) await new Promise(resolve => setTimeout(resolve, 250 * (attempt + 1)))
+          }
+        }
       }
-    })).then(statuses => {
-      if (!active) return
-      const found = statuses.filter((status): status is CommandDeckStatus => Boolean(status))
-      if (found.length === 0) return
-      setDeckStatus(previous => ({
-        ...previous,
-        ...Object.fromEntries(found.map(status => [status.workspaceId, status])),
-      }))
-    })
-    return () => { active = false }
+    }
+    void waitForArchdPorts().then(() => {
+      for (let worker = 0; worker < Math.min(4, pending.length); worker++) void readStatuses()
+    }).catch(() => { /* the launcher remains usable while archd is down */ })
+    return () => controller.abort()
   }, [filteredProjects])
 
   // Open the row menu on whichever side of its button has room, cap it to
@@ -465,7 +469,6 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                   onBlur={() => setIsSearchFocused(false)}
                   placeholder="Search projects…"
                   aria-label="Search all projects"
-                  spellCheck={false}
                 />
                 {searchQuery ? (
                   <button
@@ -812,7 +815,6 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                 onChange={event => { setNewName(event.target.value); setCreateError(null) }}
                 onKeyDown={event => { if (event.key === 'Enter' && canCreate) void confirmCreate() }}
                 placeholder="e.g. pose-engine"
-                spellCheck={false}
               />
             </label>
 
@@ -887,15 +889,6 @@ function ProjectDeckSignals({ status, setupUnfinished }: { status?: CommandDeckS
       label: `${status.activeWork.length} AGENT${status.activeWork.length === 1 ? '' : 'S'} ACTIVE`,
       tone: 'live',
     })
-  }
-  if (status.unreviewedClaims > 0) {
-    signals.push({ label: `${status.unreviewedClaims} TO REVIEW`, tone: 'review' })
-  }
-  if (status.unexplained > 0) {
-    signals.push({ label: `${status.unexplained} UNEXPLAINED`, tone: 'attention' })
-  }
-  if (status.unexpected > 0) {
-    signals.push({ label: `${status.unexpected} DRIFT`, tone: 'attention' })
   }
   if (status.openPlans > 0) {
     signals.push({ label: `${status.openPlans} OPEN PLAN${status.openPlans === 1 ? '' : 'S'}` })

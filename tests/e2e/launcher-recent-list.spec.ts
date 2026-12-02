@@ -86,5 +86,56 @@ test('keeps the recent project list and its menus inside a small window', async 
     await expect(firstMenu).toBeInViewport({ ratio: 1 })
     const firstButton = await list.getByRole('button', { name: 'Actions for Fixture 0' }).boundingBox()
     expect((await firstMenu.boundingBox())!.y).toBeGreaterThan(firstButton!.y)
+
+    // Searching with no matches does not cause the launcher to shift horizontally
+    await page.keyboard.press('Escape')
+    const searchInput = page.locator('.ambio-launcher__search-box input')
+    await searchInput.fill('no-such-project-xyz')
+    await expect(page.locator('.ambio-launcher__empty-search')).toBeVisible()
+  } finally { await app?.close(); rmSync(home, { recursive: true, force: true }) }
+})
+
+test('does not shift the launcher card horizontally when search results change on a wide display', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ambio-launcher-shift-'))
+  const appData = join(home, 'AppData', 'Roaming'), localData = join(home, 'AppData', 'Local')
+  const config = join(home, '.ambio')
+  for (const dir of [appData, localData, config]) mkdirSync(dir, { recursive: true })
+  const projects = Array.from({ length: 8 }, (_, index) => {
+    const rootPath = join(home, `project-${index}`)
+    mkdirSync(rootPath)
+    writeFileSync(join(rootPath, 'main.ts'), 'export const ready = true\n')
+    return {
+      id: `shift-fixture-${index}`, name: `Fixture ${index}`, rootPath, ignoredPaths: [],
+      openedAt: 1_000 - index, sourceBoundariesReviewedAt: 1, workbenchOpenedAt: 1,
+    }
+  })
+  writeFileSync(join(config, 'projects.json'), JSON.stringify(projects))
+  const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
+  let app: ElectronApplication | undefined
+  try {
+    app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
+      APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
+    const page = await app.firstWindow()
+    await page.waitForURL(/e2e=1/)
+    await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
+    await app.evaluate(({ BrowserWindow, ipcMain }) => {
+      ipcMain.removeHandler('project:get-resume-id')
+      ipcMain.handle('project:get-resume-id', () => null)
+      const win = BrowserWindow.getAllWindows()[0]
+      win.unmaximize()
+      win.setContentSize(1600, 900)
+    })
+    await page.reload()
+
+    const launcher = page.locator('.ambio-launcher')
+    await expect(launcher).toBeVisible()
+    const searchInput = page.locator('.ambio-launcher__search-box input')
+    await expect(searchInput).toBeVisible()
+
+    const bodyBeforeSearch = await page.locator('.ambio-launcher__body').boundingBox()
+    await searchInput.fill('no-such-project-xyz')
+    await expect(page.locator('.ambio-launcher__empty-search')).toBeVisible()
+    const bodyAfterSearch = await page.locator('.ambio-launcher__body').boundingBox()
+    expect(bodyAfterSearch!.x).toBeCloseTo(bodyBeforeSearch!.x, 0.5)
   } finally { await app?.close(); rmSync(home, { recursive: true, force: true }) }
 })

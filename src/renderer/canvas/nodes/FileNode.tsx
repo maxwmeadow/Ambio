@@ -1,5 +1,5 @@
 import { SheetChangeBadge } from './SheetChangeBadge'
-import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
+import { livingActivityColor } from '../livingChoreography'
 import React from 'react'
 import { useCommitOnUnmount } from './useCommitOnUnmount'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
@@ -10,11 +10,10 @@ import {
   LIVING_FILE_SIGNAL_CLOSE_MS,
   useGraphStore,
 } from '../../store/graphStore'
-import { ShapeBackdrop } from './NodeShell'
+import { ShapeBackdrop, shellPath } from './NodeShell'
 import { EditableNodeTitle } from './EditableNodeTitle'
 import { AgentPresenceBadge } from './AgentPresenceBadge'
-import { BranchOverlayMark } from './BranchOverlayMark'
-import { useCheckoutStore } from '../../store/checkoutStore'
+import { AgentFileActivityOutline } from './AgentFileActivityBadge'
 import { LanguageIcon, LanguagePicker } from '../languages'
 import { useSourcePreviewStore } from '../../store/sourcePreviewStore'
 import { fitPresentationScale } from '../resizeGeometry'
@@ -170,11 +169,9 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   // and its symbols and source are the indexed file's.
   const fileId = d.sourceFileId ?? d.id
   // Other checkouts changing or deleting this file (GIT_AND_PROJECT_SHAPES).
-  const overlayMarks = useCheckoutStore(state => (fileId ? state.overlayByFile.get(fileId) : undefined))
   const livingSignal = useRetainedLivingFileSignal(d.fx)
   const { onResizeStart, onResizeEnd } = d as any
   const [hovered, setHovered] = React.useState(false)
-  const churn = d.churnScore ?? 0
   const isTraced = !!(d as any).isTraced
   const dimmed = !!(d as any).dimmed
   const sliced = !!(d as any).sliced
@@ -194,7 +191,11 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   // 1/s times the node's box, then uniformly scaled down by s. Every file
   // node is therefore pixel-identical in its own frame at any depth.
   const s = fitPresentationScale(width, height, 220, 110, d.worldScale ?? 1)
-  const livingSignalLabel = livingActivityLabel(livingSignal.fx?.kind)
+  const frameWidth = typeof width === 'number' && width > 0 ? width : 220
+  const frameHeight = typeof height === 'number' && height > 0 ? height : 110
+  const shellWidth = frameWidth / s
+  const shellHeight = frameHeight / s
+  const activitySize = `${frameWidth} ${frameHeight}`
   // Apparent zoom of this node on screen - a depth-2 node at viewport zoom 2
   // looks like a depth-0 node at zoom 0.5. Detail states gate on this.
   // Resolved by the semantic-zoom pass. Reading the raw zoom here would make
@@ -214,10 +215,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
     return () => window.clearTimeout(timer)
   }, [detailRevealed])
   const detailMounted = detailRevealed || retainDetail
-  // Heat is a percentile rank within the workspace, so a small/fresh project
-  // spreads scores across the whole range and everything reads "hot". Keep the
-  // bar high and muted - a just-written file is NEW (green pulse), not hot.
-  const churnColor = churn > 0.82 ? '#b8563f' : churn > 0.62 ? '#a8803c' : 'transparent'
   // Unified shape vocabulary (Rev 2b): class-first header when the file IS its
   // class; cylinder/hexagon files get a shape backdrop over the same card.
   // Class-first only fires when it ADDS information: in class-per-file
@@ -231,28 +228,14 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   // card renders through the SAME ShapeBackdrop so chrome cannot fork.
   const shellShape = d.shape === 'class' ? 'classbox' as const
     : d.shape === 'cylinder' || d.shape === 'hexagon' ? d.shape : 'box' as const
-  // Perimeter stroke = accent + heat in one channel (design spec): quiet
-  // hairline by default, activity heat and states shift the whole silhouette.
-  // Morning Delta review paints the same perimeter channel: during a review
-  // the question is "what changed", so the diff outranks the heat reading it
-  // would otherwise show. Colors match the living choreography exactly -
-  // green created, teal edited - so a mark and a live event read as one
-  // vocabulary rather than two.
-  // An agent reading this file. Deliberately a soft outer halo, not a border
-  // treatment: attention must never be mistaken for a change. The perimeter
-  // channel belongs to churn and to delta marks.
-  const agentReading = !!(d as any).agentReading
+  // Review Changes uses the same perimeter colors as live file changes.
   const deltaMark = d.deltaMark ?? null
   const deltaColor = deltaMark === 'created' ? '#2fa35d'
     : deltaMark === 'updated' ? '#3c8f92'
       : deltaMark === 'deleted' ? '#b6534b'
         : null
-  const perimeter = (d.relationshipFocus ? '#387769' : null) ?? deltaColor
-    ?? (churn > 0.82 ? '#b8563f'
-      : churn > 0.62 ? '#a8803c'
-        : 'var(--border)')
-  const perimeterW = deltaColor ? (d.deltaFocused ? 2.4 : 1.6)
-    : churn > 0.62 ? 1.3 : 1
+  const perimeter = (d.relationshipFocus ? '#387769' : null) ?? deltaColor ?? 'var(--border)'
+  const perimeterW = deltaColor ? (d.deltaFocused ? 2.4 : 1.6) : 1
 
   const previewOffset = (d as any).previewOffset as { x: number; y: number } | null | undefined
   const translateX = previewOffset?.x ?? 0
@@ -415,15 +398,11 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
         height: '100%',
         position: 'relative',
         cursor: 'grab',
-        transition: 'opacity 0.3s ease, box-shadow 0.35s ease-out',
-        opacity: dimmed ? 0.22 : 1,
+        transition: 'opacity 0.3s ease',
+        opacity: d.fx?.kind === 'veiled' ? 0 : dimmed ? 0.22 : 1,
+        pointerEvents: d.fx?.kind === 'veiled' ? 'none' : undefined,
         filter: dimmed ? 'saturate(0.5)' : undefined,
         userSelect: 'none',
-        // Reading halo rides outside the frame so it cannot be confused with
-        // the create/edit pulses, which live on the perimeter itself.
-        boxShadow: agentReading
-          ? '0 0 0 2px rgba(139,124,214,0.55), 0 0 18px 4px rgba(139,124,214,0.28)'
-          : undefined,
         // Live choreography: creation is a strong materialization; live
         // classification is a quieter settle into architectural ownership.
         // Deletion is held open for the whole severance window so the file is
@@ -441,7 +420,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
     >
       <SheetChangeBadge change={plannedFile ? undefined : d.sheetChange} width={Number(width) || 220} />
       <AgentPresenceBadge presence={d.agentPresence} scale={Math.max(0.8, Math.min(1.1, s))} />
-      <BranchOverlayMark marks={overlayMarks} />
       {/* Preview plane: node visuals ride the predicted post-drop offset.
           Interaction chrome (resizer, connection handles) stays outside on
           the raw node frame so selection outlines never shift or teleport. */}
@@ -480,8 +458,9 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       <ShapeBackdrop shape={shellShape} stroke={perimeter} strokeWidth={perimeterW}
         headBand={shellShape === 'box' || shellShape === 'classbox' ? 29 : undefined}
         headBandOpacity={detailAlpha}
-        width={(typeof width === 'number' && width > 0 ? width : 220) / s}
-        height={(typeof height === 'number' && height > 0 ? height : 110) / s} />
+        width={shellWidth} height={shellHeight}>
+        <AgentFileActivityOutline mark={d.agentFileMark} path={shellPath(shellShape, shellWidth, shellHeight)} size={activitySize} height={shellHeight} />
+      </ShapeBackdrop>
       {detailMounted && <>
       {/* Name compartment: icon + filename left, line count right. Rule is
           INSET (not full-bleed) so it never collides with shaped silhouettes. */}
@@ -548,7 +527,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       </>}
 
       {(
-        /* State 1: Compact - line count lives in the header, only churn here */
+        /* State 1: Compact */
         <div style={{
           position: 'absolute',
           inset: shellShape === 'cylinder' ? '15px 14px 13px' : '10px 14px',
@@ -581,14 +560,6 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             textAlign: 'center',
             fontFamily: 'var(--font-mono)',
           }} />
-          {churn > 0.62 && <span style={{
-            position: 'absolute',
-            bottom: 0,
-            fontSize: 8,
-            color: churnColor,
-            fontFamily: 'var(--font-mono)',
-            opacity: 0.7,
-          }}>{churn > 0.82 ? 'hot' : 'active'}</span>}
         </div>
       )}
       {detailMounted && (
@@ -740,6 +711,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
               ? ' ambio-living-file-signal--closing'
               : ''}`
           }
+          data-ambio-activity-size={activitySize}
           style={{
             position: 'absolute',
             inset: 0,
@@ -747,22 +719,12 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             pointerEvents: 'none',
             background: 'transparent',
             '--living-signal-close': `${LIVING_FILE_SIGNAL_CLOSE_MS}ms`,
+            '--agent-activity-ink': livingRevealColor,
           } as React.CSSProperties}
         >
-          {/* Luminous perimeter energy border around the active file node */}
-          <div
-            className="ambio-living-file-telemetry__border"
-            style={{
-              position: 'absolute',
-              inset: -2,
-              borderRadius: 2,
-              border: `2px solid ${livingRevealColor}`,
-              boxShadow: `0 0 14px color-mix(in srgb, ${livingRevealColor} 55%, transparent), inset 0 0 8px color-mix(in srgb, ${livingRevealColor} 20%, transparent)`,
-              pointerEvents: 'none',
-            }}
-          />
+          <div className="ambio-living-file-telemetry__border" />
           {/* Corner accents */}
-          <div style={{
+          <div className="ambio-living-file-telemetry__corner" style={{
             position: 'absolute',
             top: -2,
             left: -2,
@@ -772,7 +734,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             borderLeft: `2px solid ${livingRevealColor}`,
             pointerEvents: 'none',
           }} />
-          <div style={{
+          <div className="ambio-living-file-telemetry__corner" style={{
             position: 'absolute',
             bottom: -2,
             right: -2,
@@ -782,65 +744,8 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             borderRight: `2px solid ${livingRevealColor}`,
             pointerEvents: 'none',
           }} />
-          {/* Sleek floating agent activity badge hovering above the node */}
-          <div
-            className="ambio-living-file-telemetry__badge"
-            style={{
-              position: 'absolute',
-              top: -30,
-              left: '50%',
-              transform: 'translateX(-50%)',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              padding: '3px 9px',
-              borderRadius: 4,
-              border: `1px solid color-mix(in srgb, ${livingRevealColor} 60%, var(--border))`,
-              borderTop: `2px solid ${livingRevealColor}`,
-              background: 'var(--bg-raised)',
-              boxShadow: `0 4px 12px rgba(0,0,0,0.28), 0 0 10px color-mix(in srgb, ${livingRevealColor} 30%, transparent)`,
-              whiteSpace: 'nowrap',
-              pointerEvents: 'none',
-            }}
-          >
-            <div
-              className="ambio-living-file-signal__beacon"
-              style={{
-                width: 6,
-                height: 6,
-                borderRadius: '50%',
-                background: livingRevealColor,
-                boxShadow: `0 0 8px ${livingRevealColor}`,
-              }}
-            />
-            <span
-              style={{
-                color: livingRevealColor,
-                fontFamily: 'var(--font-mono)',
-                fontSize: 10,
-                fontWeight: 900,
-                letterSpacing: '0.12em',
-                lineHeight: 1,
-              }}
-            >
-              {livingSignalLabel}
-            </span>
-            <span style={{ color: 'var(--border)', fontSize: 9 }}>•</span>
-            <span
-              style={{
-                color: 'var(--text-primary)',
-                fontFamily: 'var(--font-mono)',
-                fontSize: 11,
-                fontWeight: 700,
-                lineHeight: 1,
-                maxWidth: 200,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-              }}
-            >
-              {d.label}
-            </span>
-          </div>
+          {/* No change label on the card: what an agent is doing is said by
+              its cursor (Max, 2026-11-30); the outline says something changed. */}
         </div>
       )}
       {/* Just created: a green pop-pulse announces the file was made. */}

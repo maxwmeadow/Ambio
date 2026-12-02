@@ -45,8 +45,6 @@ test('the reserved band IS the tab the chrome actually draws', () => {
         depthTitlePx: DEPTH_TITLE_PX[depth],
         titlePx: DEPTH_TITLE_PX[depth],
         title: 'Priority',
-        count: 2,
-        frameStroke: 1,
       }).tabHeight
       assert.equal(frameChromeBand(height, depth), drawn,
         `depth ${depth} at ${height}: layout must reserve exactly the drawn tab`)

@@ -27,5 +27,8 @@ export const CONNECTOR_MARKS = {
 
 export type ConnectorMark = typeof CONNECTOR_MARKS[keyof typeof CONNECTOR_MARKS]
 
+/** Marks drawn in black, which need reversing on a dark surface. */
+export const MONOCHROME_MARKS: ReadonlySet<ConnectorMark> = new Set(['codex', 'copilot', 'cursor', 'devin', 'grok', 'jetbrains', 'windsurf'])
+
 /** Whether a client has a bundled product mark; one without shows a neutral glyph. */
 export const hasConnectorLogo = (clientId: string): boolean => Object.hasOwn(CONNECTOR_MARKS, clientId)

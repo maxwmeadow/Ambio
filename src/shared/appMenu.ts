@@ -18,6 +18,25 @@ export const SHEET_ACTIONS = {
   delete: 'Delete sheet…',
 } as const
 
+export const PROJECT_SEARCH_LABEL = 'Search the project'
+
+/** The session strip's own menu, and the same choices in the agent panel. */
+export const SESSION_STRIP_ACTIONS = {
+  open: 'Open conversation',
+  pin: 'Pin to the strip',
+  unpin: 'Unpin from the strip',
+  remove: 'Remove from the strip',
+  show: 'Show on the strip',
+} as const
+
+/** Continuous pan keys for the map canvas. */
+export const CANVAS_PAN_KEYS = {
+  left: ['a', 'ArrowLeft'],
+  right: ['d', 'ArrowRight'],
+  up: ['w', 'ArrowUp'],
+  down: ['s', 'ArrowDown'],
+} as const
+
 export type CommandId =
   | 'app.about'
   | 'app.settings'
@@ -26,6 +45,7 @@ export type CommandId =
   | 'edit.undo'
   | 'edit.redo'
   | 'project.open'
+  | 'project.openFile'
   | 'project.reveal'
   | 'project.exportMap'
   | 'project.importMap'
@@ -53,6 +73,7 @@ export type CommandId =
   | 'view.fitView'
   | 'view.terminal'
   | 'view.code'
+  | 'view.map'
   | 'view.documents'
   | 'view.explorer'
   | 'view.zoomSelection'
@@ -72,6 +93,7 @@ export type CommandId =
   | 'agent.connect'
   | 'agent.mcpServers'
   | 'agent.guidedSetup'
+  | 'project.map'
   | 'help.shortcuts'
   | 'help.whatsNew'
   | 'help.tour'
@@ -112,6 +134,8 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'edit.redo': { id: 'edit.redo', label: 'Redo', accelerator: 'CmdOrCtrl+Shift+Z' },
   'project.new': { id: 'project.new', label: 'New Project…', accelerator: 'CmdOrCtrl+N' },
   'project.open': { id: 'project.open', label: 'Open Folder…', accelerator: 'CmdOrCtrl+O' },
+  'project.openFile': { id: 'project.openFile', label: 'Open File…', accelerator: 'CmdOrCtrl+Alt+O' },
+  'project.map': { id: 'project.map', label: 'Map Project…', needsProject: true },
   'project.reveal': { id: 'project.reveal', label: 'Reveal Project Folder', needsProject: true },
   'project.exportMap': { id: 'project.exportMap', label: 'Export Map…', needsProject: true },
   'project.importMap': { id: 'project.importMap', label: 'Import Map…' },
@@ -131,7 +155,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'map.tidy': { id: 'map.tidy', label: 'Tidy Layout', accelerator: 'CmdOrCtrl+Shift+L', needsProject: true },
   'project.close': { id: 'project.close', label: 'Close Project', accelerator: 'CmdOrCtrl+Shift+W', needsProject: true },
   'view.commandPalette': { id: 'view.commandPalette', label: 'Command Palette…', accelerator: 'CmdOrCtrl+Shift+P', paletteHidden: true },
-  'view.search': { id: 'view.search', label: 'Search Files…', accelerator: 'CmdOrCtrl+K', needsProject: true },
+  'view.search': { id: 'view.search', label: `${PROJECT_SEARCH_LABEL}…`, accelerator: 'CmdOrCtrl+K', needsProject: true },
   // The map owns the plain zoom keys; the whole interface zooms with Alt added.
   'view.fitView': { id: 'view.fitView', label: 'Fit Map to Window', accelerator: 'CmdOrCtrl+0', needsProject: true },
   'view.zoomSelection': { id: 'view.zoomSelection', label: 'Zoom to Selection', accelerator: 'CmdOrCtrl+Shift+0', needsProject: true },
@@ -148,6 +172,7 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'view.infrastructure': { id: 'view.infrastructure', label: 'Infrastructure Sidebar', accelerator: 'CmdOrCtrl+Shift+E', needsProject: true },
   'view.terminal': { id: 'view.terminal', label: 'Toggle Terminal', accelerator: 'Ctrl+`', needsProject: true },
   'view.code': { id: 'view.code', label: 'Code', needsProject: true },
+  'view.map': { id: 'view.map', label: 'Map', needsProject: true },
   'view.documents': { id: 'view.documents', label: 'Documents', accelerator: 'CmdOrCtrl+Shift+D', needsProject: true },
   'view.explorer': { id: 'view.explorer', label: 'Model Explorer', accelerator: 'CmdOrCtrl+Shift+O', needsProject: true },
   'view.reviewChanges': { id: 'view.reviewChanges', label: 'Review Changes', needsProject: true },
@@ -199,6 +224,24 @@ export interface MenuSection {
 
 export type MenuPlatform = 'darwin' | 'win32' | 'linux'
 
+export const TEXT_EDIT_ACTIONS = {
+  undo: COMMANDS['edit.undo'],
+  redo: COMMANDS['edit.redo'],
+  cut: { label: 'Cut', accelerator: 'CmdOrCtrl+X' },
+  copy: { label: 'Copy', accelerator: 'CmdOrCtrl+C' },
+  paste: { label: 'Paste', accelerator: 'CmdOrCtrl+V' },
+  selectAll: { label: 'Select All', accelerator: 'CmdOrCtrl+A' },
+}
+
+export type TextEditAction = keyof typeof TEXT_EDIT_ACTIONS
+
+export interface NativeTextFieldMenu {
+  x: number
+  y: number
+  enabled: Record<TextEditAction, boolean>
+  spelling?: { id: number; suggestions: string[] }
+}
+
 const command = (id: CommandId): MenuEntry => ({ kind: 'command', id })
 const role = (value: SystemRole, label: string, accelerator?: string): MenuEntry =>
   ({ kind: 'role', role: value, label, accelerator })
@@ -227,8 +270,8 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'file', label: 'File', entries: [
-      command('project.new'), command('project.open'), { kind: 'recent' }, separator,
-      command('project.settings'), command('project.reindex'), command('project.stopIndexing'), command('project.reveal'), separator,
+      command('project.new'), command('project.open'), command('project.openFile'), { kind: 'recent' }, separator,
+      command('project.settings'), command('project.map'), command('project.reindex'), command('project.stopIndexing'), command('project.reveal'), separator,
       command('project.exportMap'), command('project.importMap'), separator, command('project.close'),
       ...(mac ? [] : [separator, command('app.settings'), separator, role('quit', 'Exit', 'Alt+F4')]),
     ],
@@ -237,14 +280,14 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
   sections.push({
     id: 'edit', label: 'Edit', entries: [
       command('edit.undo'), command('edit.redo'), separator,
-      role('cut', 'Cut', 'CmdOrCtrl+X'), role('copy', 'Copy', 'CmdOrCtrl+C'), role('paste', 'Paste', 'CmdOrCtrl+V'),
-      role('selectAll', 'Select All', 'CmdOrCtrl+A'),
+      ...(['cut', 'copy', 'paste', 'selectAll'] as const).map(action =>
+        role(action, TEXT_EDIT_ACTIONS[action].label, TEXT_EDIT_ACTIONS[action].accelerator)),
     ],
   })
 
   sections.push({
     id: 'view', label: 'View', entries: [
-      command('view.commandPalette'), command('view.search'), command('view.code'), separator,
+      command('view.commandPalette'), command('view.search'), command('view.map'), command('view.code'), separator,
       {
         kind: 'group', label: 'Panels', entries: [
           'view.terminal', 'view.documents', 'view.explorer', 'view.infrastructure', 'view.sheetRelationships',

@@ -1,8 +1,9 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { TOUR_STOPS } from '../../src/shared/tutorial'
+import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
+import { TOUR_STOPS, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 
 // The first time anyone opens Ambio: no projects, no agent, a real archd.
 // Ambio installs Harbor, the tutorial project, and offers the tour. Every
@@ -42,7 +43,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(welcome).toBeVisible()
     expect(sawLauncher, 'the launcher flashed before Harbor opened').toBe(false)
     expect(sawSettingUp, 'the splash never said it was setting up Harbor').toBe(true)
-    await expect(page.getByLabel('Current project')).toContainText('Harbor')
+    await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toContainText('Harbor')
     await page.screenshot({ path: 'test-results/tutorial-welcome.png' })
     await welcome.getByRole('button', { name: 'Take the tour' }).click()
 
@@ -67,36 +68,17 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect.poll(viewport).not.toBe(before)
     // Review Changes on the toolbar is outside the spotlight: nothing happens.
     await page.getByRole('button', { name: 'Review Changes' }).click({ force: true })
-    await expect(page.getByRole('complementary', { name: 'Reviewing changes' })).toHaveCount(0)
+    await expect(page.getByRole('complementary', { name: 'Review Changes' })).toHaveCount(0)
     await expect(title).toHaveText(TOUR_STOPS[0].title)
 
-    // ── 2 From map to source: open a file, and come back ─────────────────
     await next()
     await at('zoom')
-    const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
-    await depth.focus()
-    await depth.press('End')
-    const pricing = page.locator('[data-tutorial-target="canvas"]').getByText('pricing.ts', { exact: true })
-    await expect(pricing).toBeVisible()
-    // Forced: the tour measures its spotlight every frame, which Playwright's
-    // stability wait mistakes for movement. A click that hit the veil instead
-    // would open nothing, and the next line would fail.
-    await pricing.dblclick({ force: true })
-    const editor = page.getByRole('dialog', { name: /pricing\.ts/ })
-    await expect(editor).toBeVisible()
-    await expect(tour).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/tutorial-zoom-editor.png' })
-    await page.keyboard.press('Escape')
-    await expect(editor).toBeHidden()
-    await at('zoom')
-    await depth.focus()
-    await depth.press('Home')
 
-    // ── 3 Finding things: search works and the tour steps aside ──────────
+    // Search opens the current Code workspace.
     await next()
     await at('find')
     await page.locator('[data-tutorial-target="search"]').click()
-    const search = page.getByRole('dialog', { name: 'Search the map' })
+    const search = page.getByRole('dialog', { name: PROJECT_SEARCH_LABEL })
     await expect(search).toBeVisible()
     await expect(tour).toHaveCount(0)
     await search.getByRole('combobox').or(search.locator('input')).first().fill('placeOrder')
@@ -112,30 +94,81 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await expect(result).toBeVisible()
     await expect(result).toContainText('placeOrder')
     await expect(tour).toHaveCount(0)
-    await page.keyboard.press('Escape')
+    await page.getByRole('button', { name: 'Map', exact: true }).click()
     await expect(result).toBeHidden()
     await at('find')
 
     // ── The stops that open the real thing ───────────────────────────────
     await next(); await at('meaning')
+    const nextButton = tour.getByRole('button', { name: 'Next' })
+    await expect(nextButton).toBeDisabled()
+    await page.keyboard.press('ArrowRight')
+    await expect(title).toHaveText('Changing the map')
+    const file = page.getByRole('button', { name: 'Move receipts.ts to Notifications' })
+    const destination = page.locator('[data-tutorial-target="practice-destination"]')
+    await expect(file).toBeVisible()
+    await expect(destination).toBeVisible()
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+k' : 'Control+k')
+    await expect(search).toHaveCount(0)
+    const from = (await file.boundingBox())!
+    const to = (await destination.boundingBox())!
+    const grab = async () => {
+      await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+      await page.mouse.down()
+    }
+    await grab()
+    await page.mouse.move(from.x + from.width / 2, 50, { steps: 8 })
+    await page.mouse.up()
+    await expect(page.getByText('Drop receipts.ts inside Notifications to finish the move.')).toBeVisible()
+    await expect(nextButton).toBeDisabled()
+    await grab()
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 15 })
+    await page.mouse.up()
+    await expect(tour).toContainText('receipts.ts is now in Notifications')
+    await expect(nextButton).toBeEnabled()
     await next(); await at('sheets')
     await expect(page.getByRole('complementary', { name: 'Drawings' })).toContainText('Gift cards')
     await next(); await at('draw')
     await expect(page.getByLabel('Sheet stencils')).toBeVisible()
     await expect(page.getByText('Gift Cards', { exact: true }).first()).toBeVisible()
     await next(); await at('agent')
-    await expect(page.locator('[data-tutorial-target="agent-conversation"]')).toContainText('A checkout goes through four systems')
+    const practice = page.getByRole('complementary', { name: 'Agent practice' })
+    await expect(practice.getByRole('textbox', { name: 'Practice message' })).toHaveValue(TUTORIAL_QUESTION)
+    await expect(nextButton).toBeDisabled()
+    const deliveries: string[] = []
+    page.on('request', request => { if (request.url().includes('/api/canvas/send')) deliveries.push(request.url()) })
+    await practice.getByRole('button', { name: 'Send' }).click()
+    await expect(page.locator('.ambio-agent-cursor__tag').filter({ hasText: 'Demo agent' })).toBeVisible()
+    await expect(practice).toContainText('Commerce prices the order')
+    await expect(nextButton).toBeEnabled()
+    expect(deliveries).toEqual([])
     await next(); await at('proposals')
-    await expect(page.getByRole('region', { name: 'Agent proposals to review' })).toContainText('Refunds')
+    const proposal = page.getByRole('region', { name: 'Agent proposals to review' })
+    await expect(proposal).toContainText('Refunds')
+    await expect(nextButton).toBeDisabled()
+    await proposal.getByRole('button', { name: /^Approve/ }).first().click()
+    await expect(tour).toContainText('Refunds is approved')
+    await expect(nextButton).toBeEnabled()
     await next(); await at('compare')
     await expect(page.getByRole('region', { name: 'Sheet comparison' }).or(page.locator('[data-tutorial-target="agent-conversation"]')).first()).toContainText(/Loyalty|match/i)
     await next(); await at('changes')
-    await expect(page.getByRole('complementary', { name: 'Reviewing changes' })).toContainText('Loyalty')
+    const review = page.getByRole('complementary', { name: 'Review Changes' })
+    await review.getByRole('button', { name: /Add loyalty points/ }).click()
+    await expect(page.getByRole('region', { name: /Changes to/ })).toBeVisible()
+    await expect(tour).toHaveCount(0)
+    await page.getByRole('button', { name: 'Map', exact: true }).click()
+    await expect(title).toHaveText('Review Changes')
     await next(); await at('infrastructure')
     await expect(page.getByRole('complementary', { name: 'Infrastructure' })).toContainText('PostgreSQL')
     await next(); await at('branches')
+    await expect(page.locator('[data-tutorial-target="branch-chip"]')).toBeVisible()
     await next(); await at('investigations')
-    await expect(page.getByRole('dialog', { name: 'Saved investigations' })).toContainText('Checkout total off by a cent')
+    await page.getByRole('dialog', { name: 'Saved investigations' }).getByRole('button', { name: /Checkout total off by a cent/ }).first().click()
+    const exitReplay = page.getByRole('button', { name: 'Exit replay' })
+    await expect(exitReplay).toBeVisible()
+    await expect(tour).toHaveCount(0)
+    await exitReplay.click()
+    await expect(title).toHaveText('Investigations')
     await next(); await at('tools')
     await expect(page.locator('[data-tutorial-target="code-editor"]')).toBeVisible()
     await next(); await at('notes')
@@ -143,8 +176,20 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
 
     // ── Done: off to the launcher to open your own code ──────────────────
     await tour.getByRole('button', { name: 'Done' }).click()
-    await expect(page.getByLabel('Current project')).toHaveCount(0, { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
     await page.screenshot({ path: 'test-results/tutorial-done.png' })
+    // Reset is a true reinstall, including completed practice and edited sample data.
+    if (process.platform !== 'darwin') {
+      await page.getByRole('menuitem', { name: 'Help', exact: true }).click()
+      await page.getByRole('menuitem', { name: 'Start Tutorial Over' }).click()
+      await expect(title).toHaveText('The Floor', { timeout: 30_000 })
+      await tour.getByRole('button', { name: `1 of ${TOUR_STOPS.length}` }).click()
+      await tour.getByRole('button', { name: 'Changing the map' }).click()
+      await expect(file).toBeVisible()
+      await expect(nextButton).toBeDisabled()
+      await tour.getByRole('button', { name: 'Close the tour' }).click()
+      await expect(launcher).toBeVisible()
+    }
   } finally {
     await app?.close().catch(() => {})
     rmSync(home, { recursive: true, force: true })

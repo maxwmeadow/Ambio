@@ -1,111 +1,93 @@
-# Canvas inbox protocol
+# Turns and conversations
 
-Canvas instructions and replies are durable project records. Reading never resolves work.
-An atomic claim grants one agent temporary ownership. Explicit replies submit for review;
-expired claims make unfinished work available again. Retries must not duplicate sends or replies.
+Requests and answers in Message agent are durable project records. A request is a
+turn in a conversation; Ambio keeps the conversation, whichever agent answers it.
 
-The agent binds to a workspace once, using an explicit workspace or its working directory.
-Changing the desktop's active project cannot redirect an existing connection or reply.
-The renderer reloads history on project changes and reconnects; live events only accelerate refresh.
+**No inbox (DECISIONS 2026-11-16).** An agent Ambio runs (Ambio chat and every CLI
+it starts) is given its turn directly, and Ambio records the answer. An agent in
+another app (Claude Desktop, Cursor, VS Code, the Codex or Antigravity app) is
+asked in that app: Ambio's tools are available to it and Ambio shows the map
+changing beside it, but nothing is sent to it from Message agent. Before
+2026-11-16 every agent claimed its turn with `get_inbox` and answered with
+`reply_to_canvas`; both tools, watching, pasted handoffs and editor deep links are
+gone. Stored turns and answers from that time stay readable.
 
-## Human workflow
+## How a turn runs
 
-Open **Message agent** on the canvas, select one or more files, systems, infrastructure
-nodes, or planned nodes, and send an instruction. The panel remains open while selecting.
-Selections use canonical IDs with a display label captured at send time. Active sheets
-attach their original context and approved build specification. Selecting nothing sends
-a project instruction. Drafts and uncertain sends are saved per workspace.
+1. **Send** saves the request (`/api/canvas/send`, addressed to one turn) with the
+   message, its attachments and any sheet, then asks Electron to start the chosen
+   agent (`agent:deliver`). Only agents Ambio runs can be chosen; with none
+   chosen, Send says to choose one.
+2. **Ambio holds the turn for the agent** (`holdTurn` in `electron/main.ts`). It
+   claims the request itself (`/api/canvas/claim`, owner
+   `ambio-run:<host>:<message>:<revision>`, or `ambio-chat:<conversation>:<message>`
+   for an Ambio chat Build), reads the sent sheet context (`/api/canvas/context`)
+   and renews the claim every five minutes while the agent works. The claim
+   still fences the turn: a second run of the same turn, or anything else, cannot
+   answer it.
+3. **The agent is given everything in its prompt** (`electron/directTurn.ts`):
+   the response guidance, where to work (the project or its worktree), what the
+   turn is for only when it was sent with /plan (DECISIONS 2026-11-23), the
+   request, requested changes when the
+   person reopened an earlier answer, the attachments (paths to read, pasted text
+   in full, map references by name), and the sheet as sent (a sheet over 60,000
+   characters is named and read with `edit_sheet` and `get_build_plan`). A host
+   that continues its own session is not given the conversation again; a fresh
+   session, or one that could not be continued, is given the earlier turns,
+   oldest first.
+4. **The answer is what the agent last wrote.** When the run ends as completed,
+   its last text is recorded as the reply (`/api/canvas/reply`), which completes
+   the turn. A run that is stopped, fails or ends without writing anything lets
+   its claim go (`/api/canvas/release`), so the turn can be sent again at once.
+   Ambio chat's Build works the same way, from the chat's last assistant message.
+5. **Review comes from what Ambio saw.** A Build's View changes shows the recorded
+   code changes, map changes and the sheet comparison. Agents no longer report
+   changed files or checks; replies stored before 2026-11-16 keep their
+   "Agent report", labelled as supplied by the agent.
 
-Sheets can now be selected explicitly with **Attach context** (the paperclip, or
-`@`), independently of the active canvas. Below its results, **Files…** and
-**Folder…** attach from this computer. Files and folders can also be dropped on the
-message box; a pasted screenshot or copied files attach, and pasted text of 20 lines
-or 1,500 characters or more attaches instead of filling the box. The same picker attaches any system,
-infrastructure, file, or function or class (as its file and lines), found as
-Find in project finds them; each goes with the message like a canvas selection. The attachment includes a structural comparison snapshot. See
-[SHEET_WORKFLOW.md](SHEET_WORKFLOW.md) for comparison, implementation and checked resolution.
+Attaching context works as before. Select files, systems, infrastructure nodes or
+planned nodes on the canvas, or use **Attach context** (the paperclip, or `@`) for
+sheets, systems, infrastructure, files and functions; **Files…** and **Folder…**
+attach from this computer, and pasted screenshots, copied files and long pasted
+text attach too. Selections use canonical IDs with a display label captured at
+send time. Drafts and uncertain sends are saved per workspace, and a retried send
+keeps its ID. See [SHEET_WORKFLOW.md](SHEET_WORKFLOW.md) for comparison,
+implementation and checked resolution.
 
-Each new canvas send creates an **addressed work order** with a durable ID. Copy the
-handoff from that particular message and paste it into the agent chat you choose.
-The full ID remains visible and selectable on the message if clipboard access fails.
-The agent calls `get_inbox({messageId: "…", expectedWorkspaceId: "…"})` to claim
-exactly that request. A mismatched MCP workspace fails before any claim. This is
-the universal route for two different harnesses, or two chats in the same harness:
-MCP does not tell Ambio which human chat owns a connection. The request ID selects
-the task; a connection lease prevents a different connector from claiming it at
-the same time. The ID is routing information, not an access-control secret or proof
-of the chat's identity. A connector already holding a lease can renew that request.
-The inbox displays a short connector fingerprint on picked-up work so two terminals
-using the same harness are distinguishable; it does not claim to identify a chat
-when a harness shares one MCP process across chats.
+Agents can still use `start_work` and `update_work` to make substantial work
+visible in Morning Delta and the agent log; sessions are no longer linked to a
+turn, since Ambio already follows the run that answers it.
 
-Older open-queue messages remain claimable with `get_inbox()` and are never silently
-converted. New addressed work does **not** appear in an unspecific inbox check or
-legacy outbox read. Delivery passes its exact ID to one chosen host. The handoff asks
-the agent to handle only that work order; it does not invite queue draining. There is
-no reliable cross-harness hook that selects an existing human chat. Installers that support skills
-also install `ambio-inbox` beside `ambio-map`;
-manual language remains the universal entry point. Installing is optional for an already
-connected agent. No hook, slash-command convention, or permanent polling loop is required.
+## Agents in other apps
 
-After a send, the request card exposes its ID and a copyable project-named prompt
-to paste into the agent's own chat. **Connections** reopens setup without leaving the
-project. The signal distinguishes an MCP process currently online from one that has
-successfully called an Ambio tool in this workspace. A configuration found on disk,
-an incomplete installer workflow, and unavailable status have separate states.
-Blank-project setup provides a copyable `get_inbox({verifyOnly: true,
-expectedWorkspaceId: "…"})` check and opens the canvas after the selected host
-completes it. The check returns `inboxReady` without claiming a work order or
-consuming queued human messages. Verification lasts only for that process's live
-presence lease; a new process must make its own tool call. A verified MCP connection
-is not evidence that the model has read a message; only
-the message's **Picked up** state indicates a claim. Neither state proves ongoing code
-work. Agents can use `start_work`/`update_work` to make substantial work visible in
-Morning Delta and on the original request card, while normal indexing updates
-the live canvas as files change. For addressed work, `start_work` takes the
-`messageHandle` from `get_inbox` and returns a session ID. `update_work` takes
-that session ID so two chats sharing one MCP process cannot overwrite each
-other's progress. An omitted session ID works only if that process has one
-active session in this workspace. The session link, notes, and summary survive
-restarts and remain visible with the request history.
-
-The same `get_inbox` and `reply_to_canvas` tools are exposed to every configured MCP
-host. Claude Code, Copilot VS Code/CLI, Codex, Grok Build, Muse Code, Cursor, Windsurf, and Antigravity
-install a reusable inbox skill; Claude Desktop, JetBrains, and Zed use the copyable
-natural-language prompt and MCP tools without a skill dependency. The installer
-checks both skill files before marking a skill-capable host ready. The local installer
-matrix verifies generated configuration and workflow files; it does not prove that
-every installed vendor version has loaded or enabled its MCP tools. A live presence
-signal and a successful claim/reply are the stronger end-to-end checks.
-
-The panel distinguishes waiting, picked up, submitted for review, accepted,
-changes requested, cancelled, and expired claims.
-Picked up means the connector claimed the instruction, not proof of ongoing model work.
-Replies remain visible after restarting Ambio or deleting the originating canvas objects.
-Cancellation prevents acceptance of a later reply; it cannot stop an external coding
-process. The panel tells the user to stop that agent separately if necessary.
+They are connected from Settings → Agents, which installs Ambio's MCP server,
+`ambio-map` and `ambio-build` (installing removes an old `ambio-inbox` skill). The
+connection check setup offers asks the agent to call `get_architecture` for the
+project and change nothing. What such an agent does shows on the map and in the
+agent log as it calls Ambio's tools, and its sheet proposals wait under To review
+like any other. A person points it at a sheet by name ("implement the Checkout
+sheet"); nothing in Message agent waits for it.
 
 ## Conversations (2026-10-13)
 
 A request is a turn in a conversation. `canvas_outbox.thread_id` groups turns
 (the first turn's own ID) and `mode` records what the turn asks for: `ask`,
 `propose` or `build`. A message from before threads is a conversation of one.
-Built-in chat keeps its conversation in Electron and groups its work orders
-under `chat:<native session ID>`. Its first addressed Build can create that
-reserved thread without a prior inbox turn; later Builds continue it. Other
-unknown thread IDs, open requests and non-Build turns cannot create one this way.
+Built-in chat keeps its conversation in Electron and sends each turn to the
+chat directly; the work orders its older Build turns created are grouped under
+`chat:<native session ID>`, a reserved thread only an addressed Build could
+start. Other unknown thread IDs and open requests cannot create one this way.
 The panel shows one conversation at a time; the composer continues it, and
-**New conversation** starts another. The mode is chosen per turn, so asking,
-asking for a plan and ordering the build are three turns of one conversation.
+**New conversation** starts another. There is no mode to choose: the agent
+works out from each message whether to answer, plan or build, and /plan asks
+for a plan first for one message (`mode: propose`).
 
-**Ambio keeps the conversation, not the host.** No supported host lets another
-program put a prompt into an existing human chat, and not every host can
-continue its own session. So the agent that claims a turn is handed the
-earlier turns with it: `get_inbox` returns `conversation`, oldest first, each
-turn with its mode, the request, the agent's reply and the user's review. The
-last 20 turns are sent, each request and reply clipped to 6,000 characters;
-`conversationOmitted` counts older ones. Cancelled turns are left out. This
-works the same for a started run, a pasted handoff and a different host.
+**Ambio keeps the conversation, not the host.** Not every host can continue
+its own session, so a turn that starts a fresh one is given the earlier turns
+in its prompt, oldest first, each with its mode, the request, the agent's reply
+and the user's review. The last 20 turns are given, each request and reply
+clipped to 6,000 characters, with a count of older ones left out. Cancelled
+turns are left out. Archd returns them with the claim Ambio makes for the turn.
 
 **Session continuity is an optimisation on top.** For a host Ambio starts, the
 runner keeps the host's session ID per conversation and host
@@ -169,27 +151,26 @@ Code `--permission-mode bypassPermissions`, Codex `--sandbox
 danger-full-access`, Copilot CLI `--yolo`, Antigravity CLI
 `--dangerously-skip-permissions`, Cursor CLI `--force`, Grok `--sandbox off`,
 Muse MSP `allowAll` with its configured sandbox, and ACP agents other than Antigravity have every
-request approved. Antigravity ACP routes its requests to the human permission desk (2026-11-04). Ask and Propose may run commands but lose file editing where
+request approved. Antigravity ACP routes its requests to the human permission desk (2026-11-04). A /plan turn may run commands but loses file editing where
 the agent allows it: Claude Code `--disallowedTools Edit,Write,…`, Codex's
 read-only sandbox (except on Windows, where it cannot start a shell; decision
 2026-10-20), Copilot `--deny-tool write`, Cursor's ask/plan modes, ACP
-edit/delete/move refused. Antigravity print mode has nothing narrower, so its Ask and
-Propose also skip permissions and rely on the turn's contract. Grok uses its
-read-only sandbox plus ACP edit refusals for Ask/Propose; Muse relies on the
-turn's no-edit contract for those modes. Each guide says
-this.
+edit/delete/move refused. Antigravity print mode has nothing narrower, so its
+/plan turns also skip permissions and rely on the plan instruction. Grok uses its
+read-only sandbox plus ACP edit refusals for /plan; Muse relies on the plan
+instruction. Each guide says this.
 
 Claude Code alone offers access levels so far (decision 2026-11-04), sent
 as `DeliveryRequest.access` and refused for an agent that does not list it
 (`DeliveryHost.access`): `ask` runs Claude's `default` mode, `edits`
 `acceptEdits`, `auto` its `auto` classifier and `full` `bypassPermissions`.
-Claude is given `--permission-prompt-tool mcp__ambio__approve_action` and
-`--allowedTools mcp__ambio` at every level but a mapping turn's: each prompt
-becomes a request on the permission desk (`POST /api/agent/permission`),
-shown as the turn's permission card and answered allow or deny; no answer
-within the desk's wait (110 s) is a deny. At full access nothing else asks,
-but Claude's AskUserQuestion is offered only with a prompt tool and goes to
-it in every mode (2.1.198), so its questions still reach the user. Ask and
+Claude runs through the Claude Agent SDK with `allowedTools: ['mcp__ambio']`
+at every level but a mapping turn's: below full access each permission prompt
+reaches the SDK's `canUseTool` callback, which posts it to the permission desk
+(`POST /api/agent/permission`), shown as the turn's permission card and
+answered allow or deny; no answer within the desk's wait (110 s) is a deny.
+AskUserQuestion reaches the same callback at every level, so its questions
+still reach the user. Ask and
 Propose keep their `--disallowedTools` at every level. The other agents'
 levels are WORK.md `agent-permission-modes`.
 
@@ -238,7 +219,7 @@ system or terminal of its own. Grok additionally authenticates using an
 advertised headless method. Handshake/session construction is bounded for ACP hosts. Antigravity additionally applies model/thinking config before prompting, supports qualified mid-turn corrections, retains structured bounded tool/diff detail, and uses abortable human permission requests. Its process stays alive through steered replacements even if the original prompt resolves first. See [the assessment](testing/AGENT_TRANSPORT_ASSESSMENT.md) for model access and validation. Muse uses its published
 Session Protocol instead (`electron/museClient.ts`), with the same runner,
 per-session MCP identity, saved conversations, events and stop behavior.
-Its Ask/Propose restriction is prompt-based. Build uses `allowAll` approval
+Its /plan restriction is prompt-based. Any other turn uses `allowAll` approval
 mode while keeping Muse’s configured sandbox/profile and project trust.
 
 **Watching (opt-in).** A user can tell a session they already have open to
@@ -261,12 +242,17 @@ VS Code and Cursor document a link that opens their chat with a prompt in it
 for those two the first handoff is placed in the chat instead of pasted
 (`chatDeepLink`). Seen in VS Code (2026-10-15): the first time it asks to
 allow GitHub Copilot to open the link, then opens Copilot Chat with the
-handoff filled in, in Ask mode for an Ask turn, and waits for the user to
+handoff filled in, and waits for the user to
 send it. Opened on its own, the link does not bring VS Code forward; Deliver
 opens the project first, which does. Cursor's link is unconfirmed. The remaining hosts
 document no such route, and the clipboard handoff remains theirs.
 
-## Delivery routes (2026-09-30)
+## Delivery routes (2026-09-30, superseded 2026-11-16)
+
+Only the rows for agents Ambio starts still apply. Since 2026-11-16 the editor and
+desktop rows are not delivery routes: those agents are asked in their own app.
+The research below is kept because it is why: none of them offers a way to put a
+prompt into a chosen chat.
 
 **Deliver to** lists all twelve installer modalities. The default is **Choose chat
 manually**, preserving the existing workflow. Choosing a CLI with a launch driver makes Send save the
@@ -360,23 +346,29 @@ model behavior, or every OS launcher installation.
 
 ## Work-order review
 
-`reply_to_canvas` submits the agent's answer for user review. Its optional `result`
+`reply_to_canvas` records the agent's answer and completes the turn. Its optional `result`
 lists a commit, changed files, checks with outcomes, and remaining gaps. These are
 **agent-reported claims**, not independently verified test results. The work-order
 details show linked sessions and the current live sheet comparison separately;
 the comparison is an Ambio structural check of the current graph, not proof of
 runtime behavior or the graph at the moment of submission.
 
-The user can **Accept result** or **Request changes** with feedback. Acceptance is a
+The user can inspect recorded changes and sent plans and optionally **Accept
+result** or **Request changes** with feedback. Acceptance is a
 durable review event. Requesting changes archives the previous submission, ends
 any open work sessions for that order, clears its claim, and queues the same order
 for another explicit handoff. The next claimant receives the latest review feedback;
 prior submissions and their reported results remain visible in history. A later
-submission is again ready for review. Review calls carry a client-generated review
+submission completes the reopened turn. Review calls carry a client-generated review
 ID so retries do not duplicate a decision. Acceptance does not merge code or prove
 every requirement. Reopening does not stop an external agent already editing files.
 
-## MCP contract, version 1
+## MCP contract, version 1 (inbox tools retired 2026-11-16)
+
+`get_inbox` and `reply_to_canvas` were removed from the MCP surface; the archd
+endpoints below them (claim, context, reply, and the new release) are what
+Electron uses to hold a turn. The rest of this section describes the retired
+tools and is kept as history.
 
 - `get_inbox({messageId, expectedWorkspaceId})` checks the bound workspace and
   atomically claims that exact addressed instruction in the
@@ -565,8 +557,8 @@ Regression tests cover 20 competing claimants, expiry and renewal, stale tokens,
 and conflicting replies, rollback on injected failure, cancellation, sheet deletion,
 legacy migration, database reopen, stable pagination, workspace resolution, validation,
 authentication, per-workspace sockets, out-of-order broadcasts, and renderer recovery.
-The real stdio MCP harness tests prompt previews, send/reply retries, context retrieval,
-and a desktop project switch between claim and reply. The Electron test selects two
+The real stdio MCP harness tests that the inbox tools are gone, and archd's hold,
+renewal, release, fenced answer and retry for a turn Ambio runs. The Electron test selects two
 canvas systems, loses a send acknowledgement, reloads and retries the original send,
 then restores the final answer from history.
 
@@ -574,15 +566,8 @@ Run `npm run test:renderer`, `npm run test:mcp`, `npm run build`, and
 `npx playwright test tests/e2e/inbox.spec.ts`. In `archd-go`, run `go test ./...` and
 `go test -race ./internal/db ./internal/api ./internal/hub`.
 
-An opt-in live-host smoke test runs the complete desktop → copied handoff →
-Codex CLI → desktop review → acceptance path against an isolated archd and
-throwaway indexed project. The canvas drawing is a deterministic E2E fixture;
-the inbox requests, daemon, MCP calls, agent edit, and review are live. It
-requires an authenticated Codex CLI and invokes
-that CLI with automatic approval review and a workspace-write sandbox for the
-disposable project; it does not change the user's Codex settings. After building Ambio and
-archd, run:
-
-```sh
-AMBIO_LIVE_HOST_TEST=1 npx playwright test tests/e2e/live-host-pipeline.spec.mjs --workers=1
-```
+The opt-in live-host smoke test of the pasted handoff (`live-host-pipeline.spec.mjs`)
+was removed with the inbox on 2026-11-16. Real hosts are qualified through the
+runner instead: `mcp/e2e/conversation.live.mjs` and `codexNative.live.mjs` hold
+each turn as Electron does (`mcp/e2e/heldTurn.mjs`) and check that the agent's
+last text becomes the answer.

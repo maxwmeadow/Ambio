@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ func firstMeaningfulLine(output string) string {
 func syncGit(ctx context.Context, path string, args ...string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, SyncTimeout)
 	defer cancel()
-	command := exec.CommandContext(ctx, "git", append([]string{"-C", path}, args...)...)
+	command := gitCommand(ctx, path, args...)
 	command.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GCM_INTERACTIVE=never")
 	output, err := command.CombinedOutput()
 	if ctx.Err() == context.DeadlineExceeded {
@@ -72,10 +71,11 @@ func syncGit(ctx context.Context, path string, args ...string) (string, error) {
 }
 
 // Fetch updates the remote-tracking branches of the checkout's upstream remote
-// (or every remote when the branch has none). It never changes files or
-// local branches.
+// (or every remote when the branch has none) and drops those whose branch was
+// deleted on the remote, so the branch menu offers none that are gone. It
+// never changes files or local branches.
 func Fetch(ctx context.Context, path string) error {
-	_, err := syncGit(ctx, path, "fetch", "--quiet")
+	_, err := syncGit(ctx, path, "fetch", "--quiet", "--prune")
 	return err
 }
 

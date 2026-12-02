@@ -197,18 +197,19 @@ func Apply(sqlDB *sql.DB, workspaceID, rootID string, result Result) (Changes, e
 		if wantedNodes[n.ID] || n.Status != "proposed" || len(n.DetectedBy) == 0 {
 			continue
 		}
-		// Another root may still be the reason for this proposal.
-		var remaining int
-		if err := sqlDB.QueryRow(`SELECT count(*) FROM dependencies WHERE dst = ?`, n.ID).Scan(&remaining); err != nil {
+		// Another root or an authored record can keep the resource around.
+		// Check in the delete so a concurrent edit or confirmation also wins.
+		deleted, err := sqlDB.Exec(`DELETE FROM infra_nodes WHERE id = ? AND status = 'proposed'
+			AND NOT EXISTS (SELECT 1 FROM dependencies WHERE dst = ?)
+			AND NOT EXISTS (SELECT 1 FROM infra_record_entries WHERE infra_id = ?)`, n.ID, n.ID, n.ID)
+		if err != nil {
 			return changes, err
 		}
-		if remaining > 0 {
-			continue
-		}
-		if err := db.DeleteInfraNode(sqlDB, n.ID); err != nil {
+		if count, err := deleted.RowsAffected(); err != nil {
 			return changes, err
+		} else if count > 0 {
+			changes.Removed = append(changes.Removed, n.ID)
 		}
-		changes.Removed = append(changes.Removed, n.ID)
 	}
 
 	contents, err := db.GetInfraContents(sqlDB, workspaceID)

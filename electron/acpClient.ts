@@ -1,9 +1,10 @@
 import os from 'node:os'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
-import { prose, thinkingEvents, type TurnMode } from './agentDrivers.ts'
+import { PROSE_MAX, prose, thoughts, type TurnMode } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
+import { fileTargets, nativeFileTargets } from './agentFileTargets.ts'
 
 /**
  * One turn of a conversation with an agent that speaks the Agent Client
@@ -83,8 +84,8 @@ export function grokRequestTimeout(method: string): number | undefined {
     : ['session/new', 'session/load', 'session/resume'].includes(method) ? 120000 : 30000
 }
 
-// A question or a proposal may look, run commands and talk to Ambio; it may
-// not edit the project's files. A build is allowed everything it asks for.
+// A /plan turn may look, run commands and talk to Ambio; it may not edit the
+// project's files. Any other turn is allowed everything it asks for.
 // ACP names what a tool call does, so the rule is on the kind.
 const CHANGES_THE_PROJECT = new Set(['edit', 'delete', 'move'])
 
@@ -218,13 +219,11 @@ export class AcpClient {
   private toolTitles = new Map<string, string>()
   /** Each tool call is one activity item; an update replaces it and keeps what it did not repeat. */
   private tools = new Map<string, Omit<DeliveryEvent, 'at'>>()
-  private text = ''
-  /** The message the agent is writing is one item, saved a few times a second as it grows. */
-  private textId = ''
-  private texts = 0
-  private textTimer: ReturnType<typeof setTimeout> | undefined
+  /** Reasoning and replies each keep one item identity as they stream. */
+  private stream?: { id: string; kind: 'thinking' | 'text'; text: string }
+  private streams = 0
+  private streamTimer: ReturnType<typeof setTimeout> | undefined
   private usage: DeliveryUsage | undefined
-  private thoughtText = ''
   private closed = false
   private cancelled = false
   private prompting = false
@@ -260,7 +259,7 @@ export class AcpClient {
     if (this.closed) return
     this.closed = true
     for (const controller of this.permissionWaits) controller.abort()
-    this.flushText()
+    this.flushStream()
     for (const waiting of this.pending.values()) { clearTimeout(waiting.timer); waiting.reject(new Error(reason)) }
     this.pending.clear()
   }
@@ -297,7 +296,7 @@ export class AcpClient {
       if (!waiting) return
       this.pending.delete(message.id)
       clearTimeout(waiting.timer)
-      if (message.error) waiting.reject(new Error(String(message.error.message ?? 'The agent refused the request.')))
+      if (message.error) waiting.reject(Object.assign(new Error(String(message.error.message ?? 'The agent refused the request.')), { code: message.error.code }))
       else waiting.resolve(message.result ?? {})
       return
     }
@@ -339,16 +338,27 @@ export class AcpClient {
     this.turn.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, error: { code: -32601, message: `Ambio does not provide ${message.method}` } }))
   }
 
-  private flushText(): void {
-    this.flushThought()
-    clearTimeout(this.textTimer); this.textTimer = undefined
-    if (this.text.trim()) this.turn.onEvent({ ...(this.textId ? { id: this.textId } : {}), kind: 'text', text: prose(this.text) })
-    this.text = ''; this.textId = ''
+  private flushStream(): void {
+    clearTimeout(this.streamTimer); this.streamTimer = undefined
+    this.writeStream(false)
+    this.stream = undefined
   }
 
-  private writeLive(): void {
-    this.textTimer = undefined
-    if (this.text.trim() && !this.closed) this.turn.onEvent({ id: this.textId, kind: 'text', text: prose(this.text), live: true })
+  private writeStream(live: boolean): void {
+    const stream = this.stream
+    if (!stream || !stream.text.trim() || live && this.closed) return
+    const text = stream.kind === 'thinking' ? thoughts(stream.text).join('\n\n') : prose(stream.text)
+    if (text) this.turn.onEvent({ id: stream.id, kind: stream.kind, text, ...(live ? { live: true } : {}) })
+  }
+
+  private appendStream(kind: 'thinking' | 'text', chunk: string): void {
+    if (this.stream?.kind !== kind) this.flushStream()
+    const first = !this.stream?.text.trim()
+    this.stream ??= { id: `live:${++this.streams}`, kind, text: '' }
+    this.stream.text = (this.stream.text + chunk).slice(0, PROSE_MAX)
+    // A reasoning chunk is evidence of work even when the next chunk takes minutes.
+    if (first && kind === 'thinking') this.writeStream(true)
+    else this.streamTimer ??= setTimeout(() => { this.streamTimer = undefined; this.writeStream(true) }, 250)
   }
 
   private addUsage(reported: unknown): void {
@@ -364,7 +374,7 @@ export class AcpClient {
   }
 
   /** A tool call or its update, as the one activity item for that call. */
-  private reportTool(update: any, first: boolean): void {
+  private reportTool(update: any): void {
     const id = typeof update.toolCallId === 'string' && update.toolCallId ? update.toolCallId : undefined
     const prior = id ? this.tools.get(id) : undefined
     const location = Array.isArray(update.locations) && update.locations[0]?.path ? clip(String(update.locations[0].path), 1000) : undefined
@@ -375,18 +385,21 @@ export class AcpClient {
     const detail = acpToolDetail(update.content, update.rawOutput)
     const status = this.turn.mapping && kind === 'execute' && update.status === 'completed' && /^Command failed to run:/m.test(detail.output ?? '')
       ? 'failed' : update.status
+    const operation = kind === 'read' ? 'read' : kind === 'edit' ? 'write' : kind === 'delete' ? 'delete' : undefined
+    const paths = [
+      ...(Array.isArray(update.locations) ? update.locations.map((entry: any) => entry?.path) : []),
+      ...(Array.isArray(update.content) ? update.content.filter((entry: any) => entry?.type === 'diff').map((entry: any) => entry.path) : []),
+    ]
+    const locations = fileTargets(operation, paths)
+    const files = locations.length ? locations : nativeFileTargets(kind ?? '', update.rawInput)
     // A failed call stays a step, marked failed, beside the calls around it.
     const event: Omit<DeliveryEvent, 'at'> = {
       ...prior, ...(id ? { id } : {}), kind: 'tool', text: label, ...(input ? { input } : {}),
       ...(typeof status === 'string' ? { status } : {}), ...detail,
+      ...(files.length ? { fileTargets: [...new Map([...(prior?.fileTargets ?? []), ...files].map(file => [file.path, file])).values()] } : {}),
     }
     if (id) this.tools.set(id, event)
     this.turn.onEvent(event)
-  }
-
-  private flushThought(): void {
-    for (const event of thinkingEvents(this.thoughtText)) this.turn.onEvent(event)
-    this.thoughtText = ''
   }
 
   private update(update: any): void {
@@ -397,32 +410,25 @@ export class AcpClient {
       return
     }
     if (!update || this.replaying) return
-    if (update.sessionUpdate === 'agent_thought_chunk') {
-      if (update.content?.type === 'text' && typeof update.content.text === 'string') this.thoughtText += update.content.text
-      return
-    }
-    if (update.sessionUpdate === 'agent_message_chunk') {
-      // What it thought before it spoke is said first.
-      this.flushThought()
+    if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'agent_message_chunk') {
       if (update.content?.type === 'text' && typeof update.content.text === 'string') {
-        this.heard += update.content.text
-        this.text += update.content.text
-        this.textId ||= `live:${++this.texts}`
-        this.textTimer ??= setTimeout(() => this.writeLive(), 250)
+        const kind = update.sessionUpdate === 'agent_thought_chunk' ? 'thinking' : 'text'
+        if (kind === 'text') this.heard += update.content.text
+        this.appendStream(kind, update.content.text)
       }
       return
     }
     if (update.sessionUpdate === 'tool_call') {
       // What it said before reaching for a tool is one thing it said.
-      this.flushText()
+      this.flushStream()
       if (typeof update.toolCallId === 'string') {
         this.toolKinds.set(update.toolCallId, String(update.kind ?? 'other'))
         this.toolTitles.set(update.toolCallId, String(update.title ?? update.name ?? ''))
       }
-      this.reportTool(update, true)
+      this.reportTool(update)
       return
     }
-    if (update.sessionUpdate === 'tool_call_update') this.reportTool(update, false)
+    if (update.sessionUpdate === 'tool_call_update') this.reportTool(update)
   }
 
   /** Run the turn to its end. Rejects when the agent cannot start or run it. */
@@ -461,12 +467,12 @@ export class AcpClient {
         // second session would start all the same slow MCP servers again.
         if (error instanceof GrokRequestTimeout || turn.strictResume) throw error
       }
-      finally { this.replaying = false; this.text = '' }
+      finally { this.replaying = false }
     }
     if (!resumed) {
       try { session = await this.request('session/new', setup) } catch (error) {
         const message = error instanceof Error ? error.message : String(error)
-        throw new Error(turn.authentication !== 'grok' && /auth/i.test(message) ? `${message}. Sign in to this agent in its own terminal, then send again.` : message)
+        throw new Error(turn.authentication !== 'grok' && /auth/i.test(message) ? `${message}. Sign in to this agent in its own terminal, then send again.` : message, { cause: error })
       }
       this.sessionId = String(session.sessionId ?? '')
       if (!this.sessionId) throw new Error('The agent did not start a session.')
@@ -572,7 +578,7 @@ export class AcpClient {
       for (let i = 0; i < this.steeringWork.length; i++) await this.steeringWork[i]
       result = this.steeredOutcome ?? result
     }
-    finally { this.prompting = false; this.flushText() }
+    finally { this.prompting = false; this.flushStream() }
     return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
   }
 }

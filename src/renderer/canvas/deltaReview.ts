@@ -145,6 +145,16 @@ export function claimFocusTargets(
   return (claim.focusFileIds ?? []).filter(id => knownNodeIds.has(id))
 }
 
+/** Everything an entry touched: each claim's targets, once each, in claim order. */
+export function entryFocusTargets(
+  claims: readonly DeltaClaim[],
+  knownNodeIds: ReadonlySet<string>,
+): string[] {
+  const targets = new Set<string>()
+  for (const claim of claims) for (const id of claimFocusTargets(claim, knownNodeIds)) targets.add(id)
+  return [...targets]
+}
+
 interface MarkableNode {
   id: string
   parentId?: string

@@ -1,4 +1,4 @@
-import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +30,6 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     const tour = page.getByRole('dialog', { name: 'Getting started' })
     const title = tour.getByRole('heading')
     const titleOf = (id: string) => TOUR_STOPS.find(stop => stop.id === id)!.title
-    const indexOf = (id: string) => TOUR_STOPS.findIndex(stop => stop.id === id)
     const goTo = async (id: string) => {
       await tour.getByRole('button', { name: new RegExp(`^\\d+ of ${TOUR_STOPS.length}$`) }).click()
       await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: titleOf(id), exact: true }).click()
@@ -55,32 +54,30 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     }
     await whole('floor')
 
-    // ── The agent stop: the question as asked, with no sheet attached.
-    await goTo('agent')
-    const sidebar = page.locator('.ambio-workbench-sidebar')
+    // The saved build opens in the real conversation panel.
+    await goTo('compare')
+    const sidebar = page.locator('.ambio-workbench-sidebar[data-sidebar="agent"]')
     const conversation = page.locator('[data-tutorial-target="agent-conversation"]')
-    await expect(conversation).toContainText('A checkout goes through four systems')
+    await expect(conversation).toContainText('Loyalty')
     await expect(sidebar.locator('.ambio-inbox__attachment')).toHaveCount(0)
-    await expect(sidebar.getByRole('button', { name: /^Build\b/ })).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/break-agent.png' })
 
-    // ── A symbol in the answer opens the editor; the tour waits, then comes back.
-    await conversation.getByText('Cart', { exact: true }).first().click()
-    const editor = page.locator('[data-tutorial-target="code-editor"]')
-    await expect(editor).toBeVisible()
-    await expect(tour).toHaveCount(0)
-    await expect(page.locator('.ambio-tour__veil')).toHaveCount(0)
-    await page.screenshot({ path: 'test-results/break-agent-editor.png' })
-    await page.keyboard.press('Escape')
-    await expect(editor).toBeHidden()
-    await whole('agent')
+    await goTo('agent')
+    const practice = page.getByRole('complementary', { name: 'Agent practice' })
+    await expect(tour.getByRole('button', { name: 'Next' })).toBeDisabled()
+    await practice.getByRole('button', { name: 'Send' }).click()
+    await expect(tour.getByRole('button', { name: 'Next' })).toBeEnabled()
 
     // ── 7 to 8: the card never appears at 7's place, and never moves once shown.
     const positions: Array<{ title: string; x: number; y: number }> = []
     const sample = async () => {
-      const text = await title.textContent().catch(() => null)
-      const box = await tour.boundingBox().catch(() => null)
-      if (text && box) positions.push({ title: text, x: Math.round(box.x), y: Math.round(box.y) })
+      const position = await page.evaluate(() => {
+        const card = document.querySelector('.ambio-tour')
+        const text = card?.querySelector('h2')?.textContent
+        if (!card || !text) return null
+        const box = card.getBoundingClientRect()
+        return { title: text, x: Math.round(box.x), y: Math.round(box.y) }
+      })
+      if (position) positions.push(position)
     }
     const sevenAt = (await tour.boundingBox())!
     await tour.getByRole('button', { name: 'Next' }).click()
@@ -106,8 +103,11 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     expect(apart(cardBox!, reviewBox!), 'the card covers To review').toBe(true)
     await page.screenshot({ path: 'test-results/break-proposals.png' })
 
-    // ── Paging fast in both directions lands on the right stop with nothing left over.
+    await page.getByRole('region', { name: 'Agent proposals to review' }).getByRole('button', { name: /^Approve/ }).first().click()
     const next = tour.getByRole('button', { name: 'Next' })
+    await expect(next).toBeEnabled()
+
+    // ── Paging fast in both directions lands on the right stop with nothing left over.
     for (let i = 0; i < 5; i++) await next.click({ timeout: 2000 }).catch(() => {})
     for (let i = 0; i < 5; i++) await tour.getByRole('button', { name: 'Back' }).click({ timeout: 2000 }).catch(() => {})
     await page.waitForTimeout(1500)
@@ -121,12 +121,10 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await expect(sidebar.locator('.ambio-inbox__attachment')).toHaveCount(0)
     await expect(page.locator('.ambio-sheet-rail [aria-current="page"]').filter({ hasText: /Gift cards|Loyalty points|Refunds/ })).toHaveCount(0)
 
-    // ── A changed Harbor: approve Refunds, come back, and the stop says so.
-    await goTo('proposals')
-    await page.getByRole('region', { name: 'Agent proposals to review' }).getByRole('button', { name: /^Approve/ }).first().click()
+    // Returning to a completed exercise keeps its success and allows Next.
     await goTo('compare')
     await goTo('proposals')
-    await expect(tour).toContainText('Start Tutorial Over')
+    await expect(tour).toContainText('Refunds is approved')
     await whole('proposals')
     await page.screenshot({ path: 'test-results/break-changed.png' })
 
@@ -134,12 +132,9 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await tour.focus()
     await page.keyboard.press('Escape')
     await expect(tour).toHaveCount(0)
-    await expect(page.getByLabel('Current project')).toHaveCount(0, { timeout: 15_000 })
-    void indexOf
+    await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
   } finally {
     await app?.close().catch(() => {})
     rmSync(home, { recursive: true, force: true })
   }
 })
-
-export type { Page }

@@ -3,9 +3,11 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
-import { DeliveryRunner, chatDeepLink, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
-import { agentDriver, codexSandbox, thoughts, turnMode } from './agentDrivers.ts'
+import { DeliveryRunner, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
+import { claudeOpening } from './claudeAgentSdk.ts'
+import { agentDriver, codexSandbox, readClaudeMessage, thoughts, turnMode } from './agentDrivers.ts'
 
 const mcp = { command: 'C:\\Ambio Install\\archd.exe', args: ['mcp-run', 'runtime', 'entry'] }
 const HOSTS = ['claude-code', 'codex', 'copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok', 'muse']
@@ -32,11 +34,11 @@ async function settled(runner, workspace, key) {
 test('agents Ambio runs get every permission they offer; a question or a proposal loses only file editing', () => {
   for (const host of HOSTS) {
     for (const mode of ['ask', 'propose']) {
-      const args = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode }).args
+      const { args, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode })
       if (host === 'claude-code') {
-        assert.equal(args[args.indexOf('--permission-mode') + 1], 'bypassPermissions')
-        assert.match(args[args.indexOf('--disallowedTools') + 1], /Edit,Write/)
-        assert.ok(!args.includes('--allowedTools'))
+        assert.equal(sdk.options.permissionMode, 'bypassPermissions')
+        assert.deepEqual(sdk.options.disallowedTools, ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
+        assert.deepEqual(sdk.options.allowedTools, ['mcp__ambio'])
       }
       // Commands run; the sandbox stops writes where Codex can start one.
       if (host === 'codex') assert.equal(args[args.indexOf('--sandbox') + 1], codexSandbox(mode))
@@ -49,10 +51,10 @@ test('agents Ambio runs get every permission they offer; a question or a proposa
       if (host === 'muse') assert.deepEqual(args, ['serve'])
       if (host === 'antigravity-cli') assert.ok(args.includes('--dangerously-skip-permissions'))
     }
-    const build = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode: 'build' }).args
+    const { args: build, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode: 'build' })
     if (host === 'claude-code') {
-      assert.equal(build[build.indexOf('--permission-mode') + 1], 'bypassPermissions')
-      assert.ok(!build.includes('--disallowedTools') && !build.includes('--permission-prompt-tool'))
+      assert.equal(sdk.options.permissionMode, 'bypassPermissions')
+      assert.equal(sdk.options.disallowedTools, undefined)
     }
     if (host === 'codex') assert.equal(build[build.indexOf('--sandbox') + 1], 'danger-full-access')
     if (host === 'copilot-cli') assert.ok(build.includes('--yolo') && !build.includes('--deny-tool'))
@@ -71,48 +73,44 @@ test('agents Ambio runs get every permission they offer; a question or a proposa
 
 test('every destination the picker can show explains how to use it', async () => {
   const { DESTINATION_GUIDE } = await import('../src/shared/agentDelivery.ts')
-  const { buildHosts } = await import('./agentInstallers.ts')
-  for (const id of [...buildHosts().map(host => host.id), 'cursor-cli', 'devin-cli', 'antigravity-cli', '@watching', '']) {
-    assert.ok(DESTINATION_GUIDE[id]?.how.length && DESTINATION_GUIDE[id].can.length && DESTINATION_GUIDE[id].need.length, `no guide for ${id || 'manual'}`)
+  const { CLI_CLIENTS, CHAT_DELIVERY } = await import('../src/shared/agentDelivery.ts')
+  // Only agents Ambio runs, and Ambio chat, are offered (DECISIONS 2026-11-16).
+  for (const id of [...CLI_CLIENTS.map(client => client.id), CHAT_DELIVERY]) {
+    assert.ok(DESTINATION_GUIDE[id]?.how.length && DESTINATION_GUIDE[id].can.length && DESTINATION_GUIDE[id].need.length, `no guide for ${id}`)
   }
+  for (const id of ['copilot', 'cursor', 'claude-desktop', '@watching', '']) assert.equal(DESTINATION_GUIDE[id], undefined, id)
 })
 
 test('readiness is said in each kind of agent’s own terms', async () => {
-  const { deliveryReadiness, WATCHING_DELIVERY } = await import('../src/shared/agentDelivery.ts')
+  const { deliveryReadiness } = await import('../src/shared/agentDelivery.ts')
   const hosts = [
     { id: 'claude-code', label: 'Claude Code', route: 'run', available: true, detail: '' },
     { id: 'codex', label: 'Codex', route: 'run', available: false, detail: '' },
     { id: 'copilot', label: 'VS Code', route: 'open', available: true, detail: '' },
   ]
-  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, installedIds: [], watchers: 0, watchingHosts: [], ...extra })
+  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, installedIds: [], ...extra })
   // A started agent needs nothing open, and no MCP connection, to be ready.
   assert.equal(ready('claude-code').tone, 'ready')
   assert.deepEqual([ready('codex').tone, ready('codex').fix], ['blocked', 'agents'])
-  // An agent in another app needs Ambio added, then reads as ready once attached.
-  assert.equal(ready('copilot').tone, 'blocked')
-  assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'attention')
-  assert.equal(ready('copilot', { installedIds: ['copilot'], watchingHosts: ['copilot'] }).tone, 'ready')
-  assert.equal(ready(WATCHING_DELIVERY).tone, 'attention')
-  assert.equal(ready(WATCHING_DELIVERY, { watchers: 2 }).tone, 'ready')
+  // An agent in another app is asked in that app; nothing here sends to it.
+  assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'blocked')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: false } }).tone, 'ready')
-  assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'agents')
+  assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'connections')
   for (const result of [ready('claude-code'), ready('copilot'), ready('', { chat: { service: 'OpenAI', keyMissing: false } })]) assert.doesNotMatch(result.text, /MCP/)
 })
 
 test('a later turn continues the host session where the host can, and names a new one where it lets Ambio', () => {
   const first = deliveryPlan('claude-code', mcp, 'ws', 'p')
   assert.match(first.sessionId, /^[0-9a-f-]{36}$/)
-  assert.equal(first.args[first.args.indexOf('--session-id') + 1], first.sessionId)
-  // The prompt is the first message of a stream Claude Code keeps reading.
-  assert.ok(first.args.includes('--replay-user-messages'))
-  assert.equal(first.args[first.args.indexOf('--input-format') + 1], 'stream-json')
-  assert.ok(first.stdin.endsWith('\n'))
-  const message = JSON.parse(first.stdin)
+  assert.equal(first.sdk.options.sessionId, first.sessionId)
+  assert.equal(first.sdk.options.extraArgs['replay-user-messages'], null)
+  assert.deepEqual(first.args, [])
+  const message = claudeOpening(first.sdk.prompt)
   assert.deepEqual([message.type, message.message.content], ['user', 'p'])
   assert.match(message.uuid, /^[0-9a-f-]{36}$/)
   const next = deliveryPlan('claude-code', mcp, 'ws', 'p', { resume: 'session-1' })
-  assert.equal(next.args[next.args.indexOf('--resume') + 1], 'session-1')
-  assert.ok(!next.args.includes('--session-id'))
+  assert.equal(next.sdk.options.resume, 'session-1')
+  assert.equal(next.sdk.options.sessionId, undefined)
 
   const codex = deliveryPlan('codex', mcp, 'ws', 'p', { resume: 'thread-9', mode: 'ask' }).args
   assert.deepEqual(codex.slice(0, 3), ['exec', 'resume', 'thread-9'])
@@ -129,7 +127,6 @@ test('a later turn continues the host session where the host can, and names a ne
   // Its ACP server ignores MCP servers named in session/new, so Ambio's goes on the command line.
   const config = JSON.parse(acp[acp.indexOf('--additional-mcp-config') + 1])
   assert.equal(config.mcpServers.ambio.env.AMBIO_WORKSPACE_ID, 'ws')
-  assert.equal(config.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.equal(agentDriver('copilot-cli').resumable, true)
   assert.equal(deliveryPlan('copilot-cli', mcp, 'ws', 'p').stdin, undefined)
   assert.throws(() => deliveryPlan('cursor', mcp, 'ws', 'p'), /no direct/)
@@ -137,8 +134,8 @@ test('a later turn continues the host session where the host can, and names a ne
 
 test('Claude Code tool calls become one item each, completed by their result (2.1.198 shapes)', () => {
   const claude = agentDriver('claude-code')
-  const use = (block, parent = null) => claude.read(JSON.stringify({ type: 'assistant', parent_tool_use_id: parent, message: { content: [block] } })).events[0]
-  const result = (content, extra = {}) => claude.read(JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [content] }, ...extra })).events
+  const use = (block, parent = null) => readClaudeMessage({ type: 'assistant', parent_tool_use_id: parent, message: { content: [block] } }).events[0]
+  const result = (content, extra = {}) => readClaudeMessage({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [content] }, ...extra }).events
   // A command: running, then its output and exit code; a failure reports "Exit code N".
   assert.deepEqual(use({ type: 'tool_use', id: 'b1', name: 'Bash', input: { command: 'echo hi && exit 3' } }),
     { id: 'claude:b1', kind: 'tool', text: 'Bash · echo hi && exit 3', status: 'inProgress' })
@@ -154,10 +151,10 @@ test('Claude Code tool calls become one item each, completed by their result (2.
   assert.equal(edited.diff, '--- notes.txt\n+++ notes.txt\n@@ -1,2 +1,2 @@\n alpha\n-beta\n+gamma')
   // Reads report how they went, not the file; a refused tool is an error with its reason.
   use({ type: 'tool_use', id: 'r1', name: 'Read', input: { file_path: 'a.ts' } })
-  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed' })
+  assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'r1', content: '1\tconst a = 1' })[0], { id: 'claude:r1', kind: 'tool', text: 'Read · a.ts', status: 'completed', fileTargets: [{ path: 'a.ts', operation: 'read' }] })
   use({ type: 'tool_use', id: 'w1', name: 'Write', input: { file_path: 'b.ts', content: 'x' } })
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'w1', is_error: true, content: 'Permission denied by the user' })[0],
-    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user' })
+    { id: 'claude:w1', kind: 'tool', text: 'Write · b.ts', status: 'failed', output: 'Permission denied by the user', fileTargets: [{ path: 'b.ts', operation: 'write' }] })
   // A subagent's tool is still marked as its; a result for an unknown call adds nothing.
   assert.equal(use({ type: 'tool_use', id: 's1', name: 'Grep', input: { pattern: 'x' } }, 'parent').text, 'Subagent · Grep · x')
   assert.deepEqual(result({ type: 'tool_result', tool_use_id: 'nobody', content: 'x' }), [])
@@ -166,40 +163,25 @@ test('Claude Code tool calls become one item each, completed by their result (2.
     { inputTokens: 77469, cachedInputTokens: 25244, outputTokens: 631, reasoningOutputTokens: 0, totalTokens: 78100 })
 })
 
-test('Claude Code runs at the access level chosen for it, and asks in Ambio below full access', () => {
-  const plan = access => deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-1', access }).args
-  const mode = args => args[args.indexOf('--permission-mode') + 1]
-  const asks = args => args[args.indexOf('--permission-prompt-tool') + 1]
-  assert.deepEqual([mode(plan('ask')), asks(plan('ask'))], ['default', 'mcp__ambio__approve_action'])
-  assert.deepEqual([mode(plan('edits')), asks(plan('edits'))], ['acceptEdits', 'mcp__ambio__approve_action'])
-  assert.deepEqual([mode(plan('auto')), asks(plan('auto'))], ['auto', 'mcp__ambio__approve_action'])
-  // Full access asks nothing, but Claude's questions still reach the conversation through the same tool.
-  for (const args of [plan('full'), plan(undefined)]) assert.deepEqual([mode(args), asks(args)], ['bypassPermissions', 'mcp__ambio__approve_action'])
-  // Ambio's own tools claim and answer the turn, so they never ask.
-  assert.equal(plan('ask')[plan('ask').indexOf('--allowedTools') + 1], 'mcp__ambio')
-  // A question keeps its editing tools off at every level.
-  const ask = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', access: 'ask' }).args
-  assert.match(ask[ask.indexOf('--disallowedTools') + 1], /Edit,Write/)
-  // The user's own MCP servers load beside Ambio's; a mapping turn uses only Ambio.
-  assert.ok(!plan('ask').includes('--strict-mcp-config'))
-  const mapping = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', access: 'ask', mapping: { attempt: { id: 'a1' }, token: 't' } }).args
-  assert.ok(mapping.includes('--strict-mcp-config'))
-  assert.equal(mode(mapping), 'bypassPermissions')
+test('Claude SDK runs at the chosen access level and mapping keeps its scoped MCP configuration', () => {
+  const plan = access => deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-1', access }).sdk.options
+  assert.equal(plan('ask').permissionMode, 'default')
+  assert.equal(plan('edits').permissionMode, 'acceptEdits')
+  assert.equal(plan('auto').permissionMode, 'auto')
+  for (const access of ['full', undefined]) {
+    assert.equal(plan(access).permissionMode, 'bypassPermissions')
+    assert.equal(plan(access).allowDangerouslySkipPermissions, true)
+  }
+  assert.deepEqual(plan('ask').allowedTools, ['mcp__ambio'])
+  assert.equal(plan('ask').strictMcpConfig, false)
+  const mapped = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-7', access: 'ask', mapping: { attempt: { id: 'a1' }, token: 't' } }).sdk.options
+  assert.equal(mapped.strictMcpConfig, true)
+  assert.equal(mapped.permissionMode, 'bypassPermissions')
+  assert.equal(mapped.allowedTools, undefined)
+  assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
   assert.deepEqual(agentDriver('claude-code').access, ['ask', 'edits', 'auto', 'full'])
-  // Codex's App Server asks through Ambio or runs with full access.
   assert.deepEqual(agentDriver('codex').access, ['ask', 'auto', 'full'])
   assert.equal(agentDriver('copilot-cli').access, undefined)
-})
-
-test('a started turn still names its request to Ambio, and Cursor accepts its workspace itself', () => {
-  const build = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-7' }).args
-  assert.equal(JSON.parse(build[build.indexOf('--mcp-config') + 1]).mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, 'turn-7')
-  // Every permission is already granted; only Claude's own questions go to approve_action.
-  assert.equal(build[build.indexOf('--permission-mode') + 1], 'bypassPermissions')
-  assert.equal(build[build.indexOf('--permission-prompt-tool') + 1], 'mcp__ambio__approve_action')
-  // A mapping turn asks nothing at all.
-  const mapped = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-7', mapping: { attempt: { id: 'a1' }, token: 't' } }).args
-  assert.ok(!mapped.includes('--permission-prompt-tool'))
   // Cursor's headless run accepts the workspace and Ambio's MCP server itself.
   const cursor = deliveryPlan('cursor-cli', mcp, 'ws', 'p', { mode: 'ask' }).args
   assert.ok(cursor.includes('--trust') && cursor.includes('--approve-mcps'))
@@ -226,19 +208,18 @@ test('each host\'s output is read for its session and for what the agent is doin
   assert.equal(claude.read(JSON.stringify({ type: 'result', is_error: false, result: 'ok' })).ended, true)
   assert.equal(claude.read(JSON.stringify({ type: 'user', isReplay: true, uuid: 'm-1', message: { content: 'x' } })).delivered, 'm-1')
   assert.equal(claude.read(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result' }] } })).delivered, undefined)
-  assert.deepEqual(JSON.parse(claude.stream.interrupt()).request, { subtype: 'interrupt' })
   // Text as it is written, the main agent's only.
   const delta = (text, parent = null) => JSON.stringify({ type: 'stream_event', parent_tool_use_id: parent, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
   assert.equal(claude.read(delta('Look')).partial, 'Look')
   assert.equal(claude.read(delta('sub', 'tool-1')).partial, undefined)
   assert.equal(claude.read(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'x' } } })).partial, undefined)
-  assert.ok(deliveryPlan('claude-code', mcp, 'ws', 'p').args.includes('--include-partial-messages'))
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p').sdk.options.includePartialMessages, true)
   assert.deepEqual(claude.read('not json').events, [])
 
   const codex = agentDriver('codex')
   assert.equal(codex.read(JSON.stringify({ type: 'thread.started', thread_id: 't1' })).sessionId, 't1')
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Done.' } })).events, [{ kind: 'text', text: 'Done.' }])
-  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...' }])
+  assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'command_execution', command: 'go test ./...' } })).events, [{ kind: 'tool', text: 'Shell · go test ./...', status: 'inProgress' }])
   assert.deepEqual(codex.read(JSON.stringify({ type: 'item.started', item: { type: 'mcp_tool_call', server: 'ambio', tool: 'get_inbox' } })).events, [{ kind: 'tool', text: 'Ambio · get_inbox' }])
   assert.equal(codex.read(JSON.stringify({ type: 'turn.failed', error: { message: 'quota' } })).events[0].text, 'quota')
 
@@ -246,22 +227,6 @@ test('each host\'s output is read for its session and for what the agent is doin
   const cursor = agentDriver('cursor-cli')
   assert.deepEqual(cursor.read(JSON.stringify({ type: 'tool_call', subtype: 'started', session_id: 'c1', tool_call: { readToolCall: { args: { path: 'a.ts' } } } })),
     { sessionId: 'c1', events: [{ kind: 'tool', text: 'read · a.ts' }] })
-})
-
-test('VS Code and Cursor are opened with the handoff in their chat; other editors have no such link', () => {
-  const prompt = 'Check Ambio work order 42 for "Shop & Co" (C:\\shop). Call get_inbox #1 + more'
-  const code = chatDeepLink('copilot', prompt, 'ask')
-  assert.ok(code.startsWith('vscode://GitHub.Copilot-Chat/chat?mode=ask&prompt='))
-  assert.equal(decodeURIComponent(code.split('prompt=')[1]), prompt)
-  assert.ok(chatDeepLink('copilot', prompt, 'build').includes('mode=agent'))
-  const cursor = chatDeepLink('cursor', prompt)
-  assert.ok(cursor.startsWith('cursor://anysphere.cursor-deeplink/prompt?text='))
-  // Cursor cuts a link at a raw "&" and turns "+" into a space; neither survives unencoded.
-  assert.ok(!/[&+ #]/.test(cursor.split('text=')[1]))
-  assert.equal(decodeURIComponent(cursor.split('text=')[1]), prompt)
-  // Past Cursor's limit the clipboard is used instead of a link it would reject.
-  assert.equal(chatDeepLink('cursor', 'x'.repeat(9000)), undefined)
-  for (const host of ['windsurf', 'zed', 'jetbrains', 'claude-desktop', 'antigravity']) assert.equal(chatDeepLink(host, prompt), undefined)
 })
 
 test('Antigravity\'s own CLI runs in print mode with every permission granted, and continues its conversation', t => {
@@ -298,13 +263,14 @@ test('Antigravity 1.4 reports each step as it happens: tools when they start, te
   assert.equal(driver.read(line('init', { cwd: 'C:\\proj' })).sessionId, conversation)
   assert.deepEqual(driver.read(line('step_update', { step_index: 0, state: 'DONE', step_type: 'user_input' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'ACTIVE', step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'Get-ChildItem' } } })).events,
-    [{ kind: 'tool', text: 'run_command · Get-ChildItem' }])
-  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command' })).events, [])
+    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'inProgress' }])
+  assert.deepEqual(driver.read(line('step_update', { step_index: 2, state: 'DONE', step_type: 'tool', tool_name: 'run_command' })).events,
+    [{ id: `agy:${conversation}:2`, kind: 'tool', text: 'run_command · Get-ChildItem', status: 'completed' }])
   // An MCP call names its server, tool and arguments the way agy 1.5 writes them.
   const mcpCall = (Arguments, ServerName = 'ambio') => line('step_update', { step_index: 5, state: 'ACTIVE', step_type: 'tool', tool_name: 'call_mcp_tool', tool_info: { name: 'call_mcp_tool', parameters: { ServerName, ToolName: 'edit_systems', Arguments } } })
-  assert.deepEqual(driver.read(mcpCall({ op: 'abort_session', sessionId: 's' })).events, [{ kind: 'tool', text: 'Ambio · edit_systems · abort_session' }])
-  assert.deepEqual(driver.read(mcpCall({ op: 'add_chunk', chunkId: 'chunk_1', systems: [] })).events, [{ kind: 'tool', text: 'Ambio · edit_systems · add_chunk' }])
-  assert.deepEqual(driver.read(mcpCall({}, 'other')).events, [{ kind: 'tool', text: 'edit_systems' }])
+  assert.deepEqual(driver.read(mcpCall({ op: 'abort_session', sessionId: 's' })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · abort_session', status: 'inProgress' }])
+  assert.deepEqual(driver.read(mcpCall({ op: 'add_chunk', chunkId: 'chunk_1', systems: [] })).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'Ambio · edit_systems · add_chunk', status: 'inProgress' }])
+  assert.deepEqual(driver.read(mcpCall({}, 'other')).events, [{ id: `agy:${conversation}:5`, kind: 'tool', text: 'edit_systems', status: 'inProgress' }])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'Files in the current dir' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'ACTIVE', step_type: 'agent_response', text_delta: 'ectory.' })).events, [])
   assert.deepEqual(driver.read(line('step_update', { step_index: 3, state: 'DONE', step_type: 'agent_response', text_delta: '\n' })).events,
@@ -405,27 +371,7 @@ test('a run records what the agent said and did, and remembers its session for t
   assert.deepEqual(runner.events('ws', '../escape'), [])
 })
 
-// A host that reads stream-json the way Claude Code does: each message is
-// echoed and answered; the prompt "p" keeps its turn open until another
-// message or an interrupt ends it. It leaves when its stdin is closed.
-const streamingHost = ['-e', `
-  const out = value => console.log(JSON.stringify(value))
-  out({ type: 'system', subtype: 'init', session_id: 'stream-session' })
-  require('readline').createInterface({ input: process.stdin }).on('line', line => {
-    const message = JSON.parse(line)
-    if (message.type === 'user') {
-      out({ type: 'user', isReplay: true, uuid: message.uuid, message: message.message })
-      out({ type: 'assistant', session_id: 'stream-session', message: { content: [{ type: 'text', text: 'heard ' + message.message.content }] } })
-      // Then starts writing more, which stays unfinished until the next message.
-      for (const text of ['Still ', 'writing']) out({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
-      if (message.message.content !== 'p') out({ type: 'result', is_error: false, result: 'ok' })
-    }
-    if (message.type === 'control_request' && message.request.subtype === 'interrupt') {
-      out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id } })
-      out({ type: 'result', is_error: true, subtype: 'error_during_execution' })
-    }
-  }).on('close', () => process.exit(0))
-`]
+const streamingHost = fileURLToPath(new URL('../tests/e2e/fixtures/claude-agent-sdk.cjs', import.meta.url))
 async function said(runner, key, text) {
   for (let i = 0; i < 400; i++) {
     if (runner.events('ws', key).some(event => event.text === text)) return
@@ -433,11 +379,11 @@ async function said(runner, key, text) {
   }
   assert.fail(`never said ${text}: ${JSON.stringify(runner.events('ws', key))}`)
 }
-function streamingTurn(root, messageId) {
-  const plan = deliveryPlan('claude-code', mcp, 'ws', 'p', { messageId })
+function streamingTurn(root, messageId, prompt = 'p') {
+  const plan = deliveryPlan('claude-code', mcp, 'ws', prompt, { messageId })
   return {
     workspaceId: 'ws', messageId, hostId: 'claude-code', rootPath: root, revision: 'initial', prompt: 'p',
-    launcher: { command: process.execPath, args: [] }, args: streamingHost, stdin: plan.stdin,
+    launcher: { command: process.execPath, args: [streamingHost] }, args: [], sdk: plan.sdk,
     threadId: 'thread', mode: 'build', driver: agentDriver('claude-code'), sessionId: plan.sessionId,
   }
 }
@@ -488,6 +434,27 @@ test('Stop asks Claude Code to end its turn, so it leaves on its own with its se
   assert.match(fs.readFileSync(run.logPath, 'utf8'), /"control_response"/)
   // Ending the stopped turn is not reported as an error of its own.
   assert.ok(!runner.events('ws', run.key).some(event => event.kind === 'error'))
+})
+
+test('a signed-out Claude run shows one sign-in action and does not retry a resumed prompt', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const text = 'Not logged in. Please run /login'
+  const lines = [
+    JSON.stringify({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text }] } }),
+    JSON.stringify({ type: 'result', is_error: true, result: text }),
+  ]
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'signed-out', hostId: 'claude-code', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak(lines, 1), stdin: 'p', prompt: 'p',
+    driver: agentDriver('claude-code'), sessionId: 'prior-session', resumed: true,
+    fresh: () => assert.fail('a signed-out run should wait for the user to resend'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.deepEqual(runner.events('ws', run.key).map(({ kind, text, signIn }) => ({ kind, text, signIn })), [
+    { kind: 'error', text: 'Claude Code is not signed in.', signIn: 'claude-code' },
+  ])
 })
 
 test('a session that cannot be continued starts the same turn fresh instead of failing it', async t => {
@@ -570,15 +537,15 @@ test('each agent\'s reasoning reaches the turn as thinking, where the agent show
 })
 
 
-test('direct driver plans retain the finite mapping credential and request binding', () => {
+test('direct driver plans retain the finite mapping credential', () => {
   const mapping = { attempt: { id: 'map-only' }, token: 'scoped-token' }
   for (const host of ['claude-code', 'codex', 'copilot-cli']) {
     const plan = deliveryPlan(host, mcp, 'ws', 'Map only', { mode: 'propose', messageId: 'request', mapping })
-    const serialized = plan.args.join(' ')
+    const serialized = plan.sdk ? JSON.stringify(plan.sdk.options.mcpServers) : plan.args.join(' ')
     assert.match(serialized, /AMBIO_MAPPING_ATTEMPT/)
     assert.match(serialized, /map-only/)
     assert.match(serialized, /scoped-token/)
-    assert.match(serialized, /AMBIO_RUN_MESSAGE_ID/)
+    assert.doesNotMatch(serialized, /AMBIO_RUN_MESSAGE_ID/)
   }
 })
 
@@ -599,7 +566,7 @@ test("a command the person called runs first; when its turn ends, Ambio's reques
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
   const plan = deliveryPlan('claude-code', mcp, 'ws', 'handoff', { messageId: 'turn-command', command: { name: 'deploy', args: 'staging' } })
-  const started = await runner.start({ ...streamingTurn(root, 'turn-command'), stdin: plan.stdin, followUp: plan.followUp, sessionId: plan.sessionId })
+  const started = await runner.start({ ...streamingTurn(root, 'turn-command'), sdk: plan.sdk, sessionId: plan.sessionId })
   await said(runner, started.key, 'heard /deploy staging')
   // The command's turn ended; the request went next instead of the stream closing.
   await said(runner, started.key, 'heard handoff')
@@ -613,10 +580,10 @@ test('every agent Ambio runs gets Ambio tools beside Ambio, and a mapping turn d
   const mapping = { attempt: { id: 'a1' }, token: 't' }
   const flag = (args, name) => JSON.parse(args[args.indexOf(name) + 1]).mcpServers
   // Claude Code
-  assert.deepEqual(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).args, '--mcp-config')['ambio-tools'],
+  assert.deepEqual(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).sdk.options.mcpServers['ambio-tools'],
     { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=claude-code'], env: { AMBIO_TOOLS_CWD: '/proj' } })
-  assert.equal(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).args, '--mcp-config')['ambio-tools'], undefined)
-  assert.equal(flag(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).args, '--mcp-config')['ambio-tools'], undefined)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).sdk.options.mcpServers['ambio-tools'], undefined)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).sdk.options.mcpServers['ambio-tools'], undefined)
   // Codex exec and App Server, without Ambio's own auto-approval.
   const codex = deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).args
   assert.ok(codex.includes('mcp_servers.ambio-tools.command="node"'))
@@ -631,4 +598,18 @@ test('every agent Ambio runs gets Ambio tools beside Ambio, and a mapping turn d
   // ACP and Muse agents (Antigravity, Grok, Windsurf's Devin, Muse) get it in their session from main.ts through toolsServer.
   assert.deepEqual(toolsServer({ tools, hostId: 'devin-cli', cwd: '/proj' }), { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=devin-cli'], env: { AMBIO_TOOLS_CWD: '/proj' } })
   assert.equal(toolsServer({ tools, hostId: 'grok', cwd: '/proj', mapping }), undefined)
+})
+test('Copilot print mode reports tool calls in place and streams the final answer', () => {
+  const driver = agentDriver('copilot-cli')
+  const read = (type, data) => driver.read(JSON.stringify({ type, data }))
+  const callId = 'copilot-print-test'
+  const [started] = read('tool.execution_start', { toolCallId: callId, toolName: 'view', arguments: { path: 'first.txt' } }).events
+  assert.equal(started.status, 'inProgress')
+  assert.match(started.text, /first\.txt/)
+  const [completed] = read('tool.execution_complete', { toolCallId: callId, success: true, result: { content: 'alder\n' } }).events
+  assert.equal(completed.id, started.id)
+  assert.equal(completed.status, 'completed')
+  assert.equal(completed.output, 'alder')
+  assert.equal(read('assistant.message_delta', { deltaContent: 'alder' }).partial, 'alder')
+  assert.deepEqual(read('assistant.message', { content: 'alder/cedar' }).events, [{ kind: 'text', text: 'alder/cedar' }])
 })

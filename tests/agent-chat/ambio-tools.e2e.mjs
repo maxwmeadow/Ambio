@@ -19,7 +19,7 @@ async function until(manager, id, predicate) {
   assert.fail(`Timed out: ${JSON.stringify(snapshot)}`)
 }
 
-test('Ambio chat offers the MCP servers added in Ambio, in every mode, and asks before each call', { timeout: 120000 }, async t => {
+test('Ambio chat offers the MCP servers added in Ambio, in a /plan turn and any other, and asks before each call', { timeout: 120000 }, async t => {
   assert.ok(fs.existsSync(binary), 'Build the pinned harness with npm run build:agent')
   const directory = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-tools-')))
   const root = path.join(directory, 'project'); fs.mkdirSync(root)
@@ -53,7 +53,8 @@ test('Ambio chat offers the MCP servers added in Ambio, in every mode, and asks 
     project: id => ({ id, rootPath: root, name: 'Fixture' }),
     mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests', 'agent-chat', 'mcp-fixture.mjs')] }),
     tools: () => ({ command: process.execPath, args: ['--disable-warning=MODULE_TYPELESS_PACKAGE_JSON', path.join(ROOT, 'mcp', 'ambio-tools.ts')] }),
-    assertExternalIdle: () => {}, workOrder: async () => 'Fixture work order.',
+    assertExternalIdle: () => {},
+    // A Build's prompt is its request, which carries what the person wrote.
   })
   t.after(async () => {
     await manager.close(); await gateway.stop(); model.closeAllConnections(); model.close()
@@ -61,7 +62,7 @@ test('Ambio chat offers the MCP servers added in Ambio, in every mode, and asks 
     await sleep(100); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 })
   })
 
-  for (const [mode, extra] of [['ask', {}], ['build', { workOrderId: 'fixture-work-order' }]]) {
+  for (const [mode, extra] of [['propose', {}], ['build', {}]]) {
     const conversation = await manager.create('fixture', profile.id)
     await manager.send({ conversationId: conversation.id, text: `echo-tool-turn ${mode}`, mode, ...extra })
     // The model is offered the server's tools, and the call waits for the person.

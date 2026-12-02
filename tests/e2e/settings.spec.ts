@@ -18,6 +18,7 @@ test('settings keeps its frame across sections, loading and expanded content', a
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData,
         AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
     })
+    const page = await app.firstWindow()
     // Deterministic agent rows without reading or changing installed agents.
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('agent:hosts')
@@ -49,7 +50,6 @@ test('settings keeps its frame across sections, loading and expanded content', a
         profiles: [{ id: 'account', label: 'Fixture account', email: 'fixture@example.test', connected: true, sharing: true, models: ['fixture-model'] }], activeId: 'account', model: 'fixture-model', secureStorage: true, signingIn: false,
       }))
     })
-    const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     await page.setViewportSize({ width: 1400, height: 900 })
     const titlebar = page.locator('.ambio-workbench-titlebar')
@@ -64,15 +64,15 @@ test('settings keeps its frame across sections, loading and expanded content', a
     const panel = dialog.locator('.ambio-settings__panel')
     const close = dialog.getByRole('button', { name: 'Close', exact: true })
 
-    // The overview exposes the connection choices, not an empty configuration form.
-    await nav.getByRole('button', { name: 'Agents', exact: true }).click()
+    // Connection cards are visible before opening an API key editor.
+    await nav.getByRole('button', { name: 'Connections', exact: true }).click()
     await expect(dialog.getByLabel('Service API key', { exact: true })).toHaveCount(0)
     const chatGPT = dialog.getByRole('region', { name: 'ChatGPT connection' })
     await expect(chatGPT.getByText('Connected', { exact: true })).toBeVisible()
     await expect(chatGPT.getByRole('button', { name: 'Manage usage' })).toBeVisible()
     await chatGPT.getByText('Account and model settings', { exact: true }).click()
     await expect(chatGPT.getByRole('combobox', { name: 'ChatGPT account' })).toHaveValue('account')
-    await expect(chatGPT.getByRole('combobox', { name: 'ChatGPT model' })).toHaveValue('fixture-model')
+    await expect(chatGPT.getByRole('combobox', { name: 'Default model' })).toHaveValue('fixture-model')
     await chatGPT.getByText('Account and model settings', { exact: true }).click()
     await dialog.getByRole('button', { name: 'Edit My OpenAI', exact: true }).click()
     await expect(dialog.getByRole('combobox', { name: 'Model provider' })).toBeDisabled()
@@ -81,8 +81,6 @@ test('settings keeps its frame across sections, loading and expanded content', a
     await expect(dialog.getByLabel('Service API key', { exact: true })).toHaveCount(0)
     await dialog.getByRole('button', { name: 'Add Anthropic API connection' }).click()
     await dialog.getByLabel('Service API key', { exact: true }).fill('fixture-key')
-    await dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button', { name: 'Ambio runs it', exact: true }).click()
-    await dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button', { name: 'Ambio chat', exact: true }).click()
     await expect(dialog.getByLabel('Service API key', { exact: true })).toHaveValue('fixture-key')
     await dialog.getByRole('button', { name: 'Test connection & find models' }).click()
     await expect(dialog.getByLabel('Service model', { exact: true })).toHaveValue('fixture-model')
@@ -110,17 +108,21 @@ test('settings keeps its frame across sections, loading and expanded content', a
       expect(frame!.y).toBeGreaterThanOrEqual(24)
       expect(frame!.y + frame!.height).toBeLessThanOrEqual(viewport.height - 24)
 
-      for (const section of ['Appearance', 'Agents', 'MCP servers', 'Privacy & Data', 'Advanced', 'General']) {
+      for (const section of ['Appearance', 'Connections', 'Agents', 'MCP servers', 'Privacy & Data', 'Advanced', 'General']) {
         await nav.getByRole('button', { name: section, exact: true }).click()
         await expect(nav.getByRole('button', { name: section, exact: true })).toHaveAttribute('aria-current', 'page')
         expect(await dialog.boundingBox()).toEqual(frame)
         expect(await nav.boundingBox()).toEqual(navFrame)
         expect(await close.boundingBox()).toEqual(closeFrame)
         expect(await panel.evaluate(element => element.scrollTop)).toBe(0)
-        if (section === 'Agents') {
-          await expect(dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button')).toHaveText(['Ambio chat', 'Ambio runs it', 'In another app'])
+        if (section === 'Connections') {
+          await expect(chatGPT).toBeVisible()
           await expect(dialog.getByLabel('Service API key', { exact: true })).toHaveCount(0)
           await page.screenshot({ path: test.info().outputPath(`settings-chat-${viewport.width}.png`) })
+        }
+        if (section === 'Agents') {
+          await expect(dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button')).toHaveText(['Ambio runs it', 'In another app'])
+          await expect(chatGPT).toHaveCount(0)
           await dialog.getByRole('navigation', { name: 'Agent connection types' }).getByRole('button', { name: 'Ambio runs it', exact: true }).click()
           await dialog.getByRole('button', { name: /^Fixture agent 0 —/ }).click()
           await expect(dialog.getByRole('region', { name: 'Agents Ambio runs' }).locator('.ambio-agent-connections__host')).toHaveCount(1)
@@ -145,8 +147,8 @@ test('settings keeps its frame across sections, loading and expanded content', a
         const overflow = await panel.evaluate(element => element.scrollWidth - element.clientWidth)
         expect(overflow, `${section} overflows at ${viewport.width}px`).toBeLessThanOrEqual(1)
       }
-      await nav.getByRole('button', { name: 'Agents', exact: true }).click()
-      await expect(dialog.getByRole('heading', { name: 'ChatGPT', exact: true })).toBeVisible()
+      await nav.getByRole('button', { name: 'Connections', exact: true }).click()
+      await expect(chatGPT.getByRole('heading', { name: 'ChatGPT subscription', exact: true })).toBeVisible()
       await page.screenshot({ path: test.info().outputPath(`settings-${viewport.width}.png`) })
     }
     await page.keyboard.press('Escape')

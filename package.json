@@ -2,7 +2,7 @@
   "name": "ambio",
   "version": "0.1.0",
   "description": "Live Architectural Intelligence for the AI Development Era",
-  "license": "AGPL-3.0-only",
+  "license": "MPL-2.0",
   "homepage": "https://github.com/maxwmeadow/Ambio",
   "repository": {
     "type": "git",
@@ -14,17 +14,19 @@
   "main": "out/main/index.js",
   "scripts": {
     "postinstall": "node scripts/node-pty-spawn-helper.mjs",
-    "predev": "npm run build:archd && npm run build:adapters && npm run build:agent",
+    "predev": "npm run build:archd && npm run build:adapters && npm run build:agent && npm run build:dictation",
     "dev": "electron-vite dev",
-    "build": "npm run build:mcp && npm run build:adapters && npm run build:agent && electron-vite build",
+    "build": "npm run build:mcp && npm run build:adapters && npm run build:agent && npm run build:dictation && electron-vite build",
+    "typecheck": "tsc --noEmit --incremental --tsBuildInfoFile node_modules/.cache/ambio.tsbuildinfo -p tsconfig.json",
     "coverage:archd": "cd archd-go && go test -cover ./...",
     "coverage:node": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --experimental-test-coverage --test \"src/**/*.test.mjs\" \"mcp/**/*.test.mjs\" \"electron/**/*.test.mjs\"",
     "test:renderer": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"src/**/*.test.mjs\" \"mcp/**/*.test.mjs\" \"electron/**/*.test.mjs\" \"adapters/**/*.test.mjs\" \"scripts/**/*.test.mjs\"",
-    "test:mcp": "npm run build:archd && npm run build:adapters && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"mcp/e2e/*.e2e.mjs\"",
-    "test:e2e": "npm run build && playwright test",
-    "test:e2e:update": "npm run build && playwright test --update-snapshots",
+    "test:mcp": "npm run build:archd && npm run build:adapters && npm run test:mcp:built",
+    "test:mcp:built": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"mcp/e2e/*.e2e.mjs\"",
+    "test:e2e": "npm run build:archd && npm run build && playwright test",
+    "test:e2e:update": "npm run build:archd && npm run build && playwright test --update-snapshots",
     "preview": "electron-vite preview",
-    "prepackage": "npm run build:archd && npm run build:mcp && npm run notices && npm run build:agent",
+    "prepackage": "npm run build:archd && npm run build:mcp && npm run notices && npm run build:agent && npm run build:dictation",
     "package": "electron-vite build && electron-builder",
     "build:archd": "node scripts/archd.mjs build",
     "dbquery": "node scripts/archd.mjs dbquery",
@@ -35,10 +37,13 @@
     "brand:icons": "node scripts/render-brand-icons.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "build:agent": "node scripts/build-agent.mjs",
-    "test:chat": "npm run build:agent && node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/agent-chat/*.e2e.mjs",
+    "build:dictation": "node scripts/build-dictation.mjs",
+    "test:chat": "npm run build:agent && npm run test:chat:built",
+    "test:chat:built": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/agent-chat/*.e2e.mjs",
     "build:tutorial": "npm run build:archd && node --experimental-sqlite --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --disable-warning=ExperimentalWarning scripts/build-tutorial-project.mjs"
   },
   "dependencies": {
+    "@anthropic-ai/claude-agent-sdk": "0.3.329",
     "@codemirror/commands": "^6.11.1",
     "@codemirror/language": "^6.13.1",
     "@codemirror/language-data": "^6.5.2",
@@ -109,6 +114,9 @@
         ]
       }
     ],
+    "nsis": {
+      "include": "resources/windows/open-with.nsh"
+    },
     "mac": {
       "icon": "resources/branding/icon.icns",
       "category": "public.app-category.developer-tools",
@@ -148,9 +156,14 @@
         {
           "from": "out/agent",
           "to": "agent"
+        },
+        {
+          "from": "out/dictation",
+          "to": "dictation"
         }
       ],
       "extendInfo": {
+        "NSMicrophoneUsageDescription": "Ambio uses your microphone to dictate messages on this Mac.",
         "CFBundleDocumentTypes": [
           {
             "CFBundleTypeName": "Folder",
@@ -159,6 +172,33 @@
             "LSItemContentTypes": [
               "public.folder"
             ]
+          },
+          {
+            "CFBundleTypeName": "Source and text files",
+            "CFBundleTypeRole": "Editor",
+            "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": [
+              "public.source-code",
+              "public.plain-text",
+              "public.json",
+              "public.xml",
+              "public.yaml",
+              "public.html",
+              "public.css",
+              "net.daringfireball.markdown",
+              "com.ambio.typescript-source"
+            ]
+          }
+        ],
+        "UTImportedTypeDeclarations": [
+          {
+            "UTTypeIdentifier": "com.ambio.typescript-source",
+            "UTTypeDescription": "TypeScript source code",
+            "UTTypeConformsTo": ["public.source-code"],
+            "UTTypeTagSpecification": {
+              "public.filename-extension": ["ts", "tsx", "mts", "cts"],
+              "public.mime-type": "application/typescript"
+            }
           }
         ]
       }
@@ -201,11 +241,44 @@
         {
           "from": "out/agent",
           "to": "agent"
+        },
+        {
+          "from": "out/dictation",
+          "to": "dictation"
         }
       ]
     },
     "linux": {
       "icon": "resources/branding/icon.png",
+      "category": "Development;IDE",
+      "mimeTypes": [
+        "text/plain",
+        "text/markdown",
+        "text/html",
+        "text/css",
+        "text/javascript",
+        "application/javascript",
+        "application/typescript",
+        "text/vnd.trolltech.linguist",
+        "application/x-tiled-tsx",
+        "application/json",
+        "application/xml",
+        "application/yaml",
+        "text/x-python",
+        "text/x-go",
+        "text/rust",
+        "text/x-csrc",
+        "text/x-c++src",
+        "text/x-chdr",
+        "text/x-c++hdr",
+        "text/x-java",
+        "application/x-ruby",
+        "application/x-php",
+        "text/x-csharp",
+        "application/x-shellscript",
+        "application/sql",
+        "application/toml"
+      ],
       "target": [
         "AppImage"
       ],
@@ -241,9 +314,20 @@
         {
           "from": "out/agent",
           "to": "agent"
+        },
+        {
+          "from": "out/dictation",
+          "to": "dictation"
         }
       ]
-    }
+    },
+    "files": [
+      "**/*",
+      "!out/dictation/**",
+      "!test-results/**",
+      "!playwright-report/**",
+      "!node_modules/@anthropic-ai/claude-agent-sdk-*/**"
+    ]
   },
   "engines": {
     "node": ">=20.19.0"

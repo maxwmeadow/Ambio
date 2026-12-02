@@ -9,15 +9,61 @@ import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
 import { DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
+import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
+import { terminateAgentProcess } from './agentProcess.ts'
 import { MuseClient, type MuseTurn } from './museClient.ts'
-import { CodexAppServer, type CodexAppServerTurn } from './codexAppServer.ts'
+import { CodexAppServer, CodexAuthError, type CodexAppServerTurn } from './codexAppServer.ts'
+import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type ClaudeSdkStream } from './claudeAgentSdk.ts'
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
+import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
+import { scopedFileTargets } from './agentFileTargets.ts'
+import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
+
+/** A name for a conversation, from its agent's reply or its agent's own app. */
+export interface ConversationTitle {
+  workspaceId: string
+  threadId: string
+  title: string
+  source: ConversationTitleSource
+}
 import type { Attachment } from '../src/shared/attachments.ts'
 import type { CommandCall } from '../src/shared/agentCommands.ts'
 
 export interface DeliveryLauncher { command: string; args: string[]; bundledNode?: boolean }
 export interface DeliveryTarget extends DeliveryHost { launcher?: DeliveryLauncher }
+
+/**
+ * The line an agent's cursor shows from what it is thinking: its latest
+ * whole sentence, cut to fit. A sentence ends at a stop followed by a space
+ * or the end, so "storage.ts" stays one word. While the text is still
+ * streaming, its unfinished last sentence waits until it ends, unless it is
+ * all there is and long enough to say something; then it stops at a whole
+ * word. Empty when there is nothing worth showing yet.
+ */
+export function thoughtLine(text: string, live = false): string {
+  const line = text.replace(/[*_`#>]+/g, '').split(/\n+/).map(part => part.trim()).filter(Boolean).at(-1) ?? ''
+  const sentences = line.split(/(?<=[.!?:])\s+/).map(part => part.trim()).filter(Boolean)
+  let sentence = sentences.at(-1) ?? ''
+  if (live && !/[.!?:]$/.test(sentence)) {
+    if (sentences.length > 1) sentence = sentences.at(-2)!
+    else if (sentence.length < 40) return ''
+    else sentence = sentence.replace(/\s+\S*$/, '')
+  }
+  return sentence.length > 110 ? `${sentence.slice(0, 109).replace(/\s+\S*$/, '').trimEnd()}…` : sentence
+}
+
+export function deliveryLauncherEnvironment(launcher: DeliveryLauncher, base = process.env): NodeJS.ProcessEnv {
+  const env = { ...base }
+  // A GUI app's PATH may omit the directory of its resolved CLI or Node.
+  const node = resolveNodeCommand()
+  const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
+  env[pathKey] = [dirname(launcher.command), ...(isAbsolute(node) ? [dirname(node)] : []), ...environmentPath(env).split(delimiter)].join(delimiter)
+  if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
+  else delete env.ELECTRON_RUN_AS_NODE
+  return env
+}
 const CLI_NAMES = DRIVER_CLI_NAMES
 // Where each CLI's npm package lives, and the entry script it had when Ambio
 // first knew it. The package's own "bin" wins: Copilot CLI moved its entry
@@ -191,24 +237,6 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
   return { command: file, args: [] }
 }
 
-/**
- * A link that opens an editor's own chat with the handoff already in it, for
- * the editors that document one. Nothing else can put words into an editor's
- * chat from outside; with this the user does not have to paste.
- *
- * VS Code: the Copilot Chat extension's chat link ("Ask in VS Code").
- * Cursor: its prompt deeplink, which fills the chat and waits for the user to
- * send. Cursor rejects links over 8,000 characters, so a longer one is left
- * to the clipboard.
- */
-export function chatDeepLink(hostId: string, prompt: string, mode: TurnMode = 'build'): string | undefined {
-  const text = encodeURIComponent(prompt)
-  const link = hostId === 'copilot' ? `vscode://GitHub.Copilot-Chat/chat?mode=${mode === 'ask' ? 'ask' : 'agent'}&prompt=${text}`
-    : hostId === 'cursor' ? `cursor://anysphere.cursor-deeplink/prompt?text=${text}`
-      : undefined
-  return link && link.length <= 8000 ? link : undefined
-}
-
 /** How one turn is started in a host: its arguments, stdin and session. */
 export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher } = {}): DriverPlan {
   const driver = agentDriver(hostId)
@@ -232,10 +260,9 @@ export interface RunInput {
   sessionId?: string; resumed?: boolean
   /** Written to stdin; undefined closes it without a prompt. */
   stdin?: string
-  /** Sent to a streaming host when its first turn ends, instead of closing it (DriverPlan.followUp). */
-  followUp?: string
+  sdk?: ClaudeSdkPlan
   /** Started instead when a continued session will not start: the same turn, fresh. */
-  fresh?: () => { args: string[]; stdin?: string; sessionId?: string }
+  fresh?: () => DriverPlan
   /** Run the turn as an Agent Client Protocol session with these MCP servers. */
   acp?: Pick<AcpTurn, 'mcpServers' | 'resume' | 'model' | 'thinking' | 'strictResume' | 'steering' | 'onPermission' | 'attachments' | 'command'>
   transport?: 'acp' | 'print'
@@ -243,6 +270,9 @@ export interface RunInput {
   thinking?: string
   muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
   mapping?: MappingBinding
+  /** Called once the turn is over, with how it ended and what the agent said:
+   *  Ambio records the answer for the agent (DECISIONS 2026-11-16). */
+  ended?: (run: DeliveryRun, events: DeliveryEvent[]) => Promise<void> | void
 }
 
 /** How long a streaming host is given to end its own turn on Stop. */
@@ -252,8 +282,7 @@ const STREAM_STOP_GRACE = 5000
  * A turn that has ended takes no more answers: whatever it still has waiting
  * on the permission desk (a permission card, a question) is released as a
  * refusal and its card goes away. Codex and ACP turns also drop their own
- * waits; Claude Code's are held by Ambio's MCP server, which cannot tell that
- * its turn was stopped, so this covers every host.
+ * waits, while this releases the pending cards in archd for every host.
  */
 async function releaseTurnQuestions(run: DeliveryRun): Promise<void> {
   if (!run.messageId) return
@@ -272,15 +301,14 @@ export function checkDeliveryMessage(message: { id?: string; workspaceId?: strin
 }
 
 /** Launch receipts are written before spawn. A retry after a crash never silently
- * executes the same request again. MCP claims still fence replies across hosts. */
+ * executes the same request again. Ambio's claim on the request fences its reply. */
 export class DeliveryRunner {
+  private starting = new Map<string, DeliveryRun>()
   private live = new Map<string, { child: ChildProcess; run: DeliveryRun }>()
   private acp = new Map<string, AcpClient | MuseClient>()
   private mappingContinuations = new Map<string, () => void>()
-  /** Streaming hosts whose turn is still open to messages (AgentDriver.stream). */
-  private streams = new Map<string, { send(id: string, text: string): Promise<void>; interrupt(): void; close(): void }>()
-  /** What a streaming run sends when its first turn ends (RunInput.followUp). */
-  private followUps = new Map<string, string>()
+  /** Streaming hosts whose turn is still open to messages. */
+  private streams = new Map<string, { send(id: ReturnType<typeof randomUUID>, text: string): Promise<void>; interrupt(): void; close(): void }>()
   private codex = new Map<string, CodexAppServer>()
   private directory: string
   private spawnProcess: typeof spawn
@@ -288,10 +316,18 @@ export class DeliveryRunner {
   private terminating = new Map<string, Promise<void>>()
   private recovering = new Map<string, Promise<void>>()
   private releaseQuestions: (run: DeliveryRun) => Promise<void>
-  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions) {
+  private onFileStep?: (step: AgentFileStep) => void
+  private onTitle?: (title: ConversationTitle) => void
+  private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
+  constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
+    onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
+    onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
+    this.onFileStep = onFileStep
+    this.onTitle = onTitle
+    this.onSignInRequired = onSignInRequired
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -396,17 +432,30 @@ export class DeliveryRunner {
     fs.writeFileSync(`${this.file(run.key)}.tmp`, JSON.stringify(run), { mode: 0o600 })
     fs.renameSync(`${this.file(run.key)}.tmp`, this.file(run.key))
   }
-  list(workspaceId: string): DeliveryRun[] {
+  private savedRuns(): DeliveryRun[] {
     if (!fs.existsSync(this.directory)) return []
     return fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name)).flatMap(name => {
       try {
-        const saved = JSON.parse(fs.readFileSync(join(this.directory, name), 'utf8')) as DeliveryRun
-        if (saved.workspaceId !== workspaceId) return []
-        // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
-        const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
-        if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key)) return [{ ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }]
-        return [run]
+        const saved = JSON.parse(fs.readFileSync(join(this.directory, name), 'utf8')) as DeliveryRun | null
+        return saved ? [saved] : []
       } catch { return [] }
+    })
+  }
+  hasActiveHost(hostId: string): boolean {
+    if ([...this.starting.values()].some(run => run.hostId === hostId) ||
+        [...this.live.values()].some(({ run }) => run.hostId === hostId)) return true
+    return this.savedRuns().some(run => {
+      if (run.hostId !== hostId || !run.pid || !['starting', 'running', 'stopping'].includes(run.state)) return false
+      try { process.kill(run.pid, 0); return true }
+      catch (error) { return (error as NodeJS.ErrnoException).code !== 'ESRCH' }
+    })
+  }
+  list(workspaceId: string): DeliveryRun[] {
+    return this.savedRuns().filter(saved => saved.workspaceId === workspaceId).map(saved => {
+      // The Antigravity ACP agent's runs belong to Antigravity CLI conversations on its ACP connection.
+      const run = saved.hostId === 'antigravity-acp' ? { ...saved, hostId: currentClientId(saved.hostId), transport: saved.transport ?? 'acp' as const } : saved
+      if (['starting', 'running', 'stopping'].includes(run.state) && !this.live.has(run.key) && !this.starting.has(run.key) && !this.finished.has(run.key)) return { ...run, state: 'interrupted' as const, detail: 'Ambio restarted during this run. Check the agent and its output before handing off again.' }
+      return run
     })
   }
   async recoverMappings(workspaceId: string): Promise<void> {
@@ -424,7 +473,7 @@ export class DeliveryRunner {
             this.save(run); return
           }
         } else if (identity && run.pid) {
-          await this.terminate(run.pid, true)
+          await terminateAgentProcess(run.pid, true)
           for (let i = 0; i < 30; i++) {
             const current = await processStartIdentity(run.pid)
             if (current === '' || current && current !== identity) break
@@ -441,16 +490,17 @@ export class DeliveryRunner {
       return recover
     }))
   }
+  /** Moving or removing a project waits for the agents Ambio runs in it. */
   assertRootAvailable(rootPath: string): void {
     const root = fs.realpathSync(rootPath)
-    if ([...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An external agent is working in this project. Stop it or wait before starting integrated chat.')
+    if ([...this.starting.values()].some(run => run.rootPath === root) || [...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === root)) throw new Error('An agent is working in this project. Stop it or wait for it to finish first.')
     if (!fs.existsSync(this.directory)) return
     for (const file of fs.readdirSync(this.directory).filter(name => /^[a-f0-9]{64}\.json$/.test(name))) {
       let run: DeliveryRun
       try { run = JSON.parse(fs.readFileSync(join(this.directory, file), 'utf8')) } catch { continue }
       if (!['starting', 'running', 'stopping'].includes(run.state) || !run.pid || !fs.existsSync(run.rootPath) || fs.realpathSync(run.rootPath) !== root) continue
       try { process.kill(run.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
-      throw new Error('An earlier external agent may still be running. Check and stop it before starting integrated chat.')
+      throw new Error('An earlier agent may still be running in this project. Check and stop it first.')
     }
   }
   start(input: RunInput): Promise<DeliveryRun> {
@@ -458,8 +508,10 @@ export class DeliveryRunner {
     const key = createHash('sha256').update(JSON.stringify([input.workspaceId, input.messageId, input.revision])).digest('hex')
     const prior = this.list(input.workspaceId).find(run => run.key === key)
     if (prior && prior.state !== 'launch-failed') return Promise.resolve(prior)
+    // Agents run side by side, in one folder or in their own worktrees
+    // (DECISIONS 2026-11-24); only a process left over from before a restart
+    // has to be dealt with first.
     const rootPath = fs.realpathSync(input.rootPath)
-    if ([...this.live.values()].some(({ run }) => fs.realpathSync(run.rootPath) === rootPath)) throw new Error('An Ambio-launched agent is already running in this project. Stop it or wait for its result first.')
     for (const previous of this.list(input.workspaceId)) {
       if (previous.state !== 'interrupted' || !previous.pid) continue
       try { process.kill(previous.pid, 0) } catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') continue }
@@ -493,39 +545,34 @@ export class DeliveryRunner {
       const fail = (error: Error) => { run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`; this.live.delete(key); this.save(run); settle() }
       // Without a plan from a driver, the prompt goes to stdin as it always has.
       const stdin = 'stdin' in input ? input.stdin : input.hostId === 'copilot-cli' ? undefined : input.prompt
-      this.launch(input, run, { args: input.args, stdin, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
+      this.launch(input, run, { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
     })
   }
 
   /** One attempt at a turn. A continued session that will not start is tried once more, fresh. */
-  private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
+  private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
     const key = run.key
     const rootPath = run.rootPath
-    {
-      let child: ChildProcess
-      let childEnv: NodeJS.ProcessEnv = process.env
-      try {
-        const env: NodeJS.ProcessEnv = { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId }
-        // The run message id is Claude Code's permission hook (mcpEnvironment);
-        // a mapping turn carries it as its request binding on every host.
-        if (input.hostId !== 'claude-code') delete env.AMBIO_RUN_MESSAGE_ID
-        if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token, AMBIO_RUN_MESSAGE_ID: input.messageId })
-        // A GUI app's PATH may omit the directory of its resolved CLI or Node.
-        const node = resolveNodeCommand()
-        const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
-        env[pathKey] = [dirname(input.launcher.command), ...(isAbsolute(node) ? [dirname(node)] : []), ...environmentPath(env).split(delimiter)].join(delimiter)
-        if (input.launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
-        else delete env.ELECTRON_RUN_AS_NODE
-        input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
-        childEnv = env
-        child = this.spawnProcess(input.launcher.command, [...input.launcher.args, ...attempt.args], { cwd: rootPath, env, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
-      } catch (error) {
-        if (input.mapping) void mappingAttemptState(input.workspaceId, input.mapping.attempt.id, 'cancel')
-          .then(() => mappingAttemptState(input.workspaceId, input.mapping!.attempt.id, 'settle'))
-          .then(() => fail(error as Error), cleanupError => fail(new Error(`${String(error)}; ${String(cleanupError)}`)))
-        else fail(error as Error)
-        return
-      }
+    const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
+    if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
+    const launchFailed = (error: unknown) => {
+      this.starting.delete(key)
+      const reason = error instanceof Error ? error : new Error(String(error))
+      if (input.mapping) void mappingAttemptState(input.workspaceId, input.mapping.attempt.id, 'cancel')
+        .then(() => mappingAttemptState(input.workspaceId, input.mapping!.attempt.id, 'settle'))
+        .then(() => fail(reason), cleanupError => fail(new Error(`${reason.message}; ${String(cleanupError)}`)))
+      else fail(reason)
+    }
+    const spawnChild = (args: string[], childEnv: NodeJS.ProcessEnv) => this.spawnProcess(
+      input.launcher.command, [...input.launcher.args, ...args],
+      { cwd: rootPath, env: childEnv, shell: false, detached: process.platform !== 'win32', windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
+    )
+    let sdkStream: ClaudeSdkStream | undefined
+    let sdkOutput: (message: SDKMessage) => { ended?: boolean; failed?: boolean } = () => ({})
+    let sdkError: (error: unknown) => void = launchFailed
+    let sdkClosed: () => void = () => {}
+    const attach = (child: ChildProcess, childEnv: NodeJS.ProcessEnv) => {
+      this.starting.delete(key)
       this.live.set(key, { child, run })
       let resolveFinished!: () => void
       const finished = new Promise<void>(resolve => { resolveFinished = resolve })
@@ -556,12 +603,60 @@ export class DeliveryRunner {
       // Set when this attempt is given up for another: what it says after
       // that belongs to no turn.
       let superseded = false
-      const report = (event: Omit<DeliveryEvent, 'at'>) => {
+      const reportedFileSteps = new Map<string, string>()
+      // What the agent is thinking or running, for its cursor on the map:
+      // the latest line, at most a few times a second.
+      let lastThought = ''
+      let lastThoughtAt = 0
+      const thought = (text: string, at: number, live = false) => {
+        if (input.mapping) return
+        const said = thoughtLine(text, live)
+        if (!said || said === lastThought || at - lastThoughtAt < 400) return
+        lastThought = said
+        lastThoughtAt = at
+        this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
+          itemId: `thought:${at}`, runId: run.key, at, targets: [], agent: run.hostId, rootPath: run.rootPath, thought: said })
+      }
+      const titled = (title: string, source: ConversationTitleSource) => {
+        if (!input.mapping) this.onTitle?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId, title, source })
+      }
+      const report = (written: Omit<DeliveryEvent, 'at'>) => {
         if (superseded) return
+        if (run.state === 'stopping' && written.kind === 'error' && !written.id) return
+        // Every word the agent writes passes here, so the title it was asked
+        // for is taken out once, before anything stores or shows the text.
+        let event = written
+        if ((event.kind === 'text' || event.kind === 'thinking') && typeof event.text === 'string') {
+          const hidden = hideTitle(event.text, !!event.live)
+          // Only the reply names the conversation; thinking that mentions a title just loses it.
+          if (hidden.title && event.kind === 'text') titled(hidden.title, 'agent')
+          if (hidden.text !== event.text) {
+            if (!hidden.text.trim()) return
+            event = { ...event, text: hidden.text }
+          }
+        }
         reported++
-        if (event.kind !== 'error') spoke = true
-        const line = `${JSON.stringify({ at: Date.now(), ...event })}\n`
+        if (event.kind !== 'error' || event.signIn) spoke = true
+        if (event.signIn) this.onSignInRequired?.(event.signIn)
+        const at = Date.now()
+        const targets = scopedFileTargets(rootPath, event.fileTargets)
+        const phase = event.kind === 'tool' ? liveFileStepPhase(event.status) : undefined
+        const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
+        const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        if (event.kind === 'thinking' && event.text) thought(event.text, at, !!event.live)
+        else if (event.kind === 'tool' && !targets.length && event.text && phase === 'running') thought(event.text, at)
+        if (itemId && phase) {
+          const previous = reportedFileSteps.get(itemId)
+          const signature = JSON.stringify([phase, targets])
+          if (signature !== previous && (previous || (phase !== 'failed' && targets.length))) {
+            reportedFileSteps.set(itemId, signature)
+            this.onFileStep?.({ workspaceId: run.workspaceId, threadId: run.threadId ?? run.messageId,
+              itemId, runId: run.key, at, targets, agent: run.hostId, rootPath: run.rootPath,
+              ...(run.mappingAttemptId ? { mapping: true } : {}),
+              ...(phase === 'completed' ? {} : { phase }) })
+          }
+        }
         eventBytes += Buffer.byteLength(line)
         // Deltas replace activity items; do not retain an ever-growing series of full snapshots.
         if (eventBytes > compactAt) {
@@ -602,25 +697,27 @@ export class DeliveryRunner {
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
       // Messages sent into a streaming host's turn, until it takes each in.
       const waiting = new Map<string, { text: string; resolve(): void; reject(error: Error): void }>()
+      const askPermission: AskPermission = async (question, signal) => {
+        if (input.mapping || run.state !== 'running' || signal.aborted) return false
+        try {
+          const asking = !!question.questions?.length
+          const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
+            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
+          })
+          if (!response.ok) return false
+          const result = await response.json()
+          if (!asking) return result.decision === 'allow'
+          return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
+        } catch { return false }
+      }
       const codex = input.codex ? new CodexAppServer({
         ...protocolTurn, ...input.codex,
         onReady: ready => { run.canSteer = ready && run.state === 'running'; this.save(run) },
         onServer: version => { run.serverVersion = version; this.save(run) },
+        onThreadName: name => titled(cleanTitle(name), 'native'),
         onUsage: usage => { run.usage = usage; this.save(run) },
-        approve: async (question, signal) => {
-          if (input.mapping || run.state !== 'running' || signal.aborted) return false
-          try {
-            const asking = !!question.questions?.length
-            const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
-              method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
-              body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
-            })
-            if (!response.ok) return false
-            const result = await response.json()
-            if (!asking) return result.decision === 'allow'
-            return result.decision === 'answer' && result.answers && typeof result.answers === 'object' ? { answers: result.answers } : false
-          } catch { return false }
-        },
+        approve: askPermission,
       }) : undefined
       const protocol = codex ?? acp
       // Text the agent is still writing (DriverOutput.partial) is one activity
@@ -632,6 +729,51 @@ export class DeliveryRunner {
         clearTimeout(writingTimer); writingTimer = undefined
         if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing), live: true })
       }
+      let sdkFailure = false
+      let sdkEnded = false
+      let signInRequired = false
+      const readOutput = (output: ReturnType<AgentDriver['read']>) => {
+        // One sign-in action per turn, however many ways the host says so.
+        const read = signInRequired ? { ...output, events: output.events.filter(event => !event.signIn) } : output
+        if (read.events.some(event => event.signIn)) signInRequired = true
+        if (read.sessionId) session(read.sessionId)
+        if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.partial && !superseded) {
+          writingId ||= `live:${++writings}`
+          writing = `${writing}${read.partial}`.slice(0, PROSE_MAX)
+          writingTimer ??= setTimeout(flushWriting, 250)
+        }
+        // A whole message replaces the text that was arriving piece by piece.
+        let events = read.events
+        if (writingId && (events.length || read.ended)) {
+          clearTimeout(writingTimer); writingTimer = undefined
+          const whole = events.findIndex(event => event.kind === 'text')
+          if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
+          else if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
+          writing = ''; writingId = ''
+        }
+        // A streaming host ends a stopped turn as an error; Stop already says what happened.
+        for (const event of events) if (!(read.ended && event.kind === 'error' && attempt.sdk && run.state === 'stopping')) report(event)
+        const sent = read.delivered ? waiting.get(read.delivered) : undefined
+        if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
+      }
+      sdkOutput = message => {
+        const read = input.driver!.readMessage!(message)
+        if (read.ended) sdkEnded = true
+        const failed = read.events.some(event => event.kind === 'error')
+        if (failed) sdkFailure = true
+        readOutput(read)
+        return { ended: read.ended, failed }
+      }
+      sdkError = error => {
+        if (run.state !== 'stopping' && !sdkFailure) report({ kind: 'error', text: error instanceof Error ? error.message : String(error) })
+        sdkFailure = true
+      }
+      sdkClosed = () => {
+        this.streams.delete(key)
+        if (run.canSteer) { run.canSteer = false; this.save(run) }
+        releaseQuestions()
+      }
       const understand = (chunk: Buffer) => {
         if (!input.driver && !protocol) return
         pending += decoder.write(chunk)
@@ -640,35 +782,7 @@ export class DeliveryRunner {
         if (pending.length > 1024 * 1024) pending = ''
         for (const line of lines) {
           if (protocol) { protocol.receive(line); continue }
-          let read: ReturnType<AgentDriver['read']>
-          try { read = input.driver!.read(line) } catch { continue }
-          if (read.sessionId) session(read.sessionId)
-          if (read.usage) { run.usage = read.usage; this.save(run) }
-          if (read.partial && !superseded) {
-            writingId ||= `live:${++writings}`
-            writing = `${writing}${read.partial}`.slice(0, PROSE_MAX)
-            writingTimer ??= setTimeout(flushWriting, 250)
-          }
-          // A whole message replaces the text that was arriving piece by piece.
-          let events = read.events
-          if (writingId && (events.length || read.ended)) {
-            clearTimeout(writingTimer); writingTimer = undefined
-            const whole = events.findIndex(event => event.kind === 'text')
-            if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
-            else if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
-            writing = ''; writingId = ''
-          }
-          // A streaming host ends a stopped turn as an error; Stop already says what happened.
-          for (const event of events) if (!(read.ended && event.kind === 'error' && input.driver!.stream && run.state === 'stopping')) report(event)
-          const sent = read.delivered ? waiting.get(read.delivered) : undefined
-          if (sent) { waiting.delete(read.delivered!); report({ kind: 'sent', text: sent.text.replace(/\s+/g, ' ').trim().slice(0, 1200) }); sent.resolve() }
-          // What was already sent is still answered; nothing more is taken.
-          if (read.ended) {
-            // A command the person ran has finished: Ambio's request is next, in the same session.
-            const followUp = this.followUps.get(key)
-            if (followUp !== undefined) { this.followUps.delete(key); try { child.stdin?.write(followUp) } catch { /* close reports the failure */ } }
-            else this.streams.get(key)?.close()
-          }
+          try { readOutput(input.driver!.read(line)) } catch { /* ignore an unrecognized message */ }
         }
       }
       // Some hosts explain a turn that went nowhere on their error output.
@@ -682,14 +796,50 @@ export class DeliveryRunner {
           try { for (const event of input.driver.readError(line).events) report(event) } catch { /* not something this driver reads */ }
         }
       }
-      child.stdout?.on('data', chunk => { output(chunk); understand(chunk) }); child.stderr?.on('data', chunk => { output(chunk); understandError(chunk) })
+      let printSignIn = false
+      const print = input.hostId === 'antigravity-cli' && !attempt.acp
+      // agy can emit its own interactive OAuth prompt during a print turn.
+      // Read complete lines before logging so its sign-in URL stays private.
+      const capture = (stream: ChildProcess['stdout'], interpret: (chunk: Buffer) => void) => {
+        const consume = (chunk: Buffer) => { output(chunk); interpret(chunk) }
+        if (!print) { stream?.on('data', consume); return () => {} }
+        const text = new StringDecoder('utf8')
+        let buffered = ''
+        const line = (value: string) => {
+          if (printSignIn) return
+          if (antigravityPrintSignInRequired(value)) {
+            printSignIn = true
+            const event = antigravitySignInError()
+            report(event)
+            output(Buffer.from(event.text + '\n'))
+            if (child.pid && child.exitCode === null && child.signalCode === null) {
+              void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
+            }
+            return
+          }
+          if (/^\s*https:\/\/accounts\.google\.com\/o\/oauth2\//i.test(value)) return
+          consume(Buffer.from(value))
+        }
+        stream?.on('data', chunk => {
+          if (printSignIn) return
+          buffered += text.write(chunk)
+          const lines = buffered.split('\n')
+          buffered = lines.pop() ?? ''
+          for (const complete of lines) line(complete + '\n')
+          if (buffered.length > 1024 * 1024) buffered = ''
+        })
+        return () => { if (buffered) line(buffered + text.end() + '\n') }
+      }
+      // The SDK reads a Claude run's stdout itself; Ambio only logs it.
+      const flushStdout = capture(child.stdout, attempt.sdk ? () => {} : understand)
+      const flushStderr = capture(child.stderr, understandError)
       child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
       child.once('error', error => {
         if (run.state === 'starting') fail(error)
         else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; this.save(run) }
       })
       child.once('spawn', async () => {
-        run.pid = child.pid; run.state = 'running'; run.detail = 'Agent launched. Waiting for its claim and reply.'; this.save(run)
+        run.pid = child.pid; run.state = 'running'; run.detail = 'Agent working.'; this.save(run)
         if (input.mapping && child.pid) {
           run.processIdentity = await processStartIdentity(child.pid)
           if (!this.live.has(key)) { settle(); return }
@@ -713,8 +863,12 @@ export class DeliveryRunner {
             return true
           }
           const failed = (error: unknown): void => {
-            acpError = error instanceof Error ? error.message : String(error)
-            report({ kind: 'error', text: acpError })
+            const event: Omit<DeliveryEvent, 'at'> = error instanceof CodexAuthError
+              ? { kind: 'error', text: error.message, signIn: 'codex' }
+              : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
+                ? antigravitySignInError() : { kind: 'error', text: error instanceof Error ? error.message : String(error) }
+            acpError = event.text
+            report(event)
             if (!pauseMapping()) finish()
           }
           const turned = (outcome: AcpOutcome): void => {
@@ -723,38 +877,44 @@ export class DeliveryRunner {
             if (!pauseMapping()) finish()
           }
           void protocol.run().then(turned, failed)
-        } else if (input.driver?.stream) {
-          const stream = input.driver.stream
-          let open = true
-          const write = (line: string) => { try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ } }
-          // The turn is over (or stopped): nothing it asked can be answered now.
-          const close = () => { if (!open) return; open = false; this.streams.delete(key); if (run.canSteer) { run.canSteer = false; this.save(run) }; releaseQuestions(); try { child.stdin?.end() } catch { /* already gone */ } }
-          run.canSteer = true; this.save(run)
-          this.streams.set(key, {
-            send: (id, text) => new Promise<void>((resolve, reject) => {
-              if (!open) { reject(new Error('This turn has finished. Send it as the next turn.')); return }
-              waiting.set(id, { text, resolve, reject })
-              try { fs.appendFileSync(run.logPath, `\n[Ambio] Sent into this turn: ${text}\n`) } catch { /* the log is best effort */ }
-              write(stream.message(text, id))
-            }),
-            interrupt: () => { if (open) write(stream.interrupt()); close() },
-            close,
-          })
-          if (input.followUp) this.followUps.set(key, input.followUp)
-          child.stdin?.write(attempt.stdin ?? '')
+        } else if (attempt.sdk) {
+          if (sdkStream) {
+            const stream = sdkStream
+            run.canSteer = true
+            this.save(run)
+            this.streams.set(key, {
+              send: (id, text) => new Promise<void>((resolve, reject) => {
+                waiting.set(id, { text, resolve, reject })
+                try { fs.appendFileSync(run.logPath, `\n[Ambio] Sent into this turn: ${text}\n`) } catch { /* the log is best effort */ }
+                stream.send(id, text)
+              }),
+              interrupt: stream.interrupt,
+              close: stream.close,
+            })
+          }
         } else child.stdin?.end(attempt.stdin)
         settle()
       })
       child.once('close', async (code, signal) => {
         try {
         if (mappingTimer) clearInterval(mappingTimer)
+        sdkStream?.close()
+        await sdkStream?.done
         // A last line with no newline is still something the agent said.
+        flushStdout()
+        flushStderr()
         pending += decoder.end()
         if (pending) understand(Buffer.from('\n'))
         if (pendingError) understandError(Buffer.from('\n'))
         unfollow?.()
         acp?.close()
         codex?.close()
+        // The host's own name for the session, which it may write just after the turn.
+        const sessionTitle = input.driver?.sessionTitle
+        if (sessionTitle && run.sessionId && !input.mapping) {
+          const look = () => { try { const name = sessionTitle(run.sessionId!, childEnv); if (name) titled(cleanTitle(name), 'native') } catch { /* best effort */ } }
+          look(); setTimeout(look, 15000).unref()
+        }
         releaseQuestions()
         this.acp.delete(key)
         this.mappingContinuations.delete(key)
@@ -763,6 +923,7 @@ export class DeliveryRunner {
         for (const message of waiting.values()) message.reject(new Error('The agent exited before it took this message in.'))
         waiting.clear()
         clearTimeout(writingTimer)
+        if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
         this.codex.delete(key)
         this.live.delete(key)
         if (input.mapping) {
@@ -778,13 +939,13 @@ export class DeliveryRunner {
         }
         if (run.state === 'launch-failed') return
         if (run.state === 'stopping') {
-          run.state = 'stopped'; run.detail = 'Agent process stopped. Edits already made are kept; this does not cancel the work order.'
+          run.state = 'stopped'; run.detail = 'Agent stopped. Edits already made are kept.'
         } else if (codex) {
           run.canSteer = false
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
-          run.detail = acpStopReason === 'completed' ? 'Codex finished its turn. Its canvas reply determines whether the result is ready for review.'
+          run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
-        } else if (attempt.resumed && code !== 0 && !spoke && input.fresh) {
+        } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
           // the same turn fresh: Ambio still hands it the conversation.
@@ -795,7 +956,7 @@ export class DeliveryRunner {
           this.save(run); this.rememberSession(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
-          this.launch(input, run, { args: fresh.args, stdin: fresh.stdin, resumed: false }, settle, fail)
+          this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
         } else if (acp && acpStopReason === undefined && !spoke && input.fresh) {
           // The agent could not hold an ACP session at all (an older version,
@@ -806,24 +967,33 @@ export class DeliveryRunner {
           this.save(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
-          this.launch(input, run, { args: fresh.args, stdin: fresh.stdin, resumed: false }, settle, fail)
+          this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
+        } else if (printSignIn) {
+          run.state = 'failed'; run.detail = antigravitySignInError().text
         } else if (acp) {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.
           const done = acpStopReason === 'end_turn'
           run.state = done ? 'completed' : 'failed'
-          run.detail = done ? 'Agent finished its turn. Its canvas reply determines whether the result is ready for review.'
+          run.detail = done ? 'Agent finished its turn.'
             : acpError ? `The agent could not run this turn: ${acpError}`
-              : acpStopReason ? `The agent stopped early (${acpStopReason}). The work order remains in the inbox.`
-                : `Agent exited ${signal ?? code} before finishing the turn. Check its output; the work order remains in the inbox.`
+              : acpStopReason ? `The agent stopped early (${acpStopReason}). Send the message again to retry.`
+                : `Agent exited ${signal ?? code} before finishing the turn. Check its output, then send again.`
+        } else if (attempt.sdk && (sdkFailure || !sdkEnded)) {
+          run.state = 'failed'
+          run.detail = 'The agent could not finish this turn. See its output before sending again.'
         } else {
           // A host can exit cleanly having been stopped from doing anything;
           // when it said so and nothing else, that is a failed turn.
           const blocked = code === 0 && !spoke && reported > 0
           run.state = code === 0 && !blocked ? 'completed' : 'failed'
-          run.detail = blocked ? 'The agent could not do this turn. See the message under it; the work order remains in the inbox.'
-            : code === 0 ? 'Agent process finished. Its canvas reply determines whether the result is ready for review.' : `Agent exited ${signal ?? code}. Check its output; the work order remains in the inbox.`
+          run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
+            : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
+        }
+        if (input.ended) {
+          try { await input.ended({ ...run }, this.events(run.workspaceId, key)) }
+          catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
         }
         this.save(run)
         } finally {
@@ -831,7 +1001,32 @@ export class DeliveryRunner {
           if (this.finished.get(key) === finished) this.finished.delete(key)
         }
       })
+      return { askPermission }
     }
+    try {
+      input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
+      const startProtocol = input.driver?.startProtocol
+      if (!attempt.sdk || !startProtocol) {
+        attach(spawnChild(attempt.args, env), env)
+        return
+      }
+      this.starting.set(key, run)
+      const plan = attempt.sdk
+      let askPermission: AskPermission | undefined
+      void checkClaudeVersion(input.launcher, rootPath, env).then(() => startProtocol({
+        plan, executable: input.launcher.command, cwd: rootPath, env,
+        ...(input.mapping ? {} : { ask: (question, signal) => askPermission?.(question, signal) ?? Promise.resolve(false) }),
+        spawn: options => {
+          const child = spawnChild(options.args, options.env)
+          askPermission = attach(child, options.env).askPermission
+          return child
+        },
+        onMessage: message => sdkOutput(message),
+        onError: error => sdkError(error),
+        onClosed: () => sdkClosed(),
+        onStream: stream => { sdkStream = stream },
+      })).catch(error => sdkError(error))
+    } catch (error) { launchFailed(error) }
   }
   async stop(workspaceId: string, key: string): Promise<void> {
     const entry = this.live.get(key)
@@ -865,7 +1060,7 @@ export class DeliveryRunner {
       if (timer) clearTimeout(timer)
     }
     if (!left && this.live.has(key) && entry.child.pid) {
-      const termination = this.terminate(entry.child.pid, !!entry.run.mappingAttemptId)
+      const termination = terminateAgentProcess(entry.child.pid, !!entry.run.mappingAttemptId)
       this.terminating.set(key, termination)
       try { await termination } finally { this.terminating.delete(key) }
     }
@@ -876,13 +1071,6 @@ export class DeliveryRunner {
       finally { if (timer) clearTimeout(timer) }
     }
     if (revokeError) throw revokeError
-  }
-  private async terminate(pid: number, force: boolean): Promise<void> {
-    if (process.platform === 'win32') await new Promise<void>((resolve, reject) => {
-      const killer = spawn(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe'), ['/PID', String(pid), '/T', '/F'], { shell: false, windowsHide: true })
-      killer.once('close', () => resolve()); killer.once('error', reject)
-    })
-    else { try { process.kill(-pid, force ? 'SIGKILL' : 'SIGTERM') } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error } }
   }
   async stopAll(): Promise<void> { await Promise.allSettled([...this.live].map(([key, { run }]) => this.stop(run.workspaceId, key))) }
 }

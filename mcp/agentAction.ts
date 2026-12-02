@@ -31,7 +31,7 @@ const WRITE_TOOLS = new Set([
   'create_system', 'update_system', 'delete_system', 'assign_files_to_system',
   'merge_systems', 'update_systems_bulk', 'edit_systems',
   'create_infra_node', 'update_infra_node', 'delete_infra_node', 'connect_infra',
-  'record_infra_contents', 'record_infra_requirements', 'decide_infra',
+  'record_infra_contents', 'edit_infra_record', 'record_infra_requirements', 'decide_infra',
   'edit_infra',
   'create_sheet', 'add_to_sheet', 'move_on_sheet', 'rename_on_sheet', 'annotate_sheet', 'connect_sheet', 'edit_sheet',
 ])
@@ -45,7 +45,6 @@ const PLAN_TOOLS = new Set([
 const DEBUG_TOOLS = new Set([
   'watch_function', 'unwatch_function', 'inject_value', 'cancel_injection',
   'get_runtime_snapshot', 'launch_target', 'stop_target', 'get_target_log',
-  'debug_runtime',
   'start_investigation', 'annotate_investigation', 'stop_investigation',
   'list_investigations', 'get_investigation', 'investigation',
 ])
@@ -118,8 +117,27 @@ export function actionTargets(
   }
   const fileIds = (result as { fileIds?: unknown } | undefined)?.fileIds
   if (fileIds) pushIds(targets, fileIds)
+  // A new system has no id in the call's arguments; its result says where it
+  // went, so the agent's cursor can go there as it appears.
+  pushResultSystems(targets, result, 0)
 
   return [...targets]
+}
+
+function pushResultSystems(targets: Set<string>, value: unknown, depth: number): void {
+  if (!value || typeof value !== 'object' || depth > 3) return
+  const record = value as Record<string, unknown>
+  // create_system answers { status, systemId }.
+  if (typeof record.systemId === 'string' && record.systemId) targets.add(record.systemId)
+  for (const change of Array.isArray(record.changes) ? record.changes : []) {
+    const id = (change as { systemId?: unknown } | null)?.systemId
+    if (typeof id === 'string' && id) targets.add(id)
+  }
+  for (const system of Array.isArray(record.upsertedSystems) ? record.upsertedSystems : []) {
+    const id = (system as { id?: unknown } | null)?.id
+    if (typeof id === 'string' && id) targets.add(id)
+  }
+  for (const key of ['payload', 'structuredContent', 'result']) pushResultSystems(targets, record[key], depth + 1)
 }
 
 function firstString(args: Record<string, unknown>, keys: string[]): string {
@@ -153,8 +171,9 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
   const op = firstString(args, ['op'])
   switch (tool) {
     case 'get_architecture': {
-      const scope = firstString(args, ['scope']) || 'overview'
-      const about = named(args.id) || (listLength(args.ids) ? plural(listLength(args.ids), 'item') : '')
+      const scope = firstString(args, ['scope']) || 'outline'
+      const files = listLength(args.files)
+      const about = named(args.id) || firstString(args, ['path', 'query']) || (files ? plural(files, 'file') : '') || (listLength(args.ids) ? plural(listLength(args.ids), 'item') : '')
       return about ? `${scope.replace(/_/g, ' ')} of ${about}` : scope.replace(/_/g, ' ')
     }
     case 'edit_systems': {
@@ -183,6 +202,7 @@ export function actionSummary(tool: string, args: Record<string, unknown>, names
         case 'delete': return `Removed ${what || 'infrastructure'}`
         case 'connect': return `Connected ${firstString(args, ['src']) || 'code'} to ${what || 'infrastructure'}`
         case 'contents': return `Recorded what ${what || 'it'} holds`
+        case 'record': return listLength(args.items) ? `Updated the record for ${what || 'infrastructure'}` : `Read the record for ${what || 'infrastructure'}`
         case 'require': return `Recorded what ${what || 'it'} needs`
         case 'decide': return `Decided on ${what || 'infrastructure'}`
       }

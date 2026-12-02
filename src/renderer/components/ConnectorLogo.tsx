@@ -11,14 +11,21 @@ import zed from '../assets/connectors/zedindustries.svg'
 import meta from '../assets/connectors/meta.svg'
 import grok from '../assets/connectors/grok.svg'
 import ambio from '../assets/branding/mark.svg'
-import { CONNECTOR_MARKS, type ConnectorMark } from './connectorMarks'
+import ambioReversed from '../assets/branding/mark-reversed.svg'
+import { CONNECTOR_MARKS, MONOCHROME_MARKS, type ConnectorMark } from './connectorMarks'
 
 const marks: Record<ConnectorMark, string> = { claude, claudeCode, codex, copilot, antigravity, cursor, devin, windsurf, jetbrains, zed, meta, grok }
 
-export function ConnectorLogo({ clientId }: { clientId: string }) {
+/**
+ * A client's product mark. `onDark` is for dark chrome: Ambio's own mark is
+ * reversed and black marks are drawn light (`data-mono`).
+ */
+export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
-  const src = clientId === 'chat-setup' || clientId.startsWith('chat:') ? ambio : mark && marks[mark]
+  const isAmbio = clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId.startsWith('chat:')
+  const src = isAmbio ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
+  const mono = onDark && !!mark && MONOCHROME_MARKS.has(mark) || undefined
   return src
-    ? <img className="ambio-choose__logo" src={src} alt="" aria-hidden="true" draggable={false} />
-    : <span className="ambio-choose__logo" aria-hidden="true">◇</span>
+    ? <img className={className} src={src} alt="" aria-hidden="true" draggable={false} data-mono={mono} />
+    : <span className={className} aria-hidden="true">◇</span>
 }

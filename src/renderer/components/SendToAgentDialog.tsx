@@ -4,38 +4,70 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent }
 import { useReactFlow, useStoreApi } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
-import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation } from '../store/sheetStore'
+import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, workOrderHandoff, WORK_ORDER_STAGES, WORK_ORDER_MODES, workOrderNote, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, needsReview, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
+import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
-import { WorkOrderReview } from './WorkOrderReview'
+import { agentTurnDetails } from './AgentTurnDetails'
 import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery } from './AgentDelivery'
-import { AgentRunTurn, StepTargetsContext } from './AgentTurn'
+import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
+import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { conversationWorkplace, focusedCheckout } from './checkoutModel'
-import { CHAT_DELIVERY, WATCHING_DELIVERY, deliveryReadiness, type AgentAccess, type ModelOption } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
-import { useAgentAccess } from './AgentAccess'
+import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
-import { ChatTranscript, chatAgentLabel, chatThreadId, OPEN_MODEL_SERVICES, useAgentChat } from './AgentChatPanel'
+import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
+import { openModelServices } from '../modelServiceNavigation'
+import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
+import { useConversationTitles } from '../store/conversationTitles'
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
 import { UsagePanel } from './UsagePanel'
-import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName, type CommandCall } from '../../shared/agentCommands'
+import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
+import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
+import { useAgentSessionStore } from '../store/agentSessionStore'
+import { onStrip, type SessionInput } from './sessionStripModel'
+import { useComposerDictation, type DictationSelection } from './useComposerDictation'
+import { DictationWaveform } from './DictationWaveform'
 import '../styles/inbox.css'
 
-export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResize }: { isOpen: boolean; onClose: () => void; onManageConnections?: () => void; onResize: (width: number) => void }) {
-  const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name, files: s.files, systems: s.systems, infra: s.infraNodes })))
+const NO_TITLES: Record<string, string> = {}
+const NOTE_LIMIT = 16_000
+const sendError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+
+function dictatedDraft(draft: string, transcript: string, selection: DictationSelection) {
+  const sameDraft = draft === selection.text
+  const before = draft.slice(0, sameDraft ? selection.start : draft.length)
+  const after = sameDraft ? draft.slice(selection.end) : ''
+  const prefix = before && !/\s$/.test(before) ? ' ' : ''
+  const suffix = after && !/^[\s.,!?;:)]/.test(after) ? ' ' : ''
+  const available = NOTE_LIMIT - before.length - after.length - prefix.length - suffix.length
+  if (available <= 0) return
+  const inserted = prefix + transcript.slice(0, available).trimEnd() + suffix
+  return { value: before + inserted + after, caret: before.length + inserted.length, truncated: transcript.length > available }
+}
+
+export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnections, resize }: {
+  isOpen: boolean; visible: boolean; onClose: () => void; onManageConnections?: () => void; resize: SidebarResize
+}) {
+  // Not the files, systems or infra themselves: they change on every save an
+  // agent makes, and the whole conversation would render again each time.
+  // What the panel shows from them is read below by selection; the rest is
+  // read when it is needed.
+  const graph = useGraphStore(useShallow(s => ({ workspaceId: s.currentProject?.id ?? '', rootPath: s.currentProject?.rootPath ?? '', name: s.currentProject?.name })))
   const caseFile = useGraphStore(s => s.caseFile)
   const caseDraftKey = `ambio:inbox-draft:${graph.workspaceId}:investigation`
   const [caseTarget, setCaseTarget] = useState<{ id: string; name: string } | null>(() => {
@@ -51,27 +83,41 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const [sendingCase, setSendingCase] = useState(false)
   const caseAvailable = !!caseTarget && caseFile?.id === caseTarget.id && caseFile.status === 'live'
   const sheet = useSheetStore(useShallow(s => ({ sheets: s.sheets, activeSheetId: s.activeSheetId, layers: s.layersById, selected: s.selectedCanvasIds, messages: s.messages, error: s.inboxError, next: s.inboxNextCursor, send: s.sendToAgent })))
+  // The map selection as references, one per selected id ('' for one that is
+  // not a file, system or infra): strings, so a save elsewhere changes nothing.
+  const selectedReferences = useGraphStore(useShallow(s => sheet.selected.map(id => {
+    const file = s.files.find(item => item.id === id)
+    if (file) return canvasReference('file', file.id, file.relPath)
+    const system = s.systems.find(item => item.id === id)
+    if (system) return canvasReference('system', system.id, system.name)
+    const infra = s.infraNodes.find(item => item.id === id)
+    return infra ? canvasReference('infra', infra.id, infra.name) : ''
+  })))
   const requestedConversation = useConversationPreferences(s => s.requested)
   const preferences = useConversationPreferences(s => s.items)
   const updatePreference = useConversationPreferences(s => s.update)
+  // What agents named their conversations; the person's own names win over these.
+  const agentTitles = useConversationTitles(s => s.workspaceId === graph.workspaceId ? s.titles : NO_TITLES)
+  useEffect(() => { if (graph.workspaceId) void useConversationTitles.getState().load(graph.workspaceId) }, [graph.workspaceId])
   const draftKey = `ambio:inbox-draft:${graph.workspaceId}`
   const pendingKey = `${draftKey}:pending`
-  const delivery = useAgentDelivery(graph.workspaceId, isOpen, graph.rootPath)
+  const queueKey = `ambio:agent-queue:${graph.workspaceId}`
+  const [queue, setQueue] = useState(() => readAgentQueue(queueKey))
+  const queueRef = useRef(queue)
+  const queueLock = useRef('')
+  const [dispatching, setDispatching] = useState('')
+  const [editingQueued, setEditingQueued] = useState<string | null>(null)
+  const [launching, setLaunching] = useState<{ message: CanvasMessage; hostId: string } | null>(null)
+  const [stopping, setStopping] = useState(false)
+  const delivery = useAgentDelivery(graph.workspaceId, isOpen || queue.some(item => item.kind === 'delivery'), graph.rootPath)
+  const [connectionId, setConnectionId] = useState(() => rememberedChatConnection(graph.workspaceId))
+  const selectConnection = (id: string) => {
+    setConnectionId(id)
+    rememberChatConnection(graph.workspaceId, id)
+  }
   // Questions from started agents; a project that opens mid-question still shows it.
   const permissions = useAgentPermissionStore(state => state.requests)
   useEffect(() => { void refreshAgentPermissions(graph.workspaceId) }, [graph.workspaceId, isOpen])
-  const resize = (event: React.PointerEvent<HTMLDivElement>) => {
-    event.preventDefault()
-    const handle = event.currentTarget
-    handle.setPointerCapture(event.pointerId)
-    const move = (moved: PointerEvent) => onResize(window.innerWidth - moved.clientX)
-    const done = (ended: PointerEvent) => {
-      handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', done)
-      onResize(window.innerWidth - ended.clientX)
-    }
-    handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', done)
-  }
-  const deliveryHost = delivery.hosts.find(host => host.id === delivery.hostId)
   // A worktree of its own needs a repository with a commit to start from.
   const canWorktree = useCheckoutStore(state => {
     const head = focusedCheckout(state.snapshot)?.headState
@@ -85,14 +131,18 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The conversation on screen: undefined follows the most recent one, null is
   // a new conversation that has no turn yet.
   const [threadId, setThreadId] = useState<string | null | undefined>(undefined)
+  const [fileStep, setFileStep] = useState<AgentFileStep | null>(null)
   useEffect(() => {
     if (isOpen && requestedConversation?.workspaceId === graph.workspaceId) {
-      setCaseTarget(null); setThreadId(requestedConversation.threadId)
-      if (requestedConversation.mode) setMode(requestedConversation.mode)
+      setCaseTarget(null); setThreadId(requestedConversation.threadId); setFileStep(requestedConversation.step ? { ...requestedConversation.step } : null)
+      if (requestedConversation.step) nearBottom.current = false
       useConversationPreferences.setState({ requested: null })
     }
   }, [isOpen, graph.workspaceId, requestedConversation])
-  const [mode, setMode] = useState<WorkOrderMode>('build')
+  // Every turn is just the request; /plan asks for a plan first, for the next message only (DECISIONS 2026-11-23).
+  const [planNext, setPlanNext] = useState(false)
+  const [worktreeNext, setWorktreeNext] = useState(false)
+  const mode: WorkOrderMode = planNext ? 'propose' : 'build'
   const [pickerOpen, setPickerOpen] = useState(false)
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
@@ -122,12 +172,13 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const textarea = useRef<HTMLTextAreaElement>(null)
   const history = useRef<HTMLDivElement>(null)
   const attachmentArea = useRef<HTMLDivElement>(null)
+  const commandsArea = useRef<HTMLDivElement>(null)
   const nearBottom = useRef(true)
   const olderAnchor = useRef<{ height: number; top: number } | null>(null)
   const [attachedSheetId, setAttachedSheetId] = useState<string | null>(() => { try { const saved = JSON.parse(localStorage.getItem(`${draftKey}:sheet`) ?? 'null'); return typeof saved === 'string' ? saved : null } catch { return null } })
   const attachmentChosen = useRef((() => { try { return localStorage.getItem(`${draftKey}:sheet`) !== null } catch { return false } })())
   const sendLock = useRef(false)
-  const retry = useRef<{ id: string; note: string; selection: string[]; sheetId: string | null; hostId?: string; codeFitFileIds?: string[]; threadId?: string; mode?: WorkOrderMode; model?: string; thinking?: string; where?: 'here' | 'worktree'; access?: AgentAccess; codexTransport?: 'app-server' | 'exec'; codexReview?: boolean; command?: CommandCall }>(undefined)
+  const retry = useRef<DeliveryTurnDraft>(undefined)
   const restored = useRef(false)
   if (!restored.current) {
     restored.current = true
@@ -138,21 +189,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }
   const { getNode } = useReactFlow()
   const flowStore = useStoreApi()
-  const showOnMap = useShowOnMap(true, { duration: 300, maxZoom: 1.2, padding: .5 })
-  const commandHost = delivery.hosts.find(host => host.id === delivery.hostId && host.route === 'run')
-  useEffect(() => {
-    setAgentCommands([])
-    if (!isOpen || !commandHost) return
-    let active = true
-    let requested = 0
-    const load = () => {
-      const request = ++requested
-      void window.ambio.listAgentCommands(graph.workspaceId, commandHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
-    }
-    const unsubscribe = commandHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
-    load()
-    return () => { active = false; unsubscribe?.() }
-  }, [isOpen, graph.workspaceId, commandHost?.id])
+  const showOnMap = useShowOnMap(false, { duration: 300, maxZoom: 1.2, padding: .5 })
   // What agents did through Ambio's tools. An agent Ambio runs shows it in its
   // own turn; the record fills in turns and work that no Ambio run shows.
   const agentActions = useGraphStore(s => s.agentActions)
@@ -171,12 +208,11 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const outside = useMemo(() => outsideActivity(agentActions, runWindows, turnSessionIds)
     .filter(group => clock - group.lastAt < 2 * 60 * 60_000).slice(0, 3), [agentActions, runWindows, turnSessionIds, clock])
   const sessionGoals = useMemo(() => new Map(workSessions.map(session => [session.id, session.goal])), [workSessions])
-  const showTargets = (nodeIds: string[]) => { if (nodeIds[0]) showOnMap(nodeIds[0]) }
   // Ambio's own agent is one kind of conversation here; the open one is
   // passed in once the list says which conversations are its.
   const [chatActiveId, setChatActiveId] = useState<string | null>(null)
-  const chat = useAgentChat(graph.workspaceId, isOpen, chatActiveId)
-  const locked = sending || sendingCase || !!retry.current || chat.busy
+  const chat = useAgentChat(graph.workspaceId, chatActiveId)
+  const locked = sending || sendingCase || stopping || !!retry.current || chat.busy
   const dismissPicker = () => { setPickerOpen(false); textarea.current?.focus() }
   const latest = () => { if (history.current) history.current.scrollTop = history.current.scrollHeight; nearBottom.current = true; setUnseen(false) }
 
@@ -228,6 +264,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     void refreshInbox(graph.workspaceId)
     const escape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return
+      if (event.target instanceof Element && event.target.closest('.ambio-terminal')) return
       if (pickerOpen) { setPickerOpen(false); textarea.current?.focus() }
       else onClose()
     }
@@ -238,15 +275,21 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     window.addEventListener('pointerdown', outside)
     return () => { window.removeEventListener('keydown', escape); window.removeEventListener('pointerdown', outside) }
   }, [isOpen, graph.workspaceId, onClose, pickerOpen])
-  const allThreads = conversations(sheet.messages)
+  const optimistic = launching && !sheet.messages.some(message => message.id === launching.message.id) ? launching.message : undefined
+  // Setup mapping is not a conversation: its turn and run stay on the mapping
+  // screen (Max, 2026-11-29). The daemon marks the turn; a run that is still
+  // starting is known by its mapping attempt.
+  const mappingTurns = new Set(delivery.runs.filter(run => run.mappingAttemptId).map(run => run.messageId))
+  const sent = optimistic ? [...sheet.messages, optimistic] : sheet.messages
+  const allThreads = conversations(sent.filter(message => !message.mapping && !mappingTurns.has(message.id)))
   // A built-in conversation's builds share its thread; they are shown inside it.
   const threads = allThreads.filter(thread => !thread.id.startsWith('chat:'))
   const entries: ConversationEntry[] = [
-    ...threads.map(thread => ({ id: thread.id, title: thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
-    ...chat.conversations.map(conversation => {
+    ...threads.map(thread => ({ id: thread.id, title: agentTitles[thread.id] || thread.title, lastAt: thread.lastAt, stage: thread.stage, detail: WORK_ORDER_STAGES.find(item => item.stage === thread.stage)?.label ?? '', replyAt: Math.max(0, ...thread.turns.map(turn => turn.reply?.createdAt ?? 0)), active: thread.turns.some(turn => turn.status === 'queued' || turn.status === 'delivered') })),
+    ...chat.conversations.filter(conversation => !conversation.mappingAttemptId).map(conversation => {
       const builds = allThreads.find(thread => thread.id === chatThreadId(conversation.id))
       const stage: WorkOrderStage | undefined = ['working', 'waiting'].includes(conversation.state) ? 'working' : builds?.stage
-      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: ['working', 'waiting'].includes(conversation.state) ? 'Working' : stage === 'review' ? 'Needs review' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
+      return { id: conversation.id, title: requestText(conversation.title), lastAt: Math.max(conversation.updatedAt, builds?.lastAt ?? 0), stage, detail: stage === 'working' ? 'Working' : '', replyAt: conversation.state === 'idle' && conversation.title !== 'New conversation' ? conversation.updatedAt : 0, active: ['working', 'waiting'].includes(conversation.state), chat: true }
     }),
   ].map(entry => {
     const preference = preferences[conversationKey(graph.workspaceId, entry.id)]
@@ -254,7 +297,40 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   }).sort((a, b) => b.lastAt - a.lastAt)
   // An unconfirmed send stays in the conversation it was written in.
   const currentThreadId = retry.current?.threadId ?? (threadId === undefined ? entries[0]?.id ?? null : threadId)
-  const attention = entries.filter(entry => entry.unread || entry.stage === 'review').length
+  // The session strip beside the map shows every conversation, panel open or
+  // folded away: who works, on which checkout, and what waits for the person.
+  const stripSessions: SessionInput[] = entries.map(entry => {
+    if (entry.chat) {
+      const conversation = chat.conversations.find(item => item.id === entry.id)
+      return {
+        id: entry.id, title: entry.title, agent: 'ambio-chat', startedAt: conversation?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
+        working: conversation?.state === 'working', failed: conversation?.state === 'failed', unread: !!entry.unread,
+        needs: conversation?.state === 'waiting' ? 1 : 0, rootPath: conversation?.rootPath,
+        turnStartedAt: conversation?.state === 'working' ? conversation.updatedAt : undefined,
+      }
+    }
+    const thread = threads.find(item => item.id === entry.id)
+    const turnIds = new Set(thread?.turns.map(turn => turn.id) ?? [])
+    const run = delivery.runs.filter(item => item.threadId === entry.id || turnIds.has(item.messageId)).sort((a, b) => b.startedAt - a.startedAt)[0]
+    const lastTurn = thread?.turns.at(-1)
+    const answered = thread?.turns.filter(turn => turn.reply).at(-1)
+    const asking = permissions.find(request => request.messageId && turnIds.has(request.messageId))
+    return {
+      id: entry.id, title: entry.title,
+      agent: run?.hostId || lastTurn?.reply?.agent || lastTurn?.agent || lastTurn?.sessions?.at(-1)?.agent || 'agent',
+      startedAt: thread?.turns[0]?.createdAt ?? entry.lastAt, lastAt: entry.lastAt,
+      working: run ? runWorking(run) : entry.active, failed: !!run && !runWorking(run) && entry.active && (run.state === 'failed' || run.state === 'launch-failed'),
+      unread: !!entry.unread, needs: permissions.filter(request => request.messageId && turnIds.has(request.messageId)).length,
+      rootPath: run?.rootPath,
+      request: lastTurn ? turnRequest(lastTurn).text : undefined,
+      reply: answered?.reply?.body, replyAt: answered?.reply?.createdAt,
+      turnStartedAt: run && runWorking(run) ? run.startedAt : lastTurn?.createdAt,
+      asking: asking?.title,
+    }
+  })
+  useEffect(() => { useAgentSessionStore.getState().publish(graph.workspaceId, stripSessions, currentThreadId, isOpen) })
+  useEffect(() => { setEditingQueued(null) }, [currentThreadId, isOpen])
+  const attention = entries.filter(entry => entry.unread).length
   useEffect(() => { useConversationPreferences.getState().setAttention(graph.workspaceId, attention) }, [graph.workspaceId, attention])
   const currentEntry = entries.find(entry => entry.id === currentThreadId)
   const readReply = () => { if (currentEntry?.replyAt) updatePreference(graph.workspaceId, currentEntry.id, { readAt: currentEntry.replyAt }) }
@@ -268,33 +344,70 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const chatCurrent = chat.conversations.find(conversation => conversation.id === currentThreadId)
   useEffect(() => { setChatActiveId(chatCurrent?.id ?? null) }, [chatCurrent?.id])
   const shown = current?.turns ?? []
-  // A new conversation can start with Ambio chat; one already under way keeps its agent.
-  const chatProviderId = !chatCurrent && delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) ? delivery.hostId.slice(CHAT_DELIVERY.length + 1) : ''
-  const chatProvider = chat.providers.find(item => item.id === (chatCurrent?.providerId ?? chatProviderId))
-  const toChat = !!chatCurrent || (!current && !!chatProvider)
+  const threadRuns = delivery.runs.filter(run => (run.threadId ?? run.messageId) === currentThreadId).sort((a, b) => b.startedAt - a.startedAt)
+  // Reopening a CLI thread uses its last client even when Ambio chat is
+  // selected for new conversations.
+  let hostId = delivery.hostId
+  if (chatCurrent) hostId = CHAT_DELIVERY
+  else if (retry.current) hostId = retry.current.hostId ?? ''
+  else if (current && hostId === CHAT_DELIVERY) hostId = threadRuns[0]?.hostId ?? ''
+  const toChat = hostId === CHAT_DELIVERY
+  const deliveryHost = delivery.hosts.find(host => host.id === hostId)
+  const runHost = deliveryHost?.route === 'run' ? deliveryHost : undefined
+  // Existing conversations always use their original connection. A new
+  // conversation can start on the only connection, or the last one chosen here.
+  const selectedConnectionId = chatCurrent?.providerId ?? connectionId ?? (chat.providers.length === 1 ? chat.providers[0].id : '')
+  const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
+  const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
+  const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
+  const readiness: DeliveryReadinessResult = toChat && !chatProvider
+    ? chatCurrent
+      ? { tone: 'blocked', text: 'This conversation’s connection is unavailable.', fix: 'connections' }
+      : chat.providers.length
+        ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
+        : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
+    : deliveryReadiness({
+      hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
+      chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
+    })
+  const manageChatConnections = () => openModelServices(chatProvider?.auth)
+  const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
-  const runHost = !toChat && deliveryHost?.route === 'run' && !delivery.watchingHosts.includes(deliveryHost.id) ? deliveryHost : undefined
-  const conversationRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === runHost?.id).sort((a, b) => b.startedAt - a.startedAt)[0]
+  const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
   const conversationTransport = conversationRun ? conversationRun.transport ?? 'print' : undefined
-  const codexRun = delivery.runs.filter(run => run.threadId === currentThreadId && run.hostId === 'codex').sort((a, b) => a.startedAt - b.startedAt)[0]
+  const codexRun = threadRuns.findLast(run => run.hostId === 'codex')
   // New Codex conversations use the native interactive connection; older exec conversations keep theirs.
   const selectedCodexTransport = codexRun ? codexRun.codexTransport ?? 'exec' : 'app-server'
   const agentModel = useAgentModel({
     catalogActive: isOpen,
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
-    chatOptions: toChat && chatProvider ? chatModels(chatProvider).map((id): ModelOption => ({ id, label: id })) : undefined,
+    chatOptions: toChat ? (chatProvider ? chatModels(chatProvider).map(id => ({ id, label: id })) : []) : undefined,
     current: chatCurrent?.model ?? conversationRun?.model,
     currentThinking: conversationRun?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}`,
   })
+  useEffect(() => {
+    setAgentCommands([])
+    if (!isOpen || !runHost) return
+    let active = true
+    let requested = 0
+    const load = () => {
+      const request = ++requested
+      void window.ambio.listAgentCommands(graph.workspaceId, runHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
+    }
+    const unsubscribe = runHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    load()
+    return () => { active = false; unsubscribe?.() }
+  }, [isOpen, graph.workspaceId, runHost?.id])
   // Exec Codex and Antigravity's print route run with full access and offer no choice.
   const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
   const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
-  const worktreeOffered = !!runHost && canWorktree && !current
-  const where = worktreeOffered && mode === 'build' ? delivery.where : 'here'
+  const worktreeOffered = !!runHost && canWorktree && !currentThreadId && mode === 'build' && !locked
+  const where = worktreeOffered && worktreeNext ? 'worktree' : 'here'
+  useLayoutEffect(() => { setWorktreeNext(false) }, [graph.workspaceId, currentThreadId])
   const chatVersion = chat.snapshot ? `${chat.snapshot.conversation.state}:${chat.snapshot.approvals.length}:${chat.snapshot.questions.length}:${chat.snapshot.messages.map(message => `${message.id}:${message.parts.map(part => `${part.text.length}${part.state ?? ''}`).join(',')}`).join('|')}` : ''
   const messageVersion = shown.map(message => `${message.id}:${message.status}:${message.reply?.createdAt ?? ''}:${message.review?.id ?? ''}:${message.sessions?.map(session => `${session.id}:${session.endedAt}:${session.notes.length}`).join(',') ?? ''}`).join('|')
   // A turn under way grows as its agent works; the view follows it while the person is at the bottom.
@@ -305,37 +418,206 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
     if (olderAnchor.current) { el.scrollTop = olderAnchor.current.top + el.scrollHeight - olderAnchor.current.height; olderAnchor.current = null }
     else if (nearBottom.current) latest()
     else setUnseen(true)
-  }, [isOpen, messageVersion, chatVersion, workVersion, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
+  }, [isOpen, messageVersion, chatVersion, workVersion, queue.length, caseTarget?.id, caseFile?.messages.length, caseFile?.messages.map(message => message.deliveredAt).join()])
   // Opening another conversation starts at its latest turn.
-  useLayoutEffect(() => { latest() }, [currentThreadId])
+  useLayoutEffect(() => { if (fileStep?.threadId !== currentThreadId) latest() }, [currentThreadId])
   useLayoutEffect(() => {
     const el = textarea.current
     if (el) { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight, 180)}px` }
   }, [isOpen, note, sending])
 
-  if (!isOpen) return null
+  // Escape or a click elsewhere closes the / menu. This sits above the early
+  // return so the hooks run in the same order whether or not the box is open;
+  // the handlers act only while the menu is on screen (commandsArea is set).
+  const commandTyped = isOpen && !caseTarget && !commandsDismissed && typedCommand(note) !== null
+  useEffect(() => {
+    if (!commandTyped) return
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || !commandsArea.current) return
+      event.preventDefault()
+      event.stopPropagation()
+      setCommandsDismissed(true)
+      textarea.current?.focus()
+    }
+    const outside = (event: PointerEvent) => {
+      if (commandsArea.current && !commandsArea.current.contains(event.target as Node)) {
+        setCommandsDismissed(true)
+      }
+    }
+    window.addEventListener('keydown', escape)
+    window.addEventListener('pointerdown', outside, true)
+    return () => {
+      window.removeEventListener('keydown', escape)
+      window.removeEventListener('pointerdown', outside, true)
+    }
+  }, [commandTyped])
+
   const effectiveSheetId = retry.current ? retry.current.sheetId : attachedSheetId
   const latestRun = (messageId: string) => delivery.runs.filter(run => run.messageId === messageId).sort((a, b) => b.startedAt - a.startedAt)[0]
   const attachedSheet = sheet.sheets.find(item => item.id === effectiveSheetId)
   const planned = Object.values(sheet.layers).flatMap(layer => layer.planned)
-  const selection = sheet.selected.flatMap(id => {
-    const file = graph.files.find(item => item.id === id)
-    if (file) return [canvasReference('file', file.id, file.relPath)]
-    const system = graph.systems.find(item => item.id === id)
-    if (system) return [canvasReference('system', system.id, system.name)]
-    const infra = graph.infra.find(item => item.id === id)
-    if (infra) return [canvasReference('infra', infra.id, infra.name)]
+  const selection = selectedReferences.flatMap((ref, index) => {
+    if (ref) return [ref]
+    const id = sheet.selected[index]
     const plan = planned.find(item => `planned:${item.id}` === id)
     return plan ? [canvasReference('planned', plan.id, plan.name)] : []
   }).filter(ref => !excluded.includes(ref))
   // What goes with the message: the map selection, then attached code it does not already hold.
   const outgoing = [...selection, ...attachedCode.filter(ref => !selection.includes(ref))]
   const effectiveSelection = retry.current?.selection ?? outgoing
+  const dictationScope = isOpen && graph.workspaceId && !locked && (!caseTarget || caseAvailable)
+    ? JSON.stringify([graph.workspaceId, currentThreadId, caseTarget?.id])
+    : ''
+  const vocabulary = [graph.name, ...outgoing.filter(ref => !attachmentOf(ref)).slice(0, 8).map(ref => referenceTarget(ref).label)].filter(Boolean).join(', ')
+  const dictation = useComposerDictation(dictationScope, vocabulary, (transcript, selection) => {
+    const input = textarea.current
+    if (!input) return
+    const next = dictatedDraft(note, transcript, selection)
+    if (!next) return 'The draft is full. Shorten it before dictating again.'
+    setNote(next.value)
+    setCommandsDismissed(true)
+    requestAnimationFrame(() => {
+      if (textarea.current !== input || input.value !== next.value) return
+      input.focus()
+      input.setSelectionRange(next.caret, next.caret)
+    })
+    return next.truncated ? 'Only part of the transcript fit in the draft.' : undefined
+  })
+  const waitingForTranscript = dictation.phase?.status === 'transcribing'
+  const dictationPhase = waitingForTranscript ? undefined : dictation.phase
+  const cancelDictation = () => { dictation.cancel(); textarea.current?.focus() }
+  // Keep revisable words in the textarea until Finish commits the draft.
+  const liveDictation = dictation.preview && dictatedDraft(note, dictation.preview.text, dictation.preview.selection)
+  const liveAtEnd = !!liveDictation && liveDictation.caret === liveDictation.value.length
+  useLayoutEffect(() => {
+    if (liveAtEnd && textarea.current) textarea.current.scrollTop = textarea.current.scrollHeight
+  }, [liveAtEnd, liveDictation?.value])
+
+  const openTurn = shown.findLast(message => runWorking(latestRun(message.id)))
+  const openRun = openTurn ? latestRun(openTurn.id) : undefined
+  const chatInProgress = !!chatCurrent && (chat.snapshot?.conversation.id === chatCurrent.id ? chat.running : ['working', 'waiting'].includes(chatCurrent.state))
+  const inProgress = !caseTarget && (toChat ? chatInProgress : !retry.current && runWorking(openRun))
+  const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
+  const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
+  const hasDraft = !!(retry.current?.note ?? note).trim()
+  const stopButton = inProgress && !hasDraft || stopping
+  const sendLabel = caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
+  const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
+  const workplace = conversationWorkplace(shown.map(message => latestRun(message.id)), graph.rootPath, checkouts)
+
+  const changeQueue = (update: (items: QueuedAgentMessage[]) => QueuedAgentMessage[]) => {
+    const next = update(queueRef.current)
+    try { localStorage.setItem(queueKey, JSON.stringify(next)) }
+    catch { setError('Could not save the message queue. Your draft is kept.'); return false }
+    queueRef.current = next; setQueue(next)
+    return true
+  }
+  const queuedForThread = queue.filter(item => item.threadId === currentThreadId && item.id !== launching?.message.id)
+  const clearDraft = () => {
+    setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); setPlanNext(false); setWorktreeNext(false)
+    nearBottom.current = true
+  }
+  const chatDraft = (): ChatTurnDraft => ({
+    conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
+    selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: agentModel.value || undefined,
+  })
+  const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
+    const codexReview = codexTransport === 'app-server' && text === '/review'
+    const mode = codexReview ? 'ask' : requestMode
+    const note = codexReview ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : text
+    return { note, mode, codexReview, command: codexReview ? undefined : commandCall(text, agentCommands) ?? undefined }
+  }
+  const deliveryDraft = (text: string, active = false): DeliveryTurnDraft => {
+    const id = crypto.randomUUID()
+    const hostId = active ? openRun?.hostId : runHost?.id
+    const transport = hostId === 'codex' ? active ? openRun?.codexTransport ?? 'exec' : selectedCodexTransport : undefined
+    return { id, ...deliveryText(text, mode, transport), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
+      model: (active && hostId !== runHost?.id ? openRun?.model : agentModel.value) || undefined,
+      thinking: active && hostId !== runHost?.id ? openRun?.thinking : agentModel.thinking,
+      where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
+      codexTransport: transport }
+  }
+  const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, mode: draft.mode })
+  const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
+    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command }, reportFailure)
+  const showStarting = (draft: DeliveryTurnDraft) => {
+    if (!draft.hostId) return
+    delivery.setNotice('')
+    setLaunching({ hostId: draft.hostId, message: { id: draft.id, workspaceId: graph.workspaceId, threadId: draft.threadId,
+      note: draft.note, mode: draft.mode, selection: JSON.stringify(draft.selection), sheetId: draft.sheetId,
+      deliveryMode: 'addressed', status: 'queued', createdAt: Date.now(), changeSummary: '', sheetContext: '', buildSpec: '',
+      deliveredTo: null, answerAnnotationId: null } })
+  }
+
+  const dispatchQueued = async (item: QueuedAgentMessage) => {
+    if (!item.started && !changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, started: true } : queued))) return
+    queueLock.current = item.id; setDispatching(item.id)
+    try {
+      if (item.kind === 'chat') await chat.send(item.draft, item.id)
+      else {
+        showStarting(item.draft)
+        await saveDelivery(item.draft)
+        const prior = delivery.runs.find(run => run.key === item.afterRun)
+        const previous = useSheetStore.getState().messages.find(message => message.id === prior?.messageId)
+        if (previous?.status === 'queued' || previous?.status === 'delivered') await cancelInboxMessage(graph.workspaceId, previous.id).catch(() => {})
+        await launchDelivery(item.draft, true)
+      }
+      changeQueue(items => items.filter(queued => queued.id !== item.id))
+    } catch (error) {
+      changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, error: sendError(error) } : queued))
+    } finally { queueLock.current = ''; setDispatching(''); setLaunching(null) }
+  }
+
+  // The panel stays mounted when hidden. Dispatch against the saved destination
+  // and predecessor, even while the person is looking at another conversation.
+  useEffect(() => {
+    if (queueLock.current || sendLock.current || stopping || retry.current || chat.busy || delivery.busy) return
+    const next = queue.find((item, index) => {
+      if (item.error || editingQueued === item.id || queue.slice(0, index).some(earlier => earlier.threadId === item.threadId)) return false
+      if (item.kind === 'chat') {
+        const conversation = chat.conversations.find(thread => thread.id === item.threadId)
+        return !!conversation && !chat.conversations.some(thread => thread.rootPath === conversation.rootPath && ['working', 'waiting'].includes(thread.state))
+      }
+      const previous = delivery.runs.find(run => run.key === item.afterRun)
+      return !!previous && !delivery.runs.some(run => run.rootPath === previous.rootPath && runWorking(run))
+    })
+    if (next) void dispatchQueued(next)
+  }, [queue, editingQueued, dispatching, delivery.runs, delivery.busy, chat.conversations, chat.busy, sending, stopping])
+
+  const stopCurrent = async () => {
+    setStopping(true)
+    try {
+      if (toChat) return await chat.stop(chatCurrent?.id)
+      if (!openTurn || !openRun || !await delivery.stop(openRun)) return false
+      await cancelInboxMessage(graph.workspaceId, openTurn.id)
+      return true
+    } catch (error) { setError(sendError(error)); return false }
+    finally { setStopping(false) }
+  }
+  const canSteerInline = (item: QueuedAgentMessage) => item.kind === 'delivery' && openRun?.state === 'running' && openRun.hostId === item.draft.hostId && !!openRun.canSteer &&
+    !item.draft.selection.length && !item.draft.sheetId && !item.draft.codeFitFileIds?.length && !item.draft.codexReview && !item.draft.note.startsWith('/')
+  const steerQueued = async (item: QueuedAgentMessage) => {
+    if (!inProgress || sendLock.current || queueLock.current || stopping || chat.busy || delivery.busy) return
+    sendLock.current = true; setSending(true); setDispatching(item.id); setError(null)
+    try {
+      if (item.kind === 'delivery' && openRun && canSteerInline(item)) {
+        // After a reload, an unconfirmed correction must not send as a new turn.
+        if (!changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, error: 'Steering was not confirmed. Check the conversation before retrying.' } : queued))) return
+        await window.ambio.steerDeliveryRun(graph.workspaceId, openRun.key, item.draft.note)
+        changeQueue(items => items.filter(queued => queued.id !== item.id))
+      } else if (await stopCurrent()) await dispatchQueued(item)
+    } catch (error) {
+      changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, error: sendError(error) } : queued))
+    }
+    finally { sendLock.current = false; setSending(false); setDispatching('') }
+  }
+
+  if (!visible) return null
   const focus = (ref: string) => {
     const target = referenceTarget(ref)
     // Lines of code open in the editor there; files, systems and plans are shown on the map.
     const lines = referenceLines(ref)
-    if (lines && graph.files.some(file => file.id === target.id)) {
+    if (lines && useGraphStore.getState().files.some(file => file.id === target.id)) {
       useSourcePreviewStore.getState().open({ fileId: target.id, workspaceId: graph.workspaceId, name: target.label, lineStart: lines.start, lineEnd: lines.end })
       return
     }
@@ -393,7 +675,7 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       : focus(ref)
     return <span key={ref} className="ambio-inbox__chip" data-kind={outside?.kind}>
       <button type="button" className="ambio-inbox__chip-open" onClick={open}
-        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(delivery.hostId, delivery.hosts.find(host => host.id === delivery.hostId)?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : 'Show on canvas'}>
+        title={image ? `View ${label}${editable ? `. ${imageDeliveryHint(hostId, deliveryHost?.label ?? 'The agent')}` : ''}` : outside ? `Open ${outside.path}` : referenceLines(ref) ? 'Open these lines' : 'Show on canvas'}>
         {image ? <AttachmentThumbnail path={outside!.path} /> : <InboxIcon name={icon} size={12} />}<span>{label}</span>
       </button>
       {editable && <button type="button" className="ambio-inbox__chip-remove" disabled={locked} aria-label={`Remove ${label} from message`} title={`Remove ${label} from message`} onClick={() => removeFromMessage(ref)}>
@@ -405,23 +687,27 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
   // agent's go with the message and run before the request.
   const typed = caseTarget ? null : typedCommand(note)
-  const agentMenu: AgentCommand[] = commandHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentCommands] : agentCommands
+  // An agent's command with the name of one of Ambio's is left out: Ambio's
+  // /plan already uses the agent's own plan mode, and two of one name confuse.
+  const agentOwn = agentCommands.filter(command => !AMBIO_COMMANDS.some(ambio => ambio.name === command.name))
+  const agentMenu: AgentCommand[] = runHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
-    ...matchCommands(typed, AMBIO_COMMANDS, by).map(command => ({ ...command, ambio: true })),
+    ...matchCommands(typed, AMBIO_COMMANDS.filter(command => command.name !== 'worktree' || worktreeOffered), by).map(command => ({ ...command, ambio: true })),
     ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
   ]
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !commandsDismissed && commandRows.length > 0
+  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && commandRows.length > 0
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
     if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
     setNote('')
     const name = row.name as AmbioCommandName
-    if (name === 'ask' || name === 'propose' || name === 'build') setMode(name)
+    if (name === 'plan') { setPlanNext(true); setWorktreeNext(false) }
+    else if (name === 'worktree') setWorktreeNext(true)
     else if (name === 'new') { setCaseTarget(null); setThreadId(null); setError(null) }
-    else if (name === 'attach') setPickerOpen(true)
+    else if (name === 'attach') { setPickerOpen(true); return }
     else if (name === 'mcp') { emitCommand('agent.mcpServers'); return }
     else if (name === 'usage') setUsageOpen('current')
     else if (name === 'usage-all') setUsageOpen('all')
@@ -430,12 +716,13 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
+    if (dictation.phase) return
     if (caseTarget) {
       if (sendLock.current || sendingCase || !note.trim()) return
       if (!caseAvailable) { setError('This investigation has ended or changed. Your draft is kept.'); return }
       sendLock.current = true; setSendingCase(true); setError(null)
       const selectedId = useGraphStore.getState().selectedNodeId
-      const file = graph.files.find(file => file.id === selectedId)
+      const file = useGraphStore.getState().files.find(file => file.id === selectedId)
       try {
         await useGraphStore.getState().sendCaseMessage(note, file ? {fileId:file.id, relPath:file.relPath} : undefined, caseTarget.id)
         setNote(''); nearBottom.current = true
@@ -443,52 +730,43 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       finally { sendLock.current = false; setSendingCase(false); requestAnimationFrame(() => textarea.current?.focus()) }
       return
     }
-    if (sendLock.current || !(retry.current?.note ?? note).trim() || effectiveSelection.length > 100) return
-    if (steering && openRun) {
-      sendLock.current = true; setSending(true); setError(null)
-      try { await window.ambio.steerDeliveryRun(graph.workspaceId, openRun.key, note.trim()); setNote(''); nearBottom.current = true }
-      catch (error) { setError(error instanceof Error ? error.message : 'Correction could not be confirmed. Your draft is kept.') }
-      finally { sendLock.current = false; setSending(false); requestAnimationFrame(() => textarea.current?.focus()) }
+    if (sendLock.current || queueLock.current || stopping || !hasDraft || chatUnavailable || effectiveSelection.length > 100) return
+    if (!retry.current && attachedSheetId && !attachedSheet) { setError('This attached sheet is no longer available. Remove it before sending.'); return }
+    if (inProgress && currentThreadId) {
+      const draft = !toChat && openRun ? deliveryDraft(note.trim(), true) : undefined
+      const item: QueuedAgentMessage = draft && openRun
+        ? { kind: 'delivery', id: draft.id, threadId: currentThreadId, afterRun: openRun.key, draft, mode }
+        : { kind: 'chat', id: crypto.randomUUID(), threadId: currentThreadId, draft: chatDraft() }
+      if (changeQueue(items => [...items, item])) { clearDraft(); setError(null); setPickerOpen(false) }
       return
     }
-    // An agent that cannot take a correction holds its message box until the turn ends.
-    if (inProgress && !toChat) return
     if (routeMismatch) { setError('Start a new conversation to use this model. This conversation keeps its Gemini connection.'); return }
-    if (!retry.current && attachedSheetId && !attachedSheet) { setError('This attached sheet is no longer available. Remove it before sending.'); return }
     // The agent's guide is open asking for a level; nothing runs at one nobody chose.
     if (!retry.current && !toChat && agentAccess.needsChoice) return
-    if (toChat) {
-      // Ambio chat streams its turn here; a Build still becomes a reviewable work order.
-      if (chat.running) return
-      const id = await chat.send({ conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode, selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: agentModel.value || undefined })
-      if (id) { setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); nearBottom.current = true; setThreadId(id); setChatActiveId(id) }
-      requestAnimationFrame(() => textarea.current?.focus())
-      return
-    }
+    // Ambio sends a message to an agent it runs; there is no other way for it to be answered.
+    if (!toChat && !retry.current && !runHost) { setError('Choose an agent to send to.'); return }
     sendLock.current = true; setSending(true); setError(null); setPickerOpen(false)
-    for (const stale of shown) if ((stale.status === 'queued' || stale.status === 'delivered') && latestRun(stale.id) && !runWorking(latestRun(stale.id))) await cancelInboxMessage(graph.workspaceId, stale.id).catch(() => {})
-    if (!retry.current) {
-      const id = crypto.randomUUID()
-      const review = runHost?.id === 'codex' && selectedCodexTransport === 'app-server' && note.trim() === '/review'
-      const turnMode = review ? 'ask' : mode
-      // A message that starts with one of the agent's commands runs it first.
-      const command = review ? null : commandCall(note.trim(), agentCommands)
-      retry.current = { id, note: workOrderNote(turnMode, review ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : note.trim()), selection: outgoing, sheetId: attachedSheetId, hostId: delivery.hostId, codeFitFileIds, threadId: currentThreadId ?? id, mode: turnMode, model: agentModel.value || undefined, thinking: agentModel.thinking, where, access: agentAccess.value,
-        ...(runHost?.id === 'codex' ? { codexTransport: selectedCodexTransport, codexReview: review } : {}), ...(command ? { command } : {}) }
-    }
-    try { localStorage.setItem(pendingKey, JSON.stringify(retry.current)) } catch { /* in-memory retries still work */ }
     try {
+      if (toChat) {
+        const id = await chat.send(chatDraft())
+        if (id) {
+          if (!chatCurrent && chatProvider) selectConnection(chatProvider.id)
+          clearDraft(); setThreadId(id); setChatActiveId(id)
+        }
+        return
+      }
+      retry.current ??= deliveryDraft(note.trim())
       const pending = retry.current
-      // A session the user told to watch takes the turn in its own chat: any
-      // watching session, or the one belonging to the chosen host.
-      const watchingHost = pending.hostId && delivery.watchingHosts.includes(pending.hostId) ? pending.hostId : undefined
-      const watching = pending.hostId === WATCHING_DELIVERY || !!watchingHost
-      await sheet.send(graph.workspaceId, pending.note, pending.selection, pending.sheetId, pending.id, pending.codeFitFileIds, { threadId: pending.threadId, mode: pending.mode, open: watching, targetHost: watchingHost })
-      if (watchingHost) delivery.setNotice(`Sent to the watching ${delivery.hosts.find(host => host.id === watchingHost)?.label ?? 'agent'} session.`)
-      setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); retry.current = undefined; nearBottom.current = true
+      nearBottom.current = true
+      showStarting(pending)
+      try { localStorage.setItem(pendingKey, JSON.stringify(pending)) } catch { /* in-memory retries still work */ }
+      // Close earlier requests with no live agent. Their run receipts still render.
+      for (const stale of shown) if (stale.id !== pending.id && (stale.status === 'queued' || stale.status === 'delivered') && !runWorking(latestRun(stale.id))) await cancelInboxMessage(graph.workspaceId, stale.id).catch(() => {})
+      await saveDelivery(pending)
+      clearDraft(); retry.current = undefined
       setThreadId(pending.threadId ?? pending.id)
       try { localStorage.removeItem(pendingKey) } catch { /* already acknowledged */ }
-      if (pending.hostId && !watching) await delivery.deliver(pending.id, pending.hostId, pending.model, pending.where, { thinking: pending.thinking, access: pending.access, codexTransport: pending.codexTransport, codexReview: pending.codexReview, ...(pending.command ? { command: pending.command } : {}) })
+      if (pending.hostId) await launchDelivery(pending)
     } catch (err) {
       const status = (err as { status?: number }).status
       if (status && status >= 400 && status < 500) {
@@ -497,32 +775,19 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       }
       setError(err instanceof Error ? err.message : 'Could not send. Your draft is saved; retry when connected.')
     }
-    finally { sendLock.current = false; setSending(false); requestAnimationFrame(() => textarea.current?.focus()) }
-  }
-  // Only qualified interactive routes accept a correction during a turn.
-  const openTurn = [...shown].reverse().find(message => message.status === 'queued' || message.status === 'delivered')
-  const openRun = openTurn ? latestRun(openTurn.id) : undefined
-  // A send still waiting to be confirmed is that same turn, and stays editable for its retry.
-  const inProgress = toChat ? chat.running : !retry.current && !!openTurn && (runWorking(openRun) || !openRun)
-  const steering = !caseTarget && !toChat && inProgress && openRun?.state === 'running' && !!openRun.canSteer
-  const selectedModel = agentModel.options.find(option => option.id === agentModel.value)
-  const routeMismatch = conversationTransport === 'acp' && !!selectedModel && selectedModel.transport === 'print'
-  const sendLabel = caseTarget ? 'Send to investigation' : steering ? 'Send correction' : toChat ? 'Send to Ambio chat' : deliveryAction(deliveryHost, delivery.hostId, delivery.watchingHosts)
-  const workingLabel = toChat ? 'Ambio chat' : openRun ? delivery.hosts.find(host => host.id === openRun.hostId)?.label ?? 'The agent' : ''
-  const workplace = conversationWorkplace(shown.map(message => latestRun(message.id)), graph.rootPath, checkouts)
-  const stopTurn = async () => {
-    if (toChat) { await chat.stop(); return }
-    if (!openTurn) return
-    if (openRun && runWorking(openRun)) await delivery.stop(openRun)
-    await cancelInboxMessage(graph.workspaceId, openTurn.id).catch(err => setError(String(err)))
+    finally { sendLock.current = false; setSending(false); setLaunching(null); requestAnimationFrame(() => textarea.current?.focus()) }
   }
   return <aside className="ambio-inbox nodrag nowheel" aria-label="Agent inbox">
-    <div className="ambio-inbox__resize" role="separator" aria-orientation="vertical" aria-label="Resize the agent panel" title="Drag to resize" onPointerDown={resize}
-      onDoubleClick={() => onResize(560)} />
-    <header className="ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
-      <ConversationMenu onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
+    <SidebarResizeHandle {...resize} label="Resize the agent panel" />
+    <header className="ambio-workbench-sidebar__header ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
+      <ConversationMenu railOf={id => {
+        const input = stripSessions.find(session => session.id === id)
+        const choice = preferences[conversationKey(graph.workspaceId, id)]
+        return { pinned: choice?.rail === 'pinned', onStrip: !!input && onStrip(input, choice, Date.now()) }
+      }} onRail={(id, choice) => useConversationPreferences.getState().setRail(graph.workspaceId, id, choice)}
+      onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
         const entry = entries.find(item => item.id === id)
-        if (!entry || entry.active) throw new Error('Stop this conversation before deleting it.')
+        if (!entry || entry.active || queueRef.current.some(item => item.threadId === id && item.id === queueLock.current)) throw new Error('Stop this conversation before deleting it.')
         // Pin the current selection before the deletion broadcast changes the
         // list. Otherwise the default “latest” can briefly open the next chat
         // and mark its reply read while this request is still finishing.
@@ -539,15 +804,16 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           }
           await deleteInboxConversation(graph.workspaceId, entry.chat ? chatThreadId(id) : id)
           if (entry.chat) await chat.remove(id)
+          changeQueue(items => items.filter(item => item.threadId !== id))
           useConversationPreferences.getState().forget(graph.workspaceId, id)
           if (currentThreadId === id) { setThreadId(null); setChatActiveId(null) }
         } finally { setSending(false) }
       }} entries={entries} currentId={currentThreadId} project={[graph.name ?? '', workplace].filter(Boolean).join(', ')} disabled={locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
-      <button type="button" className="ambio-inbox__icon" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
-      <button type="button" className="ambio-inbox__icon" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
+      <button type="button" className="ambio-workbench-sidebar__action" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
+      <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
     </header>
     {(error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
-    <StepTargetsContext.Provider value={showTargets}>
+    <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>
     <div className="ambio-inbox__thread">
       <div ref={history} className={`ambio-inbox__history${shown.length ? ' ambio-inbox__history--messages' : ''}`} aria-label="Messages" data-tutorial-target="agent-conversation" onScroll={() => { const el = history.current!; nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60; if (nearBottom.current) { setUnseen(false); if (document.hasFocus()) readReply() } }}>
         {!chatCurrent && sheet.next && <button className="ambio-inbox__earlier" type="button" disabled={loadingEarlier} onClick={() => {
@@ -555,37 +821,75 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />
-        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel={chatAgentLabel(chatProvider, chatCurrent.model)} />}
+        {chatCurrent && <ChatTranscript chat={chat} workspaceId={graph.workspaceId} workOrders={sheet.messages} agentLabel="Ambio chat" />}
         {shown.length === 0 && !chat.snapshot?.messages.length && <div className="ambio-inbox__empty"><h3>{threads.length ? 'New conversation' : 'Talk to your agent'}</h3><p>Ask a question, ask for a plan, or ask for a change. Follow-ups stay in this conversation, so the agent keeps what was said.</p></div>}
-        {shown.map(message => <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU<span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{WORK_ORDER_MODES.find(item => item.mode === turnRequest(message).mode)?.label}</span>{message.status === 'answered' && needsReview(message) && <span className="ambio-inbox__turn-state" data-state={message.review?.decision === 'accepted' ? 'accepted' : 'review'}>{inboxStatus(message)}</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+        {shown.map(message => {
+          const run = latestRun(message.id)
+          const opening = launching?.message.id === message.id ? launching : undefined
+          const events = run ? delivery.events[run.key] : undefined
+          return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
+          <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>
-          {(run => {
+          {(() => {
             const unanswered = message.status === 'queued' || message.status === 'delivered'
+            const details = (message.reply || message.review?.decision === 'reopened') && agentTurnDetails({ message, workspaceId: graph.workspaceId,
+              currentSheet: sheet.sheets.find(item => item.id === message.sheetId) })
             // An agent outside Ambio that took this turn: its Ambio calls are its steps.
-            const outsideSteps = run ? [] : turnActions(agentActions, (message.sessions ?? []).map(session => session.id))
+            const outsideSteps = run || opening ? [] : turnActions(agentActions, (message.sessions ?? []).map(session => session.id))
             if (outsideSteps.length && (message.reply || unanswered)) return <OutsideAgentTurn agent={message.reply?.agent || message.sessions?.at(-1)?.agent || outsideSteps.at(-1)!.agent || ''}
               actions={outsideSteps} hosts={delivery.hosts} working={unanswered && !!message.sessions?.some(session => !session.endedAt)}
-              answer={message.reply ? { text: message.reply.body, onCopy: () => copy(message.reply!.body, message.id), copied: copied === message.id } : undefined} />
+              answer={message.reply ? { text: message.reply.body, onCopy: () => copy(message.reply!.body, message.id), copied: copied === message.id } : undefined} footer={details} />
             // The agent's turn, from its first step to its answer, in one card.
-            if (message.reply || (run && unanswered)) return <AgentRunTurn run={run} hosts={delivery.hosts} events={run ? delivery.events[run.key] : undefined} reply={message.reply}
+            if (message.reply || run || opening) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
+              opening={opening && { hostId: opening.hostId, startedAt: opening.message.createdAt }}
               onCopy={message.reply ? () => copy(message.reply!.body, message.id) : undefined} copied={copied === message.id}
-              onRetry={run && !runWorking(run) ? () => { void delivery.deliver(message.id, run.hostId, agentModel.value || undefined, 'here', run.hostId === runHost?.id ? { thinking: agentModel.thinking, access: agentAccess.value, ...(commandCall(turnRequest(message).text, agentCommands) ? { command: commandCall(turnRequest(message).text, agentCommands)! } : {}) } : undefined) } : undefined} />
-            // Nothing Ambio started: the turn waits for an agent outside it, which takes the handoff.
-            return unanswered && <div className="ambio-inbox__turn-status" data-state="waiting" role="status">
-              <p><span className="ambio-inbox__turn-pulse" aria-hidden="true" />{inboxStatus(message)}.</p>
-              <div className="ambio-inbox__turn-actions"><button type="button" className="ambio-inbox__turn-action" onClick={() => copy(workOrderHandoff(graph.name ?? 'this project', graph.workspaceId, graph.rootPath, message.id), `handoff:${message.id}`)}><InboxIcon name={copied === `handoff:${message.id}` ? 'check' : 'copy'} size={12} />{copied === `handoff:${message.id}` ? 'Copied' : 'Copy handoff'}</button></div>
+              onRetry={unanswered && run && !runWorking(run) ? () => { void delivery.deliver(message.id, run.hostId, agentModel.value || undefined, 'here', run.hostId === runHost?.id ? { thinking: agentModel.thinking, access: agentAccess.value, ...(commandCall(turnRequest(message).text, agentCommands) ? { command: commandCall(turnRequest(message).text, agentCommands)! } : {}) } : undefined) } : undefined} />
+            // No run here: held for an agent elsewhere (another window), or taken by none, when the chosen agent can take it now.
+            const held = message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > Date.now()
+            return unanswered && <div className="ambio-inbox__turn-status" data-state={held ? 'waiting' : 'ended'} role="status">
+              <p>{held ? `${inboxStatus(message)}.` : message.review?.decision === 'reopened' ? 'Changes requested.' : 'No agent has taken this turn.'}</p>
+              {runHost && !held && <div className="ambio-inbox__turn-actions"><button type="button" className="ambio-inbox__turn-action" disabled={!!delivery.busy} onClick={() => { void delivery.deliver(message.id, runHost.id, agentModel.value || undefined, 'here', { thinking: agentModel.thinking, access: agentAccess.value }) }}>Start {runHost.label}</button></div>}
+              {details}
             </div>
-          })(latestRun(message.id))}
+          })()}
           {permissions.filter(request => request.messageId === message.id).map(request => <AgentRequestCard key={request.id} request={request} hostLabel={delivery.hosts.find(host => host.id === request.hostId)?.label} />)}
-          {message.status !== 'answered' && !latestRun(message.id) && !turnActions(agentActions, (message.sessions ?? []).map(session => session.id)).length && message.sessions?.filter(session => !session.endedAt).slice(-1).map(session => <section key={session.id} className="ambio-inbox__progress" aria-label={`Work progress: ${session.goal}`}><strong>{session.agent || 'Agent'}, {session.goal}</strong>{session.notes.length > 0 && <p>{session.notes.at(-1)?.text}</p>}</section>)}
+          {message.status !== 'answered' && !run && !turnActions(agentActions, (message.sessions ?? []).map(session => session.id)).length && message.sessions?.filter(session => !session.endedAt).slice(-1).map(session => <section key={session.id} className="ambio-inbox__progress" aria-label={`Work progress: ${session.goal}`}><strong>{session.agent || 'Agent'}, {session.goal}</strong>{session.notes.length > 0 && <p>{session.notes.at(-1)?.text}</p>}</section>)}
           {message.status === 'answered' && !message.reply && <p className="ambio-inbox__notice">This older reply is no longer available.</p>}
-          {message.status === 'cancelled' && <p className="ambio-inbox__turn-status" data-state="stopped">Cancelled</p>}
-          {/* Only a build changed anything; a question or a proposal has nothing to accept here. */}
-          {needsReview(message) && message.codeChecks && message.codeChecks.length > 0 && <WorkOrderCodeChecks checks={message.codeChecks} />}
-          {needsReview(message) && <WorkOrderReview message={message} workspaceId={graph.workspaceId} currentSheet={sheet.sheets.find(item => item.id === message.sheetId)} />}
-        </article>)}
+          {message.status === 'cancelled' && !run && <small className="ambio-inbox__notice">Stopped</small>}
+          {!!message.codeChecks?.length && <WorkOrderCodeChecks checks={message.codeChecks} />}
+        </article>})}
+        {!caseTarget && queuedForThread.length > 0 && <ul className="ambio-inbox__queue" aria-label="Queued messages">
+          {queuedForThread.map(item => {
+            const text = item.kind === 'chat' ? item.draft.text : item.draft.codexReview ? '/review' : item.draft.note
+            return <li key={item.id}>
+              <small role="status">{dispatching === item.id ? 'Sending…' : item.error ? 'Could not send' : 'Queued'}</small>
+              {editingQueued === item.id ? <form onSubmit={event => {
+                event.preventDefault()
+                const next = String(new FormData(event.currentTarget).get('message') ?? '').trim()
+                if (!next || !changeQueue(items => items.map(queued => {
+                  if (queued.id !== item.id) return queued
+                  if (queued.kind === 'chat') return { ...queued, draft: { ...queued.draft, text: next } }
+                  return { ...queued, draft: { ...queued.draft, ...deliveryText(next, queued.mode, queued.draft.codexTransport) } }
+                }))) return
+                setEditingQueued(null)
+              }}>
+                <textarea name="message" aria-label="Edit queued message" defaultValue={text} maxLength={16000} required autoFocus />
+                <button type="submit">Save</button><button type="button" onClick={() => setEditingQueued(null)}>Cancel edit</button>
+              </form> : <>
+                <p title={text}>{text}</p>
+                {dispatching !== item.id && item.error && <small className="ambio-inbox__queue-error">{item.error}</small>}
+                {dispatching !== item.id && <div className="ambio-inbox__queue-actions">
+                  {inProgress && !item.error && !item.started && <button type="button" className="ambio-inbox__queue-steer" disabled={locked || !!delivery.busy}
+                    onClick={() => { void steerQueued(item) }} title={canSteerInline(item) ? 'Send into the current turn' : 'Stop this turn and send the follow-up now'}>Steer now</button>}
+                  {item.error ? <button type="button" onClick={() => changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, error: undefined } : queued))}>Retry</button>
+                    : !item.started && <button type="button" onClick={() => { if (queueLock.current !== item.id) setEditingQueued(item.id) }}>Edit</button>}
+                  <button type="button" aria-label="Remove queued message" title="Remove queued message" onClick={() => { if (queueLock.current !== item.id) changeQueue(items => items.filter(queued => queued.id !== item.id)) }}><InboxIcon name="close" size={13} /></button>
+                </div>}
+              </>}
+            </li>
+          })}
+        </ul>}
         {caseTarget && caseFile?.id === caseTarget.id && caseFile.messages.map(message => <article key={message.id} className="ambio-inbox__case-message" aria-label="Investigation message">
           <small>You, Investigation</small><p>{message.text}</p>
           <small role="status">{message.deliveredAt ? 'Delivered to the investigating agent' : caseFile.status === 'live' ? 'Queued for the agent’s next investigation step' : 'Investigation ended before delivery'}</small>
@@ -595,15 +899,18 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
       </div>
       {unseen && <button className="ambio-inbox__latest" type="button" onClick={latest}>Jump to latest ↓</button>}
     </div>
-    </StepTargetsContext.Provider>
-    {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId: delivery.hostId, agent: delivery.hosts.find(host => host.id === delivery.hostId)?.label } : {})}
+    </FileStepFocusContext.Provider>
+    {usageOpen && <UsagePanel {...(usageOpen === 'current' ? { hostId, agent: deliveryHost?.label } : {})}
       onClose={() => { setUsageOpen(null); textarea.current?.focus() }} />}
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
-      {!caseTarget && (readiness => readiness.tone === 'ready' || readiness.tone === 'neutral' ? null : <DeliveryReadiness onFix={onManageConnections} readiness={readiness} />)(deliveryReadiness({ hostId: retry.current?.hostId ?? delivery.hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds, watchers: delivery.watchers, watchingHosts: delivery.watchingHosts,
-        chat: toChat ? { service: chatProvider?.name ?? 'this service', auth: chatProvider?.auth, keyMissing: !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl) } : undefined }))}
+      {!caseTarget && readiness.tone !== 'ready' && readiness.tone !== 'neutral' &&
+        <DeliveryReadiness onFix={readiness.fix === 'connections' ? manageChatConnections : onManageConnections} readiness={readiness} />}
       {!caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
-      <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined}
+      <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
+        if (event.key !== 'Escape' || !dictationPhase) return
+        event.preventDefault(); event.stopPropagation(); cancelDictation()
+      }}
         // Files and folders dropped on the message box go with the message.
         onDragOver={event => { if (caseTarget || locked || !event.dataTransfer.types.includes('Files')) return; event.preventDefault(); event.dataTransfer.dropEffect = 'copy'; setDropping(true) }}
         onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setDropping(false) }}
@@ -623,11 +930,15 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {effectiveSheetId && <div className="ambio-inbox__attachment" title={attachedSheet ? `${attachedSheet.name}, revision ${attachedSheet.revision}, snapshot and structural comparison included` : 'This sheet is no longer available'}><span className="ambio-inbox__sheet-icon"><InboxIcon name="sheet" size={16} /></span><span><strong>{attachedSheet?.name ?? 'Sheet unavailable'}</strong><small>{attachedSheet?.resolvedAt ? 'Resolved sheet' : attachedSheet ? 'Sheet' : 'Remove attachment'}</small></span><button className="ambio-inbox__icon" type="button" disabled={locked} aria-label="Remove attached sheet" onClick={() => attachSheet(null)}><InboxIcon name="close" size={13} /></button></div>}
           {chips(effectiveSelection, true)}
         </div>}
-        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={inProgress && !steering && !caseTarget ? '' : retry.current?.note ?? note} disabled={locked || (caseTarget ? !caseAvailable : inProgress && !steering)} onChange={event => { setNote(event.target.value); setCommandIndex(0); if (typedCommand(event.target.value) === null) setCommandsDismissed(false) }}
+        <textarea ref={textarea} id="ambio-inbox-note" aria-label="Instruction for your agent" value={sending && startingInThread ? '' : retry.current?.note ?? liveDictation?.value ?? note} disabled={locked || stopping || !!caseTarget && !caseAvailable} readOnly={!!dictationPhase} onChange={event => {
+          // An edit takes ownership of the visible draft before the final result arrives.
+          if (waitingForTranscript) dictation.cancel()
+          setNote(event.target.value); setCommandIndex(0); setCommandsDismissed(false)
+        }}
           // A pasted screenshot or copied files attach; so does a long block of
           // text, which would otherwise bury what the person is asking.
           onPaste={event => {
-            if (caseTarget) return
+            if (caseTarget || dictationPhase) return
             const files = [...event.clipboardData.files]
             if (files.length) { event.preventDefault(); void attachTransfer(files).catch(attachFailed); return }
             const text = event.clipboardData.getData('text/plain')
@@ -635,8 +946,8 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
             event.preventDefault()
             void window.ambio.saveAttachment(graph.workspaceId, { kind: 'text', text }).then(item => attachOutside([item]), attachFailed)
           }}
-          maxLength={16000} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : steering ? `Send a correction while ${workingLabel} works…` : inProgress ? (workingLabel ? `${workingLabel} is working on your request…` : 'Waiting for your agent to pick up your request…') : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
-          if (event.nativeEvent.isComposing || event.keyCode === 229) return
+          maxLength={NOTE_LIMIT} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
+          if (dictationPhase || event.nativeEvent.isComposing || event.keyCode === 229) return
           if (commandsOpen) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
@@ -649,12 +960,27 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
           if (!caseTarget && event.key === '@' && (event.currentTarget.selectionStart === 0 || /\s/.test(note[event.currentTarget.selectionStart - 1]))) { event.preventDefault(); setPickerOpen(true) }
         }} />
-        {!caseTarget && toChat && chatProvider?.auth === 'chatgpt' && <div className="ambio-chat__plan">Using ChatGPT plan, <button type="button" onClick={() => void window.ambio.manageChatGPTUsage()}>Manage usage</button></div>}
-        <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`}>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
+        {dictation.error && <div className="ambio-inbox__dictation-error">
+          <span role="alert">{dictation.error}</span>
+          <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
+            onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
+        </div>}
+        <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
+          {dictationPhase ? <>
+            <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
+              <InboxIcon name="close" size={16} />
+            </button>
+            {dictationPhase.status === 'recording'
+              ? <DictationWaveform analyser={dictationPhase.analyser} />
+              : <div className="ambio-inbox__dictation-progress" role="status">Starting microphone…</div>}
+          </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
-          {commandsOpen && <div className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
+          {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
             {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
-              {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">{row.ambio ? 'Ambio' : commandHost?.label ?? 'Agent'}</div>}
+              {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
+                <span>{row.ambio ? 'Ambio' : runHost?.label ?? 'Agent'}</span>
+                {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
+              </div>}
               <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
                 onMouseMove={() => { if (commandIndex !== index) setCommandIndex(index) }} onMouseDown={event => event.preventDefault()} onClick={() => chooseCommand(row)}>
                 <span className="ambio-inbox__command-name">/{row.name}</span>
@@ -665,14 +991,35 @@ export function SendToAgentDialog({ isOpen, onClose, onManageConnections, onResi
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}
             onFromComputer={fromComputer} />}
-        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={retry.current?.hostId ?? (delivery.hostId.startsWith(`${CHAT_DELIVERY}:`) && !chatProvider ? '' : delivery.hostId)} installedIds={delivery.installedIds} watchers={delivery.watchers} watchingHosts={delivery.watchingHosts} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress} rootPath={graph.rootPath} onManageConnections={onManageConnections}
-          chatServices={chat.providers.map(provider => ({ id: provider.id, label: chatAgentLabel(provider, provider.model) }))}
+        </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
+          connection={toChat ? {
+            value: selectedConnectionId,
+            items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
+            set: selectConnection,
+            manage: manageChatConnections,
+          } : undefined}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
-          onSetUpChat={() => window.dispatchEvent(new Event(OPEN_MODEL_SERVICES))}
-          fixed={chatCurrent ? { label: chatAgentLabel(chatProvider, chatCurrent.model), guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
-          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : steering && sending ? `${workingLabel} reads it at its next step…` : sending || chat.busy ? 'Sending…' : ''}</span><WorkOrderModeMenu mode={mode} disabled={locked || inProgress} onChange={value => { setMode(value); textarea.current?.focus() }}
-          worktree={worktreeOffered ? { on: delivery.where === 'worktree', onChange: on => delivery.setWhere(on ? 'worktree' : 'here') } : undefined} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}{inProgress && <button className="ambio-inbox__send ambio-inbox__stop" type="button" aria-label="Stop" title="Stop this request" disabled={chat.busy} onClick={() => { void stopTurn() }}><InboxIcon name="stop" size={15} /></button>}{(!inProgress || caseTarget || steering) && <button className="ambio-inbox__send" type="submit" aria-label={sendLabel} title={retry.current ? 'Retry original message' : sendLabel} disabled={caseTarget ? sendingCase || !caseAvailable || !note.trim() : sending || !!delivery.busy || chat.busy || !(retry.current?.note ?? note).trim() || effectiveSelection.length > 100}><InboxIcon name={retry.current && !sending ? 'retry' : 'send'} size={19} /></button>}</div>
+          fixed={chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined} access={agentAccess}
+          model={agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
+          worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
+          <button className="ambio-inbox__dictate" type="button"
+            aria-label={dictationPhase ? 'Finish dictation' : 'Dictate'} title={dictationPhase ? 'Finish dictation' : 'Dictate on this device'}
+            disabled={!dictationScope || waitingForTranscript} aria-disabled={dictationPhase?.status === 'starting' || undefined}
+            onClick={() => {
+              const input = textarea.current
+              if (dictationPhase?.status === 'recording') { dictation.finish(); input?.focus() }
+              else if (!dictation.phase && input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
+            }}>
+            <InboxIcon name={dictationPhase ? 'stop' : 'mic'} size={16} />
+          </button>
+          <button className="ambio-inbox__send" data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
+            aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}
+            disabled={stopping || sending || sendingCase || !!delivery.busy || chat.busy || (!stopButton && (!!dictation.phase || !hasDraft || effectiveSelection.length > 100 || (caseTarget ? !caseAvailable : chatUnavailable)))}
+            onClick={stopButton ? () => { if (!sendLock.current && !stopping) void stopCurrent() } : undefined}>
+            <InboxIcon name={stopButton ? 'stop' : retry.current && !sending ? 'retry' : 'send'} size={stopButton ? 15 : 19} />
+          </button>
+        </div>
       </form>
       {!caseTarget && effectiveSelection.length > 100 && <small className="ambio-inbox__limit" role="alert">Attach up to 100 canvas items per message.</small>}
     </div>
@@ -737,39 +1084,21 @@ function PermissionCard({ request, hostLabel }: { request: AgentPermissionReques
   </section>
 }
 
-/** What is being asked for, as one button beside Send that opens the choices. */
 /**
- * The request type. On a conversation's first turn to an agent Ambio starts,
- * Build can also take a worktree of its own (GIT_AND_PROJECT_SHAPES stage 4).
+ * What this message does beyond being sent: a plan first (set with /plan, for
+ * this message only), and, on a conversation's first turn to an agent Ambio
+ * starts, a worktree of its own (GIT_AND_PROJECT_SHAPES stage 4).
  */
-function WorkOrderModeMenu({ mode, disabled, onChange, worktree }: { mode: WorkOrderMode; disabled: boolean; onChange: (mode: WorkOrderMode) => void; worktree?: { on: boolean; onChange: (on: boolean) => void } }) {
-  const [open, setOpen] = useState(false)
-  const anchor = useRef<HTMLDivElement>(null)
-  const current = WORK_ORDER_MODES.find(item => item.mode === mode) ?? WORK_ORDER_MODES[0]
-  const ownWorktree = mode === 'build' && !!worktree?.on
-  useEffect(() => {
-    if (!open) return
-    const outside = (event: PointerEvent) => { if (!anchor.current?.contains(event.target as Node)) setOpen(false) }
-    document.addEventListener('pointerdown', outside)
-    return () => document.removeEventListener('pointerdown', outside)
-  }, [open])
-  return <div ref={anchor} className="ambio-inbox__mode" onKeyDown={event => {
-    if (event.key === 'Escape' && open) { event.stopPropagation(); event.nativeEvent.stopImmediatePropagation(); setOpen(false) }
-  }}>
-    <button type="button" className="ambio-inbox__mode-button" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
-      aria-label={`Request type: ${ownWorktree ? `${current.label} in its own worktree` : current.label}`} title={ownWorktree ? `${current.hint} In a worktree of its own on an ambio/ branch.` : current.hint} onClick={() => setOpen(!open)}>
-      {ownWorktree ? `${current.label}, worktree` : current.label}<InboxIcon name="chevron" size={11} />
-    </button>
-    {open && <div className="ambio-inbox__mode-menu" role="menu" aria-label="What you are asking for">
-      {WORK_ORDER_MODES.map(item => <button key={item.mode} type="button" role="menuitemradio" aria-checked={mode === item.mode} aria-label={item.label}
-        autoFocus={mode === item.mode} onClick={() => { onChange(item.mode); setOpen(false) }}>
-        <strong>{item.label}</strong><small>{item.hint}</small>{mode === item.mode && <InboxIcon name="check" size={13} />}
-      </button>)}
-      {worktree && <button type="button" role="menuitemcheckbox" aria-checked={worktree.on} className="ambio-inbox__mode-option"
-        title="Lets several agents work at once. Apply or discard its work from the branch menu."
-        onClick={() => { worktree.onChange(!worktree.on); onChange('build'); setOpen(false) }}>
-        <strong>Build in its own worktree</strong><small>On a new ambio/ branch, leaving this checkout alone.</small>{worktree.on && <InboxIcon name="check" size={13} />}
-      </button>}
-    </div>}
+function TurnOptions({ plan, onClearPlan, disabled, worktree, onClearWorktree }: { plan: boolean; onClearPlan: () => void; disabled: boolean; worktree: boolean; onClearWorktree: () => void }) {
+  if (!plan && !worktree) return null
+  return <div className="ambio-inbox__mode">
+    {plan && <button type="button" className="ambio-inbox__mode-button" data-on="true" disabled={disabled} onClick={onClearPlan}
+      aria-label="Plan first. Remove" title="The agent plans this and waits for your go-ahead before changing anything. Click to send it as an ordinary message.">
+      Plan<InboxIcon name="close" size={10} />
+    </button>}
+    {worktree && <button type="button" className="ambio-inbox__mode-button" data-on="true" disabled={disabled}
+      onClick={onClearWorktree} aria-label="Worktree. Remove" title="Start this conversation in its own worktree. Click to use the current checkout.">
+      Worktree<InboxIcon name="close" size={10} />
+    </button>}
   </div>
 }

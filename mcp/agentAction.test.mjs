@@ -79,7 +79,9 @@ test("today's tools say what they did, naming systems rather than ids", () => {
   assert.equal(actionSummary('edit_systems', { op: 'merge', sourceSystemId: 's2', targetSystemId: 's1' }, names), 'Merged Billing into Payments')
   assert.equal(actionSummary('edit_systems', { op: 'add_chunk', systems: [{}, {}] }), 'Drafted 2 systems')
   assert.equal(actionSummary('edit_systems', { op: 'assign', systemId: 'gone', filePaths: ['x'] }), 'Put 1 file in a system')
-  assert.equal(actionSummary('get_architecture', {}), 'overview')
+  assert.equal(actionSummary('get_architecture', {}), 'outline')
+  assert.equal(actionSummary('get_architecture', { scope: 'system', path: 'API > Billing' }), 'system of API > Billing')
+  assert.equal(actionSummary('get_architecture', { scope: 'find', files: ['a.ts', 'b.ts'] }), 'find of 2 files')
   assert.equal(actionSummary('get_architecture', { scope: 'cross_dependencies', id: 's1' }, names), 'cross dependencies of Payments')
   assert.equal(actionSummary('edit_sheet', { op: 'annotate', sheet: 'Checkout' }), 'Added a note on Checkout')
   assert.equal(actionSummary('get_inbox', { messageHandle: 'h' }), 'Read a request')
@@ -113,4 +115,12 @@ test('every advertised tool is classified as the thing it actually does', () => 
   assert.equal(actionKind('investigation'), 'debug')
   assert.equal(actionKind('update_work'), 'narrate')
   assert.equal(actionKind('get_architecture'), 'read')
+})
+
+test('a call that makes a system names it from its result, so the cursor can go there', () => {
+  const result = { changes: [{ op: 'create', systemId: 'sys_new', changed: true }], upsertedSystems: [{ id: 'sys_new' }, { id: 'sys_parent' }] }
+  assert.deepEqual(actionTargets('edit_systems', { op: 'create', name: 'Metrics' }, result).sort(), ['sys_new', 'sys_parent'])
+  assert.deepEqual(actionTargets('edit_systems', { op: 'create' }, { payload: { changes: [{ systemId: 'sys_wrapped' }] } }), ['sys_wrapped'])
+  // What create_system really answers.
+  assert.deepEqual(actionTargets('create_system', { name: 'Search Engine' }, { status: 'success', systemId: 'sys_made' }), ['sys_made'])
 })

@@ -63,6 +63,6 @@ test('large architecture can be submitted in durable chunks without changing the
     const after = await (await fetch(`${apiBase}/api/snapshot/${workspaceId}`)).json()
     assert.equal(after.systems?.length ?? 0, before.systems?.length ?? 0, 'unreviewed proposal reached the live map')
   } finally {
-    harness.stop()
+    await harness.stop()
   }
 })

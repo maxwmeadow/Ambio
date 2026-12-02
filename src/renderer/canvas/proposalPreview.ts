@@ -95,9 +95,6 @@ export function buildProposalPreviewModel(
         language: indexed?.language || languageFromPath(membership.filePath),
         systemId: proposalId(target.systemKey),
         lineCount: indexed?.lineCount ?? 0,
-        churnScore: indexed?.churnScore ?? 0,
-        activityScore: indexed?.activityScore,
-        activityAt: indexed?.activityAt,
         shape: indexed?.shape,
         shapeOverride: indexed?.shapeOverride,
         displayName: indexed?.displayName,
@@ -135,6 +132,8 @@ export function buildProposalPreviewModel(
       height: layout.height,
       scale: layout.scale,
       interiorScale: layout.interiorScale,
+      // Approving a proposal saves these rows as Ambio's placement.
+      placedBy: 'auto',
       updatedAt: layout.updatedAt ?? proposal.createdAt ?? 0,
     }]
   })

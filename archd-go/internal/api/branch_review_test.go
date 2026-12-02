@@ -38,6 +38,7 @@ func getBranchReview(t *testing.T, server *Server, query string) branchReview {
 }
 
 func TestReviewingABranchWordsItsArchitecture(t *testing.T) {
+	t.Parallel()
 	repo := t.TempDir()
 	writeRepoFile(t, repo, "src/api/api.ts", "import { store } from '../storage/store'\nexport const api = () => store()\n")
 	writeRepoFile(t, repo, "src/storage/store.ts", "export const store = () => 1\n")

@@ -6,11 +6,14 @@
 // Openers and their undos run strictly one after another (a queue): paging
 // quickly back and forth must never let one stop record another stop's sheet
 // or panel as "what was open before", or undo out of order.
-import { TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
+import { TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
+import { useHistoryStore } from '../store/historyStore'
+import { CLOSE_AGENT_PANEL } from './SessionStrip'
 import { useGraphStore } from '../store/graphStore'
-import { useSheetStore } from '../store/sheetStore'
+import { refreshInbox, useSheetStore } from '../store/sheetStore'
+import { useTutorialStore } from '../store/tutorialStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 
 /** Undo whatever a demo put on screen. */
@@ -53,7 +56,8 @@ async function open(demo: TourDemo): Promise<ShownDemo> {
     case 'gift-cards-sheet': return showSheet(TUTORIAL_SHEETS.drawn)
     case 'refunds-sheet': return showProposal()
     case 'loyalty-build': return showBuild()
-    case 'agent-conversation': return showQuestion()
+    case 'agent-conversation': return showPracticeAgent()
+    case 'move-file': return showMoveFile()
     case 'review-changes': return showReviewChanges()
     case 'infrastructure': return showInfrastructure()
     case 'code-editor': return showCodeEditor()
@@ -74,6 +78,7 @@ async function showOnly(workspaceId: string, sheetId: string | null): Promise<Un
   await before.openSheet(workspaceId, null)
   if (sheetId) await useSheetStore.getState().openSheet(workspaceId, sheetId, { exclusive: true })
   return async () => {
+    if (workspaceId !== workspace()) return
     await useSheetStore.getState().openSheet(workspaceId, null)
     for (const id of [...visible, ...(active ? [active] : [])]) {
       if (useSheetStore.getState().sheets.some(sheet => sheet.id === id)) await useSheetStore.getState().openSheet(workspaceId, id)
@@ -84,8 +89,11 @@ async function showOnly(workspaceId: string, sheetId: string | null): Promise<Un
 /** Lay one of Harbor's sheets over the Floor. */
 async function showSheet(name: string): Promise<ShownDemo> {
   const workspaceId = workspace()
-  const sheet = useSheetStore.getState().sheets.find(item => item.name === name)
-  if (!workspaceId || !sheet) return { undo: nothing, missing: true }
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const findSheet = () => useSheetStore.getState().sheets.find(item => item.name === name)
+  if (!findSheet()) await useSheetStore.getState().fetchSheets(workspaceId)
+  const sheet = findSheet()
+  if (!sheet) return { undo: nothing, missing: true }
   return { undo: await showOnly(workspaceId, sheet.id) }
 }
 
@@ -95,41 +103,82 @@ async function showProposal(): Promise<ShownDemo> {
   if (shown.missing) return shown
   const sheet = useSheetStore.getState().sheets.find(item => item.name === TUTORIAL_SHEETS.proposed)
   const layer = sheet ? useSheetStore.getState().layersById[sheet.id] : undefined
+  if (layer?.planned.some(node => node.name === 'Refunds' && node.approvalStatus === 'approved')) {
+    useTutorialStore.getState().completePractice('approve')
+    return shown
+  }
   const pending = !!layer && (layer.planned.some(node => node.approvalStatus === 'pending')
     || layer.plannedEdges.some(edge => edge.approvalStatus === 'pending'))
   return { ...shown, missing: !pending }
 }
 
 /**
- * Message agent, open on one of Harbor's conversations, in the mode it was
- * asked in. Opened with no sheet showing: the message box attaches whatever
+ * Message agent, open on Harbor's saved build with no sheet showing. The
+ * message box attaches whatever
  * sheet is open to the person's draft, and the tour must not leave one there.
  */
-async function openConversation(mode: 'ask' | 'build'): Promise<ShownDemo> {
+async function openBuildConversation(): Promise<ShownDemo> {
   const workspaceId = workspace()
   if (!workspaceId) return { undo: nothing, missing: true }
-  const message = useSheetStore.getState().messages.find(item => item.mode === mode)
+  if (useSheetStore.getState().workspaceId !== workspaceId) await useSheetStore.getState().fetchSheets(workspaceId)
+  await refreshInbox(workspaceId)
+  const message = useSheetStore.getState().messages.find(item => item.mode === 'build')
   if (!message) return { undo: nothing, missing: true }
   const undoSheets = await showOnly(workspaceId, null)
-  const wasOpen = document.documentElement.dataset.workbenchSidebarState === 'open'
-  useConversationPreferences.setState({ requested: { workspaceId, threadId: message.threadId ?? message.id, mode } })
+  emitCommand('agent.message')
+  useConversationPreferences.setState({ requested: { workspaceId, threadId: message.threadId ?? message.id } })
   // Let the panel open (and settle its attachment) before anything else moves.
   await sleep(150)
   return {
     undo: async () => {
-      if (!wasOpen) window.dispatchEvent(new Event('ambio:close-agent-dispatch'))
+      window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
       await undoSheets()
     },
   }
 }
 
-function showQuestion(): Promise<ShownDemo> {
-  return openConversation('ask')
+async function showPracticeAgent(): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const undoSheets = await showOnly(workspaceId, null)
+  emitCommand('agent.message')
+  await sleep(250)
+  window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding: { top: '44px', right: '34px', bottom: '200px', left: '34px' } } }))
+  return { undo: async () => {
+    window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
+    await undoSheets()
+  } }
+}
+
+async function showMoveFile(): Promise<ShownDemo> {
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const undoSheets = await showOnly(workspaceId, null)
+  const targetIds = () => {
+    const { files, systems } = useGraphStore.getState()
+    return [files.find(file => file.relPath === TUTORIAL_MOVE.file)?.id,
+      systems.find(system => system.name === TUTORIAL_MOVE.system)?.id]
+  }
+  for (let attempt = 0; attempt < 30 && targetIds().some(id => !id); attempt++) await sleep(100)
+  const [file, system] = targetIds()
+  if (!file || !system || workspaceId !== workspace()) return { undo: undoSheets, missing: true }
+  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
+  const fit = () => window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
+    detail: { padding: { top: '36px', right: '42px', bottom: '220px', left: '42px' }, maxZoom: 1.1 },
+  }))
+  await sleep(150)
+  fit()
+  window.addEventListener('resize', fit)
+  return { undo: async () => {
+    window.removeEventListener('resize', fit)
+    window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
+    await undoSheets()
+  } }
 }
 
 /** The Loyalty work order open beside its sheet, which the code now matches. */
 async function showBuild(): Promise<ShownDemo> {
-  const conversation = await openConversation('build')
+  const conversation = await openBuildConversation()
   if (conversation.missing) return conversation
   const sheet = await showSheet(TUTORIAL_SHEETS.built)
   return {
@@ -138,16 +187,14 @@ async function showBuild(): Promise<ShownDemo> {
   }
 }
 
-/** Review Changes, open on what changed since Harbor's map was last reviewed. */
+/** Open the checkout’s Map and Code history. */
 async function showReviewChanges(): Promise<ShownDemo> {
-  const graph = useGraphStore.getState()
-  if (graph.deltaReviewing) return { undo: nothing }
-  if (!(await graph.loadDelta())) return { undo: nothing, missing: true }
-  const latest = useGraphStore.getState()
-  if (!latest.delta?.claims?.length) return { undo: nothing, missing: true }
-  latest.startDeltaReview()
-  // Leaving without a decision keeps the changes unreviewed, for the next look.
-  return { undo: async () => { if (useGraphStore.getState().deltaReviewing) useGraphStore.getState().endDeltaReview(false) } }
+  const workspaceId = workspace()
+  if (!workspaceId) return { undo: nothing, missing: true }
+  const history = useHistoryStore.getState()
+  if (history.open) return { undo: nothing }
+  history.toggle(workspaceId)
+  return { undo: async () => history.close() }
 }
 
 async function showInfrastructure(): Promise<ShownDemo> {

@@ -26,7 +26,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,15 +57,16 @@ var upgrader = websocket.Upgrader{
 // stored in dbs keyed by workspace ID. This guarantees complete data isolation
 // between projects and makes project removal (delete the directory) work correctly.
 type Server struct {
-	dataDir  string
-	dbs      map[string]*sql.DB
-	mu       sync.RWMutex
-	hub      *hub.Hub
-	roots    map[string]db.Root // rootID → Root; populated on workspace open
-	runtime  *runtime.Manager
-	registry *registry.Registry // infra service registry (layered; reloaded on workspace open)
+	dataDir         string
+	dbs             map[string]*sql.DB
+	metadataReaders map[string]*metadataReaders
+	mu              sync.RWMutex
+	hub             *hub.Hub
+	roots           map[string]db.Root // rootID → Root; populated on workspace open
+	runtime         *runtime.Manager
+	registry        *registry.Registry // infra service registry (layered; reloaded on workspace open)
 	// watchers holds one running fsnotify watcher per root so live edits
-	// re-index and feed the activity engine. Keyed by root ID; closed on
+	// re-index and update the canvas. Keyed by root ID; closed on
 	// workspace close.
 	watchers map[string]*watcher.Watcher
 	// sourceSaveMu makes a save's stale-content check and its write one step.
@@ -125,9 +125,19 @@ type Server struct {
 	agentPresence    map[string]map[string]AgentPresence
 	presenceNow      func() time.Time
 	agentPresenceTTL time.Duration
+	// branchMaps serializes branch map work per workspace (branch_maps.go).
+	branchMaps *branchMapRuntime
+}
+
+type metadataReaders struct {
+	count int
+	done  chan struct{}
 }
 
 func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
+	if h != nil {
+		h.CountChanges(mapChangeBroadcasts...)
+	}
 	s := &Server{
 		dataDir:             dataDir,
 		dbs:                 make(map[string]*sql.DB),
@@ -160,6 +170,7 @@ func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
 		agentPresence:       make(map[string]map[string]AgentPresence),
 		presenceNow:         time.Now,
 		agentPresenceTTL:    15 * time.Second,
+		branchMaps:          newBranchMapRuntime(),
 	}
 	// Adapters started outside the launcher (PYTHONPATH opt-in) have no
 	// AMBIO_WORKSPACE_ID; map them to a workspace by their working directory.
@@ -209,6 +220,64 @@ func (s *Server) openDB(workspaceID string) (*sql.DB, error) {
 	}
 	s.dbs[workspaceID] = d
 	return d, nil
+}
+
+// workspaceMetadata reads a closed map without retaining a daemon connection
+// or starting reconciliation. Legacy schemas are upgraded under the same
+// lock as a normal open, then released so a later API request can open live.
+func (s *Server) workspaceMetadata(workspaceID, dbPath string) (*sql.DB, func(), error) {
+	s.mu.Lock()
+	if _, deleted := s.deletedWorkspaces[workspaceID]; deleted {
+		s.mu.Unlock()
+		return nil, nil, fmt.Errorf("workspace %s was deleted; reopen it explicitly", workspaceID)
+	}
+	if current := s.dbs[workspaceID]; current != nil {
+		s.mu.Unlock()
+		return current, func() {}, nil
+	}
+	if s.metadataReaders == nil {
+		s.metadataReaders = make(map[string]*metadataReaders)
+	}
+	readers := s.metadataReaders[workspaceID]
+	if readers == nil {
+		readers = &metadataReaders{done: make(chan struct{})}
+		s.metadataReaders[workspaceID] = readers
+	}
+	readers.count++
+	s.mu.Unlock()
+	release := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		readers.count--
+		if readers.count == 0 {
+			delete(s.metadataReaders, workspaceID)
+			close(readers.done)
+		}
+	}
+	database, version, err := db.OpenMetadata(dbPath)
+	if err != nil {
+		release()
+		return nil, nil, err
+	}
+	if version < db.SchemaVersion {
+		_ = database.Close()
+		s.mu.Lock()
+		if current := s.dbs[workspaceID]; current != nil {
+			s.mu.Unlock()
+			release()
+			return current, func() {}, nil
+		}
+		database, err = db.Open(filepath.Dir(dbPath))
+		s.mu.Unlock()
+		if err != nil {
+			release()
+			return nil, nil, err
+		}
+	}
+	return database, func() {
+		_ = database.Close()
+		release()
+	}, nil
 }
 
 func validWorkspaceID(workspaceID string) bool {
@@ -342,7 +411,7 @@ func (s *Server) keepWorkspaceLive(workspaceID string, sqlDB *sql.DB) {
 	}
 	log.Printf("api: %s opened on demand by an API request; watching %s", workspaceID, live.Path)
 	s.startWatcher(sqlDB, *live)
-	s.launchRootSync(sqlDB, *live, false)
+	s.scheduleRootSync(sqlDB, *live, false, false)
 }
 
 // startBackground registers work for an open workspace; ok is false once it
@@ -390,12 +459,14 @@ func (s *Server) closeDB(workspaceID string) {
 			indexer.ForgetCheckout(rootID)
 		}
 	}
+	s.branchMaps.dropShadows(workspaceID)
 	d := s.dbs[workspaceID]
 	delete(s.dbs, workspaceID)
 	delete(s.collisionCache, workspaceID)
 	delete(s.checkoutsCache, workspaceID)
 	background := s.background[workspaceID]
 	delete(s.background, workspaceID)
+	readers := s.metadataReaders[workspaceID]
 	s.mu.Unlock()
 	for _, w := range watchers {
 		_ = w.Close()
@@ -409,13 +480,16 @@ func (s *Server) closeDB(workspaceID string) {
 	if background != nil {
 		background.Wait()
 	}
+	if readers != nil {
+		<-readers.done
+	}
 	s.presenceMu.Lock()
 	delete(s.agentPresence, workspaceID)
 	s.presenceMu.Unlock()
 }
 
 // startWatcher attaches a live fsnotify watcher to a root so saves re-index
-// the file, feed the activity engine, and patch the canvas in real time.
+// the file and patch the canvas in real time.
 // Idempotent per root - re-opening a workspace reuses the running watcher.
 func (s *Server) startWatcher(sqlDB *sql.DB, root db.Root) {
 	s.mu.Lock()
@@ -505,12 +579,16 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/agent/workspace", s.handleAgentWorkspace)
 	mux.HandleFunc("/api/agent/action", s.handleAgentAction)
 	mux.HandleFunc("/api/agent/actions", s.handleAgentActions)
-	mux.HandleFunc("/api/activity/hotspots", s.handleActivityHotspots)
 	mux.HandleFunc("/api/delta", s.handleDelta)
-	mux.HandleFunc("/api/delta/ack", s.handleDeltaAck)
+	mux.HandleFunc("/api/history/mark", s.handleHistoryMark)
+	mux.HandleFunc("/api/history/map", s.handleHistoryMap)
 	mux.HandleFunc("/api/collisions", s.handleCollisions)
 	mux.HandleFunc("/api/checkouts", s.handleCheckouts)
 	mux.HandleFunc("/api/checkouts/focus", s.handleCheckoutFocus)
+	mux.HandleFunc("/api/branch-maps", s.handleBranchMaps)
+	mux.HandleFunc("/api/branch-maps/merge", s.handleBranchMapMerge)
+	mux.HandleFunc("/api/branch-maps/resolve", s.handleBranchMapResolve)
+	mux.HandleFunc("/api/branch-maps/dismiss", s.handleBranchMapDismiss)
 	mux.HandleFunc("/api/checkouts/review", s.handleBranchReview)
 	mux.HandleFunc("/api/checkouts/worktree", s.handleCreateRunWorktree)
 	mux.HandleFunc("/api/checkouts/finish", s.handleFinishRunWorktree)
@@ -551,11 +629,22 @@ func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), 404)
 		return
 	}
+	s.mu.RLock()
+	syncing := false
+	for id, root := range s.roots {
+		if root.WorkspaceID == workspaceID && s.rootSyncing[id] {
+			syncing = true
+			break
+		}
+	}
+	s.mu.RUnlock()
 	snap, err := db.GetCanvasSnapshot(sqlDB, workspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), 500)
 		return
 	}
+	w.Header().Set("Access-Control-Expose-Headers", "X-Ambio-Indexing")
+	w.Header().Set("X-Ambio-Indexing", strconv.FormatBool(syncing))
 	jsonOK(w, snap)
 }
 
@@ -575,11 +664,12 @@ func (s *Server) handleWorkspaceScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	workspaceID := strings.TrimPrefix(r.URL.Path, "/api/workspace-scope/")
-	if workspaceID == "" {
-		jsonError(w, "workspace id is required", http.StatusBadRequest)
+	projectDir, err := s.workspaceDataPath(workspaceID)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
-	dbPath := filepath.Join(s.dataDir, workspaceID, "ambio.db")
+	dbPath := filepath.Join(projectDir, "ambio.db")
 	if _, err := os.Stat(dbPath); os.IsNotExist(err) {
 		jsonOK(w, map[string]any{
 			"indexed":                    false,
@@ -588,11 +678,12 @@ func (s *Server) handleWorkspaceScope(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	sqlDB, err := s.dbFor(workspaceID)
+	sqlDB, release, err := s.workspaceMetadata(workspaceID, dbPath)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	defer release()
 	roots, err := db.GetRoots(sqlDB, workspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
@@ -778,7 +869,7 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && sub == "":
 		// Presentation (position, size, colour) is saved directly. Meaning
 		// (name, parent, description) goes through the recorded path and
-		// needs a stated actor; confirming an inferred boundary only adopts it.
+		// needs a stated actor.
 		var body struct {
 			db.System
 			Actor *db.MeaningActor `json:"actor"`
@@ -817,9 +908,6 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 		presented.PositionX, presented.PositionY = sys.PositionX, sys.PositionY
 		presented.Width, presented.Height = sys.Width, sys.Height
 		presented.Color, presented.AgentNotes = sys.Color, sys.AgentNotes
-		if confirmsInferredBoundary(*stored, sys) {
-			presented.Source = sys.Source
-		}
 		if err := db.UpsertSystem(sqlDB, presented); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
@@ -1050,6 +1138,9 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID string `json:"workspaceId"`
 		SQL         string `json:"sql"`
 		Params      []any  `json:"params"`
+		// Cwd is the agent's working folder: a checkout on another branch
+		// reads that branch's map (branch_maps.go).
+		Cwd string `json:"cwd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "bad request", 400)
@@ -1063,6 +1154,15 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	sqlDB, err := s.dbFor(body.WorkspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), 404)
+		return
+	}
+	if target := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd); target != nil {
+		result, err := s.queryBranchMap(sqlDB, body.WorkspaceID, target, body.SQL, body.Params)
+		if err != nil {
+			jsonError(w, err.Error(), 500)
+			return
+		}
+		jsonOK(w, result)
 		return
 	}
 	rows, err := sqlDB.Query(body.SQL, body.Params...)
@@ -1124,62 +1224,10 @@ func (s *Server) handleAgentActivity(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Every MCP tool call posts here - that signal attributes watcher-detected
-	// file edits in the next ~90s to the agent (activity engine).
+	// file edits in the next ~90s to the agent.
 	activity.MarkAgent(body.WorkspaceID)
 	s.hub.Broadcast("agent:activity", body)
 	jsonOK(w, map[string]string{"status": "ok"})
-}
-
-// handleActivityHotspots returns files ranked by decayed live-edit activity -
-// "where is the code changing right now". GET /api/activity/hotspots?workspace=&limit=
-func (s *Server) handleActivityHotspots(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		http.NotFound(w, r)
-		return
-	}
-	workspaceID := r.URL.Query().Get("workspace")
-	sqlDB, err := s.dbFor(workspaceID)
-	if err != nil {
-		jsonError(w, err.Error(), 404)
-		return
-	}
-	limit := 20
-	if l := r.URL.Query().Get("limit"); l != "" {
-		fmt.Sscanf(l, "%d", &limit)
-	}
-	files, err := db.GetFiles(sqlDB, workspaceID)
-	if err != nil {
-		jsonError(w, err.Error(), 500)
-		return
-	}
-	now := time.Now().UnixMilli()
-	type hotspot struct {
-		FileID     string  `json:"fileId"`
-		RelPath    string  `json:"relPath"`
-		Score      float64 `json:"score"`      // decayed raw score
-		Normalized float64 `json:"normalized"` // 0..1 workspace percentile
-		LastEdit   int64   `json:"lastEditAt"` // ms epoch of last burst
-	}
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	norm := activity.Normalize(entries, now)
-	// Empty must serialize as [] - a quiet workspace is a normal answer, and a
-	// null here crashes every client that iterates the result.
-	hots := []hotspot{}
-	for _, f := range files {
-		d := activity.Decayed(f.ActivityScore, f.ActivityAt, now)
-		if d <= 0 {
-			continue
-		}
-		hots = append(hots, hotspot{f.ID, f.RelPath, d, norm[f.ID], f.ActivityAt})
-	}
-	sort.Slice(hots, func(i, j int) bool { return hots[i].Score > hots[j].Score })
-	if len(hots) > limit {
-		hots = hots[:limit]
-	}
-	jsonOK(w, hots)
 }
 
 func jsonOK(w http.ResponseWriter, v any) {

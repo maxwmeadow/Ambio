@@ -40,9 +40,24 @@ func Switch(path, branch string) error {
 	return err
 }
 
-// Branch is a local branch as the branch menu lists it.
+// SwitchToRemote creates a local branch tracking a remote-tracking branch
+// (remoteRef, such as origin/fix/retry) under its name without the remote,
+// and switches to it.
+func SwitchToRemote(path, remoteRef string) error {
+	if _, err := gitOutput(path, "rev-parse", "--verify", "--quiet", "refs/remotes/"+remoteRef); err != nil {
+		return fmt.Errorf("there is no remote branch called %s", remoteRef)
+	}
+	_, err := gitOutput(path, "switch", "--track", remoteRef)
+	return err
+}
+
+// Branch is a branch as the branch menu lists it: a local branch, or one only
+// on a remote (Remote set).
 type Branch struct {
 	Name string `json:"name"`
+	// Remote is the remote-tracking branch (origin/fix/retry) of a branch
+	// that has no local branch yet; Name is what the local one will be called.
+	Remote string `json:"remote,omitempty"`
 	// Upstream is the remote-tracking branch it follows, if any; Gone is set
 	// when that branch was deleted on the remote.
 	Upstream string `json:"upstream,omitempty"`
@@ -84,6 +99,64 @@ func LocalBranches(path string) ([]Branch, error) {
 		branches = append(branches, branch)
 	}
 	return branches, nil
+}
+
+// RemoteOnlyBranches lists the remote-tracking branches that no local branch
+// in locals shares a name with, most recently committed first. A name on
+// several remotes is listed once, from the most recent.
+func RemoteOnlyBranches(path string, locals []Branch) ([]Branch, error) {
+	remotesOut, err := gitOutput(path, "remote")
+	if err != nil {
+		return nil, err
+	}
+	remotes := strings.Fields(string(remotesOut))
+	if len(remotes) == 0 {
+		return []Branch{}, nil
+	}
+	output, err := gitOutput(path, "for-each-ref", "--sort=-committerdate",
+		"--format=%(refname)%1f%(symref)%1f%(committerdate:unix)%1f%(contents:subject)", "refs/remotes")
+	if err != nil {
+		return nil, err
+	}
+	taken := map[string]bool{}
+	for _, local := range locals {
+		taken[local.Name] = true
+	}
+	branches := []Branch{}
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		fields := strings.Split(line, "\x1f")
+		if len(fields) < 4 || fields[1] != "" {
+			continue // origin/HEAD and other symbolic refs
+		}
+		ref := strings.TrimPrefix(fields[0], "refs/remotes/")
+		name := branchOnRemote(ref, remotes)
+		if name == "" || name == "HEAD" || taken[name] {
+			continue
+		}
+		taken[name] = true
+		branch := Branch{Name: name, Remote: ref, Subject: fields[3]}
+		var seconds int64
+		if _, err := fmt.Sscan(fields[2], &seconds); err == nil {
+			branch.CommittedAt = seconds * 1000
+		}
+		branches = append(branches, branch)
+	}
+	return branches, nil
+}
+
+// branchOnRemote is ref (origin/fix/retry) without its remote, matching the
+// longest remote name since remote names may hold slashes.
+func branchOnRemote(ref string, remotes []string) string {
+	best := ""
+	for _, remote := range remotes {
+		if strings.HasPrefix(ref, remote+"/") && len(remote) > len(best) {
+			best = remote
+		}
+	}
+	if best == "" {
+		return ""
+	}
+	return strings.TrimPrefix(ref, best+"/")
 }
 
 // ValidBranchName reports whether Git accepts name for a new branch.

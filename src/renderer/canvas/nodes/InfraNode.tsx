@@ -6,7 +6,7 @@ import { useInfraService } from '../../store/registryStore'
 import { useGraphStore } from '../../store/graphStore'
 import { monoFontFittingWidth } from '../systemChrome'
 import { ROLE_LABEL, IMPLEMENTATION_LABEL, fileName } from '../infraRoles'
-import { brandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
 import { EditableNodeTitle } from './EditableNodeTitle'
 import { ShapeBackdrop } from './NodeShell'
 import { fitPresentationScale } from '../resizeGeometry'
@@ -60,6 +60,8 @@ function useInfraFacts(id: string): InfraFacts {
 export const InfraNode = React.memo(function InfraNode({ data, selected, width, height, isConnectable }: NodeProps) {
   const d = data as unknown as InfraNodeData
   const svc = useInfraService(d.service)
+  const officialIcon = svc ? officialServiceIcon(svc.id) : undefined
+  const icon = useBrandIcon(officialIcon ? undefined : svc?.brand.icon)
   const facts = useInfraFacts(d.id)
   const presentationScale = fitPresentationScale(width, height, 260, 160, d.worldScale ?? 1)
   const contentW = (typeof width === 'number' && width > 0 ? width : 260) / presentationScale
@@ -99,8 +101,6 @@ export const InfraNode = React.memo(function InfraNode({ data, selected, width, 
   </div>
 
   const accent = svc?.brand.color ?? 'var(--infra-accent)'
-  const officialIcon = svc ? officialServiceIcon(svc.id) : undefined
-  const icon = svc ? brandIcon(svc.brand.icon) : null
   const glyph = CATEGORY_GLYPHS[d.category] ?? CATEGORY_GLYPHS.api
   const proposed = d.status === 'proposed'
   const shape = d.category === 'database' ? 'cylinder' as const : d.category === 'queue' ? 'hexagon' as const : 'box' as const

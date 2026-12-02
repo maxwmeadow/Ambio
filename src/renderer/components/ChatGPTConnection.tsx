@@ -5,7 +5,7 @@ import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
 import openaiLogo from '../assets/connectors/codex.svg'
 
 /** Account and model controls; credentials remain behind the preload boundary. */
-export function ChatGPTConnection({ onChanged }: { onChanged?: () => void }) {
+export function ChatGPTConnection() {
   const [state, setState] = useState<ChatGPTState>()
   const [models, setModels] = useState<ChatGPTModel[]>([])
   const [busy, setBusy] = useState('')
@@ -31,7 +31,6 @@ export function ChatGPTConnection({ onChanged }: { onChanged?: () => void }) {
       const next = await operation()
       if (next) {
         await update(next)
-        onChanged?.()
         window.dispatchEvent(new Event(CHAT_PROVIDERS_CHANGED))
       }
     } catch (error) {
@@ -41,7 +40,7 @@ export function ChatGPTConnection({ onChanged }: { onChanged?: () => void }) {
   return <section aria-label="ChatGPT connection" className="ambio-chatgpt">
     <header className="ambio-agent-settings__card-heading">
       <img src={openaiLogo} width="28" height="28" alt="" aria-hidden="true" />
-      <div><h3>ChatGPT</h3><p>Use your plan&rsquo;s usage limits</p></div>
+      <div><h3>ChatGPT subscription</h3></div>
       <span className="ambio-agent-settings__badge" data-connected={connected}>{!state ? notice ? 'Could not check' : 'Checking…' : connected ? 'Connected' : profile?.connected ? 'Needs approval' : 'Not connected'}</span>
     </header>
     <p className="ambio-settings__text">{connected ? 'Your ChatGPT plan powers Ambio’s built-in agent. Requests share your plan’s limits.' : 'Sign in with your eligible ChatGPT plan to power Ambio’s built-in agent. Approve plan usage in your browser.'}</p>
@@ -63,7 +62,7 @@ export function ChatGPTConnection({ onChanged }: { onChanged?: () => void }) {
       </select>
     </div>
     {profile?.sharing && <div className="ambio-settings__row">
-      <label htmlFor="chatgpt-model">ChatGPT model</label>
+      <label htmlFor="chatgpt-model">Default model</label>
       <select id="chatgpt-model" disabled={!!busy || !models.length} value={state?.model ?? models[0]?.slug ?? ''} onChange={event => void act('model', () => window.ambio.selectChatGPTModel(event.target.value))}>
         {!models.length && <option value="">Models unavailable</option>}
         {models.map(model => <option key={model.slug} value={model.slug}>{model.displayName}</option>)}

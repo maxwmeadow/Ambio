@@ -1,6 +1,7 @@
 import type { DbSystem } from '../../shared/types'
 import type { PlannedNodeKind, PlannedNodeMetadata } from '../store/sheetStore'
 import type { NodeResizeParams } from './resizeGeometry'
+import type { AgentFileMark } from './agentAttentionProjection'
 
 // Transient choreography intent stamped onto a node so it runs a one-shot
 // animation when the live map changes: `enter` = just materialized from a
@@ -15,7 +16,14 @@ export interface NodeFx {
     | 'enter' | 'edit' | 'classify' | 'exit'
     | 'flow-add' | 'flow-update' | 'flow-remove'
     | 'surface-add' | 'surface-update' | 'surface-remove'
+    // A system's own life on the map: renamed, given a new member, removed.
+    | 'rename' | 'receive' | 'dissolve'
+    // On the map and measured, not yet shown: it waits for the agent's
+    // cursor to arrive, then enters (graphStore, DECISIONS 2026-11-30).
+    | 'veiled'
   key: number
+  /** The name a renamed system had before. */
+  fromName?: string
   /** Backend save identity used to trace one event through the full pipeline. */
   traceId?: string
   /** Original semantic nodes represented when hidden activity is surfaced. */
@@ -47,6 +55,7 @@ export interface AgentPresence {
 }
 
 export interface SystemNodeData {
+  agentFileMark?: AgentFileMark
   /** Review has no endpoints; disabled Floor/sheet endpoints still mount. */
   omitConnectionHandles?: boolean
   sheetChange?: SheetChange
@@ -119,6 +128,7 @@ export interface SystemNodeData {
 }
 
 export interface FileNodeData {
+  agentFileMark?: AgentFileMark
   proposedDescription?: string
   omitConnectionHandles?: boolean
   sheetChange?: SheetChange
@@ -131,7 +141,6 @@ export interface FileNodeData {
   language: string
   lineCount: number
   indexedAt?: number
-  churnScore: number
   shape: '' | 'class' | 'cylinder' | 'hexagon'
   displayName: string
   depth: number

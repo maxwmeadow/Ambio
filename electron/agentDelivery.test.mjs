@@ -5,7 +5,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { spawn } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
-import { DeliveryRunner, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
+import { DeliveryRunner, thoughtLine, deliveryArguments, deliveryTargets, findDeliveryCli, checkDeliveryMessage } from './agentDelivery.ts'
 import { buildHosts } from './agentInstallers.ts'
 import { CLI_CLIENTS } from '../src/shared/agentDelivery.ts'
 
@@ -44,6 +44,31 @@ test('long runs retain every event and compact growing snapshots without losing 
   assert.ok(restored[1100].text.endsWith('199'))
   assert.equal(runner.events('ws', run.key, 1000).length, 101)
   assert.ok(fs.statSync(path.join(directory, `${run.key}.events.jsonl`)).size < 4 * 1024 * 1024)
+})
+
+test('connected drivers publish each tool phase once, scoped to the actual checkout', async t => {
+  const root = fs.realpathSync(fixture(t))
+  const steps = []
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn, async () => {}, step => steps.push(step))
+  const read = { id: 'read', kind: 'tool', text: 'Read two paths', status: 'completed', fileTargets: [{ path: 'src/a.ts', operation: 'read' }, { path: '../outside.ts', operation: 'read' }] }
+  const fail = { ...read, id: 'fail', status: 'failed' }
+  const started = { ...read, status: 'inProgress' }
+  const command = { id: 'shell', kind: 'tool', text: 'Run a check', status: 'inProgress' }
+  const messages = [command, { ...command, status: 'completed' }, { ...fail, status: 'inProgress' }, fail, started, started, read, read]
+  const code = `process.stdin.resume(); process.stdin.on('end', () => { for (const item of ${JSON.stringify(messages)}) console.log(JSON.stringify(item)) })`
+  const run = await runner.start(input(root, { args: ['-e', code], driver: { resumable: false, read: line => ({ events: [JSON.parse(line)] }) } }))
+  await state(runner, 'ws', 'completed', run.key)
+  const targets = [{ path: path.join(root, 'src', 'a.ts'), operation: 'read' }]
+  // A command with no files is a thought for the cursor, not a file step.
+  assert.deepEqual(steps.filter(step => step.thought).map(step => step.thought), ['Run a check'])
+  assert.deepEqual(steps.filter(step => !step.thought).map(({ itemId, runId, targets, phase }) => ({ itemId, runId, targets, phase })), [
+    { itemId: 'fail', runId: run.key, targets, phase: 'running' },
+    { itemId: 'fail', runId: run.key, targets, phase: 'failed' },
+    { itemId: 'read', runId: run.key, targets, phase: 'running' },
+    { itemId: 'read', runId: run.key, targets, phase: undefined },
+  ])
+  assert.deepEqual(runner.events('ws', run.key).find(event => event.id === 'read').fileTargets, targets)
+  assert.equal(runner.events('ws', run.key).find(event => event.id === 'shell').status, 'completed')
 })
 
 test('Antigravity mapping continues its live session and draft after a refused edit', async t => {
@@ -115,15 +140,14 @@ test('native CLI detection does not accept shell shims; npm Windows installs use
 test('CLI configurations bind each MCP process to the requested workspace and host', () => {
   const mcp = { command: 'C:\\Ambio Install\\archd.exe', args: ['mcp-run', 'runtime', 'entry'] }
   const prompt = 'Claim work order order, not a queue'
-  for (const host of ['claude-code', 'codex', 'copilot-cli']) {
+  for (const host of ['codex', 'copilot-cli']) {
     const args = deliveryArguments(host, mcp, 'ws-123', prompt)
     assert.ok(args.join(' ').includes('ws-123'))
     assert.ok(args.join(' ').includes(`--ambio-host=${host}`))
     // A build is given full access (decision 2026-10-19); see agentDrivers.test.mjs.
     if (host === 'codex') { assert.ok(args.includes('danger-full-access')); assert.equal(args.at(-1), '-') }
     else {
-      const flag = host === 'claude-code' ? '--mcp-config' : '--additional-mcp-config'
-      const config = JSON.parse(args[args.indexOf(flag) + 1])
+      const config = JSON.parse(args[args.indexOf('--additional-mcp-config') + 1])
       assert.equal(config.mcpServers.ambio.command, mcp.command)
       assert.equal(config.mcpServers.ambio.env.AMBIO_WORKSPACE_ID, 'ws-123')
     }
@@ -174,17 +198,60 @@ test('a spawn failure is visible and retryable, while a host failure cannot sile
   assert.equal(replay.state, 'failed'); assert.equal(replay.startedAt, retried.startedAt)
 })
 
-test('overlapping runs are blocked, Stop kills the managed process, and a restart is reported honestly', async t => {
+test('runs work side by side in one folder, Stop kills the managed process, and a restart is reported honestly', async t => {
   const root = fixture(t)
   const directory = path.join(root, 'receipts')
   const runner = new DeliveryRunner(directory, testSpawn)
   const request = input(root, { args: ['-e', 'setInterval(()=>{},1000)'] })
   const run = await runner.start(request)
   t.after(() => runner.stopAll())
-  assert.throws(() => runner.start({ ...request, messageId: 'second' }), /already running/)
-  assert.equal(new DeliveryRunner(directory).list('ws')[0].state, 'interrupted')
-  assert.throws(() => new DeliveryRunner(directory).start({ ...request, messageId: 'second' }), /may still be running/)
+  // A second agent in the same folder starts beside the first (DECISIONS 2026-11-24).
+  const second = await runner.start({ ...request, messageId: 'second' })
+  assert.notEqual(second.key, run.key)
+  await runner.stop('ws', second.key)
+  await state(runner, 'ws', 'stopped', second.key)
+  assert.equal(new DeliveryRunner(directory).list('ws').find(item => item.key === run.key).state, 'interrupted')
+  assert.throws(() => new DeliveryRunner(directory).start({ ...request, messageId: 'third' }), /may still be running/)
   await assert.rejects(() => runner.stop('other', run.key), /no longer controlled/)
   await runner.stop('ws', run.key)
   await state(runner, 'ws', 'stopped')
+})
+
+test('the title an agent writes never reaches its reply, even while it streams, and names the conversation', async t => {
+  const root = fixture(t)
+  const titles = []
+  const runner = new DeliveryRunner(path.join(root, 'receipts'), testSpawn, async () => {}, undefined, title => titles.push(title))
+  // The host streams its reply in pieces that split the tag, then sends it whole.
+  const lines = [
+    { session: 'abc' },
+    { partial: '<ambio-ti' }, { partial: 'tle>Fix the lo' }, { partial: 'gin page</ambio-title>\nFixed the ' }, { partial: 'redirect.' },
+    { event: { kind: 'text', text: '<ambio-title>Fix the login page</ambio-title>\nFixed the redirect.' } },
+    { event: { kind: 'thinking', text: 'I will start with <ambio-title>Fix the login page</ambio-title> as asked.' } },
+    { event: { kind: 'text', text: '<ambio-title>Only a title</ambio-title>' } },
+  ]
+  const code = `process.stdin.resume(); process.stdin.on('end', () => { for (const line of ${JSON.stringify(lines)}) console.log(JSON.stringify(line)) })`
+  const driver = {
+    resumable: false,
+    read: line => { const item = JSON.parse(line); return { ...(item.session ? { sessionId: item.session } : {}), ...(item.partial ? { partial: item.partial } : {}), events: item.event ? [item.event] : [] } },
+    sessionTitle: id => id === 'abc' ? '  Login redirect fix. ' : undefined,
+  }
+  const run = await runner.start(input(root, { messageId: 'first', threadId: 'thread-1', args: ['-e', code], driver }))
+  await state(runner, 'ws', 'completed', run.key)
+  const events = runner.events('ws', run.key)
+  for (const event of events) assert.ok(!/ambio-title|Fix the login page|Only a title/.test(event.text ?? ''), JSON.stringify(event))
+  assert.deepEqual(events.filter(event => event.kind === 'text').map(event => event.text), ['Fixed the redirect.'])
+  assert.equal(events.find(event => event.kind === 'thinking').text, 'I will start with as asked.')
+  assert.deepEqual(titles.map(({ threadId, title, source }) => [threadId, title, source]).filter((item, index, all) => all.findIndex(other => other.join() === item.join()) === index), [
+    ['thread-1', 'Fix the login page', 'agent'],
+    ['thread-1', 'Only a title', 'agent'],
+    ['thread-1', 'Login redirect fix', 'native'],
+  ])
+})
+
+test('a cursor thought is the latest whole sentence, and a file name is not split', () => {
+  assert.equal(thoughtLine('Storage modules protect against anomalies by wrapping storage.ts'), 'Storage modules protect against anomalies by wrapping storage.ts')
+  assert.equal(thoughtLine('First I read it. Then I edit queue.ts.'), 'Then I edit queue.ts.')
+  // Still streaming: the last sentence that ended, not the half-written one.
+  assert.equal(thoughtLine('I will check the queue. Then wrap', true), 'I will check the queue.')
+  assert.equal(thoughtLine('Then wr', true), '')
 })

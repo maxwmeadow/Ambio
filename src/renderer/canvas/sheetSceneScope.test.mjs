@@ -27,6 +27,23 @@ test('the scene includes member systems, their descendants, sheet content and in
   assert.deepEqual(scoped.layouts, [])
 })
 
+test('an infrastructure member brings what it hosts, saved or placed by the Floor', () => {
+  const hosting = {
+    systems: [{ id: 'web', parentId: null }, { id: 'api', parentId: null }, { id: 'pages', parentId: 'web' }],
+    files: [{ id: 'page-file', systemId: 'pages' }],
+    infraNodes: [{ id: 'railway' }],
+    dependencies: [],
+    layouts: [{ nodeId: 'web', nodeType: 'system', parentNodeId: 'railway', parentNodeType: 'infra' }],
+  }
+  const floorNodes = [
+    { id: 'railway', type: 'infra', position: { x: 0, y: 0 }, data: {} },
+    { id: 'api', type: 'system', parentId: 'railway', position: { x: 10, y: 10 }, data: {} },
+  ]
+  const scoped = scopeSheetScene(hosting, ['railway'], new Map(), floorNodes, 'workspace')
+  assert.deepEqual(scoped.systems.map(system => system.id), ['web', 'api', 'pages'])
+  assert.deepEqual(scoped.files.map(file => file.id), ['page-file'])
+})
+
 test('a blank scope excludes the entire Floor', () => {
   assert.deepEqual(scopeSheetScene(model, [], new Map(), [], 'workspace'), {
     systems: [], files: [], infraNodes: [], dependencies: [], layouts: [],
@@ -42,6 +59,6 @@ test('an unplaced nested member follows its Floor world geometry when its parent
   assert.deepEqual(scoped.systems, [])
   assert.deepEqual(scoped.layouts, [{
     nodeId: 'outside-file', nodeType: 'file', parentNodeId: null, parentNodeType: null, containmentKind: 'root',
-    positionX: -42, positionY: 160, width: 220, height: 110, scale: 0.5, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0,
+    positionX: -42, positionY: 160, width: 220, height: 110, scale: 0.5, interiorScale: 1, workspaceId: 'workspace', updatedAt: 0, placedBy: 'hand',
   }])
 })

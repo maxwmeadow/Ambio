@@ -42,6 +42,10 @@ const (
 	// Code started or stopped using a piece of infrastructure (delta/infra.go).
 	EventInfraLinked   = "infra.linked"
 	EventInfraUnlinked = "infra.unlinked"
+	// A piece of infrastructure joined the map (added, or a detected one
+	// confirmed) or left it (deleted, or dismissed).
+	EventInfraCreated = "infra.created"
+	EventInfraDeleted = "infra.deleted"
 )
 
 // updateCollapseWindowMs mirrors the activity burst window: repeated saves of
@@ -193,6 +197,21 @@ func GetStructuralEventsForRoot(
 ) ([]StructuralEvent, error) {
 	rootID, branch = completeHistoryIdentity(db, workspaceID, rootID, branch)
 	return getStructuralEvents(db, workspaceID, rootID, branch, since, true)
+}
+
+// LastStructuralEventAtForRoot uses the same identity rules as history replay
+// without reading its details or allocating an event per journal entry.
+func LastStructuralEventAtForRoot(db *sql.DB, workspaceID, rootID, branch string) (int64, error) {
+	rootID, branch = completeHistoryIdentity(db, workspaceID, rootID, branch)
+	primaryID, primaryBranch := primaryRootIdentity(db, workspaceID)
+	var last int64
+	err := db.QueryRow(`
+		SELECT COALESCE(MAX(ts), 0) FROM structural_events
+		WHERE workspace_id=? AND ts>0
+		  AND (root_id=? OR (root_id IS NULL AND ?))
+		  AND (branch=? OR (branch IS NULL AND ?))`,
+		workspaceID, rootID, primaryID == rootID, branch, primaryBranch == branch).Scan(&last)
+	return last, err
 }
 
 func getStructuralEvents(

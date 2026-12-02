@@ -1,7 +1,7 @@
 import fs from 'fs'
 import { join, dirname } from 'path'
 import { createHash } from 'crypto'
-import { DRAW_FIRST_WORKFLOW } from '../src/shared/agentWorkflow.ts'
+import { AGENT_RULE } from '../src/shared/agentWorkflow.ts'
 
 export interface AgentRuleFile { path: string; prefix: string; shared: boolean }
 const END = '<!-- /ambio:draw-first -->'
@@ -10,7 +10,7 @@ const hash = (text: string) => createHash('sha256').update(text.replaceAll('\r\n
 const candidates = ['AGENTS.md', 'CLAUDE.md', '.agents/AGENTS.md', '.claude/CLAUDE.md']
 const sharedAgentHosts = ['codex', 'grok', 'copilot-cli', 'muse']
 function ruleBlock(_file: AgentRuleFile): string {
-  const payload = DRAW_FIRST_WORKFLOW + '\n'
+  const payload = AGENT_RULE + '\n'
   return `<!-- ambio:draw-first:v1 sha256=${hash(payload)} -->\n${payload}${END}`
 }
 
@@ -104,8 +104,28 @@ export function ruleInstalled(file: AgentRuleFile): boolean {
     // presence is unrelated to whether CLAUDE.md happens to exist today.
     const payload = managed?.[2] ?? ''
     const legacy = /^Read and follow the project's existing instructions in (?:CLAUDE\.md|\.agents\/AGENTS\.md|\.claude\/CLAUDE\.md) before working\. Ambio's setup created this file; it does not replace those instructions\.\n\n/.test(payload)
-    return !!managed && (payload === DRAW_FIRST_WORKFLOW + '\n' || (legacy && payload.slice(payload.indexOf('\n\n') + 2) === DRAW_FIRST_WORKFLOW + '\n')) && source.startsWith(file.prefix)
+    return !!managed && (payload === AGENT_RULE + '\n' || (legacy && payload.slice(payload.indexOf('\n\n') + 2) === AGENT_RULE + '\n')) && source.startsWith(file.prefix)
   } catch { return false }
+}
+
+/**
+ * Brings an earlier release's rule up to date in place: a managed block whose
+ * checksum still matches (nobody edited it) and that says something other
+ * than today's rule is replaced. Nothing is created, and an edited block is
+ * left alone. Ambio runs this at launch, so a project set up before the rule
+ * shrank stops paying for the old workflow every session (DECISIONS
+ * 2026-11-19). Returns whether the file changed.
+ */
+export function upgradeAgentRule(file: AgentRuleFile): boolean {
+  let source: string
+  try { source = fs.readFileSync(file.path, 'utf8') } catch { return false }
+  const managed = managedBlock(source.replaceAll('\r\n', '\n'))
+  if (!managed || managed[2] === AGENT_RULE + '\n' || ruleInstalled(file)) return false
+  const raw = managedBlock(source)
+  if (!raw) return false
+  const newline = source.includes('\r\n') ? '\r\n' : '\n'
+  fs.writeFileSync(file.path, source.slice(0, raw.index) + ruleBlock(file).replaceAll('\n', newline) + source.slice(raw.index! + raw[0].length), 'utf8')
+  return true
 }
 
 /** Keep authored text verbatim, and refuse to overwrite an edited managed block. */

@@ -1,6 +1,6 @@
 /**
- * Slash commands in the message box. Ambio's own act at once (switch the turn's
- * mode, start a conversation, attach context). The chosen agent's own (Claude
+ * Slash commands in the message box. Ambio's own act at once (ask for a plan
+ * first, start a conversation, attach context). The chosen agent's own (Claude
  * Code commands and skills, Codex skills, an ACP agent's advertised commands,
  * found by electron/agentCommands.ts) go with the message: the agent runs the
  * command first, then takes Ambio's request in the same session.
@@ -18,9 +18,8 @@ export interface CommandCall { name: string; args: string; path?: string }
 
 /** Ambio's own commands; each acts in the message box and is never sent. */
 export const AMBIO_COMMANDS = [
-  { name: 'ask', description: 'Ask a question; the agent changes nothing' },
-  { name: 'propose', description: 'Ask for a plan on a sheet to review' },
-  { name: 'build', description: 'Ask for a change to the code' },
+  { name: 'plan', description: 'Plan first: the agent draws a plan for you to approve before changing anything' },
+  { name: 'worktree', description: 'Start this conversation in its own worktree' },
   { name: 'new', description: 'Start a new conversation' },
   { name: 'attach', description: 'Attach a sheet, system, file or function' },
   { name: 'mcp', description: 'Add or manage MCP servers for every agent' },

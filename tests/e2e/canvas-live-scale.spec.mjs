@@ -85,7 +85,7 @@ test('real indexing, snapshot load and watched edits reach a bounded interactive
     const snapshotToPreparedMs = performance.now() - loadingStarted
     const navigate = async file => {
       await page.keyboard.press('ControlOrMeta+K')
-      await page.getByRole('textbox', { name: 'Search the map' }).fill(file.relPath)
+      await page.getByRole('textbox', { name: 'Search the project' }).fill(file.relPath)
       await page.getByRole('option').first().click()
       await expect(page.locator(`.react-flow__node[data-id="${file.id}"]`)).toBeVisible()
     }

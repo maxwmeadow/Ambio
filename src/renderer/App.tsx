@@ -10,13 +10,20 @@ import { DocumentsPanel } from './components/DocumentsPanel'
 import { BinDragGhostLayer } from './components/BinDragGhostLayer'
 import { SearchBar } from './components/SearchBar'
 import { useSourcePreviewStore } from './store/sourcePreviewStore'
+import { openEditorFile } from './canvas/openFileCode'
+import { SourcePreviewHost } from './components/SourcePreviewHost'
+import { WorkbenchTitleBar } from './components/ui/WorkbenchTitleBar'
+import { STANDALONE_EDITOR, type EditorOpenRequest } from '../shared/editorFiles'
 import { ModelExplorer } from './components/ModelExplorer'
 import { InjectConfirmBanner } from './components/InjectConfirmBanner'
 import { PaperTextureDefs } from './canvas/nodes/PaperTexture'
-import { DeltaPanel } from './components/DeltaPanel'
+import { ReviewChangesPanel } from './components/ReviewChangesPanel'
+import { useHistoryStore } from './store/historyStore'
+import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
 import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
+import { TourMoveFile } from './components/TourMoveFile'
 import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
 import { FirstRunCurtain } from './components/FirstRunCurtain'
@@ -31,7 +38,7 @@ import {
   migrateLegacyProjectLifecycle,
 } from './projectLocalState'
 
-import { useGraphStore, connectToArchd, scheduleInfraDetails } from './store/graphStore'
+import { useGraphStore, connectToArchd, disconnectFromArchd } from './store/graphStore'
 import { useTutorialStore } from './store/tutorialStore'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../shared/tutorial'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
@@ -48,6 +55,7 @@ import { usePanelStore } from './store/panelStore'
 import type { ProjectConfig } from '../shared/types'
 import {
   completeSourceBoundaries,
+  projectAwaitsMapping,
   projectHasEnteredWorkbench,
   projectSetupInProgress,
   projectUsesBlankSetup,
@@ -58,7 +66,7 @@ import { useShallow } from 'zustand/react/shallow'
 
 import { demoSnapshot } from './demo/demoGraph'
 import { ErrorBoundary } from './components/ErrorBoundary'
-import { archdApi, archdWs } from './archdEndpoint.ts'
+import { archdApi, waitForArchdPorts } from './archdEndpoint.ts'
 import { canRedo, canUndo, clearUndo, redoNext, undoLast } from './canvas/undoStack.ts'
 
 const APP_PARAMS = new URLSearchParams(window.location.search)
@@ -68,6 +76,7 @@ const E2E_SETUP = E2E_MODE && APP_PARAMS.get('setup') === '1'
 const E2E_CONNECT = E2E_MODE && APP_PARAMS.get('connect') === '1'
 const E2E_REVIEW = E2E_MODE && APP_PARAMS.get('review') === '1'
 const E2E_BLANK_PROJECT = E2E_MODE && APP_PARAMS.get('blank') === '1'
+const E2E_EDITOR_LAUNCH = E2E_MODE && APP_PARAMS.get('editorLaunch') === '1'
 const E2E_PROJECT_BASE: ProjectConfig = {
   id: 'demo',
   name: 'Ambio Canvas Fixture',
@@ -143,7 +152,7 @@ function projectIsReady(config: ProjectConfig): boolean {
   // A moved folder cannot resume; the launcher asks where it went.
   if (config.rootMissing) return false
   config = migrateLegacyProjectLifecycle(config)
-  return sourceBoundariesAreComplete(config) && projectHasEnteredWorkbench(config)
+  return (config.openedForCode || sourceBoundariesAreComplete(config)) && projectHasEnteredWorkbench(config)
 }
 
 
@@ -181,6 +190,8 @@ export default function App() {
   const [currentProject, setCurrentProject] = useState<ProjectConfig | null>(
     E2E_MODE && !E2E_HOME && !E2E_SETUP ? E2E_PROJECT : null
   )
+  const codeOpen = useSourcePreviewStore(state => state.visible && state.workspaceId === currentProject?.id)
+  const standaloneOpen = useSourcePreviewStore(state => state.visible && state.workspaceId === STANDALONE_EDITOR)
   // Pending project awaiting setup configuration before indexing starts
   const [pendingSetup, setPendingSetup] = useState<ProjectConfig | null>(
     E2E_SETUP ? E2E_PROJECT : null
@@ -188,11 +199,11 @@ export default function App() {
   const [reviewActive, setReviewActive] = useState(E2E_REVIEW)
   // Gates the launcher until the resume decision is known, so a resuming
   // launch never flashes the project list on its way into the workbench.
-  const [resumeChecked, setResumeChecked] = useState(E2E_MODE)
+  const [resumeChecked, setResumeChecked] = useState(E2E_MODE && !E2E_EDITOR_LAUNCH)
   // The very first launch (the tour never offered) goes from the startup
   // splash straight into Harbor: the splash holds while Harbor is set up
-  // ('pending'), then covers the workbench until its map has drawn.
-  const [firstRun, setFirstRun] = useState<'pending' | null>(() => (E2E_MODE || useTutorialStore.getState().offered ? null : 'pending'))
+  // then covers the workbench until its map has drawn.
+  const [firstRun, setFirstRun] = useState<'checking' | 'installing' | null>(() => (E2E_MODE || useTutorialStore.getState().offered ? null : 'checking'))
   // A project created through New Project is deliberately an empty folder, so
   // it must never be diagnosed as misconfigured for being empty.
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null)
@@ -207,6 +218,8 @@ export default function App() {
   const [initialJourneyProjectId, setInitialJourneyProjectId] = useState<string | null>(null)
   const [browsingWithoutAgent, setBrowsingWithoutAgent] = useState<string | null>(null)
   const [agentSetupOpen, setAgentSetupOpen] = useState(false)
+  const [mappingFromWorkbench, setMappingFromWorkbench] = useState(false)
+  const activeMapSheetId = useSheetStore(state => state.activeSheetId)
   // This lifecycle decision needs only authored-system presence. Computing the
   // full authorship summary would classify and count every file on cold load.
   const architectureIsAuthored = useMemo(
@@ -253,6 +266,7 @@ export default function App() {
       ;(window as unknown as { __ambioConnectToArchd?: unknown }).__ambioConnectToArchd = connectToArchd
       ;(window as unknown as { __ambioDecodeSnapshot?: unknown }).__ambioDecodeSnapshot = decodeCanvasSnapshot
       ;(window as unknown as { __ambioSourcePreviewStore?: unknown }).__ambioSourcePreviewStore = useSourcePreviewStore
+      ;(window as unknown as { __ambioHistoryStore?: unknown }).__ambioHistoryStore = useHistoryStore
       // A move reaches Edit → Undo once it is saved, a beat after it shows,
       // and an undo reaches Redo once its own save returns.
       ;(window as unknown as { __ambioCanUndo?: unknown }).__ambioCanUndo = canUndo
@@ -261,9 +275,8 @@ export default function App() {
     }
     if (!window.ambio) {
       connectToArchd()
+      void useRegistryStore.getState().fetchRegistry()
     }
-    // Infra service registry - one fetch, shared by canvas nodes and dialogs
-    void useRegistryStore.getState().fetchRegistry()
   }, [applySnapshot, setConnectionStatus, setStoreProject])
 
   // archd is restarted by the main process when it dies. Say so while it
@@ -347,7 +360,10 @@ export default function App() {
   // daily path: Ambio stayed open while an agent changed the architecture.
   useEffect(() => {
     if (E2E_MODE) return
-    return subscribeToDeltaRefresh(window, () => { void useGraphStore.getState().loadDelta() })
+    return subscribeToDeltaRefresh(window, () => {
+      void useGraphStore.getState().loadActiveWork()
+      window.dispatchEvent(new Event(HISTORY_REFRESH))
+    })
   }, [])
 
   useEffect(() => {
@@ -391,31 +407,43 @@ export default function App() {
     return () => window.removeEventListener('keydown', handler)
   }, [])
 
-  const openProject = useCallback(async (incomingConfig: ProjectConfig) => {
+  const projectOpenGeneration = useRef(0)
+  const openProject = useCallback(async (incomingConfig: ProjectConfig, editImmediately = false) => {
+    const generation = ++projectOpenGeneration.current
+    const isCurrent = () => generation === projectOpenGeneration.current
     // Undo history belongs to the project it was made in.
     clearUndo()
     let config = migrateLegacyProjectLifecycle(incomingConfig)
+    const switchingProjects = useGraphStore.getState().currentProject?.id !== config.id
+    if (editImmediately && (!projectHasEnteredWorkbench(config) || projectSetupInProgress(config)) && !projectUsesBlankSetup(config)) {
+      config = { ...config, openedForCode: true }
+    }
+    const codeFirst = config.openedForCode && !config.reviewCompletedAt
     // Setup that was started and not finished is resumed, however far the
     // project got: it has been opened and indexed, but nobody has organised
     // it, and the bare canvas is not where to leave someone.
-    const resumingSetup = projectSetupInProgress(config)
-    let returning = !resumingSetup && projectHasEnteredWorkbench(config)
+    const resumingSetup = !codeFirst && projectSetupInProgress(config)
+    let returning = editImmediately || !!codeFirst || !resumingSetup && projectHasEnteredWorkbench(config)
     // Older builds did not persist this milestone. Their existing index is
     // durable evidence that opening should go straight to the workbench.
     if (!returning && !resumingSetup && window.ambio) {
       try {
+        await waitForArchdPorts()
         const scope = await fetch(`${archdApi()}/api/workspace-scope/${encodeURIComponent(config.id)}?rootPath=${encodeURIComponent(config.rootPath)}`)
         if (scope.ok && ((await scope.json()) as { indexed?: boolean }).indexed) returning = true
       } catch { /* a genuinely new project still follows its initial journey */ }
     }
+    if (!isCurrent()) return
     config = {
       ...config,
       workbenchOpenedAt: config.workbenchOpenedAt || Date.now(),
       // Recorded with the project, so the journey survives closing the app.
       ...(returning ? {} : { setupStartedAt: config.setupStartedAt || Date.now() }),
     }
-    setCurrentProject(config)
-    setStoreProject(config)
+    const showProject = () => {
+      setCurrentProject(config)
+      setStoreProject(config)
+    }
     // Questions and failures belong to the project that raised them. A new
     // workspace starts with an empty lane.
     useInterruptionStore.getState().clear()
@@ -425,13 +453,14 @@ export default function App() {
     setCreatedProjectId(isBlankProject ? config.id : null)
 
     if (window.ambio) {
-      beginIndexing()
       // Save to recent projects list via IPC. Failing here used to leave the
       // workbench mounted against a project that never actually opened, so the
       // user got an empty canvas with no way to tell it had failed.
       try {
         await window.ambio.openProject(config)
       } catch (err) {
+        if (!isCurrent()) return
+        disconnectFromArchd()
         console.error('[openProject] could not record the project:', err)
         void forgetOpenProject()
         setCurrentProject(null)
@@ -443,10 +472,9 @@ export default function App() {
         )
         return
       }
-      void rememberOpenProject(config.id).catch(error =>
+      if (!isCurrent()) return
+      if (config.id !== TUTORIAL_PROJECT_ID) void rememberOpenProject(config.id).catch(error =>
         raiseFailure('resume-save', 'Could not save project resume state', String(error)))
-      // Connect to archd WebSocket for real-time graph updates
-      connectToArchd(`${archdWs()}/ws`)
       // Register workspace with archd and start indexing
       console.log('[openProject] posting workspace:', { workspaceId: config.id, rootPath: config.rootPath, ignoredPaths: config.ignoredPaths })
       // The app starts archd and can open the last project in the same
@@ -454,9 +482,11 @@ export default function App() {
       // a permanent "could not reach archd" over a canvas that loaded moments
       // later. Retry while the daemon starts; only a daemon that never
       // answers is a failure.
-      const registerWorkspace = async (): Promise<Response> => {
+      const registerWorkspace = async (): Promise<Response | null> => {
+        await portsReady
         let lastError: unknown
         for (let attempt = 0; attempt < 12; attempt++) {
+          if (!isCurrent()) return null
           try {
             return await fetch(`${archdApi()}/api/workspace`, {
               method: 'POST',
@@ -476,7 +506,9 @@ export default function App() {
         }
         throw lastError
       }
-      registerWorkspace().then(async response => {
+      const portsReady = waitForArchdPorts()
+      const registered = registerWorkspace().then(async response => {
+        if (!isCurrent() || !response) return false
         // archd answered but refused the project - for instance a database
         // written by a newer Ambio. Say exactly that, not "unreachable".
         if (!response.ok) {
@@ -488,6 +520,7 @@ export default function App() {
             if (body.error) detail = body.error
             damaged = body.damaged
           } catch { /* keep the status line */ }
+          if (!isCurrent()) return false
           // A damaged map is not opened; its newest backup is offered instead.
           const newest = damaged?.backups?.[0]
           if (damaged && newest && window.ambio) {
@@ -510,87 +543,41 @@ export default function App() {
                 },
                 { label: 'Not Now', run: () => resolveInterruption(id) },
               ])
-            return
+            return false
           }
           raiseFailure('workspace-register', `Could not open ${config.name}`,
             `${detail} Your code is untouched.`)
-          return
+          return false
         }
-        // Snapshot is pushed over WS on open, but if the socket connects a
-        // beat late the broadcast is missed and the canvas stays empty - pull
-        // it explicitly, retrying while indexing warms up.
-        let tries = 0
-        const pull = async () => {
-          tries++
-          // A WebSocket patch may beat this cold-load fallback. Once live data
-          // exists, never replace it with a snapshot that would clear node FX.
-          const live = useGraphStore.getState()
-          if (live.systems.length > 0 || live.files.length > 0 || live.infraNodes.length > 0) {
-            return
-          }
-          try {
-            const res = await fetch(`${archdApi()}/api/snapshot/${config.id}`)
-            if (res.ok) {
-              const snap = await res.json()
-              const hasGraph = (snap.systems?.length ?? 0) > 0 ||
-                (snap.files?.length ?? 0) > 0 ||
-                (snap.infraNodes?.length ?? 0) > 0
-              if (hasGraph || tries >= 10) {
-                const latest = useGraphStore.getState()
-                if (latest.systems.length > 0 || latest.files.length > 0 || latest.infraNodes.length > 0) {
-                  return
-                }
-                applySnapshot(snap)
-                scheduleInfraDetails()
-                return
-              }
-            }
-          } catch { /* archd still starting */ }
-          if (tries < 10) {
-            setTimeout(pull, 1500)
-            return
-          }
-          // Giving up silently left the user staring at a blank canvas with
-          // nothing to read and nothing to click. Say what happened, and make
-          // retrying one button rather than a restart.
-          raiseFailure(
-            'snapshot-cold-load',
-            'Could not load this project from archd',
-            'The daemon did not answer after 15 seconds. Your code is untouched - this is the map, not the repository.',
-            [{
-              label: 'Retry',
-              primary: true,
-              run: () => {
-                useInterruptionStore.getState().resolve('snapshot-cold-load')
-                tries = 0
-                void pull()
-              },
-            }],
-          )
-        }
-        void pull()
+        void useRegistryStore.getState().fetchRegistry()
+        return true
       }).catch(err => {
+        if (!isCurrent()) return false
         setIndexingComplete()
         console.error('[openProject] archd workspace error:', err)
-        // The retry above only exists once the workspace POST resolves. When
-        // the POST itself rejects - archd not listening, port taken, refused
-        // - nothing downstream ever runs, so this was the path that actually
-        // produced the silent blank canvas.
-        raiseFailure(
-          'workspace-register',
-          'Could not reach archd to open this project',
-          `${err instanceof Error ? err.message : String(err)} - your code is untouched; this is the map, not the repository.`,
-          [{
-            label: 'Retry',
-            primary: true,
-            run: () => {
-              useInterruptionStore.getState().resolve('workspace-register')
-              void openProjectRef.current?.(config)
-            },
-          }],
-        )
+        raiseFailure('workspace-register', 'Could not reach archd to open this project', String(err), [{
+          label: 'Retry',
+          primary: true,
+          run: () => { void openProjectRef.current?.(config) },
+        }])
+        return false
       })
+      showProject()
+      beginIndexing()
+      if (switchingProjects && (editImmediately || codeFirst)) useSourcePreviewStore.getState().showEditor(config.id)
+      const connect = () => {
+        if (!isCurrent()) return
+        resolveInterruption('snapshot-cold-load')
+        connectToArchd(undefined, {
+          registered,
+          onSnapshot: () => resolveInterruption('snapshot-cold-load'),
+          onTimeout: () => raiseFailure('snapshot-cold-load', 'Could not load this project from archd',
+            'Ambio is still trying to reconnect to the map.', [{ label: 'Retry', primary: true, run: connect }]),
+        })
+      }
+      void portsReady.then(connect, () => { /* registration reports the failure */ })
     } else {
+      showProject()
       // Browser demo: load fake data
       setConnectionStatus('connected')
       setTimeout(() => {
@@ -604,8 +591,15 @@ export default function App() {
   const openProjectRef = useRef(openProject)
   useEffect(() => { openProjectRef.current = openProject }, [openProject])
 
-  const routeProjectBySourceBoundaryState = useCallback(async (config: ProjectConfig) => {
-    if (sourceBoundariesAreComplete(config)) {
+  // Opening a project in Ambio (home, Open Folder, Open Recent) goes through
+  // mapping. Only a launch from outside Ambio (a file manager, the command
+  // line) may open an unmapped project straight in Code (Max, 2026-11-29).
+  const routeProjectBySourceBoundaryState = useCallback(async (config: ProjectConfig, allowQuickOpen = false) => {
+    if (allowQuickOpen && !projectHasEnteredWorkbench(config) && !projectSetupInProgress(config) && !projectUsesBlankSetup(config)) {
+      await openProject(config, true)
+      return
+    }
+    if (config.openedForCode || sourceBoundariesAreComplete(config)) {
       await openProject(config)
       return
     }
@@ -613,6 +607,8 @@ export default function App() {
     // Migrate projects indexed before explicit completion state existed. The
     // backend is authoritative because projects.json/localStorage can be
     // cleared independently from the per-project index.
+    try { await waitForArchdPorts() }
+    catch { setPendingSetup(config); return }
     const scopeUrl =
       `${archdApi()}/api/workspace-scope/${encodeURIComponent(config.id)}?rootPath=${encodeURIComponent(config.rootPath)}`
     for (let attempt = 0; attempt < 4; attempt += 1) {
@@ -641,6 +637,22 @@ export default function App() {
     setPendingSetup(config)
   }, [openProject])
 
+  const openRequested = useRef<(request: EditorOpenRequest) => Promise<void>>(async () => {})
+  const openQueue = useRef(Promise.resolve())
+  const receivedOpen = useRef(false)
+  const drainOpenRequests = useCallback(() => {
+    const task = openQueue.current.then(async () => {
+      const requests = await window.ambio?.takeOpenRequest?.() ?? []
+      for (const request of requests) {
+        receivedOpen.current = true
+        try { await openRequested.current(request) }
+        catch (error) { raiseFailure('open-request', 'Could not open that item', String(error)) }
+      }
+    })
+    openQueue.current = task.catch(error => raiseFailure('open-request', 'Could not receive the open request', String(error)))
+    return openQueue.current
+  }, [])
+
   // Resume where you were. Ambio opened on the launcher every single time, so
   // reaching your own codebase cost a click through a list you had already
   // chosen from yesterday - the wrong first impression for a tool meant to be
@@ -653,25 +665,22 @@ export default function App() {
       try {
         // Launched to open something (`ambio .`, a dock drop, a link): that
         // wins over resuming yesterday's project.
-        const requested = await window.ambio!.takeOpenRequest?.()
-        if (requested) {
-          await routeProjectBySourceBoundaryState(requested)
-          return
-        }
-        const recent = await window.ambio!.listRecentProjects()
-        if (!active) return
+        await drainOpenRequests()
+        if (!active || receivedOpen.current) return
         const storedResume = await window.ambio!.getResumeProjectId()
+        if (!active || receivedOpen.current) return
         const legacyResume = localStorage.getItem(RESUME_KEY)
         if (legacyResume) localStorage.removeItem(RESUME_KEY)
+        const id = storedResume ?? legacyResume
+        if (!id) return
+        const target = await window.ambio!.getRecentProject(id)
+        if (!active || receivedOpen.current || !target) return
         const decision = resumeDecision({
-          resumeProjectId: storedResume ?? legacyResume,
-          recentIds: recent.map(project => project.id),
-          readyIds: new Set(recent.filter(projectIsReady).map(project => project.id)),
+          resumeProjectId: id,
+          recentIds: [target.id],
+          readyIds: new Set(projectIsReady(target) ? [target.id] : []),
         })
-        if (decision.kind === 'resume') {
-          const target = recent.find(project => project.id === decision.projectId)
-          if (target) await openProject(target)
-        }
+        if (decision.kind === 'resume') await openProject(target)
       } catch {
         // A failed resume must never trap the user on a blank screen: fall
         // through to the launcher, which always works.
@@ -680,7 +689,7 @@ export default function App() {
       }
     })()
     return () => { active = false }
-  }, [resumeChecked, openProject, routeProjectBySourceBoundaryState])
+  }, [resumeChecked, openProject, drainOpenRequests])
 
   // The Getting Started tour runs in the tutorial project (Harbor), which the
   // main process installs on first use, so it never touches the person's own
@@ -689,11 +698,13 @@ export default function App() {
     try {
       const { project } = await window.ambio.openTutorial(fresh)
       await openProject(project)
+      if (useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) return false
       const tour = useTutorialStore.getState()
       if (then === 'welcome') tour.showWelcome()
-      else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop)
+      else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop, fresh)
       return true
     } catch (error) {
+      console.error('[tutorial] Could not open Harbor:', error)
       raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
       return false
     }
@@ -708,14 +719,18 @@ export default function App() {
       raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
       return
     }
+    projectOpenGeneration.current++
+    disconnectFromArchd()
     useInterruptionStore.getState().clear()
     useSourcePreviewStore.getState().leaveProject()
     setCurrentProject(null)
     setStoreProject(null)
+    setPendingSetup(null)
     setCompletedAgentSetupId(null)
     setInitialJourneyProjectId(null)
     setBrowsingWithoutAgent(null)
     setAgentSetupOpen(false)
+    setMappingFromWorkbench(false)
     setReviewActive(false)
     setDocumentsOpen(false)
   }, [setStoreProject])
@@ -750,17 +765,21 @@ export default function App() {
   // offers the tour, before anyone has to choose a folder or an agent.
   // Decided once, when startup has settled: a launch that resumed a project
   // is not a first launch, and the tutorial never springs open later.
+  const finishFirstRun = useCallback(() => setFirstRun(null), [])
   const firstRunDecided = useRef(false)
   useEffect(() => {
     if (E2E_MODE || !resumeChecked || firstRunDecided.current) return
     firstRunDecided.current = true
     const tour = useTutorialStore.getState()
-    const first = !tour.offered && !currentProject
-    tour.markOffered()
-    if (!first) { setFirstRun(null); return }
-    // On failure the launcher shows, with the reason in the lane.
-    void openTutorial({ then: 'welcome' }).then(opened => { if (!opened) setFirstRun(null) })
-  }, [resumeChecked, currentProject, openTutorial])
+    void (async () => {
+      const projects = await window.ambio?.listRecentProjects().catch(() => undefined)
+      const first = !tour.offered && !currentProject && !receivedOpen.current && projects?.length === 0
+      if (!first) { tour.markOffered(); finishFirstRun(); return }
+      setFirstRun('installing')
+      // On failure the launcher shows, with the reason in the lane.
+      if (!(await openTutorial({ then: 'welcome' }))) finishFirstRun()
+    })()
+  }, [resumeChecked, currentProject, openTutorial, finishFirstRun])
 
   // Finishing or closing the tour leaves the tutorial project for the
   // launcher, where the person opens their own code.
@@ -779,6 +798,18 @@ export default function App() {
   const [launcherRequest, setLauncherRequest] = useState<{ kind: 'new'; nonce: number } | null>(null)
   // Project Settings, for the open project or one chosen on the launcher.
   const [projectSettingsFor, setProjectSettingsFor] = useState<ProjectConfig | null>(null)
+  const beginMapping = () => {
+    if (!currentProject) return
+    setMappingFromWorkbench(true)
+    if (sourceBoundariesAreComplete(currentProject)) setAgentSetupOpen(true)
+    else setPendingSetup(currentProject)
+  }
+  const leaveMapping = () => {
+    setMappingFromWorkbench(false)
+    setPendingSetup(null)
+    setAgentSetupOpen(false)
+    setReviewActive(false)
+  }
 
   useCommandHandlers({
     'view.panelSheetRail': () => usePanelStore.getState().toggle('sheetRail'),
@@ -791,6 +822,8 @@ export default function App() {
       })()
     },
     'project.open': () => { void openProjectDialog() },
+    'project.openFile': () => { void window.ambio?.openEditorFiles().catch(error => raiseFailure('open-file', 'Could not open the file picker', String(error))) },
+    'project.map': beginMapping,
     'project.settings': () => { if (currentProject) setProjectSettingsFor(currentProject) },
     'project.reindex': () => {
       if (!currentProject) return
@@ -816,20 +849,11 @@ export default function App() {
     'view.search': () => { if (currentProject) setSearchOpen(open => !open) },
     'view.explorer': () => { if (currentProject) setExplorerOpen(open => !open) },
     'view.documents': () => { if (currentProject) setDocumentsOpen(!useGraphStore.getState().documentsOpen) },
-    'view.reviewChanges': async () => {
-      const store = useGraphStore.getState()
-      if (store.deltaReviewing) {
-        store.endDeltaReview(false)
-        return
-      }
-      const workspaceId = store.currentProject?.id
-      if (!workspaceId) return
-      const loaded = await store.loadDelta()
-      const latest = useGraphStore.getState()
-      if (latest.currentProject?.id !== workspaceId || latest.deltaReviewing) return
-      if (!loaded) raiseFailure('delta-load', 'Could not load Review Changes', 'Open Review Changes again to retry.')
-      else if (latest.delta?.claims?.length) latest.startDeltaReview()
-      else raiseNotice('no-delta', 'Nothing to review', 'No architectural changes since your last review.')
+    // A history to look back on, in whichever view is showing: Map frames an
+    // entry's map changes, Code opens its files as diffs.
+    'view.reviewChanges': () => {
+      const workspaceId = useGraphStore.getState().currentProject?.id
+      if (workspaceId) useHistoryStore.getState().toggle(workspaceId)
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
@@ -840,7 +864,12 @@ export default function App() {
       void window.ambio?.clearRecentProjects()
         .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
     },
-    'go.floor': () => { if (currentProject) void useSheetStore.getState().openSheet(currentProject.id, null) },
+    'go.floor': () => {
+      if (currentProject) {
+        useSourcePreviewStore.getState().hide()
+        void useSheetStore.getState().openSheet(currentProject.id, null)
+      }
+    },
     'go.nextSheet': () => stepSheet(1),
     'go.previousSheet': () => stepSheet(-1),
   })
@@ -848,6 +877,7 @@ export default function App() {
   // Next/previous walk the Floor followed by each sheet, wrapping around.
   function stepSheet(direction: 1 | -1) {
     if (!currentProject) return
+    useSourcePreviewStore.getState().hide()
     const { sheets, activeSheetId, openSheet } = useSheetStore.getState()
     const order: Array<string | null> = [null, ...sheets.map(sheet => sheet.id)]
     if (order.length < 2) return
@@ -877,22 +907,31 @@ export default function App() {
     }
   }
 
-  // Something asked Ambio to open a project while it was running.
-  const openRequested = useRef<(config: ProjectConfig) => Promise<void>>(async () => {})
-  openRequested.current = async config => {
-    if (currentProject?.id === config.id) return
-    if (currentProject) await closeProject()
+  openRequested.current = async request => {
+    const liveProject = useGraphStore.getState().currentProject
+    const { project, file } = request
+    if (project?.id === liveProject?.id && !file) return
     setProjectSettingsFor(null)
-    await routeProjectBySourceBoundaryState(config)
+    leaveMapping()
+    if (project && project.id !== liveProject?.id) {
+      if (liveProject) await closeProject()
+      if (file) await openProject(project, true)
+      else await routeProjectBySourceBoundaryState(project, true)
+    }
+    if (!file) return
+    const openedProject = useGraphStore.getState().currentProject
+    if (project && openedProject?.id !== project.id) return
+    setInitialJourneyProjectId(null)
+    openEditorFile(openedProject?.id ?? STANDALONE_EDITOR, file)
   }
   useEffect(() => window.ambio?.onOpenConversation?.(requested => useConversationPreferences.setState({ requested })), [])
-  useEffect(() => window.ambio?.onOpenRequest?.(() => {
-    void window.ambio.takeOpenRequest().then(config => { if (config) void openRequested.current(config) })
-  }), [])
+  useEffect(() => window.ambio?.onAgentFileStep?.(step => useGraphStore.getState().applyAgentFileStep(step)), [])
+  useEffect(() => window.ambio?.onOpenRequest?.(() => { void drainOpenRequests() }), [drainOpenRequests])
+  useEffect(() => { if (E2E_MODE && !E2E_EDITOR_LAUNCH) void drainOpenRequests() }, [drainOpenRequests])
 
   // Drop a folder (or a file inside a project) anywhere on the window.
   useEffect(() => {
-    if (!window.ambio?.pathForFile) return
+    if (!window.ambio?.openDroppedFiles) return
     const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes('Files')
     const onDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return
@@ -902,10 +941,8 @@ export default function App() {
     const onDrop = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
-      const file = event.dataTransfer?.files?.[0]
-      if (!file) return
-      const path = window.ambio.pathForFile(file)
-      if (path) void window.ambio.openPath(path)
+      const files = event.dataTransfer?.files
+      if (files?.length) void window.ambio.openDroppedFiles(Array.from(files))
     }
     window.addEventListener('dragover', onDragOver)
     window.addEventListener('drop', onDrop)
@@ -915,10 +952,10 @@ export default function App() {
     }
   }, [])
 
-  // File → Open Recent, from the native menu or the title-bar menu.
+  // The toolbar switcher and both File menus share the project open flow.
   useOpenRecent(projectId => {
     void (async () => {
-      const project = (await window.ambio?.listRecentProjects())?.find(candidate => candidate.id === projectId)
+      const project = await window.ambio?.getRecentProject(projectId)
       if (!project) return
       if (currentProject?.id === project.id) return
       if (currentProject) await closeProject()
@@ -927,9 +964,10 @@ export default function App() {
     })()
   })
 
+  let projectSurface: React.ReactNode = null
   if (projectSettingsFor) {
     const editingOpenProject = currentProject?.id === projectSettingsFor.id
-    return (
+    projectSurface = (
       <ErrorBoundary resetKey={`settings:${projectSettingsFor.id}`} leave={{ label: editingOpenProject ? 'Back to canvas' : 'Back to projects', onLeave: () => setProjectSettingsFor(null) }}>
         <ProjectSetupScreen
           key={projectSettingsFor.id}
@@ -964,27 +1002,51 @@ export default function App() {
   }
 
   // Project setup configuration screen (after folder picked, before indexing)
-  if (pendingSetup && currentProject?.id !== pendingSetup.id) {
-    return (
-      <ErrorBoundary resetKey={`setup:${pendingSetup.id}`} leave={{ label: 'Back to projects', onLeave: cancelSetup }}>
+  if (!projectSurface && pendingSetup && (currentProject?.id !== pendingSetup.id || mappingFromWorkbench)) {
+    const cancel = mappingFromWorkbench ? leaveMapping : cancelSetup
+    projectSurface = (
+      <ErrorBoundary resetKey={`setup:${pendingSetup.id}`} leave={{ label: mappingFromWorkbench ? 'Back to canvas' : 'Back to projects', onLeave: cancel }}>
         <ProjectSetupScreen
+          key={pendingSetup.id}
           baseConfig={pendingSetup}
-          onConfirm={confirmSetup}
-          onCancel={cancelSetup}
+          backLabel={mappingFromWorkbench ? 'Canvas' : 'Projects'}
+          onConfirm={mappingFromWorkbench ? updated => {
+            setPendingSetup(null)
+            setAgentSetupOpen(true)
+            void openProject(updated)
+          } : confirmSetup}
+          onCancel={cancel}
         />
       </ErrorBoundary>
     )
   }
+  if (projectSurface && !currentProject) return projectSurface
 
   // Keep the splash in index.html visible while we decide whether to resume.
   if (!currentProject && (!resumeChecked || firstRun)) {
     // The startup splash (index.html) stays up; on a first launch it says
     // what it is doing.
-    return <div className={firstRun ? 'ambio-resume-hold ambio-firstrun-hold' : 'ambio-resume-hold'} hidden />
+    return <div className={firstRun === 'installing' ? 'ambio-resume-hold ambio-firstrun-hold' : 'ambio-resume-hold'} hidden />
   }
 
   // Home screen when no project is open
   if (!currentProject) {
+    if (standaloneOpen) return (
+      <ReactFlowProvider>
+        <div className="ambio-standalone-code">
+          <WorkbenchTitleBar />
+          <div className="ambio-standalone-actions">
+            <button type="button" className="source-preview-button" onClick={() => useSourcePreviewStore.getState().hide()}>Projects</button>
+            <button type="button" className="source-preview-button" onClick={() => emitCommand('project.openFile')}>Open File…</button>
+          </div>
+          <div className="ambio-workspace">
+            <div id="ambio-code-workspace" className="ambio-code-workspace" />
+            <SourcePreviewHost layers={[]} onOpenNote={() => {}} canShowFileOnMap={() => false} />
+            <div className="ambio-workspace-overlays"><InterruptionLane /></div>
+          </div>
+        </div>
+      </ReactFlowProvider>
+    )
     return (
       <ErrorBoundary resetKey="home">
         <HomeScreen
@@ -1005,6 +1067,7 @@ export default function App() {
             openProject(completed)
           }}
         />
+        <InterruptionLane />
       </ErrorBoundary>
     )
   }
@@ -1018,16 +1081,18 @@ export default function App() {
   const needsAgentSetup = currentProject && initialJourneyProjectId === currentProject.id && (blankProject
     ? !blankAgentSetupComplete
     : !architectureIsAuthored && browsingWithoutAgent !== currentProject.id)
-  if (currentProject && (E2E_CONNECT || (!E2E_MODE && (agentSetupOpen || needsAgentSetup)))) {
-    return (
+  if (!projectSurface && (E2E_CONNECT || agentSetupOpen || (!E2E_MODE && needsAgentSetup))) {
+    const backFromAgent = mappingFromWorkbench ? leaveMapping : agentSetupOpen ? () => setAgentSetupOpen(false) : closeProject
+    projectSurface = (
       <ErrorBoundary resetKey={`connect:${currentProject.id}`} leave={agentSetupOpen
-        ? { label: 'Back to canvas', onLeave: () => setAgentSetupOpen(false) }
+        ? { label: 'Back to canvas', onLeave: backFromAgent }
         : { label: 'Back to projects', onLeave: () => { void closeProject() } }}>
         <ConnectAgentScreen
           project={currentProject}
           fileCount={getSourceGraphFileCount()}
           indexing={graphIndexing}
-          blankProject={blankProject}
+          blankProject={blankProject && !mappingFromWorkbench}
+          optionalMapping={mappingFromWorkbench}
           backLabel={agentSetupOpen ? '← Canvas' : '← Projects'}
           onComplete={() => {
             void window.ambio?.completeProjectLifecycle(currentProject.id, 'agentSetupCompletedAt')
@@ -1036,8 +1101,13 @@ export default function App() {
             setCompletedAgentSetupId(currentProject.id)
             setAgentSetupOpen(false)
           }}
-          onReview={() => { setBrowsingWithoutAgent(currentProject.id); setAgentSetupOpen(false) }}
+          onReview={() => {
+            setBrowsingWithoutAgent(currentProject.id)
+            setAgentSetupOpen(false)
+            setReviewActive(true)
+          }}
           onSkip={() => {
+            if (mappingFromWorkbench) { leaveMapping(); return }
             setBrowsingWithoutAgent(currentProject.id)
             setAgentSetupOpen(false)
             void window.ambio?.completeProjectLifecycle(currentProject.id, 'reviewCompletedAt')
@@ -1045,7 +1115,7 @@ export default function App() {
               .catch(error => raiseFailure('review-save', 'Could not save review completion', String(error)))
             setReviewActive(false)
           }}
-          onBack={agentSetupOpen ? () => setAgentSetupOpen(false) : closeProject}
+          onBack={backFromAgent}
         />
       </ErrorBoundary>
     )
@@ -1053,72 +1123,79 @@ export default function App() {
 
   const documentsPanel = documentsOpen && <DocumentsPanel onClose={() => setDocumentsOpen(false)} />
 
-  if (currentProject && reviewActive) {
-    return (
-      <ErrorBoundary resetKey={`review:${currentProject.id}`} leave={{ label: 'Back to projects', onLeave: () => { void closeProject() } }}>
+  if (!projectSurface && reviewActive) {
+    projectSurface = (
+      <ErrorBoundary resetKey={`review:${currentProject.id}`} leave={mappingFromWorkbench
+        ? { label: 'Back to canvas', onLeave: leaveMapping }
+        : { label: 'Back to projects', onLeave: () => { void closeProject() } }}>
         <ProjectReviewScreen
           project={currentProject}
           onFinishReview={() => {
             void window.ambio?.completeProjectLifecycle(currentProject.id, 'reviewCompletedAt')
-              .then(updated => setCurrentProject(current => current?.id === updated.id ? updated : current))
+              .then(updated => {
+                setCurrentProject(current => current?.id === updated.id ? updated : current)
+                if (useGraphStore.getState().currentProject?.id === updated.id) useGraphStore.setState({ currentProject: updated })
+              })
               .catch(error => raiseFailure('review-save', 'Could not save review completion', String(error)))
-            setReviewActive(false)
+            leaveMapping()
           }}
-          onBack={() => setBrowsingWithoutAgent(null)}
+          onBack={() => {
+            setBrowsingWithoutAgent(null)
+            if (mappingFromWorkbench) setAgentSetupOpen(true)
+          }}
         />
         {documentsPanel}
       </ErrorBoundary>
     )
   }
 
+  const unmapped = !activeMapSheetId && projectAwaitsMapping(currentProject, architectureIsAuthored)
   return (
+    <>
     <ReactFlowProvider>
-      <div style={{ display: 'flex', flexDirection: 'column', height: '100vh', overflow: 'hidden' }}>
+      <div className="ambio-project-workbench" data-covered={!!projectSurface || undefined}
+        ref={element => { if (element) element.inert = !!projectSurface }}>
         {/* Top toolbar */}
         <Toolbar
+          covered={!!projectSurface}
           onSearch={() => setSearchOpen(true)}
           onManageAgentConnections={() => emitCommand('agent.connect')}
         />
 
-        {/* Sheet rail + canvas area */}
-        <div style={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
-          {panels.sheetRail && <SheetRail />}
+        <div className="ambio-workspace" data-drawings-open={panels.sheetRail || undefined}>
+        {/* Keep the map measured and mounted while the editor is in front. */}
+        <div className="ambio-map-workspace" style={{ visibility: codeOpen ? 'hidden' : undefined }}
+          aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
+          <SheetRail open={panels.sheetRail} />
           <SheetMarkdown />
-          {/* The shared sidebar slot reserves one stable width for either panel. */}
-          <div data-tutorial-target="canvas" style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'var(--workbench-sidebar-inset, 0px)' }}>
+          {/* Follow the visible edge of the right sidebars, and of the properties panel, as they move. */}
+          <div data-tutorial-target="canvas" style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px))' }}>
           {/* REVISION 2: sheets are layers over the live canvas, not separate
               views - AmbioCanvas renders the base layer + active sheet overlay. */}
           <ErrorBoundary>
-            <AmbioCanvas />
+            <AmbioCanvas keepCenterOnResize />
           </ErrorBoundary>
+          {unmapped && <aside className="ambio-unmapped-project" aria-label="Unmapped project">
+            <div><strong>This project is unmapped</strong><p>Indexed source files are in Unsorted.</p></div>
+            <button type="button" className="source-preview-button" onClick={() => emitCommand('project.map')}>Map Project</button>
+          </aside>}
 
           {/* Beside the canvas, not inside it: the ghost that carries a node
               between the Floor and the unsorted bin must be able to appear
               without re-rendering the canvas that owns the drag. */}
           <BinDragGhostLayer />
 
-          {documentsPanel}
-
           {/* Paint servers every node references. Defined once; renders nothing. */}
           <PaperTextureDefs />
 
-          {/* Morning Delta - what changed while you weren't watching */}
-          <DeltaPanel />
+          {/* Review Changes: what each turn and commit changed, on the map and in the code */}
+          <ReviewChangesPanel placement="map" />
 
           {/* The architecture an agent proposed, for you to confirm */}
           <ArchitectureProposalPanel />
 
           {/* Detail panel (right side) */}
           {panels.detailPanel && <DetailPanel />}
-
-          {/* Search overlay */}
-          {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
-          {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
-
-          {/* The one surface anything is allowed to interrupt you through.
-              Everything below raises into it and renders nothing itself. */}
-          <InterruptionLane />
-
 
           {/* Raises a decision when an agent asks to override a runtime value */}
           <InjectConfirmBanner />
@@ -1142,14 +1219,28 @@ export default function App() {
           {/* Investigation Capture replay controls */}
           <ReplayBar />
 
-          {currentProject.id === TUTORIAL_PROJECT_ID && <TourCard />}
-          {currentProject.id === TUTORIAL_PROJECT_ID && <TourWelcome onSkip={() => { void closeProject() }} />}
-          {firstRun && <FirstRunCurtain onDone={() => setFirstRun(null)} />}
-
           </div>
         </div>
+        {/* The primary canvas supplies the editor's live notes and map actions;
+            its host portals here so the shell owns the workspace geometry. */}
+        <div id="ambio-code-workspace" className="ambio-code-workspace" hidden={!codeOpen} />
+        <div className="ambio-workspace-overlays" style={{ left: codeOpen ? 0 : 'var(--drawings-inset)' }}>
+          <InterruptionLane />
+        </div>
+        {!projectSurface && documentsPanel}
+        {searchOpen && <SearchBar onClose={() => setSearchOpen(false)} />}
+        {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
+        </div>
 
+        {currentProject.id === TUTORIAL_PROJECT_ID && <>
+          <TourMoveFile />
+          <TourCard />
+          <TourWelcome onSkip={() => { void closeProject() }} />
+          {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} />}
+        </>}
       </div>
     </ReactFlowProvider>
+    {projectSurface && <div className="ambio-project-surface">{projectSurface}</div>}
+    </>
   )
 }

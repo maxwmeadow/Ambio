@@ -119,3 +119,26 @@ func TestApplyMovesGeneratedInstanceNamesIntoSubtitles(t *testing.T) {
 		}
 	}
 }
+
+func TestApplyKeepsAnAuthoredRecordWhenDetectionDisappears(t *testing.T) {
+	database := applyFixture(t)
+	changes, err := Apply(database, "ws", "root", redis())
+	if err != nil || len(changes.Upserted) != 1 {
+		t.Fatalf("initial proposal: %+v, %v", changes, err)
+	}
+	id := changes.Upserted[0].ID
+	if _, err := db.RecordInfraEntries(database, []db.InfraRecordEntry{{
+		InfraID: id, Field: "resource.purpose", Value: []byte("\"Cache checkout sessions\""),
+		State: "planned", Source: "user", Author: "You",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	changes, err = Apply(database, "ws", "root", Result{})
+	if err != nil || len(changes.Removed) > 0 {
+		t.Fatalf("removed an authored resource: %+v, %v", changes, err)
+	}
+	record, err := db.GetInfraRecordEntries(database, "ws", id, false)
+	if err != nil || len(record) != 1 {
+		t.Fatalf("authored record: %+v, %v", record, err)
+	}
+}

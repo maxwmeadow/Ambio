@@ -1,7 +1,6 @@
 export function canvasReference(type: string, id: string, label: string): string {
   return `ambio://${type}/${encodeURIComponent(id)}?label=${encodeURIComponent(label)}`
 }
-export { workOrderHandoff } from '../../shared/workOrderHandoff.ts'
 /**
  * A reference's parts. Read with a pattern, not URL: the Chromium in
  * Electron 31 gives a custom scheme like ambio:// no host ("ambio://file/x"
@@ -39,96 +38,69 @@ export function referenceLines(reference: string): { start: number; end: number 
 export function messageReferences(selection: string): string[] {
   try { const refs = JSON.parse(selection); return Array.isArray(refs) ? refs.filter(ref => typeof ref === 'string') : [] } catch { return [] }
 }
-/**
- * Only a build changes anything, so only a build's answer waits for review; an
- * answered question or proposal is done. A turn sent before turns carried a
- * mode is read from its contract.
- */
-export function needsReview(message: { mode?: string; note?: string }): boolean {
-  return (message.mode ?? (message.note !== undefined ? turnRequest({ note: message.note }).mode : 'build')) === 'build'
-}
-
-export function inboxStatus(message: { status: string; agent?: string; deliveredTo?: string | null; leaseExpiresAt?: number; review?: { decision: string }; mode?: string; note?: string }, now = Date.now()): string {
-  if (message.status === 'answered') return !needsReview(message) ? 'Answered' : message.review?.decision === 'accepted' ? 'Accepted' : 'Ready for review'
+export function inboxStatus(message: { status: string; agent?: string; deliveredTo?: string | null; leaseExpiresAt?: number; review?: { decision: string } }, now = Date.now()): string {
+  if (message.status === 'answered') return message.review?.decision === 'accepted' ? 'Accepted' : 'Answered'
   if (message.status === 'cancelled') return 'Cancelled'
   if (message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > now) return `Picked up by ${message.agent || 'agent'}`
   if (message.review?.decision === 'reopened') return 'Changes requested, waiting for agent'
-  return message.leaseExpiresAt ? 'Available again, previous claim expired' : 'Waiting for an agent'
+  return 'Not started'
 }
 
 /**
  * Where a work order stands, for the inbox's stage filter: one bucket per
  * order, matching what inboxStatus says about it.
  */
-export type WorkOrderStage = 'waiting' | 'working' | 'review' | 'accepted' | 'answered' | 'cancelled'
+export type WorkOrderStage = 'waiting' | 'working' | 'accepted' | 'answered' | 'cancelled'
 
 export const WORK_ORDER_STAGES: Array<{ stage: WorkOrderStage; label: string }> = [
   { stage: 'waiting', label: 'Waiting' },
   { stage: 'working', label: 'Working' },
-  { stage: 'review', label: 'To review' },
   { stage: 'accepted', label: 'Accepted' },
   { stage: 'answered', label: 'Answered' },
   { stage: 'cancelled', label: 'Cancelled' },
 ]
 
-export function workOrderStage(message: { status: string; leaseExpiresAt?: number; review?: { decision: string }; mode?: string; note?: string }, now = Date.now()): WorkOrderStage {
-  if (message.status === 'answered') return !needsReview(message) ? 'answered' : message.review?.decision === 'accepted' ? 'accepted' : 'review'
+export function workOrderStage(message: { status: string; leaseExpiresAt?: number; review?: { decision: string } }, now = Date.now()): WorkOrderStage {
+  if (message.status === 'answered') return message.review?.decision === 'accepted' ? 'accepted' : 'answered'
   if (message.status === 'cancelled') return 'cancelled'
   if (message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > now) return 'working'
   return 'waiting'
 }
 
 export function workOrderStageCounts(messages: Array<Parameters<typeof workOrderStage>[0]>, now = Date.now()): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, review: 0, accepted: 0, answered: 0, cancelled: 0 }
+  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
   for (const message of messages) counts[workOrderStage(message, now)]++
   return counts
 }
 
 /**
- * What kind of work order this is (WORK send-dialog-modes). Asking, asking
- * for a plan and ordering a build are different contracts; the contract is
- * written into the order itself, so every host and agent reads it the same
- * way. A build says nothing extra: it is what a work order already is.
+ * What a turn is, as stored with it. There is no choice of mode
+ * (DECISIONS 2026-11-23): every turn the person sends is 'build', the agent
+ * working out from the request whether to answer, plan or change code, and
+ * what it may do is the agent's access level. 'propose' is a turn sent with
+ * /plan, which asks for a plan first and holds the agent to reading.
+ * 'ask' remains only for turns from before, and for Codex's /review.
  */
 export type WorkOrderMode = 'ask' | 'propose' | 'build'
 
-export const WORK_ORDER_MODES: Array<{ mode: WorkOrderMode; label: string; hint: string }> = [
-  { mode: 'ask', label: 'Ask', hint: 'A question: the agent answers and changes nothing' },
-  { mode: 'propose', label: 'Propose', hint: 'The agent draws a plan on a sheet and waits for you' },
-  { mode: 'build', label: 'Build', hint: 'The agent does the work' },
-]
-
-const MODE_CONTRACT: Record<WorkOrderMode, string> = {
-  ask: 'This is a question. Answer it in your reply; do not change code or the architecture map.',
-  // An agent left to "draw your plan" redrew systems the map already had, as
-  // empty top-level boxes. Start from the map, and draw only the change.
-  propose: 'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(rename) a system whose role changes; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
-  build: '',
-}
+/** How a turn is labelled in the conversation: only a /plan turn says what it was. */
+export const turnLabel = (mode: WorkOrderMode | undefined): string => mode === 'propose' ? 'Plan' : ''
 
 /** Contracts earlier versions wrote into turns, still recognised when reading them back. */
 const PAST_CONTRACTS: Partial<Record<WorkOrderMode, string[]>> = {
+  ask: ['This is a question. Answer it in your reply; do not change code or the architecture map.'],
   propose: [
+    'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(rename) a system whose role changes; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
     'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
     'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.'],
 }
 
-export function workOrderNote(mode: WorkOrderMode, note: string): string {
-  const contract = MODE_CONTRACT[mode]
-  return contract ? `${contract}\n\n${note}` : note
-}
-
-/**
- * A turn as the person wrote it: the request without the contract that was
- * written into it for the agent, and what kind of turn it was. A turn from
- * before turns carried their mode is read from its contract.
- */
 /**
  * What a mapping turn is, ahead of the brief. A Propose turn's usual contract
  * asks for a sheet; a mapping writes a proposed map with edit_systems, which
  * the user reviews, so it says that instead.
  */
-export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with update_work(note) BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not call start_work, reply_to_canvas, finish work, read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
+export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with edit_systems op note BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
 
 /**
  * Asks a mapping agent to narrate as it goes. Some agents (Codex in code mode)
@@ -146,10 +118,15 @@ export function requestText(text: string): string {
   return text.startsWith(MAPPING_CONTRACT) ? MAPPING_TITLE : text
 }
 
+/**
+ * A turn as the person wrote it, and what it was stored as. Turns from older
+ * versions carried a contract in their text; it is taken off here. A mapping
+ * turn reads as its title and is labelled as nothing in particular.
+ */
 export function turnRequest(message: { note: string; mode?: string }): { mode: WorkOrderMode; text: string } {
-  if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'propose', text: MAPPING_TITLE }
+  if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'build', text: MAPPING_TITLE }
   for (const mode of ['ask', 'propose'] as const) {
-    for (const contract of [MODE_CONTRACT[mode], ...(PAST_CONTRACTS[mode] ?? [])]) {
+    for (const contract of PAST_CONTRACTS[mode] ?? []) {
       const prefix = `${contract}\n\n`
       if (message.note.startsWith(prefix)) return { mode, text: message.note.slice(prefix.length) }
     }
@@ -195,7 +172,7 @@ export function conversations<T extends ConversationTurn>(messages: T[], now = D
 
 /** How many conversations stand at each stage, for the overview in the conversation menu. */
 export function conversationStageCounts(threads: Array<{ stage: WorkOrderStage }>): Record<WorkOrderStage, number> {
-  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, review: 0, accepted: 0, answered: 0, cancelled: 0 }
+  const counts: Record<WorkOrderStage, number> = { waiting: 0, working: 0, accepted: 0, answered: 0, cancelled: 0 }
   for (const thread of threads) counts[thread.stage]++
   return counts
 }

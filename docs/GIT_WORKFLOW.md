@@ -29,7 +29,9 @@ pull makes Api depend on Storage".
    secondary.
 3. **Git only when asked.** Nothing runs in the background except reading
    status and, when the popover opens, a fetch (which changes only
-   remote-tracking refs, never your files or branches).
+   remote-tracking refs, never your files or branches). Fetches prune, so a
+   branch deleted on the remote leaves the branch list and its local branch
+   shows as gone from the remote.
 4. **Never destructive by surprise.** Fast-forward pulls only until merge
    lands. No force push, no reset, no rebase, no branch deletion without a
    confirmation of its own that names what is lost.
@@ -53,13 +55,16 @@ bar, small-caps section labels with a rule and a count, and rail rows.
 
 1. **Title bar:** Source control, with ↻ Check for updates (spins while
    fetching), Reveal folder and Open in editor as icon buttons on the right.
+   Open in editor brings Ambio's Code workspace forward with its open tabs
+   and project explorer.
 2. **The branch is the switcher.** Under the title bar, the branch name with
    a ▾ opens the branch list in place under it (see *Switching branches*);
-   the same button closes it. Under the name, the folder (home written as
-   `~`), and an ON THE FLOOR tag when other checkouts are open.
-3. **Commit**, when there are changes: a message box (Ctrl+Enter commits)
-   and a full-width **✓ Commit N** for what is staged, or **Commit all N**
-   when nothing is, as an editor's source control does.
+   the same button closes it. When other checkouts are open, ON THE FLOOR
+   identifies the focused one.
+3. **Commit**, when there are changes: a message box grows with typed and
+   wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
+   Mac) commits. The full-width **✓ Commit N** commits what's staged, and
+   **Commit all N** appears when nothing is staged.
 4. **The one sync action**, a full-width button with its symbol (primary,
    or secondary under Commit while there are changes):
    **↓ Pull N commits**, **↑ Push N commits** or **Publish to origin**. When
@@ -67,18 +72,19 @@ bar, small-caps section labels with a rule and a count, and rail rows.
    only when there is nothing to press or it needs explaining: ✓ Up to date,
    ⚠ Diverged (needs a merge, so no button), Not published yet, No remote.
 5. **Staged changes** and **Changes:** a row per file with its name, folder,
-   the system it belongs to on the map and Git's letter (M, A, D, R, U, !
-   for a conflict). Clicking a file opens it in Ambio's editor. Row actions
-   show on hover: Stage (+), Unstage (-), and Discard, which asks first and
-   says when a file was never committed and cannot be brought back. Each
-   section has Stage all or Unstage all.
+   and Git's letter (M, A, D, R, U, ! for a conflict). A file's tooltip
+   includes its system on the map when available. Clicking an indexed file
+   opens it in Ambio's editor. Stage (+), Unstage (-), and Discard show on
+   hover or keyboard focus. Discard asks first and says when a file was never
+   committed and cannot be brought back. Each section has Stage all or
+   Unstage all.
 6. **Remote:** the upstream (`origin/main`), ↓/↑ counters (bold when
    non-zero) and when it was last checked.
 7. **Agents working in this checkout.**
 8. **Worktrees**, only when there are any, with the Off / Agents only / All
    lens beside the label: name, what it changes, its agent, and a row of
    icon buttons that brightens while the row is hovered or focused (show on the Floor, review, apply,
-   discard, folder, editor), each named in its tooltip. Discard asks inline
+   discard, folder, external editor), each named in its tooltip. Discard asks inline
    before anything is removed.
 
 Every icon button names itself in a label shown on hover and on keyboard
@@ -101,13 +107,18 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
   committed first: the name, where it is (on the Floor, in a worktree), how it
   stands against its upstream (↓/↑ counts, not published, gone from the
   remote), and when it was last committed with the commit's subject.
+- **Then one row per branch only on a remote**, such as a branch pushed from
+  another computer or opened on GitHub: its name without the remote, *on
+  origin*, and its last commit. A name on several remotes is listed once.
+  A fetch that finishes while the list is open lists the branches again.
 - **The row is the switch.** Clicking it switches the Floor to that branch, or
   for a branch open in another worktree shows that checkout instead (Git keeps
-  a branch in one worktree at a time). Switching and creating are refused with
+  a branch in one worktree at a time). A branch only on a remote is checked
+  out first as a local branch tracking it (`git switch --track`). Switching and creating are refused with
   uncommitted changes (DECISIONS 2026-10-20).
 - **Each row's own actions**, quiet until the row is hovered or focused: Copy
   name; for a worktree's branch, Review this branch and Reveal folder; for any
-  other branch, Delete branch…, which asks inline and uses `git branch -d`, so
+  other local branch, Delete branch…, which asks inline and uses `git branch -d`, so
   Git refuses a branch whose commits are on no other branch and Ambio says so
   rather than forcing.
 
@@ -155,8 +166,7 @@ local changes with Git edits disabled.
   current changes and inside the folder, and are passed as literal
   pathspecs. One index change runs per project at a time, apart from network
   syncs; hooks run, with no terminal to prompt on and a 2-minute limit.
-- The popover lists each file with its system on the map; see *The branch
-  popover*.
+- The popover lists each changed file and names its system in the tooltip.
 - Still to do: staging a whole system at once and marking changed files by
   system on the map; the conversation's agent drafting the message from the
   diff and the architectural summary; the commit journalled as one entry,
@@ -208,11 +218,10 @@ write.
   Recommendation: nothing in stage 3; every resolution an agent proposes is
   reviewed like a Build. Revisit once there is a record of how good the
   resolutions are.
-- **Q3. Map edits on a branch: where do they live?** Today a sheet or a moved
-  file belongs to the project, not the branch, so "map edits that disagree"
-  needs a record of which branch an edit was made on. Recommendation: stamp
-  map edits with the checkout they were made in (the journal already stamps
-  work sessions), and decide stage 3's map merge from that.
+- **Q3. Map edits on a branch: where do they live?** Answered 2026-11-24
+  (DECISIONS): each branch has its own map, a layer of authored edits over
+  the map of the branch it was cut from, and stage 3 merges the layers with
+  the code. Work: the *Branch maps* items in WORK.md.
 - **Q4. Pull when diverged:** offer merge (stage 3) or rebase too?
   Recommendation: merge only at first; rebase rewrites history and needs its
   own confirmation and explanation.

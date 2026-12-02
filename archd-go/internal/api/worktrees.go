@@ -193,9 +193,9 @@ func (s *Server) narrowLegacyProjection(
 		return "", fmt.Errorf("move the map onto %s: %w", canonical.Path, err)
 	}
 	log.Printf("api: the map moved onto %s (%d files kept, %d outside it left the map)", canonical.Path, kept, dropped)
-	folder.IndexedAt, folder.ClassifierVersion = whole.IndexedAt, whole.ClassifierVersion
+	folder.IndexedAt, folder.SemanticEvidenceVersion = whole.IndexedAt, whole.SemanticEvidenceVersion
 	existingByPath[normalizedRootPath(canonical.Path)] = folder
-	whole.IndexedAt, whole.ClassifierVersion = nil, 0
+	whole.IndexedAt, whole.SemanticEvidenceVersion = nil, 0
 	existingByPath[normalizedRootPath(whole.Path)] = whole
 	return folder.ID, nil
 }
@@ -236,9 +236,9 @@ func (s *Server) followCanonicalProjection(
 			return "", fmt.Errorf("move the Floor from %s to %s: %w", source.Path, target.Path, err)
 		}
 		log.Printf("api: the Floor moved from %s to %s (%d files)", source.Path, target.Path, movedFiles)
-		target.IndexedAt, target.ClassifierVersion = source.IndexedAt, source.ClassifierVersion
+		target.IndexedAt, target.SemanticEvidenceVersion = source.IndexedAt, source.SemanticEvidenceVersion
 		existingByPath[normalizedRootPath(canonicalPath)] = target
-		source.IndexedAt, source.ClassifierVersion = nil, 0
+		source.IndexedAt, source.SemanticEvidenceVersion = nil, 0
 		existingByPath[normalizedRootPath(source.Path)] = source
 		return target.ID, nil
 	}
@@ -272,6 +272,11 @@ func (s *Server) syncWorkspaceWorktrees(
 		if root.IsFocused && root.IsActive {
 			focusedPath = root.Path
 		}
+	}
+	// Whatever moves next, the map as it is now belongs to the branch the
+	// live tables hold.
+	if err := s.captureLiveBranch(sqlDB, workspaceID); err != nil {
+		log.Printf("[archd] capture branch map for %s: %v", workspaceID, err)
 	}
 	canonical, ok := canonicalGraphRoot(requestedPath, focusedPath, worktrees)
 	if !ok {
@@ -314,7 +319,7 @@ func (s *Server) syncWorkspaceWorktrees(
 		if known {
 			root.ID = prior.ID
 			root.IndexedAt = prior.IndexedAt
-			root.ClassifierVersion = prior.ClassifierVersion
+			root.SemanticEvidenceVersion = prior.SemanticEvidenceVersion
 			if options.SourceBoundariesReviewedAt == nil && prior.SourceBoundariesReviewedAt != nil {
 				root.IgnoredPaths = prior.IgnoredPaths
 				root.SourceBoundariesReviewedAt = prior.SourceBoundariesReviewedAt
@@ -382,12 +387,7 @@ func (s *Server) syncWorkspaceWorktrees(
 			// The first index of a large checkout takes minutes, and every
 			// sync meanwhile sees the root unindexed. Asking again would
 			// queue another full index after it, over and over.
-			s.mu.Lock()
-			running := s.rootSyncing[root.ID]
-			s.mu.Unlock()
-			if !running {
-				s.launchRootSync(sqlDB, root, true)
-			}
+			s.scheduleRootSync(sqlDB, root, true, false)
 		case reconcileExisting || headChanged || !prior.IsActive:
 			if known && prior.IsActive && !slices.Equal(prior.IgnoredPaths, root.IgnoredPaths) {
 				s.mu.Lock()
@@ -397,7 +397,9 @@ func (s *Server) syncWorkspaceWorktrees(
 				}
 				s.mu.Unlock()
 			}
-			s.launchRootSync(sqlDB, root, false)
+			// A lazy API open may already be catching up this exact checkout.
+			// Changed settings or checkout metadata must still run afterward.
+			s.scheduleRootSync(sqlDB, root, false, rootChanged)
 		}
 	}
 
@@ -426,6 +428,9 @@ func (s *Server) syncWorkspaceWorktrees(
 	if topologyChanged {
 		s.reloadRegistry()
 	}
+	if _, err := s.ensureBranchMaps(sqlDB, workspaceID); err != nil {
+		log.Printf("[archd] branch maps for %s: %v", workspaceID, err)
+	}
 	if rootsChanged {
 		s.hub.Broadcast("roots:changed", map[string]any{"workspaceId": workspaceID})
 	}
@@ -433,12 +438,18 @@ func (s *Server) syncWorkspaceWorktrees(
 }
 
 func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
+	s.scheduleRootSync(sqlDB, root, fullIndex, true)
+}
+
+func (s *Server) scheduleRootSync(sqlDB *sql.DB, root db.Root, fullIndex, queueWhileRunning bool) {
 	s.mu.Lock()
 	if s.rootSyncing[root.ID] {
-		pending := s.rootSyncPending[root.ID]
-		pending.root = root
-		pending.fullIndex = pending.fullIndex || fullIndex
-		s.rootSyncPending[root.ID] = pending
+		if queueWhileRunning {
+			pending := s.rootSyncPending[root.ID]
+			pending.root = root
+			pending.fullIndex = pending.fullIndex || fullIndex
+			s.rootSyncPending[root.ID] = pending
+		}
 		s.mu.Unlock()
 		return
 	}
@@ -472,7 +483,9 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			// Indexed by the sync that ran before this one was queued.
 			fullIndex = false
 		}
-		repositoryHeads := indexer.RepositoryHeads(root, s.cachedNestedRepositories(root))
+		mapChanged := fullIndex
+		repositories := s.cachedNestedRepositories(root)
+		repositoryHeads := indexer.RepositoryHeads(root, repositories)
 		checkpoint := true
 		if fullIndex {
 			// Cleared here, not when asked: a full index already under way
@@ -503,29 +516,36 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 			quiet := s.rootQuietReconcile[root.ID]
 			delete(s.rootQuietReconcile, root.ID)
 			s.mu.Unlock()
+			var changed int
 			var err error
 			if quiet {
-				_, err = indexer.ReconcileRootQuietly(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReconcileRootQuietly(sqlDB, s.hub, root, root.IgnoredPaths)
 			} else if force {
-				_, err = indexer.ReindexRootInPlace(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReindexRootInPlace(sqlDB, s.hub, root, root.IgnoredPaths)
 			} else if rescope {
-				_, err = indexer.ReconcileScope(sqlDB, s.hub, root, scopeFrom, root.IgnoredPaths)
+				changed, err = indexer.ReconcileScope(sqlDB, s.hub, root, scopeFrom, root.IgnoredPaths)
 			} else {
-				_, err = indexer.ReconcileRoot(sqlDB, s.hub, root, root.IgnoredPaths)
+				changed, err = indexer.ReconcileRoot(sqlDB, s.hub, root, root.IgnoredPaths)
 			}
 			if err != nil {
 				log.Printf("api: reconcile %s: %v", root.Path, err)
 				checkpoint = false
 			}
-			snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
-			needsCluster := snapshot != nil && len(snapshot.Files) > 0 &&
-				(len(snapshot.Systems) == 0 || root.ClassifierVersion < indexer.ClassifierVersion ||
-					indexer.NeedsRepositoryFrames(sqlDB, root))
-			if needsCluster {
-				if err := indexer.ClusterOnly(sqlDB, root); err != nil {
-					log.Printf("api: cluster-only %s: %v", root.Path, err)
+			mapChanged = changed > 0 || quiet || force || rescope || err != nil
+			if root.SemanticEvidenceVersion < indexer.SemanticEvidenceVersion {
+				if err := indexer.RefreshSemanticEvidence(sqlDB, root); err != nil {
+					log.Printf("api: refresh semantic evidence %s: %v", root.Path, err)
+				} else {
+					mapChanged = true
 				}
 			}
+		}
+		if root.IsPrimary {
+			changed, err := indexer.SyncRepositoryFrames(sqlDB, root.WorkspaceID, repositories)
+			if err != nil {
+				log.Printf("api: synchronize repository frames %s: %v", root.Path, err)
+			}
+			mapChanged = mapChanged || changed
 		}
 		if checkpoint {
 			if err := indexer.SaveIndexedRepositoryHeads(sqlDB, root, repositoryHeads); err != nil {
@@ -538,9 +558,15 @@ func (s *Server) launchRootSync(sqlDB *sql.DB, root db.Root, fullIndex bool) {
 		}
 		s.detectInfra(sqlDB, root)
 
-		snapshot, _ := db.GetCanvasSnapshot(sqlDB, root.WorkspaceID)
-		if snapshot != nil {
-			s.hub.BroadcastSnapshot(snapshot)
+		// Files a branch switch brought in take their place on the branch's
+		// map (it broadcasts when it places any), then the map is on file as
+		// the index left it.
+		s.applyPendingBranchFiles(sqlDB, root.WorkspaceID)
+		if err := s.captureLiveBranch(sqlDB, root.WorkspaceID); err != nil {
+			log.Printf("[archd] capture branch map for %s: %v", root.WorkspaceID, err)
+		}
+		if mapChanged {
+			s.hub.Broadcast("workspace:invalidate", map[string]string{"workspaceId": root.WorkspaceID})
 		}
 		s.invalidateCollisionCache(root.WorkspaceID)
 		s.hub.Broadcast("delta:ready", map[string]any{
@@ -621,6 +647,8 @@ func (s *Server) startWorktreeMonitor(
 		checkoutPoll := time.NewTicker(s.checkoutPoll)
 		defer checkoutPoll.Stop()
 		lastCheckouts := ""
+		var frameRootID string
+		var frameFolders []string
 		var debounce *time.Timer
 		var debounceC <-chan time.Time
 		defer func() {
@@ -679,7 +707,8 @@ func (s *Server) startWorktreeMonitor(
 			case <-checkoutPoll.C:
 				if floor, _, err := s.focusedRoot(sqlDB, workspaceID); err == nil {
 					moved := false
-					for _, repository := range s.cachedNestedRepositories(floor) {
+					repositories := s.cachedNestedRepositories(floor)
+					for _, repository := range repositories {
 						moved = indexer.NoteRepositoryHead(sqlDB, floor, repository) || moved
 					}
 					s.mu.RLock()
@@ -687,9 +716,24 @@ func (s *Server) startWorktreeMonitor(
 					s.mu.RUnlock()
 					if moved && !syncing {
 						s.launchRootSync(sqlDB, floor, false)
+					} else if floor.IsPrimary && !syncing &&
+						(floor.ID != frameRootID || !slices.Equal(frameFolders, repositories)) {
+						changed, err := indexer.SyncRepositoryFrames(sqlDB, workspaceID, repositories)
+						if err != nil {
+							log.Printf("api: synchronize repository frames %s: %v", floor.Path, err)
+						} else {
+							frameRootID, frameFolders = floor.ID, repositories
+							if changed {
+								s.hub.Broadcast("workspace:invalidate", map[string]string{"workspaceId": workspaceID})
+							}
+						}
 					}
 				}
 				lastCheckouts = s.pushCheckoutChanges(sqlDB, workspaceID, lastCheckouts)
+				// Edits through Ambio capture at once (broadcastMeaning); this
+				// catches what the indexer places on its own, every few seconds.
+				s.captureLiveBranchEvery(sqlDB, workspaceID, 10*time.Second)
+				s.detectBranchMerges(sqlDB, workspaceID)
 			case <-notGit:
 				if _, err := os.Stat(filepath.Join(anchorPath, ".git")); err != nil || !watch() {
 					continue

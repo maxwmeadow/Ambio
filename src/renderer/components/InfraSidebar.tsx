@@ -1,4 +1,5 @@
 import { Chevron } from './ui/Chevron'
+import { filesByStructure } from '../canvas/fileStructure'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePresence } from './ui/usePresence'
@@ -46,7 +47,7 @@ export function InfraSidebar() {
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const infraNodes = useGraphStore(s => s.infraNodes)
   const dependencies = useGraphStore(s => s.dependencies)
-  const files = useGraphStore(s => s.files)
+  const files = useGraphStore(s => filesByStructure(s.files))
   const systems = useGraphStore(s => s.systems)
   const floorLayouts = useGraphStore(s => s.floorLayouts)
   const contents = useGraphStore(s => s.infraContents)

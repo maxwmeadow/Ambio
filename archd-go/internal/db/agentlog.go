@@ -52,6 +52,12 @@ type AgentAction struct {
 	DurationMs int64    `json:"durationMs"`
 	Status     string   `json:"status"` // ok|error
 	Error      string   `json:"error,omitempty"`
+	// Mapping is set on an action a setup mapping run made; such work belongs
+	// to the mapping screen, never to the Floor. Not stored.
+	Mapping bool `json:"mapping,omitempty"`
+	// ThreadID is the conversation an agent Ambio runs made the call in, so
+	// the call moves that session's cursor. Not stored.
+	ThreadID string `json:"threadId,omitempty"`
 }
 
 // RecordAgentAction appends one action to the log.

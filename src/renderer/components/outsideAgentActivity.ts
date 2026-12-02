@@ -54,12 +54,14 @@ export function actionWorkItem(action: AgentAction): WorkItem {
     status: failed ? 'failed' : 'completed',
     ...(input ? { input } : {}),
     ...(failed ? { output: action.error || output || '' } : output ? { output } : {}),
-    ...(action.targets.length ? { targets: action.targets } : {}),
   }
 }
 
 /** Calls that are not steps: the connection announcement says nothing about the work. */
 const isStep = (action: AgentAction) => action.tool !== 'connect'
+
+/** Ambio chat runs inside Ambio and shows its own steps in its own conversation: never outside work. */
+const AMBIO_CHAT = 'ambio-chat'
 
 /** Work an outside agent did with no conversation: one agent, one stretch of activity. */
 export interface OutsideActivity {
@@ -81,7 +83,7 @@ const OUTSIDE_GAP_MS = 15 * 60_000
  */
 export function outsideActivity(actions: readonly AgentAction[], windows: readonly RunWindow[], shownSessions: ReadonlySet<string>): OutsideActivity[] {
   const loose = actions
-    .filter(action => isStep(action) && !ranByAmbio(action, windows) && !(action.sessionId && shownSessions.has(action.sessionId)))
+    .filter(action => isStep(action) && action.agent !== AMBIO_CHAT && !ranByAmbio(action, windows) && !(action.sessionId && shownSessions.has(action.sessionId)))
     .sort((a, b) => a.ts - b.ts || a.id - b.id)
   const open = new Map<string, OutsideActivity>()
   const groups: OutsideActivity[] = []

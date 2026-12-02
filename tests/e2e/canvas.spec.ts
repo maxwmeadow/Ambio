@@ -1,8 +1,10 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { skipAgentGuides } from './agentGuides'
+import { skipAgentGuides, agentMenu } from './agentGuides'
+import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
 import { canvasComponentCounts, canvasViewportSettled } from './canvasComponentCounts'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
+import { dictationWav } from '../../electron/dictation'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
@@ -64,7 +66,7 @@ async function revealFileNode(nodeId: string) {
     }, nodeId)
     expect(relPath, `missing E2E file ${nodeId}`).not.toBeNull()
     await page.keyboard.press('ControlOrMeta+K')
-    const search = page.getByRole('textbox', { name: 'Search the map' })
+    const search = page.getByRole('textbox', { name: 'Search the project' })
     await search.fill(relPath!)
     await page.getByRole('option').first().click()
     await expect(node).toBeAttached()
@@ -86,13 +88,32 @@ async function revealFileNode(nodeId: string) {
   return node
 }
 
-test.beforeEach(async () => {
+// Tests that send a message need an agent Ambio runs (DECISIONS 2026-11-16).
+const SENDS_A_MESSAGE = new Set([
+  'a map change the code disagrees with offers the work order that makes it match',
+  'the inbox is a conversation: follow-ups stay together and other conversations are a menu away',
+  'a message goes as written; /plan asks for a plan first, for that message only',
+  '/worktree configures an eligible new conversation',
+])
+const DICTATION_TEST = 'dictation opens and releases the microphone, preserving the draft on cancellation or silence'
+const LIVE_DICTATION_TEST = 'dictation shows words while recording and only commits them on finish'
+
+test.beforeEach(async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
   const isolated = isolatedHome()
   e2eHome = isolated.home
+  const args = ['.']
+  if (testInfo.title === DICTATION_TEST || testInfo.title === LIVE_DICTATION_TEST) {
+    const audio = testInfo.title === LIVE_DICTATION_TEST
+      // The opening of whisper.cpp's JFK sample at the revision in build-dictation.mjs.
+      ? join(__dirname, '../fixtures/dictation-jfk.wav')
+      : join(isolated.home, 'silence.wav')
+    if (testInfo.title === DICTATION_TEST) writeFileSync(audio, dictationWav(new Int16Array(16_000)))
+    args.push('--use-fake-device-for-media-stream', `--use-file-for-fake-audio-capture=${audio}%noloop`)
+  }
   app = await electron.launch({
-    args: ['.'],
-    env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
+    args,
+    env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
   page = await app.firstWindow()
   await skipAgentGuides(page)
@@ -284,6 +305,330 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
+test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
+  const workspace = page.locator('.ambio-workspace')
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const collapse = drawings.getByRole('button', { name: 'Collapse Drawings' })
+  const expand = drawings.getByRole('button', { name: 'Expand Drawings' })
+  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+  const infra = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const canvasFrame = () => canvas.evaluate(element => {
+    const { left, width } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { left, width, center: (width / 2 - transform.e) / transform.a, zoom: transform.a }
+  })
+  const initial = await canvasFrame()
+  const left = (await workspace.boundingBox())!.x
+  const header = (await drawings.locator('header').first().boundingBox())!
+  const expectCenteredToggle = async (toggle: Locator, slotRight: number) => {
+    const slot = (await drawings.locator('.ambio-sheet-rail__toggle-slot').boundingBox())!
+    const button = (await toggle.boundingBox())!
+    const icon = (await toggle.locator('svg').boundingBox())!
+    expect(slot.x + slot.width).toBeCloseTo(slotRight, 1)
+    expect(slot.y).toBe(header.y)
+    expect(slot.height).toBe(header.height)
+    expect(button.x + button.width / 2).toBeCloseTo(slot.x + slot.width / 2, 1)
+    expect(button.y + button.height / 2).toBeCloseTo(slot.y + slot.height / 2, 1)
+    expect(icon.x + icon.width / 2).toBeCloseTo(button.x + button.width / 2, 1)
+    expect(icon.y + icon.height / 2).toBeCloseTo(button.y + button.height / 2, 1)
+  }
+  await expectCenteredToggle(collapse, initial.left)
+
+  await collapse.focus()
+  await page.keyboard.press('Enter')
+  const closing = await workspace.evaluateHandle(element => {
+    const animation = element.getAnimations().find(
+      animation => animation instanceof CSSTransition && animation.transitionProperty === '--drawings-inset',
+    )!
+    animation.pause()
+    animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+    return animation
+  })
+  const middle = await canvasFrame()
+  expect(middle.left).toBeGreaterThan(left + 5)
+  expect(middle.left).toBeLessThan(initial.left - 5)
+  expect(middle.left + middle.width).toBeCloseTo(initial.left + initial.width, 0)
+  expect((await infraTab.boundingBox())!.x).toBeCloseTo(middle.left, 0)
+  await expect(expand).toBeFocused()
+  await expect(expand).toHaveAttribute('aria-expanded', 'false')
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toHaveCount(0)
+  await closing.evaluate(animation => animation.finish())
+  await closing.dispose()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(left)
+  await expect.poll(async () => {
+    const frame = await canvasFrame()
+    return Math.round(Math.abs(frame.center - initial.center) * frame.zoom)
+  }).toBe(0)
+  expect((await canvasFrame()).zoom).toBe(initial.zoom)
+  await expectCenteredToggle(expand, left + header.height)
+  expect((await infraTab.boundingBox())!.x).toBe(left)
+
+  await infraTab.click()
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(left)
+  await expect(expand).toBeVisible()
+  await expect(collapse).toHaveCount(0)
+  await expand.click()
+  await expect.poll(async () => (await canvasFrame()).left).toBe(initial.left)
+  await expect.poll(async () => (await infra.boundingBox())?.x).toBe(initial.left)
+  await expect(drawings.getByRole('button', { name: /The Floor/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+  await expect(infra).toBeHidden()
+
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await collapse.click()
+  expect((await canvasFrame()).left).toBe(left)
+  await page.reload()
+  await expect(expand).toBeVisible()
+  await expect(infraTab).toBeVisible()
+  expect((await canvasFrame()).left).toBe(left)
+
+  await expand.click()
+  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+  const palette = canvas.locator('.ambio-sheet-palette')
+  await expect(palette).toBeVisible()
+  await collapse.click()
+  const expandBounds = (await expand.boundingBox())!
+  expect((await palette.boundingBox())!.x).toBeGreaterThan(expandBounds.x + expandBounds.width)
+  await expand.click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', 'sheet_runtime')
+})
+
+test('keeps the same map point centered as the right sidebar stack changes width', async () => {
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const frame = () => canvas.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { width, x: (width / 2 - transform.e) / transform.a,
+      y: (height / 2 - transform.f) / transform.a, zoom: transform.a }
+  })
+  const before = await frame()
+  const expectSameView = async (widthMatches: (width: number) => boolean) => {
+    await expect.poll(async () => {
+      const view = await frame()
+      return {
+        unexpectedWidth: widthMatches(view.width) ? null : { before: before.width, now: view.width }, zoom: view.zoom,
+        horizontalOffset: Math.round(Math.abs(view.x - before.x) * view.zoom),
+        verticalOffset: Math.round(Math.abs(view.y - before.y) * view.zoom),
+      }
+    }).toEqual({ unexpectedWidth: null, zoom: before.zoom, horizontalOffset: 0, verticalOffset: 0 })
+  }
+
+  const messageAgent = page.getByRole('button', { name: 'Message agent', exact: true })
+  const agent = page.getByRole('complementary', { name: 'Agent inbox' })
+  const opening = await messageAgent.evaluateHandle(async button => {
+    const workbench = button.closest('.ambio-project-workbench')!
+    const animation = new Promise<Animation>(resolve => {
+      const observer = new MutationObserver(() => {
+        const transition = workbench.getAnimations().find(item => item instanceof CSSTransition &&
+          item.transitionProperty === '--workbench-agent-visible-width')
+        if (transition) { observer.disconnect(); transition.pause(); resolve(transition) }
+      })
+      observer.observe(workbench, { attributeFilter: ['style'] })
+    })
+    ;(button as HTMLElement).click()
+    return animation
+  })
+  await opening.evaluate(animation => {
+    animation.currentTime = Number(animation.effect!.getComputedTiming().duration) / 2
+  })
+  await expectSameView(width => width < before.width - 50)
+  const midway = await frame()
+  // Release the script-seeked fill before exercising a real closing animation.
+  await opening.evaluate(animation => animation.finish())
+  await opening.dispose()
+  await expectSameView(width => width < midway.width - 5)
+
+  const opened = await frame()
+  const handle = (await agent.getByRole('separator', { name: 'Resize the agent panel' }).boundingBox())!
+  const resizeY = handle.y + handle.height / 2
+  await page.mouse.move(handle.x + handle.width / 2, resizeY)
+  await page.mouse.down()
+  await page.mouse.move(handle.x - 60, resizeY)
+  await page.mouse.up()
+  await expectSameView(width => width < opened.width)
+  const resized = await frame()
+
+  const terminal = page.getByRole('button', { name: 'Terminal', exact: true })
+  await terminal.click()
+  await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeVisible()
+  await expect(agent).toBeVisible()
+  await expectSameView(width => width < resized.width)
+  await expect.poll(() => page.locator('.ambio-project-workbench').evaluate(element =>
+    element.getAnimations().filter(animation => animation instanceof CSSTransition).length,
+  )).toBe(0)
+
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const railWidth = (await drawings.boundingBox())!.width
+  const stacked = await frame()
+  const rightSidebars = page.locator('.ambio-workbench-sidebars')
+  const rightBounds = await rightSidebars.boundingBox()
+  await drawings.getByRole('button', { name: 'Collapse Drawings' }).click()
+  await expectSameView(width => width === stacked.width + railWidth)
+  expect(await rightSidebars.boundingBox()).toEqual(rightBounds)
+  await drawings.getByRole('button', { name: 'Expand Drawings' }).click()
+  await expectSameView(width => width === stacked.width)
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
+  await expect(canvas).toBeHidden()
+  await terminal.click()
+  await expect(page.getByRole('complementary', { name: 'Terminal', exact: true })).toBeHidden()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
+  await expectSameView(width => width === resized.width)
+  await messageAgent.click()
+  await expectSameView(width => width === before.width)
+
+  // The Floor keeps its framing if the sidebar changes while a sheet is active.
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await drawings.getByRole('button', { name: 'Runtime Draft', exact: true }).click()
+  await expect(canvas).toHaveAttribute('data-active-sheet', /.+/)
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  await messageAgent.click()
+  await expect(agent).toBeVisible()
+  await expect.poll(async () => (await frame()).width).toBe(resized.width)
+  await drawings.getByRole('button', { name: /The Floor/ }).click()
+  await expectSameView(width => width === resized.width)
+  await agent.getByRole('button', { name: 'Close agent inbox' }).click()
+  await expectSameView(width => width === before.width)
+})
+
+test('infrastructure properties lead with service details and open their source', async () => {
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    store.setState({
+      infraDetailsWorkspaceId: 'demo',
+      infraSidebarOpen: true,
+      infraNodes: [...state.infraNodes, {
+        id: 'dynamo', workspaceId: 'demo', name: 'Amazon DynamoDB', category: 'database', service: 'aws/dynamodb',
+        provider: 'aws', status: 'confirmed', detectedBy: { evidence: [{ signal: 'import', ref: 'boto3' }] },
+      }],
+      infraContents: [{
+        id: 'orders', workspaceId: 'demo', infraId: 'dynamo', kind: 'table', name: 'Orders', source: 'parser',
+        detail: { partitionKey: 'customerId (string)', sortKey: 'placedAt (number)' },
+        evidence: 'src/renderer/canvas/AmbioCanvas.tsx:3',
+      }],
+      infraRequirements: [{ id: 'env', infraId: 'dynamo', name: 'ORDERS_TABLE', kind: 'env', present: false }],
+      dependencies: [...state.dependencies, {
+        id: 'writes-orders', workspaceId: 'demo', dst: 'dynamo', dstType: 'infra', src: 'file_canvas', srcType: 'file',
+        dependencyType: 'WRITES', targetItem: 'Orders', status: 'confirmed',
+      }],
+    })
+  })
+  await page.locator('[data-infra-row="dynamo"]').click()
+  const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
+  await expect(panel.getByRole('heading', { name: 'Tables', exact: true })).toBeVisible()
+  await expect(panel.getByText('customerId (string), placedAt (number)', { exact: true })).toBeVisible()
+  await expect(panel.getByText('1 writer', { exact: true })).toBeVisible()
+  await expect(panel.getByText('ORDERS_TABLE', { exact: true })).toBeHidden()
+  await expect(panel.getByText('boto3', { exact: true })).toBeHidden()
+  const subtitle = panel.getByRole('textbox', { name: 'Subtitle' })
+  await expect(subtitle).toBeHidden()
+  await panel.getByText('Resource settings', { exact: true }).click()
+  await expect(subtitle).toBeVisible()
+  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeHidden()
+  await panel.getByText('Code relationships', { exact: true }).click()
+  await expect(panel.getByRole('heading', { name: 'Written by (1)' })).toBeVisible()
+  const source = panel.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:3' })
+  await expect(source).toBeHidden()
+  await panel.locator('summary').getByText('Orders', { exact: true }).click()
+  await expect(panel.getByText('customerId (string)', { exact: true })).toBeVisible()
+  await expect(panel.getByText('placedAt (number)', { exact: true })).toBeVisible()
+  await source.click()
+  const editor = page.getByRole('region', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
+  await expect(editor.locator('.source-preview-line-highlighted')).toHaveCount(1)
+})
+
+test('a host an agent planned shows what to set up, and a developer corrects and confirms it', async () => {
+  const sections = [{
+    kind: 'variable', title: 'Variables to set', item: 'variable', fields: [
+      { key: 'purpose', label: 'What it is for', type: 'text', layer: 'type' },
+      { key: 'pointsTo', label: 'Points to', type: 'text', layer: 'type' },
+      { key: 'secret', label: 'Secret', type: 'boolean', layer: 'type' },
+    ],
+  }]
+  const fields = [
+    { key: 'platform.deploys', label: 'What triggers a deploy', type: 'text', group: 'Settings', layer: 'type' },
+    { key: 'platform.region', label: 'Region', type: 'text', group: 'Settings', layer: 'type' },
+    { key: 'railway/platform.project', label: 'Railway project', type: 'text', group: 'Provider', layer: 'service' },
+  ]
+  const plan = {
+    infraId: 'railway-record', field: 'platform.deploys', environment: 'staging', revision: 1, value: 'Push to main',
+    state: 'planned', author: 'codex', source: 'agent', updatedAt: 1780000000000,
+  }
+  const entries = [plan]
+  const settingWrites: unknown[] = []
+  const itemWrites: unknown[] = []
+  await page.route(/\/api\/infra\/railway-record\/record\?/, async route => {
+    const request = route.request()
+    if (request.method() === 'POST') {
+      const { items } = request.postDataJSON()
+      settingWrites.push(...items)
+      entries.unshift({ ...plan, ...items[0], revision: 2, source: 'user', author: 'You' })
+      await route.fulfill({ json: { sections, fields, entries: [entries[0]] } })
+      return
+    }
+    const history = new URL(request.url()).searchParams.has('history')
+    await route.fulfill({ json: { sections, fields, entries: history ? entries : [entries[0]] } })
+  })
+  await page.route(/\/api\/infra\/railway-record\/contents$/, async route => {
+    itemWrites.push(route.request().postDataJSON())
+    await route.fulfill({ json: { items: [] } })
+  })
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    store.setState({
+      infraDetailsWorkspaceId: 'demo',
+      infraSidebarOpen: true,
+      infraNodes: [...state.infraNodes, {
+        id: 'railway-record', workspaceId: 'demo', name: 'Railway', category: 'platform', provider: 'railway',
+        service: 'railway/platform', status: 'confirmed',
+      }],
+      infraContents: [{
+        id: 'mongo-uri', workspaceId: 'demo', infraId: 'railway-record', kind: 'variable', name: 'MONGODB_URI', source: 'agent',
+        detail: { purpose: 'Connects the API to its database', pointsTo: 'MongoDB', _by: { purpose: 'codex', pointsTo: 'codex' } },
+      }],
+    })
+  })
+  await page.locator('[data-infra-row="railway-record"]').click()
+  const panel = page.getByRole('complementary', { name: 'Infrastructure properties' })
+
+  // What every host has: the variables to set, filled by the agent.
+  const variables = panel.getByRole('region', { name: 'Variables to set' })
+  await variables.locator('summary').getByText('MONGODB_URI', { exact: true }).click()
+  await expect(variables.locator('dd').filter({ hasText: 'Connects the API to its database' })).toContainText('by codex')
+  await variables.getByRole('button', { name: 'Edit MONGODB_URI' }).click()
+  await variables.getByRole('combobox', { name: 'Secret', exact: true }).selectOption('Yes')
+  await variables.getByRole('textbox', { name: 'Points to', exact: true }).fill('')
+  await variables.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect.poll(() => itemWrites).toEqual([{
+    workspaceId: 'demo', source: 'user',
+    items: [{ kind: 'variable', name: 'MONGODB_URI', detail: { pointsTo: null, secret: true } }],
+  }])
+
+  // The type's settings: the agent's plan, and what nobody has written yet.
+  const settings = panel.getByRole('region', { name: 'Settings', exact: true })
+  await expect(settings.getByText('staging, planned by codex')).toBeVisible()
+  await expect(settings.getByRole('button', { name: 'Record Region' })).toBeVisible()
+  await settings.getByRole('button', { name: 'Edit What triggers a deploy for staging' }).click()
+  await expect(settings.getByRole('textbox', { name: 'What triggers a deploy', exact: true })).toHaveValue('Push to main')
+  await settings.getByRole('combobox', { name: 'Status', exact: true }).selectOption('confirmed')
+  await settings.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(settings.getByText('staging, confirmed by you')).toBeVisible()
+  expect(settingWrites).toEqual([{
+    field: 'platform.deploys', environment: 'staging', revision: 1, value: 'Push to main', state: 'confirmed',
+  }])
+
+  // What the provider adds on top of the type.
+  await expect(panel.getByRole('region', { name: 'Provider', exact: true }).getByRole('button', { name: 'Record Railway project' })).toBeVisible()
+  await panel.getByText('History of settings', { exact: true }).click()
+  await expect(panel.getByText('staging, planned by codex')).toBeVisible()
+})
+
 test('a host holding nothing stays in the sidebar until it is shown on the map', async () => {
   const before = await page.evaluate(() => {
     const store = (window as any).__ambioGraphStore
@@ -391,6 +736,80 @@ test('steps through canvas nesting without moving the camera', async () => {
   await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
 })
 
+test('navigates the canvas from the minimap in lasso mode', async () => {
+  const canvas = page.locator('.react-flow')
+  const minimap = canvas.locator('.ambio-canvas-minimap')
+  const svg = minimap.locator('svg')
+  const frame = () => canvas.evaluate(element => {
+    const { width, height } = element.getBoundingClientRect()
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return { width, zoom: transform.a, x: (width / 2 - transform.e) / transform.a,
+      y: (height / 2 - transform.f) / transform.a }
+  })
+  const pointAt = (x: number, y: number, toScreen = false) => svg.evaluate((element, point) => {
+    const matrix = (element as SVGSVGElement).getScreenCTM()!
+    const result = new DOMPoint(point.x, point.y).matrixTransform(point.toScreen ? matrix : matrix.inverse())
+    return { x: result.x, y: result.y }
+  }, { x, y, toScreen })
+  const expectCenter = async (point: { x: number; y: number }, zoom: number) => {
+    await expect.poll(async () => {
+      const view = await frame()
+      return Math.hypot(view.x - point.x, view.y - point.y) * zoom
+    }).toBeLessThan(0.5)
+    await expect.poll(canvasZoom).toBeCloseTo(zoom, 5)
+  }
+
+  await page.getByRole('button', { name: 'Lasso Select' }).click()
+  const box = (await minimap.boundingBox())!
+  const click = { x: Math.round(box.x + box.width * 0.7), y: Math.round(box.y + box.height * 0.4) }
+  const initialZoom = await canvasZoom()
+  const clickTarget = await pointAt(click.x, click.y)
+  await page.mouse.click(click.x, click.y)
+  await expectCenter(clickTarget, initialZoom)
+
+  const wheel = { x: Math.round(box.x + box.width * 0.58), y: Math.round(box.y + box.height * 0.56) }
+  await page.mouse.move(wheel.x, wheel.y)
+  const zoomTarget = await pointAt(wheel.x, wheel.y)
+  await page.mouse.wheel(0, -100)
+  await expectCenter(zoomTarget, initialZoom * 1.15)
+
+  const zoomOut = { x: wheel.x - 20, y: wheel.y + 9 }
+  const zoomOutTarget = await pointAt(zoomOut.x, zoomOut.y)
+  await svg.evaluate(async (element, point) => {
+    const scroll = () => element.dispatchEvent(new WheelEvent('wheel', {
+      bubbles: true, cancelable: true, clientX: point.x, clientY: point.y, deltaY: 100,
+    }))
+    scroll()
+    await new Promise(requestAnimationFrame)
+    scroll()
+  }, zoomOut)
+  await expectCenter(zoomOutTarget, initialZoom / 1.15)
+
+  const before = await frame()
+  const start = await pointAt(before.x + before.width / before.zoom * 0.1, before.y, true)
+  const startX = Math.round(start.x), startY = Math.round(start.y)
+  const grabPoint = await pointAt(startX, startY)
+  const outsideX = Math.round(box.x - 24), outsideY = startY + 10
+  const endPoint = await pointAt(outsideX, outsideY)
+  const dragTarget = { x: before.x + endPoint.x - grabPoint.x, y: before.y + endPoint.y - grabPoint.y }
+  const viewBox = await svg.getAttribute('viewBox')
+  await page.mouse.move(startX, startY)
+  await page.mouse.down()
+  await page.mouse.move(outsideX, outsideY, { steps: 8 })
+  await expect(minimap).toHaveAttribute('data-dragging', 'true')
+  await expect(svg).toHaveAttribute('viewBox', viewBox!)
+  await expectCenter(dragTarget, before.zoom)
+  await page.mouse.up()
+  await expect(minimap).not.toHaveAttribute('data-dragging', 'true')
+  await expectCenter(dragTarget, before.zoom)
+  await expect(canvas.locator('.react-flow__selection')).toHaveCount(0)
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(0)
+
+  await minimap.press('ArrowRight')
+  await expectCenter({ x: dragTarget.x + before.width / before.zoom * 0.2, y: dragTarget.y }, before.zoom)
+})
+
 test('scrolls equally spaced depth ticks and commits only the destination of a fast flick', async () => {
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   const snapshot = canvasScaleFixture({ entities: 210, visibleSystems: 30, depth: 30 })
@@ -488,7 +907,7 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
   await expect(depth).toHaveAttribute('max', '3')
   await page.keyboard.press('ControlOrMeta+K')
-  const search = page.getByRole('textbox', { name: 'Search the map' })
+  const search = page.getByRole('textbox', { name: 'Search the project' })
   await search.fill('Scale System 0')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
@@ -501,6 +920,232 @@ test('keeps distant subtrees out of Flow when revealing loaded nesting', async (
   await expect.poll(() => page.evaluate(canvasComponentCounts)).toMatchObject({ canonicalNodes: 7000, minimapWrappers: 0 })
   await expect.poll(async () => (await page.evaluate(canvasComponentCounts)).flowNodes).toBeLessThanOrEqual(21)
   await expect(viewport).toHaveAttribute('style', camera!)
+})
+
+test('an agent cursor stays one size on screen while the file keeps its outline at any zoom', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  const target = snapshot.files[12]
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await expect(depth).toHaveAttribute('max', '3')
+  await depth.press('End')
+  await expect(depth).toHaveValue('3')
+  await page.keyboard.press('ControlOrMeta+K')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('module-12.ts')
+  await page.getByRole('option').first().click()
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+
+  const file = page.locator(`.react-flow__node[data-id="${target.id}"]`)
+  const tag = page.getByRole('button', { name: /^Claude(, .+)?: Reading module-12\.ts$/ })
+  const viewport = page.locator('.react-flow__viewport')
+  const zoom = () => viewport.evaluate(element => new DOMMatrix(getComputedStyle(element).transform).a)
+  const measure = async () => (await file.boundingBox())!.width
+  const read = (itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'activity-scale-test', agent: 'claude-code', at: Date.now(), itemId, phase: 'running', targets: [{ path, operation: 'read' }],
+  }), { path: target.path, itemId })
+  const nudge = async (key: '+' | '-') => {
+    const before = await zoom()
+    await page.keyboard.press(key === '+' ? 'ControlOrMeta+=' : 'ControlOrMeta+-')
+    await expect.poll(zoom).not.toBe(before)
+    await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  }
+
+  await expect(file).toBeVisible()
+  for (let attempt = 0; await measure() < 165 && attempt < 12; attempt++) await nudge('+')
+  await read('close')
+  await expect(tag).toBeVisible()
+  await expect(file.locator('.ambio-agent-file-scan')).toHaveCSS('animation-name', 'ambio-agent-file-scan')
+  await expect(page.getByText('READ', { exact: true })).toHaveCount(0)
+  // The cursor settles on the card it reads.
+  const card = (await file.boundingBox())!
+  await expect.poll(async () => {
+    const dot = (await page.locator('.ambio-agent-cursor__dot').boundingBox())!
+    return dot.x > card.x && dot.x < card.x + card.width && dot.y > card.y && dot.y < card.y + card.height
+  }).toBe(true)
+  // A new cursor pops in where it is; measure it once it has arrived.
+  await expect(page.locator('.ambio-agent-cursor')).toHaveCSS('opacity', '1')
+  const close = (await tag.boundingBox())!
+  expect(close.height).toBeGreaterThan(16)
+  expect(close.height).toBeLessThan(26)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-close.png') })
+
+  for (let attempt = 0; await measure() >= 72 && attempt < 12; attempt++) await nudge('-')
+  await read('overview')
+  await expect(file.locator('.ambio-agent-file-outline')).toHaveCSS('stroke-width', '1px')
+  await expect(file.locator('.ambio-agent-file-scan')).toBeHidden()
+  await expect(tag).toBeVisible()
+  expect(Math.abs((await tag.boundingBox())!.height - close.height)).toBeLessThan(1.5)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-overview.png') })
+
+  const bounds = (await file.boundingBox())!
+  await page.mouse.move(bounds.x + bounds.width / 2, bounds.y + bounds.height / 2)
+  for (let attempt = 0; attempt < 35; attempt++) await page.mouse.wheel(0, 100)
+  await expect.poll(zoom).toBeCloseTo(0.02, 3)
+  await read('min-zoom')
+  await expect(file.locator('.ambio-agent-file-outline')).toBeAttached()
+  await expect(tag).toBeVisible()
+  expect(await measure()).toBeLessThan(10)
+  await expect(depth).toHaveValue('3')
+
+  // When the turn ends the cursor says so and leaves.
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'activity-scale-test', agent: 'claude-code', at: Date.now(), itemId: 'end', targets: [], ended: true,
+  }))
+  await expect(page.getByRole('button', { name: /^Claude(, .+)?: Done$/ })).toBeVisible()
+  await expect(page.locator('.ambio-agent-cursor')).toHaveCount(0, { timeout: 5000 })
+
+  await page.evaluate(id => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'file:deleted', payload: { id } }), target.id)
+  // No label on the card: the cursor says what an agent did.
+  await expect(file.locator('.ambio-living-file-telemetry__badge')).toHaveCount(0)
+  await expect(file.locator('.ambio-living-file-telemetry__border')).toHaveCSS('box-shadow', 'none')
+})
+
+test('hidden reads fold down out of the cursor\'s bubble as one card, and an agent off screen waits at the edge', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.fill('1')
+  await expect(depth).toHaveValue('1')
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  const read = (index: number, itemId: string) => page.evaluate(({ path, itemId }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'hidden-reads', agent: 'codex', at: Date.now(), itemId, targets: [{ path, operation: 'read' }],
+  }), { path: snapshot.files[index].path, itemId })
+
+  // Two systems deep and collapsed: the file's card folds down out of the
+  // cursor's own bubble, and nothing is drawn on the systems.
+  await read(12, 'first')
+  const fold = page.locator('.ambio-agent-cursor__tag .ambio-agent-cursor__fold')
+  await expect(fold).toHaveAttribute('data-open', 'true')
+  await expect(fold).toContainText('Scale System 1 › Scale System 2')
+  await expect(fold).toContainText('module-12.ts')
+  await expect(page.locator('.ambio-agent-peek, .ambio-agent-cursors__ripple')).toHaveCount(0)
+  await read(13, 'second')
+  await read(14, 'third')
+  await expect(fold).toHaveCount(1)
+  await expect(fold).toContainText('module-14.ts')
+  // The first read plays alone; the two after it land together, one card with a count.
+  await expect(fold).toContainText('2 files')
+  // The reading scan runs over the code lines, not the whole card.
+  const code = (await fold.locator('.ambio-agent-peek__code').boundingBox())!
+  const scan = (await fold.locator('.ambio-agent-peek__scan').boundingBox())!
+  expect(scan.x).toBeGreaterThanOrEqual(code.x - 0.5)
+  expect(scan.x + scan.width).toBeLessThanOrEqual(code.x + code.width + 0.5)
+  await page.screenshot({ path: testInfo.outputPath('agent-cursor-hidden-fold.png') })
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 6000 })
+
+  const viewport = page.locator('.react-flow__viewport')
+  const camera = () => viewport.getAttribute('style')
+  const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
+  // Drag empty canvas near an edge, clear of the systems in the middle.
+  const drag = async (dx: number) => {
+    const x = dx > 0 ? canvas.x + 60 : canvas.x + canvas.width - 80, y = canvas.y + canvas.height * 0.72
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y, { steps: 8 })
+    await page.mouse.up()
+    await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  }
+  const cursor = page.locator('.ambio-agent-cursor')
+  const tag = page.getByRole('button', { name: /^Codex(, .+)?: / })
+
+  // Off screen: an arrow at the edge. Clicking it goes there.
+  await drag(canvas.width * 0.9)
+  await expect(cursor).toHaveAttribute('data-edge', 'true')
+  const away = await camera()
+  await tag.click()
+  await expect.poll(camera).not.toBe(away)
+  await expect(cursor).toHaveAttribute('data-edge', 'false')
+
+})
+
+test('a hidden file\'s card opens only once the cursor has landed, and the next move waits for it to close', async () => {
+  test.setTimeout(90000)
+  const snapshot = canvasScaleFixture({ entities: 21, visibleSystems: 3, depth: 3 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.fill('1')
+  await page.keyboard.press('ControlOrMeta+0')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
+  const step = (index: number, itemId: string, operation: string) => page.evaluate(({ path, itemId, operation }) => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'in-order', agent: 'codex', at: Date.now(), itemId, targets: [{ path, operation }],
+  }), { path: snapshot.files[index].path, itemId, operation })
+  const fold = page.locator('.ambio-agent-cursor__tag .ambio-agent-cursor__fold')
+  const dot = page.locator('.ambio-agent-cursor__dot')
+  const tag = page.getByRole('button', { name: /^Codex(, .+)?: / })
+
+  // Read, then edit something else at once, as a fast agent does.
+  await step(12, 'read', 'read')
+  await step(3, 'edit', 'edit')
+  await expect(fold).toHaveAttribute('data-open', 'true')
+  // Open means landed: the cursor is still while its card is down.
+  const first = (await dot.boundingBox())!
+  await page.waitForTimeout(200)
+  const second = (await dot.boundingBox())!
+  expect(Math.abs(first.x - second.x) + Math.abs(first.y - second.y)).toBeLessThan(1)
+  // And it has not set off for the edit: it is still on the read.
+  await expect(tag).toHaveAttribute('aria-label', /module-12\.ts/)
+  // The card folds shut, then the cursor moves on.
+  await expect(fold).toHaveAttribute('data-open', 'false', { timeout: 4000 })
+  await expect(tag).toHaveAttribute('aria-label', /module-3\.ts/, { timeout: 4000 })
+})
+
+test('panning the map never moves a cursor that is thinking in the open, nor draws it a trail', async () => {
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().applyAgentFileStep({
+    workspaceId: 'demo', threadId: 'still', agent: 'codex', at: Date.now(), itemId: 'th', targets: [], thought: 'Planning the change',
+  }))
+  const dot = page.locator('.ambio-agent-cursor__dot')
+  await expect(page.locator('.ambio-agent-cursor')).toHaveAttribute('data-placed', 'true')
+  await page.waitForTimeout(1500)
+  const before = (await dot.boundingBox())!
+  const canvas = (await page.locator('[data-ambio-canvas]').first().boundingBox())!
+  // Round and round, as with WASD held.
+  const x = canvas.x + 60, y = canvas.y + canvas.height * 0.8
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (const [dx, dy] of [[120, 0], [120, -80], [0, -80], [0, 0], [80, 40]]) await page.mouse.move(x + dx, y + dy, { steps: 6 })
+  const during = (await dot.boundingBox())!
+  const trail = await page.locator('.ambio-agent-cursors__trace').count()
+  await page.mouse.up()
+  expect(Math.abs(during.x - before.x) + Math.abs(during.y - before.y)).toBeLessThan(2)
+  expect(trail).toBe(0)
+})
+
+test('arrow keys pan the focused canvas and leave focused controls alone', async () => {
+  const canvas = page.getByRole('group', { name: 'Map canvas', exact: true })
+  const pane = canvas.locator('.react-flow__pane')
+  const camera = () => canvas.locator('.react-flow__viewport').evaluate(element => {
+    const transform = new DOMMatrixReadOnly(getComputedStyle(element).transform)
+    return { x: transform.e, y: transform.f, zoom: transform.a }
+  })
+  const empty = await pane.evaluate(element => {
+    const box = element.getBoundingClientRect()
+    for (const y of [box.top + 20, box.bottom - 20]) {
+      for (const x of [box.left + 20, box.left + box.width / 2]) {
+        if (document.elementFromPoint(x, y) === element) return { x, y }
+      }
+    }
+    throw new Error('No exposed canvas pane to click')
+  })
+  await page.mouse.click(empty.x, empty.y)
+  await page.getByRole('button', { name: 'Lasso Select' }).hover()
+  await expect(canvas).toBeFocused()
+
+  const before = await camera()
+  await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => (await camera()).x).toBeLessThan(before.x)
+  expect(await camera()).toMatchObject({ y: before.y, zoom: before.zoom })
+  await page.keyboard.down('ArrowUp')
+  await expect.poll(async () => (await camera()).y).toBeGreaterThan(before.y + 8)
+  await page.keyboard.up('ArrowUp')
+
+  const afterPan = await camera()
+  const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveValue('0')
+  expect(await camera()).toEqual(afterPan)
 })
 
 test('WASD follows pointer ownership through stationary overlays and ignores text editing', async () => {
@@ -802,80 +1447,15 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   }
 
   const assertTopFlow = async (traceId: string) => {
-    const overlay = page.locator('.ambio-living-flow-overlay')
-    const flow = overlay.locator('.ambio-living-flow')
-    await expect(flow).toHaveCount(1)
-    await expect(flow).toHaveAttribute('data-living-flow-source', 'file_systemnode')
-    await expect(flow).toHaveAttribute('data-living-flow-target', 'file_filenode')
-    await expect(page.locator('.react-flow')).toBeVisible()
-    // The edited file sits inside a collapsed system: the system names it on
-    // its lower-right rail instead of popping the card out over its title.
-    await expect(page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')).toContainText('EDITED')
+    // Both files sit inside the same collapsed system. No line is drawn
+    // between files nobody can see (contract, Living relationships), and no
+    // card pops off the system: cards belong to an agent's cursor. The
+    // system's own edge says something inside changed.
+    await expect(page.locator('.ambio-living-inspection-layer').first()).toBeVisible()
     await expect(
       page.locator('.react-flow__node[data-id="file_systemnode"] .ambio-living-file-signal'),
     ).toHaveCount(0)
-    await expect.poll(() => overlay.evaluate(element => getComputedStyle(element).zIndex))
-      .toBe('2147483000')
-    // The route is drawn faintly while the pulse travels it; it leaves with
-    // the flow (the flow count returns to zero below), never as wiring.
-    await expect(flow.locator('.ambio-living-flow__track')).toHaveCount(1)
-    await expect.poll(() => flow.locator('.ambio-living-flow__pulse').evaluate(
-      path => (path as SVGGeometryElement).getTotalLength(),
-    )).toBeGreaterThan(0)
-    const renderedBoundaryHit = await flow.locator('.ambio-living-flow__pulse').evaluate(path => {
-      const geometry = path as SVGGeometryElement
-      const endpoint = geometry.getPointAtLength(geometry.getTotalLength())
-      const screenMatrix = geometry.getScreenCTM()
-      if (!screenMatrix) throw new Error('living flow has no screen transform')
-      const screenEndpoint = new DOMPoint(endpoint.x, endpoint.y).matrixTransform(screenMatrix)
-      const target = document.querySelector<HTMLElement>(
-        '.react-flow__node[data-id="file_filenode"]',
-      )
-      // A semantically hidden target is deliberately absent from the DOM. The
-      // overlay still routes to its canonical geometry; unit geometry tests
-      // cover that boundary exactly, while this E2E verifies the live route
-      // remains painted and identifies the virtualized target.
-      if (!target) return { virtualized: true, edgeDistance: null, projectsOntoBoundary: false }
-      const rect = target.getBoundingClientRect()
-      const edgeDistance = Math.min(
-        Math.abs(screenEndpoint.x - rect.left),
-        Math.abs(screenEndpoint.x - rect.right),
-        Math.abs(screenEndpoint.y - rect.top),
-        Math.abs(screenEndpoint.y - rect.bottom),
-      )
-      const projectsOntoBoundary =
-        (screenEndpoint.x >= rect.left - 1 && screenEndpoint.x <= rect.right + 1) ||
-        (screenEndpoint.y >= rect.top - 1 && screenEndpoint.y <= rect.bottom + 1)
-      return { virtualized: false, edgeDistance, projectsOntoBoundary }
-    })
-    if (!renderedBoundaryHit.virtualized) {
-      expect(renderedBoundaryHit.edgeDistance).toBeLessThanOrEqual(1)
-      expect(renderedBoundaryHit.projectsOntoBoundary).toBe(true)
-    }
-    await expect.poll(() => flow.locator('.ambio-living-flow__pulse').evaluate(path =>
-      getComputedStyle(path).animationTimingFunction
-    )).toBe('linear')
-    await expect.poll(() => page.evaluate(activeTraceId => {
-      const diagnostics = (window as unknown as {
-        __ambioLivingFlowLog?: Array<{
-          traceId: string
-          stage: string
-          paintAttempt?: number
-        }>
-      }).__ambioLivingFlowLog ?? []
-      const trace = diagnostics.filter(entry => entry.traceId === activeTraceId)
-      return {
-        scheduled: trace.filter(entry => entry.stage === 'renderer-scheduled').length,
-        paintStarts: trace.filter(entry => entry.stage === 'paint-start').length,
-        attempts: trace
-          .filter(entry => entry.stage === 'paint-start')
-          .map(entry => entry.paintAttempt),
-      }
-    }, traceId)).toEqual({
-      scheduled: 1,
-      paintStarts: 1,
-      attempts: [1],
-    })
+    await expect(page.locator('.ambio-living-flow-overlay .ambio-living-flow')).toHaveCount(0)
     await expect.poll(() => page.locator('.react-flow__node').count()).toBeGreaterThanOrEqual(baselineNodeCount)
     await expect(page.getByText('This view hit an error and stopped drawing.')).toHaveCount(0)
     expect(pageErrors, `page errors after ${traceId}`).toEqual([])
@@ -888,14 +1468,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   await continuousInspectionLayer.evaluate(element => {
     element.setAttribute('data-choreography-instance', 'origin-window')
   })
-  await expect(
-    page.locator('.ambio-living-window-label[data-living-window-label="file_filenode"]'),
-  ).toContainText('IMPACT', { timeout: 2_500 })
-  await expect(continuousInspectionLayer).toHaveAttribute(
-    'data-choreography-instance',
-    'origin-window',
-  )
-  await expect(page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')).toHaveCount(0)
   await expect(continuousInspectionLayer).toHaveAttribute(
     'data-choreography-instance',
     'origin-window',
@@ -905,9 +1477,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
 
   await emitUpdate('E2E-LIVING-2', 155)
   await assertTopFlow('E2E-LIVING-2')
-  await expect(
-    page.locator('.ambio-living-window-label[data-living-window-label="file_filenode"]'),
-  ).toContainText('IMPACT', { timeout: 2_500 })
   await expect(page.locator('.ambio-living-flow')).toHaveCount(0, { timeout: 4_000 })
   await expect(page.locator('.react-flow')).toBeVisible()
   await expect.poll(() => page.locator('.react-flow__node').count()).toBe(baselineNodeCount)
@@ -915,7 +1484,6 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
   // Simulate a delayed JavaScript expiry timer. CSS animations may finish
   // independently, but an active signal must never go blank or leave its
   // inspection system visually empty while state is still active.
-  await expect(page.locator('.ambio-living-window-label')).toHaveCount(0, { timeout: 3_000 })
   await page.evaluate(() => {
     const graphStore = (window as unknown as {
       __ambioGraphStore: {
@@ -932,13 +1500,8 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
       },
     })
   })
-  const delayedSignal = page.locator('.ambio-living-window-label[data-living-window-label="file_systemnode"]')
-  await expect(delayedSignal).toContainText('EDITED')
   await page.waitForTimeout(1_700)
-  await expect(delayedSignal).toBeVisible()
-  await expect.poll(() => delayedSignal.evaluate(element =>
-    Number(getComputedStyle(element.parentElement!).opacity) * Number(getComputedStyle(element).opacity)
-  )).toBeGreaterThan(0.9)
+  await expect(page.locator('.ambio-agent-peek')).toHaveCount(0)
   await expect.poll(visibleNodeCount).toBeGreaterThanOrEqual(baselineVisibleNodeCount)
   for (const layer of await page.locator('.ambio-living-inspection-layer').all()) {
     await expect.poll(() => layer.evaluate(element =>
@@ -956,7 +1519,7 @@ test('keeps repeated hidden-node flows above every canvas node without clearing 
     }).__ambioGraphStore
     graphStore.setState({ nodeFx: {} })
   })
-  await expect(delayedSignal).toHaveCount(0)
+  await expect(page.locator('.ambio-agent-peek')).toHaveCount(0)
   await expect.poll(visibleNodeCount).toBe(baselineVisibleNodeCount)
   expect(pageErrors).toEqual([])
 })
@@ -1105,7 +1668,7 @@ test('presents project navigation as a desktop workbench launcher', async () => 
   await expect(openCodebase).toBeVisible()
   await expect(page.getByText('Draw it, and your agent builds it')).toBeVisible()
   await expect(page.getByText('Agents show you the plan first')).toBeVisible()
-  await expect(page.getByText('Review changes on the map')).toBeVisible()
+  await expect(page.getByText('See what every turn changed')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open logs' })).toHaveCount(0)
   await expect(page.locator('button button')).toHaveCount(0)
 
@@ -1354,12 +1917,12 @@ test('uses two-step agent setup for blank projects without changing codebase set
   const openCanvas = page.getByRole('button', { name: /Open canvas/ })
   await expect(openCanvas).toBeDisabled()
   await page.getByRole('button', { name: 'Copy check' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('verifyOnly true')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain('get_architecture')
   const checkPrompt = await app.evaluate(({ clipboard }) => clipboard.readText())
-  expect(checkPrompt).toContain('verifyOnly true')
-  expect(checkPrompt).toContain('expectedWorkspaceId "demo"')
+  expect(checkPrompt).toContain('"Ambio Canvas Fixture"')
+  expect(checkPrompt).toContain('Do not change anything')
   agentVerified = true
-  await expect(page.getByText('Inbox access verified')).toBeVisible({ timeout: 5_000 })
+  await expect(page.getByText('Ambio access verified')).toBeVisible({ timeout: 5_000 })
   await expect(openCanvas).toBeEnabled()
   await openCanvas.click()
   await expect(page.locator('button button')).toHaveCount(0)
@@ -1669,7 +2232,9 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   })
   await page.mouse.move(pointerStart!.x, pointerStart!.y)
   await page.mouse.down()
-  await page.mouse.move(pointerStart!.x + 42, pointerStart!.y + 28, { steps: 12 })
+  // Right, where the frame has room: a child dragged past its frame's edge
+  // compresses the frame's interior instead (containment shrinks inward).
+  await page.mouse.move(pointerStart!.x + 42, pointerStart!.y, { steps: 12 })
   const [dragSamples, liveDragBox] = await Promise.all([
     draggedNode.evaluate(() => {
       const state = window as typeof window & {
@@ -1689,12 +2254,12 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
   expect(dragSamples.length).toBeGreaterThan(2)
   for (let index = 1; index < dragSamples.length; index++) {
     // A controlled scene rebuild used to restore the persisted position on
-    // alternating frames. A deliberate right/down drag may never move back.
+    // alternating frames. A deliberate rightward drag may never move back.
     expect(dragSamples[index].x).toBeGreaterThanOrEqual(dragSamples[index - 1].x - 0.5)
     expect(dragSamples[index].y).toBeGreaterThanOrEqual(dragSamples[index - 1].y - 0.5)
   }
   expect(liveDragBox!.x).toBeGreaterThan(dragBox!.x + 25)
-  expect(liveDragBox!.y).toBeGreaterThan(dragBox!.y + 15)
+  expect(Math.abs(liveDragBox!.y - dragBox!.y)).toBeLessThan(1)
   deferNextLayoutResponse = true
   await page.mouse.up()
   await expect.poll(() => proposalLayoutSaves).toBe(2)
@@ -2024,10 +2589,18 @@ test('preserves tokenized app chrome geometry and toolbar interaction states', a
 })
 
 test('searches the project index and navigates to a keyboard-selected file', async () => {
-  await page.getByRole('button', { name: 'Search' }).click()
+  const toolbar = page.locator('.ambio-toolbar')
+  const searchButton = toolbar.getByRole('button', { name: 'Search the project', exact: true })
+  const terminalButton = toolbar.getByRole('button', { name: 'Terminal', exact: true })
+  const mapBounds = (await searchButton.boundingBox())!
+  const terminalBounds = (await terminalButton.boundingBox())!
+  expect(terminalBounds.x - mapBounds.x - mapBounds.width).toBeCloseTo(5, 0)
+  await toolbar.getByRole('button', { name: 'Code', exact: true }).click()
+  expect(await searchButton.boundingBox()).toEqual(mapBounds)
+  await searchButton.click()
 
-  const searchDialog = page.getByRole('dialog', { name: 'Search the map' })
-  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the map' })
+  const searchDialog = page.getByRole('dialog', { name: 'Search the project' })
+  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the project' })
   const searchWindow = searchDialog
   await expect(searchDialog).toBeVisible()
   await expect(searchInput).toBeFocused()
@@ -2069,15 +2642,22 @@ test('searches the project index and navigates to a keyboard-selected file', asy
   await searchInput.press('Enter')
 
   await expect(searchDialog).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true')
   const selectedNode = page.locator(`.react-flow__node[data-id="${fileId}"]`)
   await expect(selectedNode).toBeVisible()
   await expect(selectedNode).toHaveClass(/selected/)
 
   await page.keyboard.press('ControlOrMeta+K')
-  await expect(page.getByRole('dialog', { name: 'Search the map' })).toBeVisible()
-  await expect(page.getByRole('textbox', { name: 'Search the map' })).toBeFocused()
+  await expect(page.getByRole('dialog', { name: 'Search the project' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Search the project' })).toBeFocused()
   await page.keyboard.press('Escape')
-  await expect(page.getByRole('dialog', { name: 'Search the map' })).toHaveCount(0)
+  await expect(page.getByRole('dialog', { name: 'Search the project' })).toHaveCount(0)
+
+  await page.setViewportSize({ width: 900, height: 700 })
+  const compactBounds = await searchButton.boundingBox()
+  await expect(searchButton).toBeInViewport()
+  await toolbar.getByRole('button', { name: 'Code', exact: true }).click()
+  expect(await searchButton.boundingBox()).toEqual(compactBounds)
 })
 
 test('⌘K finds systems, infrastructure and symbols, and a symbol opens its source', async () => {
@@ -2086,8 +2666,8 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
     lineStart: 3, lineEnd: 6, relPath: 'src/renderer/canvas/AmbioCanvas.tsx',
   }] } }))
   await page.keyboard.press('ControlOrMeta+K')
-  const searchDialog = page.getByRole('dialog', { name: 'Search the map' })
-  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the map' })
+  const searchDialog = page.getByRole('dialog', { name: 'Search the project' })
+  const searchInput = searchDialog.getByRole('textbox', { name: 'Search the project' })
   await searchInput.fill('mcp')
   const results = searchDialog.getByRole('option')
   await expect(results.first()).toContainText('MCP Server')
@@ -2102,14 +2682,15 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   const symbol = searchDialog.getByRole('option', { name: /renderCanvas/ })
   await expect(symbol).toContainText('function')
   await symbol.click()
-  const source = page.getByRole('dialog', { name: /^renderCanvas in / })
+  const source = page.getByRole('region', { name: /^renderCanvas in / })
   await expect(source).toBeVisible()
   await expect(source).toContainText('export function renderCanvas()')
   await expect(page.locator('.react-flow__node[data-id="file_canvas"]')).toBeAttached()
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
 
-  // Sheets are found too, under their own heading, and Enter opens one.
+  // A sheet found from Code brings its drawing into view.
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
   await page.keyboard.press('ControlOrMeta+K')
   await searchInput.fill('runtime')
   const sheet = searchDialog.getByRole('option', { name: /Runtime Draft/ })
@@ -2122,6 +2703,12 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   await expect(rail.getByRole('button', { name: 'Runtime Draft', exact: true })).toHaveAttribute('aria-current', 'page')
   await rail.getByRole('button', { name: /^The Floor/ }).click()
   await expect(rail.getByRole('button', { name: /^The Floor/ })).toHaveAttribute('aria-current', 'page')
+
+  await page.getByRole('button', { name: 'Code', exact: true }).click()
+  await page.keyboard.press('ControlOrMeta+K')
+  await searchInput.fill('Checkout timeout')
+  await searchDialog.getByRole('option', { name: /Checkout timeout/ }).click()
+  await expect(page.getByRole('region', { name: 'Investigation replay: Checkout timeout' })).toBeVisible()
 })
 
 test('opens saved investigations and controls replay through the workbench transport', async () => {
@@ -2277,13 +2864,23 @@ test('keeps canvas utility chrome screen-sized, legible, and interactive', async
 test('sheet rows expand independently, toggle extra layers and expose contextual actions', async () => {
   const draft = { id: 'sheet_second', workspaceId: 'demo', name: 'Offline Scene Replay with a readable two line title', purpose: '', kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 1, updatedAt: 1 }
   let deleted = false
+  let deleteAttempts = 0
   await page.route(/\/api\/sheets\/sheet_second(?:\?|$)/, async route => {
     const method = route.request().method()
     if (method === 'PUT') {
       draft.name = route.request().postDataJSON().name; draft.revision++
       await route.fulfill({ json: draft }); return
     }
-    if (method === 'DELETE') { deleted = true; await route.fulfill({ json: { ok: true } }); return }
+    if (method === 'DELETE') {
+      deleteAttempts++
+      if (deleteAttempts === 1) {
+        await route.fulfill({ status: 500, body: 'Could not delete the sheet. Try again.' })
+        return
+      }
+      deleted = true
+      await route.fulfill({ json: { ok: true } })
+      return
+    }
     await route.fulfill({ json: { sheet: draft, planned: [], plannedEdges: [], elements: [], annotations: [], layouts: [], removals: [] } })
   })
   await page.evaluate(sheet => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'sheet:upserted', payload: sheet }), draft)
@@ -2322,10 +2919,26 @@ test('sheet rows expand independently, toggle extra layers and expose contextual
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toBeVisible()
   await expect(rail.getByRole('group', { name: 'Contents of Offline Replay', exact: true })).toBeVisible()
   await expect(runtime).toHaveAttribute('aria-current', 'page')
-  await rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true }).click()
+  const actions = rail.getByRole('button', { name: 'Actions for Offline Replay', exact: true })
+  await actions.click()
   menu = page.getByRole('menu', { name: 'Actions for Offline Replay', exact: true })
-  page.once('dialog', dialog => dialog.accept())
-  await menu.getByRole('menuitem', { name: 'Delete sheet…' }).click()
+  const deleteItem = menu.getByRole('menuitem', { name: 'Delete sheet…' })
+  await deleteItem.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Delete sheet?' })
+  await expect(dialog).toHaveAccessibleDescription('Offline Replay and its contents will be permanently deleted.')
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(dialog).toHaveCount(0)
+  await expect(actions).toBeFocused()
+  expect(deleteAttempts).toBe(0)
+
+  await actions.click()
+  await deleteItem.click()
+  const confirmDelete = dialog.getByRole('button', { name: 'Delete sheet', exact: true })
+  await confirmDelete.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Could not delete the sheet. Try again.')
+  await expect(confirmDelete).toBeEnabled()
+  await confirmDelete.click()
   await expect.poll(() => deleted).toBe(true)
   await expect(rail.getByRole('button', { name: 'Offline Replay', exact: true })).toHaveCount(0)
   await expect(runtime).toHaveAttribute('aria-current', 'page')
@@ -2337,6 +2950,7 @@ test('preserves sheet rail hierarchy, layer visibility, and Floor navigation', a
   const runtime = rail.getByRole('button', { name: 'Runtime Draft', exact: true })
   const expand = rail.getByRole('button', { name: 'Expand Runtime Draft' })
 
+  await expect(rail.locator('.ambio-sheet-rail__titlebar')).toHaveText('Drawings')
   await expect(rail.getByText('Live model', { exact: true })).toBeVisible()
   await expect(rail.getByText('Overlay sheets', { exact: true })).toBeVisible()
   await expect(rail.getByText('STR', { exact: true })).toHaveCount(0)
@@ -2413,7 +3027,7 @@ test('uses the shared workbench dialog system without dropping form behavior', a
   // Fit their common system so both files are actually in the camera. Fitting
   // each file in turn leaves the first one offscreen once navigation is correct.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Canvas Renderer')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Canvas Renderer')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const storeFile = page.locator('.react-flow__node[data-id="file_store"]')
@@ -2481,10 +3095,9 @@ test('uses the shared workbench dialog system without dropping form behavior', a
   await selectionActions.getByRole('button', { name: 'Message agent', exact: true }).click()
   const agentDialog = page.getByRole('complementary', { name: 'Agent inbox' })
   await expect(agentDialog.getByRole('textbox', { name: 'Instruction for your agent' })).toBeVisible()
-  // Addressed inbox routing: a send creates a work order the user hands to a
-  // chat of their choosing, instead of asking any agent to drain the queue.
+  // Only an agent Ambio runs takes a message; with none found, there is nothing to send to.
   await expect(agentDialog).toContainText('Talk to your agent')
-  await expect(agentDialog.getByRole('button', { name: 'Send to inbox' })).toBeDisabled()
+  await expect(agentDialog.getByRole('button', { name: 'Choose an agent', exact: true })).toBeDisabled()
   await page.screenshot({path:'test-results/inbox-empty.png'})
   await agentDialog.getByRole('button', { name: 'Close agent inbox' }).click()
   await expect(agentDialog).toHaveCount(0)
@@ -2552,15 +3165,14 @@ test('opens the categorized infrastructure browser from the infrastructure sideb
 test('double-clicking a file opens its code; its properties are on the right-click menu', async () => {
   const node = await revealFileNode('file_canvas')
   await node.dblclick({ position: { x: 12, y: 12 }, force: true })
-  const editor = page.getByRole('dialog', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
+  const editor = page.getByRole('region', { name: 'src/renderer/canvas/AmbioCanvas.tsx in src/renderer/canvas/AmbioCanvas.tsx' })
   await expect(editor.locator('.cm-content')).toContainText('export function renderCanvas()')
   // The file itself was opened: nothing is highlighted, and it starts at the top.
-  await expect(editor.locator('.source-preview-location')).toHaveText('7 lines')
   await expect(editor.locator('.source-preview-line-highlighted')).toHaveCount(0)
   await expect(editor.locator('.source-preview-statusline')).toContainText('Ln 1, Col 1')
   await expect(page.getByRole('complementary', { name: 'File properties' })).toHaveCount(0)
   await expect(node).toHaveClass(/selected/)
-  await editor.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(editor).toHaveCount(0)
 
 
@@ -2577,32 +3189,34 @@ test('double-clicking a file opens its code; its properties are on the right-cli
 
   // With the whole file open and nothing selected, Ask agent attaches the file itself, once,
   // even though it is also selected on the map.
-  await editor.getByRole('button', { name: 'Ask agent' }).click()
-  await expect(editor).toBeHidden()
+  await editor.locator('.cm-content').click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Code', exact: true }).getByRole('menuitem', { name: /^Ask Agent About This/ }).click()
+  await expect(editor).toBeVisible()
   const attachments = page.locator('.ambio-inbox__attachments')
   await expect(attachments.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx', exact: true })).toHaveCount(1)
   await expect(page.getByRole('textbox', { name: 'Instruction for your agent' })).toHaveValue('')
   await attachments.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx', exact: true }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
 
   // Closing the editor keeps the file open: the next file opens in a second tab beside it.
   await page.route(/\/api\/files\/file_store\/source\?/, route => route.fulfill({ json: { fileId: 'file_store', relPath: 'src/renderer/store/graphStore.ts', language: 'typescript', lineCount: 1, content: 'export const store = 1\n', hash: 's1', editable: true } }))
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/store/graphStore.ts')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/store/graphStore.ts')
   await page.getByRole('option').first().click()
   const storeNode = page.locator('.react-flow__node[data-id="file_store"]')
   await expect(storeNode).toBeInViewport()
   await page.waitForTimeout(900)
   await storeNode.dblclick({ position: { x: 12, y: 12 }, force: true })
-  const front = page.locator('.source-preview-backdrop:not([hidden])')
-  const openFiles = front.getByRole('tablist', { name: 'Open files' })
+  const front = page.locator('#ambio-code-workspace:not([hidden])')
+  const openFiles = page.getByRole('tablist', { name: 'Open files', exact: true })
   await expect(openFiles.getByRole('tab')).toHaveText(['AmbioCanvas.tsx', 'graphStore.ts'])
   await expect(openFiles.getByRole('tab', { name: 'graphStore.ts' })).toHaveAttribute('aria-selected', 'true')
   // A tab's right-click menu closes the others.
   await openFiles.getByRole('tab', { name: 'graphStore.ts' }).click({ button: 'right' })
   await page.getByRole('menu', { name: 'Tab' }).getByRole('menuitem', { name: 'Close Others' }).click()
   await expect(openFiles.getByRole('tab')).toHaveText(['graphStore.ts'])
-  await front.getByRole('button', { name: 'Close graphStore.ts' }).click()
-  await expect(page.locator('.source-preview-backdrop')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Close graphStore.ts', exact: true }).click()
+  await expect(page.locator('.source-preview-empty')).toBeVisible()
   await page.unroute(/\/api\/files\/file_store\/source\?/)
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().close())
 })
@@ -2653,11 +3267,10 @@ test('opens source symbols in the workbench code preview without losing syntax c
   await expect(symbol).toBeVisible()
   await symbol.click()
 
-  const preview = page.getByRole('dialog', { name: /renderCanvas in src\/renderer\/canvas\/AmbioCanvas\.tsx/ })
+  const preview = page.getByRole('region', { name: /renderCanvas in src\/renderer\/canvas\/AmbioCanvas\.tsx/ })
   const code = preview.locator('.source-preview-code')
   await expect(preview).toBeVisible()
-  await expect(preview.getByText('function renderCanvas, lines 3–6')).toBeVisible()
-  await expect(preview.getByRole('button', { name: 'Close source preview' })).toBeFocused()
+  await expect(preview.locator('.cm-content')).toBeFocused()
   await expect(code).toContainText('const ready = true')
   await expect(code.locator('.source-preview-line-highlighted')).toHaveCount(4)
 
@@ -2671,19 +3284,16 @@ test('opens source symbols in the workbench code preview without losing syntax c
     }
   })).toEqual({
     background: 'rgb(217, 215, 208)',
-    borderRadius: '2px',
-    height: '820px',
-    width: '1100px',
+    borderRadius: '0px',
+    height: '818px',
+    width: '1400px',
   })
-  await expect.poll(() => code.evaluate(element => {
-    const style = getComputedStyle(element)
-    return {
-      border: style.borderColor,
-      margin: style.margin,
-    }
-  })).toEqual({ border: 'rgb(77, 89, 85)', margin: '6px' })
+  const rail = (await preview.getByRole('tablist', { name: 'Open files', exact: true }).boundingBox())!
+  const body = (await code.boundingBox())!
+  expect(body.x).toBeCloseTo(rail.x)
+  expect(body.y).toBeCloseTo(rail.y + rail.height)
 
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(preview).toHaveCount(0)
   await expect(node).toBeVisible()
 })
@@ -2739,6 +3349,9 @@ test('supports click, pane deselection, and partial lasso selection', async () =
 
 test('drags a root node fluidly and keeps its persisted final frame', async () => {
   const node = page.locator('.react-flow__node[data-id="sys_shared"]')
+  // Measured during the opening camera fit, the box is stale: the press misses
+  // the node and the fit's own movement looks like the drag.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const before = await node.boundingBox()
   expect(before).not.toBeNull()
   if (!before) return
@@ -2771,6 +3384,7 @@ test('persists a container reparenting drop as one layout batch', async () => {
 
   const source = page.locator('.react-flow__node[data-id="sys_shared"]')
   const target = page.locator('.react-flow__node[data-id="sys_canvas"]')
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const sourceBox = await source.boundingBox()
   const targetBox = await target.boundingBox()
   expect(sourceBox).not.toBeNull()
@@ -2790,6 +3404,58 @@ test('persists a container reparenting drop as one layout batch', async () => {
   // On the Floor, placement is meaning: the nest is recorded as the user's
   // edit before the layout lands (docs/PRODUCT.md §2).
   expect(recordedNest).toEqual({ op: 'nest', systemId: 'sys_shared', parentId: 'sys_canvas' })
+})
+
+test('an agent-nested Floor system is saved at its fitted size and reopens that way', async () => {
+  const writes: Array<{ nodeId: string; parentNodeId: string | null; width: number; height: number }> = []
+  page.on('request', request => {
+    if (request.method() === 'POST' && request.url().includes('/api/layout/batch')) {
+      writes.push(...request.postDataJSON().layouts)
+    }
+  })
+  const grouped = await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const parent = { ...state.systems[0], id: 'sys_fit_group', name: 'Fit group', parentId: null,
+      source: 'agent', positionX: 0, positionY: 0, width: null, height: null }
+    const child = { ...parent, id: 'sys_fit_child', name: 'Fit child' }
+    const file = { ...state.files[0], id: 'file_fit_child', systemId: child.id, relPath: 'fit.js' }
+    const childLayout = { workspaceId: parent.workspaceId, nodeId: child.id, nodeType: 'system', parentNodeId: null,
+      parentNodeType: null, containmentKind: 'root', positionX: 3000, positionY: 200, width: 600, height: 440,
+      scale: 1, interiorScale: 1, updatedAt: 0 }
+    const fileLayout = { ...childLayout, nodeId: file.id, nodeType: 'file', parentNodeId: child.id,
+      parentNodeType: 'system', containmentKind: 'part_of', positionX: 12, positionY: 35, width: 220, height: 110 }
+    store.setState({ systems: [...state.systems, child], files: [...state.files, file],
+      floorLayouts: [...state.floorLayouts, childLayout, fileLayout] })
+    store.getState().applyDbPatch({ type: 'system:upserted', payload: parent })
+    return { ...child, parentId: parent.id }
+  })
+  await expect.poll(() => writes.find(row => row.nodeId === grouped.parentId)).toMatchObject({ width: 320, height: 220 })
+
+  await page.evaluate(system => (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'system:upserted', payload: system }), grouped)
+  await expect.poll(() => writes.find(row => row.nodeId === grouped.id && row.parentNodeId === grouped.parentId))
+    .toMatchObject({ width: 320, height: 220 })
+  const child = page.locator(`.react-flow__node[data-id="${grouped.id}"]`)
+  const revealNested = async () => {
+    const depth = page.getByRole('slider', { name: 'Canvas nesting depth' })
+    await depth.press('Home')
+    await depth.press('ArrowDown')
+    await depth.press('ArrowDown')
+    await page.getByRole('button', { name: 'Fit view' }).click()
+  }
+  await revealNested()
+  await expect(child).toHaveCSS('width', '320px')
+
+  const snapshot = await page.evaluate(() => {
+    const { currentProject, systems, files, dependencies, infraNodes, floorLayouts } = (window as any).__ambioGraphStore.getState()
+    return { workspaceId: currentProject.id, systems, files, dependencies, infraNodes, floorLayouts }
+  })
+  await page.reload()
+  await expect(page.locator('.ambio-toolbar')).toBeVisible()
+  await page.evaluate(data => (window as any).__ambioGraphStore.getState().applySnapshot(data), snapshot)
+  await revealNested()
+  await expect(child).toHaveCSS('width', '320px')
+  await expect(child).toHaveCSS('height', '220px')
 })
 
 test('Floor edits to meaning are recorded: Delete ungroups a system, its title renames it', async () => {
@@ -3079,7 +3745,7 @@ test('a nested proposal keeps compressed live context below its title and leaves
   }
   await page.getByRole('button', { name: 'Show All Sheet Relationships', exact: true }).click()
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Reflex Collision Heuristics')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Reflex Collision Heuristics')
   await page.getByRole('option').first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const closeProperties = page.getByRole('button', { name: 'Close properties', exact: true })
@@ -3587,144 +4253,155 @@ test('Model Explorer outlines the map, filters it and follows the selection', as
   await expect(explorer).toHaveCount(0)
 })
 
-test('Review Changes: undo a map change, make the code match, copy as Markdown', async () => {
+/** Open Review Changes on a history the test supplies (the real one is read from Git by the app). */
+async function showHistory(entries: unknown[], maps: Record<string, unknown>, commitFiles: Record<string, unknown> = {}) {
+  await page.evaluate(({ entries, maps, commitFiles }) => (window as any).__ambioHistoryStore.setState({
+    open: true, workspaceId: 'demo', loading: false, error: null, mapError: null, selected: null, commitFiles, detail: null,
+    list: { git: true, rootPath: '/demo', entries }, maps,
+  }), { entries, maps, commitFiles })
+}
+
+test('Review Changes shows a commit as code only, unlike a conversation, and opens its files in Code', async () => {
+  const now = Date.now()
+  const conversation = { kind: 'conversation', id: 'c1', workspaceId: 'demo', rootPath: '/demo', title: 'Add item search',
+    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now - 50000, outcome: 'completed', turns: 1, before: 'a', after: 'b',
+    files: [{ path: 'src/api/routes.js', status: 'modified', additions: 6, deletions: 0 }] }
+  const commit = { kind: 'commit', id: '6dd6d0c1234567890abcdef1234567890abcdef', subject: 'Add PATCH quantity route', author: 'Max', at: now - 30000 }
+  await showHistory([commit, conversation], {}, { [commit.id]: [
+    { path: 'src/api/routes.js', status: 'modified', additions: 6, deletions: 0 },
+    { path: 'src/api/routes.test.js', status: 'added', additions: 65, deletions: 0 },
+  ] })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
+  const commitRow = panel.locator('.review-changes__commit')
+  await expect(commitRow).toContainText('6dd6d0c')
+  await expect(commitRow).toContainText('2 files +71 −0')
+  await expect(commitRow).not.toContainText('map')
+  await expect(commitRow.locator('.review-changes__commit-mark')).toHaveCount(1)
+  // The newest conversation opens with the panel, not the commit above it.
+  await expect(panel.locator('.review-changes__choices')).toHaveCount(1)
+  await expect(commitRow.locator('.review-changes__choices')).toHaveCount(0)
+  await panel.screenshot({ path: 'test-results/review-history-commit.png' })
+
+  await commitRow.locator('.review-changes__entry-head').click()
+  await expect.poll(() => page.evaluate(() => {
+    const store = (window as any).__ambioSourcePreviewStore.getState()
+    return store.visible ? store.tabs.filter((tab: { kind: string }) => tab.kind === 'diff').map((tab: { request: { path: string } }) => tab.request.path) : []
+  })).toEqual(['src/api/routes.js', 'src/api/routes.test.js'])
+  const codePanel = page.locator('.review-changes--code')
+  await expect(codePanel).toContainText('Add PATCH quantity route')
+  await expect(codePanel.locator('.review-changes__file')).toHaveCount(2)
+  await page.evaluate(() => {
+    const preview = (window as any).__ambioSourcePreviewStore.getState()
+    preview.requestClose(preview.tabs.map((tab: { id: string }) => tab.id))
+    preview.hide()
+  })
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
+})
+
+test('Review Changes is a history: each turn shows its map and code changes, and closing acknowledges nothing', async () => {
   const reviewButton = page.getByRole('button', { name: 'Review Changes', exact: true })
   await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
   await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
   let undone: number[] | undefined
-  const acknowledged: unknown[] = []
+  const posted: string[] = []
   page.on('request', request => {
-    if (request.url().includes('/api/delta/ack') && request.method() === 'POST') acknowledged.push(request.postDataJSON())
+    if (request.method() === 'POST' && /\/api\/delta/.test(request.url())) posted.push(request.url())
     if (request.url().includes('/api/architecture/undo') && request.method() === 'POST') {
       undone = (request.postDataJSON() as { eventIds?: number[] }).eventIds
     }
   })
   const counts = { filesCreated: 0, filesUpdated: 0, filesDeleted: 0, edgesAdded: 0, edgesRemoved: 0, systemsAdded: 0, systemsRemoved: 0, crossBoundary: 0, agentFiles: 0, humanFiles: 0 }
-  const moved = {
-    id: 'claim:moved', kind: 'meaning.moved', title: 'AmbioCanvas.tsx moved from Canvas Renderer to Shared Types',
-    subtitle: 'by you', severity: 3, score: 1, actor: 'human', ts: 2, createsCycle: false, internal: false,
-    focusSystemIds: ['sys_shared'], focusFileIds: ['file_canvas'],
-    evidence: [{ kind: 'file.moved', label: 'AmbioCanvas.tsx', detail: 'Canvas Renderer → Shared Types', fileIds: ['file_canvas'] }],
-    undoEventIds: [41],
-    codeFit: [{
-      kind: 'folder', fileId: 'file_canvas', filePath: 'src/renderer/canvas/AmbioCanvas.tsx', systemId: 'sys_shared', systemName: 'Shared Types',
-      summary: 'AmbioCanvas.tsx belongs to Shared Types, but the rest of Shared Types is in src/shared/',
-      ask: 'Move src/renderer/canvas/AmbioCanvas.tsx to src/shared/AmbioCanvas.tsx and update every import of it.',
-    }],
+  // What archd's claims also say about dependencies is not a canvas change and is not listed.
+  const coupling = { id: 'claim:coupling', kind: 'system.coupling', title: 'Shared Types now depends on Canvas Renderer', subtitle: '1 call site',
+    severity: 5, score: 1, actor: 'agent', ts: 2, createsCycle: false, internal: false, evidence: [] }
+  const moved = { kind: 'moved', subjectId: 'file_canvas', subjectLabel: 'src/renderer/canvas/AmbioCanvas.tsx', fromId: 'sys_canvas', fromLabel: 'Canvas Renderer',
+    toId: 'sys_shared', toLabel: 'Shared Types', fileIds: ['file_canvas'], fileLabels: ['src/renderer/canvas/AmbioCanvas.tsx'], actor: 'human', ts: 2, eventIds: [41], undoable: true }
+  const mapChanges = {
+    since: 1, until: 4, edges: [], claims: [coupling], sessions: [], counts, empty: false,
+    systems: [{ id: 'sys_payments', name: 'Payments', change: 'created', actor: 'agent', ts: 3 }],
+    files: [{ id: 'file_new', relPath: 'src/payments/charge.ts', change: 'created', actor: 'agent', saves: 1, ts: 3, systemName: 'Payments' }],
+    meaning: [moved],
+    infraNodes: [{ id: 'infra_stripe', name: 'Stripe', change: 'created', actor: 'agent', ts: 3 }],
   }
-  const summary = { since: 1, until: 4, files: [], edges: [], systems: [], claims: [moved], sessions: [], counts, empty: false }
-  await page.route(/\/api\/delta\?/, route => route.fulfill({ json: summary }))
-  await page.evaluate(cached => (window as any).__ambioGraphStore.setState({ delta: cached }),
-    { ...summary, until: 3, claims: [{ ...moved, title: 'Cached change' }] })
-  await expect(page.locator('.ambio-lane')).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await reviewButton.click()
+  const now = Date.now()
+  const turn = {
+    kind: 'conversation', id: 'c1', workspaceId: 'demo', rootPath: '/demo', title: 'Move the canvas into shared types',
+    agent: 'Claude Code', model: 'opus', startedAt: now - 60000, lastAt: now - 30000, endedAt: now - 1000, outcome: 'completed', turns: 3, before: 'a', after: 'b',
+    files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 3, deletions: 1 }],
+  }
+  const older = { ...turn, id: 'c0', title: 'Only answered a question', startedAt: now - 120000, lastAt: now - 120000, endedAt: now - 110000, turns: 1, files: [] }
+  await showHistory([turn, older], { [turn.id]: mapChanges })
 
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel).toBeVisible()
-  await expect(panel).toContainText(moved.title)
   await expect(reviewButton).toHaveClass(/ambio-chrome-button--active/)
   await expect(reviewButton).toHaveAttribute('aria-expanded', 'true')
-  await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/review-button-open.png' })
-  await reviewButton.click()
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/review-button-closed.png' })
-  await reviewButton.click()
-  await expect(panel).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  expect(acknowledged).toEqual([])
-  await reviewButton.click()
-  await expect(reviewButton).toHaveClass(/ambio-chrome-button--active/)
-  await expect(panel).toContainText('AmbioCanvas.tsx moved from Canvas Renderer to Shared Types')
-  await expect(panel).toContainText('the rest of Shared Types is in src/shared/')
+  await expect(panel).toContainText('Move the canvas into shared types')
+  // One entry for the whole conversation, however many turns it took.
+  await expect(panel).toContainText('Claude Code, opus, 3 turns')
+  await expect(panel).toContainText('4 map changes')
+  await expect(panel).not.toContainText('Only answered a question')
+  // The newest turn opens with the panel, the whole entry framed rather than
+  // one change, and offers just two ways in: its map changes or its code.
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaReviewing)).toBe(true)
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe(null)
+  const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
+  const codeChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Code' })
+  await expect(mapChoice).toContainText('4 changes')
+  await expect(codeChoice).toContainText('1 file +3 −1')
+  await expect(panel).not.toContainText('Mark reviewed')
+  await panel.screenshot({ path: 'test-results/review-history-list.png' })
+
+  // Map is what changed on the canvas, grouped, a sentence each, and nothing about dependencies.
+  await mapChoice.click()
+  const groups = panel.locator('.review-changes__canvas-group')
+  await expect(groups.locator('h4')).toHaveText(['Systems', 'Files', 'Infrastructure'])
+  await expect(panel.locator('.review-changes__canvas')).toHaveText([/^Added\s*Payments/, /^Added\s*charge\.ts in Payments/, /^Moved\s*AmbioCanvas\.tsx to Shared Types\s*from Canvas Renderer/, /^Added\s*Stripe/])
+  await expect(panel).not.toContainText('→')
+  await expect(panel).not.toContainText(coupling.title)
+  await expect(panel).not.toContainText('Evidence')
+  await expect(panel.locator('.review-changes__detail-head')).not.toContainText(/^Map/i)
+  await panel.screenshot({ path: 'test-results/review-history-map.png' })
+
+  // Choosing a change frames it on the canvas.
+  await panel.locator('.review-changes__canvas-head').filter({ hasText: 'AmbioCanvas.tsx' }).click()
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('file:file_canvas')
 
   await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
-    .toContain('- AmbioCanvas.tsx moved from Canvas Renderer to Shared Types _(by you)_ - code still disagrees')
+    .toContain('- Moved AmbioCanvas.tsx to Shared Types (from Canvas Renderer)')
+  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText()))
+    .toContain('- Changed `src/renderer/canvas/AmbioCanvas.tsx` (+3 −1)')
 
-  await panel.getByRole('button', { name: 'Make the Code Match…' }).click()
-  await expect(page.locator('textarea').first()).toHaveValue(/Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared/)
-  await expect(page.getByText('Ambio checks the code afterwards')).toBeVisible()
-
-  await panel.getByRole('button', { name: 'Undo', exact: true }).click()
+  await panel.locator('.review-changes__canvas').filter({ hasText: 'AmbioCanvas.tsx' }).getByRole('button', { name: 'Undo', exact: true }).click()
   await expect.poll(() => undone).toEqual([41])
-  await panel.getByRole('button', { name: 'Close review, keep the delta' }).click()
+
+  // Back to the list, then Code opens the turn's files as diffs in the Code
+  // workspace, where its file list takes the sidebar.
+  await panel.getByRole('button', { name: 'All changes' }).click()
+  await expect(panel.locator('.review-changes__canvas')).toHaveCount(0)
+  await codeChoice.click()
+  await expect.poll(() => page.evaluate(() => {
+    const store = (window as any).__ambioSourcePreviewStore.getState()
+    return store.visible && store.tabs.find((tab: { id: string }) => tab.id === store.active)?.kind
+  })).toBe('diff')
+  const codePanel = page.locator('.review-changes--code')
+  await expect(codePanel).toBeVisible()
+  await expect(codePanel).toContainText('Move the canvas into shared types')
+  await expect(codePanel.locator('.review-changes__file[aria-current]')).toContainText('AmbioCanvas.tsx')
+  // The diff tab is just the code: no header repeating what the sidebar says.
+  await expect(page.locator('.source-preview-dialog .history-diff-bar')).toHaveCount(0)
+  await page.locator('.source-preview-dialog').screenshot({ path: 'test-results/review-history-code.png' })
+  await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().hide())
+
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
   await expect(panel).toHaveCount(0)
   await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  expect(acknowledged).toEqual([])
-  await reviewButton.click()
-  await expect(panel).toBeVisible()
-  await panel.getByRole('button', { name: 'Mark reviewed', exact: true }).click()
-  await expect(panel).toHaveCount(0)
-  await expect(reviewButton).not.toHaveClass(/ambio-chrome-button--active/)
-  await expect(reviewButton).toHaveAttribute('aria-expanded', 'false')
-  await expect.poll(() => acknowledged).toEqual([{ workspaceId: 'demo', until: 4 }])
+  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaReviewing)).toBe(false)
+  expect(posted).toEqual([])
 })
 
-test('Review Changes narrows by who made a change and hides what you have seen', async () => {
-  const counts = { filesCreated: 0, filesUpdated: 0, filesDeleted: 0, edgesAdded: 0, edgesRemoved: 0, systemsAdded: 0, systemsRemoved: 0, crossBoundary: 0, agentFiles: 0, humanFiles: 0 }
-  const base = { subtitle: '', severity: 3, score: 1, ts: 2, createsCycle: false, internal: false, evidence: [] }
-  const claims = [
-    { ...base, id: 'claim:mine', kind: 'meaning.renamed', title: 'Canvas Renderer renamed to Canvas', actor: 'human', focusSystemIds: ['sys_canvas'] },
-    { ...base, id: 'claim:agent', kind: 'system.coupling', title: 'MCP Server now depends on Shared Types', actor: 'agent', focusSystemIds: ['sys_mcp', 'sys_shared'] },
-  ]
-  await page.evaluate(summary => {
-    const store = (window as unknown as { __ambioGraphStore: { setState: (s: unknown) => void; getState: () => { startDeltaReview: () => void } } }).__ambioGraphStore
-    store.setState({ delta: summary })
-    store.getState().startDeltaReview()
-  }, { since: 1, until: 4, files: [], edges: [], systems: [], claims, sessions: [], counts, empty: false })
-
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
-  const titles = panel.locator('.ambio-delta__claim-title')
-  const hideSeen = panel.getByRole('button', { name: 'Hide seen' })
-  const clearFilters = panel.getByRole('button', { name: 'Clear filters' })
-  await expect(titles).toHaveCount(2)
-  await expect(hideSeen).toBeHidden()
-  await expect(clearFilters).toBeHidden()
-  const who = panel.getByRole('button', { name: 'Who filter' })
-  await who.click()
-  const menu = panel.getByRole('menu', { name: 'Filter by who' })
-  await expect(menu.getByRole('menuitemradio', { name: /Everyone/ })).toBeFocused()
-  await page.keyboard.press('Escape')
-  await expect(menu).toBeHidden()
-  await expect(who).toBeFocused()
-  await who.click()
-  await menu.getByRole('menuitemradio', { name: /Unexplained/ }).click()
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().deltaClaimId)).toBe('claim:agent')
-  await expect(panel).toContainText('1 of 2')
-  await clearFilters.click()
-  await expect(titles).toHaveCount(2)
-  await expect(clearFilters).toBeHidden()
-
-  await panel.getByRole('button', { name: '1 unexplained' }).click()
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await panel.getByRole('button', { name: '1 unexplained' }).click()
-  await expect(titles).toHaveCount(2)
-
-  const markSeen = panel.getByRole('button', { name: 'Mark “Canvas Renderer renamed to Canvas” seen' })
-  await expect(markSeen).toHaveText('Mark seen')
-  await markSeen.click()
-  await hideSeen.click()
-  await expect(hideSeen).toHaveAttribute('aria-pressed', 'true')
-  await expect(clearFilters).toBeHidden()
-  await expect(panel).toContainText('1 of 2')
-  await expect(titles).toHaveText(['MCP Server now depends on Shared Types'])
-  await panel.getByRole('button', { name: 'Mark “MCP Server now depends on Shared Types” seen' }).click()
-  await expect(panel).toContainText('All matching changes are marked seen.')
-  await hideSeen.click()
-  await expect(titles).toHaveCount(2)
-  await expect(panel.getByRole('button', { name: 'Mark “Canvas Renderer renamed to Canvas” unseen' })).toHaveText('Seen')
-})
-
-test('Review Changes leads with observed internal changes and folds agent reports', async () => {
+test('Review Changes offers no Map for a conversation that only edited code inside its systems', async () => {
   const now = Date.now()
   const session = { id: 'fix', workspaceId: 'demo', agent: 'Codex', goal: 'Fix the type error',
     summary: 'Updated the compass diagnostic.', startedAt: now - 60000, endedAt: now, notes: [], focusSystemIds: [], focusFileIds: [] }
@@ -3732,35 +4409,31 @@ test('Review Changes leads with observed internal changes and folds agent report
     kind: 'system.internal', internal: true, actor: 'agent', sessionId: session.id, ts: now,
     severity: 1, score: 1, createsCycle: false, focusSystemIds: ['sys_canvas'],
     evidence: [{ kind: 'file.updated', label: 'AmbioCanvas.tsx', detail: 'edited' }] }
-  await page.route(/\/api\/delta\?/, route => route.fulfill({ json: {
-    since: now - 12 * 86400000, until: now, files: [], edges: [], systems: [],
-    claims: [claim, { ...claim, id: 'claim:shared', title: '1 file edited in Shared Types', focusSystemIds: ['sys_shared'] }],
-    sessions: [session, { ...session, id: 'diagnosis', goal: 'Diagnose the error', summary: 'Read-only diagnosis.' }],
-    counts: { agentFiles: 1 }, empty: false,
-  } }))
-  await page.getByRole('button', { name: 'Review Changes', exact: true }).click()
-  const panel = page.getByRole('complementary', { name: 'Reviewing changes' })
-  await expect(panel.getByText(claim.title, { exact: true })).toBeVisible()
+  const turn = { kind: 'conversation', id: 'c-fix', workspaceId: 'demo', rootPath: '/demo', title: 'Fix the type error',
+    agent: 'Codex', startedAt: now - 60000, lastAt: now - 60000, endedAt: now, outcome: 'stopped', turns: 1, before: 'a', after: 'b',
+    files: [{ path: 'src/renderer/canvas/AmbioCanvas.tsx', status: 'modified', additions: 2, deletions: 2 }] }
+  await showHistory([turn], { [turn.id]: {
+    since: now - 60000, until: now, edges: [], systems: [], claims: [claim], sessions: [session], counts: { agentFiles: 1 }, empty: false,
+    files: [{ id: 'file_canvas', relPath: 'src/renderer/canvas/AmbioCanvas.tsx', change: 'updated', actor: 'agent', saves: 1, ts: now, systemName: 'Canvas Renderer' }],
+  } })
+  const panel = page.getByRole('complementary', { name: 'Review Changes' })
   await expect(panel.locator('header')).toHaveText(/^Review Changes\s*×$/)
-  await expect(panel).not.toContainText('No changes across system boundaries')
-  const firstClaim = panel.locator('.ambio-delta__claim').first()
-  await expect(firstClaim.getByText(session.summary, { exact: true })).toBeHidden()
-  await expect(panel.getByText('Read-only diagnosis.', { exact: true })).toBeHidden()
-  await panel.screenshot({ path: 'test-results/review-internal-changes.png' })
-  const system = panel.getByRole('button', { name: 'System filter' })
-  await expect(system).toHaveText('System')
-  await system.click()
-  await panel.screenshot({ path: 'test-results/review-system-filter.png' })
-  await panel.getByRole('menuitemradio', { name: /Canvas Renderer/ }).click()
-  await expect(system).toHaveText('Canvas Renderer')
-  await expect(panel.getByText('1 file edited in Shared Types', { exact: true })).toBeHidden()
-  await firstClaim.getByText('Codex report', { exact: true }).click()
-  await expect(firstClaim.getByText(session.summary, { exact: true })).toBeVisible()
-  await expect(firstClaim.locator('.ambio-delta__report .ambio-chevron')).toHaveCSS('transform', 'matrix(0, 1, -1, 0, 0, 0)')
-  await panel.getByText('Other agent activity (1)', { exact: true }).click()
-  await expect(panel.getByText('Read-only diagnosis.', { exact: true })).toBeVisible()
-  await panel.getByRole('button', { name: 'Copy as Markdown' }).click()
-  await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toContain(claim.title)
+  await expect(panel).toContainText('Stopped')
+  await expect(panel).not.toContainText('map change')
+  const mapChoice = panel.locator('.review-changes__choice').filter({ hasText: 'Map' })
+  await expect(mapChoice).toContainText('Nothing changed on the map')
+  await expect(mapChoice).toBeDisabled()
+  await expect(panel.locator('.review-changes__choice').filter({ hasText: 'Code' })).toContainText('1 file +2 −2')
+  await expect(panel).not.toContainText(claim.title)
+  await panel.screenshot({ path: 'test-results/review-history-internal.png' })
+  // Closing the entry that opened with the panel keeps it closed.
+  const head = panel.locator('.review-changes__entry-head').first()
+  await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await page.waitForTimeout(300)
+  await expect(head).toHaveAttribute('aria-expanded', 'false')
+  await expect(panel.locator('.review-changes__choices')).toHaveCount(0)
+  await panel.getByRole('button', { name: 'Close Review Changes' }).click()
 })
 
 test('Zoom to Selection frames what is selected, and the empty-canvas menu offers Tidy Layout', async () => {
@@ -3894,7 +4567,7 @@ test('a sheet from two systems preserves their layout, fits its scope, and retur
   await rail.getByRole('button', { name: 'Selected systems', exact: true }).click()
   await expect(node('outside')).toHaveCount(0)
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('outside')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('outside')
   await page.getByRole('option').first().click()
   await expect(rail.getByRole('button', { name: /^The Floor/ })).toHaveAttribute('aria-current', 'page')
   await expect(node('outside')).toBeVisible()
@@ -4009,7 +4682,7 @@ test('a pasted Markdown spec becomes a draft sheet, and a sheet copies out as Ma
 })
 
 test('project chrome stays quiet and chat uses the reclaimed footer space', async () => {
-  const project = page.getByLabel('Current project', { exact: true })
+  const project = page.getByRole('button', { name: /^Switch project,/ })
   await expect(project).toContainText('Ambio Canvas Fixture')
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar.png' })
   await expect(page.getByRole('contentinfo', { name: 'Application status' })).toHaveCount(0)
@@ -4032,7 +4705,7 @@ test('project chrome stays quiet and chat uses the reclaimed footer space', asyn
   await expect(project).toHaveAttribute('title', longName)
   await expect(project.locator('strong')).toHaveText(longName)
   expect(await project.locator('strong').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
-  for (const name of ['Review Changes', 'Search', 'Fit view']) {
+  for (const name of ['Review Changes', 'Search the project', 'Fit view']) {
     const box = await page.getByRole('button', { name, exact: true }).boundingBox()
     expect(box!.x).toBeGreaterThanOrEqual(0)
     expect(box!.x + box!.width).toBeLessThanOrEqual(900)
@@ -4042,6 +4715,38 @@ test('project chrome stays quiet and chat uses the reclaimed footer space', asyn
     return Math.abs(600 - box!.y - box!.height)
   }).toBeLessThan(2)
   await page.locator('.ambio-toolbar').screenshot({ path: 'test-results/project-title-toolbar-narrow.png' })
+})
+
+test('the toolbar project title switches projects from Map and Code', async () => {
+  const title = page.getByRole('button', { name: 'Switch project, Ambio Canvas Fixture' })
+  const picker = page.getByRole('dialog', { name: 'Switch project' })
+  const other = picker.getByRole('button', { name: /^shopfront/ })
+  await title.press('Enter')
+  await expect(title).toHaveAttribute('aria-expanded', 'true')
+  await expect(other).toBeVisible()
+  await expect(picker.getByRole('button', { name: /^Ambio Canvas Fixture/ })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(picker).toBeHidden()
+  await expect(title).toBeFocused()
+
+  await title.click()
+  await expect(other).toBeVisible()
+  await title.click()
+  await expect(picker).toBeHidden()
+  await expect(title).toHaveAttribute('aria-expanded', 'false')
+
+  await title.click()
+  await expect(other).toBeVisible()
+  await expect(picker.getByText('Loading projects…')).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(other).toBeFocused()
+  await page.keyboard.press('Enter')
+  // Opening a project from inside Ambio goes through mapping; shopfront has
+  // never been set up, so it starts there (DECISIONS 2026-11-29). Only a
+  // launch from the file manager or the command line opens straight in Code.
+  await expect(page.getByRole('heading', { name: 'Set up your project' })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Project name' })).toHaveValue('shopfront')
+  await expect(picker).toBeHidden()
 })
 
 test('long project reads expose progress and Stop, then disappear on completion', async () => {
@@ -4147,11 +4852,15 @@ test('an old architecture draft explains recovery and can be discarded', async (
   const title = page.getByText('An architecture draft is unfinished', { exact: true })
   await expect(title).toBeVisible()
   await expect(page.getByRole('button', { name: 'Open chat', exact: true })).toBeVisible()
-  page.once('dialog', async dialog => {
-    expect(dialog.message()).toContain('Your code and current map will be kept.')
-    await dialog.accept()
-  })
-  await page.getByRole('button', { name: 'Discard draft', exact: true }).click()
+  const discard = page.getByRole('status').getByRole('button', { name: 'Discard draft', exact: true })
+  await discard.click()
+  const dialog = page.getByRole('alertdialog', { name: 'Discard this unfinished architecture draft?' })
+  await expect(dialog).toHaveAccessibleDescription('Your code and current map will be kept.')
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBeUndefined()
+  await discard.click()
+  await dialog.getByRole('button', { name: 'Discard draft', exact: true }).click()
   await expect.poll(() => discarded).toEqual({ workspaceId: 'demo' })
   await expect(title).toHaveCount(0)
 })
@@ -4243,6 +4952,12 @@ test('Delete on a sheet proposes removing live code, listed and restorable', asy
   page.on('request', request => {
     if (request.url().includes('/removals/sys_shared') && request.method() === 'DELETE') restored = true
   })
+  // A sheet shows only its own scope, so this one holds Shared Types as a member.
+  await page.route(/\/api\/sheets\/sheet_new\?/, route => route.fulfill({ json: {
+    sheet: { id: 'sheet_new', workspaceId: 'demo', name: 'New system', purpose: '', kind: 'structure', folder: '', createdBy: 'user', revision: 1, createdAt: 2, updatedAt: 2 },
+    elements: [{ id: 'member_shared', sheetId: 'sheet_new', systemId: 'sys_shared', fileId: null, infraId: null, symbolRef: null, label: 'Shared Types', positionX: 0, positionY: 0, width: null, height: null }],
+    annotations: [], planned: [], plannedEdges: [], layouts: [], removals: [],
+  } }))
   await page.locator('.react-flow__pane').click({ button: 'right', position: { x: 900, y: 600 } })
   await page.getByRole('menuitem', { name: 'New System Here…' }).click()
   await expect(page.locator('.react-flow__node[data-id^="planned:"]').first()).toBeVisible()
@@ -4252,7 +4967,7 @@ test('Delete on a sheet proposes removing live code, listed and restorable', asy
   // normal navigation path before testing its removal, rather than clicking
   // a node that is correctly outside the camera after that fit.
   await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('Shared Types')
+  await page.getByRole('textbox', { name: 'Search the project' }).fill('Shared Types')
   await page.getByRole('option').filter({ hasText: 'Shared Types' }).first().click()
   await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const system = page.locator('.react-flow__node[data-id="sys_shared"]')
@@ -4285,6 +5000,7 @@ test('a map change the code disagrees with offers the work order that makes it m
   await page.getByRole('menuitem', { name: /^Take Out of / }).click()
   await expect(page.getByText('the rest of Shared is in src/shared/')).toBeVisible()
   await page.getByRole('button', { name: 'Make the Code Match…' }).click()
+  await agentMenu(page.getByRole('complementary', { name: 'Agent inbox' })).choose('claude-code')
   const instruction = page.locator('textarea').first()
   await expect(instruction).toBeVisible()
   await expect(instruction).toHaveValue(/make the code match it\.[\s\S]*Move src\/renderer\/canvas\/AmbioCanvas\.tsx to src\/shared\/AmbioCanvas\.tsx/)
@@ -4321,7 +5037,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
     sheetContext: '', buildSpec: '', status, createdAt: 5, deliveredTo: null, answerAnnotationId: null, ...extra,
   })
   const messages = [
-    turn('old', 'Split the payments module', 'answered', { reply: { agent: 'Codex', body: 'Done.', createdAt: 6 } }),
+    turn('old', 'Add 2 and 3', 'answered', { mode: 'build', reply: { agent: 'Codex', body: 'The sum is 5.', createdAt: 6, result: { checks: [{ command: 'Add 2 and 3', outcome: '5' }] } } }),
     turn('q1', 'Where is retry handled?', 'answered', { threadId: 'q1', mode: 'ask', createdAt: 10, reply: { agent: 'Codex', body: 'In the queue worker.', createdAt: 11 } }),
     turn('q2', 'Add a retry queue', 'queued', { threadId: 'q1', mode: 'build', createdAt: 12 }),
   ]
@@ -4340,18 +5056,19 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
 
-  // The most recent conversation is open, with both of its turns and what kind each was.
+  // The most recent conversation is open, with both of its turns. Only a /plan turn is labelled, so these are not.
   await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
-  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Ask', 'Build'])
-  await expect(inbox).not.toContainText('Split the payments module')
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveCount(0)
+  await expect(inbox).not.toContainText('Add 2 and 3')
 
-  // A turn still waiting holds the message box; Stop withdraws it, and a follow-up continues the conversation.
-  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeDisabled()
-  await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
-  await expect.poll(() => cancelled).toBe('q2')
+  // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
+  await agentMenu(inbox).choose('claude-code')
+  await expect(inbox.locator('.ambio-inbox__turn-status')).toContainText('No agent has taken this turn.')
+  await expect(inbox.getByRole('textbox', { name: 'Instruction for your agent' })).toBeEnabled()
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Now add a test for it')
   await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
+  await expect.poll(() => cancelled).toBe('q2')
   await expect.poll(() => sent?.threadId).toBe('q1')
 
   // The other conversation is in the menu, with where it stands; the title
@@ -4360,7 +5077,8 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   await inbox.getByRole('button', { name: /^Conversation:/ }).click()
   const menu = inbox.getByRole('menu', { name: 'Conversations' })
   await expect(menu.getByRole('menuitemradio')).toHaveCount(2)
-  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('Needs review')
+  await expect(menu.getByRole('menuitemradio').nth(1)).toContainText('New reply')
+  await expect(menu).not.toContainText('Needs review')
   await menu.getByText('Filter conversations', { exact: true }).click()
   const stages = menu.getByRole('group', { name: 'Show conversations' })
   // The stage filters sit in one row of chips, and the open title stays readable.
@@ -4369,15 +5087,25 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   const title = inbox.getByRole('button', { name: /^Conversation:/ }).locator('h2')
   expect(await title.evaluate(element => getComputedStyle(element).color)).toBe('rgb(244, 247, 242)')
   await page.screenshot({ path: 'test-results/conversation-menu.png' })
-  // With its waiting build stopped, this conversation's latest turn is an answered
-  // question: answered, not waiting for review. Only the other conversation's build is.
-  await expect(stages.getByRole('button', { name: 'Answered 1' })).toBeVisible()
-  await stages.getByRole('button', { name: 'To review 1' }).click()
+  await expect(stages.getByRole('button', { name: /To review/ })).toHaveCount(0)
+  // The follow-up just sent waits for the agent; the other one is answered.
+  await expect(stages.getByRole('button', { name: 'Waiting 1' })).toBeVisible()
+  await stages.getByRole('button', { name: 'Answered 1' }).click()
   await expect(menu.getByRole('menuitemradio')).toHaveCount(1)
+  await expect(menu.getByRole('menuitemradio')).toContainText('Add 2 and 3')
   await stages.getByRole('button', { name: 'All 2' }).click()
   await menu.getByRole('menuitemradio').nth(1).click()
-  await expect(inbox).toContainText('Split the payments module')
+  await expect(inbox).toContainText('The sum is 5.')
   await expect(inbox).not.toContainText('Add a retry queue')
+  await expect(inbox.getByRole('button', { name: /^Conversation:/ })).not.toContainText('new reply')
+  await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
+  await expect(inbox).not.toContainText('Ready for review')
+  await expect(inbox.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+  // The agent's report is folded under its work, in the turn's details.
+  await inbox.locator('.ambio-turn__fold > summary').click()
+  await inbox.getByRole('button', { name: 'Turn details' }).click()
+  await expect(inbox.getByText('Checks', { exact: true })).toBeVisible()
+  await expect(inbox.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
 
   // A new conversation starts empty and sends without a thread to continue.
   await inbox.getByRole('button', { name: 'New conversation' }).click()
@@ -4450,19 +5178,148 @@ test('an agent\'s own questions are answered with its choices or in the user\'s 
   await expect(card).toHaveCount(0)
 })
 
-test('asking a question tells the agent not to change anything', async () => {
-  let sent: { note?: string } | undefined
+test('a message goes as written; /plan asks for a plan first, for that message only', async () => {
+  const sent: Array<{ note?: string; mode?: string }> = []
   await page.route(/\/api\/canvas\/send$/, async route => {
-    sent = route.request().postDataJSON()
-    await route.fulfill({ json: { ...sent, workspaceId: 'demo', status: 'queued', createdAt: 5 } })
+    const body = route.request().postDataJSON()
+    sent.push(body)
+    await route.fulfill({ json: { ...body, workspaceId: 'demo', status: 'queued', createdAt: 5 + sent.length } })
   })
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
-  await inbox.getByRole('button', { name: /^Request type:/ }).click()
-  await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
-  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Why does checkout call the MCP server?')
-  await inbox.getByRole('textbox', { name: 'Instruction for your agent' }).press('Enter')
-  await expect.poll(() => sent?.note).toMatch(/^This is a question\. .*\n\nWhy does checkout call the MCP server\?$/s)
+  await agentMenu(inbox).choose('claude-code')
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  await expect(inbox.getByRole('button', { name: /^Request type/ })).toHaveCount(0)
+  await box.fill('/plan')
+  await box.press('Enter')
+  await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toBeVisible()
+  await box.fill('Split checkout into its own system')
+  await box.press('Enter')
+  await expect.poll(() => sent.length).toBe(1)
+  expect(sent[0]).toMatchObject({ note: 'Split checkout into its own system', mode: 'propose' })
+  await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toHaveCount(0)
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+  // The next message is ordinary again: sent exactly as typed, and not labelled.
+  await box.fill('Go ahead with that')
+  await box.press('Enter')
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]).toMatchObject({ note: 'Go ahead with that', mode: 'build' })
+  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+})
+
+test(DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const attach = inbox.getByRole('button', { name: 'Attach context', exact: true })
+  const getUnrequestedMicrophone = () => page.evaluate(async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach(track => track.stop())
+      return 'granted'
+    } catch (error) { return (error as DOMException).name }
+  })
+  await box.fill('Keep this draft.')
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(waveform).toBeVisible()
+  await expect(attach).toHaveCount(0)
+  expect(await getUnrequestedMicrophone()).toBe('NotAllowedError')
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(waveform).toHaveCount(0)
+  await expect(attach).toBeVisible()
+  await expect(box).toHaveValue('Keep this draft.')
+  await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  await expect(waveform).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(inbox.getByText('No speech was heard.', { exact: false })).toBeVisible()
+  await expect(box).toHaveValue('Keep this draft.')
+
+  // Hold the final result so the normal composer has to appear while decoding is pending.
+  const finalResultEvent = 'test:release-dictation-result'
+  await app.evaluate(({ ipcMain }, event) => {
+    ipcMain.removeHandler('dictation:transcribe')
+    ipcMain.handle('dictation:transcribe', () => new Promise<string>(resolve => {
+      ipcMain.once(event, () => resolve('Late transcript'))
+    }))
+  }, finalResultEvent)
+  const dictate = inbox.getByRole('button', { name: 'Dictate', exact: true })
+  await dictate.click()
+  await expect(waveform).toBeVisible()
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect.poll(() => app.evaluate(({ ipcMain }, event) => ipcMain.listenerCount(event), finalResultEvent)).toBe(1)
+  await expect(attach).toBeVisible()
+  await expect(box).toBeEditable()
+  await expect(inbox.getByText('Finalizing transcript…')).toHaveCount(0)
+  await box.fill('My edited draft.')
+  await app.evaluate(({ ipcMain }, event) => { ipcMain.emit(event) }, finalResultEvent)
+  await expect(dictate).toBeEnabled()
+  await expect(box).toHaveValue('My edited draft.')
+})
+
+test(LIVE_DICTATION_TEST, async () => {
+  test.skip(process.platform === 'darwin', 'macOS requests microphone access through a native permission dialog.')
+  test.setTimeout(65_000)
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const waveform = inbox.getByRole('status', { name: 'Recording', exact: true })
+  const start = async () => {
+    await box.evaluate(el => (el as HTMLTextAreaElement).setSelectionRange(10, 17))
+    await inbox.getByRole('button', { name: 'Dictate', exact: true }).click()
+  }
+  const visibleSpeech = /^Beginning .*fellow america.* ending$/i
+  const draft = 'Beginning replace ending'
+  await box.fill(draft)
+  await start()
+  await expect(waveform).toBeVisible()
+  // A row above the center dots acquires ink only when the microphone has signal.
+  await expect.poll(() => waveform.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')
+    const pixels = context?.getImageData(0, Math.floor(canvas.height * 0.35), canvas.width, 1).data
+    return pixels?.some((value, index) => index % 4 === 3 && value > 0)
+  })).toBe(true)
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await expect(waveform).toBeVisible()
+  await expect(box).toHaveValue(/^Beginning .*fellow america.*(?:not what|country).* ending$/i, { timeout: 16_000 })
+  expect(await page.evaluate(() => localStorage.getItem('ambio:inbox-draft:demo'))).toBe(draft)
+  await inbox.getByRole('button', { name: 'Cancel dictation' }).click()
+  await expect(box).toHaveValue(draft)
+
+  await start()
+  await expect(box).toHaveValue(visibleSpeech, { timeout: 16_000 })
+  await inbox.getByRole('button', { name: 'Finish dictation' }).click()
+  await expect(box).toBeEditable({ timeout: 16_000 })
+  await expect(inbox.getByRole('button', { name: 'Dictate', exact: true })).toBeEnabled({ timeout: 16_000 })
+  await expect(box).toHaveValue(visibleSpeech)
+  expect((await box.inputValue()).match(/fellow america/gi)).toHaveLength(1)
+})
+
+test('/worktree configures an eligible new conversation', async () => {
+  await page.route(/\/api\/checkouts\?/, route => route.fulfill({ json: {
+    workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [{
+      rootId: 'root_demo', path: '/code/ambio', branch: 'main', headState: 'commit',
+      isPrimary: true, isFocused: true, changedFiles: 0, ahead: 0, behind: 0, agents: [], overlay: [],
+    }],
+  } }))
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event('ambio:checkouts-changed'))
+    window.dispatchEvent(new Event('ambio:open-agent-dispatch'))
+  })
+  const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
+  await agentMenu(inbox).choose('claude-code')
+  const box = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
+  const chip = inbox.getByRole('button', { name: 'Worktree. Remove' })
+  await expect(chip).toHaveCount(0)
+  await box.fill('/worktree')
+  await expect(inbox.getByRole('option', { name: /^\/worktree/ })).toBeVisible()
+  await box.press('Enter')
+  await expect(box).toHaveValue('')
+  await expect(chip).toBeVisible()
+  await chip.click()
+  await expect(chip).toHaveCount(0)
 })
 
 test('New System Here draws a planned system on a new sheet, ready to send', async () => {
@@ -4533,21 +5390,22 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
     ipcMain.handle('agent:deliver', (_event, request) => { state.delivered.push(request); return { detail: 'Agent launched.' } })
     ipcMain.removeHandler('agent:delivery-runs')
     const root = 'C:\\work\\demo'
-    ipcMain.handle('agent:delivery-runs', () => state.delivered.map(request => ({ key: 'mapping-run', workspaceId: request.workspaceId, messageId: request.messageId, revision: 'initial', hostId: request.hostId, rootPath: root, state: 'running', detail: 'Agent launched.', logPath: '', startedAt: 1 })))
+    // Real times: the turn card says when a run has gone quiet for a minute.
+    const started = Date.now()
+    ipcMain.handle('agent:delivery-runs', () => state.delivered.map(request => ({ key: 'mapping-run', workspaceId: request.workspaceId, messageId: request.messageId, revision: 'initial', hostId: request.hostId, rootPath: root, state: 'running', detail: 'Agent launched.', logPath: '', startedAt: started })))
     ipcMain.removeHandler('agent:delivery-events')
     // Events arrive while the run goes on, the way the runner keeps them: an
     // item with an id (a tool call, the text being written) is updated in
     // place, so a later read can change a row that was already read.
-    const started = Date.now()
     const log = [
-      [0, { at: 5, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'inProgress' }],
-      [0, { at: 6, id: 'live:1', kind: 'text', text: 'I will look at the', live: true }],
-      [1200, { at: 7, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'completed' }],
-      [1200, { at: 8, id: 'live:1', kind: 'text', text: 'I will look at the architecture first, then read the entry point.' }],
-      [1200, { at: 9, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'inProgress' }],
-      [2500, { at: 10, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'completed' }],
-      [2500, { at: 11, id: 'claude:c', kind: 'tool', text: 'Subagent · Grep · TODO', status: 'completed' }],
-      [2500, { at: 12, id: 'claude:d', kind: 'tool', text: 'Bash · npm test', status: 'failed', exitCode: 1, output: 'one test failed' }],
+      [0, { at: started + 5, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'inProgress' }],
+      [0, { at: started + 6, id: 'live:1', kind: 'text', text: 'I will look at the', live: true }],
+      [1200, { at: started + 7, id: 'claude:a', kind: 'tool', text: 'Ambio · get_architecture · overview', status: 'completed' }],
+      [1200, { at: started + 8, id: 'live:1', kind: 'text', text: 'I will look at the architecture first, then read the entry point.' }],
+      [1200, { at: started + 9, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'inProgress' }],
+      [2500, { at: started + 10, id: 'claude:b', kind: 'tool', text: `Read · ${root}\\src\\app.ts`, status: 'completed' }],
+      [2500, { at: started + 11, id: 'claude:c', kind: 'tool', text: 'Subagent · Grep · TODO', status: 'completed' }],
+      [2500, { at: started + 12, id: 'claude:d', kind: 'tool', text: 'Bash · npm test', status: 'failed', exitCode: 1, output: 'one test failed' }],
     ] as const
     ipcMain.handle('agent:delivery-events', (_event, _workspace, _key, after: number) => {
       const events: Array<{ id?: string }> = []
@@ -4636,26 +5494,30 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
   await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
-  await expect(activity).toContainText('Claude Code CLI is mapping the project')
-  await expect(activity).toContainText('get_architecture')
+  // The run is the agent's turn card, as in the conversation.
+  const card = activity.locator('.ambio-turn')
+  await expect(card).toHaveAttribute('aria-label', /^Claude Code CLI working/)
+  const steps = activity.locator('.ambio-turn__tool')
+  await expect(steps.filter({ hasText: 'Get architecture' })).toHaveCount(1)
   // A later event shows up without leaving the step, with the project's own path.
-  await expect(activity).toContainText('Read, src/app.ts', { timeout: 10_000 })
+  const read = steps.filter({ has: page.locator('.ambio-turn__tool-name', { hasText: /^app\.ts$/ }) })
+  await expect(read).toHaveCount(1, { timeout: 10_000 })
+  await expect(read.locator('.ambio-turn__target')).toHaveText('src')
   // Rows already shown are updated in place: the text being written becomes
   // the whole message, and a tool call shows how it went.
-  const rows = activity.getByRole('listitem')
-  await expect(rows.filter({ hasText: 'I will look at the architecture first' })).toHaveCount(1)
-  await expect(activity.locator('.ambio-map-activity__speech--live')).toHaveCount(0)
-  await expect(rows.filter({ hasText: 'get_architecture' })).toContainText('done')
-  // Each agent's tools get their own badge, a subagent's work is marked, and a failure is said.
-  const tests = rows.filter({ hasText: 'npm test' })
-  await expect(tests.locator('.ambio-map-activity__badge')).toHaveText('Run')
-  await expect(tests).toContainText('failed, exit 1')
-  await expect(tests).toHaveAttribute('data-status', 'failed')
-  const grep = rows.filter({ hasText: 'TODO' })
-  await expect(grep.locator('.ambio-map-activity__badge')).toHaveText('Search')
-  await expect(grep.locator('.ambio-map-activity__subagent')).toHaveText('Subagent')
-  await expect(rows.filter({ hasText: 'C:\\work\\demo' })).toHaveCount(0)
-  await expect(page.getByRole('heading', { name: 'Claude Code CLI is mapping this project' })).toBeVisible()
+  await expect(activity.locator('li[data-kind="text"]').filter({ hasText: 'I will look at the architecture first' })).toHaveCount(1)
+  await expect(activity.locator('li[data-live="true"]')).toHaveCount(0)
+  await expect(steps.filter({ hasText: 'Get architecture' }).locator('.ambio-turn__state')).toHaveCount(0)
+  // Each step says what kind of work it was, a subagent's work is marked, and a failure is said.
+  const tests = steps.filter({ hasText: 'npm test' })
+  await expect(tests.locator('.ambio-turn__verb')).toHaveText('Run')
+  await expect(tests.locator('.ambio-turn__state[data-failed]')).toHaveText('failed, exit 1')
+  const grep = steps.filter({ hasText: 'TODO' })
+  await expect(grep.locator('.ambio-turn__verb')).toHaveText('Search')
+  await expect(grep.locator('.ambio-turn__subagent')).toHaveText('Subagent')
+  await expect(activity).not.toContainText('C:\\work\\demo')
+  await expect(card).not.toContainText('Nothing new for')
+  await expect(page.getByRole('heading', { name: 'Project mapping with Claude Code CLI' })).toBeVisible()
   await expect(page.getByRole('tablist', { name: 'Agent setup steps' }).getByRole('tab')).toHaveCount(3)
   await expect(page.getByRole('tablist', { name: 'Agent setup steps' })).not.toContainText('restart', { ignoreCase: true })
   await expect(mascot).toHaveCount(0)
@@ -4666,7 +5528,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   mappingAttempt.state = 'submitted'
   mappingAttempt.proposalId = 'mapping-ui'
   mappingAttempt.systemCount = 7
-  await expect(activity).toContainText('Map submitted — closing the agent session')
+  await expect(activity).toContainText('Map submitted. Closing the agent session.')
   await expect(activity).toContainText('7 systems')
   await expect(page.getByRole('tab', { name: 'Map project' })).toHaveAttribute('aria-selected', 'true')
   await expect(page.getByRole('button', { name: 'Review architecture' })).toHaveCount(0)
@@ -4684,7 +5546,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await page.screenshot({ path: 'test-results/setup-mapping-settled.png' })
   await page.getByRole('tab', { name: /Map project/ }).click()
   await expect(page.getByRole('heading', { name: 'Project mapping is complete' })).toBeVisible()
-  await expect(activity).toContainText('finished its run')
+  await expect(activity).toContainText('Mapping session finished')
   await page.getByRole('tab', { name: /Review$/ }).click()
   const mappedProposal = {
     id: 'mapping-ui', workspaceId: 'demo', currentRevision: 1,
@@ -4731,6 +5593,32 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   await expect(prose.locator('.ambio-inbox__code')).toContainText('from .query_builder import build_query')
   await expect(prose.locator('.ambio-inbox__code')).toContainText('python')
   await expect(prose.locator('.ambio-inbox__file-link')).toHaveText([`${file}:5–9`, file, file, file])
+  // The index updating under a reply (an agent saving files) keeps its chips
+  // as they are: the same elements, in the same place, never plain code for a moment.
+  // Measured from the reply's own corner, so the panel settling into place is not mistaken for text moving.
+  const placed = () => prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => {
+    const box = el.getBoundingClientRect(), frame = el.closest('.ambio-inbox__prose')!.getBoundingClientRect()
+    return [Math.round(box.x - frame.x), Math.round(box.y - frame.y), Math.round(box.width)]
+  }))
+  const where = await placed()
+  await prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.forEach(el => { (el as any).__kept = true }))
+  for (let i = 0; i < 5; i++) {
+    await page.evaluate(() => { const store = (window as any).__ambioGraphStore; store.setState({ files: store.getState().files.map((file: object) => ({ ...file })) }) })
+    await page.waitForTimeout(60)
+  }
+  expect(await prose.locator('.ambio-inbox__file-link').evaluateAll(els => els.map(el => !!(el as any).__kept))).toEqual([true, true, true, true])
+  expect(await placed()).toEqual(where)
+  // Inline code and a chip take the same room, so one becoming the other moves nothing.
+  expect(await prose.evaluate(el => {
+    const sample = document.createElement('code'); sample.textContent = 'x'
+    el.querySelector('p')!.appendChild(sample)
+    const link = el.querySelector('p .ambio-inbox__file-link, li .ambio-inbox__file-link')!
+    const [code, chip] = [getComputedStyle(sample), getComputedStyle(link)]
+    const box = (style: CSSStyleDeclaration) => ['paddingLeft', 'paddingRight', 'paddingTop', 'paddingBottom', 'borderLeftWidth', 'borderRightWidth', 'borderTopWidth', 'borderBottomWidth'].map(side => style[side as any])
+    const same = JSON.stringify(box(code)) === JSON.stringify(box(chip))
+    sample.remove()
+    return same
+  })).toBe(true)
   // A chip inside a bold phrase keeps the phrase's type and weight, so the title reads as one.
   const titled = prose.locator('strong').last()
   expect(await titled.locator('.ambio-inbox__file-link').evaluate(el => {
@@ -4744,11 +5632,10 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
   // A chip with a line opens the file's source there.
   await page.route(/\/api\/files\/[^/]+\/source\?/, route => route.fulfill({ json: { relPath: file, language: 'plaintext', content: Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') } }))
   await prose.locator('.ambio-inbox__file-link').first().click()
-  const source = page.getByRole('dialog', { name: `${file} in ${file}` })
-  await expect(source.locator('.source-preview-location')).toHaveText('lines 5–9')
+  const source = page.getByRole('region', { name: `${file} in ${file}` })
   await expect(source.locator('.source-preview-line-highlighted')).toHaveCount(5)
   await expect(source.locator('.source-preview-line-highlighted').first()).toContainText('line 5')
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
   // A chip without one selects its file and brings the map to it.
@@ -4929,7 +5816,6 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await card.getByRole('button',{name:'Reply in chat'}).click()
   const inbox=page.getByRole('complementary',{name:'Agent inbox'})
   const input=inbox.getByRole('textbox',{name:'Instruction for your agent'})
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
   await expect(input).toBeEnabled()
   await expect(inbox.getByLabel('Investigation reply target')).toContainText('Helios sensor reconnect')
   await input.fill('Check whether the first listener survives unmount.')
@@ -4968,8 +5854,8 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
   await expect(inbox.getByRole('button',{name:'Send to investigation'})).toBeDisabled()
   expect(requests).toHaveLength(2)
   await inbox.getByRole('button',{name:'Return to conversation'}).click()
-  await expect(input).toBeDisabled() // the ordinary conversation is still running
-  await expect(inbox.getByRole('button',{name:'Stop',exact:true})).toBeVisible()
+  // The ordinary conversation's open turn has no agent working on it, so the message box is free again.
+  await expect(input).toBeEnabled()
 })
 
 
@@ -5104,10 +5990,9 @@ test('a function an agent names opens at its definition; an ambiguous name stays
   await expect(prose.locator('.ambio-inbox__file-link')).toHaveText(['evaluate_scene()'])
   await expect(prose.locator('code')).toHaveText(['0.1', 'update'])
   await prose.getByRole('button', { name: 'evaluate_scene()' }).click()
-  const source = page.getByRole('dialog', { name: `evaluate_scene in ${file}` })
-  await expect(source.locator('.source-preview-location')).toHaveText('function evaluate_scene, lines 3–6')
+  const source = page.getByRole('region', { name: `evaluate_scene in ${file}` })
   await expect(source.locator('.source-preview-line-highlighted')).toHaveCount(4)
-  await source.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(source).toHaveCount(0)
   await page.unroute(/\/api\/canvas\/history\?/)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
@@ -5131,7 +6016,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Codex changed' })
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  const dialog = page.getByRole('dialog', { name: `${file} in ${file}` })
+  const dialog = page.getByRole('region', { name: `${file} in ${file}` })
 
   // Codex changed line 2 and added line 4, so both are marked as an agent's.
   const marks = dialog.locator('.cm-change-mark')
@@ -5192,7 +6077,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.keyboard.press('Escape')
 
   // Ctrl+I attaches the selected lines beside the message, leaving the text for the question.
-  // The editor steps aside; the unsaved edits wait in their tab.
+  // Code stays open beside chat, with the unsaved edits in their tab.
   const composer = page.getByRole('textbox', { name: 'Instruction for your agent' })
   await composer.fill('')
   await dialog.locator('.cm-line', { hasText: 'wait()' }).click()
@@ -5200,7 +6085,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await page.keyboard.press('Shift+ArrowDown')
   await page.keyboard.press('Shift+End')
   await page.keyboard.press('ControlOrMeta+I')
-  await expect(page.locator('.source-preview-backdrop')).toBeHidden()
+  await expect(page.locator('.source-preview-dialog')).toBeVisible()
   await expect(composer).toHaveValue('')
   const attached = page.locator('.ambio-inbox__attachments').getByRole('button', { name: `${file}:3-4`, exact: true })
   await expect(attached).toHaveAttribute('title', 'Open these lines')
@@ -5213,13 +6098,188 @@ test('the editor marks what changed since the commit, whose change it is, and ca
   await prose.getByRole('button', { name: `${file}:2` }).click()
   await expect(dialog.getByRole('img', { name: 'Unsaved changes' }).first()).toBeVisible()
   await expect(dialog.locator('.cm-content')).toContainText('moving = speed > 0.1')
-  await dialog.getByRole('button', { name: `Close ${file.split('/').pop()}` }).click()
+  await page.getByRole('button', { name: `Close ${file.split('/').pop()}`, exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText(`Save your changes to ${file}?`)
   await dialog.getByRole('button', { name: 'Discard' }).click()
-  await expect(page.locator('.source-preview-backdrop')).toHaveCount(0)
+  await expect(page.locator('.source-preview-empty')).toBeVisible()
   await page.unroute(/\/api\/canvas\/history\?/)
   await page.unroute(/\/api\/files\/[^/]+\/source\?/)
   await page.unroute(/\/api\/files\/[^/]+\/committed\?/)
+})
+
+test('Code fills the workspace and keeps both right sidebars across Map switches', async ({}, testInfo) => {
+  test.setTimeout(90000)
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route(/\/api\/checkouts\/changes\?/, route => route.fulfill({ json: { branch: 'codex/code-workspace', files: [], ignored: [] } }))
+  await page.route(/\/api\/checkouts\?/, route => route.fulfill({ json: {
+    workspaceId: 'demo', vcs: 'git', collisions: [], checkouts: [{
+      rootId: 'root_demo', path: '/code/ambio', branch: 'codex/code-workspace', headCommit: 'abc123', headState: 'commit',
+      isPrimary: true, isFocused: true, changedFiles: 1, ahead: 0, behind: 0, agents: [], touchedSystems: 0, collidingSystems: 0, overlay: [],
+    }],
+  } }))
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:checkouts-changed')))
+  await page.route(/\/api\/files\/[^/]+\/source\?/, route => {
+    const fileId = new URL(route.request().url()).pathname.split('/')[3]
+    return route.fulfill({ json: { fileId, relPath: fileId === 'file_canvas' ? 'src/renderer/canvas/AmbioCanvas.tsx' : `src/${fileId}.ts`,
+      language: 'typescript', lineCount: 2, content: 'export const workspace = true\n', hash: 'workspace-base', editable: true } })
+  })
+  const toolbar = page.locator('.ambio-toolbar')
+  const code = toolbar.getByRole('button', { name: 'Code', exact: true })
+  const map = toolbar.getByRole('button', { name: 'Map', exact: true })
+  const branch = toolbar.getByRole('button', { name: /^Branches and worktrees:/ })
+  await expect(branch).toContainText('codex/code-workspace')
+  const canvas = page.locator('[data-ambio-canvas]').first()
+  const camera = () => canvas.evaluate(element => {
+    const viewport = element.querySelector('.react-flow__viewport')!
+    const transform = new DOMMatrixReadOnly(getComputedStyle(viewport).transform)
+    return {
+      zoom: transform.a,
+      x: Math.round(element.getBoundingClientRect().width / 2 - transform.e),
+      y: Math.round(element.getBoundingClientRect().height / 2 - transform.f),
+    }
+  })
+  const initialCamera = await camera()
+  await code.click()
+  const workspace = page.locator('#ambio-code-workspace')
+  await expect(workspace).toBeVisible()
+  const explorer = workspace.getByRole('complementary', { name: 'Editor explorer' })
+  const fileTabs = workspace.getByRole('tablist', { name: 'Open files', exact: true })
+  const overflow = workspace.getByRole('button', { name: 'List open files', exact: true })
+  await expect(explorer).toBeVisible()
+  await expect(toolbar.getByRole('tab')).toHaveCount(0)
+  await expect(map.locator('svg')).toBeVisible()
+  const explorerWidth = async () => (await explorer.boundingBox())!.width
+  const originalWidth = await explorerWidth()
+  const handle = explorer.getByRole('separator', { name: 'Editor explorer width' })
+  const drag = (await handle.boundingBox())!
+  await page.mouse.move(drag.x + drag.width / 2, drag.y + 140)
+  await page.mouse.down()
+  await page.mouse.move(drag.x + drag.width / 2 + 70, drag.y + 140)
+  await page.mouse.up()
+  await expect.poll(explorerWidth).toBe(originalWidth + 70)
+  await handle.press('ArrowLeft')
+  const savedExplorerWidth = originalWidth + 46
+  await expect.poll(explorerWidth).toBe(savedExplorerWidth)
+  await explorer.getByRole('button', { name: 'Hide editor explorer' }).click()
+  await expect(handle).toBeHidden()
+  await explorer.getByRole('button', { name: 'Show editor explorer' }).click()
+  await expect.poll(explorerWidth).toBe(savedExplorerWidth)
+  await expect(page.locator('.ambio-sheet-rail')).toBeHidden()
+  await expect(toolbar.getByRole('group', { name: 'Canvas tool' })).toHaveCount(0)
+  await expect(toolbar.getByRole('button', { name: /^Switch project,/ })).toBeVisible()
+  await expect(code).toHaveAttribute('aria-pressed', 'true')
+  const area = (await page.locator('.ambio-workspace').boundingBox())!
+  const full = (await workspace.boundingBox())!
+  expect(full).toEqual(area)
+  await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().open({
+    fileId: 'file_canvas', workspaceId: 'demo', name: 'AmbioCanvas.tsx', lineStart: 1, wholeFile: true,
+  }))
+  const editor = workspace.locator('.cm-content:visible')
+  await expect(editor).toContainText('export const workspace = true')
+  await expect(overflow).toBeHidden()
+  await editor.click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.type('// my draft')
+  await page.evaluate(() => { (window as any).__workspaceEditor = document.querySelector('.cm-content') })
+  await page.keyboard.press('Escape')
+  await expect(workspace).toBeVisible()
+  await editor.press('ControlOrMeta+I')
+  const agent = page.getByRole('complementary', { name: 'Agent inbox' })
+  const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
+  await expect(agent).toBeVisible()
+  await composer.fill('Keep this conversation draft')
+  await expect(agent).toHaveCSS('box-shadow', 'none')
+  await expect(editor).toContainText('// my draft')
+  await expect.poll(async () => Math.abs((await workspace.boundingBox())!.x + (await workspace.boundingBox())!.width - (await agent.boundingBox())!.x)).toBeLessThan(1)
+  await page.screenshot({ path: testInfo.outputPath('code-with-agent.png') })
+  await map.click(); await expect(workspace).toBeHidden(); await expect(agent).toBeVisible()
+  await expect(agent).not.toHaveCSS('box-shadow', 'none')
+  await expect(page.locator('.ambio-sheet-rail').getByRole('separator', { name: 'Editor explorer width' })).toHaveCount(0)
+  await expect.poll(camera).toEqual(initialCamera)
+  await code.click(); await expect(editor).toContainText('// my draft')
+  expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  await expect.poll(explorerWidth).toBe(savedExplorerWidth)
+  await page.keyboard.press('Control+Backquote')
+  const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
+  await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
+  await expect(terminal).toHaveCSS('box-shadow', 'none')
+  await expect.poll(async () => {
+    const codeBounds = (await workspace.boundingBox())!
+    const agentBounds = (await agent.boundingBox())!
+    const terminalBounds = (await terminal.boundingBox())!
+    return [
+      Math.round(agentBounds.x - codeBounds.x - codeBounds.width),
+      Math.round(terminalBounds.x - agentBounds.x - agentBounds.width),
+    ]
+  }).toEqual([0, 0])
+  await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15000 })
+  const shell = await terminal.getByRole('tab').getAttribute('id')
+  await terminal.locator('textarea').focus()
+  await page.keyboard.type('echo CODE_WORKSPACE_SHELL'); await page.keyboard.press('Enter')
+  await expect(terminal).toContainText('CODE_WORKSPACE_SHELL', { timeout: 15000 })
+  await page.keyboard.press('Escape'); await expect(workspace).toBeVisible(); await expect(terminal).toBeVisible(); await expect(agent).toBeVisible()
+  await map.click(); await code.click()
+  await expect(terminal.getByRole('tab')).toHaveAttribute('id', shell!)
+  await expect(editor).toContainText('// my draft')
+  await page.screenshot({ path: testInfo.outputPath('code-with-terminal.png') })
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  await composer.focus(); await page.keyboard.press('Escape'); await expect(workspace).toBeVisible()
+  await expect(agent).toBeHidden()
+  await expect(terminal).toBeVisible()
+  await toolbar.getByRole('button', { name: /^Message agent/ }).click()
+  await explorer.getByRole('tab', { name: 'Files', exact: true }).click()
+  for (const name of ['src', 'renderer', 'store', 'graphStore.ts']) {
+    await explorer.getByRole('button', { name, exact: true }).click()
+  }
+  await expect(workspace.getByRole('tab', { name: 'file_store.ts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(agent).toBeVisible()
+  // Arrow navigation, Ctrl+Tab, the open-files menu and overflowing tabs share one selection.
+  await workspace.getByRole('tab', { name: 'file_store.ts', exact: true }).press('ArrowLeft')
+  await expect(workspace.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(workspace.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true })).toBeFocused()
+  await page.keyboard.press('Control+Tab')
+  await expect(workspace.getByRole('tab', { name: 'file_store.ts', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await page.evaluate(() => {
+    for (let index = 0; index < 9; index++) (window as any).__ambioSourcePreviewStore.getState().open({
+      fileId: `long_workspace_filename_${index}`, workspaceId: 'demo', name: `long_workspace_filename_${index}.ts`, lineStart: 1,
+    })
+  })
+  await expect(fileTabs.getByRole('tab')).toHaveCount(11)
+  expect(await fileTabs.evaluate(element => element.scrollWidth > element.clientWidth)).toBe(true)
+  await overflow.click()
+  await page.getByRole('menu', { name: 'Open files', exact: true }).getByRole('menuitem', { name: 'AmbioCanvas.tsx (unsaved)', exact: true }).click()
+  await expect(editor).toContainText('// my draft')
+  await page.setViewportSize({ width: 900, height: 700 })
+  await expect(toolbar.getByRole('button', { name: 'Code', exact: true })).toBeInViewport()
+  await expect(toolbar.getByRole('button', { name: /^Message agent/ })).toBeInViewport()
+  await expect(branch).toBeInViewport()
+  await expect.poll(explorerWidth).toBeLessThan(savedExplorerWidth)
+  await page.screenshot({ path: testInfo.outputPath('code-narrow.png') })
+  // Hidden map keyboard handlers never act on a selected map item from the file tabs.
+  const selectedSystem = await page.evaluate(() => {
+    const graph = (window as any).__ambioGraphStore.getState()
+    graph.setSelectedNode(graph.systems[0].id)
+    return graph.systems[0].id
+  })
+  const hiddenCamera = await canvas.locator('.react-flow__viewport').getAttribute('style')
+  await workspace.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true }).focus()
+  await page.keyboard.press('Delete'); await page.keyboard.down('w')
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  await page.keyboard.up('w')
+  expect(await page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe(selectedSystem)
+  expect(await canvas.locator('.react-flow__viewport').getAttribute('style')).toBe(hiddenCamera)
+  await expect(workspace).toBeVisible()
+  await workspace.getByRole('tab', { name: 'AmbioCanvas.tsx', exact: true }).click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Tab', exact: true }).getByRole('menuitem', { name: 'Close All', exact: true }).click()
+  await expect(workspace.getByRole('alert')).toContainText('Save your changes')
+  await workspace.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(workspace.locator('.source-preview-empty')).toBeVisible()
+  await expect(overflow).toBeHidden()
+  await page.setViewportSize({ width: 1400, height: 900 })
+  await terminal.getByRole('button', { name: 'Hide terminal' }).click()
+  await expect.poll(explorerWidth).toBe(savedExplorerWidth)
+  await expect(workspace).toBeVisible()
+  expect(errors).toEqual([])
 })
 
 test('the editor explorer switches between systems and folders without losing either tree', async ({}, testInfo) => {
@@ -5240,7 +6300,7 @@ test('the editor explorer switches between systems and folders without losing ei
   await expect(systemsTab).toHaveAttribute('aria-selected', 'true')
   await system.click()
   await systems.getByRole('button', { name: 'AmbioCanvas.tsx', exact: true }).click()
-  const editorTabs = dialog.getByRole('tablist', { name: 'Open files', exact: true })
+  const editorTabs = page.getByRole('tablist', { name: 'Open files', exact: true })
   await expect(editorTabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
 
   await systemsTab.press('ArrowRight')
@@ -5285,7 +6345,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect(explorer.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
   await expect(row).toBeFocused()
   await expect(explorer.getByRole('button', { name: 'canvas', exact: true })).toHaveAttribute('aria-expanded', 'true')
-  await expect(dialog.getByRole('tablist', { name: 'Open files' })).toHaveCount(0)
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(0)
 
   await row.press('Shift+F10')
   await action('Copy Relative Path').click()
@@ -5296,7 +6356,7 @@ test('editor explorer menus reveal the same file in either tree and run row acti
   await expect.poll(() => app.evaluate(({ clipboard }) => clipboard.readText())).toBe('src/renderer')
   await row.click({ button: 'right' })
   await action('Open').click()
-  await expect(dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
   await row.click({ button: 'right' })
   await action('Show in Systems').click()
   await expect(explorer.getByRole('tab', { name: 'Systems', exact: true })).toHaveAttribute('aria-selected', 'true')
@@ -5384,11 +6444,11 @@ test('the editor shows where you are, follows definitions, reloads disk changes 
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'See' })
   await prose.getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:5' }).click()
-  const dialog = page.getByRole('dialog', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
+  const dialog = page.getByRole('region', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
 
   // Where the cursor is: inside renderCanvas, line 5; the file indents by two spaces.
   const crumbs = dialog.getByRole('navigation', { name: 'Where the cursor is' })
-  await expect(crumbs).toContainText('AmbioCanvas.tsx›renderCanvas')
+  await expect(crumbs.getByRole('button', { name: 'renderCanvas' })).toBeVisible()
   const statusLine = dialog.locator('.source-preview-statusline')
   await expect(statusLine).toContainText('Ln 5, Col 1')
   await expect(statusLine).toContainText('TSX')
@@ -5397,51 +6457,52 @@ test('the editor shows where you are, follows definitions, reloads disk changes 
   await page.screenshot({ path: 'test-results/source-editor-navigation.png' })
 
   // Ctrl+click: a name defined in this file goes there; one defined elsewhere opens that file, and Back returns.
-  await dialog.locator('.cm-line', { hasText: 'import React' }).click()
-  await expect(crumbs).not.toContainText('renderCanvas')
-  await dialog.locator('.cm-line', { hasText: 'export function' }).getByText('renderCanvas').click({ modifiers: ['ControlOrMeta'] })
-  await expect(dialog.locator('.source-preview-notice')).toHaveText('This is where renderCanvas is defined.')
-  await dialog.locator('.cm-line', { hasText: '<Canvas />' }).getByText('Canvas', { exact: true }).click({ modifiers: ['ControlOrMeta'] })
-  const docs = page.getByRole('dialog', { name: 'Canvas in docs/ARCHITECTURE.md' })
-  await expect(docs.locator('.source-preview-location')).toHaveText('class Canvas, lines 2–3')
+  await dialog.locator('.cm-line:visible', { hasText: 'import React' }).click()
+  await expect(crumbs).toHaveCount(0)
+  await dialog.locator('.cm-line:visible', { hasText: 'export function' }).getByText('renderCanvas').click({ modifiers: ['ControlOrMeta'] })
+  await expect(dialog.locator('.source-preview-notice:visible')).toHaveText('This is where renderCanvas is defined.')
+  await dialog.locator('.cm-line:visible', { hasText: '<Canvas />' }).getByText('Canvas', { exact: true }).click({ modifiers: ['ControlOrMeta'] })
+  const docs = page.getByRole('region', { name: 'Canvas in docs/ARCHITECTURE.md' })
+  await expect(docs.locator('.source-preview-line-highlighted:visible')).toHaveCount(2)
 
   // The file it came from stays open in a tab of its own; Ctrl+Tab and the tabs move between them.
-  const tabs = docs.getByRole('tablist', { name: 'Open files' })
+  const tabs = page.getByRole('tablist', { name: 'Open files' })
   await expect(tabs.getByRole('tab')).toHaveText(['AmbioCanvas.tsx', 'ARCHITECTURE.md'])
   await expect(tabs.getByRole('tab', { name: 'ARCHITECTURE.md' })).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Control+Tab')
   await expect(dialog).toBeVisible()
   await expect(docs).toBeHidden()
-  await dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'ARCHITECTURE.md' }).click()
+  await page.getByRole('tablist', { name: 'Open files' }).getByRole('tab', { name: 'ARCHITECTURE.md' }).click()
   await expect(docs).toBeVisible()
   await page.screenshot({ path: 'test-results/source-editor-tabs.png' })
   await docs.getByRole('button', { name: 'Back' }).click()
-  await expect(dialog.locator('.source-preview-location')).toHaveText('line 5')
+  await expect(dialog.locator('.source-preview-statusline:visible')).toContainText('Ln 5')
   await expect(dialog.getByRole('button', { name: 'Back' })).toHaveCount(0)
   // Closing a tab leaves the others open.
-  await dialog.getByRole('button', { name: 'Close ARCHITECTURE.md' }).click()
-  await expect(dialog.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
+  await page.getByRole('button', { name: 'Close ARCHITECTURE.md', exact: true }).click()
+  await expect(page.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveText(['AmbioCanvas.tsx'])
   await expect(dialog).toBeVisible()
 
   // An agent rewrites the file: the untouched editor shows the new version without losing its place.
   await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: canvasSource(original.replace('  const ready = true\n', '  const ready = isReady()\n'), 'h2') }))
   await page.evaluate(() => (window as any).__ambioGraphStore.setState((state: any) => ({ files: state.files.map((file: any) => file.id === 'file_canvas' ? { ...file } : file) })))
-  await expect(dialog.locator('.cm-content')).toContainText('const ready = isReady()')
-  await expect(dialog.locator('.source-preview-notice')).toHaveText('src/renderer/canvas/AmbioCanvas.tsx changed on disk; showing it now.')
+  await expect(dialog.locator('.cm-content:visible')).toContainText('const ready = isReady()')
+  await expect(dialog.locator('.source-preview-notice:visible')).toHaveText('src/renderer/canvas/AmbioCanvas.tsx changed on disk; showing it now.')
   await expect(dialog.getByRole('status')).toHaveCount(0)
 
   // With unsaved edits, a disk change is announced at once instead of on save.
-  await dialog.locator('.cm-line', { hasText: 'return ready' }).click()
+  await dialog.locator('.cm-line:visible', { hasText: 'return ready' }).click()
   await page.keyboard.type('// mine ')
   await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: canvasSource(original.replace('null', 'undefined'), 'h3') }))
   await page.evaluate(() => (window as any).__ambioGraphStore.setState((state: any) => ({ files: state.files.map((file: any) => file.id === 'file_canvas' ? { ...file } : file) })))
   await expect(dialog.getByRole('alert')).toHaveText(/AmbioCanvas\.tsx changed on disk while you were editing\./)
   await expect(dialog.getByRole('alert')).not.toContainText('Nothing was saved')
   await dialog.getByRole('button', { name: 'Use the file on disk' }).click()
-  await expect(dialog.locator('.cm-content')).toContainText('return ready ? canvas : undefined')
+  await expect(dialog.locator('.cm-content:visible')).toContainText('return ready ? canvas : undefined')
 
   // Show on map closes the editor and frames the file.
-  await dialog.getByRole('button', { name: 'Show on map' }).click()
+  await dialog.locator('.cm-content:visible').click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Code', exact: true }).getByRole('menuitem', { name: 'Show on Map', exact: true }).click()
   await expect(dialog).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('file_canvas')
   await page.evaluate(() => (window as any).__ambioSourcePreviewStore.getState().close())
@@ -5464,14 +6525,14 @@ test('unsaved edits survive the editor closing unexpectedly and are offered back
   const chip = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Open' })
     .getByRole('button', { name: 'src/renderer/canvas/AmbioCanvas.tsx:1' })
   await chip.click()
-  const dialog = page.getByRole('dialog', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
+  const dialog = page.getByRole('region', { name: /in src\/renderer\/canvas\/AmbioCanvas\.tsx$/ })
 
   // Typing keeps a draft; losing the window (simulated by dropping the viewer without asking) leaves it.
   await dialog.locator('.cm-line').first().click()
   await page.keyboard.press('End')
   await page.keyboard.type(' // draft')
   await expect.poll(() => page.evaluate(k => JSON.parse(localStorage.getItem(k) ?? 'null')?.content, key)).toBe('const a = 1 // draft\n')
-  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(dialog).toBeHidden()
 
   await page.reload()
@@ -5483,7 +6544,7 @@ test('unsaved edits survive the editor closing unexpectedly and are offered back
   await bar.getByRole('button', { name: 'Restore them' }).click()
   await expect(dialog.locator('.cm-content')).toHaveText('const a = 1 // draft')
   await expect(dialog.getByRole('img', { name: 'Unsaved changes' }).first()).toBeVisible()
-  await dialog.getByRole('button', { name: 'Close AmbioCanvas.tsx' }).click()
+  await page.getByRole('button', { name: 'Close AmbioCanvas.tsx', exact: true }).click()
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await expect.poll(() => page.evaluate(k => localStorage.getItem(k), key)).toBeNull()
 
@@ -5514,10 +6575,13 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'The threshold is hardcoded' })
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  const dialog = page.getByRole('dialog', { name: `${file} in ${file}` })
+  const dialog = page.getByRole('region', { name: `${file} in ${file}` })
   const editor = dialog.locator('.cm-content')
   await expect(dialog.locator('.source-preview-line-highlighted')).toHaveText('moving = speed > 0.1')
-  await expect(dialog.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await editor.click({ button: 'right' })
+  const saveMenu = page.getByRole('menu', { name: 'Code', exact: true }).getByRole('menuitem', { name: /^Save/ })
+  await expect(saveMenu).toBeDisabled()
+  await page.keyboard.press('Escape')
   await page.screenshot({ path: 'test-results/source-editor.png' })
 
   // Edit the cited line and save with the keyboard: the file's CRLF endings are kept.
@@ -5535,7 +6599,8 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   await editor.click()
   await page.keyboard.press('ControlOrMeta+End')
   await page.keyboard.type('# mine')
-  await dialog.getByRole('button', { name: 'Save' }).click()
+  await editor.click({ button: 'right' })
+  await saveMenu.click()
   const bar = dialog.getByRole('alert')
   await expect(bar).toContainText('changed on disk while you were editing')
   expect(saves[1].baseHash).toBe('hash-2')
@@ -5551,10 +6616,10 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
   // Closing the editor keeps unsaved changes; closing the file's tab asks first.
   await editor.click()
   await page.keyboard.type('x')
-  await dialog.getByRole('button', { name: 'Close source preview' }).click()
+  await page.getByRole('button', { name: 'Map', exact: true }).click()
   await expect(dialog).toBeHidden()
   await prose.getByRole('button', { name: `${file}:2` }).click()
-  await dialog.getByRole('button', { name: `Close ${file.split('/').pop()}` }).click()
+  await page.getByRole('button', { name: `Close ${file.split('/').pop()}`, exact: true }).click()
   await expect(dialog.getByRole('alert')).toContainText(`Save your changes to ${file}?`)
   await dialog.getByRole('button', { name: 'Discard' }).click()
   await expect(dialog).toHaveCount(0)
@@ -5568,7 +6633,7 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
 test('the Note tool draws a sized note or places the default on click, then hands back Select', async () => {
   await page.setViewportSize({ width: 1400, height: 900 })
   // Search stays clear of the buttons beside it.
-  const search = await page.getByRole('button', { name: 'Search', exact: true }).boundingBox()
+  const search = await page.getByRole('button', { name: 'Search the project', exact: true }).boundingBox()
   const investigations = await page.locator('.ambio-command-strip__start').boundingBox()
   expect(investigations!.x + investigations!.width).toBeLessThanOrEqual(search!.x)
 

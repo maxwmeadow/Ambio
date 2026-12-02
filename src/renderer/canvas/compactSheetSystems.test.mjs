@@ -141,7 +141,9 @@ test('real incoming placement marks compressed live context for the sheet body f
   const placed = prepareFloorGeometry(systems, files, [], [], layouts, new Map())
   assert.ok(placed.resizedContainerIds.has('heuristics'))
   assert.ok(placed.geometryById.get('heuristics').interiorScale < 1)
-  assert.ok(placed.geometryById.get('heuristics.py').y * placed.geometryById.get('heuristics').interiorScale < frameContentInsets(420, 0).top, 'fixture reproduces clearance lost to origin-based compression')
+  // The Floor itself now compresses anchored at the children, so they stay
+  // clear of the title (it once scaled them toward the frame's corner).
+  assert.ok(placed.geometryById.get('heuristics.py').y * placed.geometryById.get('heuristics').interiorScale >= frameContentInsets(420, 0).top - 1e-6, 'the Floor keeps the child clear of the title')
   const fitted = fitAutomaticSheetContents(placed, new Set(), layouts)
   const parent = fitted.geometryById.get('heuristics'), child = fitted.geometryById.get('heuristics.py')
   assert.ok(child.y * parent.interiorScale >= frameContentInsets(parent.height, 0).top - 1e-6)
@@ -178,4 +180,26 @@ test('a system that grew inside a settled parent shrinks the parent contents ins
   // Saved and read back, nothing changes again.
   const saved = layouts.map(row => { const g = placed.geometryById.get(row.nodeId); return { ...row, positionX: g.x, positionY: g.y, width: g.width, height: g.height, interiorScale: g.interiorScale } })
   assert.equal(prepareFloorGeometry(systems, files, [], [], saved, new Map()).resizedContainerIds.size, 0)
+})
+
+test('files in a nested system shown small stay below that system\'s own, larger title (the Tokenizing layout)', () => {
+  const systems = [
+    { id: 'search', workspaceId: 'ws', parentId: null, width: 394.8, height: 371.3 },
+    { id: 'tokenizing', workspaceId: 'ws', parentId: 'search', width: 320, height: 220 },
+  ]
+  const files = ['a', 'b'].map(id => ({ id, systemId: 'tokenizing', width: 220, height: 110 }))
+  const layouts = [
+    { nodeId: 'search', nodeType: 'system', parentNodeId: null, positionX: 1134, positionY: 40, width: 394.8, height: 371.3, scale: 1, interiorScale: 0.40255 },
+    { nodeId: 'tokenizing', nodeType: 'system', parentNodeId: 'search', positionX: 30, positionY: 86.4, width: 320, height: 220, scale: 1, interiorScale: 0.70259 },
+    { nodeId: 'a', nodeType: 'file', parentNodeId: 'tokenizing', positionX: 17.08, positionY: 64.05, width: 220, height: 110, scale: 1, interiorScale: 1 },
+    { nodeId: 'b', nodeType: 'file', parentNodeId: 'tokenizing', positionX: 17.08, positionY: 186.05, width: 220, height: 110, scale: 1, interiorScale: 1 },
+  ]
+  const placed = prepareFloorGeometry(systems, files, [], [], layouts, new Map())
+  const tokenizing = placed.geometryById.get('tokenizing')
+  const shown = placed.geometryById.get('search').interiorScale * tokenizing.scale
+  const top = frameContentInsets(tokenizing.height, 1, shown).top
+  for (const id of ['a', 'b']) {
+    assert.ok(placed.geometryById.get(id).y * tokenizing.interiorScale >= top - 1e-6, `${id} sits under the title`)
+  }
+  assert.ok(placed.geometryById.get('b').y - placed.geometryById.get('a').y > 121, 'their arrangement is kept')
 })

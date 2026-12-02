@@ -80,8 +80,11 @@ test('a dying file outlives every fuse flow it sends out', () => {
   }
 })
 
-test('a newly created file materializes instead of popping in', () => {
+test('a newly created file on the Floor materializes instead of popping in', () => {
   resetLivingState()
+  useGraphStore.setState({
+    floorLayouts: [{ nodeId: 'file-new', nodeType: 'file', containmentKind: 'root' }],
+  })
   const originalSetTimeout = globalThis.setTimeout
   globalThis.setTimeout = () => 0
   try {
@@ -315,9 +318,7 @@ test('a placed file still materialises on the canvas', () => {
   assert.equal(state.unsortedArrivalKey, 0, 'the bin is not involved when the file is drawn')
 })
 
-// Before anyone authors an architecture every file is unplaced and the Floor
-// draws them all, so the arrival belongs on the canvas as it always did.
-test('with no systems yet, an unplaced file still materialises on the canvas', () => {
+test('the first unplaced file pulses Unsorted before a system exists', () => {
   useGraphStore.setState({
     files: [], systems: [], nodeFx: {}, unsortedArrivalKey: 0,
   })
@@ -326,8 +327,8 @@ test('with no systems yet, an unplaced file still materialises on the canvas', (
     payload: { file: { id: 'first.py', relPath: 'first.py', systemId: null }, animate: true },
   })
   const state = useGraphStore.getState()
-  assert.equal(state.nodeFx['first.py']?.kind, 'enter')
-  assert.equal(state.unsortedArrivalKey, 0)
+  assert.equal(state.nodeFx['first.py'], undefined)
+  assert.equal(state.unsortedArrivalKey, 1)
 })
 
 test('each arrival in a burst restarts the pulse rather than being swallowed', () => {

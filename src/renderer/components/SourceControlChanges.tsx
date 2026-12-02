@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { currentPlatform } from '../app/commands'
 import { apiCommit, apiDiscardChanges, apiListChanges, apiStageChanges, type CheckoutChange } from '../canvas/arcdApi'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { useGraphStore } from '../store/graphStore'
@@ -21,7 +22,7 @@ const drafts = new Map<string, string>()
  * stage, unstage and discard. Opening a file shows it in Ambio's editor.
  * `between` sits under the Commit button: the branch's sync action.
  */
-export function SourceControlChanges({ workspaceId, repository, readOnly, branch, uncommitted, between, onNotice }: {
+export function SourceControlChanges({ workspaceId, repository, readOnly, branch, uncommitted, between, onNotice, onOpenFile }: {
   workspaceId: string
   repository?: string
   readOnly?: boolean
@@ -30,6 +31,7 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
   uncommitted: number
   between?: React.ReactNode
   onNotice: (text: string | null, done: boolean) => void
+  onOpenFile: () => void
 }) {
   const draftKey = JSON.stringify([workspaceId, repository])
   const [changes, setChanges] = useState<CheckoutChange[] | null>(null)
@@ -39,7 +41,7 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
   const files = useGraphStore(state => state.files)
   const systems = useGraphStore(state => state.systems)
-  const messageRef = useRef<HTMLTextAreaElement>(null)
+  const commitShortcut = currentPlatform() === 'darwin' ? '⌘Enter' : 'Ctrl+Enter'
 
   const setMessage = (value: string) => {
     setMessageState(value)
@@ -115,12 +117,6 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     })
   }
 
-  const open = (change: CheckoutChange) => {
-    const file = fileByPath.get(indexedPath(change.path))
-    if (!file) return
-    useSourcePreviewStore.getState().open({ fileId: file.id, workspaceId, name: change.path.split('/').pop() ?? change.path, lineStart: 1, wholeFile: true })
-  }
-
   const row = (change: CheckoutChange, inIndex: boolean) => {
     const letter = change.conflicted ? '!' : (inIndex ? change.staged : change.unstaged) ?? ''
     const slash = change.path.lastIndexOf('/')
@@ -129,16 +125,23 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     const file = fileByPath.get(indexedPath(change.path))
     const system = file?.systemId ? systemName.get(file.systemId) : undefined
     const state = change.conflicted ? 'Conflicted' : STATE_NAMES[letter] ?? letter
+    const systemDescription = system ? `System: ${system}` : undefined
+    const title = file ? `Open ${change.path}` : `${change.path} is not on the map`
     const key = `${inIndex ? 'staged' : 'changes'}:${change.path}`
     return (
       <li key={key} className="ambio-scm-file" data-state={change.conflicted ? 'conflict' : letter}>
         <button type="button" className="ambio-scm-file__open" disabled={!file}
-          title={file ? `Open ${change.path}` : `${change.path} is not on the map`}
-          aria-label={`${change.path}, ${state}${inIndex ? ', staged' : ''}`} onClick={() => open(change)}>
-          <GitIcon name="file" size={13} />
+          title={systemDescription ? `${title}\n${systemDescription}` : title}
+          aria-label={`${change.path}, ${state}${inIndex ? ', staged' : ''}`}
+          aria-description={systemDescription}
+          onClick={() => {
+            if (!file) return
+            useSourcePreviewStore.getState().open({ fileId: file.id, workspaceId, name, lineStart: 1, wholeFile: true })
+            onOpenFile()
+          }}>
+          <GitIcon name="file" size={15} />
           <span className="ambio-scm-file__name">{name}</span>
           {folder && <span className="ambio-scm-file__folder">{folder}</span>}
-          {system && <span className="ambio-scm-file__system">{system}</span>}
         </button>
         {!readOnly && <span className="ambio-scm-file__tools" role="toolbar" aria-label={`${change.path} actions`}>
           {!inIndex && <ToolButton icon="discard" label={change.untracked ? 'Delete file…' : 'Discard changes…'} danger
@@ -165,12 +168,12 @@ export function SourceControlChanges({ workspaceId, repository, readOnly, branch
     {!readOnly && total > 0 && (
       <div className="ambio-scm-commit">
         <textarea
-          ref={messageRef}
           className="ambio-scm-commit__message"
           aria-label="Commit message"
-          placeholder={`Message (Ctrl+Enter to commit on ${branch})`}
+          aria-keyshortcuts="Control+Enter Meta+Enter"
+          placeholder={`Commit message (${commitShortcut})`}
           value={message}
-          rows={Math.min(6, Math.max(2, message.split('\n').length))}
+          rows={2}
           spellCheck
           onChange={event => setMessage(event.target.value)}
           onKeyDown={event => {

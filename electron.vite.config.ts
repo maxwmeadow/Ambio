@@ -1,7 +1,13 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
-import { resolve } from 'path'
-import type { Plugin } from 'vite'
+import { createRequire } from 'node:module'
+import { dirname, resolve } from 'node:path'
+import { searchForWorkspaceRoot, type Plugin } from 'vite'
+import { brandIcons } from './scripts/brand-icons'
+
+const rendererRoot = resolve(__dirname, 'src/renderer')
+const requireFromRenderer = createRequire(resolve(rendererRoot, 'index.html'))
+const fontPackages = ['@fontsource/ibm-plex-sans', '@fontsource/jetbrains-mono', 'katex']
 
 // Content Security Policy for the packaged renderer. The page may only run
 // its own scripts (plus the WebAssembly the code highlighter uses), talk to
@@ -54,9 +60,18 @@ export default defineConfig({
     }
   },
   renderer: {
-    root: resolve(__dirname, 'src/renderer'),
+    root: rendererRoot,
+    server: {
+      fs: {
+        allow: [
+          searchForWorkspaceRoot(rendererRoot),
+          // Worktrees can resolve font URLs through a shared node_modules outside the workspace.
+          ...fontPackages.map((name) => dirname(requireFromRenderer.resolve(`${name}/package.json`))),
+        ],
+      },
+    },
     worker: { format: 'es' },
-    plugins: [react(), contentSecurityPolicy()],
+    plugins: [react(), contentSecurityPolicy(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer'),
@@ -65,7 +80,7 @@ export default defineConfig({
     },
     build: {
       rollupOptions: {
-        input: { index: resolve(__dirname, 'src/renderer/index.html') }
+        input: { index: resolve(rendererRoot, 'index.html') }
       }
     }
   }

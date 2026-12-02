@@ -517,6 +517,7 @@ function containerCompressionWrite(
       height: previous.height,
       scale: previous.scale,
       interiorScale,
+      placedBy: previous.placedBy,
     }
   }
 
@@ -543,6 +544,7 @@ function containerCompressionWrite(
     height: positiveFinite(target.style?.height ?? target.measured?.height, 1) / worldScale,
     scale: ownScale,
     interiorScale,
+    placedBy: 'auto',
   }
 }
 
@@ -660,6 +662,8 @@ export function planCanvasDrop({
             : localScaleAfterWorldFit(oldWorldScale, frame.fit, frame.target ? frame.targetContentScale : 1),
           interiorScale: previous?.interiorScale
             ?? positiveFinite((root.data as Record<string, unknown>).interiorScale),
+          // Where you let go is where you put it.
+          placedBy: 'hand' as FloorLayoutWrite['placedBy'],
         }
       })
     : []

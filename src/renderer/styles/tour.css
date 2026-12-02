@@ -18,6 +18,8 @@
   color: #dfe7e3;
   box-shadow: 0 14px 44px rgba(6, 10, 9, 0.5);
   font: 13px/1.55 var(--font-ui);
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
   outline: none;
   animation: ambio-tour-fade-in 0.22s ease-out both;
 }
@@ -99,6 +101,41 @@
 }
 .ambio-tour__button:hover:not(:disabled) { border-color: #9fb0a9; }
 .ambio-tour__button:disabled { opacity: 0.35; cursor: default; }
+.ambio-tour__success { color: #b7ded1; }
+.ambio-tour__veil[data-plain]:not([data-leaving]) { z-index: 10004; }
+
+.ambio-tour-file, .ambio-tour-drop, .ambio-tour-file-ghost, .ambio-tour-drop-status {
+  position: fixed;
+  z-index: 10003;
+}
+.ambio-tour-file {
+  min-width: 58px;
+  color: #26332f;
+  background: #f1efe7;
+  border: 2px solid #397e72;
+  border-radius: 4px;
+  cursor: grab;
+  touch-action: none;
+  font: 600 11px/1.25 var(--font-mono);
+}
+.ambio-tour-file:active { cursor: grabbing; }
+.ambio-tour-file:focus-visible { outline: 2px solid #6bc4af; outline-offset: 5px; }
+.ambio-tour-drop { border: 2px solid #5fa596; border-radius: 4px; pointer-events: none; }
+.ambio-tour-drop[data-ready] { background: #72c3ac40; border-color: #74dcc2; }
+.ambio-tour-file-ghost, .ambio-tour-drop-status {
+  padding: 6px 10px;
+  background: #26302d;
+  color: #e6f1ed;
+  border: 1px solid #5fa596;
+  pointer-events: none;
+}
+.ambio-tour-drop-status { left: 50%; bottom: 24px; transform: translateX(-50%); }
+.ambio-tour-agent__label { margin-inline-start: auto; font-size: 12px; }
+.ambio-tour-agent__compose, .ambio-tour-agent__reply { display: grid; gap: 8px; padding: 12px 16px; }
+.ambio-tour-agent__compose { border-top: 1px solid var(--border); }
+.ambio-tour-agent__compose textarea { width: 100%; padding: 8px; resize: none; }
+.ambio-tour-agent__compose button.ambio-tour__button { justify-self: end; color: #fff; background: #317669; }
+.ambio-tour-agent__compose textarea { border: 1px solid var(--border); background: var(--bg-raised); }
 .ambio-tour__button--primary {
   border-color: #3d8a7b;
   background: #3d8a7b;

@@ -7,6 +7,8 @@
 
 ---
 
+What is recorded about each resource, by people, agents and detection: [Infrastructure profiles](INFRA_RECORDS.md).
+
 ## Why this exists
 
 Code is only half of what a program does. The other half is what it talks to:

@@ -269,15 +269,36 @@ test('an ACP tool call and its updates are one item with its output, diff and ex
     { sessionUpdate: 'tool_call', toolCallId: 'edit', title: 'File a.txt', kind: 'edit', status: 'in_progress', locations: [{ path: 'a.txt' }] },
     { sessionUpdate: 'tool_call_update', toolCallId: 'edit', title: 'File /C:/project/a.txt', status: 'completed', content: [{ type: 'diff', path: 'a.txt', oldText: 'one\ntwo\n', newText: 'one\n2\n' }] },
     { sessionUpdate: 'tool_call_update', toolCallId: 'edit', status: 'completed' },
+    { sessionUpdate: 'tool_call', toolCallId: 'read', title: 'Read files', kind: 'read', status: 'in_progress', locations: [{ path: 'a.txt' }, { path: 'b.txt' }] },
+    { sessionUpdate: 'tool_call_update', toolCallId: 'read', status: 'completed' },
   ])
   await client.run()
   const run = events.filter(event => event.id === 'run'), edit = events.filter(event => event.id === 'edit')
+  assert.deepEqual(run[0], { id: 'run', kind: 'tool', text: 'Run · npm test', status: 'in_progress' })
   assert.deepEqual(run.at(-1), { id: 'run', kind: 'tool', text: 'Run · npm test', status: 'completed', output: '1 failing', exitCode: 1 })
   // A later update without content keeps the diff, and the label the call started with.
   assert.equal(edit.at(-1).text, 'Edit · a.txt')
   assert.equal(edit.at(-1).diff, '--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+2')
+  assert.deepEqual(edit.at(-1).fileTargets, [{ path: 'a.txt', operation: 'write' }])
+  assert.deepEqual(events.findLast(event => event.id === 'read').fileTargets, [{ path: 'a.txt', operation: 'read' }, { path: 'b.txt', operation: 'read' }])
   assert.ok(!events.some(event => 'content' in event || 'toolCallId' in event))
   assert.deepEqual(usages.at(-1), { inputTokens: 100, cachedInputTokens: 40, outputTokens: 7, reasoningOutputTokens: 3, totalTokens: 107 })
+})
+
+test('ACP reasoning streams before a tool call and settles in place at the boundary', async () => {
+  const chunk = text => ({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } })
+  const { client, events } = scriptedClient([
+    chunk('Checking the history.'), chunk('\n\nThe commands have finished.'), 300,
+    { sessionUpdate: 'tool_call', toolCallId: 'shell', title: 'git status', kind: 'execute', status: 'in_progress' },
+  ])
+  await client.run()
+  const [first, growing, final, tool] = events
+  assert.equal(first.live, true)
+  assert.equal(first.text, 'Checking the history.')
+  assert.equal(growing.id, first.id)
+  assert.equal(growing.live, true)
+  assert.deepEqual(final, { id: first.id, kind: 'thinking', text: 'Checking the history.\n\nThe commands have finished.' })
+  assert.equal(tool.status, 'in_progress')
 })
 
 test('a unified diff names a new file and keeps three lines of context', () => {

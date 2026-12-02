@@ -1,0 +1,124 @@
+.ambio-agent-sign-in {
+  --sign-in-accent: #2f6a5d;
+  --sign-in-surface: #fbfaf5;
+  --sign-in-line: #a9b9ad;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid #cbd8cc;
+  background: #edf1e8;
+  color: #30453b;
+  font: 13px/1.4 var(--font-ui, sans-serif);
+}
+
+.ambio-agent-sign-in--guide { margin: 14px 24px 0; }
+.ambio-agent-sign-in--settings { margin: 0 14px 14px; }
+
+.ambio-agent-sign-in--turn {
+  gap: 8px;
+  margin: 9px 0 0;
+  padding: 9px 0 0;
+  border-width: 1px 0 0;
+  background: transparent;
+  font-size: 12px;
+}
+
+.ambio-agent-sign-in__summary,
+.ambio-agent-sign-in__links,
+.ambio-agent-sign-in__code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.ambio-agent-sign-in__status {
+  display: grid;
+  flex: 1 1 10rem;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.ambio-agent-sign-in[data-phase='signedIn'] .ambio-agent-sign-in__status > span { font-weight: 600; }
+.ambio-agent-sign-in__status > small { color: #53665c; font-size: .92em; }
+.ambio-agent-sign-in[data-phase='failed'] .ambio-agent-sign-in__status,
+.ambio-agent-sign-in__error { color: #853f28; }
+
+.ambio-agent-sign-in__button,
+.ambio-agent-sign-in__field input {
+  box-sizing: border-box;
+  min-height: 32px;
+  border: 1px solid var(--sign-in-line);
+  border-radius: 2px;
+  background: var(--sign-in-surface);
+  color: inherit;
+}
+
+.ambio-agent-sign-in__button {
+  padding: 4px 11px;
+  font: 600 .95em/1.25 var(--font-ui, sans-serif);
+  cursor: pointer;
+}
+
+.ambio-agent-sign-in__button:hover:not(:disabled) { background: #e2ebe2; border-color: #7e9c8e; }
+.ambio-agent-sign-in__button--primary { border-color: var(--sign-in-accent); background: var(--sign-in-accent); color: #f8faf5; }
+.ambio-agent-sign-in__button--primary:hover:not(:disabled) { border-color: #24564b; background: #24564b; }
+
+.ambio-agent-sign-in :is(.ambio-agent-sign-in__button, .ambio-agent-sign-in__link):disabled {
+  opacity: .55;
+  cursor: default;
+}
+
+.ambio-agent-sign-in :is(button, a, input):focus-visible {
+  outline: 2px solid #558d7e;
+  outline-offset: 2px;
+}
+
+.ambio-agent-sign-in__details {
+  display: grid;
+  gap: 11px;
+  padding-top: 9px;
+  border-top: 1px solid #cbd8cc;
+}
+
+.ambio-agent-sign-in__link {
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  color: #285b4f;
+  font: 600 .95em/1.35 var(--font-ui, sans-serif);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.ambio-agent-sign-in__link:hover:not(:disabled) { color: #1c473e; }
+
+.ambio-agent-sign-in__device,
+.ambio-agent-sign-in__field { display: grid; gap: 5px; }
+
+.ambio-agent-sign-in__code-row { align-items: end; }
+
+.ambio-agent-sign-in__code {
+  max-width: 100%;
+  padding: 5px 9px;
+  border: 1px solid var(--sign-in-line);
+  background: var(--sign-in-surface);
+  font: 600 14px/20px var(--font-mono, monospace);
+  letter-spacing: .05em;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.ambio-agent-sign-in__field { flex: 1 1 10rem; min-width: 0; }
+
+.ambio-agent-sign-in__field input {
+  width: 100%;
+  min-width: 0;
+  padding: 4px 8px;
+  font: 12px/1.4 var(--font-mono, monospace);
+}
+
+.ambio-agent-sign-in__error { margin: 0; overflow-wrap: anywhere; }

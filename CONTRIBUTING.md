@@ -12,8 +12,8 @@ contains before pasting.
 ## Development setup
 
 Everything you need to build and run Ambio is in the
-[README](README.md#development-setup): Node (see `.nvmrc`), Go, Git and a C
-toolchain.
+[README](README.md#development-setup): Node (see `.nvmrc`), Go, Git, CMake
+and a C/C++ toolchain.
 
 ```bash
 npm install
@@ -65,9 +65,9 @@ decision first, so ask before building them. Found something new? Add it to the
 
 ## License and contributor agreement
 
-Ambio is licensed under the [GNU AGPL v3.0](LICENSE). Before your first
+Ambio is licensed under the [Mozilla Public License 2.0](LICENSE). Before your first
 contribution is merged, a bot will ask you on the pull request to accept the
 [Contributor License Agreement](CLA.md) by posting one comment. You keep the
 copyright in your work; the agreement lets the project also offer Ambio under
-other terms (for example to organizations that cannot use the AGPL), which is
+other terms (for example a commercial license alongside paid services), which is
 how it stays open and sustainable.

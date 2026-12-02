@@ -2,6 +2,8 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import { resolve } from 'node:path'
 import type { AcpTurn, AcpOutcome } from './acpClient.ts'
+import { nativeFileTargets } from './agentFileTargets.ts'
+import type { AgentFileTarget } from '../src/shared/agentFileActivity.ts'
 
 /** Muse Session Protocol v1, as published by meta-models/muse-code-sdk.
  * The runner owns the process; this class owns its line-delimited JSON-RPC.
@@ -33,7 +35,7 @@ export class MuseClient {
   private earlyNotifications: string[] = []
   private completed?: { resolve: (value: AcpOutcome) => void; reject: (error: Error) => void }
   private resumed = false
-  private items = new Map<string, { kind: string; text: string }>()
+  private items = new Map<string, { kind: string; text: string; fileTargets?: AgentFileTarget[] }>()
   private turn: MuseTurn
   constructor(turn: MuseTurn) { this.turn = turn }
 
@@ -96,8 +98,12 @@ export class MuseClient {
     const item = params?.item
     if (item?.turnId && item.turnId !== this.turnId) return
     if (message.method === 'item/started' && item) {
-      this.items.set(item.itemId, { kind: item.kind, text: item.text ?? '' })
-      if (item.kind === 'toolCall') this.turn.onEvent({ kind: 'tool', text: String(item.toolName ?? item.name ?? 'Muse tool').slice(0, 400) })
+      const files = item.kind === 'toolCall' ? museFileTargets(item) : []
+      const label = String(item.tool ?? item.toolName ?? item.name ?? 'Muse tool').slice(0, 400)
+      this.items.set(item.itemId, { kind: item.kind, text: item.kind === 'toolCall' ? label : item.text ?? '', ...(files.length ? { fileTargets: files } : {}) })
+      if (item.kind === 'toolCall') this.turn.onEvent({ kind: 'tool', text: label,
+        ...(item.itemId ? { id: `muse:${item.itemId}`, status: item.status ?? 'inProgress' } : {}),
+        ...(files.length ? { fileTargets: files } : {}) })
     }
     if (message.method === 'item/delta') {
       const current = this.items.get(params.itemId)
@@ -107,8 +113,14 @@ export class MuseClient {
       const current = this.items.get(item.itemId)
       const text = item.text ?? (Array.isArray(item.summary) ? item.summary.join(' ') : item.summary) ?? current?.text
       if (text && ['agentMessage', 'reasoning'].includes(item.kind)) this.turn.onEvent({ kind: item.kind === 'reasoning' ? 'thinking' : 'text', text: String(text).slice(0, 1200) })
-      if (item.kind === 'toolCall' && !current) this.turn.onEvent({ kind: 'tool', text: String(item.toolName ?? item.name ?? 'Muse tool').slice(0, 400) })
-      if (item.kind === 'toolCall' && item.status === 'failed') this.turn.onEvent({ kind: 'error', text: String(item.error?.message ?? 'Muse tool failed.').slice(0, 1200) })
+      if (item.kind === 'toolCall') {
+        const files = current?.fileTargets ?? museFileTargets(item)
+        const label = String(item.tool ?? item.toolName ?? item.name ?? current?.text ?? 'Muse tool').slice(0, 400)
+        if (item.itemId || !current) this.turn.onEvent({ kind: 'tool', text: label,
+          ...(item.itemId ? { id: `muse:${item.itemId}`, status: item.status ?? 'completed' } : {}),
+          ...(files.length ? { fileTargets: files } : {}) })
+        if (item.status === 'failed') this.turn.onEvent({ kind: 'error', text: String(item.error?.message ?? 'Muse tool failed.').slice(0, 1200) })
+      }
       this.items.delete(item.itemId)
     }
     if (message.method === 'turn/completed' && params.turnId === this.turnId) {
@@ -175,4 +187,9 @@ export class MuseClient {
     this.pending.clear()
     this.completed?.reject(error)
   }
+}
+
+function museFileTargets(item: { tool?: string; args?: unknown }): AgentFileTarget[] {
+  if (typeof item.tool !== 'string' || typeof item.args !== 'string') return []
+  try { return nativeFileTargets(item.tool, JSON.parse(item.args)) } catch { return [] }
 }

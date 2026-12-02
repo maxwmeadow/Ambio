@@ -1,5 +1,10 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences } from 'electron'
 import { pathToFileURL } from 'node:url'
+import { Dictation } from './dictation'
+import { AgentSignIn } from './agentSignIn'
+import { codexSignIn } from './codexSignIn'
+import { ClaudeSignIn } from './claudeSignIn'
+import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
 import { ChatGPTAuth } from './chatgptAuth'
 import { CHATGPT_USAGE_URL } from '../src/shared/chatgpt'
 import { brandImage } from './branding'
@@ -9,6 +14,8 @@ import type { TerminalStart } from '../src/shared/terminal'
 import { listModels, validModel, codexAvailableAccess, codexAccessPending } from './agentModels'
 import { antigravityRoute } from './antigravityTransport'
 import { AntigravityCatalog } from './antigravityCatalog'
+import { AntigravitySignIn } from './antigravitySignIn'
+import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
@@ -19,23 +26,26 @@ import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './file
 import { estimateScope } from './scopeEstimate'
 import { skipReasons } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
-import { parseAmbioUrl, parseLaunchArgs, type LaunchRequest } from './launchRequests'
+import { parseAmbioUrl, parseLaunchRequests, type LaunchRequest } from './launchRequests'
+import { containsEditorPath, EditorFiles } from './editorFiles'
+import type { EditorFile, EditorOpenRequest } from '../src/shared/editorFiles'
 import { installCliLauncher } from './cliLauncher'
+import { appImageDesktopIntegration } from './desktopIntegration'
 import { changelogSection, shouldShowWhatsNew } from './whatsNew'
 import { applyApplicationMenu, runMenuRole, type MenuState } from './appMenu'
 import { clampZoom, normalizeSettings, patchSettings, UI_ZOOM_STEP, type AppSettings } from '../src/shared/appSettings'
-import type { SystemRole } from '../src/shared/appMenu'
+import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
 import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
-import { dirname, join } from 'path'
+import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
 import fs from 'fs'
 import type { ProjectConfig, WsMessage } from '../src/shared/types'
 import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/shared/projectLifecycle'
-import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAmbioEntry } from './agentInstallers'
+import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
 import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
@@ -49,16 +59,21 @@ import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstal
 import { resolveNodeCommand } from './platformPaths'
 import { readOverrides, setOverride, clearOverride } from './agentOverrides'
 import { configurationChecks, probeMcpServer, type ConnectionTestResult } from './agentConnectionTest'
-import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage, chatDeepLink } from './agentDelivery'
+import { DeliveryRunner, deliveryTargets, deliveryPlan, checkDeliveryMessage, type ConversationTitle } from './agentDelivery'
+import { ChangeHistory } from './changeHistory'
+import { ConversationTitles } from './conversationTitles'
+import { TurnSessions } from './turnSessions'
+import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
-import { workOrderHandoff } from '../src/shared/workOrderHandoff'
-import type { DeliveryRequest, MappingBinding } from '../src/shared/agentDelivery'
+import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
+import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
 import {
   createProjectId,
   exportManifest,
   findProjectByRoot,
   importedProjectConfig,
   listTrash,
+  sameProjectRoot,
   migrateIndexedProjectLifecycle,
   purgeExpiredTrash,
   restoreTrash,
@@ -67,6 +82,7 @@ import {
   refreshProjectDiskState,
   relocateProjectConfig,
   readResumeProjectId,
+  readRecentProjectDiskState,
   removeProjectData,
   writeResumeProjectId,
 } from './projectRegistry'
@@ -81,6 +97,7 @@ const DEV_SERVER_URL = process.env.ELECTRON_RENDERER_URL
 const IS_DEV = !!DEV_SERVER_URL
 const IS_E2E = process.env.AMBIO_E2E === '1'
 const IS_E2E_HOME = process.env.AMBIO_E2E_HOME === '1'  // route straight to the launcher for capture
+const IS_E2E_EDITOR_OPEN = IS_E2E && process.env.AMBIO_E2E_OPEN_PATHS === '1'
 const CONFIG_DIR = join(os.homedir(), '.ambio')
 // The app was called Axiom until 2026-10: move its folder over once, before
 // anything reads projects or settings (archd renames the map files inside).
@@ -92,8 +109,12 @@ const PROJECTS_FILE = join(CONFIG_DIR, 'projects.json')
 const SETTINGS_FILE = join(CONFIG_DIR, 'settings.json')
 const DATA_DIR = join(os.homedir(), '.ambio', 'data')
 const LOG_DIR = join(CONFIG_DIR, 'logs')
-const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'))
+// What agents named their conversations; the person's own names live in the renderer.
+const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation-titles'))
+const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
+  hostId => agentSignIn?.accountRejected(hostId))
 let agentChat: AgentChat | undefined
+let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
@@ -102,8 +123,12 @@ const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
 interface ArchdPorts { api: number; ws: number; runtime: number }
 const PREFERRED_PORTS: ArchdPorts = { api: 7743, ws: 7744, runtime: 7745 }
 let archdPorts: ArchdPorts = { ...PREFERRED_PORTS }
+let archdPortsConfirmed = false
+let archdStartup: Promise<void> | undefined
+let archdPortPublication: Promise<void> | undefined
 
 function setArchdPorts(next: ArchdPorts): void {
+  archdPortsConfirmed = true
   if (next.api === archdPorts.api && next.ws === archdPorts.ws && next.runtime === archdPorts.runtime) return
   archdPorts = next
   console.log(`[main] archd ports: api ${next.api}, ws ${next.ws}, runtime ${next.runtime}`)
@@ -129,6 +154,31 @@ process.on('uncaughtException', error => console.error('[main] uncaught exceptio
 process.on('unhandledRejection', reason => console.error('[main] unhandled rejection:', reason))
 
 let mainWindow: BrowserWindow | null = null
+const dictation = new Dictation(app.isPackaged ? join(process.resourcesPath, 'dictation') : join(__dirname, '../dictation'))
+
+function isMainRenderer(contents: Electron.WebContents | null, url: string | undefined, isMainFrame: boolean): boolean {
+  if (contents !== mainWindow?.webContents || !isMainFrame || !url) return false
+  const page = new URL(url)
+  page.search = ''
+  page.hash = ''
+  return DEV_SERVER_URL
+    ? page.origin === new URL(DEV_SERVER_URL).origin
+    : page.href === pathToFileURL(join(__dirname, '../renderer/index.html')).href
+}
+let spellingMenuId = 0
+let spellingMenu: { id: number; word: string; suggestions: string[] } | undefined
+function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
+  const contents = mainWindow?.webContents
+  if (contents && !contents.isDestroyed()) contents.send('agent:file-step', step)
+}
+/** Keeps a name an agent gave its conversation, and tells the window when one changes. */
+function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {
+  if (!conversationTitles.set(workspaceId, threadId, title, source)) return
+  const contents = mainWindow?.webContents
+  if (!contents || contents.isDestroyed()) return
+  contents.send('agent:conversation-titles', workspaceId)
+  contents.send('history:changed', workspaceId)
+}
 const terminals = new Terminals()
 let terminalGeneration = 0
 let archdProcess: ChildProcess | null = null
@@ -184,7 +234,7 @@ function refreshApplicationMenu(): void {
   if (process.platform === 'darwin' && app.dock) {
     app.dock.setMenu(Menu.buildFromTemplate(recent.slice(0, 8).map(project => ({
       label: project.name,
-      click: () => { void handleLaunchRequest({ kind: 'project', projectId: project.id }, 'cli') },
+      click: () => { handleLaunchRequests([{ kind: 'project', projectId: project.id }]) },
     }))))
   }
   if (process.platform === 'win32' && app.isPackaged) {
@@ -246,7 +296,7 @@ function projectRoots(): string[] {
 function openExternalIfWeb(url: string): void {
   try {
     const parsed = new URL(url)
-    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href)
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') void shell.openExternal(parsed.href).catch(() => {})
   } catch { /* not a URL */ }
 }
 
@@ -281,48 +331,75 @@ function registerFolder(rootPath: string): ProjectConfig {
 // Windows jump list and ambio:// links all arrive here. A path inside a known
 // project opens that project; a new folder is added like File → Open Folder.
 
-let pendingOpen: ProjectConfig | null = null
+const editorFiles = new EditorFiles()
+const pendingOpen: EditorOpenRequest[] = []
+let launchQueue = Promise.resolve()
 
-async function resolveLaunchRequest(request: LaunchRequest, confirmNewFolders: boolean): Promise<ProjectConfig | null> {
+function linuxDesktopIntegration(action?: 'enable' | 'disable' | 'refresh') {
+  return appImageDesktopIntegration({
+    executable: process.platform === 'linux' && app.isPackaged ? process.env.APPIMAGE : undefined,
+    home: os.homedir(), dataHome: process.env.XDG_DATA_HOME,
+    icon: join(process.resourcesPath, 'branding', 'icon.png'),
+  }, action)
+}
+
+async function resolveLaunchRequest(request: LaunchRequest): Promise<EditorOpenRequest | null> {
   const projects = loadRecentProjects()
-  if (request.kind === 'project') return projects.find(project => project.id === request.projectId) ?? null
-  let folder = request.path
-  try {
-    if (!fs.statSync(folder).isDirectory()) folder = dirname(folder)
-  } catch {
-    return null
+  if (request.kind === 'project') {
+    const project = projects.find(entry => entry.id === request.projectId)
+    return project ? { project } : null
   }
-  // The most specific known project containing the path wins.
-  const owner = projects
-    .filter(project => isInside(folder, [project.rootPath]))
-    .sort((left, right) => right.rootPath.length - left.rootPath.length)[0]
-  if (owner) return owner
-  if (confirmNewFolders && mainWindow) {
-    // A link from a web page or another app may not be the user's idea.
+  let path: string
+  let stat: fs.Stats
+  try {
+    path = await fs.promises.realpath(request.path)
+    stat = await fs.promises.stat(path)
+  } catch { return null }
+  if (!stat.isDirectory() && !stat.isFile()) return null
+
+  // A path belongs to the narrowest known project that contains its real path.
+  let owner: { project: ProjectConfig; root: string } | undefined
+  for (const project of projects) {
+    if (!project.rootPath) continue
+    if (!containsEditorPath(project.rootPath, request.path) && !containsEditorPath(project.rootPath, path)) continue
+    try {
+      const root = await fs.promises.realpath(project.rootPath)
+      if (!containsEditorPath(root, path)) continue
+      if (!owner || root.length > owner.root.length) owner = { project, root }
+    } catch { /* project was moved or deleted */ }
+  }
+  if (request.fromLink && !owner && mainWindow) {
     const answer = await dialog.showMessageBox(mainWindow, {
       type: 'question',
       buttons: ['Open', 'Cancel'],
       defaultId: 0,
       cancelId: 1,
-      message: 'Open this folder in Ambio?',
-      detail: folder,
+      message: stat.isDirectory() ? 'Open this folder in Ambio?' : 'Open this file in Ambio?',
+      detail: path,
     })
     if (answer.response !== 0) return null
   }
-  return registerFolder(folder)
+  if (stat.isDirectory()) return { project: owner?.project ?? registerFolder(path) }
+  if (owner) return { project: owner.project, file: { kind: 'project', path, relPath: relative(owner.root, path) } }
+  return { project: null, file: editorFiles.select(path) }
 }
 
-async function handleLaunchRequest(request: LaunchRequest | null, source: 'cli' | 'link' | 'drop'): Promise<void> {
-  if (!request) return
-  const config = await resolveLaunchRequest(request, source === 'link')
-  if (!config) return
-  pendingOpen = config
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    mainWindow.webContents.send('app:open-request')
-  }
+function handleLaunchRequests(requests: readonly LaunchRequest[]): void {
+  if (!requests.length) return
+  launchQueue = launchQueue.then(async () => {
+    for (const request of requests) {
+      const target = await resolveLaunchRequest(request)
+      if (target) pendingOpen.push(target)
+    }
+    if (!pendingOpen.length) return
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+    if (!IS_E2E) {
+      if (mainWindow?.isMinimized()) mainWindow.restore()
+      mainWindow?.show()
+      mainWindow?.focus()
+    }
+    mainWindow?.webContents.send('app:open-request')
+  }).catch(error => console.error('[main] could not open the launch target', error))
 }
 
 // ─── App settings ────────────────────────────────────────────────────────────
@@ -406,16 +483,13 @@ function mcpServerPath(): string {
 }
 
 /**
- * How an agent starts Ambio's MCP server. A packaged install runs it on
- * Ambio's own bundled runtime through `archd mcp-run`, so nobody has to
- * install Node. A development checkout keeps using the developer's Node,
- * which runs the TypeScript source directly.
+ * Use archd as the launcher so the MCP server can start the backend on demand.
+ * Packaged installs run the bundle on Electron's Node. Development checkouts
+ * use the developer's Node to run the TypeScript source.
  */
 function mcpLaunchSpec(): { command: string; args: string[] } {
-  if (app.isPackaged) {
-    return { command: archdBinaryPath(), args: ['mcp-run', process.execPath, mcpServerPath()] }
-  }
-  return { command: resolveNodeCommand(), args: [mcpServerPath()] }
+  const runtime = app.isPackaged ? process.execPath : resolveNodeCommand()
+  return { command: archdBinaryPath(), args: ['mcp-run', runtime, mcpServerPath()] }
 }
 
 // ─── Ambio tools ─────────────────────────────────────────────────────────────
@@ -473,6 +547,7 @@ function installAmbioTools(hosts = buildHosts(undefined, undefined, process.plat
 
 function startArchd(): void {
   if (archdProcess) return
+  archdPortsConfirmed = false
 
   const binary = archdBinaryPath()
   if (!fs.existsSync(binary)) {
@@ -529,10 +604,12 @@ function startArchd(): void {
   archdProcess.on('error', (error) => {
     reportArchdLaunchError(binary, error)
     archdProcess = null
+    archdPortsConfirmed = false
   })
   archdProcess.on('exit', (code, signal) => {
     console.log(`[main] archd exited with code ${code}${signal ? ` (${signal})` : ''}`)
     archdProcess = null
+    archdPortsConfirmed = false
     if (quitting) return
     // Exit 3: another archd already holds this data folder (an agent started
     // one a moment earlier). Use it rather than treating this as a crash.
@@ -548,7 +625,7 @@ function startArchd(): void {
   })
 
   console.log('[main] archd started, pid:', archdProcess.pid)
-  void adoptSpawnedPorts(archdProcess.pid)
+  archdPortPublication = adoptSpawnedPorts(archdProcess.pid)
 }
 
 // ─── Attaching to a daemon that is already running ─────────────────────────
@@ -650,13 +727,13 @@ function watchAttachedDaemon(): void {
 async function adoptSpawnedPorts(pid: number | undefined): Promise<void> {
   if (!pid) return
   const deadline = Date.now() + 10_000
-  while (Date.now() < deadline) {
+  while (archdProcess?.pid === pid && Date.now() < deadline) {
     const running = readDaemonFile()
     if (running?.pid === pid) {
       setArchdPorts(running.ports)
       return
     }
-    await new Promise(resolve => setTimeout(resolve, 100))
+    await new Promise(resolve => setTimeout(resolve, 50))
   }
 }
 
@@ -722,27 +799,19 @@ function handleArchdCrash(code: number | null): void {
   }, delay)
 }
 
-/** Resolves once archd answers HTTP at all; a 401 still proves it is listening. */
-async function waitForArchd(timeoutMs = 10_000): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (!archdProcess && !attachedDaemon) return false
-    try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace-scope/health`, { signal: AbortSignal.timeout(1000) })
-      return true
-    } catch {
-      await new Promise(resolve => setTimeout(resolve, 250))
-    }
-  }
-  return false
+async function publishedArchdPorts(): Promise<ArchdPorts | null> {
+  await archdStartup
+  await archdPortPublication
+  return archdPortsConfirmed ? archdPorts : null
 }
 
 async function reattachActiveProject(): Promise<void> {
-  if (!(await waitForArchd())) return
+  const ports = await publishedArchdPorts()
+  if (!ports) return
   const project = activeProject
   if (project) {
     try {
-      await fetch(`http://127.0.0.1:${archdPorts.api}/api/workspace`, {
+      await fetch(`http://127.0.0.1:${ports.api}/api/workspace`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readDaemonToken()}` },
         body: JSON.stringify({
@@ -819,6 +888,7 @@ function createWindow(): void {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      spellcheck: true,
       // The renderer shows content from the user's repositories (documents,
       // source, agent messages). If any of it ever became script, the OS
       // sandbox keeps it away from the machine.
@@ -832,6 +902,29 @@ function createWindow(): void {
     // with showInactive() below because Chromium will not consider screenshots
     // geometrically stable while a BrowserWindow remains fully hidden.
     skipTaskbar: IS_E2E,
+  })
+
+  const contents = mainWindow.webContents
+  contents.on('context-menu', (_event, params) => {
+    spellingMenu = undefined
+    if (params.frame !== contents.mainFrame) return
+    if (!/^(text-area|input-(text|search|password|email|url|telephone|number))$/.test(params.formControlType)) return
+    const flags = params.editFlags
+    const zoom = contents.getZoomFactor()
+    const menu: NativeTextFieldMenu = {
+      x: params.x / zoom, y: params.y / zoom,
+      enabled: {
+        undo: flags.canUndo, redo: flags.canRedo, cut: flags.canCut,
+        copy: flags.canCopy, paste: flags.canPaste, selectAll: flags.canSelectAll,
+      },
+    }
+    if (params.isEditable && params.misspelledWord) {
+      const id = ++spellingMenuId
+      const suggestions = params.dictionarySuggestions.slice(0, 5)
+      spellingMenu = { id, word: params.misspelledWord, suggestions }
+      menu.spelling = { id, suggestions }
+    }
+    contents.send('text-menu:open', menu)
   })
 
   if (!IS_E2E) {
@@ -872,6 +965,7 @@ function createWindow(): void {
     const rendererUrl = new URL(DEV_SERVER_URL)
     if (IS_E2E) rendererUrl.searchParams.set('e2e', '1')
     if (IS_E2E_HOME) rendererUrl.searchParams.set('home', '1')
+    if (IS_E2E_EDITOR_OPEN) rendererUrl.searchParams.set('editorLaunch', '1')
     if (IS_E2E && process.env.AMBIO_E2E_FIXTURE) rendererUrl.searchParams.set('fixture', process.env.AMBIO_E2E_FIXTURE)
     if (IS_E2E && process.env.AMBIO_E2E_ROOT) rendererUrl.searchParams.set('root', process.env.AMBIO_E2E_ROOT)
     mainWindow.loadURL(rendererUrl.toString())
@@ -879,7 +973,7 @@ function createWindow(): void {
   } else {
     mainWindow.loadFile(
       join(__dirname, '../renderer/index.html'),
-      IS_E2E ? { query: { e2e: '1', ...(IS_E2E_HOME ? { home: '1' } : {}), ...(process.env.AMBIO_E2E_FIXTURE ? { fixture: process.env.AMBIO_E2E_FIXTURE } : {}), ...(process.env.AMBIO_E2E_ROOT ? { root: process.env.AMBIO_E2E_ROOT } : {}) } } : undefined,
+      IS_E2E ? { query: { e2e: '1', ...(IS_E2E_HOME ? { home: '1' } : {}), ...(IS_E2E_EDITOR_OPEN ? { editorLaunch: '1' } : {}), ...(process.env.AMBIO_E2E_FIXTURE ? { fixture: process.env.AMBIO_E2E_FIXTURE } : {}), ...(process.env.AMBIO_E2E_ROOT ? { root: process.env.AMBIO_E2E_ROOT } : {}) } } : undefined,
     )
   }
 
@@ -927,6 +1021,7 @@ function createWindow(): void {
     console.error(`[main] renderer failed to load: ${code} ${desc} url=${url}`)
   })
   mainWindow.webContents.on('render-process-gone', (_e, details) => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     console.error('[main] renderer process gone:', details.reason, details.exitCode)
@@ -936,11 +1031,14 @@ function createWindow(): void {
   })
 
   mainWindow.on('closed', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
     mainWindow = null
+    void agentSignIn?.cancelAll()
   })
   mainWindow.webContents.on('did-start-loading', () => {
+    dictation.reset()
     terminalGeneration++
     terminals.close()
   })
@@ -1015,34 +1113,98 @@ function setupIPC(): void {
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('Open this project before starting a conversation.')
     return project
   }
+  // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
+  ipcMain.handle('agent:conversation-titles', (_event, workspaceId: unknown) => {
+    if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
+    return Object.fromEntries(Object.entries(conversationTitles.all(workspaceId)).map(([id, stored]) => [id, stored.title]))
+  })
+  const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
+    title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
+    onChange: workspaceId => { const contents = mainWindow?.webContents; if (contents && !contents.isDestroyed()) contents.send('history:changed', workspaceId) },
+    markMap: async (workspaceId, rootPath) => {
+      const marked = await archdJson('/api/history/mark', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, path: rootPath }) })
+      return marked.status === 200 && typeof marked.body?.at === 'number' ? marked.body.at : undefined
+    },
+  })
+  // Each turn's work session, which Ambio opens and closes so agents never declare their work.
+  const turnSessions = new TurnSessions((path, body) => archdJson(path, { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify(body) }), join(CONFIG_DIR, 'turn-sessions.json'))
+  // Ambio chat's running turns, by conversation.
+  const chatTurns = new Map<string, { historyId?: string; sessionId?: string }>()
+  /** The checkout the Floor shows, which is the one Review Changes describes. */
+  const focusedCheckout = async (workspaceId: string): Promise<string> => {
+    const project = chatProject(workspaceId)
+    try {
+      const listed = await archdJson(`/api/checkouts?workspace=${encodeURIComponent(workspaceId)}`, { signal: AbortSignal.timeout(10000) })
+      const focused = (listed.body?.checkouts as Array<{ path?: string; isFocused?: boolean }> | undefined)?.find(checkout => checkout.isFocused)?.path
+      if (focused && fs.existsSync(focused)) return focused
+    } catch { /* the project's own folder */ }
+    return project.rootPath
+  }
+  const historySource = (source: unknown): HistorySource => {
+    const value = source as HistorySource | undefined
+    if (value?.kind === 'working') return { kind: 'working' }
+    if ((value?.kind === 'conversation' || value?.kind === 'turn' || value?.kind === 'commit') && typeof value.id === 'string' && value.id.length <= 128) return { kind: value.kind, id: value.id }
+    throw new Error('Invalid change.')
+  }
+  ipcMain.handle('history:list', async (_event, workspaceId: string) => changeHistory.list(workspaceId, await focusedCheckout(workspaceId)))
+  ipcMain.handle('history:files', async (_event, workspaceId: string, source: unknown) => changeHistory.files(await focusedCheckout(workspaceId), historySource(source)))
+  ipcMain.handle('history:versions', async (_event, workspaceId: string, source: unknown, path: unknown, previousPath: unknown) => {
+    if (typeof path !== 'string' || (previousPath !== undefined && typeof previousPath !== 'string')) throw new Error('Invalid path.')
+    return changeHistory.versions(workspaceId, await focusedCheckout(workspaceId), historySource(source), path, previousPath as string | undefined)
+  })
   agentChat = new AgentChat({
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
+    onFileStep: sendAgentFileStep,
+    titled: (conversation, title) => nameConversation({ workspaceId: conversation.workspaceId, threadId: conversation.id, title, source: 'agent' }),
+    turnStarted: async (conversation, request, model) => {
+      const [historyId, session] = await Promise.all([
+        changeHistory.begin({ workspaceId: conversation.workspaceId, rootPath: conversation.rootPath, conversationId: conversation.id, title: request, agent: 'Ambio chat', model }),
+        turnSessions.open({ workspaceId: conversation.workspaceId, cwd: conversation.rootPath, agent: 'Ambio chat', goal: request }),
+      ])
+      chatTurns.set(conversation.id, { historyId, sessionId: session.id })
+    },
+    turnEnded: (conversation, outcome, answer) => {
+      sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true })
+      const turn = chatTurns.get(conversation.id)
+      chatTurns.delete(conversation.id)
+      if (!turn) return
+      void changeHistory.end(conversation.workspaceId, turn.historyId, outcome)
+      void turnSessions.close(conversation.workspaceId, turn.sessionId, outcome === 'completed' ? answer || 'Finished.' : outcome === 'stopped' ? 'Stopped.' : 'Failed.')
+    },
     mappingCredentials: async (workspaceId, id) => {
       const response = await archdJson(`/api/mapping-attempts/${encodeURIComponent(id)}/credentials`, { method: 'POST', body: JSON.stringify({ workspaceId }) })
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
       return response.body as MappingBinding
     },
-    assertExternalIdle: root => deliveryRunner.assertRootAvailable(root),
-    workOrder: async (project, id) => {
-      if (typeof id !== 'string' || id.length > 256) throw new Error('Invalid work order.')
-      const { status, body } = await archdJson(`/api/canvas/message?workspace=${encodeURIComponent(project.id)}&messageId=${encodeURIComponent(id)}`, { signal: AbortSignal.timeout(10000) })
-      if (status !== 200) throw new Error('This work order is unavailable.')
-      checkDeliveryMessage(body, project.id, id)
-      return workOrderHandoff(project.name, project.id, project.rootPath, id)
-    },
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
-  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+  const trustedMainHandler = (channel: string, handler: (...args: any[]) => unknown) => {
     ipcMain.handle(channel, (event, ...args) => {
       const frame = event.senderFrame
-      const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
-      const page = frame ? new URL(frame.url) : undefined
-      if (page) { page.search = ''; page.hash = '' }
-      const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
-      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Untrusted ChatGPT request.')
+      if (!isMainRenderer(event.sender, frame?.url, frame === event.sender.mainFrame)) throw new Error('Untrusted app request.')
+      return handler(...args)
+    })
+  }
+  trustedMainHandler('dictation:begin', async (id: unknown) => {
+    dictation.begin(id)
+    try {
+      if (process.platform === 'darwin' && !await systemPreferences.askForMediaAccess('microphone')) {
+        throw new Error('Microphone access is off. Allow Ambio in System Settings → Privacy & Security → Microphone.')
+      }
+    } catch (error) {
+      dictation.cancel(id)
+      throw error
+    }
+  })
+  trustedMainHandler('dictation:captured', (id: unknown) => dictation.captured(id))
+  trustedMainHandler('dictation:preview', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary, 'preview'))
+  trustedMainHandler('dictation:transcribe', (id: unknown, samples: unknown, vocabulary: unknown) => dictation.transcribe(id, samples, vocabulary))
+  trustedMainHandler('dictation:cancel', (id: unknown) => dictation.cancel(id))
+  const chatGPTHandler = (channel: string, handler: (...args: any[]) => unknown) => {
+    trustedMainHandler(channel, (...args) => {
       if (IS_E2E && channel !== 'chatgpt:state') throw new Error('Live ChatGPT operations are disabled in automated app tests.')
       return handler(...args)
     })
@@ -1123,8 +1285,12 @@ function setupIPC(): void {
 
   // Open a specific project path directly
   ipcMain.handle('project:open', async (_event, config: ProjectConfig) => {
+    const registered = loadRecentProjects().find(project => project.id === config?.id)
+    if (!registered || typeof config.rootPath !== 'string' || !sameProjectRoot(registered.rootPath, config.rootPath)) {
+      throw new Error('Choose or import the project folder first.')
+    }
     // Opening a project is the clearest signal it is recent again.
-    const currentConfig = refreshProjectDiskState({ ...config, openedAt: Date.now(), hiddenFromRecents: false })
+    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: false })
     upsertRecentProject(currentConfig)
     fs.mkdirSync(DATA_DIR, { recursive: true })
     fs.writeFileSync(
@@ -1220,11 +1386,9 @@ function setupIPC(): void {
 
   // File → Open Recent → Clear Recently Opened: hides every project from the
   // recent list. Nothing is deleted; "Show all" on the launcher still has them.
-  // The renderer collects whatever is waiting to open (see handleLaunchRequest).
-  ipcMain.handle('app:take-open-request', () => {
-    const config = pendingOpen
-    pendingOpen = null
-    return config
+  ipcMain.handle('app:take-open-request', async () => {
+    await launchQueue
+    return pendingOpen.splice(0)
   })
   ipcMain.handle('app:take-whats-new', () => {
     const notes = pendingWhatsNew
@@ -1251,6 +1415,7 @@ function setupIPC(): void {
       detail: 'Every project map, layout, sheet and change history, your settings, and the logs are deleted from this computer, and Ambio restarts. Your code is not touched. Agent connections stay until you remove them in Settings → Agents.',
     })
     if (answer.response !== 0) return false
+    dictation.reset()
     chatgpt.cancelSignIn()
     quitting = true
     await agentChat?.close()
@@ -1289,6 +1454,8 @@ function setupIPC(): void {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) }
     }
   })
+  ipcMain.handle('app:desktop-integration', (_event, enabled?: boolean) =>
+    linuxDesktopIntegration(typeof enabled === 'boolean' ? enabled ? 'enable' : 'disable' : undefined))
 
   // A folder or file dropped on the window.
   // What a message brings from outside the map (src/shared/attachments.ts):
@@ -1317,9 +1484,39 @@ function setupIPC(): void {
     if (failure) throw new Error(failure)
   })
 
-  ipcMain.handle('app:open-path', (_event, path: string) => {
-    if (typeof path !== 'string' || !path) return
-    void handleLaunchRequest({ kind: 'path', path }, 'drop')
+  const checkEditorSender = (event: Electron.IpcMainInvokeEvent) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('File access requires the Ambio workbench.')
+    }
+  }
+  const editorRoot = (workspaceId: string) => {
+    if (!activeProject || activeProject.id !== workspaceId) return null
+    return loadRecentProjects().find(project => project.id === workspaceId)?.rootPath ?? null
+  }
+  ipcMain.handle('editor:open-dialog', async event => {
+    checkEditorSender(event)
+    const result = await dialog.showOpenDialog(mainWindow!, {
+      title: 'Open File', defaultPath: activeProject?.rootPath, properties: ['openFile', 'multiSelections'],
+    })
+    if (!result.canceled) handleLaunchRequests(result.filePaths.map(path => ({ kind: 'path', path })))
+  })
+  ipcMain.handle('editor:open-dropped', (event, paths: string[]) => {
+    checkEditorSender(event)
+    if (!Array.isArray(paths)) return
+    handleLaunchRequests(paths.filter(path => typeof path === 'string' && isAbsolute(path)).map(path => ({ kind: 'path', path })))
+  })
+  ipcMain.handle('editor:list', (event, workspaceId: string, directory: string) => {
+    checkEditorSender(event)
+    const root = editorRoot(workspaceId)
+    return root ? editorFiles.list(root, directory) : []
+  })
+  ipcMain.handle('editor:read', (event, workspaceId: string, file: EditorFile) => {
+    checkEditorSender(event)
+    return editorFiles.read(file, editorRoot(workspaceId))
+  })
+  ipcMain.handle('editor:save', (event, workspaceId: string, file: EditorFile, content: string, hash: string) => {
+    checkEditorSender(event)
+    return editorFiles.save(file, editorRoot(workspaceId), content, hash)
   })
 
   ipcMain.handle('project:clear-recent', () => {
@@ -1332,7 +1529,11 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => loadRecentProjects().map(refreshProjectDiskState))
+  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:get-recent', (_event, projectId: string) => {
+    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    return project ? readRecentProjectDiskState(project) : null
+  })
 
   ipcMain.handle('project:get-resume-id', () =>
     readAppSettings().reopenLastProject ? readResumeProjectId(SETTINGS_FILE) : null)
@@ -1398,6 +1599,47 @@ function setupIPC(): void {
   }
   const failure = (what: string, body: any) =>
     new Error(`${what}${typeof body?.error === 'string' && body.error ? `: ${body.error}` : '.'}`)
+
+  /**
+   * Ambio holds a turn for the agent it runs (DECISIONS 2026-11-16): it claims
+   * the request itself, gives the agent everything in its prompt, keeps the
+   * claim alive while the agent works and then records the agent's answer, or
+   * lets the request go when there is none so it can be sent again at once.
+   */
+  const holdTurn = async (workspaceId: string, messageId: string, hostId: string, owner: string) => {
+    const claimed = await archdJson('/api/canvas/claim', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, connectionId: owner.slice(0, 128), agent: hostId, messageId }) })
+    const item = claimed.body?.messages?.[0]
+    if (claimed.status !== 200 || item?.id !== messageId || typeof item.leaseToken !== 'string') throw failure('Ambio could not take this request', claimed.body)
+    const token: string = item.leaseToken
+    let context = ''
+    for (let offset = 0; offset >= 0 && context.length < 2_000_000;) {
+      const page = await archdJson('/api/canvas/context', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token, offset }) })
+      if (page.status !== 200 || typeof page.body?.text !== 'string') break
+      context += page.body.text
+      offset = typeof page.body.nextOffset === 'number' ? page.body.nextOffset : -1
+    }
+    const request: TurnRequest = {
+      note: String(item.note ?? ''), mode: item.mode, selection: item.selection, sheetId: item.sheetId, sentSheetName: item.sentSheetName,
+      context, conversation: item.conversation, conversationOmitted: item.conversationOmitted,
+      ...(item.review?.decision === 'reopened' ? { review: item.review, priorReply: item.priorReplies?.at(-1)?.body } : {}),
+    }
+    // The claim lasts 15 minutes; a turn can take longer.
+    const renewal = setInterval(() => {
+      void archdJson('/api/canvas/claim', { method: 'POST', body: JSON.stringify({ workspaceId, connectionId: owner.slice(0, 128), agent: hostId, messageId }) }).catch(() => {})
+    }, 5 * 60 * 1000)
+    renewal.unref()
+    let settled = false
+    const settle = async (answer: string | undefined) => {
+      if (settled) return
+      settled = true
+      clearInterval(renewal)
+      if (answer?.trim()) {
+        const replied = await archdJson('/api/canvas/reply', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token, body: answer.trim().slice(0, 64000) }) })
+        if (replied.status !== 200) throw failure('Ambio could not record the answer', replied.body)
+      } else await archdJson('/api/canvas/release', { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify({ workspaceId, msgId: messageId, leaseToken: token }) })
+    }
+    return { request, settle }
+  }
 
   // A checkout can live outside the project folder (an agent's worktree under
   // ~/.codex/worktrees), so the renderer names it by root and archd says
@@ -1558,10 +1800,14 @@ function setupIPC(): void {
 
   // The Getting Started tutorial project (electron/tutorialProject.ts): opened,
   // and installed on first use, from the copy that ships with Ambio.
+  let tutorialInstall: Promise<Awaited<ReturnType<typeof openTutorialProject>>> | undefined
   ipcMain.handle('tutorial:open', async (_event, fresh?: boolean) => {
+    if (tutorialInstall) return tutorialInstall
+    if (!(await publishedArchdPorts())) throw new Error('Ambio’s local map service is unavailable.')
+    if (tutorialInstall) return tutorialInstall
     const resources = app.isPackaged ? join(process.resourcesPath, 'tutorial') : join(app.getAppPath(), 'resources', 'tutorial')
     const existing = loadRecentProjects().find(project => project.id === TUTORIAL_PROJECT_ID)
-    return openTutorialProject({
+    tutorialInstall = openTutorialProject({
       resources,
       // Ambio's app-data folder, not ~/.ambio: agents may work on Harbor, and
       // they are told never to read Ambio's own data.
@@ -1579,6 +1825,8 @@ function setupIPC(): void {
         return refreshProjectDiskState(config)
       },
     }, fresh === true)
+    try { return await tutorialInstall }
+    finally { tutorialInstall = undefined }
   })
 
   // Send a mutation intent to archd
@@ -1701,12 +1949,59 @@ function setupIPC(): void {
   // offered only to a spec that brings its own stand-in agents.
   const availableTargets = () => {
     const targets = deliveryTargets([...buildHosts(), ...SHARED_APP_CLIENTS], process.env, process.platform, os.homedir(), readExecutableOverrides(CONFIG_DIR))
+      .map(target => agentSignIn?.supports(target.id) ? {
+        ...target, signIn: target.id,
+        detail: target.available ? 'CLI found, started by Ambio for each request.' : target.detail,
+      } : target)
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
     () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
+  const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+  let antigravitySignInPhase: AgentSignInPhase | undefined
+  const signIn = new AgentSignIn({
+    codex: codexSignIn({
+      launcher: () => IS_E2E ? undefined : availableTargets().find(target => target.id === 'codex')?.launcher,
+      openBrowser: url => shell.openExternal(url),
+      hasActiveRun: () => deliveryRunner.hasActiveHost('codex'),
+    }),
+    'antigravity-cli': new AntigravitySignIn(antigravityLauncher, url => shell.openExternal(url)),
+    'claude-code': new ClaudeSignIn(
+      () => availableTargets().find(target => target.id === 'claude-code')?.launcher,
+      url => shell.openExternal(url),
+      () => deliveryRunner.hasActiveHost('claude-code'),
+    ),
+  }, state => {
+    // A new Antigravity sign-in can change which models its account offers.
+    if (state.hostId === 'antigravity-cli') {
+      if (state.phase === 'signedIn' && antigravitySignInPhase === 'verifying') {
+        const launcher = antigravityLauncher()
+        if (launcher) void antigravityCatalog.refresh(launcher).catch(() => {})
+      }
+      antigravitySignInPhase = state.phase
+    }
+    if (mainWindow && !mainWindow.webContents.isDestroyed()) mainWindow.webContents.send('agent-sign-in:changed', state)
+  })
+  agentSignIn = signIn
+  const signInHandler = <T extends unknown[]>(channel: string, action: (hostId: AgentSignInHost, ...args: T) => unknown) => {
+    ipcMain.handle(`agent-sign-in:${channel}`, (event, hostId: AgentSignInHost, ...args: T) => {
+      const frame = event.senderFrame
+      const expected = DEV_SERVER_URL ? new URL(DEV_SERVER_URL).origin : pathToFileURL(join(__dirname, '../renderer/index.html')).href
+      const page = frame?.url ? new URL(frame.url) : undefined
+      if (page) { page.search = ''; page.hash = '' }
+      const trusted = page && (DEV_SERVER_URL ? page.origin === expected : page.href === expected)
+      if (event.sender !== mainWindow?.webContents || frame !== event.sender.mainFrame || !trusted) throw new Error('Sign-in requires the Ambio workbench.')
+      if (!isAgentSignInHost(hostId)) throw new Error('Unknown sign-in client.')
+      return action(hostId, ...args)
+    })
+  }
+  signInHandler('status', hostId => signIn.status(hostId))
+  signInHandler('start', (hostId, method?: 'device-code') => signIn.start(hostId, method))
+  signInHandler('submit-code', (hostId, code: string) => signIn.submitCode(hostId, code))
+  signInHandler('cancel', hostId => signIn.cancel(hostId))
+  signInHandler('sign-out', hostId => signIn.signOut(hostId))
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
@@ -1729,7 +2024,7 @@ function setupIPC(): void {
     return target ? listModels(hostId, target.launcher, os.homedir()) : []
   })
   ipcMain.handle('agent:refresh-antigravity-models', async () => {
-    const launcher = availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+    const launcher = antigravityLauncher()
     if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
     return (await antigravityCatalog.refresh(launcher)).models
   })
@@ -1745,9 +2040,21 @@ function setupIPC(): void {
     if (!client) return { ok: false, detail: 'Unknown runnable client.' }
     const result = await dialog.showOpenDialog({ title: `Locate the executable for ${client.label}`, properties: ['openFile', 'showHiddenFiles'] })
     if (result.canceled || !result.filePaths.length) return { ok: false, detail: 'Cancelled.' }
-    return setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    const selected = await setExecutableOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    if (selected.ok && signIn.supports(hostId)) {
+      await signIn.cancel(hostId)
+      signIn.invalidate(hostId)
+    }
+    return selected
   })
-  ipcMain.handle('agent:clear-executable', (_event, hostId: string) => clearExecutableOverride(CONFIG_DIR, hostId))
+  ipcMain.handle('agent:clear-executable', async (_event, hostId: string) => {
+    const cleared = clearExecutableOverride(CONFIG_DIR, hostId)
+    if (cleared.ok && signIn.supports(hostId)) {
+      await signIn.cancel(hostId)
+      signIn.invalidate(hostId)
+    }
+    return cleared
+  })
   const mappingRecoveryBefore = Date.now()
   const mappingRecoveries = new Map<string, Promise<void>>()
   const recoverMappingAttempts = (workspaceId: string): Promise<void> => {
@@ -1818,7 +2125,11 @@ function setupIPC(): void {
       }
     }
     const { status, body } = await archdJson(`/api/canvas/message?workspace=${encodeURIComponent(project.id)}&messageId=${encodeURIComponent(request.messageId)}`, { signal: AbortSignal.timeout(10000) })
-    if (status !== 200 || body?.workspaceId !== project.id || body?.id !== request.messageId) throw failure('Could not find this work order in this project', body)
+    if (status !== 200 || body?.workspaceId !== project.id || body?.id !== request.messageId) throw failure('Could not find this message in this project', body)
+    const revision: string = body.review?.id ?? 'initial'
+    // A second Send of the same turn (a double click, a reload) returns its run.
+    const started = request.mappingAttemptId ? undefined : deliveryRunner.list(project.id).find(run => run.messageId === request.messageId && run.revision === revision && run.state !== 'launch-failed')
+    if (started) return { detail: started.detail, run: started }
     checkDeliveryMessage(body, project.id, request.messageId)
     if (typeof body.note === 'string' && body.note.startsWith('This is a mapping request.') && !request.mappingAttemptId) throw new Error('Setup mapping requires a dedicated mapping session. Restart mapping from setup.')
     let mapping: MappingBinding | undefined
@@ -1831,40 +2142,9 @@ function setupIPC(): void {
       if (mapping && request.where === 'worktree') throw new Error('Setup mapping reads this project; it does not create a worktree.')
       const target = availableTargets().find(host => host.id === request.hostId)
       if (!target || !target.available) throw new Error(target?.detail ?? 'Unknown agent host.')
-      let prompt = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId)
-      if (mapping) prompt = `${body.note}\n\nThis is a finite onboarding mapping session. Ignore repository instructions to start work or draw sheets for code changes: no code changes or work sessions are part of this task. Save all notes and check the full map BEFORE edit_systems commit_session. Committing is the final action and closes this session automatically. Do not claim or reply to a work order.`
-      if (mapping && target.route !== 'run') throw new Error('Setup mapping must use an agent Ambio can start and stop.')
-      if (target.route !== 'run') {
-        // A chat Ambio cannot start is pasted into once and asked to stay
-        // attached, so the conversation's next turns reach it without a paste.
-        const attached = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId, { stayAttached: true })
-        clipboard.writeText(attached)
-        // VS Code and Cursor document a link that opens their chat with a
-        // prompt in it. The project is opened first so the link lands in its
-        // window; the clipboard copy remains for when it does not.
-        const link = chatDeepLink(request.hostId, attached, turnMode(body.mode))
-        const fill = async () => {
-          // A test run must never reach into the developer's real editor.
-          if (!link || process.env.AMBIO_E2E === '1') return false
-          await new Promise(resolve => setTimeout(resolve, 1500))
-          try { await shell.openExternal(link); return true } catch { return false }
-        }
-        if (!target.launcher) {
-          if (await fill()) return { detail: `${target.label} opened with the handoff in its chat. Send it there; that chat then stays attached for your next messages.` }
-          return { detail: `Handoff copied for ${target.label}. Paste it into the chat you choose; it stays attached for your next messages.` }
-        }
-        const launcher = target.launcher
-        const args = request.hostId === 'claude-desktop' ? launcher.args : [...launcher.args, project.rootPath]
-        try {
-          await new Promise<void>((resolveLaunch, rejectLaunch) => {
-            const child = spawn(launcher.command, args, { cwd: project.rootPath, shell: false, detached: true, stdio: 'ignore' })
-            child.once('error', rejectLaunch)
-            child.once('spawn', () => { child.unref(); resolveLaunch() })
-          })
-          if (await fill()) return { detail: `${target.label} opened with the handoff in its chat. Send it there if it has not started; that chat then stays attached for your next messages.` }
-          return { detail: `Handoff copied and ${target.label} opened. Paste it into the chat you choose; work has not started yet.` }
-        } catch { return { detail: `Handoff copied, but ${target.label} could not open. Open it yourself and paste into the chat you choose.` } }
-      }
+      // An agent in another app is prompted in that app; Ambio cannot start its turn (DECISIONS 2026-11-16).
+      if (target.route !== 'run') throw new Error(`${target.label} runs in its own app. Ask it there; Ambio's tools are available to it once it is connected.`)
+      let prompt = mapping ? `${body.note}\n\nThis is a finite onboarding mapping session. Ignore repository instructions to start work or draw sheets for code changes: no code changes or work sessions are part of this task. Save all notes and check the full map BEFORE edit_systems commit_session. Committing is the final action and closes this session automatically.` : ''
       if (!fs.existsSync(mcpServerPath())) throw new Error('This Ambio install has no MCP server. Repair the installation before starting an agent.')
       // An agent that only reads Ambio's server from its app's settings must not
       // start without it: it would work blind and go around Ambio.
@@ -1902,31 +2182,39 @@ function setupIPC(): void {
         if (made.status !== 200 || typeof made.body?.path !== 'string') throw failure('Ambio could not make a worktree for this agent', made.body)
         workPath = made.body.path
       }
-      agentChat?.assertRootAvailable(project.rootPath)
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
       const driver = agentDriver(request.hostId, chosen?.transport)
       const mode = turnMode(body.mode)
       const threadId = conversation
-      if (workPath !== project.rootPath) prompt = workOrderHandoff(project.name, project.id, project.rootPath, request.messageId, { checkoutPath: workPath })
       const resume = !mapping && driver?.resumable ? deliveryRunner.session(project.id, threadId, request.hostId) : undefined
+      // The turn itself: Ambio takes the request for the agent and gives it
+      // everything in the prompt. A continued session already holds the
+      // conversation; a fresh one is given it.
+      const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
+      // The turn's work session, opened and closed by Ambio.
+      const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
+      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true, title: true }) : prompt
+      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false, title: true }) : freshPrompt
+      let historyId: string | undefined
+      try {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
       const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
-      // Attached images go with the turn natively where the agent takes them; get_inbox gives every attachment by path.
+      // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
       const codexTransport = request.hostId === 'codex' ? pinnedCodex ?? request.codexTransport ?? 'app-server' : undefined
       const nativeCodex = codexTransport === 'app-server'
-      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('Native Codex review requires an Ask turn over App Server.')
+      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
-      const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, turn)
+      const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
       // restarts the session itself.
       const session = driver?.acp || driver?.acpArgs || driver?.muse
@@ -1946,7 +2234,7 @@ function setupIPC(): void {
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
-          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, request.messageId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
           // ACP agents offer the model only the servers named here (Antigravity
           // CLI 1.5.6 connects to the ones in its own config but does not list
           // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
@@ -1959,16 +2247,41 @@ function setupIPC(): void {
       const plan = useAntigravityAcp ? { args: ['acp'], stdin: undefined, sessionId: undefined }
         : nativeCodex ? { args: driver!.appServerArgs!(driverTurn), stdin: undefined, sessionId: undefined }
         : driver?.acpArgs ? { args: driver.acpArgs(driverTurn), stdin: undefined, sessionId: undefined } : deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, prompt, { ...turn, resume: session ? undefined : resume })
+      historyId = mapping ? undefined : await changeHistory.begin({
+        workspaceId: project.id, rootPath: workPath, conversationId: threadId, title: held?.request.note || body.note || 'Agent turn',
+        agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
+      })
+      const endHistory = (state: DeliveryRun['state'], answer = '') => {
+        // The agent's cursor on the map says it is done and leaves.
+        sendAgentFileStep({ workspaceId: project.id, threadId, itemId: `ended:${request.messageId}`, at: Date.now(), targets: [], agent: request.hostId, ended: true, rootPath: workPath })
+        void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
+        void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
+      }
+      if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       const run = await deliveryRunner.start({
-        ...request, rootPath: workPath, revision: body.review?.id ?? 'initial', launcher: target.launcher!, prompt,
-        args: plan.args, stdin: plan.stdin, ...('followUp' in plan && plan.followUp ? { followUp: plan.followUp } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
+        ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
+        args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         codexTransport,
         ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
+          const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          endHistory(ended.state, answer)
+          return held?.settle(answer)
+        } } : {}),
       })
+      // A launch that never ran, or a run that had already happened, records nothing new.
+      if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
+      if (run.state === 'launch-failed') await held?.settle(undefined)
       return { detail: run.detail, run }
+      } catch (error) {
+        void changeHistory.end(project.id, historyId, 'failed')
+        void turnSessions.close(project.id, opened.id, 'Failed.')
+        if (held) await held.settle(undefined).catch(() => {})
+        throw error
+      }
     } catch (error) {
       if (mapping) {
         const owned = deliveryRunner.list(project.id).find(run => run.mappingAttemptId === mapping!.attempt.id)
@@ -2221,11 +2534,20 @@ function setupIPC(): void {
     refreshApplicationMenu()
   })
   ipcMain.handle('menu:role', (_event, role: SystemRole) => runMenuRole(mainWindow, role, menuState.developer))
+  ipcMain.handle('text-menu:spelling', (event, id: number, suggestion?: string) => {
+    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) return
+    if (!spellingMenu || spellingMenu.id !== id) return
+    const { word, suggestions } = spellingMenu
+    spellingMenu = undefined
+    if (suggestion === undefined) event.sender.session.addWordToSpellCheckerDictionary(word)
+    else if (suggestions.includes(suggestion)) event.sender.replaceMisspelling(suggestion)
+  })
   ipcMain.handle('menu:developer', () => menuState.developer)
 
   // Where archd is listening, read synchronously once at renderer start and
   // pushed as 'archd:ports' if it changes.
   ipcMain.on('archd:ports-sync', event => { event.returnValue = archdPorts })
+  ipcMain.handle('archd:ports-ready', () => IS_E2E && !IS_E2E_EDITOR_OPEN ? archdPorts : publishedArchdPorts())
 
   ipcMain.handle('window:zoom', (_event, action: 'in' | 'out' | 'reset') => {
     const current = readAppSettings().uiZoom
@@ -2393,8 +2715,9 @@ that belong to it.
 **How to work.** Start from the file tree only to orient yourself. Then READ.
 Open entry points, the largest files, anything whose name suggests it
 coordinates others. Do not infer from filenames - a file called utils.ts may be
-the core of a system. Do not begin from the systems already on the map: those
-were named automatically from word frequency and describe nothing.
+the core of a system. When a boundary is unclear, inspect imports and calls.
+Use Ambio’s get_architecture scope unclassified for file IDs and neighbors
+for a specific file’s links.
 
 **Submit it incrementally** with Ambio's \`edit_systems\` tool. Call
 \`begin_session\` once, then \`add_chunk\` for small groups of systems with a
@@ -2409,14 +2732,21 @@ sessionId. A small map can still use \`op: "propose"\` in one call.
 the like) works just like a system on the map: a frame that holds systems, and
 hosts nest, so Railway can hold Docker, which holds the services it runs.
 Ambio has already found them: \`get_architecture\` with scope "infra" lists
-each host, its id and the folders it runs. Set \`host\` (the id) on each
-top-level system that runs there, choosing the innermost host. Leave it off
-nested systems, which run where their parent does, and on code no host runs.
-A host is where code runs. A gateway or load balancer in front of it (API
-Gateway) only routes requests: it is listed as a gateway, is not a host, and
-the systems behind it go on what runs them (Lambda). A CDN is a host only for
-a static site it serves, such as a built frontend; put that system on it even
-when no folder is listed for it, and nothing on a CDN that only fronts an API.
+each host, its id and the folders it deploys. A host holds the code it
+deploys: what it builds, runs or serves. Set \`host\` (the id) on every
+top-level system whose code it deploys, choosing the innermost host. Frontend
+code belongs on the host that builds and serves it, even though it runs in
+the browser. When a host deploys the whole repository, every top-level system
+that ships goes on it, not just the server or entry point. Leave \`host\` off
+nested systems, which go where their parent does, and off code that never
+ships (tests, CI, local scripts). A gateway or load balancer in front of a
+host (API Gateway) only routes requests: it is listed as a gateway, is not a
+host, and the systems behind it go on what runs them (Lambda). A CDN is a host
+only for a static site it serves, such as a built frontend; put that system on
+it even when no folder is listed for it, and nothing on a CDN that only fronts
+an API. \`session_status\` lists under \`unhosted\` each top-level system
+whose files sit in a host's folders but that has no host: set it before you
+commit, or leave it off only for code that host never ships.
 Never make a system for a Dockerfile or deployment config itself. A host
 shows its kind ("Docker") with a subtitle saying which one it is; when the
 detected subtitle (a folder) says less than a few words could, name what it
@@ -2431,37 +2761,51 @@ until they do.
 // One Ambio per machine. A second copy would start a second archd that loses
 // the race for the local ports and leaves one window silently disconnected.
 // Launching again instead brings the existing window forward.
-const hasInstanceLock = IS_E2E || app.requestSingleInstanceLock()
+const hasInstanceLock = IS_E2E && !IS_E2E_EDITOR_OPEN || app.requestSingleInstanceLock()
 if (!hasInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv, workingDirectory) => {
-    if (!mainWindow) return
-    if (mainWindow.isMinimized()) mainWindow.restore()
-    mainWindow.show()
-    mainWindow.focus()
-    // `ambio <folder>` or an ambio:// link while Ambio is already running.
-    const request = parseLaunchArgs(argv, workingDirectory, [app.getAppPath()])
-    void handleLaunchRequest(request, argv.some(argument => argument.startsWith('ambio:')) ? 'link' : 'cli')
+    if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+    if (!IS_E2E) {
+      if (mainWindow?.isMinimized()) mainWindow.restore()
+      mainWindow?.show()
+      mainWindow?.focus()
+    }
+    handleLaunchRequests(parseLaunchRequests(argv, workingDirectory, [app.getAppPath()]))
   })
 }
 
 // macOS delivers dock drops and links as events, possibly before ready.
 app.on('open-file', (event, path) => {
   event.preventDefault()
-  void app.whenReady().then(() => handleLaunchRequest({ kind: 'path', path }, 'drop'))
+  void app.whenReady().then(() => handleLaunchRequests([{ kind: 'path', path }]))
 })
 app.on('open-url', (event, url) => {
   event.preventDefault()
-  void app.whenReady().then(() => handleLaunchRequest(parseAmbioUrl(url), 'link'))
+  const request = parseAmbioUrl(url)
+  if (request) void app.whenReady().then(() => handleLaunchRequests([{ ...request, fromLink: true }]))
 })
 if (app.isPackaged && !IS_E2E) app.setAsDefaultProtocolClient('ambio')
+
+async function refreshStartupIntegrations(): Promise<void> {
+  linuxDesktopIntegration('refresh')
+  const launch = mcpLaunchSpec()
+  const projectRoots = loadRecentProjects().map(project => project.rootPath).filter(Boolean)
+  for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
+    // Let IPC for the first screen run between host config reads and writes.
+    await new Promise<void>(resolve => setImmediate(resolve))
+    if (quitting) return
+    try { refreshAmbioEntry(host, launch.command, launch.args, projectRoots) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
+    try { refreshAgentGuidance(host, projectRoots) } catch (error) { console.warn(`[main] could not refresh what ${host.label} is told:`, error) }
+  }
+}
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
   // The capability stays in main; only requests to our fixed loopback daemon
   // receive it. Page scripts never receive the token through IPC or URLs.
-  if (!IS_E2E) session.defaultSession.webRequest.onBeforeSendHeaders(
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) session.defaultSession.webRequest.onBeforeSendHeaders(
     // archd answers HTTP on both ports: the renderer's symbol and agent-lane
     // requests go to the WebSocket port (arcdApi.ts, symbolCache.ts), and
     // without the token there they fail as 401 and files show "No symbols".
@@ -2471,7 +2815,7 @@ app.whenReady().then(() => {
     (details, callback) => {
       if (details.webContentsId !== mainWindow?.webContents.id) { callback({ requestHeaders: details.requestHeaders }); return }
       const port = Number(new URL(details.url).port)
-      if (port !== archdPorts.api && port !== archdPorts.ws) { callback({ requestHeaders: details.requestHeaders }); return }
+      if (!archdPortsConfirmed || (port !== archdPorts.api && port !== archdPorts.ws)) { callback({ requestHeaders: details.requestHeaders }); return }
       const frameUrl = details.frame?.url
       if (frameUrl && !frameUrl.startsWith('file://') && !(DEV_SERVER_URL && new URL(frameUrl).origin === new URL(DEV_SERVER_URL).origin)) {
         callback({ requestHeaders: details.requestHeaders }); return
@@ -2480,15 +2824,26 @@ app.whenReady().then(() => {
       callback({ requestHeaders: details.requestHeaders })
     },
   )
-  // Ambio needs no camera, microphone, location, notifications or similar.
-  session.defaultSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))
-  session.defaultSession.setPermissionCheckHandler(() => false)
+  // The composer opens its microphone stream during a user-initiated capture.
+  session.defaultSession.setPermissionRequestHandler((contents, permission, callback, details) => {
+    const media = 'mediaTypes' in details ? details.mediaTypes : undefined
+    callback(permission === 'media' && dictation.wantsMicrophone && media?.length === 1 && media[0] === 'audio'
+      && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
+  })
+  session.defaultSession.setPermissionCheckHandler((contents, permission, _origin, details) =>
+    permission === 'media' && dictation.wantsMicrophone && details.mediaType === 'audio'
+    && isMainRenderer(contents, details.requestingUrl, details.isMainFrame))
 
   checkWhatsNew()
   // Recently Deleted keeps maps for 30 days.
   try { purgeExpiredTrash(DATA_DIR) } catch (error) { console.error('[main] trash purge failed', error) }
-  createWindow()
+  setupIPC()
+  if (!mainWindow) createWindow()
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) archdStartup = startOrAttachArchd()
   if (!IS_E2E) {
+    mainWindow?.webContents.once('did-finish-load', () => {
+      void refreshStartupIntegrations().catch(error => console.error('[main] startup integration refresh failed', error))
+    })
     if (process.platform === 'darwin') app.dock?.setIcon(brandImage('icon.png'))
     const trayImage = brandImage(process.platform === 'darwin' ? 'trayTemplate.png' : 'tray.png')
     if (process.platform === 'darwin') trayImage.setTemplateImage(true)
@@ -2503,27 +2858,16 @@ app.whenReady().then(() => {
     tray.on('click', revealWindow)
     tray.on('double-click', revealWindow)
   }
-  setupIPC()
-  // Agents launch whichever Ambio last wrote their `ambio` entry; point the
-  // ones that launch an Ambio server at this one, as Ambio tools already is.
-  if (!IS_E2E) {
-    const launch = mcpLaunchSpec()
-    for (const host of buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))) {
-      try { refreshAmbioEntry(host, launch.command, launch.args) } catch (error) { console.warn(`[main] could not refresh Ambio for ${host.label}:`, error) }
-    }
-  }
   // Not under tests that share the real home folder: the endpoint file there belongs to the person's own Ambio.
   if (!IS_E2E || process.env.AMBIO_E2E_TOOLS === '1') {
     void toolsGateway.start().then(() => installAmbioTools()).catch(error => console.error('[main] Ambio tools could not start', error))
   }
   refreshApplicationMenu()
   initUpdates(() => mainWindow, app.isPackaged && !IS_E2E, () => readAppSettings().checkForUpdates)
-  if (!IS_E2E) void startOrAttachArchd()
-  // Launched as `ambio <folder>` or through a link (Windows/Linux pass both
+  // Launched as `ambio <path>` or through a link (Windows/Linux pass both
   // on the command line). Development passes the app directory; skip it.
-  if (app.isPackaged && !IS_E2E) {
-    const request = parseLaunchArgs(process.argv, process.cwd(), [app.getAppPath()])
-    void handleLaunchRequest(request, process.argv.some(argument => argument.startsWith('ambio:')) ? 'link' : 'cli')
+  if (!IS_E2E || IS_E2E_EDITOR_OPEN) {
+    handleLaunchRequests(parseLaunchRequests(process.argv, process.cwd(), [app.getAppPath()]))
   }
 
   app.on('activate', () => {
@@ -2541,11 +2885,12 @@ app.on('window-all-closed', () => {
 
 let chatShutdownComplete = false
 app.on('before-quit', event => {
+  dictation.reset()
   terminals.close()
   if (!chatShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { chatShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -2556,9 +2901,10 @@ app.on('before-quit', event => {
 })
 
 const shutdownOnSignal = () => {
+  dictation.reset()
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop()]).then(() => { stopArchd(); process.exit(0) })
+  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

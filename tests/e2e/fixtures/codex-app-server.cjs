@@ -42,6 +42,17 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     notify('item/agentMessage/delta', { itemId: 'text', delta: 'Fixture is reading ' })
     setTimeout(() => notify('item/agentMessage/delta', { itemId: 'text', delta: 'the project.' }), 180)
     notify('item/started', { item: { id: 'shell', type: 'commandExecution', command: 'fixture check', status: 'inProgress' } })
+    if (mode() === 'hold') {
+      const read = { id: 'read-app', type: 'commandExecution', command: 'read app.ts', commandActions: [{ type: 'read', path: 'app.ts' }] }
+      setTimeout(() => notify('item/started', { item: { ...read, status: 'inProgress' } }), 1050)
+      // Keep the live map mark available until the desktop test has checked it.
+      const finishRead = setInterval(() => {
+        if (!fs.existsSync('finish-read.flag')) return
+        clearInterval(finishRead)
+        notify('item/completed', { item: { ...read, exitCode: 0, status: 'completed' } })
+      }, 50)
+      finishRead.unref()
+    }
     if (captured.setup.approvalsReviewer === 'auto_review') {
       notify('item/autoApprovalReview/started', { reviewId: 'auto-1', review: { status: 'inProgress' } })
       notify('item/autoApprovalReview/completed', { reviewId: 'auto-1', review: { status: 'approved', rationale: 'Harmless fixture operation.' } })

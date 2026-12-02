@@ -25,9 +25,11 @@ test('a chosen model reaches each agent with its own flag, and none is passed by
   const mcp = { command: 'node', args: ['mcp.js'] }
   const turn = { mode: 'ask', model: 'opus' }
   const args = host => deliveryPlan(host, mcp, 'ws', 'p', turn).args
-  for (const host of ['claude-code', 'copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok']) assert.equal(args(host)[args(host).indexOf('--model') + 1], 'opus', host)
+  for (const host of ['copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok']) assert.equal(args(host)[args(host).indexOf('--model') + 1], 'opus', host)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', turn).sdk.options.model, 'opus')
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).sdk.options.model, undefined)
   assert.ok(args('codex').includes('model="opus"'))
-  for (const host of ['claude-code', 'codex', 'copilot-cli']) {
+  for (const host of ['codex', 'copilot-cli']) {
     const plain = deliveryPlan(host, mcp, 'ws', 'p', { mode: 'ask' }).args
     assert.ok(!plain.includes('--model') && !plain.some(arg => arg.startsWith('model=')), host)
   }
@@ -35,10 +37,10 @@ test('a chosen model reaches each agent with its own flag, and none is passed by
 
 test('a chosen effort reaches Claude Code and Codex with their own flags, and none is passed by default', () => {
   const mcp = { command: 'node', args: ['mcp.js'] }
-  const claude = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus', effort: 'xhigh' }).args
-  assert.equal(claude[claude.indexOf('--effort') + 1], 'xhigh')
+  const claude = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus', effort: 'xhigh' }).sdk.options
+  assert.equal(claude.effort, 'xhigh')
   assert.ok(deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask', model: 'gpt-6.1-sol', effort: 'high' }).args.includes('model_reasoning_effort="high"'))
-  assert.ok(!deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus' }).args.includes('--effort'))
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus' }).sdk.options.effort, undefined)
   assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask' }).args.some(arg => arg.startsWith('model_reasoning_effort=')))
 })
 

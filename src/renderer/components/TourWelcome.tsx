@@ -24,13 +24,21 @@ export function TourWelcome({ onSkip }: { onSkip: () => void }) {
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); skip() } }}
+        onKeyDown={event => {
+          if (event.key === 'Escape') { event.stopPropagation(); skip() }
+          if (event.key === 'Tab') {
+            const buttons = [...event.currentTarget.querySelectorAll('button')]
+            const index = buttons.indexOf(document.activeElement as HTMLButtonElement)
+            event.preventDefault()
+            buttons[(index + (event.shiftKey ? buttons.length - 1 : 1)) % buttons.length]?.focus()
+          }
+        }}
       >
         <MapSketch />
         <h2 id={titleId} className="ambio-welcome__title">Welcome to Ambio</h2>
         <p className="ambio-welcome__body">
-          This is Harbor, a small sample project with its map already made. The tour shows what each part of
-          Ambio does, and you can try each one as you go. Nothing here touches your own code.
+          Explore Harbor, a sample project. Move a file on its map, send a practice message, and see how
+          Ambio helps you plan and review changes.
         </p>
         <button ref={primary} type="button" className="ambio-welcome__primary" onClick={take}>Take the tour</button>
         <button type="button" className="ambio-welcome__secondary" onClick={skip}>Skip, open my own project</button>

@@ -42,7 +42,24 @@ type Hub struct {
 	tapMu sync.RWMutex
 	tap   func(msgType string, payload json.RawMessage)
 	seq   atomic.Uint64
+
+	// counted is the broadcast types Changes counts; set once before use.
+	counted map[string]bool
+	changes atomic.Uint64
 }
+
+// CountChanges makes Changes count broadcasts of these types. Call it once,
+// before the hub is in use.
+func (h *Hub) CountChanges(types ...string) {
+	h.counted = map[string]bool{}
+	for _, kind := range types {
+		h.counted[kind] = true
+	}
+}
+
+// Changes is how many counted broadcasts have been sent: a value that moves
+// whenever something those broadcasts announce has changed.
+func (h *Hub) Changes() uint64 { return h.changes.Load() }
 
 func New() *Hub {
 	return &Hub{clients: make(map[*client]struct{})}
@@ -93,6 +110,9 @@ func (c *client) writePump(onDone func()) {
 
 // Broadcast sends a typed message to all connected clients.
 func (h *Hub) Broadcast(msgType string, payload any) {
+	if h.counted[msgType] {
+		h.changes.Add(1)
+	}
 	h.broadcastMu.Lock()
 	defer h.broadcastMu.Unlock()
 	raw, err := json.Marshal(payload)
@@ -162,10 +182,10 @@ func (h *Hub) BroadcastSnapshot(payload any) {
 	h.Broadcast("graph:snapshot", payload)
 }
 
-// BroadcastClassification sends a complete semantic reconciliation without
+// BroadcastGraphBatch sends a complete indexed batch without
 // treating it as a cold-load snapshot. The renderer preserves interaction
 // state and choreographs files moving into newly proposed systems.
-func (h *Hub) BroadcastClassification(payload any) {
+func (h *Hub) BroadcastGraphBatch(payload any) {
 	h.Broadcast("classification:updated", payload)
 }
 

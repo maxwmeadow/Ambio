@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
 import { startHarness, harnessFetch as fetch } from './mcpHarness.mjs'
 
@@ -34,6 +34,8 @@ test('the advertised surface is the consolidated one', async () => {
   assert.ok(names.includes('edit_systems'))
   assert.equal(names.includes('get_neighbors'), false, 'a merged tool is advertised again')
   assert.equal(names.includes('debug_runtime'), false, 'debug profile leaked into the default')
+  // Agents are given their request and Ambio records the answer (DECISIONS 2026-11-16).
+  for (const retired of ['get_inbox', 'reply_to_canvas']) assert.equal(names.includes(retired), false, `${retired} is advertised`)
 })
 
 test('a legacy name still executes even though it is not advertised', async () => {
@@ -55,14 +57,18 @@ test('every architecture scope returns without error', async () => {
     ['dependency_graph', {}],
     ['infra', {}],
     ['infra_catalog', {}],
-    ['hotspots', { limit: 5 }],
-    ['cross_dependencies', { limit: 5 }],
+    ['outline', {}],
+    ['find', { query: 'routes' }],
+    ['find', { files: ['api/routes.py'] }],
+    ['cross_dependencies', {}],
     ['node', { id: fileId }],
     ['neighbors', { id: fileId, depth: 1 }],
     ['infra_for_files', { ids: [fileId] }],
   ]
   if (systemId) {
     scopes.push(['system_files', { id: systemId }])
+    scopes.push(['cross_dependencies', { path: systemId }])
+    scopes.push(['system', { path: systemId }])
     scopes.push(['systems', { ids: [systemId] }])
     scopes.push(['family', { id: systemId, depth: 1 }])
   }
@@ -192,9 +198,10 @@ test('making the code match the map is verified by Ambio, and the moved file kee
   }
   assert.equal((await history()).codeChecks?.[0]?.state, 'disagrees')
 
-  // The agent does the work: the file moves on disk.
-  const claimed = await client.callTool('get_inbox', { messageId: id, expectedWorkspaceId: harness.workspaceId })
-  assert.equal(claimed.isError, false, claimed.text)
+  // Ambio holds the turn for the agent it runs, which does the work: the file moves on disk.
+  const claimed = await (await fetch(`${harness.apiBase}/api/canvas/claim`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: harness.workspaceId, connectionId: `ambio-run:codex:${id}`, agent: 'codex', messageId: id }) })).json()
+  const leaseToken = claimed.messages[0].leaseToken
+  assert.ok(leaseToken, JSON.stringify(claimed))
   mkdirSync(join(harness.projectDir, 'storage'), { recursive: true })
   renameSync(join(harness.projectDir, 'api', 'routes.py'), join(harness.projectDir, 'storage', 'routes.py'))
 
@@ -212,11 +219,11 @@ test('making the code match the map is verified by Ambio, and the moved file kee
   const [row] = await moved.json()
   assert.deepEqual(row, { id: routes.id, systemId }, 'the moved file lost its identity or its system')
 
-  const answer = await client.callTool('reply_to_canvas', {
-    messageHandle: claimed.payload.messages[0].messageHandle, body: 'Moved routes.py into storage/.',
-  })
-  assert.equal(answer.isError, false, answer.text)
-  assert.equal(answer.payload?.message?.codeChecks?.[0]?.state, 'agrees', answer.text)
+  // When the turn ends Ambio records what the agent last wrote as its answer.
+  const answer = await fetch(`${harness.apiBase}/api/canvas/reply`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: harness.workspaceId, msgId: id, leaseToken, body: 'Moved routes.py into storage/.' }) })
+  const answered = await answer.json()
+  assert.equal(answer.status, 200, JSON.stringify(answered))
+  assert.equal(answered.message?.codeChecks?.[0]?.state, 'agrees', JSON.stringify(answered))
 })
 
 test('sheet ops route correctly', async () => {
@@ -230,6 +237,7 @@ test('sheet ops route correctly', async () => {
 
   const fetched = await client.callTool('edit_sheet', { op: 'get', sheet: 'HarnessSheet' })
   assert.equal(fetched.isError, false, fetched.text)
+  assert.match(fetched.text, /^Sheet "HarnessSheet", revision \d+: e2e\nThe sheet changes nothing yet\./)
 
   // An agent can propose taking code away; nothing is deleted, and compare
   // reports the removal as open work until the code is gone.
@@ -237,17 +245,17 @@ test('sheet ops route correctly', async () => {
   assert.equal(removed.isError, false, removed.text)
   const compared = await client.callTool('edit_sheet', { op: 'compare', sheet: 'HarnessSheet' })
   assert.ok(compared.payload?.differences?.some(difference => difference.kind === 'removal'), compared.text)
-  const restored = await client.callTool('edit_sheet', { op: 'restore', sheet: 'HarnessSheet', members: ['api/serializers.py'] })
+  const restored = await client.callTool('restore_sheet_removal', { sheet: 'HarnessSheet', members: ['api/serializers.py'] })
   assert.equal(restored.isError, false, restored.text)
 })
 
 test('an agent drafts a sheet from a Markdown spec and reads it back', async () => {
   const spec = '# Harness spec\n\nQueue the exports.\n\n## Add\n- service `Export Queue` at `api/export_queue.py` - batches exports\n\n## Remove\n- file `api/serializers.py`\n'
-  const imported = await client.callTool('edit_sheet', { op: 'import', body: spec })
+  const imported = await client.callTool('import_sheet_markdown', { body: spec })
   assert.equal(imported.isError, false, imported.text)
   assert.equal(imported.payload?.sheet?.name, 'Harness spec', imported.text)
   assert.deepEqual(imported.payload?.warnings, [], imported.text)
-  const exported = await client.callTool('edit_sheet', { op: 'export', sheet: 'Harness spec' })
+  const exported = await client.callTool('export_sheet_markdown', { sheet: 'Harness spec' })
   assert.equal(exported.isError, false, exported.text)
   assert.match(exported.text, /service `Export Queue` at `api\/export_queue.py` - batches exports/)
   assert.match(exported.text, /file `api\/serializers.py`/)
@@ -270,15 +278,15 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
   assert.equal(comparison.isError,false,comparison.text)
   assert.equal(comparison.payload.equivalent,false)
   const {revision,token} = comparison.payload
-  const refused = await client.callTool('edit_sheet',{op:'resolve',sheet:sheetId,revision,token})
+  const refused = await client.callTool('resolve_sheet',{sheet:sheetId,revision,token})
   assert.equal(refused.isError,true,'must not archive unfinished structure')
   const applied = await client.callTool('edit_sheet',{op:'apply_nesting',sheet:sheetId,nodeId:'sheet-child',revision,token})
   assert.equal(applied.isError,false,applied.text)
   const matched = await client.callTool('edit_sheet',{op:'compare',sheet:sheetId})
   assert.equal(matched.payload.equivalent,true,matched.text)
-  const resolution = {op:'resolve',sheet:sheetId,revision:matched.payload.revision,token:matched.payload.token}
+  const resolution = {sheet:sheetId,revision:matched.payload.revision,token:matched.payload.token}
   for(let i=0;i<2;i++) {
-    const result = await client.callTool('edit_sheet',resolution)
+    const result = await client.callTool('resolve_sheet',resolution)
     assert.equal(result.isError,false,result.text)
     assert.ok(result.payload.resolvedAt)
   }
@@ -286,7 +294,7 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
   assert.equal(active.payload.some(sheet => sheet.id===sheetId),false)
   const history = await client.callTool('edit_sheet',{op:'list',includeResolved:true})
   assert.ok(history.payload.find(sheet => sheet.id===sheetId)?.resolvedAt)
-  const reopened = await client.callTool('edit_sheet',{op:'reopen',sheet:sheetId,revision:matched.payload.revision})
+  const reopened = await client.callTool('reopen_sheet',{sheet:sheetId,revision:matched.payload.revision})
   assert.equal(reopened.isError,false,reopened.text)
   assert.equal(reopened.payload.resolvedAt,undefined)
   await client.callTool('edit_sheet',{op:'create',name:'Checkout structural alternative'})
@@ -298,148 +306,126 @@ test('an agent finds a sheet, implements nesting, resolves it and restores it', 
 test('infra catalog and creation route correctly', async () => {
   // The service must exist in the registry, so read the catalog rather than
   // guessing a name - guessing is what a real agent would get wrong too.
-  const catalog = await client.callTool('get_architecture', { scope: 'infra_catalog' })
+  const roles = await client.callTool('get_architecture', { scope: 'infra_catalog' })
+  assert.equal(roles.isError, false, roles.text)
+  assert.match(roles.text, /^database {2}\d+ services/m)
+  assert.ok(roles.text.length < 4000, `the role list stays small: ${roles.text.length} chars`)
+
+  const catalog = await client.callTool('get_architecture', { scope: 'infra_catalog', query: 'postgres' })
   assert.equal(catalog.isError, false, catalog.text)
-  const services = Array.isArray(catalog.payload)
-    ? catalog.payload
-    : catalog.payload?.services ?? []
-  assert.ok(services.length > 0, `registry returned no services: ${catalog.text}`)
-  const service = services[0]
+  const service = catalog.text.split('\n').map(line => line.split(/\s+/)[0]).find(id => id.includes('/'))
+  assert.ok(service, `no service matched: ${catalog.text}`)
 
-  const created = await client.callTool('edit_infra', {
-    op: 'create',
-    name: 'HarnessInfra',
-    service: service.id ?? service.service ?? service.name,
-    category: service.category,
-  })
+  const created = await client.callTool('edit_infra', { op: 'create', name: 'HarnessInfra', service })
   assert.equal(created.isError, false, created.text)
+
+  const unknown = await client.callTool('edit_infra', { op: 'create', name: 'Wrong', service: 'postgresql/postgress' })
+  assert.equal(unknown.isError, true)
+  assert.match(unknown.text, /Closest: postgresql\/postgres/)
 })
 
-test('the work session lifecycle runs through two tools', async () => {
-  const started = await client.callTool('start_work', {
-    goal: 'Exercise the consolidated surface', agent: 'harness',
+test('agent setup plans are visible in infrastructure reads', async () => {
+  const created = await client.callTool('edit_infra', { op: 'create', service: 'mongodb/mongodb', name: 'Application data' })
+  assert.equal(created.isError, false, created.text)
+  const id = created.payload.id
+  const record = await client.callTool('edit_infra', { op: 'record', id })
+  assert.equal(record.isError, false, record.text)
+  const collections = record.payload.sections.find(section => section.kind === 'collection')
+  assert.ok(collections?.fields.some(field => field.key === 'indexes'), 'a document database lists collections with their indexes')
+  assert.ok(record.payload.fields.some(field => field.key === 'mongodb/mongodb.cluster'))
+  const planned = await client.callTool('edit_infra', {
+    op: 'contents', id, items: [{ kind: 'collection', name: 'orders', detail: { fields: ['customerId', 'total'], indexes: ['customerId'] } }],
   })
-  assert.equal(started.isError, false, started.text)
-  assert.equal(started.payload.rootId, harness.snapshot.files[0].rootId)
-
-  const noted = await client.callTool('update_work', { note: 'halfway through' })
-  assert.equal(noted.isError, false, noted.text)
-
-  const finished = await client.callTool('update_work', {
-    done: true, summary: 'surface verified end to end',
-  })
-  assert.equal(finished.isError, false, finished.text)
-})
-
-test('the inbox answers without blocking', async () => {
-  const result = await client.callTool('get_inbox', {})
+  assert.equal(planned.isError, false, planned.text)
+  const filled = await client.callTool('edit_infra', { op: 'record', id })
+  const orders = filled.payload.items.find(item => item.name === 'orders')
+  assert.deepEqual(orders.detail.indexes, ['customerId'])
+  assert.ok(orders.detail._by.indexes, 'the profile says who wrote an attribute')
+  const edit = { field: 'database.migrations', environment: 'staging', revision: 0, value: 'Indexes are created at startup', state: 'planned' }
+  const saved = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
+  assert.equal(saved.isError, false, saved.text)
+  assert.equal(saved.payload.entries[0].source, 'agent')
+  const stale = await client.callTool('edit_infra', { op: 'record', id, items: [edit] })
+  assert.equal(stale.isError, true)
+  assert.match(stale.text, /record changed/)
+  // The outline says a node has settings; opening it by name shows them.
+  const outline = await client.callTool('get_architecture', { scope: 'infra' })
+  assert.equal(outline.isError, false, outline.text)
+  assert.match(outline.text, /  Application data \([^)]*mongodb[^)]*\): .*\d+ settings?/)
+  assert.doesNotMatch(outline.text, /Indexes are created at startup/)
+  const result = await client.callTool('get_architecture', { scope: 'infra', path: 'Application data' })
   assert.equal(result.isError, false, result.text)
+  assert.match(result.text, /database.migrations \(staging\): Indexes are created at startup \[planned by/)
+  // edit_infra takes the same name.
+  assert.equal((await client.callTool('edit_infra', { op: 'record', id: 'Application data' })).isError, false)
 })
 
-test('an addressed canvas request requires its explicit work-order ID', async () => {
-  const id = 'addressed-e2e'
-  const post = (path, data) => fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
-  const sent = await post('send', { id, workspaceId: harness.workspaceId, note: 'Handle only this task', deliveryMode: 'addressed' })
-  assert.equal(sent.status, 200, await sent.text())
-  const verified = await client.callTool('get_inbox', { verifyOnly: true, expectedWorkspaceId: harness.workspaceId })
-  assert.equal(verified.isError, false, verified.text)
-  assert.equal(verified.payload.inboxReady, true)
-  assert.equal(verified.payload.workspace.workspaceId, harness.workspaceId)
-  const presence = await fetch(`${harness.apiBase}/api/agent/presence?workspace=${encodeURIComponent(harness.workspaceId)}`)
-  assert.ok((await presence.json()).connections.some(connection => connection.lastToolAt > 0), 'host tool call must verify its live connection')
-  const untouched = await fetch(`${harness.apiBase}/api/canvas/history?workspace=${encodeURIComponent(harness.workspaceId)}`)
-  assert.equal((await untouched.json()).messages.find(message => message.id === id).status, 'queued', 'connection check must not claim work')
-  const wrongCheck = await client.callTool('get_inbox', { verifyOnly: true, expectedWorkspaceId: 'wrong-project' })
-  assert.equal(wrongCheck.isError, true)
-  const unsafeCheck = await client.callTool('get_inbox', { verifyOnly: true, expectedWorkspaceId: harness.workspaceId, messageId: id })
-  assert.equal(unsafeCheck.isError, true)
-  const unspecific = await client.callTool('get_inbox', {})
-  assert.equal(unspecific.isError, false, unspecific.text)
-  assert.equal(unspecific.payload.messages.length, 0, 'an unspecific inbox check must not claim addressed work')
-  const wrongWorkspace = await client.callTool('get_inbox', { messageId: id, expectedWorkspaceId: 'wrong-project' })
-  assert.equal(wrongWorkspace.isError, true)
-  assert.match(wrongWorkspace.text, /bound to workspace/)
-  const specific = await client.callTool('get_inbox', { messageId: id, expectedWorkspaceId: harness.workspaceId })
-  assert.equal(specific.isError, false, specific.text)
-  assert.equal(specific.payload.messages[0].id, id)
-  const competitor = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'another-chat', agent: 'Claude Code', messageId: id })
-  assert.equal(competitor.status, 409, await competitor.text())
-  const answer = await client.callTool('reply_to_canvas', { messageHandle: specific.payload.messages[0].messageHandle, body: 'This work order is complete.' })
-  assert.equal(answer.isError, false, answer.text)
+test('agents do not declare their work: Ambio opens a session for every turn it runs', async () => {
+  const listed = await client.request('tools/list', {})
+  const names = listed.result.tools.map(tool => tool.name)
+  for (const name of ['start_work', 'update_work']) {
+    assert.ok(!names.includes(name), name)
+    assert.equal((await client.callTool(name, { goal: 'x', note: 'x' })).isError, true, name)
+  }
+  // A note is kept only while mapping.
+  const note = await client.callTool('edit_systems', { op: 'note', note: 'outside mapping' })
+  assert.equal(note.isError, true)
+  assert.match(note.text, /only while mapping/)
 })
 
-test('two addressed requests keep separate work sessions on one MCP connector', async () => {
-  const ids = ['parallel-chat-a', 'parallel-chat-b']
-  const post = (path, data) => fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
-  const sessions = []
-  for (const id of ids) {
-    const sent = await post('send', { id, workspaceId: harness.workspaceId, note: `Handle ${id}`, deliveryMode: 'addressed' })
-    assert.equal(sent.status, 200, await sent.text())
-    const claimed = await client.callTool('get_inbox', { messageId: id, expectedWorkspaceId: harness.workspaceId })
-    assert.equal(claimed.isError, false, claimed.text)
-    const started = await client.callTool('start_work', { goal: `Work on ${id}`, agent: 'codex', messageHandle: claimed.payload.messages[0].messageHandle })
-    assert.equal(started.isError, false, started.text)
-    assert.equal(started.payload.messageId, id)
-    assert.equal(started.payload.sessionId, started.payload.id)
-    sessions.push(started.payload.sessionId)
-  }
-  const ambiguous = await client.callTool('update_work', { note: 'Which chat?' })
-  assert.equal(ambiguous.isError, true)
-  assert.match(ambiguous.text, /Several work sessions/)
-  for (let i = 0; i < ids.length; i++) {
-    const noted = await client.callTool('update_work', { sessionId: sessions[i], note: `Progress for ${ids[i]}` })
-    assert.equal(noted.isError, false, noted.text)
-  }
-  const historyResponse = await fetch(`${harness.apiBase}/api/canvas/history?workspace=${encodeURIComponent(harness.workspaceId)}`)
-  assert.equal(historyResponse.status, 200)
-  const history = await historyResponse.json()
-  for (let i = 0; i < ids.length; i++) {
-    const message = history.messages.find(item => item.id === ids[i])
-    assert.equal(message.sessions.length, 1)
-    assert.equal(message.sessions[0].id, sessions[i])
-    assert.equal(message.sessions[0].notes[0].text, `Progress for ${ids[i]}`)
-    const finished = await client.callTool('update_work', { sessionId: sessions[i], done: true, summary: `Done ${ids[i]}` })
-    assert.equal(finished.isError, false, finished.text)
+test('the retired inbox tools no longer run', async () => {
+  for (const name of ['get_inbox', 'reply_to_canvas', 'get_canvas_updates', 'await_canvas']) {
+    const result = await client.callTool(name, {})
+    assert.equal(result.isError, true, `${name}: ${result.text}`)
   }
 })
 
-test('a conversation reaches the agent with its earlier turns, and a watching session picks up the next one', async () => {
+test('Ambio holds a turn for the agent it runs: one holder, a fenced answer, and a release when there is none', async () => {
+  const id = 'held-e2e'
+  const post = async (path, data) => {
+    const response = await fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
+    return { status: response.status, body: await response.json().catch(() => null) }
+  }
+  const sent = await post('send', { id, workspaceId: harness.workspaceId, note: 'Handle only this task', deliveryMode: 'addressed', mode: 'ask' })
+  assert.equal(sent.status, 200, JSON.stringify(sent.body))
+  const held = await post('claim', { workspaceId: harness.workspaceId, connectionId: `ambio-run:claude-code:${id}`, agent: 'claude-code', messageId: id })
+  assert.equal(held.status, 200, JSON.stringify(held.body))
+  const token = held.body.messages[0].leaseToken
+  // Renewing returns the same hold; nobody else can take it meanwhile.
+  const renewed = await post('claim', { workspaceId: harness.workspaceId, connectionId: `ambio-run:claude-code:${id}`, agent: 'claude-code', messageId: id })
+  assert.equal(renewed.body.messages[0].leaseToken, token)
+  const competitor = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'another-run', agent: 'codex', messageId: id })
+  assert.equal(competitor.status, 409, JSON.stringify(competitor.body))
+  // The agent stopped without an answer: the hold is let go and the turn can be sent again at once.
+  assert.equal((await post('release', { workspaceId: harness.workspaceId, msgId: id, leaseToken: 'not-the-token' })).status, 409)
+  assert.equal((await post('release', { workspaceId: harness.workspaceId, msgId: id, leaseToken: token })).status, 200)
+  const again = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'another-run', agent: 'codex', messageId: id })
+  assert.equal(again.status, 200, JSON.stringify(again.body))
+  const answer = { workspaceId: harness.workspaceId, msgId: id, leaseToken: again.body.messages[0].leaseToken, body: 'This turn is answered.' }
+  for (let i = 0; i < 2; i++) assert.equal((await post('reply', answer)).status, 200, 'an identical retry of the answer is safe')
+  assert.equal((await post('reply', { ...answer, body: 'Different answer' })).status, 409)
+  assert.equal((await post('reply', { ...answer, leaseToken: token })).status, 409, 'the released hold cannot answer')
+})
+
+test('a held turn carries the conversation so far and its sent context', async () => {
   const send = body => fetch(`${harness.apiBase}/api/canvas/send`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspaceId: harness.workspaceId, ...body }),
   })
-  const asked = await send({ id: 'chat-1', deliveryMode: 'addressed', mode: 'ask', note: 'Where is the task store?' })
-  assert.equal(asked.status, 200, await asked.text())
-  const first = await client.callTool('get_inbox', { messageId: 'chat-1', expectedWorkspaceId: harness.workspaceId })
-  assert.equal(first.isError, false, first.text)
-  assert.equal(first.payload.messages[0].mode, 'ask')
-  assert.equal(first.payload.messages[0].conversation, undefined, 'the first turn has nothing before it')
-  const answered = await client.callTool('reply_to_canvas', { messageHandle: first.payload.messages[0].messageHandle, body: 'In storage/task_store.py.' })
-  assert.equal(answered.isError, false, answered.text)
+  const post = async (path, data) => (await fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json()
+  assert.equal((await send({ id: 'chat-1', deliveryMode: 'addressed', mode: 'ask', note: 'Where is the task store?' })).status, 200)
+  const first = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'ambio-run:codex:chat-1', agent: 'codex', messageId: 'chat-1' })
+  assert.equal(first.messages[0].conversation, undefined, 'the first turn has nothing before it')
+  await post('reply', { workspaceId: harness.workspaceId, msgId: 'chat-1', leaseToken: first.messages[0].leaseToken, body: 'In storage/task_store.py.' })
 
-  // The user tells this session to watch. It waits, and Ambio can see that.
-  const watching = client.callTool('get_inbox', { watch: true })
-  let seen = false
-  for (let attempt = 0; attempt < 40 && !seen; attempt++) {
-    await new Promise(resolve => setTimeout(resolve, 100))
-    const presence = await (await fetch(`${harness.apiBase}/api/agent/presence?workspace=${encodeURIComponent(harness.workspaceId)}`)).json()
-    seen = (presence.connections ?? []).some(connection => (connection.watchingUntil ?? 0) > Date.now())
-  }
-  assert.ok(seen, 'Ambio never saw the session watching')
-
-  // The next turn of the same conversation is left open for it.
-  const proposed = await send({ id: 'chat-2', deliveryMode: 'open', threadId: 'chat-1', mode: 'propose', note: 'Propose giving it its own system.' })
-  assert.equal(proposed.status, 200, await proposed.text())
-  const picked = await watching
-  assert.equal(picked.isError, false, picked.text)
-  const turn = picked.payload.messages[0]
-  assert.equal(turn?.id, 'chat-2', picked.text)
+  assert.equal((await send({ id: 'chat-2', deliveryMode: 'addressed', threadId: 'chat-1', mode: 'propose', note: 'Propose giving it its own system.' })).status, 200)
+  const next = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'ambio-run:codex:chat-2', agent: 'codex', messageId: 'chat-2' })
+  const turn = next.messages[0]
   assert.equal(turn.mode, 'propose')
   assert.equal(turn.threadId, 'chat-1')
   assert.deepEqual(turn.conversation.map(earlier => [earlier.mode, earlier.request, earlier.reply]), [['ask', 'Where is the task store?', 'In storage/task_store.py.']])
-  assert.match(picked.payload.note, /conversation/)
-  const drawn = await client.callTool('reply_to_canvas', { messageHandle: turn.messageHandle, body: 'Drawn on a sheet for you to confirm.' })
-  assert.equal(drawn.isError, false, drawn.text)
+  const context = await post('context', { workspaceId: harness.workspaceId, msgId: 'chat-2', leaseToken: turn.leaseToken, offset: 0 })
+  assert.equal(context.nextOffset, -1)
 
   // A turn cannot be attached to a conversation that does not exist.
   const stray = await send({ id: 'chat-stray', deliveryMode: 'addressed', threadId: 'no-such-conversation', note: 'Hello?' })
@@ -449,53 +435,22 @@ test('a conversation reaches the agent with its earlier turns, and a watching se
 test('the loop prompts are advertised and filled in', async () => {
   const listed = await client.request('prompts/list', {})
   const names = listed.result.prompts.map(prompt => prompt.name)
-  for (const name of ['review-canvas', 'name-architecture', 'propose', 'implement', 'review']) assert.ok(names.includes(name), names.join(', '))
+  for (const name of ['name-architecture', 'propose', 'implement', 'review']) assert.ok(names.includes(name), names.join(', '))
+  assert.equal(names.includes('review-canvas'), false, 'the inbox prompt is retired')
   const prompt = await client.request('prompts/get', { name: 'implement', arguments: { sheet: 'Payment flow' } })
-  assert.match(prompt.result.messages[0].content.text, /get_build_plan with sheet "Payment flow"/)
+  assert.match(prompt.result.messages[0].content.text, /edit_sheet op "get" with sheet "Payment flow"/)
 })
 
-test('canvas instruction survives retries, prompt previews and desktop project switches', async () => {
+test('a request sent twice is stored once', async () => {
   const file = harness.snapshot.files[0]
-  // The file, and lines of it attached from the editor.
-  const body = { id: 'inbox-e2e', workspaceId: harness.workspaceId, note: 'Explain this file', selection: JSON.stringify([`ambio://file/${file.id}?label=Original%20file`, `ambio://file/${file.id}?label=Original%20file%3A2-4&lines=2-4`]) }
+  const body = { id: 'retry-e2e', workspaceId: harness.workspaceId, note: 'Explain this file', selection: JSON.stringify([`ambio://file/${file.id}?label=Original%20file`]) }
   const post = (path, data) => fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
   for (let i = 0; i < 2; i++) {
     const sent = await post('send', body)
     assert.equal(sent.status, 200, await sent.text())
   }
-  // Retrieving an MCP prompt must not claim the queued instruction.
-  await client.request('prompts/get', { name: 'review-canvas' })
-  const received = await client.callTool('get_inbox')
-  assert.equal(received.isError, false, received.text)
-  assert.equal(received.payload.messages.length, 1)
-  const message = received.payload.messages[0]
-  assert.equal(message.targets[0].id, file.id)
-  assert.equal(message.targets[0].lines, undefined)
-  assert.deepEqual({ ...message.targets[1], reference: undefined }, { reference: undefined, type: 'file', id: file.id, label: 'Original file:2-4', lines: '2-4' })
-  assert.equal(message.leaseToken, undefined)
-  const again = await client.callTool('get_inbox')
-  assert.equal(again.payload.messages[0].messageHandle, message.messageHandle)
-  const competitor = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'competitor', agent: 'Other' })
-  assert.deepEqual((await competitor.json()).messages, [])
-  const context = await client.callTool('get_inbox', { messageHandle: message.messageHandle, contextOffset: 0 })
-  assert.equal(context.isError, false, context.text)
-  assert.equal(context.payload.nextOffset, -1)
-  const previous = readFileSync(harness.activeProjectPath, 'utf8')
-  try {
-    writeFileSync(harness.activeProjectPath, JSON.stringify({ workspaceId: 'unrelated-project' }))
-    const answer = { messageHandle: message.messageHandle, body: 'This file is responsible for storage.' }
-    for (let i = 0; i < 2; i++) {
-      const reply = await client.callTool('reply_to_canvas', answer)
-      assert.equal(reply.isError, false, reply.text)
-      assert.equal(reply.payload.message.workspaceId, harness.workspaceId)
-    }
-    const changed = await client.callTool('reply_to_canvas', { ...answer, body: 'Different answer' })
-    assert.equal(changed.isError, true)
-    const history = await fetch(`${harness.apiBase}/api/canvas/history?workspace=${harness.workspaceId}`)
-    const messages = (await history.json()).messages
-    assert.equal(messages.filter(item => item.id === body.id).length, 1)
-    assert.equal(messages.find(item => item.id === body.id).reply.body, answer.body)
-  } finally { writeFileSync(harness.activeProjectPath, previous) }
+  const history = await fetch(`${harness.apiBase}/api/canvas/history?workspace=${harness.workspaceId}`)
+  assert.equal((await history.json()).messages.filter(item => item.id === body.id).length, 1)
 })
 
 test('agent actions are logged with targets the canvas can light up', async () => {

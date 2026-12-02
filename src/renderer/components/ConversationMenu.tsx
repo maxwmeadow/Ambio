@@ -2,15 +2,20 @@ import { DisclosureSummary } from './ui/Chevron'
 import { useEffect, useRef, useState } from 'react'
 import { conversationStageCounts, WORK_ORDER_STAGES, type WorkOrderStage } from './inboxModel'
 import { InboxIcon } from './InboxIcon'
+import { SESSION_STRIP_ACTIONS } from '../../shared/appMenu'
+import type { RailChoice } from '../store/conversationPreferences'
 
 export interface ConversationEntry {
   id: string; title: string; lastAt: number; stage?: WorkOrderStage; detail: string
   chat?: boolean; replyAt: number; active: boolean; unread?: boolean
 }
 
-export function ConversationMenu({ entries, currentId, project, disabled, onOpen, onRename, onDelete }: {
+export function ConversationMenu({ entries, currentId, project, disabled, onOpen, onRename, onDelete, railOf, onRail }: {
   entries: ConversationEntry[]; currentId: string | null; project: string; disabled: boolean
   onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (id: string) => Promise<void>
+  /** Where a conversation stands on the session strip, and changing it. */
+  railOf?: (id: string) => { pinned: boolean; onStrip: boolean }
+  onRail?: (id: string, choice: RailChoice | null) => void
 }) {
   const [open, setOpen] = useState(false)
   const [stage, setStage] = useState<WorkOrderStage | null>(null)
@@ -58,10 +63,14 @@ export function ConversationMenu({ entries, currentId, project, disabled, onOpen
             onClick={() => { onOpen(entry.id); setOpen(false); setActions(null) }} title={entry.title}>
             <strong>{entry.title}</strong>
             <time title={new Date(entry.lastAt).toLocaleString()}>{new Date(entry.lastAt).toLocaleDateString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</time>
-            {(entry.unread || entry.stage === 'review' || entry.active) && <small data-attention={entry.unread || entry.stage === 'review' || undefined}>{entry.unread && <span>New reply</span>}{entry.stage === 'review' && <span>Needs review</span>}{entry.active && <span>{entry.detail || 'Working'}</span>}</small>}
+            {(entry.unread || entry.active) && <small data-attention={entry.unread || undefined}>{entry.unread && <span>New reply</span>}{entry.active && <span>{entry.detail || 'Working'}</span>}</small>}
           </button>
           <details className="ambio-inbox__conversation-actions" open={actions === entry.id}><summary aria-label={`Actions for ${entry.title}`} onClick={event => { event.preventDefault(); setActions(actions === entry.id ? null : entry.id) }}>⋯</summary>
             <button type="button" disabled={disabled || busy} onClick={() => { setTitle(entry.title); setEditing(entry.id); setDeleting(null); setActions(null) }}>Rename</button>
+            {railOf && onRail && (rail => <>
+              <button type="button" onClick={() => { onRail(entry.id, rail.pinned ? null : 'pinned'); setActions(null) }}>{rail.pinned ? SESSION_STRIP_ACTIONS.unpin : SESSION_STRIP_ACTIONS.pin}</button>
+              {!rail.pinned && <button type="button" onClick={() => { onRail(entry.id, rail.onStrip ? 'hidden' : 'shown'); setActions(null) }}>{rail.onStrip ? SESSION_STRIP_ACTIONS.remove : SESSION_STRIP_ACTIONS.show}</button>}
+            </>)(railOf(entry.id))}
             <button type="button" disabled={disabled || busy || entry.active} title={entry.active ? 'Stop this conversation before deleting it' : undefined} onClick={() => { setDeleting(entry.id); setFailure(''); setActions(null) }}>Delete conversation</button>
           </details>
         </>}

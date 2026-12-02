@@ -17,12 +17,15 @@ test('one architecture question reaches every graph read', () => {
     node: 'get_node',
     neighbors: 'get_neighbors',
     family: 'get_family',
-    cross_dependencies: 'get_cross_system_dependencies',
+    cross_dependencies: 'map_cross',
+    outline: 'map_outline',
+    overview: 'map_outline',
+    find: 'map_find',
+    system: 'map_system',
     dependency_graph: 'get_call_graph',
     infra: 'list_infra',
     infra_for_files: 'get_infra_for_files',
     infra_catalog: 'list_infra_services',
-    hotspots: 'get_activity_hotspots',
     changes: 'get_architecture_changes',
   }
   for (const [scope, tool] of Object.entries(cases)) {
@@ -44,6 +47,12 @@ test('one id is spread onto whatever the legacy read calls it', () => {
 
   const family = routeTool('get_architecture', { scope: 'family', id: 's1', depth: 2 })
   assert.equal(family.args.descendantDepth, 2)
+})
+
+test('the map is read by path, word or file', () => {
+  assert.equal(routeTool('get_architecture', {}).tool, 'map_outline')
+  assert.deepEqual(routeTool('get_architecture', { scope: 'system', path: 'API > Billing' }).args, { path: 'API > Billing' })
+  assert.deepEqual(routeTool('get_architecture', { scope: 'find', files: ['a.ts'] }).args, { files: ['a.ts'] })
 })
 
 test('undefined arguments never reach a legacy handler', () => {
@@ -110,7 +119,12 @@ test('the op discriminator is stripped before the legacy handler sees it', () =>
 
 test('infra and sheet ops route the same way', () => {
   assert.equal(routeTool('edit_infra', { op: 'connect' }).tool, 'connect_infra')
-  assert.equal(routeTool('edit_sheet', { op: 'annotate' }).tool, 'annotate_sheet')
+  assert.equal(routeTool('edit_sheet', { op: 'note', body: 'x' }).tool, 'annotate_sheet')
+  assert.equal(routeTool('edit_sheet', { op: 'note', noteId: 'n1', body: 'y', revision: 2 }).tool, 'edit_note')
+  assert.equal(routeTool('edit_sheet', { op: 'note', noteId: 'n1', revision: 2 }).tool, 'delete_note')
+  const drawn = routeTool('edit_sheet', { op: 'draw', sheet: 's', name: 'Queue', kind: 'class', classMembers: [{ signature: 'push()' }] })
+  assert.deepEqual(drawn, { tool: 'plan_element', args: { sheet: 's', name: 'Queue', kind: 'class', members: [{ signature: 'push()' }] } })
+  for (const op of ['annotate', 'resolve', 'export', 'restore']) assert.throws(() => routeTool('edit_sheet', { op }), /unknown op/, op)
   assert.throws(() => routeTool('edit_infra', { op: 'explode' }), /unknown op/)
 })
 
@@ -135,25 +149,8 @@ test('an empty fileIds list is not a call-graph request', () => {
   assert.equal(routeTool('trace_calls', { from: 'a', to: 'b', fileIds: [] }).tool, 'get_call_path')
 })
 
-test('the inbox waits only when asked to watch, and never while claiming by ID', () => {
-  assert.deepEqual(routeTool('get_inbox', { watch: true }), { tool: 'await_canvas', args: { watch: true } })
-  assert.deepEqual(routeTool('get_inbox', { watch: true, expectedWorkspaceId: 'ws' }), { tool: 'await_canvas', args: { expectedWorkspaceId: 'ws', watch: true } })
-  // A claim by ID, a context read and a connection check answer at once.
-  assert.deepEqual(routeTool('get_inbox', { watch: true, messageId: 'work-order-1' }), { tool: 'get_canvas_updates', args: { messageId: 'work-order-1' } })
-  assert.equal(routeTool('get_inbox', { watch: true, messageHandle: 'handle' }).tool, 'get_canvas_updates')
-  assert.equal(routeTool('get_inbox', { watch: true, verifyOnly: true, expectedWorkspaceId: 'ws' }).tool, 'get_canvas_updates')
-  assert.equal(routeTool('get_inbox', { watch: false }).tool, 'get_canvas_updates')
-})
-
-test('the inbox stays nonblocking and forwards bounded context requests', () => {
-  assert.equal(routeTool('get_inbox', {}).tool, 'get_canvas_updates')
-  const waiting = routeTool('get_inbox', { waitSeconds: 30 })
-  assert.equal(waiting.tool, 'get_canvas_updates')
-  assert.deepEqual(routeTool('get_inbox', { messageHandle: 'handle', contextOffset: 12000 }).args, { messageHandle: 'handle', contextOffset: 12000 })
-  assert.deepEqual(routeTool('get_inbox', { messageId: 'work-order-1' }).args, { messageId: 'work-order-1' })
-  assert.deepEqual(routeTool('get_inbox', { messageId: 'work-order-1', expectedWorkspaceId: 'ws' }).args, { messageId: 'work-order-1', expectedWorkspaceId: 'ws' })
-  assert.deepEqual(routeTool('get_inbox', { verifyOnly: true, expectedWorkspaceId: 'ws' }).args, { verifyOnly: true, expectedWorkspaceId: 'ws' })
-  assert.equal(routeTool('get_inbox', { waitSeconds: 0 }).tool, 'get_canvas_updates')
+test('the retired inbox is not a consolidated tool any more (DECISIONS 2026-11-16)', () => {
+  assert.equal(routeTool('get_inbox', { messageId: 'work-order-1' }), null)
 })
 
 test('a build plan is fetched by id or by sheet', () => {
@@ -161,25 +158,16 @@ test('a build plan is fetched by id or by sheet', () => {
   assert.equal(routeTool('get_build_plan', { sheet: 'Auth' }).tool, 'get_build_spec')
 })
 
-test('update_work covers noting and finishing so lifecycle cannot be confused', () => {
-  const note = routeTool('update_work', { note: 'crossed a boundary on purpose' })
+test('a mapping note is an edit_systems op; agents no longer declare work', () => {
+  const note = routeTool('edit_systems', { op: 'note', note: 'Shared Types is a guess' })
   assert.equal(note.tool, 'note_work')
-  assert.equal(note.args.text, 'crossed a boundary on purpose')
-
-  const done = routeTool('update_work', { done: true, summary: 'auth goes through one door now' })
-  assert.equal(done.tool, 'finish_work')
-  assert.equal(done.args.summary, 'auth goes through one door now')
+  assert.equal(note.args.note, 'Shared Types is a guess')
+  // Ambio opens a session for every turn, so there is nothing to route.
+  assert.equal(routeTool('update_work', { note: 'x' }), null)
 })
 
-test('finishing without a summary still closes the session', () => {
-  const done = routeTool('update_work', { done: true })
-  assert.equal(done.tool, 'finish_work')
-  assert.equal(done.args.summary, '')
-})
-
-test('debug and investigation ops route behind their profile', () => {
-  assert.equal(routeTool('debug_runtime', { op: 'watch', file: 'a.py', symbol: 'run' }).tool, 'watch_function')
-  assert.equal(routeTool('debug_runtime', { op: 'snapshot' }).tool, 'get_runtime_snapshot')
+test('investigation ops route; debug_runtime is gone', () => {
+  assert.equal(routeTool('debug_runtime', { op: 'watch' }), null)
   assert.equal(routeTool('investigation', { op: 'note', text: 'hm' }).tool, 'annotate_investigation')
 })
 

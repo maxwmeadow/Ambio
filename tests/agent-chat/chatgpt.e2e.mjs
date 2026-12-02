@@ -62,7 +62,7 @@ test('real native OpenCode chat uses ChatGPT OAuth through the public Responses 
     const response = streamResponse(body, !body.input.some(item => item.type === 'function_call_output'))
     return omitContentType ? new Response(response.body) : response
   })
-  const manager = new AgentChat({ directory: path.join(directory, 'chat'), binary, providers, proxy, project: workspaceId => ({ id: workspaceId, rootPath: root }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests/agent-chat/mcp-fixture.mjs')] }), assertExternalIdle: () => {}, workOrder: async () => 'Build fixture' })
+  const manager = new AgentChat({ directory: path.join(directory, 'chat'), binary, providers, proxy, project: workspaceId => ({ id: workspaceId, rootPath: root }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'tests/agent-chat/mcp-fixture.mjs')] }), assertExternalIdle: () => {} })
   t.after(async () => { await manager.close(); await sleep(100); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) })
   const until = async (id, predicate) => {
     let snapshot
@@ -75,32 +75,32 @@ test('real native OpenCode chat uses ChatGPT OAuth through the public Responses 
     assert.fail(`Timed out: ${JSON.stringify(snapshot)}`)
   }
   const conversation = await manager.create('project', id)
-  await manager.send({ conversationId: conversation.id, text: 'Explain my architecture.', mode: 'ask' })
+  await manager.send({ conversationId: conversation.id, text: 'Explain my architecture.', mode: 'build' })
   let snapshot = await until(conversation.id, value => value.conversation.state === 'idle')
   assert.match(JSON.stringify(snapshot.messages), /Native ChatGPT subscription reply/)
   assert.ok(requests.length >= 2, 'the native agent executed the namespaced MCP tool and continued inference')
   assert.match(JSON.stringify(requests), /UI depends on Storage/)
   // Electron's live OAuth response can omit Content-Type even for valid SSE.
   omitContentType = true
-  await manager.send({ conversationId: conversation.id, text: 'Remember the earlier architecture.', mode: 'ask' })
+  await manager.send({ conversationId: conversation.id, text: 'Remember the earlier architecture.', mode: 'build' })
   snapshot = await until(conversation.id, value => value.conversation.state === 'idle')
   assert.match(JSON.stringify(requests.at(-1).input), /Explain my architecture/)
   assert.match(JSON.stringify(requests.at(-1).input), /Remember the earlier architecture/)
   assert.equal(snapshot.messages.filter(message => message.role === 'user').length, 2)
   failStream = true
-  await manager.send({ conversationId: conversation.id, text: 'Interrupted response test.', mode: 'ask' })
+  await manager.send({ conversationId: conversation.id, text: 'Interrupted response test.', mode: 'build' })
   snapshot = await until(conversation.id, value => value.conversation.state === 'failed')
   assert.match(snapshot.conversation.error, /ChatGPT did not complete/)
   const count = requests.length; await sleep(300)
   assert.equal(requests.length, count, 'the interrupted plan request is not automatically replayed')
   failStream = 'limit'
-  await manager.send({ conversationId: conversation.id, text: 'Usage limit test.', mode: 'ask' })
+  await manager.send({ conversationId: conversation.id, text: 'Usage limit test.', mode: 'build' })
   snapshot = await until(conversation.id, value => value.conversation.state === 'failed')
   assert.match(snapshot.conversation.error, /Manage usage/)
   assert.equal(requests.length, count + 1, 'usage limits do not trigger a billing or account fallback')
   failStream = 'slow'
   const beforeStop = requests.length
-  await manager.send({ conversationId: conversation.id, text: 'Stop this response.', mode: 'ask' })
+  await manager.send({ conversationId: conversation.id, text: 'Stop this response.', mode: 'build' })
   for (let index = 0; index < 100 && requests.length === beforeStop; index++) await sleep(20)
   assert.equal(requests.length, beforeStop + 1)
   await manager.stop(conversation.id); await sleep(200)

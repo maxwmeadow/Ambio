@@ -1,7 +1,6 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from 'react'
+import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
 import { useShowOnMap } from '../canvas/useShowOnMap'
-import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames } from './agentMessageFormat'
 import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from './codeReference'
@@ -11,6 +10,7 @@ import { symbolFromAmbioHref, type FileHints } from './symbolReference'
 import { resolveSymbol, useResolvedSymbol } from './symbolLookup'
 import { InboxIcon } from './InboxIcon'
 import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath'
+import { filePathIndex, systemNameIndex } from './messageReferences'
 
 function CodeBlock({ text, language }: { text: string; language?: string }) {
   const [status, setStatus] = useState('Copy code')
@@ -25,15 +25,16 @@ function FileChip({ relPath, absolute, lines }: { relPath?: string; absolute: st
 
 /**
  * A project file the agent named, however its client wrote it. With a line it
- * opens the source there; without one it shows the file on the map.
+ * opens the source there; without one it follows the current workspace view.
  */
 function CodeChip({ reference, fileId, label, workspaceId, showOnMap }: { reference: CodeReference; fileId?: string; label: string; workspaceId: string; showOnMap: (id: string) => void }) {
   const lines = describeLines(reference)
   // The label is what the agent wrote, even a shortened name.
   if (!fileId) return <code>{label}</code>
   const open = () => {
-    if (!reference.line) { showOnMap(fileId); return }
-    useSourcePreviewStore.getState().open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line, lineEnd: reference.endLine })
+    const editor = useSourcePreviewStore.getState()
+    if (!reference.line && !editor.visible) { showOnMap(fileId); return }
+    editor.open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line ?? 1, lineEnd: reference.endLine, wholeFile: !reference.line })
   }
   return <button type="button" className="ambio-inbox__file-link" title={reference.line ? `Open ${reference.relPath} at ${lines}` : `Show ${reference.relPath} on the map`} onClick={open}>{label}</button>
 }
@@ -70,9 +71,9 @@ const textOf = (node: ReactNode): string => typeof node === 'string' ? node
  * with file paths turned into chips that open the file. Raw HTML is shown as
  * text, never run.
  */
-export function AgentMessageContent({ text, mapLinks = true }: { text: string; mapLinks?: boolean }) {
+export const AgentMessageContent = memo(function AgentMessageContent({ text, mapLinks = true }: { text: string; mapLinks?: boolean }) {
   return mapLinks ? <CanvasMessageContent text={text} /> : <MessageMarkdown text={text} />
-}
+})
 
 function CanvasMessageContent({ text }: { text: string }) {
   const showOnMap = useShowOnMap()
@@ -81,14 +82,30 @@ function CanvasMessageContent({ text }: { text: string }) {
 
 function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: string) => void }) {
   const sheets = useSheetStore(s => s.sheets)
-  const systems = useGraphStore(s => s.systems)
+  // Shared indexes that change only when a name or path does: an agent's
+  // saves must not re-parse every message (messageReferences).
+  const systems = useGraphStore(s => systemNameIndex(s.systems))
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const references = useMemo(() => [...sheets.map(sheet => ({ id: sheet.id, name: sheet.name, type: 'sheet' as const })), ...systems.map(system => ({ id: system.id, name: system.name, type: 'system' as const }))], [sheets, systems])
-  const { root, files } = useGraphStore(useShallow(state => ({ root: state.currentProject?.rootPath, files: state.files })))
-  const byPath = useMemo(() => new Map(files.map(file => [file.relPath.replace(/\\/g, '/'), file.id])), [files])
-  const paths = useMemo(() => new Set(byPath.keys()), [byPath])
+  const root = useGraphStore(state => state.currentProject?.rootPath)
+  const { byPath, paths } = useGraphStore(state => filePathIndex(state.files))
   const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
-  const components: Components = useMemo(() => ({
+  // The components read the map as it is now through a ref, so they stay the
+  // same components however often the index updates. New ones would remount
+  // every chip in the reply, which then flashed back to plain code and
+  // reflowed the text each time a file was saved.
+  const latest = useRef({ root, byPath, paths, references, workspaceId, showOnMap })
+  latest.current = { root, byPath, paths, references, workspaceId, showOnMap }
+  const components = useMemo(() => componentsFor(latest), [])
+  return <div className="ambio-inbox__prose">
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
+  </div>
+}
+
+type MessageContext = { root?: string; byPath: Map<string, string>; paths: Set<string>; references: Array<{ id: string; name: string; type: 'sheet' | 'system' }>; workspaceId: string; showOnMap?: (id: string) => void }
+
+function componentsFor(latest: { current: MessageContext }): Components {
+  return {
     h1: ({ children }) => <h4>{children}</h4>,
     h2: ({ children }) => <h4>{children}</h4>,
     h3: ({ children }) => <h4>{children}</h4>,
@@ -96,6 +113,7 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
     h5: ({ children }) => <h4>{children}</h4>,
     h6: ({ children }) => <h4>{children}</h4>,
     a: ({ href, children }) => {
+      const { root, byPath, paths, references, workspaceId, showOnMap } = latest.current
       const code = href ? codeReferenceFromAmbioHref(href) : null
       if (code) {
         const label = textOf(children).trim() || code.relPath
@@ -108,7 +126,12 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
           const target = architectureLinkTarget(href)
           const reference = target && references.find(item => item.id === target.id && item.type === target.type)
           if (!showOnMap || !reference) return <span>{children}</span>
-          return <button type="button" className="ambio-inbox__file-link" onClick={() => reference.type === 'sheet' ? void useSheetStore.getState().openSheet(workspaceId, reference.id) : showOnMap(reference.id)}>{reference.name}</button>
+          return <button type="button" className="ambio-inbox__file-link" onClick={() => {
+            if (reference.type === 'sheet') {
+              useSourcePreviewStore.getState().hide()
+              void useSheetStore.getState().openSheet(workspaceId, reference.id)
+            } else showOnMap(reference.id)
+          }}>{reference.name}</button>
         } catch { return <span>{children}</span> }
       }
       const target = fileLinkTarget(href, root)
@@ -122,8 +145,5 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
       return <CodeBlock text={textOf(children).replace(/\n$/, '')} language={/language-([\w+#.-]+)/.exec(className)?.[1]} />
     },
     table: ({ children }) => <div className="ambio-inbox__table"><table>{children}</table></div>,
-  }), [root, byPath, paths, references, workspaceId, showOnMap])
-  return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
-  </div>
+  }
 }

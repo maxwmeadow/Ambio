@@ -34,9 +34,9 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     assert.equal(draft.payload.sessionId, started.binding.attempt.id)
     const read = await client.callTool('get_architecture', { scope: 'files' })
     assert.equal(read.isError, false, read.text)
-    const search = await client.callTool('search_symbols', { query: 'record' })
-    assert.equal(search.isError, false, search.text)
-    assert.equal((await client.callTool('update_work', { note: 'Storage owns record persistence.' })).isError, false)
+    // A mapping agent reads code with its own tools; Ambio's code reading tools are gone.
+    assert.equal((await client.callTool('search_symbols', { query: 'record' })).isError, true)
+    assert.equal((await client.callTool('edit_systems', { op: 'note', note: 'Storage owns record persistence.' })).isError, false)
     // The Asymm run: files sent as filePaths were dropped, every system owned
     // nothing and commit failed with no way to correct the stored chunks.
     const misnamed = await client.callTool('edit_systems', { op: 'add_chunk', sessionId: draft.payload.sessionId, chunkId: 'one', systems: [{ systemKey: 'storage', name: 'Storage', filePaths: ['storage/record.py'] }] })
@@ -85,7 +85,7 @@ test('mapping exposes only its task, submits once, and no tool can continue afte
     const attempt = await (await harnessFetch(`${h.apiBase}/api/mapping-attempts/${started.binding.attempt.id}?workspace=${h.workspaceId}`)).json()
     assert.equal(attempt.state, 'submitted')
     assert.ok(!attempt.endedAt, 'a proposal alone must not assert process termination')
-  } finally { client?.close(); h.stop() }
+  } finally { client?.close(); await h.stop() }
 })
 
 test('launcher closes a mapping process before confirming review, and Stop revokes writes first', { timeout: 60000 }, async () => {
@@ -94,6 +94,7 @@ test('launcher closes a mapping process before confirming review, and Stop revok
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-mapping-runner-'))
   const runner = new DeliveryRunner(dir)
   let client
+  let restarted
   try {
     process.env.AMBIO_API_URL = h.apiBase
     process.env.AMBIO_API_TOKEN = 'ambio-isolated-test-token-for-mcp-harness'
@@ -112,7 +113,7 @@ test('launcher closes a mapping process before confirming review, and Stop revok
     client.close()
     const next = await begin(h); client = next.client
     const running = await runner.start({ workspaceId: h.workspaceId, messageId: next.messageId, hostId: 'codex', rootPath: h.projectDir, revision: 'initial', launcher: { command: process.execPath, args: [] }, args: ['-e', 'process.stdin.resume(); setInterval(()=>{},1000)'], prompt: '', mapping: next.binding })
-    const restarted = new DeliveryRunner(dir)
+    restarted = new DeliveryRunner(dir)
     await restarted.recoverMappings(h.workspaceId)
     const recovered = await (await harnessFetch(`${h.apiBase}/api/mapping-attempts/${next.binding.attempt.id}?workspace=${h.workspaceId}`)).json()
     assert.equal(recovered.state, 'cancelled')
@@ -121,5 +122,5 @@ test('launcher closes a mapping process before confirming review, and Stop revok
     const late = await client.callTool('edit_systems', { op: 'begin_session' })
     assert.equal(late.isError, true)
     assert.match(late.text, /permanently closed/)
-  } finally { await runner.stopAll(); client?.close(); h.stop(); process.env = saved; fs.rmSync(dir, { recursive: true, force: true }) }
+  } finally { await runner.stopAll(); await restarted?.stopAll(); client?.close(); await h.stop(); process.env = saved; fs.rmSync(dir, { recursive: true, force: true }) }
 })

@@ -99,7 +99,7 @@ export function inlineImage(target: string): { mimeType: string; data: string } 
 
 /** The line added to an agent's turn when its attached images come with it. */
 export function attachedImagesNote(count: number): string {
-  return `\n\nThe ${count === 1 ? 'image' : `${count} images`} the person attached to this request ${count === 1 ? 'is' : 'are'} included with this message; get_inbox also lists ${count === 1 ? 'it' : 'them'} by path.`
+  return `\n\nThe ${count === 1 ? 'image' : `${count} images`} the person attached to this request ${count === 1 ? 'is' : 'are'} included with this message and listed by path under Attached.`
 }
 
 /** A file URI for a path on this computer, as agent protocols name files. */

@@ -1,9 +1,10 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { skipAgentGuides } from './agentGuides'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 
-test('work-order review distinguishes the sent sheet from a later revision', async () => {
+test('work-order review distinguishes the sent sheet from a later revision', async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, AMBIO_E2E: '1' } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -16,6 +17,18 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
       status: 'answered', deliveredTo: 'codex', answerAnnotationId: null, createdAt: Date.now(),
       reply: { body: 'Ready for review.', agent: 'codex', createdAt: Date.now() },
     }
+    await app.evaluate(({ ipcMain }, order) => {
+      ipcMain.removeHandler('agent:delivery-runs')
+      ipcMain.handle('agent:delivery-runs', () => [{
+        key: 'checkout-run', messageId: order.id, workspaceId: order.workspaceId, hostId: 'codex', state: 'completed',
+        startedAt: order.createdAt, rootPath: process.cwd(), logPath: '',
+      }])
+      ipcMain.removeHandler('agent:delivery-events')
+      ipcMain.handle('agent:delivery-events', () => [
+        { id: 'edit-1', kind: 'tool', status: 'completed', text: 'Edit checkout.ts', diff: '-draft\n+first edit', at: order.createdAt },
+        { id: 'diff:checkout', kind: 'tool', text: 'Changes in this turn', diff: '+++ b/checkout.ts\n+export const checkout = true', at: order.createdAt },
+      ])
+    }, message)
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
       const url = new URL(route.request().url())
       let body: unknown = []
@@ -39,11 +52,16 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const panel = page.getByRole('complementary', { name: 'Agent inbox' })
     await expect(panel.getByText('Checkout original, sent r4')).toBeVisible()
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await expect(panel.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+    await panel.locator('.ambio-turn__fold > summary').click()
+    await panel.getByRole('button', { name: 'Turn details', exact: true }).click()
+    const details = panel.getByRole('region', { name: 'Turn details' })
+    await expect(details.getByText('Recorded code changes', { exact: true })).toHaveCount(0)
     await expect(panel.getByText('Checkout original, revision 4')).toBeVisible()
     await expect(panel.getByText(/Current sheet is revision 5/)).toBeVisible()
     await expect(panel.getByText('Current sheet structure')).toBeVisible()
-    await expect(panel.getByText('1 structural difference')).toBeVisible()
+    // The message box compares the attached sheet too; this is the review's.
+    await expect(details.getByText('1 structural difference')).toBeVisible()
     await expect(panel.getByText('1 sent-plan structural difference')).toBeVisible()
     await panel.getByRole('button', { name: /1 sent-plan structural difference/ }).click()
     await expect(panel.getByText('The sent parent is not present in the live architecture')).toBeVisible()
@@ -56,17 +74,18 @@ test('work-order review distinguishes the sent sheet from a later revision', asy
     sheetAvailable = false
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
-    await panel.getByRole('button', { name: /Review result/ }).click()
-    await expect(panel.getByText('The current sheet is unavailable. The agent received its frozen context when this order was sent.')).toBeVisible()
+    await panel.locator('.ambio-turn__fold > summary').click()
+    await panel.getByRole('button', { name: 'Turn details', exact: true }).click()
+    await expect(panel.getByText('The current sheet is unavailable. You can still view the plan sent with this message.')).toBeVisible()
     await panel.getByRole('button', { name: 'View sent plan' }).click()
     await expect(panel.getByText('Build the original checkout service.')).toBeVisible()
     await expect(panel.getByText('Current sheet structure')).toHaveCount(0)
   } finally { await app.close() }
 })
 
-test('sheet attachment follows live differences, survives Floor navigation, and archives/restores', async () => {
+test('sheet attachment follows live differences, survives Floor navigation, and archives/restores', async ({}, testInfo) => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: [`--user-data-dir=${testInfo.outputPath('profile')}`, '.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -125,7 +144,8 @@ test('sheet attachment follows live differences, survives Floor navigation, and 
     await expect(rail.getByRole('button',{name:/The Floor/})).toHaveAttribute('aria-current','page')
     await expect(attachment).toContainText(sheet.name)
     await instruction.fill('Implement this sheet and resolve it when the structure matches.')
-    await panel.getByRole('button',{name:'Send to inbox',exact:true}).click()
+    await agentMenu(panel).choose('claude-code')
+    await panel.locator('form').getByRole('button',{name:START_STAND_IN}).click()
     await expect.poll(() => sent.length).toBe(1)
     expect(sent[0].sheetId).toBe(sheet.id)
     equivalent = true

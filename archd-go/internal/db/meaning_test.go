@@ -25,7 +25,7 @@ func meaningFixture(t *testing.T) *sql.DB {
 	for _, system := range []System{
 		{ID: "orders", WorkspaceID: "ws", Name: "Orders", Source: "user"},
 		{ID: "payments", WorkspaceID: "ws", Name: "Payments", Source: "user"},
-		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "cluster", ParentID: &parent, Depth: 1},
+		{ID: "refunds", WorkspaceID: "ws", Name: "Refunds", Source: "user", ParentID: &parent, Depth: 1},
 	} {
 		must(t, UpsertSystem(sqlDB, system))
 	}
@@ -116,16 +116,27 @@ func TestTakingAFileOutOfEverySystemClearsIt(t *testing.T) {
 	}
 }
 
-func TestPlacingAFileInAnInferredSystemAdoptsIt(t *testing.T) {
-	sqlDB := meaningFixture(t)
-	_, err := ApplyMeaningEdits(sqlDB, "ws", human, []MeaningEdit{
-		{Op: MeaningAssign, FileIDs: []string{"loose"}, SystemID: "refunds"},
+func TestCreateSystemTakesItsNameFromARepositoryFrame(t *testing.T) {
+	database := meaningFixture(t)
+	frame := System{ID: "repo-api", WorkspaceID: "ws", Name: "API", Source: "repository", Kind: "repository"}
+	must(t, UpsertSystem(database, frame))
+	agent := MeaningActor{Kind: "agent", Agent: "test-agent"}
+	result, err := ApplyMeaningEdits(database, "ws", agent, []MeaningEdit{
+		{Op: MeaningCreate, SystemID: "authored-api", Name: "API", FileIDs: []string{"loose"}},
 	})
 	must(t, err)
-	refunds, err := GetSystem(sqlDB, "refunds")
+	updates := make(map[string]System)
+	for _, system := range result.UpsertedSystems {
+		updates[system.ID] = system
+	}
+	if len(updates) != 2 || updates["authored-api"].Name != "API" || updates["authored-api"].Source != "agent" ||
+		updates[frame.ID].Name != "API (repository)" || updates[frame.ID].Kind != "repository" {
+		t.Fatalf("expected both the authored system and the renamed Git frame: %#v", updates)
+	}
+	file, err := GetFileByID(database, "loose")
 	must(t, err)
-	if refunds.Source != "user" {
-		t.Fatalf("the clusterer could still rewrite a boundary a person used: source %q", refunds.Source)
+	if file == nil || file.SystemID == nil || *file.SystemID != "authored-api" {
+		t.Fatalf("file was not assigned to the authored system: %#v", file)
 	}
 }
 
@@ -282,3 +293,21 @@ func TestPresentationIsNotMeaning(t *testing.T) {
 }
 
 func strPtr(value string) *string { return &value }
+
+func TestAnAgentEditBelongsToTheSessionAmbioOpenedForItsTurn(t *testing.T) {
+	sqlDB := meaningFixture(t)
+	_, err := StartWorkSession(sqlDB, WorkSession{
+		ID: "turn-1", WorkspaceID: "ws", OwnerKey: "ambio-turn:1", Agent: "Codex", Goal: "Rename orders",
+		RootID: effectiveRootID(sqlDB, "ws", ""),
+	})
+	must(t, err)
+	// Agents no longer declare their work, so the edit names no session.
+	_, err = ApplyMeaningEdits(sqlDB, "ws", MeaningActor{Kind: "agent", Agent: "codex"}, []MeaningEdit{
+		{Op: MeaningRename, SystemID: "orders", Name: "Checkout"},
+	})
+	must(t, err)
+	events := journal(t, sqlDB)
+	if len(events) != 1 || events[0].SessionID != "turn-1" {
+		t.Fatalf("agent edit not attributed to the turn's session: %+v", events)
+	}
+}

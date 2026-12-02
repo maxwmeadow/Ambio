@@ -31,30 +31,17 @@ for (const id of ['grok', 'muse']) {
         },
       })
       const { client, workspaceId, apiBase } = harness
-      const checked = await client.callTool('get_inbox', { verifyOnly: true, expectedWorkspaceId: workspaceId })
-      assert.equal(checked.isError, false, checked.text)
       const architecture = await client.callTool('get_architecture', { scope: 'overview' })
       assert.equal(architecture.isError, false, architecture.text)
       const sheet = await client.callTool('edit_sheet', { op: 'create', name: `${id} proposal`, purpose: 'Verify the connected client can draw' })
       assert.equal(sheet.isError, false, sheet.text)
-      const planned = await client.callTool('plan_element', { sheet: sheet.payload.created.id, name: 'Export service', kind: 'system', notes: 'Waiting for human review' })
+      const planned = await client.callTool('edit_sheet', { op: 'draw', sheet: sheet.payload.created.id, name: 'Export service', kind: 'system', notes: 'Waiting for human review' })
       assert.equal(planned.isError, false, planned.text)
       assert.equal(planned.payload.approvalStatus, 'pending')
-      const messageId = `${id}-request`
-      const sent = await fetch(`${apiBase}/api/canvas/send`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id: messageId, workspaceId, deliveryMode: 'addressed', note: 'Report the proposed architecture' }),
-      })
-      assert.ok(sent.ok, await sent.text())
-      const claimed = await client.callTool('get_inbox', { messageId, expectedWorkspaceId: workspaceId })
-      assert.equal(claimed.isError, false, claimed.text)
-      assert.equal(claimed.payload.messages[0].id, messageId)
-      const reply = await client.callTool('reply_to_canvas', { messageHandle: claimed.payload.messages[0].messageHandle, body: 'Proposal drawn for your review.' })
-      assert.equal(reply.isError, false, reply.text)
       const presence = await fetch(`${apiBase}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       assert.ok((await presence.json()).connections.some(connection => connection.hostId === id && connection.lastToolAt > 0))
     } finally {
-      harness?.stop()
+      await harness?.stop()
       rmSync(home, { recursive: true, force: true })
     }
   })

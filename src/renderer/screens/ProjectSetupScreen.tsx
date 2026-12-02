@@ -166,7 +166,6 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
         value={name}
         onChange={event => setName(event.target.value)}
         aria-label="Project name"
-        spellCheck={false}
       />
     </label>
   )

@@ -1,10 +1,5 @@
-// Brand icon lookup for infra nodes. Registry icon slugs are runtime data
-// (user/workspace registry layers can reference any simple-icons slug), so
-// resolution must be dynamic - a static import list would silently break for
-// custom services and hard-break the build whenever simple-icons renames an
-// icon. The package is data-only (SVG path strings); acceptable in a local
-// Electron bundle.
-import * as si from 'simple-icons'
+import { useEffect, useState } from 'react'
+import { builtInIcons, loadCustomIcon } from 'virtual:ambio-brand-icons'
 import awsLambda from '../../assets/infra/aws-lambda.svg'
 import awsRds from '../../assets/infra/aws-rds.svg'
 import awsDynamoDb from '../../assets/infra/aws-dynamodb.svg'
@@ -19,19 +14,9 @@ import azureCosmosDb from '../../assets/infra/azure-cosmosdb.svg'
 import azureServiceBus from '../../assets/infra/azure-service-bus.svg'
 import azureBlobStorage from '../../assets/infra/azure-blob-storage.svg'
 
-// simple-icons exports are named `siPostgresql`, `siAmazons3`, ... - slug with
-// the first letter of each character run capitalized. Slugs are lowercase
-// alphanumerics, so this is just "si" + slug with its first char uppercased.
-function exportName(slug: string): string {
-  return 'si' + slug.charAt(0).toUpperCase() + slug.slice(1)
-}
+type BrandIcon = { path: string; title: string }
 
-export interface BrandIcon {
-  path: string  // single SVG path, 24x24 viewBox
-  title: string
-}
-
-const cache = new Map<string, BrandIcon | null>()
+const customIcons = new Map<string, Promise<BrandIcon | null>>()
 const officialServiceIcons: Record<string, string> = {
   'aws/lambda': awsLambda,
   'aws/rds': awsRds,
@@ -52,15 +37,25 @@ export function officialServiceIcon(serviceId: string): string | undefined {
   return officialServiceIcons[serviceId]
 }
 
-/** SVG path for a simple-icons slug, or null if the icon doesn't exist. */
-export function brandIcon(slug: string): BrandIcon | null {
-  if (!slug) return null
-  const hit = cache.get(slug)
-  if (hit !== undefined) return hit
-  const icon = (si as unknown as Record<string, { path: string; title: string } | undefined>)[exportName(slug)]
-  const resolved = icon ? { path: icon.path, title: icon.title } : null
-  cache.set(slug, resolved)
-  return resolved
+export function useBrandIcon(slug: string | undefined): BrandIcon | null {
+  const builtIn = slug ? builtInIcons.get(slug) : undefined
+  const [custom, setCustom] = useState<{ slug: string; icon: BrandIcon | null }>()
+  useEffect(() => {
+    if (builtIn !== undefined || !slug) return
+    let active = true
+    let request = customIcons.get(slug)
+    if (!request) {
+      request = loadCustomIcon(slug).catch(() => {
+        customIcons.delete(slug)
+        return null
+      })
+      customIcons.set(slug, request)
+    }
+    void request.then(icon => { if (active) setCustom({ slug, icon }) })
+    return () => { active = false }
+  }, [builtIn, slug])
+  if (builtIn !== undefined) return builtIn
+  return custom && custom.slug === slug ? custom.icon : null
 }
 
 // Category glyphs - tiny drafting-legend silhouettes drawn as 24x24 paths so

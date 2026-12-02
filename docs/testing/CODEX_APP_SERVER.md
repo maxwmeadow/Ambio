@@ -10,6 +10,41 @@ controls follow-up is on `codex/unify-codex`, branched from local
 The pre-merge corrections are on `codex/unify-codex-fixes`, from local
 `trial/unify-all` (`50b85c7`).
 
+## Native ChatGPT sign-in on Windows
+
+On 2026-11-19, the standalone `codex-cli 0.162.1` generated the v2 account
+schemas. With a temporary `CODEX_HOME` and file-backed credentials, Ambio read
+signed-out status, received a browser login URL on `auth.openai.com`, and
+canceled back to signed-out status. With both Codex callback ports occupied,
+Ambio received a device code and canceled that flow too. Terminal
+`codex login status` reported signed out in the same isolated profile. In a
+second isolated profile, `account/logout` removed a synthetic API-key login
+created by the CLI, and the terminal then reported signed out.
+
+A signed-out App Server turn failed with
+`httpConnectionFailed.httpStatusCode: 401`. Exec produced a terminal
+`turn.failed` event with an unauthorized response. Both routes now offer
+sign-in after the failed turn. Tests with a fake server cover matching login
+completion, account and plan display, cancellation, fallback and sign-out.
+An Electron smoke check with fixture IPC confirmed the Settings card can
+start sign-in, show a device code and Copy, and return to Sign in on cancel.
+A follow-up smoke check intercepted Electron's external browser call. The
+sign-in link passed the full fixture URL to that call, and the Ambio window
+stayed on Settings. Focus used the same status request as first display.
+Unit tests cover cached status reuse, invalidation on a new authentication
+error, and hiding the recovery controls on signed-in turns.
+
+Interactive Windows qualification still needs a ChatGPT account. In an
+isolated profile, complete sign-in from Settings → Agents, confirm the
+account through `codex login status`, run a Build turn, then sign out from
+Ambio and confirm the terminal reports signed out.
+
+Type checking, the unit suite, the app build and Go vet passed. The broader
+Windows runs had Go API, linked-worktree watcher, MCP branch review and
+agent-delivery Playwright failures. The MCP branch review and Playwright
+failures reproduced on main. The MCP mapping and Go Delve checks passed
+on a targeted rerun.
+
 ## Behavior
 
 - New Codex conversations use the installed CLI's App Server. This inherits the
@@ -22,9 +57,10 @@ The pre-merge corrections are on `codex/unify-codex-fixes`, from local
 - A process serves one Ambio run. Later messages use `thread/resume`, the same
   provider thread and the same conversation checkout. Resume errors are reported
   without substituting a fresh thread or replaying potentially executed work.
-- The composer accepts **Send correction** while a provider turn is live, with
-  its exact turn ID as a precondition. Successful acknowledgement records the
-  correction in the run; failure preserves the draft. Stop sends `turn/interrupt`
+- The composer queues follow-ups beneath the active turn. **Steer now** on a
+  queued message sends into the active provider turn using its exact turn ID.
+  Acknowledgement records the correction in the run. If delivery is uncertain,
+  the queued message waits for the person to check it. Stop sends `turn/interrupt`
   before terminating the process tree after a bounded grace period.
 - The shared **AgentAccessChoices** (the agent's guide and Settings → Agents) is
   the only access picker; nothing is preselected (DECISIONS 2026-11-05). Ask me selects `on-request` with a human reviewer; Auto selects

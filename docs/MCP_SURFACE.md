@@ -30,13 +30,11 @@ This is deliberate. A single polymorphic `query_anything` tool trades a token
 saving for a worse one: a giant discriminated union costs more schema than the
 tools it replaced, and models select from it badly.
 
-## Nothing was removed
+## Legacy routing
 
-**All 58 legacy handlers still execute.** `mcp/toolRouting.ts` rewrites a
-consolidated call into the legacy call that already implements it, and unknown
-names fall through untouched - so an existing agent configuration calling
-`create_system` directly still works. The handlers are simply no longer
-*advertised*, which is where the cost was.
+`mcp/toolRouting.ts` rewrites a consolidated call into the handler that
+implements it. Older calls like `create_system` still reach their handlers
+directly. The tool listing advertises the consolidated surface.
 
 That includes every architecture-curation tool. The indexer gets you most of
 the way and cannot know the architecture in the human's head; an agent fixing
@@ -44,25 +42,64 @@ boundaries after a build, or during first-run review, is the bidirectional
 thesis, not a risk to be gated. `edit_systems` carries the longest description
 in the surface for exactly that reason.
 
-## Core profile - 15 tools
+## Core profile - 5 tools
 
 | Tool | Absorbs |
 |---|---|
-| `get_architecture` | overview, systems, system_files, files, unclassified, node, neighbors, family, cross_dependencies, dependency_graph, infra, infra_for_files, infra_catalog, hotspots, changes, branches |
-| `search_symbols` | - |
-| `get_symbols` | `get_symbols_for_files`, `get_function_body` |
-| `trace_calls` | `get_call_path`, `get_call_graph`, `get_call_graph_for_files` |
-| `get_data_flow` | - |
-| `edit_systems` | propose, begin_session, add_chunk, commit_session, abort_session, session_status, create, update, delete, assign, merge, bulk |
-| `edit_infra` | create, update, delete, connect, contents, require, decide |
-| `edit_sheet` | list, get, create, add, move, rename, remove, restore, annotate, notes, edit_note, delete_note, connect, compare, bind, apply_nesting, resolve, reopen, export, import |
-| `get_inbox` | Atomic instruction claim/renewal with the conversation's earlier turns, or paginated context via `messageHandle` and `contextOffset`; nonblocking unless `watch: true` (a session the user asked to watch waits up to 45s for an open request) |
-| `get_build_plan` | `get_build_spec`, `get_plan_status` |
-| `plan_element` | - |
-| `reply_to_canvas` | Transactional final reply via `messageHandle`, with safe identical retries |
-| `start_work` | - |
-| `update_work` | `note_work`, `finish_work` (via `done`) |
-| `investigation` | start, hypothesis, run, verdict, note, conclude, stop, case, list, get - see INVESTIGATIONS.md |
+| `get_architecture` | outline, find, system, cross_dependencies, infra, infra_catalog, changes, branches |
+| `edit_systems` | create, update, delete, assign, merge, bulk |
+| `edit_infra` | create, update, delete, connect, contents, require, decide, record |
+| `edit_sheet` | list, get, create, draw, add, move, rename, remove, connect, note, compare, bind, apply_nesting |
+| `investigation` | run, conclude, note - see INVESTIGATIONS.md |
+
+Agents read and search code with their own tools, so Ambio offers no code
+reading tools: `search_symbols`, `get_symbols`, `trace_calls` and
+`get_data_flow` were removed on 2026-11-19 (DECISIONS). Their handlers remain
+for older clients. Everything about a plan is `edit_sheet`: `draw` replaced
+`plan_element`, `get` returns the approved build plan that `get_build_plan`
+gave, and one `note` op replaced annotate, notes, edit_note and delete_note.
+Restoring removals, resolving, reopening and Markdown export and import are left
+to the person in Ambio.
+
+Also on 2026-11-19, each remaining tool advertises only what an agent at work
+uses, and reads came back small. The map is read by path ("Platform API >
+Billing", `mcp/mapOutline.ts`): `outline` (the default) shows as many levels as
+fit about 1,500 tokens and says what is folded, `path` opens a system or host;
+`find` looks systems and files up by a word, or says which system owns each of
+`files`; `system` gives one system's description, files, what it uses and what
+uses it. On Ambio's own repository (328 clustered systems, 1,109 files) the old
+overview was about 21,500 tokens and the outline is about 1,430
+(`mcp/e2e/measure.manual.mjs`). `cross_dependencies` gives totals between
+top-level systems, or with `path` one system's uses and users with its heaviest
+file links (about 2,800 tokens for 100 file rows before, 550 for every crossing
+now). `infra` is one line per node by role, with how much is recorded; `path`
+opens one node's full profile, and `edit_infra` takes a node's name as `id`.
+`unclassified` lists the source files in the live Floor's Unsorted bin.
+The outline reports the same count, including before the first system exists.
+Indexing gathers source evidence and leaves new files unassigned. Re-read this
+scope after assigning files to verify what still waits in the bin.
+overview, systems, system_files, node, neighbors, files, family,
+dependency_graph, and infra_for_files still route. `edit_sheet` `get` returns
+only what the sheet changes, each with its approval, and names what it shows
+for context (`mcp/sheetView.ts`). A Floor copy with 50 systems and one drawn
+change went from about 15,900 tokens to 190. `compare` returns the revision, token and each
+difference with the `nodeId` that `bind` and `apply_nesting` take, parents
+named (about 3,600 tokens to 155); `bind` takes the live file or system by path.
+A sheet sent with a request reaches the prompt as its frozen build plan, notes
+and context names (`sentSheetText` in `electron/directTurn.ts`; about 11,500
+tokens to 140). `edit_systems` and the sheet ops take system paths and planned
+item names, and results are sent once, as compact JSON or text. `edit_systems`
+shows only map edits; a mapping session gets its own `edit_systems` with the
+drafting ops, and those ops still route for the ambio-map skill.
+`investigation` shows run, conclude and note: run opens the case and states a
+hypothesis, conclude records the verdict and root cause and saves the case.
+`debug_runtime` and its debug profile were deleted.
+
+Agents do not declare their work. `start_work` and `update_work` were removed
+on 2026-11-18 (DECISIONS): Ambio opens a work session for every turn it runs,
+with the request as its goal and the agent's final answer as its summary
+(`electron/turnSessions.ts`). A mapping session saves its notes
+with `edit_systems` op `note`.
 
 With `get_architecture(scope: "branches")`, use `repository` for a nested
 repository's branch review. The optional `id` selects a branch currently
@@ -82,26 +119,13 @@ coverage check, then pass `nextOffset` as `missingOffset` to read more before
 adding follow-up chunks. Start from the first page to recheck.
 Submitting an incomplete map records partial coverage and closes the attempt.
 
-## Debug profile - 1 tool, off by default
+## Not tools
 
-The inbox lifecycle, workspace binding, local authentication, and migration
-contract are documented in [INBOX_PROTOCOL.md](INBOX_PROTOCOL.md).
+There is no inbox tool (DECISIONS 2026-11-16): an agent Ambio runs is given its
+request in its prompt and Ambio records its answer, and an agent in another app
+is asked in that app. How a turn is held and answered, workspace binding and
+local authentication are documented in [INBOX_PROTOCOL.md](INBOX_PROTOCOL.md).
 Structural sheet implementation and archival are documented in [SHEET_WORKFLOW.md](SHEET_WORKFLOW.md).
-
-Set `AMBIO_MCP_PROFILE=debug` to advertise:
-
-| Tool | Absorbs |
-|---|---|
-| `debug_runtime` | watch, unwatch, inject, cancel_inject, snapshot, launch, stop, log |
-
-Real capability, wrong default. A coding agent does not need value injection in
-its context to write a class.
-
-`investigation` used to sit here too. That was a mistake: gating it meant no
-agent ever saw it. It is now core, and its `run` op does what an agent debugging
-actually needs from the runtime - run the repro under observation and get the
-evidence back - without the live-watch and injection machinery. `debug_runtime`
-remains for attaching to long-running processes.
 
 Ambio tools (`mcp/ambio-tools.ts`) is a separate server entry that passes
 through the MCP servers a person added in Settings. Its tools are theirs, not
@@ -122,7 +146,7 @@ connect, and 3,800 on 2026-10-20 when proposals learned where they belong:
 `plan_element` parent/owns, `edit_sheet` move/rename, and 3,900 when
 investigation runs could run against a server. Raise it only for a new
 capability, never for wording),
-no merged-away name re-advertised, every legacy handler still present, and no
+no merged-away name re-advertised, routing for supported operations, and no
 tool description over 460 characters.
 
 ## Migration

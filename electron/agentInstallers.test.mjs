@@ -134,15 +134,18 @@ test('Codex install and reinstall preserve TOML, write a skill, and tag the harn
     const skill = fs.readFileSync(skillPath, 'utf8')
     assert.match(skill, /^---\nname: ambio-map\ndescription:/)
     assert.match(skill, /# Map this codebase/)
-    assert.ok(result.paths.includes(inboxSkillPath), 'install result lists the inbox skill it wrote')
-    assert.match(fs.readFileSync(inboxSkillPath, 'utf8'), /start_work/)
+    // The inbox is retired (DECISIONS 2026-11-16): its skill is not written, and an old one is removed.
+    assert.ok(!result.paths.includes(inboxSkillPath))
+    assert.equal(fs.existsSync(inboxSkillPath), false)
 
     const status = inspectHostConfiguration(codex)
     assert.equal(status.configured, true)
     assert.equal(status.workflowInstalled, true)
     assert.equal(status.workflowPath, skillPath)
-    fs.rmSync(inboxSkillPath)
-    assert.equal(inspectHostConfiguration(codex).workflowInstalled, false, 'a missing inbox skill requires repair')
+    fs.mkdirSync(path.dirname(inboxSkillPath), { recursive: true })
+    fs.writeFileSync(inboxSkillPath, 'old inbox skill')
+    codex.install('node', ['C:/Ambio/mcp/ambio-mcp.js'], '# Map this codebase')
+    assert.equal(fs.existsSync(inboxSkillPath), false, 'reinstalling removes the retired inbox skill')
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }
@@ -245,9 +248,7 @@ test('every harness installs its workflow and MCP in current supported locations
         assert.equal(host.commandPath?.(project), expected.skill)
         assert.equal(fs.existsSync(expected.skill), true, `${host.id} skill missing`)
         assert.match(fs.readFileSync(expected.skill, 'utf8'), /^---\nname: ambio-map\ndescription:/)
-        const inboxSkill = path.join(expected.skill, '..', '..', 'ambio-inbox', 'SKILL.md')
-        assert.match(fs.readFileSync(inboxSkill, 'utf8'), /^---\nname: ambio-inbox\ndescription:/)
-        assert.match(fs.readFileSync(inboxSkill, 'utf8'), /reply_to_canvas\(messageHandle, body\)/)
+        assert.equal(fs.existsSync(path.join(expected.skill, '..', '..', 'ambio-inbox', 'SKILL.md')), false, `${host.id} still gets the retired inbox skill`)
       }
       assert.equal(fs.existsSync(expected.config), true, `${host.id} current MCP config missing`)
 
@@ -483,6 +484,38 @@ test('the running Ambio takes over every ambio entry another build wrote, and no
     // Someone pointed Ambio's entry at their own wrapper: leave it.
     fs.writeFileSync(jsonPath, JSON.stringify({ mcpServers: { ambio: { command: 'my-wrapper', args: ['--debug'] } } }))
     assert.deepEqual(refreshAmbioEntry(antigravity, 'node', launch), [])
+  } finally {
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('refreshing a JetBrains launch preserves server settings and custom commands', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-refresh-xml-'))
+  try {
+    const xmlPath = path.join(home, 'custom', 'llm.mcpServers.xml')
+    const host = buildHosts(home, path.join(home, 'appdata'), 'win32', { jetbrains: xmlPath })
+      .find(candidate => candidate.id === 'jetbrains')
+    assert.ok(host.install('node', ['/old & moved/mcp/ambio-mcp.ts', '--label=<keep>'], '').ok)
+    const original = fs.readFileSync(xmlPath, 'utf8')
+      .replace('command="node"', 'command="node" enabled="false"')
+      .replace('</args>', '</args><envs><env name="KEEP" value="1" /></envs>')
+    fs.writeFileSync(xmlPath, original)
+
+    const command = path.join(home, 'Ambio & Agent', 'archd.exe')
+    const args = ['mcp-run', '/app/Node', '/app/mcp/ambio-mcp.mjs']
+    assert.deepEqual(refreshAmbioEntry(host, command, args), [xmlPath])
+    const updated = fs.readFileSync(xmlPath, 'utf8')
+    assert.ok(updated.includes('Ambio &amp; Agent'))
+    assert.ok(updated.includes('enabled="false"'))
+    assert.ok(updated.includes('<envs><env name="KEEP" value="1" /></envs>'))
+    assert.ok(updated.includes('value="--label=&lt;keep&gt;"'))
+    assert.ok(updated.includes('value="--ambio-host=jetbrains"'))
+    assert.deepEqual(refreshAmbioEntry(host, command, args), [])
+
+    const custom = updated.replace('/app/mcp/ambio-mcp.mjs', '/app/mcp/custom.mjs')
+    fs.writeFileSync(xmlPath, custom)
+    assert.deepEqual(refreshAmbioEntry(host, 'new-command', args), [])
+    assert.equal(fs.readFileSync(xmlPath, 'utf8'), custom)
   } finally {
     fs.rmSync(home, { recursive: true, force: true })
   }

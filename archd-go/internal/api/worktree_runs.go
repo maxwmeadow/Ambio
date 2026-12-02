@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -175,6 +176,8 @@ func (s *Server) handleCreateRunWorktree(w http.ResponseWriter, r *http.Request)
 		jsonError(w, "the worktree was made but the project did not pick it up", http.StatusInternalServerError)
 		return
 	}
+	// The run's map starts from the Floor's, where its branch was cut.
+	s.registerBranchMap(sqlDB, body.WorkspaceID, branch, focused)
 	jsonOK(w, map[string]any{"rootId": root.ID, "path": folder, "branch": branch})
 }
 
@@ -281,6 +284,16 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 		jsonError(w, `action must be "apply" or "discard"`, http.StatusBadRequest)
 		return
 	}
+	// The run's map goes where its code went, or with it.
+	if body.Action == "apply" {
+		if merged, err := s.mergeBranchMap(sqlDB, body.WorkspaceID, branchKey(*run), branchKey(focused)); err != nil {
+			log.Printf("[archd] bring %s's map into %s: %v", run.Branch, focused.Branch, err)
+		} else {
+			result["map"] = merged
+		}
+	} else {
+		s.dismissBranchMap(sqlDB, body.WorkspaceID, branchKey(*run))
+	}
 	if err := gitworktree.RemoveWorktree(focusedCheckout.TopLevel, checkout.TopLevel, run.Branch, true); err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -291,17 +304,19 @@ func (s *Server) handleFinishRunWorktree(w http.ResponseWriter, r *http.Request)
 	jsonOK(w, result)
 }
 
-// POST /api/checkouts/switch {workspaceId, branch, create?}
+// POST /api/checkouts/switch {workspaceId, branch, create?, remote?}
 //
 // Switches the Floor's checkout to another branch, or with create to a new
-// branch started where the Floor is. Refused with uncommitted changes, which
-// Git would otherwise carry across or refuse halfway.
+// branch started where the Floor is, or with remote (origin/fix/retry) to a
+// new local branch tracking that remote branch. Refused with uncommitted
+// changes, which Git would otherwise carry across or refuse halfway.
 func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
 		Repository  string `json:"repository"`
 		Branch      string `json:"branch"`
 		Create      bool   `json:"create"`
+		Remote      string `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -342,6 +357,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		switchTo = gitworktree.CreateBranch
+	} else if body.Remote != "" {
+		if strings.HasPrefix(body.Remote, "-") {
+			jsonError(w, "remote is not a branch", http.StatusBadRequest)
+			return
+		}
+		switchTo = func(path, _ string) error { return gitworktree.SwitchToRemote(path, body.Remote) }
 	}
 	if body.Repository != "" {
 		floor, _, err := s.focusedRoot(sqlDB, body.WorkspaceID)
@@ -350,6 +371,12 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		indexer.NoteRepositoryHead(sqlDB, floor, body.Repository)
+	}
+	if body.Repository == "" {
+		// The map as it is now is the leaving branch's.
+		if err := s.captureLiveBranch(sqlDB, body.WorkspaceID); err != nil {
+			log.Printf("[archd] capture branch map before switching: %v", err)
+		}
 	}
 	if err := switchTo(focused.Path, body.Branch); err != nil {
 		message := err.Error()
@@ -372,6 +399,10 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 			s.launchRootSync(sqlDB, floor, false)
 		}
 	}
+	if body.Repository == "" && body.Create {
+		// A branch made here starts from the map it was made on.
+		s.registerBranchMap(sqlDB, body.WorkspaceID, body.Branch, focused)
+	}
 	s.resyncWorktrees(body.WorkspaceID)
 	jsonOK(w, map[string]any{"branch": body.Branch})
 }
@@ -379,7 +410,8 @@ func (s *Server) handleSwitchBranch(w http.ResponseWriter, r *http.Request) {
 // GET /api/checkouts/branches?workspace=
 //
 // Local branches for the branch menu, with where each stands against its
-// upstream, its last commit and the checkout it is open in.
+// upstream, its last commit and the checkout it is open in, then the branches
+// only on a remote (remote set), which switching checks out locally.
 func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.NotFound(w, r)
@@ -402,6 +434,12 @@ func (s *Server) handleBranches(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	remoteOnly, err := gitworktree.RemoteOnlyBranches(focused.Path, listed)
+	if err != nil {
+		jsonError(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	listed = append(listed, remoteOnly...)
 	openIn := map[string]string{}
 	for _, root := range roots {
 		openIn[root.Branch] = root.ID

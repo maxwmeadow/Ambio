@@ -96,6 +96,8 @@ export interface SheetAnnotation {
 export interface CanvasMessage {
   id: string
   workspaceId: string
+  /** The turn a setup mapping run was sent as: not a conversation. */
+  mapping?: boolean
   deliveryMode?: 'open' | 'addressed'
   /** The conversation this turn belongs to; absent on older messages, which stand alone. */
   threadId?: string
@@ -241,7 +243,8 @@ export interface SheetLayout extends FloorLayout {
 }
 
 /** A complete canonical row; identity/timestamps are supplied by the API. */
-export type SheetLayoutMutation = Omit<SheetLayout, 'sheetId' | 'workspaceId' | 'updatedAt' | 'presentationOnly'>
+// Sheets never close gaps, so their rows do not say who placed them.
+export type SheetLayoutMutation = Omit<SheetLayout, 'sheetId' | 'workspaceId' | 'updatedAt' | 'presentationOnly' | 'placedBy'>
 
 export function plannedMembers(n: PlannedNode): PlannedMember[] {
   if (Array.isArray(n.members)) return n.members
@@ -488,7 +491,7 @@ function previewSheetLayouts(layer: SheetLayerData, workspaceId: string, sheetId
   for (const layout of layouts) {
     const previous = byId.get(layout.nodeId)
     const presentationOnly = previous?.presentationOnly && previous.parentNodeId === layout.parentNodeId
-    byId.set(layout.nodeId, { ...layout, sheetId, workspaceId, updatedAt, ...(presentationOnly && { presentationOnly }) })
+    byId.set(layout.nodeId, { ...layout, sheetId, workspaceId, updatedAt, placedBy: 'hand', ...(presentationOnly && { presentationOnly }) })
   }
   return [...byId.values()]
 }
@@ -543,7 +546,9 @@ export const useSheetStore = create<SheetState>((set, get) => ({
     void refreshInbox(workspaceId)
     const request = ++fetchSheetsRequest
     try {
-      const res = await fetch(`${archdApi()}/api/sheets?workspace=${encodeURIComponent(workspaceId)}`)
+      const res = await fetch(`${archdApi()}/api/sheets?workspace=${encodeURIComponent(workspaceId)}`, {
+        signal: AbortSignal.timeout(15000),
+      })
       if (!res.ok || request !== fetchSheetsRequest) return
       const sheets = (await res.json()) ?? []
       if (request !== fetchSheetsRequest) return
@@ -1028,7 +1033,10 @@ export const useSheetStore = create<SheetState>((set, get) => ({
 
   deleteSheet: async (workspaceId, sheetId) => {
     try {
-      const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(workspaceId)}`, { method: 'DELETE' })
+      const res = await fetch(`${archdApi()}/api/sheets/${encodeURIComponent(sheetId)}?workspace=${encodeURIComponent(workspaceId)}`, {
+        method: 'DELETE',
+        signal: AbortSignal.timeout(15000),
+      })
       if (!res.ok) throw new Error(await res.text())
       set(s => {
         const layersById = { ...s.layersById }
@@ -1157,6 +1165,13 @@ export const useSheetStore = create<SheetState>((set, get) => ({
       }),
     })
     if (!res.ok) throw Object.assign(new Error(await res.text()), { status: res.status })
+    // Keep the acknowledged turn visible if the history refresh is still catching up.
+    const saved = await res.json().catch(() => null) as CanvasMessage | null
+    if (saved?.id === id && saved.workspaceId === workspaceId) {
+      set(state => state.workspaceId === workspaceId && !state.messages.some(message => message.id === id)
+        ? { messages: [...state.messages, saved] }
+        : state)
+    }
     await refreshInbox(workspaceId)
   },
 }))
@@ -1423,12 +1438,6 @@ async function loadInbox(workspaceId: string, before: string): Promise<void> {
 
 export async function cancelInboxMessage(workspaceId: string, msgId: string): Promise<void> {
   const response = await fetch(`${archdApi()}/api/canvas/cancel`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, msgId }) })
-  if (!response.ok) throw new Error(await response.text())
-  await refreshInbox(workspaceId)
-}
-
-export async function reviewInboxMessage(workspaceId: string, msgId: string, reviewId: string, decision: 'accepted' | 'reopened', note = ''): Promise<void> {
-  const response = await fetch(`${archdApi()}/api/canvas/review`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId, msgId, reviewId, decision, note }) })
   if (!response.ok) throw new Error(await response.text())
   await refreshInbox(workspaceId)
 }

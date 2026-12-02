@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { isDocumentationFile } from '../../shared/fileKinds'
+import { projectAwaitsMapping } from '../../shared/projectLifecycle'
 import type { DbFile } from '../../shared/types'
+import { editorFileId, editorPathKey, type EditorDirectoryEntry, type EditorFile } from '../../shared/editorFiles'
 import { apiCreateFile } from '../canvas/arcdApi'
-import { openFileCode } from '../canvas/openFileCode'
+import { openEditorFile, openFileCode } from '../canvas/openFileCode'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, type SheetAnnotation, type SheetLayerData } from '../store/sheetStore'
@@ -24,19 +26,24 @@ type Entry = { id: string; label: string; parent: string | null } & (
   | { kind: 'group' }
   | { kind: 'folder'; relPath: string; path?: string }
   | { kind: 'file'; file: DbFile }
+  | { kind: 'disk-file'; file: EditorFile }
   | { kind: 'note'; note: SheetAnnotation; sheetName?: string }
 )
 
 const UNSORTED = 'source-explorer:unsorted'
 const DOCUMENTS = 'source-explorer:documents'
 const NOTES = 'source-explorer:notes'
+const EXPLORER_WIDTH_KEY = 'ambio:source-explorer-width'
+const DEFAULT_EXPLORER_WIDTH = 250
+const MIN_EXPLORER_WIDTH = 160
+const MAX_EXPLORER_WIDTH = 520
 const VIEWS = { systems: 'Systems', files: 'Files' } as const
 type View = keyof typeof VIEWS
 const views: View[] = ['systems', 'files']
 type Tree = Map<string | null, Entry[]>
 type Menu = { x: number; y: number; label: string; trigger: HTMLButtonElement; entries: ContextMenuEntry[] }
-const kindOrder = { system: 0, folder: 0, file: 1, note: 2, group: 3 }
-const entryIcons = { system: 'agent', folder: 'folder', file: 'code', note: 'sheet', group: 'canvas' } as const
+const kindOrder = { system: 0, folder: 0, file: 1, 'disk-file': 1, note: 2, group: 3 }
+const entryIcons = { system: 'agent', folder: 'folder', file: 'code', 'disk-file': 'code', note: 'sheet', group: 'canvas' } as const
 
 function addEntry(tree: Tree, entry: Entry) {
   const siblings = tree.get(entry.parent)
@@ -61,14 +68,18 @@ function ancestorsOf(parents: Map<string, string | null>, id: string | null) {
 }
 
 /** Browse project files by architecture or by their paths in the current checkout. */
-export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canShowFileOnMap }: {
+export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOpenNote, canShowFileOnMap }: {
   workspaceId: string
   activeId: string | null
+  activeFile?: EditorFile
   layers: SheetLayerData[]
   onOpenNote: (note: SheetAnnotation) => void
   canShowFileOnMap: (id: string) => boolean
 }) {
-  const projectId = useGraphStore(state => state.currentProject?.id)
+  const project = useGraphStore(state => state.currentProject)
+  const projectId = project?.id
+  const rootPath = projectId === workspaceId ? project?.rootPath : undefined
+  const [diskDirectories, setDiskDirectories] = useState<Record<string, EditorDirectoryEntry[]>>({})
   const systems = useGraphStore(state => state.systems)
   const files = useGraphStore(state => state.files)
   const floorLayouts = useGraphStore(state => state.floorLayouts)
@@ -96,12 +107,14 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
       }
     }
     const branchIds = new Set(branches.map(branch => branch.id))
+    const waitingForMap = projectAwaitsMapping(project, systems.some(system => system.source === 'user' || system.source === 'agent'))
+    const repositoryIds = waitingForMap ? new Set(systems.filter(system => system.kind === 'repository').map(system => system.id)) : null
     const systemParent = (id: string | null | undefined) => id && branchIds.has(id) ? id : null
     for (const branch of branches) add({ ...branch, kind: 'system', parent: systemParent(branch.parent) })
 
     for (const file of files) {
       const label = file.relPath.split(/[/\\]/).pop() || file.relPath
-      const parent = isDocumentationFile(file) ? DOCUMENTS : systemParent(file.systemId) ?? UNSORTED
+      const parent = isDocumentationFile(file) ? DOCUMENTS : repositoryIds?.has(file.systemId ?? '') ? UNSORTED : systemParent(file.systemId) ?? UNSORTED
       add({ id: file.id, kind: 'file', label, parent, file })
     }
     if (noteWorkspaceId === workspaceId) {
@@ -122,13 +135,14 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     if (systemsTree.has(NOTES)) add({ id: NOTES, kind: 'group', label: 'Notes', parent: null })
     sortTree(systemsTree)
     return { systemsTree, parents }
-  }, [projectId, workspaceId, systems, files, layers, noteWorkspaceId, floorNotes, floorLayouts, deletedNotes])
+  }, [project, projectId, workspaceId, systems, files, layers, noteWorkspaceId, floorNotes, floorLayouts, deletedNotes])
 
   const { filesTree, fileParents } = useMemo(() => {
     const tree: Tree = new Map()
     const fileParents = new Map<string, string | null>()
     if (projectId !== workspaceId) return { filesTree: tree, fileParents }
     const folders = new Set<string>()
+    const indexedPaths = new Set<string>()
     for (const file of files) {
       const segments = file.relPath.split(/[/\\]/).filter(Boolean)
       const label = segments.pop() || file.relPath
@@ -149,25 +163,105 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
       }
       fileParents.set(file.id, parent)
       addEntry(tree, { id: file.id, kind: 'file', label, parent, file })
+      indexedPaths.add(editorPathKey(file.path))
+    }
+    for (const [directory, entries] of Object.entries(diskDirectories)) {
+      const parent = directory || null
+      for (const { file, name, isDirectory } of entries) {
+        if (isDirectory) {
+          const relPath = file.relPath.replace(/\\/g, '/')
+          const id = `folder:${relPath}`
+          if (folders.has(id)) continue
+          folders.add(id)
+          fileParents.set(id, parent)
+          addEntry(tree, { id, kind: 'folder', label: name, parent, relPath, path: file.path })
+        } else if (!indexedPaths.has(editorPathKey(file.path))) {
+          const id = editorFileId(file)
+          fileParents.set(id, parent)
+          addEntry(tree, { id, kind: 'disk-file', label: name, parent, file })
+        }
+      }
     }
     sortTree(tree)
     return { filesTree: tree, fileParents }
-  }, [files, projectId, workspaceId])
+  }, [diskDirectories, files, projectId, workspaceId])
 
   // A file carries its own Git status; a system or folder carries the most pressing one inside it.
   const gitFiles = useGitFileStatuses(workspaceId)
   const gitFile = useCallback((file: DbFile) => gitFiles.get(file.relPath.replace(/\\/g, '/')), [gitFiles])
   const gitBranches = useMemo(() => {
-    const leaf = (entry: Entry) => entry.kind === 'file' ? gitFile(entry.file) ?? null : undefined
+    const leaf = (entry: Entry) => entry.kind === 'file' ? gitFile(entry.file) ?? null
+      : entry.kind === 'disk-file' ? gitFiles.get(entry.file.relPath.replace(/\\/g, '/')) ?? null : undefined
     return { systems: branchStatuses(systemsTree, leaf), files: branchStatuses(filesTree, leaf) }
-  }, [gitFile, systemsTree, filesTree])
+  }, [gitFile, gitFiles, systemsTree, filesTree])
 
   // Start near the first opened item. After that, expansion belongs to the explorer.
   const [expanded, setExpanded] = useState<Record<View, Set<string>>>(() => ({
     systems: ancestorsOf(parents, activeId), files: new Set(),
   }))
-  const [view, setView] = useState<View>('systems')
+  const [view, setView] = useState<View>(() => activeFile || project?.openedForCode && !project.reviewCompletedAt ? 'files' : 'systems')
+  const codeVisible = useSourcePreviewStore(state => state.visible)
+  const expandedFiles = expanded.files
+  useEffect(() => {
+    if (!codeVisible || view !== 'files' || !rootPath || !window.ambio?.listEditorDirectory) return
+    let current = true
+    let running = false
+    const load = async () => {
+      if (running) return
+      running = true
+      const targets = ['', ...expandedFiles]
+      const results = await Promise.allSettled(targets.map(id => window.ambio.listEditorDirectory(
+        workspaceId, id ? `${rootPath}/${id.slice('folder:'.length)}` : rootPath,
+      )))
+      running = false
+      if (!current) return
+      setDiskDirectories(previous => {
+        const next = { ...previous }
+        let changed = false
+        results.forEach((result, index) => {
+          const id = targets[index]
+          const entries = result.status === 'fulfilled' ? result.value : []
+          const before = previous[id] ?? []
+          if (entries.length === before.length && entries.every((entry, i) => entry.file.path === before[i].file.path && entry.isDirectory === before[i].isDirectory)) return
+          next[id] = entries
+          changed = true
+        })
+        return changed ? next : previous
+      })
+    }
+    void load()
+    const timer = window.setInterval(() => { if (document.hasFocus()) void load() }, 3500)
+    window.addEventListener('focus', load)
+    return () => { current = false; window.clearInterval(timer); window.removeEventListener('focus', load) }
+  }, [codeVisible, expandedFiles, rootPath, view, workspaceId])
   const [visible, setVisible] = useState(true)
+  const explorer = useRef<HTMLElement>(null)
+  const dragStart = useRef({ x: 0, width: 0 })
+  const [space, setSpace] = useState<number | null>(null)
+  const [preferredWidth, setPreferredWidth] = useState(() => {
+    try { return Number(localStorage.getItem(EXPLORER_WIDTH_KEY)) || null } catch { return null }
+  })
+  // Leave room for the editor even when the right panel is wide. Keep the
+  // preferred width so it returns when the workspace has room again.
+  const available = space ?? 1200
+  const maxWidth = Math.min(MAX_EXPLORER_WIDTH, Math.round(Math.max(available * .4, available - 280)))
+  const minWidth = Math.min(MIN_EXPLORER_WIDTH, maxWidth)
+  const defaultWidth = Math.min(DEFAULT_EXPLORER_WIDTH, Math.round(available * .21))
+  const width = Math.max(minWidth, Math.min(maxWidth, preferredWidth ?? defaultWidth))
+  const resize = (next: number) => setPreferredWidth(Math.max(minWidth, Math.min(maxWidth, next)))
+  useLayoutEffect(() => {
+    const workspace = explorer.current?.parentElement
+    if (!workspace) return
+    const measure = () => { if (workspace.clientWidth) setSpace(workspace.clientWidth) }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(workspace)
+    return () => observer.disconnect()
+  }, [])
+  useEffect(() => {
+    if (preferredWidth === null) return
+    try { localStorage.setItem(EXPLORER_WIDTH_KEY, String(preferredWidth)) } catch { /* session only */ }
+  }, [preferredWidth])
   const [menu, setMenu] = useState<Menu | null>(null)
   const [revealed, setRevealed] = useState<{ panel: View; id: string } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
@@ -258,6 +352,16 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
   }
 
   const menuEntries = (entry: Entry, panel: View, tree: Tree): ContextMenuEntry[] => {
+    if (entry.kind === 'disk-file') {
+      const { file } = entry
+      return [
+        { label: 'Open', run: () => openEditorFile(workspaceId, file) },
+        { label: revealLabel(), run: () => window.ambio?.showInFolder(file.path) },
+        'separator',
+        { label: 'Copy Path', run: () => copyText(file.path) },
+        { label: 'Copy Relative Path', run: () => copyText(file.relPath) },
+      ]
+    }
     if (entry.kind === 'file') {
       const { file } = entry
       const target = panel === 'systems' ? 'files' : 'systems'
@@ -298,7 +402,7 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     }
     visit(entry.id)
     const open = expanded[panel].has(entry.id)
-    const entries: ContextMenuEntry[] = branches.size ? [
+    const entries: ContextMenuEntry[] = branches.size || entry.kind === 'folder' ? [
       { label: open ? 'Collapse' : 'Expand', run: () => setBranches(panel, [entry.id], !open) },
     ] : []
     if (branches.size > 1) entries.push(
@@ -348,16 +452,17 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
         <ExplorerNewFileRow key={`${parent}:${draft.folders[0]}`} draft={draft} onCreate={createFile} onCancel={() => setDraft(null)} />
       </li>}
       {(tree.get(parent) ?? []).map(entry => {
-        const branch = entry.kind !== 'file' && entry.kind !== 'note'
-        const expandable = branch && tree.has(entry.id)
+        const branch = entry.kind !== 'file' && entry.kind !== 'disk-file' && entry.kind !== 'note'
+        const expandable = branch && (entry.kind === 'folder' || tree.has(entry.id))
         const drafting = draft?.panel === panel && draft.parent === entry.id
         const open = (expandable && expanded[panel].has(entry.id)) || drafting
-        const selected = entry.id === activeId
+        const selected = entry.id === activeId || !!activeFile && (entry.kind === 'file' || entry.kind === 'disk-file') &&
+          editorPathKey(entry.file.path) === editorPathKey(activeFile.path)
         const located = revealed?.panel === panel && revealed.id === entry.id
         const git = entry.kind === 'file' ? gitFile(entry.file)
-          : branch ? gitBranches[panel].get(entry.id) : undefined
+          : entry.kind === 'disk-file' ? gitFiles.get(entry.file.relPath.replace(/\\/g, '/')) : branch ? gitBranches[panel].get(entry.id) : undefined
         const gitName = git && (branch && git !== 'ignored' ? `Contains ${GIT_STATUS_NAMES[git].toLowerCase()} files` : GIT_STATUS_NAMES[git])
-        const title = (entry.kind === 'file' ? entry.file.relPath
+        const title = (entry.kind === 'file' || entry.kind === 'disk-file' ? entry.file.relPath
           : entry.kind === 'note' && entry.sheetName ? `${entry.label} (${entry.sheetName})` : entry.label)
           + (gitName ? `, ${gitName}` : '')
         const document = entry.id === DOCUMENTS || (entry.kind === 'file' && isDocumentationFile(entry.file))
@@ -383,6 +488,7 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
             onClick={() => {
               setRevealed(null)
               if (entry.kind === 'file') openFile(entry.file)
+              else if (entry.kind === 'disk-file') openEditorFile(workspaceId, entry.file)
               else if (entry.kind === 'note') onOpenNote(entry.note)
               else if (expandable) setBranches(panel, [entry.id], !open)
             }}>
@@ -398,7 +504,33 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
     </ul>
   )
 
-  return <aside className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}>
+  return <aside ref={explorer} className="source-explorer" aria-label="Editor explorer" data-collapsed={!visible || undefined}
+    style={visible ? { flexBasis: width } : undefined}>
+    {visible && <div className="source-explorer__resize" role="separator" aria-label="Editor explorer width"
+      aria-orientation="vertical" aria-valuenow={width} aria-valuemin={minWidth} aria-valuemax={maxWidth}
+      tabIndex={0} title="Drag to resize"
+      onPointerDown={event => {
+        if (event.button !== 0) return
+        event.preventDefault()
+        dragStart.current = { x: event.clientX, width }
+        event.currentTarget.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={event => {
+        if (event.currentTarget.hasPointerCapture(event.pointerId)) {
+          resize(dragStart.current.width + event.clientX - dragStart.current.x)
+        }
+      }}
+      onDoubleClick={() => {
+        setPreferredWidth(null)
+        try { localStorage.removeItem(EXPLORER_WIDTH_KEY) } catch { /* session only */ }
+      }}
+      onKeyDown={event => {
+        const next = event.key === 'ArrowLeft' ? width - 24 : event.key === 'ArrowRight' ? width + 24
+          : event.key === 'Home' ? minWidth : event.key === 'End' ? maxWidth : null
+        if (next === null) return
+        event.preventDefault()
+        resize(next)
+      }} />}
     <div className="source-explorer__header">
       <button className="source-explorer__toggle" type="button" aria-expanded={visible}
         aria-label={visible ? 'Hide editor explorer' : 'Show editor explorer'}
@@ -427,7 +559,7 @@ export function SourceExplorer({ workspaceId, activeId, layers, onOpenNote, canS
       return <div key={panel} className="source-explorer__scroll" role="tabpanel"
         id={`${id}-panel-${panel}`} aria-labelledby={`${id}-tab-${panel}`} hidden={!visible || view !== panel} onScroll={closeMenu}>
         {tree.has(null) ? renderEntries(tree, panel, null, 0) : <p className="source-explorer__empty">
-          {panel === 'systems' ? 'No files or notes on the map.' : 'No indexed files.'}
+          {panel === 'systems' ? 'No files or notes on the map.' : 'No files in this folder.'}
         </p>}
       </div>
     })}

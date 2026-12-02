@@ -58,7 +58,6 @@ export interface AsmNode {
   // Semantic zoom
   semanticDepth: number       // 0 = top-level system, 1 = subsystem, 2 = file, 3 = symbol
   // runtime
-  churnScore?: number         // 0–1, normalized commit frequency
   agentAuthored?: boolean     // true if an AI agent created/placed this node
 }
 
@@ -180,6 +179,8 @@ export interface ProjectConfig {
   // Explicitly distinguishes "reviewed and include everything" (an empty
   // ignoredPaths array) from "the source-boundary decision has never run".
   sourceBoundariesReviewedAt?: number
+  /** Opened directly in Code with indexing defaults, independently of map review. */
+  openedForCode?: boolean
   /** Durable entry marker. Reopening a project never repeats initial agent/review gates. */
   workbenchOpenedAt?: number
   /**
@@ -238,7 +239,7 @@ export interface DbSystem {
   workspaceId: string
   name: string
   parentId: string | null
-  source: 'directory' | 'user' | 'agent' | 'cluster'
+  source: 'repository' | 'user' | 'agent' | 'directory' | 'cluster'
   /** "repository": the frame holding one repository inside a project. */
   kind?: string
   color: string | null
@@ -264,11 +265,6 @@ export interface DbFile {
   language: string
   systemId: string | null
   lineCount: number
-  /** 0–1 display heat: percentile rank of decayed live-edit activity within the workspace. */
-  churnScore: number
-  /** Raw decayed activity score + its decay anchor (activity engine). */
-  activityScore?: number
-  activityAt?: number
   /** Inferred semantic shape ('' | 'class' | 'cylinder' | 'hexagon'); override wins. */
   shape?: string
   shapeOverride?: string
@@ -388,6 +384,7 @@ export interface InfraPolicies {
 
 export type FloorNodeType = 'system' | 'file' | 'infra' | 'note'
 export type LayoutContainmentKind = 'root' | 'part_of' | 'hosted_by'
+export type FloorPlacedBy = 'auto' | 'hand'
 
 /** Visual Floor geometry, intentionally independent from semantic ownership. */
 export interface FloorLayout {
@@ -415,6 +412,13 @@ export interface FloorLayout {
    * daemon still normalizes a missing value to 1 for older clients.
    */
   interiorScale: number
+  /**
+   * Who set this position and size. `hand`: you dragged or resized it, and
+   * Ambio never moves it. `auto`: Ambio placed it, so it closes up when a
+   * member leaves its frame (archd layout_reflow.go). Required for the same
+   * reason as `interiorScale`: a write replaces the whole row.
+   */
+  placedBy: FloorPlacedBy
   updatedAt: number
 }
 
@@ -687,7 +691,7 @@ export interface DbGraphPatch {
     | 'infra:upserted'  | 'infra:deleted'
     | 'infra:connected' | 'infra:disconnected'
     | 'infra:refreshed' | 'infra:edge_status'
-    | 'infra:contents'  | 'infra:requirements'
+    | 'infra:contents'  | 'infra:requirements' | 'infra:record'
     | 'floor:layouts'
   payload:
     | DbSystem | DbFile | FileUpdatePatch | FileDeletePatch
@@ -731,6 +735,10 @@ export interface DeltaSummary {
 export interface AgentAction {
   rootId?: string
   branch?: string
+  /** Made by a setup mapping run: shown on the mapping screen, never on the Floor. */
+  mapping?: boolean
+  /** The conversation an agent Ambio runs made the call in. */
+  threadId?: string
 }
 
 export interface CollisionBranch {

@@ -25,7 +25,10 @@ import type {
   LivingRelationshipChange,
   DeltaWorkSession,
 } from '../../shared/types'
-import { apiAckDelta, apiGetAgentActions, apiGetDelta } from '../canvas/arcdApi.ts'
+import { apiGetActiveWork, apiGetAgentActions } from '../canvas/arcdApi.ts'
+import { HISTORY_REFRESH } from '../../shared/changeHistory.ts'
+import { isCanvasSourceFile } from '../../shared/fileKinds.ts'
+import { createLooseFileLookup, isShownSystem } from '../../shared/floorPlacement.ts'
 import {
   CASE_EVENT_TYPES,
   caseFromState,
@@ -44,14 +47,29 @@ import {
   agentAttentionFor,
   expireAttention,
   mergeAttention,
+  sameLiveStep,
   type AgentAttention,
 } from '../canvas/agentActionVisual.ts'
+import { checkoutAgentFile, nearAgentTarget, indexedAgentFile, type ObservedFileChange } from '../canvas/agentFileActivity.ts'
+import { OFF_MAP, actionCursorId, agentIdentity, applyActionToCursors, applyStepToCursors, nextCursorChangeIn, resolvePendingCursors, settleCursors, type AgentCursors } from '../canvas/agentCursors.ts'
+import { cursorArrived, cursorInFlight, cursorPresenting, layerDrawing, onCursorArrival } from '../canvas/cursorArrivals.ts'
+import { useSourcePreviewStore } from './sourcePreviewStore.ts'
+import type { AgentFileStep } from '../../shared/agentFileActivity.ts'
 
 // How long a read keeps a node lit. Long enough to notice an agent sweeping
 // through a region, short enough that the map is not permanently glowing.
 const AGENT_ATTENTION_MS = 2600
+const AGENT_RUNNING_ATTENTION_MS = 15000
+let cursorSettleTimer: ReturnType<typeof setTimeout> | undefined
+/** Wakes the store when a cursor next changes on its own (thinking, done, gone). */
+function scheduleCursorSettle(): void {
+  clearTimeout(cursorSettleTimer)
+  const wait = nextCursorChangeIn(useGraphStore.getState().agentCursors, Date.now())
+  if (wait !== null) cursorSettleTimer = setTimeout(() => useGraphStore.getState().settleAgentCursors(), wait + 20)
+}
 // Recent actions kept in memory for the visual log; archd holds the full log.
 const AGENT_LOG_WINDOW = 300
+const FILE_ACTIVITY_WINDOW = 100
 
 import { handleSheetPatch, refreshInbox, useSheetStore } from './sheetStore.ts'
 import type { NodeFx } from '../canvas/sceneTypes'
@@ -223,6 +241,7 @@ interface GraphState {
   infraUnresolved: InfraUnresolved[]
   /** Bumped when detection proposes infrastructure, so the tray can say so. */
   infraProposalKey: number
+  infraRecordVersion: number
   infraConfirmation: { workspaceId: string; ids: ReadonlySet<string> } | null
   /** Hosts holding nothing that the person asked to see on the Floor, for this session. */
   shownHostIds: ReadonlySet<string>
@@ -266,10 +285,18 @@ interface GraphState {
   clearRelationshipFx: (key: number) => void
   pendingFileDeletions: Record<string, number>
   finalizeFileDeletion: (id: string, key: number) => void
+  /** A removed system stays briefly so it can dissolve; then it goes. */
+  finalizeSystemDeletion: (id: string, key: number) => void
+  /**
+   * Set in the same update that moves a system or a file to a new parent, so
+   * the canvas eases the move instead of jumping. Clears itself.
+   */
+  layoutGliding: number
+  endLayoutGlide: (key: number) => void
 
-  // Morning Delta - the net architectural diff accumulated while Ambio was
-  // closed or unattended. Loaded on project open and window focus; never
-  // auto-dismissed, because an unreviewed delta is the reason to open Ambio.
+  // The map changes of the Review Changes entry being looked at, which the
+  // canvas frames. Review Changes is a history, not a queue: nothing here is
+  // acknowledged (DECISIONS 2026-11-17).
   delta: DeltaSummary | null
   activeWorkSessions: DeltaWorkSession[]
 
@@ -279,20 +306,27 @@ interface GraphState {
   // visual this stream owns; see agentActionVisual.ts for why.
   agentActions: AgentAction[]
   agentAttention: Record<string, AgentAttention>
+  agentFileSteps: AgentFileStep[]
+  observedFileChanges: ObservedFileChange[]
+  applyAgentFileStep: (step: AgentFileStep) => void
+  /** Plays an agent's file step on its cursor now (applyAgentFileStep queues it). */
+  performAgentFileStep: (step: AgentFileStep) => void
   applyAgentAction: (action: AgentAction) => void
+  /** Plays an agent's map call on its cursor now (applyAgentAction queues it on the session's timeline). */
+  performAgentAction: (action: AgentAction) => void
   clearAgentAttention: (key: number) => void
+  /** Each agent thread's cursor on the map: who is working where. See agentCursors.ts. */
+  agentCursors: AgentCursors
+  settleAgentCursors: () => void
   loadAgentActions: () => Promise<void>
   deltaReviewing: boolean
   deltaClaimId: string | null
-  // "Later" set aside the delta without acknowledging it. It stays unreviewed
-  // in archd; only the invitation is hidden, and Review Changes keeps a way
-  // back. Deferral is per delta window - a newer one re-invites on its own.
-  deltaDeferredUntil: number
-  loadDelta: () => Promise<boolean>
-  startDeltaReview: () => void
+  /** The agents working right now, by their own account. */
+  loadActiveWork: () => Promise<void>
+  /** Show an entry's map changes on the canvas, its first change framed; null stops. */
+  showDelta: (summary: DeltaSummary | null, claimId?: string | null) => void
   selectDeltaClaim: (id: string | null) => void
-  deferDelta: () => void
-  endDeltaReview: (acknowledge: boolean) => void
+  endDeltaReview: () => void
   applyWorkSession: (session: DeltaWorkSession) => void
 
   // Runtime layer - live sessions, watches, per-file activity
@@ -357,6 +391,8 @@ interface GraphState {
   applySnapshot: (snap: CanvasSnapshot) => void
   applyClassification: (snap: CanvasSnapshot) => void
   applyDbPatch: (patch: DbGraphPatch) => void
+  /** Applies a graph patch at once, past the hold for an agent's cursor (applyDbPatch). */
+  applyGraphPatchNow: (patch: DbGraphPatch) => void
   toggleSystemExpanded: (id: string) => void
   collapseAll: () => void
   setSelectedNode: (id: string | null) => void
@@ -387,70 +423,9 @@ interface GraphState {
    * swallowed - the bin should pulse once per file, not once per burst.
    */
   unsortedArrivalKey: number
-  /** Each withheld (inferred) system's nearest shown ancestor, where its files are drawn. */
-  withheldSystemHomes: Record<string, string | null>
+
   getFile: (id: string) => DbFile | undefined
   getSystem: (id: string) => DbSystem | undefined
-}
-
-// Identity token rather than the promise itself: the cleanup runs inside the
-// promise being created, so it cannot reference that binding before it exists.
-let deltaLoadToken = 0
-let deltaLoadInFlight: { workspaceId: string; token: number; promise: Promise<boolean> } | null = null
-let deltaAckInFlight: { workspaceId: string; promise: Promise<void> } | null = null
-let deltaRefreshPending = false
-
-
-/**
- * Systems a human or an agent deliberately named. A system whose source is
- * `cluster` or `directory` was inferred, not decided, and is withheld from the
- * canvas until the architecture has been authored - at which point the authored
- * systems are what there is to show anyway.
- */
-function isAuthoredSystem(system: { source?: string | null }): boolean {
-  return system.source === 'user' || system.source === 'agent'
-}
-
-type SystemShape = { id: string; source?: string | null; kind?: string; parentId?: string | null }
-
-/**
- * Drawn on the canvas: authored systems, and the frame of each repository in
- * a folder holding several. A repository is not a guess - its folder is one -
- * so it is drawn though the clusterer made it (canvas contract, Systems).
- */
-function isShownSystem(system: SystemShape): boolean {
-  return isAuthoredSystem(system) || system.kind === 'repository'
-}
-
-function keepShownSystems<T extends SystemShape>(systems: T[]): T[] {
-  return systems.filter(isShownSystem)
-}
-
-/**
- * Where a withheld (inferred) system's files are drawn: its nearest shown
- * ancestor, the repository frame in a folder of repositories, or nowhere.
- */
-function withheldHomes(systems: readonly SystemShape[]): Record<string, string | null> {
-  const byId = new Map(systems.map(system => [system.id, system]))
-  const homes: Record<string, string | null> = {}
-  for (const system of systems) {
-    if (isShownSystem(system)) continue
-    let home: string | null = null
-    const seen = new Set<string>()
-    for (let parent = system.parentId ? byId.get(system.parentId) : undefined; parent && !seen.has(parent.id); parent = parent.parentId ? byId.get(parent.parentId) : undefined) {
-      seen.add(parent.id)
-      if (isShownSystem(parent)) { home = parent.id; break }
-    }
-    homes[system.id] = home
-  }
-  return homes
-}
-
-/** A file whose system is withheld is drawn in that system's home. */
-function projectFileHome<T extends { systemId?: string | null }>(file: T, homes: Record<string, string | null>): T {
-  const systemId = file.systemId
-  if (!systemId || !(systemId in homes)) return file
-  return { ...file, systemId: homes[systemId] }
 }
 
 /**
@@ -483,7 +458,7 @@ function infraArrival(
   }
 }
 
-function hasShownSystem(systems: ReadonlyArray<{ id: string }>, systemId: string | null | undefined): boolean {
+function hasShownSystem(systems: ReadonlyArray<{ id: string }>, systemId: string | null | undefined): systemId is string {
   return !!systemId && systems.some(system => system.id === systemId)
 }
 
@@ -501,6 +476,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   infraRequirements: [],
   infraUnresolved: [],
   infraProposalKey: 0,
+  infraRecordVersion: 0,
   loadInfraDetails: async (workspaceId) => {
     try {
       const response = await fetch(`${archdApi()}/api/infra?workspace=${encodeURIComponent(workspaceId)}`)
@@ -543,23 +519,89 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   activeWorkSessions: [],
   agentActions: [],
   agentAttention: {},
-  applyAgentAction: (action) => set(state => {
-    const attention = agentAttentionFor(action, action.id)
+  agentFileSteps: [],
+  observedFileChanges: [],
+  applyAgentFileStep: step => {
+    const state = get()
+    // A thought, a step from no conversation, a replay: as it comes. Anything
+    // else plays on its session's timeline, at a pace you can follow.
+    if (state.currentProject?.id !== step.workspaceId || state.replay || step.mapping || step.thought || !step.threadId) {
+      get().performAgentFileStep(step)
+      return
+    }
+    enqueueAgentStep(step)
+  },
+  performAgentFileStep: step => { set(state => {
+    // Setup mapping shows its own progress; the Floor is not where it works.
+    if (state.currentProject?.id !== step.workspaceId || state.replay || step.mapping) return state
+    // A file in the Unsorted bin is not on the map: the cursor works in the open.
+    const onMap = (file: DbFile | undefined) => file && hasShownSystem(state.systems, file.systemId) ? file : undefined
+    const agentCursors = applyStepToCursors(state.agentCursors, step, path => onMap(checkoutAgentFile(state.files, path, step.rootPath)), nextFxKey(), Date.now(),
+      path => nearAgentTarget(state.files.filter(file => hasShownSystem(state.systems, file.systemId)), path, step.rootPath))
+    const color = agentIdentity(step.agent).color
+    const running = step.phase === 'running'
+    const failed = step.phase === 'failed'
+    const key = nextFxKey()
+    const agentAttention = { ...state.agentAttention }
+    for (const [id, signal] of Object.entries(agentAttention)) {
+      if (sameLiveStep(signal.step, step)) delete agentAttention[id]
+    }
+    let markedFile = false
+    if (!failed) for (const target of step.targets) {
+      if (target.operation !== 'read' && !running) continue
+      const file = indexedAgentFile(state.files, target.path)
+      if (!file || (!running && agentAttention[file.id]?.step?.phase === 'running')) continue
+      const prior = state.agentAttention[file.id]
+      const operation = target.operation === 'read' ? 'read' : 'write'
+      agentAttention[file.id] = {
+        key, targets: [file.id], step, operation, tool: operation, color,
+        summary: operation === 'read' ? file.relPath : `Changing ${file.relPath}`,
+        pulseKey: sameLiveStep(prior?.step, step) ? prior.pulseKey ?? prior.key : key,
+      }
+      markedFile = true
+    }
+    if (markedFile) window.setTimeout(() => get().clearAgentAttention(key), running ? AGENT_RUNNING_ATTENTION_MS : AGENT_ATTENTION_MS)
+    const write = !step.phase && step.targets.some(target => target.operation !== 'read')
+    return { agentAttention, agentCursors,
+      agentFileSteps: write ? [step, ...state.agentFileSteps].slice(0, FILE_ACTIVITY_WINDOW) : state.agentFileSteps }
+  }); scheduleCursorSettle() },
+  applyAgentAction: (action) => {
+    if (action.mapping) return
+    if (get().replay) { get().performAgentAction(action); return }
+    enqueueAgentAction(action)
+  },
+  performAgentAction: (action) => { if (action.mapping) return; set(state => {
+    const found = agentAttentionFor(action, nextFxKey())
+    const attention = found && { ...found, color: agentIdentity(action.agent).color }
+    const labelOf = (id: string) => state.systems.find(system => system.id === id)?.name
+      ?? state.files.find(file => file.id === id)?.relPath.split('/').at(-1)
+      ?? state.infraNodes.find(node => node.id === id)?.name
+    const agentCursors = state.replay ? state.agentCursors : applyActionToCursors(state.agentCursors, action, labelOf, nextFxKey(), Date.now())
     if (attention) {
       // Attention is transient: it says "the agent is looking here NOW".
       window.setTimeout(
-        () => useGraphStore.getState().clearAgentAttention(action.id),
+        () => useGraphStore.getState().clearAgentAttention(attention.key),
         AGENT_ATTENTION_MS,
       )
     }
     return {
       agentActions: [action, ...state.agentActions].slice(0, AGENT_LOG_WINDOW),
       agentAttention: mergeAttention(state.agentAttention, attention),
+      agentCursors,
     }
-  }),
+  }); scheduleCursorSettle() },
+  agentCursors: {},
+  settleAgentCursors: () => {
+    set(state => {
+      const agentCursors = settleCursors(state.agentCursors, Date.now())
+      return agentCursors === state.agentCursors ? state : { agentCursors }
+    })
+    scheduleCursorSettle()
+  },
+
   clearAgentAttention: (key) => set(state => {
     const remaining = expireAttention(state.agentAttention, key)
-    return remaining === state.agentAttention ? {} : { agentAttention: remaining }
+    return remaining === state.agentAttention ? state : { agentAttention: remaining }
   }),
   loadAgentActions: async () => {
     const workspaceId = get().currentProject?.id
@@ -573,101 +615,23 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   },
   deltaReviewing: false,
   deltaClaimId: null,
-  deltaDeferredUntil: 0,
-  loadDelta: () => {
-    const state = get()
-    const workspaceId = state.currentProject?.id
-    if (!workspaceId) return Promise.resolve(false)
-
-    // A review is a snapshot: do not move its claims or cursor underneath the
-    // reader. Refresh immediately after they leave the review instead.
-    if (state.deltaReviewing) {
-      deltaRefreshPending = true
-      return Promise.resolve(false)
+  loadActiveWork: async () => {
+    const workspaceId = get().currentProject?.id
+    if (!workspaceId) return
+    try {
+      const sessions = await apiGetActiveWork(workspaceId)
+      if (get().currentProject?.id === workspaceId) set({ activeWorkSessions: sessions.filter(session => session.endedAt === 0) })
+    } catch (error) {
+      // Who is working is context, never a blocker for opening the project.
+      console.error('[work] load failed', error)
     }
-    if (deltaAckInFlight?.workspaceId === workspaceId) {
-      deltaRefreshPending = true
-      return deltaAckInFlight.promise.then(() => get().currentProject?.id === workspaceId && get().loadDelta())
-    }
-    if (deltaLoadInFlight?.workspaceId === workspaceId) {
-      return deltaLoadInFlight.promise
-    }
-
-    const token = ++deltaLoadToken
-    const promise = (async () => {
-      try {
-        const summary = await apiGetDelta(workspaceId)
-        const latest = get()
-        // Project switches and reviews can happen while fetch is in flight.
-        if (latest.currentProject?.id !== workspaceId || token !== deltaLoadToken) return false
-        if (latest.deltaReviewing) {
-          deltaRefreshPending = true
-          return false
-        }
-        set({
-          delta: summary.empty ? null : summary,
-          activeWorkSessions: summary.sessions.filter(session => session.endedAt === 0),
-          deltaClaimId: null,
-        })
-        return true
-      } catch (error) {
-        // A delta is a review aid, never a blocker: failing to load one must
-        // not stop the project from opening.
-        console.error('[delta] load failed', error)
-        return false
-      } finally {
-        if (deltaLoadInFlight?.token === token) {
-          deltaLoadInFlight = null
-        }
-      }
-    })()
-    deltaLoadInFlight = { workspaceId, token, promise }
-    return promise
   },
-  startDeltaReview: () => set(state => {
-    const first = state.delta?.claims?.[0]
-    return first ? { deltaReviewing: true, deltaClaimId: first.id, deltaDeferredUntil: 0 } : {}
-  }),
+  showDelta: (summary, claimId) => set(summary
+    // With no change chosen the canvas shows the whole entry, not its first change.
+    ? { delta: summary, deltaReviewing: true, deltaClaimId: claimId ?? null }
+    : { delta: null, deltaReviewing: false, deltaClaimId: null }),
   selectDeltaClaim: id => set({ deltaClaimId: id }),
-  // Set aside without acknowledging. Pinned to this window's `until`, so work
-  // that lands afterwards produces a new window that invites again.
-  deferDelta: () => set(state => (state.delta
-    ? { deltaDeferredUntil: state.delta.until, deltaReviewing: false, deltaClaimId: null }
-    : {})),
-  endDeltaReview: (acknowledge) => {
-    const { currentProject, delta } = get()
-    // Acknowledge the exact window that was shown - not "now" - so anything
-    // that landed mid-review still appears in the next delta.
-    if (acknowledge && currentProject && delta) {
-      set({ delta: null, deltaReviewing: false, deltaClaimId: null })
-      const workspaceId = currentProject.id
-      // Always read once more after ack: changes that landed while the review
-      // was open belong to the next window and should surface immediately.
-      deltaRefreshPending = true
-      const promise = apiAckDelta(workspaceId, delta.until)
-        .catch(error => {
-          // The server retains the unacknowledged window; the refresh below
-          // will restore it instead of silently losing the review.
-          console.error('[delta] acknowledge failed', error)
-        })
-        .finally(() => {
-          if (deltaAckInFlight?.promise === promise) {
-            deltaAckInFlight = null
-          }
-          if (get().currentProject?.id === workspaceId && deltaRefreshPending) {
-            deltaRefreshPending = false
-            void get().loadDelta()
-          }
-        })
-      deltaAckInFlight = { workspaceId, promise }
-      return
-    }
-    set({ deltaReviewing: false, deltaClaimId: null })
-    if (deltaRefreshPending) {
-      deltaRefreshPending = false
-      void get().loadDelta()
-    }
-  },
+  endDeltaReview: () => set({ delta: null, deltaReviewing: false, deltaClaimId: null }),
   applyWorkSession: (session) => set(state => {
     if (state.currentProject?.id !== session.workspaceId) return state
     const remaining = state.activeWorkSessions.filter(item => item.id !== session.id)
@@ -829,6 +793,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   nodeFx: {},
   relationshipFx: [],
   pendingFileDeletions: {},
+  layoutGliding: 0,
 
   applyRuntimeSession: (session, status) => set((state) => ({
     runtimeSessions: status === 'connected'
@@ -917,7 +882,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         selectedInfraId: null,
       }
     }
-    deltaRefreshPending = false
     useSheetStore.setState({ workspaceId: project?.id ?? null, floorNotes: [], deletedNoteIds: {}, messages: [], inboxError: null, inboxNextCursor: '', inboxAvailableCount: 0, selectedCanvasIds: [], sheets: [], activeSheetId: null, visibleSheetIds: [], layersById: {}, elements: [], annotations: [], planned: [], plannedEdges: [], layouts: [] })
     return {
       currentProject: project,
@@ -941,29 +905,21 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       pendingFileDeletions: {},
       delta: null,
       activeWorkSessions: [],
+      agentAttention: {},
+      agentCursors: {},
+      agentFileSteps: [],
+      observedFileChanges: [],
       deltaReviewing: false,
       deltaClaimId: null,
-      deltaDeferredUntil: 0,
     }
   }),
   setRecentProjects: (ps) => set({ recentProjects: ps }),
 
   applySnapshot: (snap) => traceSync('snapshot.store', () => {
-    const homes = withheldHomes(snap.systems ?? [])
+    const systems = snap.systems ?? []
     set({
-      // Inferred groupings never reach the canvas. The indexer clusters files by
-      // import topology and names each pile after its most frequent symbol, which
-      // produces boxes called Bar, Lane, Phase and Cochange - words that are real
-      // and describe nothing. Drawing those as your architecture teaches people to
-      // distrust the map before an agent has had a chance to make it true, and the
-      // confusion costs more than the empty space it fills.
-      //
-      // Until someone authors the architecture, the Floor shows the files
-      // themselves. Clustering still runs and its output still serves layout and
-      // evidence; it simply no longer claims to be the answer.
-      systems: keepShownSystems(snap.systems ?? []),
-      withheldSystemHomes: homes,
-      files: (snap.files ?? []).map(file => projectFileHome(file, homes)),
+      systems: systems.filter(isShownSystem),
+      files: snap.files ?? [],
       infraNodes: snap.infraNodes ?? [],
       dependencies: snap.dependencies ?? [],
       floorLayouts: snap.floorLayouts ?? [],
@@ -982,8 +938,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const previousFiles = new Map(state.files.map(file => [file.id, file]))
     const nextFx = { ...state.nodeFx }
     const pendingDeletionIds = new Set(Object.keys(state.pendingFileDeletions))
-    const homes = withheldHomes(snap.systems ?? [])
-    const nextFiles = (snap.files ?? []).filter(file => !pendingDeletionIds.has(file.id)).map(file => projectFileHome(file, homes))
+    const systems = snap.systems ?? []
+    const nextFiles = (snap.files ?? []).filter(file => !pendingDeletionIds.has(file.id))
     const nextDependencies = (snap.dependencies ?? state.dependencies)
       .filter(dependency => !pendingDeletionIds.has(dependency.src) && !pendingDeletionIds.has(dependency.dst))
     const nextFloorLayouts = (snap.floorLayouts ?? state.floorLayouts)
@@ -994,9 +950,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     }, 0)
     const animateIndividualFiles = shouldAnimateIndividualClassification(classificationMoveCount)
 
-    // The same authored-only rule as applySnapshot and system:upserted, or a
-    // re-classification would put the clusterer's guesses back on the canvas.
-    const shownSystems = keepShownSystems(snap.systems ?? [])
+    // Apply the same system visibility rule to the watcher batch as to a snapshot.
+    const shownSystems = systems.filter(isShownSystem)
     for (const system of shownSystems) {
       if (previousSystems.has(system.id)) continue
       const key = nextFxKey()
@@ -1025,7 +980,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const nextSystemIds = new Set(shownSystems.map(system => system.id))
     return {
       systems: shownSystems,
-      withheldSystemHomes: homes,
       files: nextFiles,
       infraNodes: snap.infraNodes ?? state.infraNodes,
       dependencies: nextDependencies,
@@ -1036,6 +990,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       nodeFx: nextFx,
     }
   }),
+
+  finalizeSystemDeletion: (id, key) => set((state) => {
+    if (state.nodeFx[id]?.key !== key) return state
+    const { [id]: _dropped, ...rest } = state.nodeFx
+    return { systems: state.systems.filter(system => system.id !== id), nodeFx: rest }
+  }),
+
+  endLayoutGlide: key => set(state => state.layoutGliding === key ? { layoutGliding: 0 } : state),
 
   clearNodeFx: (id, key) => set((state) => {
     const current = state.nodeFx[id]
@@ -1083,47 +1045,79 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   applyDbPatch: (patch) => {
     // Sheet/annotation/canvas patches live in the sheet store (one-way dep).
     handleSheetPatch(patch as { type: string; payload: unknown })
+    // A change an agent is making waits for its cursor to get there.
+    if (holdForCursor(patch)) return
+    applyAndVeil(patch)
+  },
+
+  applyGraphPatchNow: (patch) => {
     set((state) => {
       switch (patch.type) {
         case 'system:upserted': {
           const sys = patch.payload as DbSystem
-          const exists = state.systems.some(s => s.id === sys.id)
-          // The same rule as applySnapshot: an inferred grouping never
-          // reaches the canvas. Admitting it live but dropping it on reload
-          // showed a new folder as a system that vanished at the next launch,
-          // leaving its files stranded on the Floor.
+          const exists = state.systems.some(system => system.id === sys.id)
           if (!isShownSystem(sys)) {
-            const home = sys.parentId && state.systems.some(s => s.id === sys.parentId)
-              ? sys.parentId
-              : (sys.parentId ? state.withheldSystemHomes[sys.parentId] ?? null : null)
-            const withheldSystemHomes = { ...state.withheldSystemHomes, [sys.id]: home }
-            return exists
-              ? { systems: state.systems.filter(s => s.id !== sys.id), withheldSystemHomes }
-              : { withheldSystemHomes }
+            return exists ? { systems: state.systems.filter(system => system.id !== sys.id) } : state
           }
           const systems = exists
             ? state.systems.map(s => s.id === sys.id ? sys : s)
             : [...state.systems, sys]
-          // A brand-new system materializes in; an update to an existing one is
-          // silent (its files carry the visible edit signal).
-          if (exists) return { systems }
+          // Reparenting discards geometry relative to the previous parent.
+          // Keep a drag's optimistic layout when it already uses the new parent.
+          const staleLayout = state.floorLayouts.find(layout =>
+            layout.nodeType === 'system' && layout.nodeId === sys.id &&
+            layout.parentNodeType !== 'infra' && layout.containmentKind !== 'hosted_by' &&
+            layout.parentNodeId !== (sys.parentId ?? null))
+          const floorLayouts = staleLayout
+            ? state.floorLayouts.filter(layout => layout !== staleLayout)
+            : state.floorLayouts
+          // A brand-new system materializes in. An existing one shows what
+          // happened to it: a new name types in over the old one, and a move
+          // glides it into its new parent, which takes it in with a pulse.
+          if (exists) {
+            const before = state.systems.find(s => s.id === sys.id)!
+            const renamed = before.name !== sys.name
+            const moved = (before.parentId ?? null) !== (sys.parentId ?? null)
+            // Brought back while it was dissolving (an undo): it stays.
+            let nodeFx = state.nodeFx
+            if (nodeFx[sys.id]?.kind === 'dissolve') {
+              nodeFx = { ...nodeFx }
+              delete nodeFx[sys.id]
+            }
+            if (!renamed && !moved) return { systems, floorLayouts, nodeFx }
+            if (renamed) {
+              const key = nextFxKey()
+              scheduleFxExpiry(sys.id, key, SYSTEM_RENAME_MS)
+              nodeFx = { ...nodeFx, [sys.id]: { kind: 'rename', key, fromName: before.name } }
+            }
+            if (moved && sys.parentId) nodeFx = receiveFx(nodeFx, sys.parentId)
+            return { systems, floorLayouts, nodeFx, ...(moved ? beginLayoutGlide() : {}) }
+          }
           const key = nextFxKey()
           scheduleFxExpiry(sys.id, key)
-          return { systems, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
+          return { systems, floorLayouts, nodeFx: { ...state.nodeFx, [sys.id]: { kind: 'enter', key } } }
         }
         case 'system:deleted': {
           const { id } = patch.payload as { id: string }
           const next = new Set(state.expandedSystemIds)
           next.delete(id)
+          // Whatever was inside has already moved out (archd sends removals
+          // last), so the empty frame dissolves where it stood, then goes.
+          if (!state.systems.some(s => s.id === id) || prefersReducedMotion()) {
+            return { systems: state.systems.filter(s => s.id !== id), expandedSystemIds: next }
+          }
+          const key = nextFxKey()
+          setTimeout(() => useGraphStore.getState().finalizeSystemDeletion(id, key), SYSTEM_DISSOLVE_MS)
           return {
-            systems: state.systems.filter(s => s.id !== id),
             expandedSystemIds: next,
+            nodeFx: { ...state.nodeFx, [id]: { kind: 'dissolve', key } },
+            ...beginLayoutGlide(),
           }
         }
         case 'file:updated': {
           const payload = patch.payload as DbFile | FileUpdatePatch
           const wrapped = 'file' in payload
-          const file = projectFileHome(wrapped ? payload.file : payload, state.withheldSystemHomes)
+          const file = wrapped ? payload.file : payload
           // Its symbols may have changed with it; the card fetches them again.
           if (state.currentProject) forgetFileSymbols(state.currentProject.id, file.id)
           const exists = state.files.some(f => f.id === file.id)
@@ -1135,20 +1129,23 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           const fxKind = editNodeFxKind(exists, wrapped && payload.animate)
           const traceId = wrapped ? payload.traceId : undefined
           if (!fxKind) return { files }
+          const key = nextFxKey()
+          const observedFileChanges = !state.replay && wrapped && payload.animate
+            ? [{ key, fileId: file.id, path: file.path, operation: payload.change === 'created' ? 'add' as const : 'edit' as const, at: Date.now() }, ...state.observedFileChanges].slice(0, FILE_ACTIVITY_WINDOW)
+            : state.observedFileChanges
           // A file nobody has placed does not appear on the Floor - it lands in
           // the unsorted bin. Playing the arrival on a node the canvas is not
           // drawing spends the signal on nothing, so the bin gets it instead.
           // The bin is where the file actually went, and that is what the
           // animation is for: telling you where to look.
-          // "Nobody placed it" includes a clusterer's guess: a system_id that
-          // points at a withheld inferred system is not a place on the canvas.
-          if (fxKind === 'enter' && !hasShownSystem(state.systems, file.systemId) && state.systems.some(system => system.kind !== 'repository')) {
-            return { files, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
+          if (fxKind === 'enter' && isCanvasSourceFile(file) && !hasShownSystem(state.systems, file.systemId) &&
+              !createLooseFileLookup(state.floorLayouts).has(file.id)) {
+            return { files, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
           }
-          const key = nextFxKey()
           scheduleFxExpiry(file.id, key)
           return {
             files,
+            observedFileChanges,
             nodeFx: {
               ...state.nodeFx,
               [file.id]: {
@@ -1161,10 +1158,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         }
         case 'file:deleted': {
           const { id, traceId } = patch.payload as FileDeletePatch
-          if (!state.files.some(file => file.id === id)) return state
+          const file = state.files.find(file => file.id === id)
+          if (!file) return state
           const key = nextFxKey()
           scheduleFileDeletion(id, key)
           return {
+            observedFileChanges: state.replay ? state.observedFileChanges : [{ key, fileId: file.id, path: file.path, operation: 'delete' as const, at: Date.now() }, ...state.observedFileChanges].slice(0, FILE_ACTIVITY_WINDOW),
             nodeFx: { ...state.nodeFx, [id]: { kind: 'exit', key, traceId } },
             pendingFileDeletions: { ...state.pendingFileDeletions, [id]: key },
           }
@@ -1296,12 +1295,11 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           }
         }
         case 'file:assigned': {
-          const assigned = patch.payload as { fileId: string; systemId: string }
-          const fileId = assigned.fileId
-          const systemId = projectFileHome(assigned, state.withheldSystemHomes).systemId as string
-          const previous = state.files.find(f => f.id === fileId)
-          const files = state.files.map(f => f.id === fileId ? { ...f, systemId } : f)
-          if (!previous || previous.systemId === systemId || !hasShownSystem(state.systems, systemId)) {
+          const { fileId, systemId } = patch.payload as { fileId: string; systemId: string | null }
+          const previous = state.files.find(file => file.id === fileId)
+          if (!previous) return state
+          const files = state.files.map(file => file.id === fileId ? { ...file, systemId } : file)
+          if (previous.systemId === systemId || !hasShownSystem(state.systems, systemId)) {
             return { files }
           }
           // Assignment is when a new file reaches the canvas: it waited in
@@ -1312,7 +1310,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           scheduleFxExpiry(fileId, key)
           return {
             files,
-            nodeFx: { ...state.nodeFx, [fileId]: { kind: fromBin ? 'enter' : 'classify', key } },
+            nodeFx: receiveFx({ ...state.nodeFx, [fileId]: { kind: fromBin ? 'enter' : 'classify', key } }, systemId),
+            // A file moving between systems glides there; one leaving the bin
+            // already has its arrival.
+            ...(fromBin ? {} : beginLayoutGlide()),
           }
         }
         case 'infra:upserted': {
@@ -1335,6 +1336,10 @@ export const useGraphStore = create<GraphState>((set, get) => ({
             ...infraArrival(state, state.infraNodes, next),
           }
         }
+        case 'infra:record': {
+          const { workspaceId } = patch.payload as { workspaceId: string }
+          return workspaceId === state.currentProject?.id ? { infraRecordVersion: state.infraRecordVersion + 1 } : {}
+        }
         case 'infra:edge_status': {
           const { id, status } = patch.payload as { id: string; status: DbDependency['status'] }
           return { dependencies: state.dependencies.map(d => d.id === id ? { ...d, status } : d) }
@@ -1349,12 +1354,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         }
         case 'infra:connected': {
           const dep = patch.payload as DbDependency
-          const exists = state.dependencies.some(d => d.id === dep.id ||
-            (d.src === dep.src && d.dst === dep.dst && d.dependencyType === dep.dependencyType))
+          const matches = (edge: DbDependency) => edge.id === dep.id ||
+            (edge.src === dep.src && edge.dst === dep.dst && edge.dependencyType === dep.dependencyType &&
+              (edge.targetItem ?? '') === (dep.targetItem ?? ''))
           return {
-            dependencies: exists
-              ? state.dependencies.map(d =>
-                  (d.id === dep.id || (d.src === dep.src && d.dst === dep.dst && d.dependencyType === dep.dependencyType)) ? dep : d)
+            dependencies: state.dependencies.some(matches)
+              ? state.dependencies.map(edge => matches(edge) ? dep : edge)
               : [...state.dependencies, dep],
           }
         }
@@ -1423,7 +1428,6 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   selectedInfraId: null,
   setSelectedInfra: (id) => set({ selectedInfraId: id }),
   unsortedArrivalKey: 0,
-  withheldSystemHomes: {},
 
   getFile: (id) => get().files.find(f => f.id === id),
   getSystem: (id) => get().systems.find(s => s.id === id),
@@ -1530,6 +1534,35 @@ function mergedLivingChange(
   return existing === incoming ? existing : 'updated'
 }
 
+/** How long a system's own motion (rename, receive) plays. */
+const SYSTEM_MOTION_MS = 900
+/** Long enough for the split-flap board to turn over and settle (SplitFlapTitle). */
+const SYSTEM_RENAME_MS = 1800
+/** How long a removed system takes to dissolve before it leaves the canvas. */
+export const SYSTEM_DISSOLVE_MS = 480
+/** How long the canvas eases a live move: the layout transition's length, plus a frame. */
+const LAYOUT_GLIDE_MS = 560
+
+function prefersReducedMotion(): boolean {
+  return typeof globalThis.matchMedia === 'function' && globalThis.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
+
+/** Turn on the canvas's layout transition for one live move, unless motion is reduced. */
+function beginLayoutGlide(): { layoutGliding?: number } {
+  if (prefersReducedMotion()) return {}
+  const key = nextFxKey()
+  setTimeout(() => useGraphStore.getState().endLayoutGlide(key), LAYOUT_GLIDE_MS)
+  return { layoutGliding: key }
+}
+
+/** A system taking in a new member pulses once, unless it is already showing something. */
+function receiveFx(nodeFx: Record<string, NodeFx>, systemId: string): Record<string, NodeFx> {
+  if (nodeFx[systemId]) return nodeFx
+  const key = nextFxKey()
+  scheduleFxExpiry(systemId, key, SYSTEM_MOTION_MS)
+  return { ...nodeFx, [systemId]: { kind: 'receive', key } }
+}
+
 function scheduleFxExpiry(id: string, key: number, durationMs = LIVING_NODE_SIGNAL_MS): void {
   setTimeout(() => useGraphStore.getState().clearNodeFx(id, key), durationMs)
 }
@@ -1624,26 +1657,115 @@ let ws: WebSocket | null = null
 // otherwise every remount would spawn another loop that reconnects forever.
 let wsGeneration = 0
 let snapshotAbort: AbortController | undefined
+let connectionCleanup: (() => void) | undefined
 
-export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
-  const generation = ++wsGeneration
+export function disconnectFromArchd(): void {
+  ++wsGeneration
+  connectionCleanup?.()
+  connectionCleanup = undefined
   snapshotAbort?.abort()
+  snapshotAbort = undefined
   if (ws) {
     try { ws.close() } catch { /* already closed */ }
     ws = null
   }
+}
+
+interface ProjectConnection {
+  registered: Promise<boolean>
+  onSnapshot: () => void
+  onTimeout: () => void
+}
+
+async function fetchCanvasBaseline(workspaceId: string, signal: AbortSignal) {
+  const finishFetch = beginPerfStage('snapshot.fetch')
+  let response: Response
+  try { response = await fetch(`${archdApi()}/api/snapshot/${workspaceId}`, { signal }) } finally { finishFetch() }
+  if (!response.ok) throw new Error(`snapshot ${response.status}`)
+  const indexing = response.headers?.get('X-Ambio-Indexing')
+  return { snapshot: await decodeCanvasSnapshot(response, signal), indexing }
+}
+
+export function connectToArchd(wsUrl?: string, project?: ProjectConnection): void {
+  disconnectFromArchd()
+  const generation = wsGeneration
   const store = useGraphStore.getState()
   store.setConnectionStatus('connecting')
+  let snapshotReceived = false
+  let socketOpen = false
+  let registrationFinished = false
+  let fallback: AbortController | undefined
+  let fallbackTimer: ReturnType<typeof setTimeout> | undefined
+  let reconnectTimer: ReturnType<typeof setTimeout> | undefined
+  let timeout: ReturnType<typeof setTimeout> | undefined
+  const cancelFallback = () => {
+    clearTimeout(fallbackTimer)
+    fallbackTimer = undefined
+    fallback?.abort()
+    fallback = undefined
+  }
+  connectionCleanup = () => {
+    cancelFallback()
+    clearTimeout(reconnectTimer)
+    clearTimeout(timeout)
+  }
+  const connectionWorkspace = store.currentProject?.id
+  const adopt = ({ snapshot, indexing }: Awaited<ReturnType<typeof fetchCanvasBaseline>>) => {
+    const current = useGraphStore.getState()
+    current.applySnapshot(snapshot)
+    if (indexing === 'false') current.setIndexingComplete()
+    scheduleInfraDetails()
+    if (current.currentProject?.id) void refreshInbox(current.currentProject.id)
+    if (!snapshotReceived) {
+      snapshotReceived = true
+      clearTimeout(timeout)
+      project?.onSnapshot()
+    }
+  }
+  // A project can still display its map over HTTP if live updates are down.
+  // The socket owns the normal baseline and cancels this fallback on open.
+  const pullWithoutSocket = async (attempt: number) => {
+    if (generation !== wsGeneration || socketOpen || !connectionWorkspace) return
+    const loading = new AbortController()
+    fallback = loading
+    try {
+      const baseline = await fetchCanvasBaseline(connectionWorkspace, loading.signal)
+      if (loading.signal.aborted || useGraphStore.getState().currentProject?.id !== connectionWorkspace) return
+      adopt(baseline)
+      if (baseline.indexing !== 'true') return
+    } catch { /* allow the socket or next pull to recover */ }
+    finally { if (fallback === loading) fallback = undefined }
+    if (!loading.signal.aborted && attempt < 9) queueFallback(attempt + 1)
+  }
+  const queueFallback = (attempt: number) => {
+    if (socketOpen || fallbackTimer || fallback) return
+    fallbackTimer = setTimeout(() => {
+      fallbackTimer = undefined
+      void pullWithoutSocket(attempt)
+    }, 1500)
+  }
+  if (project) void project.registered.then(registered => {
+    if (generation !== wsGeneration) return
+    if (!registered) {
+      disconnectFromArchd()
+      store.setConnectionStatus('disconnected')
+    } else if (!snapshotReceived) {
+      registrationFinished = true
+      timeout = setTimeout(project.onTimeout, 15_000)
+      queueFallback(0)
+    }
+  })
 
   const tryConnect = () => {
     if (generation !== wsGeneration) return
-    const connectionWorkspace = useGraphStore.getState().currentProject?.id
-    const scopedUrl = new URL(wsUrl)
-    if (connectionWorkspace) scopedUrl.searchParams.set('workspace', connectionWorkspace)
+    const scopedUrl = new URL(wsUrl ?? `${archdWs()}/ws`)
+    const workspaceId = useGraphStore.getState().currentProject?.id
+    if (workspaceId) scopedUrl.searchParams.set('workspace', workspaceId)
     const socket = new WebSocket(scopedUrl.toString())
     let lastSeq: number | null = null
     let resyncing = false
     let resyncAgain = false
+    let startedSnapshot = false
     let buffered: Array<{ type: string; payload: unknown; seq?: number }> = []
     const background = createFrameWorkQueue({
       schedule: run => requestAnimationFrame(run), cancel: id => cancelAnimationFrame(id), now: () => performance.now(),
@@ -1666,19 +1788,14 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
       const workspaceId = useGraphStore.getState().currentProject?.id
       if (!workspaceId) return
       resyncing = true
+      startedSnapshot = true
       background.clear()
       const loading = new AbortController()
       snapshotAbort = loading
       try {
-        const finishFetch = beginPerfStage('snapshot.fetch')
-        let response: Response
-        try { response = await fetch(`${archdApi()}/api/snapshot/${workspaceId}`, { signal: loading.signal }) } finally { finishFetch() }
-        if (!response.ok) throw new Error(`snapshot ${response.status}`)
-        const snapshot = await decodeCanvasSnapshot(response, loading.signal)
-        if (generation !== wsGeneration || useGraphStore.getState().currentProject?.id !== workspaceId) return
-        useGraphStore.getState().applySnapshot(snapshot)
-        scheduleInfraDetails()
-        void refreshInbox(workspaceId)
+        const baseline = await fetchCanvasBaseline(workspaceId, loading.signal)
+        if (loading.signal.aborted || generation !== wsGeneration || useGraphStore.getState().currentProject?.id !== workspaceId) return
+        adopt(baseline)
         const pending = buffered
         buffered = []
         resyncing = false
@@ -1697,12 +1814,17 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
 
     socket.onopen = () => {
       if (generation !== wsGeneration) return
+      socketOpen = true
+      cancelFallback()
       useGraphStore.getState().setConnectionStatus('connected')
-      void resyncSnapshot('connection').finally(() => {
-        if (generation !== wsGeneration || typeof window === 'undefined') return
+      void (async () => {
+        if (project && !await project.registered) return
+        if (generation !== wsGeneration || ws !== socket) return
+        await resyncSnapshot('connection')
+        if (generation !== wsGeneration || ws !== socket || typeof window === 'undefined') return
         window.dispatchEvent(new Event('ambio:proposal-draft'))
         window.dispatchEvent(new Event('ambio:proposal-refresh'))
-      })
+      })()
     }
 
     socket.onmessage = (event) => {
@@ -1713,6 +1835,12 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
           lastSeq !== null &&
           msg.seq !== lastSeq + 1
         if (typeof msg.seq === 'number') lastSeq = msg.seq
+        if (project && !startedSnapshot) {
+          // The baseline will already include persisted graph changes made
+          // before its request. Retain progress and other live-only signals.
+          if (!['graph:snapshot', 'graph:patch', 'classification:updated', 'workspace:invalidate'].includes(msg.type)) buffered.push(msg)
+          return
+        }
         if (msg.type === 'workspace:invalidate') {
           void resyncSnapshot('workspace-change')
           return
@@ -1736,9 +1864,13 @@ export function connectToArchd(wsUrl = `${archdWs()}/ws`): void {
     socket.onclose = () => {
       background.clear()
       if (generation !== wsGeneration) return
+      socketOpen = false
+      ws = null
       snapshotAbort?.abort()
       useGraphStore.getState().setConnectionStatus('disconnected')
-      setTimeout(tryConnect, 2000)
+      if (registrationFinished && !snapshotReceived) queueFallback(0)
+      // archd may still be starting or publishing a fallback port on cold open.
+      reconnectTimer = setTimeout(tryConnect, snapshotReceived ? 2000 : 250)
     }
 
     socket.onerror = () => socket.close()
@@ -1845,7 +1977,8 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       break
     case 'graph:patch':
       store.applyDbPatch(msg.payload as DbGraphPatch)
-      if (String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
+      if ((msg.payload as DbGraphPatch).type !== 'infra:record' &&
+        String((msg.payload as DbGraphPatch).type).startsWith('infra:')) scheduleInfraDetails()
       break
     case 'indexing:progress':
       store.setIndexingProgress(msg.payload as { indexed: number; total: number })
@@ -1861,6 +1994,10 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       break
     // A worktree came or went, a checkout's branch or HEAD moved, or another
     // checkout's changes moved (archd polls Git for those).
+    // A branch's map changed, or the Floor moved to another branch's map.
+    case 'branchmaps:changed':
+      if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ambio:branch-maps-changed', { detail: msg.payload }))
+      break
     case 'roots:changed':
     case 'checkouts:changed':
       if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('ambio:checkouts-changed'))
@@ -1875,7 +2012,8 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
       // they do not emit indexing:complete. delta:ready is the shared terminal
       // event for both paths and closes the explicit beginIndexing boundary.
       store.setIndexingComplete()
-      void store.loadDelta()
+      void store.loadActiveWork()
+      if (typeof window !== 'undefined') window.dispatchEvent(new Event(HISTORY_REFRESH))
       break
     case 'investigation:started': {
       const started = msg.payload as { id?: string; name?: string; origin?: string }
@@ -2037,3 +2175,302 @@ export function handleWsMessage(msg: { type: string; payload: unknown; at?: numb
     }
   }
 }
+
+// A file an agent was creating has been indexed: the cursor waiting on it
+// moves onto it, so it appears where the agent is.
+useGraphStore.subscribe((state, previous) => {
+  if (state.files === previous.files || !Object.values(state.agentCursors).some(cursor => cursor.pending)) return
+  const agentCursors = resolvePendingCursors(state.agentCursors, (path, rootPath) => checkoutAgentFile(state.files, path, rootPath)?.id, nextFxKey())
+  if (agentCursors !== state.agentCursors) useGraphStore.setState({ agentCursors })
+})
+
+// ─── An agent's work plays on its session's timeline (DECISIONS 2026-11-30) ──
+//
+// Everything a session does joins its queue: a file it reads or edits, a map
+// call it makes. A player takes one beat at a time: it flies the cursor to the
+// beat's targets, then shows what the beat brings there (the edit, its new
+// connections, a system materialising or dissolving), then pauses briefly
+// before the next. An agent faster than that is never slowed; its queue fills,
+// reads fold together and pauses shorten, and the map catches up beat by beat.
+//
+// The changes themselves arrive from the daemon on their own schedule. One a
+// queued beat will bring waits for that beat to land (CURSOR_HOLD_MS at most);
+// something new is placed at once but veiled, so the cursor can fly to it, and
+// enters as it lands. A change no beat claims shows within CURSOR_CLAIM_MS.
+
+/** A safety net for a stalled timeline: a change whose beat is still queued
+ *  waits for it, however long the queue, but never longer than this. */
+export const CURSOR_HOLD_MS = 30000
+/** How long a change no beat claims waits to see whether one will. */
+const CURSOR_CLAIM_MS = 600
+/** A safety net only: a drawn cursor lands well before this, waiting for a new node included.
+ *  Counted in drawn time: a stall in drawing pauses the journey, it does not use it up. */
+const TRAVEL_MAX_MS = 3000
+/** Frames are drawn but this cursor is not among them for this long: nothing will draw it. */
+const UNDRAWN_MS = 1500
+/** No frames at all for this long: the map is not on screen, so nobody is watching for it. */
+const DARK_MS = 4000
+const SHOW_WAIT_MS = 900
+const DWELL_MS = 450
+const DWELL_MIN_MS = 120
+const QUEUE_LIMIT = 14
+/** More connection lines than this from one file at once just say "busy". */
+const LINES_PER_FILE = 6
+
+const pathKey = (path: string | undefined) => path ? `path:${path.replace(/\\/g, '/').toLowerCase()}` : ''
+
+interface Beat { step?: AgentFileStep; action?: AgentAction; keys: Set<string>; read: boolean; write: boolean }
+interface Playing { beat: Beat; phase: 'travel' | 'show' | 'dwell'; since: number; targets: string[]; drawn: number; tick: number }
+interface Timeline { queue: Beat[]; playing?: Playing }
+const timelines = new Map<string, Timeline>()
+let timelineTimer = 0
+/** When a change last applied, by node and path key: an edit beat waits for its file's. */
+const changedAt = new Map<string, number>()
+
+function stepBeat(step: AgentFileStep): Beat {
+  const files = useGraphStore.getState().files
+  const keys = new Set<string>()
+  for (const target of step.targets) {
+    if (target.path) keys.add(pathKey(target.path))
+    const file = checkoutAgentFile(files, target.path, step.rootPath)
+    if (file) keys.add(file.id)
+  }
+  const read = !step.ended && step.targets.length > 0 && step.targets.every(target => target.operation === 'read')
+  return { step, keys, read, write: !step.ended && step.targets.some(target => target.operation !== 'read') }
+}
+
+function enqueue(cursorId: string, beat: Beat): void {
+  const timeline = timelines.get(cursorId) ?? { queue: [] }
+  const last = timeline.queue.at(-1)
+  // Reads one after another are one look at several files.
+  if (beat.read && last?.read && last.step && beat.step) {
+    last.step = { ...beat.step, targets: [...last.step.targets, ...beat.step.targets] }
+    for (const key of beat.keys) last.keys.add(key)
+  } else timeline.queue.push(beat)
+  // Far behind: the oldest reads go; a change never does.
+  while (timeline.queue.length > QUEUE_LIMIT) {
+    const index = timeline.queue.findIndex(item => item.read)
+    if (index < 0) break
+    timeline.queue.splice(index, 1)
+  }
+  timelines.set(cursorId, timeline)
+  scheduleTimelines(0)
+}
+
+function enqueueAgentStep(step: AgentFileStep): void {
+  enqueue(`thread:${step.threadId}`, stepBeat(step))
+}
+
+function enqueueAgentAction(action: AgentAction): void {
+  const state = useGraphStore.getState()
+  // Which session's cursor it moves, decided now, so it plays in that queue.
+  const id = actionCursorId(state.agentCursors, action, Date.now())
+  const named = id.startsWith('thread:') ? { ...action, threadId: id.slice('thread:'.length) } : action
+  const keys = new Set(action.targets ?? [])
+  enqueue(id, { action: named, keys, read: action.kind === 'read', write: action.kind === 'write' })
+}
+
+function scheduleTimelines(delay = 60): void {
+  if (timelineTimer && delay > 0) return
+  if (timelineTimer) window.clearTimeout(timelineTimer)
+  timelineTimer = window.setTimeout(runTimelines, delay)
+}
+
+function beatChanged(beat: Beat, since: number): boolean {
+  for (const key of beat.keys) if ((changedAt.get(key) ?? 0) >= since) return true
+  return false
+}
+
+function runTimelines(): void {
+  timelineTimer = 0
+  const now = Date.now()
+  for (const [id, timeline] of timelines) {
+    if (!timeline.playing) {
+      const beat = timeline.queue.shift()
+      if (!beat) { timelines.delete(id); continue }
+      if (beat.step) useGraphStore.getState().performAgentFileStep(beat.step)
+      else if (beat.action) useGraphStore.getState().performAgentAction(beat.action)
+      let cursor = useGraphStore.getState().agentCursors[id]
+      // Behind: it flies faster rather than skipping the flight.
+      if (cursor) {
+        const pace = timeline.queue.length > 3 ? 1.8 : timeline.queue.length > 1 ? 1.35 : 1
+        if (cursor.pace !== pace) {
+          cursor = { ...cursor, pace }
+          useGraphStore.setState({ agentCursors: { ...useGraphStore.getState().agentCursors, [id]: cursor } })
+        }
+      }
+      timeline.playing = { beat, phase: 'travel', since: now, targets: cursor?.targets ?? [], drawn: 0, tick: now }
+    }
+    const playing = timeline.playing
+    const backlog = timeline.queue.length
+    if (playing.phase === 'travel') {
+      const off = !playing.targets.length || playing.targets.includes(OFF_MAP)
+      // Landed, or nothing is drawing it (Code in front): only then does the
+      // beat show. A cursor in flight is never cut short; it flies faster.
+      const codeOpen = useSourcePreviewStore.getState().visible
+      const drawing = layerDrawing(now)
+      if (drawing) playing.drawn += now - playing.tick
+      playing.tick = now
+      const lost = drawing && !cursorInFlight(id, now) && playing.drawn > UNDRAWN_MS
+      const dark = !drawing && now - playing.since > DARK_MS
+      const undrawn = codeOpen || lost || dark
+      if (off || cursorArrived(id, playing.targets) || undrawn || playing.drawn > TRAVEL_MAX_MS) {
+        playing.phase = 'show'
+        playing.since = now
+        releaseHeldPatches()
+      }
+    }
+    if (playing.phase === 'show') {
+      // An edit stays while its file's change arrives and shows.
+      const waiting = playing.beat.write && !beatChanged(playing.beat, playing.since - 2000) && now - playing.since < SHOW_WAIT_MS
+      if (!waiting) { playing.phase = 'dwell'; playing.since = now }
+    }
+    // A card it opened on landing closes before it moves on.
+    if (playing.phase === 'dwell' && !cursorPresenting(id, now) && now - playing.since >= Math.max(DWELL_MIN_MS, DWELL_MS - backlog * 70)) timeline.playing = undefined
+  }
+  releaseHeldPatches()
+  if (timelines.size || heldPatches.length || pendingReveals.length) scheduleTimelines()
+}
+
+/** The keys a change waits on: what a beat that brings it would name. */
+function cursorChangeNodes(patch: DbGraphPatch, state: GraphState): string[] {
+  switch (patch.type) {
+    case 'file:updated': {
+      const payload = patch.payload as DbFile | FileUpdatePatch
+      if (!('file' in payload) || !payload.animate) return []
+      return [payload.file.id, pathKey(payload.file.path)].filter(Boolean)
+    }
+    case 'file:deleted': {
+      const { id } = patch.payload as FileDeletePatch
+      const file = state.files.find(candidate => candidate.id === id)
+      return [id, ...(file?.path ? [pathKey(file.path)] : [])]
+    }
+    case 'relationship:changed': {
+      const relationship = patch.payload as LivingRelationshipChange
+      if (!relationship.animate) return []
+      const origin = relationship.originId ?? relationship.src
+      const file = state.files.find(candidate => candidate.id === origin)
+      return [origin, ...(file?.path ? [pathKey(file.path)] : [])]
+    }
+    // Removed: the cursor goes to it first, then it dissolves.
+    case 'system:deleted': {
+      const { id } = patch.payload as { id: string }
+      return state.systems.some(system => system.id === id) ? [id] : []
+    }
+    default:
+      return []
+  }
+}
+
+/** What a change must stay behind: earlier held changes to the same thing. */
+function orderKeys(patch: DbGraphPatch): string[] {
+  const payload = patch.payload as Record<string, any>
+  switch (patch.type) {
+    case 'file:updated': return [('file' in payload ? payload.file : payload).id]
+    case 'file:deleted': return [payload.id]
+    case 'file:assigned': return [payload.fileId]
+    case 'relationship:changed': return [payload.originId ?? payload.src]
+    case 'system:upserted': return [payload.id]
+    case 'system:deleted': return [payload.id]
+    default: return []
+  }
+}
+
+interface HeldPatch { patch: DbGraphPatch; keys: string[]; order: string[]; since: number }
+const heldPatches: HeldPatch[] = []
+
+const activeAgents = (state: GraphState) => Object.values(state.agentCursors).filter(cursor => cursor.verb !== 'done')
+
+function holdForCursor(patch: DbGraphPatch): boolean {
+  const state = useGraphStore.getState()
+  if (state.replay) return false
+  const keys = cursorChangeNodes(patch, state)
+  const order = orderKeys(patch)
+  const behind = order.length > 0 && heldPatches.some(held => held.order.some(key => order.includes(key)))
+  if (!behind && (!keys.length || (!activeAgents(state).length && !timelines.size))) return false
+  heldPatches.push({ patch, keys, order, since: Date.now() })
+  scheduleTimelines()
+  return true
+}
+
+/** Whether a change may show: its beat has landed, or no beat will bring it. */
+function claimReady(keys: readonly string[], since: number, now: number): boolean {
+  const names = (beat: Beat) => keys.some(key => beat.keys.has(key))
+  for (const timeline of timelines.values()) {
+    if (timeline.playing && timeline.playing.phase !== 'travel' && names(timeline.playing.beat)) return true
+  }
+  const waited = now - since
+  const coming = [...timelines.values()].some(timeline =>
+    (timeline.playing?.phase === 'travel' && names(timeline.playing.beat)) || timeline.queue.some(names))
+  if (coming) return waited >= CURSOR_HOLD_MS
+  return waited >= CURSOR_CLAIM_MS || (!activeAgents(useGraphStore.getState()).length && !timelines.size)
+}
+
+// Something new on the map (a system, a file leaving the bin) cannot be held
+// back: the cursor needs it in place to fly to. It is placed at once but
+// veiled, and enters as its beat lands.
+interface PendingReveal { id: string; since: number }
+const pendingReveals: PendingReveal[] = []
+
+function applyAndVeil(patch: DbGraphPatch): void {
+  const before = useGraphStore.getState().nodeFx
+  useGraphStore.getState().applyGraphPatchNow(patch)
+  const now = Date.now()
+  for (const key of [...cursorChangeNodes(patch, useGraphStore.getState()), ...orderKeys(patch)]) changedAt.set(key, now)
+  const state = useGraphStore.getState()
+  if (state.replay || (!activeAgents(state).length && !timelines.size)) return
+  let nodeFx = state.nodeFx
+  for (const [id, fx] of Object.entries(state.nodeFx)) {
+    if (fx.kind !== 'enter' || before[id] === fx) continue
+    nodeFx = { ...nodeFx, [id]: { kind: 'veiled', key: nextFxKey() } }
+    pendingReveals.push({ id, since: now })
+  }
+  if (nodeFx !== state.nodeFx) {
+    useGraphStore.setState({ nodeFx })
+    scheduleTimelines()
+  }
+}
+
+function revealArrivals(now: number): void {
+  for (let index = pendingReveals.length - 1; index >= 0; index--) {
+    const reveal = pendingReveals[index]
+    const state = useGraphStore.getState()
+    if (state.nodeFx[reveal.id]?.kind !== 'veiled') { pendingReveals.splice(index, 1); continue }
+    if (!claimReady([reveal.id], reveal.since, now)) continue
+    pendingReveals.splice(index, 1)
+    const key = nextFxKey()
+    useGraphStore.setState({ nodeFx: { ...state.nodeFx, [reveal.id]: { kind: 'enter', key } } })
+    scheduleFxExpiry(reveal.id, key)
+  }
+}
+
+function releaseHeldPatches(): void {
+  const now = Date.now()
+  // Each thing keeps its own order; different things do not wait for each other.
+  const blocked = new Set<string>()
+  const linesFrom = new Map<string, number>()
+  for (let index = 0; index < heldPatches.length;) {
+    const held = heldPatches[index]
+    const waits = held.order.some(key => blocked.has(key)) || (held.keys.length > 0 && !claimReady(held.keys, held.since, now))
+    if (waits) {
+      for (const key of held.order) blocked.add(key)
+      index++
+      continue
+    }
+    heldPatches.splice(index, 1)
+    let patch = held.patch
+    // A burst of connection lines from one file: the first few run, the rest
+    // land quietly, so a big re-index reads as one change, not a storm.
+    if (patch.type === 'relationship:changed') {
+      const relationship = patch.payload as LivingRelationshipChange
+      const origin = relationship.originId ?? relationship.src
+      const count = (linesFrom.get(origin) ?? 0) + 1
+      linesFrom.set(origin, count)
+      if (count > LINES_PER_FILE && relationship.animate) patch = { ...patch, payload: { ...relationship, animate: false } }
+    }
+    applyAndVeil(patch)
+  }
+  revealArrivals(now)
+}
+
+onCursorArrival(() => scheduleTimelines(0))

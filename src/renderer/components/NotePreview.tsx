@@ -7,7 +7,7 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
   const { editor, author } = request
   const text = useSyncExternalStore(editor.subscribe, editor.getSnapshot)
   const closing = useSourcePreviewStore(state => state.closing?.tabId === tabId)
-  const closeButton = useRef<HTMLButtonElement>(null)
+  const preview = useRef<HTMLDivElement>(null)
   const textarea = useRef<HTMLTextAreaElement>(null)
   const editing = text.editable && text.editing
   const title = noteTitle(text.body)
@@ -18,7 +18,7 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
     if (closing && !text.dirty && !text.saving) store.closeTab(tabId)
   }, [tabId, closing, text.dirty, text.saving, store.setDirty, store.closeTab])
   useLayoutEffect(() => {
-    if (active) (editing && !text.deleted ? textarea.current : closeButton.current)?.focus()
+    if (active) (editing && !text.deleted ? textarea.current : preview.current)?.focus()
   }, [active, editing, text.deleted])
   useEffect(() => () => { if (editor.getSnapshot().editing) editor.end() }, [editor])
 
@@ -41,8 +41,6 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
         {text.editable && !text.deleted && <button className="note-preview__edit" type="button" onClick={() => editing ? editor.end() : editor.begin()}>
           {editing ? 'Preview' : 'Edit Markdown'}
         </button>}
-        <button ref={closeButton} type="button" className="note-preview__close" onClick={store.hide}
-          aria-label="Close note preview" title="Close the editor (Escape)"><InboxIcon name="close" /></button>
       </div>
     </header>
     {(text.deleted || text.conflict || text.error) && <div className="note-preview__notice" role="status">
@@ -65,7 +63,7 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
     <div className={`note-preview__body${editing ? ' note-preview__body--editing' : ''}`}>
       {editing && <label className="note-preview__source">
         <span>Markdown</span>
-        <textarea ref={textarea} aria-label="Note Markdown" value={text.body} maxLength={100000} spellCheck={false} readOnly={text.deleted}
+        <textarea ref={textarea} aria-label="Note Markdown" value={text.body} maxLength={100000} readOnly={text.deleted}
           placeholder={'# Heading\n\nWrite a note or paste a fenced code block…'}
           onChange={event => editor.change(event.target.value)}
           onBlur={() => { if (!editor.getSnapshot().error && editor.getSnapshot().dirty) void editor.flush() }}
@@ -77,7 +75,7 @@ export function NotePreview({ request, tabId, active }: { request: NotePreviewRe
       </label>}
       <div className="note-preview__paper">
         {editing && <div className="note-preview__page-label">Preview</div>}
-        <div className="note-preview__page" tabIndex={0} aria-label="Rendered note">
+        <div ref={preview} className="note-preview__page" tabIndex={0} aria-label="Rendered note">
           {text.body.trim() ? <NoteMarkdown body={text.body} links /> : <p className="note-preview__empty">This note is empty.</p>}
         </div>
       </div>

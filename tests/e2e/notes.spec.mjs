@@ -48,12 +48,21 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       return snapshot
     }
     const command = id => page.evaluate(id => window.dispatchEvent(new CustomEvent('ambio:command', { detail: id })), id)
-    const publish = note => page.evaluate(note => window.__ambioGraphStore.getState().applyDbPatch({ type: 'annotation:upserted', payload: note }), note)
+    const publishAgentNote = async result => {
+      expect(result.isError, result.text).toBe(false)
+      const { noteId, revision } = result.payload
+      // The write returns a receipt. Publish the saved note as the daemon's event payload.
+      const response = await harnessFetch(`${harness.apiBase}/api/annotations/${noteId}?workspace=demo`)
+      expect(response.ok).toBe(true)
+      const note = await response.json()
+      expect(note.revision).toBe(revision)
+      await page.evaluate(note => window.__ambioGraphStore.getState().applyDbPatch({ type: 'annotation:upserted', payload: note }), note)
+    }
     await page.reload()
     const snapshot = await nativeScene()
     const owner = page.locator(`.react-flow__node[data-id="${ownerId}"]`)
     const noteCard = id => page.locator(`.react-flow__node[data-id="note:${id}"]`)
-    const dialog = page.getByRole('dialog', { name: 'Sticky note', exact: true })
+    const dialog = page.getByRole('region', { name: 'Sticky note', exact: true })
     const canvasError = page.getByText('This view hit an error and stopped drawing.', { exact: true })
     const pane = page.locator('.react-flow__pane')
     const paneBox = await pane.boundingBox()
@@ -105,7 +114,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       await expect.poll(async () => (await read(surface)).find(note => note.id === id)?.body).toBe(body)
       await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
       await editor.waitFor({ state: 'hidden' })
-      await page.keyboard.press('Escape')
+      await command('view.map')
       await expect(dialog).toBeHidden()
     }
     const dragInside = async (id, surface) => {
@@ -131,12 +140,12 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await page.evaluate(file => window.__ambioSourcePreviewStore.getState().open({
       workspaceId: 'demo', fileId: file.id, name: file.relPath, lineStart: 1, wholeFile: true,
     }), file)
-    const fileDialog = page.getByRole('dialog', { name: /in api\/routes\.py$/ })
+    const fileDialog = page.getByRole('region', { name: /in api\/routes\.py$/ })
     await expect(fileDialog.locator('.cm-content')).toContainText('def register')
     const editorBounds = await fileDialog.boundingBox()
-    expect(editorBounds.x).toBeGreaterThan(0)
+    expect(editorBounds.x).toBe(0)
     expect(editorBounds.y).toBeGreaterThan(0)
-    await fileDialog.getByRole('button', { name: 'Close source preview' }).click()
+    await command('view.map')
 
     const snippet = 'def register(app):\n    app.get("/tasks")(list_tasks)\n    app.post("/tasks")(create_task)\n'
     const markdown = [
@@ -161,7 +170,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     })).toBe(true)
     expect(await dialog.boundingBox()).toEqual(editorBounds)
     await expect.poll(async () => (await read('floor')).find(note => note.id === first.id)?.body).toBe(markdown)
-    const tabs = dialog.getByRole('tablist', { name: 'Open files and notes' })
+    const tabs = page.getByRole('tablist', { name: 'Open files and notes' })
     await expect(tabs.getByRole('tab')).toHaveText(['routes.py', 'Request flow'])
     await tabs.getByRole('tab', { name: 'routes.py' }).click()
     await expect(fileDialog.locator('.cm-content')).toContainText('def register')
@@ -173,14 +182,14 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
     expect(await dialog.boundingBox()).toEqual(editorBounds)
     await page.screenshot({ path: testInfo.outputPath('sticky-note-reading.png') })
-    await page.mouse.click(editorBounds.x / 2, editorBounds.y + editorBounds.height / 2)
+    await command('view.map')
     await expect(dialog).toBeHidden()
     await expect(noteCard(first.id).getByRole('heading', { name: 'Request flow' })).toBeVisible()
     await expect(noteCard(first.id).locator('pre code')).toContainText('def register(app):')
     await expect(noteCard(first.id).locator('.katex')).toHaveCount(2)
     await noteCard(first.id).getByRole('article', { name: 'Sticky note' }).press('Enter')
     await expect(tabs.getByRole('tab')).toHaveCount(2)
-    await page.keyboard.press('Escape')
+    await command('view.map')
     await dragInside(first.id, 'floor')
     let secondId
     for (let index = 0; index < 2; index++) {
@@ -236,14 +245,15 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
       await route.fallback()
     })
     await editor.fill('My draft')
-    const agent = await harness.client.callTool('edit_sheet', { op: 'edit_note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
-    expect(agent.isError, agent.text).toBe(false); await publish(agent.payload); releaseDraft()
+    const agent = await harness.client.callTool('edit_sheet', { op: 'note', sheet: 'floor', noteId: first.id, revision: first.revision, body: 'Agent text' })
+    await publishAgentNote(agent)
+    releaseDraft()
     await expect(editor).toHaveValue('My draft')
     await expect(dialog.getByRole('button', { name: 'Keep my text', exact: true })).toBeVisible()
     await dialog.getByRole('button', { name: 'Keep my text', exact: true }).click()
     await expect.poll(async () => (await read('floor')).find(note => note.id === first.id)?.body).toBe('My draft')
     await dialog.getByRole('button', { name: 'Preview', exact: true }).click()
-    await page.keyboard.press('Escape')
+    await command('view.map')
     await page.getByText('Note sheet', { exact: true }).click()
     await expect(page.locator('.ambio-sheet-palette')).toBeVisible()
     await expect(owner).toBeVisible()
@@ -269,12 +279,11 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
     await dialog.getByRole('menuitem', { name: 'Open Note', exact: true }).click()
     await expect(dialog.getByText('Read-only')).toBeVisible()
     const floorEdit = await harness.client.callTool('edit_sheet', {
-      op: 'edit_note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
+      op: 'note', sheet: 'floor', noteId: first.id, revision: (await read('floor')).find(note => note.id === first.id).revision, body: '## Agent follow-up',
     })
-    expect(floorEdit.isError, floorEdit.text).toBe(false)
-    await publish(floorEdit.payload)
+    await publishAgentNote(floorEdit)
     await expect(dialog.getByRole('heading', { name: 'Agent follow-up' })).toBeVisible()
-    await page.keyboard.press('Escape')
+    await command('view.map')
     await page.screenshot({ path: 'test-results/sticky-notes-native.png' })
     await page.reload(); await nativeScene()
     await page.getByText('Note sheet', { exact: true }).click()

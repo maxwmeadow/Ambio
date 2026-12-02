@@ -1,12 +1,13 @@
 import { _electron as electron, expect, test } from '@playwright/test'
-import { skipAgentGuides } from './agentGuides'
+import { agentMenu, skipAgentGuides } from './agentGuides'
+import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 
 test('canvas inbox attaches selection, retries a lost response, and restores the reply after reload', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     const page = await app.firstWindow()
     await skipAgentGuides(page)
@@ -23,20 +24,6 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
         if (!messages.some(message => message.id === sent.id)) messages.push({ ...sent, status: 'queued', createdAt: Date.now() })
         if (loseResponse) { loseResponse = false; await route.abort('failed'); return }
         body = messages[0]
-      }
-      if (url.endsWith('/api/canvas/review')) {
-        const review = route.request().postDataJSON()
-        const message = messages.find(item => item.id === review.msgId)
-        if (message) {
-          message.review = { id: review.reviewId, decision: review.decision, note: review.note, createdAt: Date.now() }
-          message.reviews = [...(message.reviews ?? []), message.review]
-          if (review.decision === 'reopened') {
-            message.priorReplies = [...(message.priorReplies ?? []), message.reply]
-            delete message.reply
-            message.status = 'queued'
-          }
-        }
-        body = { message }
       }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
     })
@@ -59,8 +46,9 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await expect(panel).toBeVisible()
     await expect(panel.locator('.ambio-inbox__compose .ambio-inbox__chip')).toHaveCount(2)
     const textbox = panel.getByRole('textbox', { name: 'Instruction for your agent' })
+    await agentMenu(panel).choose('claude-code')
     await textbox.fill('Explain how these systems communicate.')
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(panel.getByRole('alert')).toBeVisible()
     await expect(textbox).toHaveValue('Explain how these systems communicate.')
     // Reload with an uncertain send: retain its original ID and attachments.
@@ -68,16 +56,16 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await expect(textbox).toHaveValue('Explain how these systems communicate.')
     await expect(panel.locator('.ambio-inbox__compose .ambio-inbox__chip')).toHaveCount(2)
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(textbox).toHaveValue('')
-    // Readiness is said for the chosen destination, never as MCP status.
-    // Readiness is said only when something needs the user; copying a handoff needs nothing.
+    // Readiness is said only when something needs the user; a found agent needs nothing.
     await expect(panel.getByRole('region', { name: 'Agent readiness' })).toHaveCount(0)
-    // One line says where the turn stands; the message box waits with a Stop in place of Send.
-    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Waiting for an agent.')
-    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Stop', exact: true })).toBeVisible()
-    await expect(textbox).toBeDisabled()
+    // This request lives only in the stand-in archd, so the agent cannot start on it:
+    // the turn says no agent took it and offers to start the chosen one. There is no handoff to copy.
+    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('No agent has taken this turn.')
+    await expect(panel.locator('.ambio-inbox__turn-status').getByRole('button', { name: START_STAND_IN })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toHaveCount(0)
+    await expect(textbox).toBeEnabled()
     await expect(panel.locator('.ambio-inbox__work-order')).toHaveCount(0)
     expect(sends).toHaveLength(2)
     expect(sends[0].id).toBe(sends[1].id)
@@ -92,29 +80,24 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     messages[0].sessions[0].summary = 'Explained the API boundary.'
     messages[0].reply = { body: String.raw`They communicate through the project API. Lookup changes from $O(\text{hash})$ to \(O(1)\).`, agent: 'Test agent', createdAt: Date.now(), result: { changedFiles: ['src/project-api.ts'], checks: [{ command: 'npm test', outcome: 'passed' }], remaining: ['Confirm timeout behavior'] } }
     messages[0].changes = [{ kind: 'file.updated', subjectLabel: 'project-api.ts', count: 1, at: Date.now() }]
+    messages[0].review = { id: 'saved-feedback', decision: 'reopened', note: 'Include the timeout path.', createdAt: Date.now() }
+    messages[0].priorReplies = [{ agent: 'Test agent', body: 'Earlier explanation.', createdAt: Date.now() }]
     await expect(panel.getByText('They communicate through the project API.')).toBeVisible({ timeout: 10000 })
     await expect(panel.locator('.ambio-inbox__prose .katex-html')).toHaveCount(2)
-    await panel.getByRole('button', { name: /Review result/ }).click()
+    await expect(page.getByRole('button', { name: 'Message agent', exact: true })).toBeVisible()
+    await expect(panel.getByRole('button', { name: 'View changes' })).toHaveCount(0)
+    await panel.locator('.ambio-turn__fold > summary').click()
+    await panel.getByRole('button', { name: 'Turn details', exact: true }).click()
     await expect(panel.getByText('Explained the API boundary.')).toBeVisible()
-    await expect(panel.getByText('Map changes')).toBeVisible()
-    await expect(panel.locator('.ambio-inbox__review-changes li')).toHaveText('Changed project-api.ts')
+    await expect(panel.getByText('Map changes', { exact: true })).toHaveCount(0)
     await expect(panel.getByText('Agent report')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Accept result' })).toBeVisible()
-    await panel.getByRole('button', { name: 'Request changes' }).click()
-    await panel.getByLabel('What needs to change?').fill('Include the timeout path.')
-    await panel.getByRole('button', { name: 'Reopen work order' }).click()
-    await expect(panel.locator('.ambio-inbox__turn-status')).toContainText('Changes requested, waiting for agent.')
+    await expect(panel.getByRole('button', { name: 'Accept result' })).toHaveCount(0)
+    await expect(panel.getByRole('button', { name: 'Request changes' })).toHaveCount(0)
     await expect(panel.getByText('Include the timeout path.')).toBeVisible()
-    await expect(panel.getByRole('button', { name: 'Copy handoff' })).toBeVisible()
-    messages[0].status = 'answered'
-    messages[0].reply = { body: 'The timeout path also uses the project API.', agent: 'Test agent', createdAt: Date.now() }
-    await expect(panel.getByText('The timeout path also uses the project API.')).toBeVisible({ timeout: 10000 })
-    await panel.getByRole('button', { name: /Review result/ }).click()
-    await panel.getByRole('button', { name: 'Accept result' }).click()
-    await expect(panel.getByText('Accepted', { exact: true }).first()).toBeVisible()
+    await expect(panel.getByText('Earlier submissions')).toBeVisible()
     await page.reload()
     await page.getByRole('button', { name: 'Message agent', exact: true }).click()
-    await expect(page.getByText('The timeout path also uses the project API.')).toBeVisible()
+    await expect(panel.getByText('They communicate through the project API.')).toBeVisible()
     await page.screenshot({ path: 'test-results/inbox-complete.png' })
     // A remembered sheet can disappear between sessions. Show it clearly and
     // require the user to remove it before creating a new request.
@@ -123,7 +106,7 @@ test('canvas inbox attaches selection, retries a lost response, and restores the
     await page.getByRole('button', { name: 'Message agent', exact: true }).click()
     await expect(panel.locator('.ambio-inbox__attachment')).toContainText('Sheet unavailable')
     await panel.getByRole('textbox', { name: 'Instruction for your agent' }).fill('Another task')
-    await panel.getByRole('button', { name: 'Send to inbox' }).click()
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect(panel.getByRole('alert')).toContainText('no longer available')
     expect(sends).toHaveLength(2)
     await panel.getByRole('button', { name: 'Remove attached sheet' }).click()
@@ -167,6 +150,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     const turn = panel.locator('.ambio-turn').filter({ hasText: 'The canvas is drawn by' })
     await expect(turn).toContainText('Cursor')
     await turn.getByText(/Worked for/).click()
+    await turn.getByRole('button', { name: /2 tool calls/, expanded: false }).click()
     await expect(turn.locator('.ambio-turn__step-list > li')).toHaveCount(2)
     await expect(turn.locator('.ambio-turn__step-list > li').last()).toContainText('Get architecture')
 
@@ -176,14 +160,13 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     await expect(line).toContainText(/Codex.*is working outside Ambio/)
     await expect(line).toContainText('1 step')
     await line.click()
-    const step = outside.locator('.ambio-turn__step-list > li')
+    const step = outside.locator('.ambio-turn__work > li[data-kind="tool"]')
     await expect(step).toContainText('Edit systems')
     await expect(step).toContainText('Put 2 files in Canvas Renderer')
     await step.getByRole('button', { expanded: false }).click()
     await expect(step).toContainText('"assigned": 2')
     await page.screenshot({ path: 'test-results/outside-agents.png' })
-    await step.getByRole('button', { name: 'Show on map' }).click()
-    await expect.poll(() => page.evaluate(() => (window as any).__ambioGraphStore.getState().selectedNodeId)).toBe('sys_canvas')
+    await expect(panel.getByRole('button', { name: /Show .*on map/ })).toHaveCount(0)
 
     // The old log is gone from the menus.
     expect(await page.evaluate(() => document.body.innerText.includes('Agent Log'))).toBe(false)
@@ -250,7 +233,7 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
   const appData = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-attach-appdata-'))
   const picked = path.join(appData, 'design-notes.md')
   fs.writeFileSync(picked, '# Notes')
-  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
+  const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
     // Kept files go to a scratch folder, not the real app data.
     await app.evaluate(({ app }, folder) => app.setPath('userData', folder), appData)
@@ -334,7 +317,8 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
     expect(await panel.locator('.ambio-inbox__attachments').evaluate(row => getComputedStyle(row).overflowX)).toBe('auto')
 
     // Sent, they travel as path references; the pasted text and image are files Ambio kept.
-    await panel.getByRole('button', { name: 'Send to inbox', exact: true }).click()
+    await agentMenu(panel).choose('claude-code')
+    await panel.locator('form').getByRole('button', { name: START_STAND_IN }).click()
     await expect.poll(() => sends.length).toBe(1)
     const refs: string[] = JSON.parse(sends[0].selection)
     const paths = refs.filter(ref => ref.startsWith('ambio://path/')).map(ref => decodeURIComponent(/^ambio:\/\/path\/([^?]*)/.exec(ref)![1]))

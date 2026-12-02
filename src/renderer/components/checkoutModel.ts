@@ -379,11 +379,6 @@ export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' 
   return { ...base, state: 'current', headline: 'Up to date', detail: `Nothing to pull from or push to ${upstream}.`, remote: upstream }
 }
 
-/** A path with the home folder written as ~, as terminals show it. */
-export function homePath(path: string): string {
-  return path.replace(/^(\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[\\/])/, '~')
-}
-
 export interface BranchRow {
   name: string
   /** The Floor is on it. */
@@ -391,6 +386,9 @@ export interface BranchRow {
   /** Open in another worktree: choosing it shows that checkout instead. */
   rootId?: string
   worktreePath?: string
+  /** Only on a remote: its remote-tracking branch, and the remote's name. */
+  remote?: string
+  onRemote?: string
   upstream?: string
   gone: boolean
   ahead: number
@@ -401,7 +399,8 @@ export interface BranchRow {
 
 /**
  * The branch menu's list (docs/GIT_WORKFLOW.md "Switching branches"): the
- * Floor's branch first, then the rest most recently committed first, narrowed
+ * Floor's branch first, then the rest most recently committed first, local
+ * branches before those only on a remote, narrowed
  * by what was typed. What was typed is offered as a new branch unless a branch
  * already has that name; spaces become dashes, as Git allows none.
  */
@@ -419,6 +418,7 @@ export function buildBranchRows(
       return {
         name: branch.name, current, rootId: current ? undefined : branch.rootId,
         ...(branch.worktreePath ? { worktreePath: branch.worktreePath } : {}),
+        ...(branch.remote ? { remote: branch.remote, onRemote: branch.remote.slice(0, -(branch.name.length + 1)) } : {}),
         upstream: branch.upstream, gone: !!branch.gone, ahead: branch.ahead ?? 0, behind: branch.behind ?? 0,
         last: [branch.committedAt ? timeAgo(branch.committedAt, now) : '', branch.subject ?? ''].filter(Boolean).join(', '),
       }

@@ -7,13 +7,274 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- The first time you open Ambio, it opens Harbor, a small sample project with
-  its map already made, and offers a Getting Started tour. Each stop explains
-  one part of Ambio (the map, sheets, your agent, reviewing proposals and
-  changes, infrastructure, investigations and more) and lets you try it right
-  there, without touching your own code. Page through at your own pace; it is
-  always in Help, and Start Tutorial Over resets Harbor. It replaces the old
-  setup guide.
+- Scanning code leaves architecture to agents and explicit map edits. Upgrading
+  clears unconfirmed automatic groups and keeps indexed files and authored systems.
+- The map stays smooth while agents work. An agent's edits no longer send the
+  map back to "Preparing map", a file that changes redraws only its own card,
+  and the agent panel no longer re-renders the whole conversation on every
+  save. Agent cursors, and the file cards they open, now play one step at a
+  time, and panning the map never moves them.
+- An agent's changes now appear where its cursor is: it flies to the file it
+  edits or creates and the system it adds, and the change shows as it lands,
+  with its new connections running out from there. Files no longer carry a
+  change label or a coloured dot; the cursor says what the agent is doing.
+- Agent cursors set out from their session's square on the strip and fly back
+  into it when the turn ends. Their tag names the conversation, says what
+  they are doing in one phrase and, while they think, what they are thinking
+  or running. The trail follows the cursor, the endless ping is gone, and no
+  line is drawn between files hidden inside a closed system.
+- The Properties panel now sits beside the agent panel instead of under it,
+  and the map's minimap, zoom controls and agent strip move aside for it. A
+  link to something on the map in a chat reply just takes you there; open
+  Properties from the right-click menu.
+- Pin a conversation to the agent strip so it stays, remove one you are done
+  with, or bring an older one back: right-click its square, or use the
+  conversation's menu in the agent panel. The strip itself is redrawn in
+  Ambio's paper style, says under each square whether it is working, ready
+  or asking, and its card says what the conversation is doing right now.
+- The agent that mapped your project no longer shows up as a conversation or
+  lingers on the map once mapping is done.
+- Opening or creating a project from Ambio's home screen, Open Folder or Open
+  Recent goes through mapping again. Opening a file or folder from your file
+  manager or the command line still starts straight in Code.
+- Every branch has its own map. An agent working on a branch or in its own
+  worktree changes that branch's map, not main's, and its map still picks up
+  what changes on main. When the branch's code is merged, its map comes with
+  it: changes land as ordinary edits you can review and undo, and the few
+  that clash with yours wait for you to pick a side.
+- A strip beside the map shows every agent session at once: who is working,
+  who needs you (with a count), whose reply is ready, and which branch each
+  is on. Click a session to open it; if it works on another branch, the map
+  switches to that branch's map without losing your place. The strip stays
+  when you fold the agent panel away, so the map can take the whole window.
+- Other branches' work shows on the systems it touches, in the colour of the
+  agent working there; click it to see that branch's map. Each agent's cursor
+  appears on its own branch's map.
+- Run as many agents at once as you like: several Ambio chat conversations and
+  other agents can all work in the same project, side by side.
+- You can watch agents work on the map. Every agent at work has a cursor in
+  its own colour, with its name and what it is doing, that glides to each
+  file it reads or changes. A file read inside collapsed systems lifts out
+  where you can see it, and an agent working off screen waits at the edge of
+  the map until you click it to go there. A file changed inside a collapsed
+  system is lifted out the same way, showing what was done to it, instead of
+  being outlined where it hides.
+- Map changes come alive as they happen. A renamed system flips its letters
+  over to the new name like a departures board, a system or file moved elsewhere glides there and its new home
+  pulses, and a removed system dissolves. Reduced motion turns this off.
+
+- Opening an entry in Review Changes now frames and highlights everything it
+  changed, not just its first change. Choose one change to focus on it.
+
+- Automatically placed Floor systems fit their contents when nested, and new
+  empty systems start compact. The layout stays consistent after refresh.
+
+- The Floor updates immediately when an agent nests a system. Previously
+  placed systems move into their new parent.
+
+- Review Changes reads each map change as a sentence, such as "Moved
+  routes.test.js to HTTP Interface", with where it came from underneath. A
+  removed system no longer says "ungrouped"; it says what moved out of it, or
+  nothing when it was empty.
+
+- Source Control shows a cleaner branch header and larger change rows.
+  System names are in file tooltips, the commit box grows as you type,
+  and Open in editor takes you to Ambio’s Code workspace.
+- Agents and the canvas agree on Unsorted from the first indexed file.
+  Assigning files to a system updates the bin immediately. An architecture
+  system can use the same name as a Git repository.
+
+- Removed the Hot and Active file badges, heat borders, and Churn readout.
+  Use Review Changes to revisit recorded edits.
+
+- Reopening a CLI conversation after choosing Ambio chat restores the CLI
+  client and clears the incorrect “Choose an agent” warning.
+
+- Ambio chat uses the shared composer menu with Client, Connection, and
+  Model rows. Manage ChatGPT subscriptions, usage, and API keys in
+  Settings → Connections.
+
+- Ambio starts with a smaller bundle, loads recent project summaries in the
+  background, and avoids redundant map work when reopening a project. Projects
+  also open when Ambio’s preferred service ports are already in use.
+
+- Pan with the arrow keys after clicking empty canvas or tabbing to the canvas.
+
+- Drag a Message Agent or Terminal divider near the halfway or two-thirds mark
+  to snap it into place. The edge pulses as it snaps. Conversation text and
+  terminal rows fit the new width when you release the divider.
+
+- Use the sidebar button in the Drawings header to make room for the canvas.
+  Infrastructure stays accessible at the left edge and can open on its own.
+
+- Fixed background Git commands flashing console windows when Ambio gains focus on Windows.
+
+- Open Message Agent and Terminal side by side in Map or Code and resize and
+  close them independently. Their headers share the same height and action
+  icons. Terminal can narrow to 180 px and keeps scrollback without a visible
+  vertical scrollbar.
+
+- The toolbar project title keeps its clean readout look with a subtle hover
+  highlight, only lists other projects in the switcher, and closes cleanly when
+  clicked again.
+
+- Model thinking summaries in Ambio chat and Codex now render as plain prose
+  without bold formatting or `**` markers.
+
+- Click the minimap to jump to an area, drag to pan, or scroll over an area to
+  zoom there. Arrow keys pan when the minimap has focus.
+
+- Removed the `AI` badge and file count chip from system folder tabs so more
+  room goes to the system name.
+
+- Styled the browser sign-in confirmation page for Ambio chat's ChatGPT
+  connection with Ambio branding, light and dark theme support, and clear
+  return-to-Ambio instructions for both completed and cancelled sign-ins.
+
+- Fixed Ambio setup and connection repair for Claude Desktop's current Windows
+  data folder. Agents connected to a development build can also start the
+  backend while Ambio is closed.
+  Ambio now also refreshes existing JetBrains and known workspace entries so
+  they can start the backend the same way.
+
+- Simplified the Drawings header by removing the sheet count.
+
+- Click the project name in the toolbar to switch projects from Map or Code.
+
+- Dictate messages with the microphone beside Send. A waveform shows your
+  microphone input while words appear in the draft. Stop brings back the
+  composer immediately while Ambio recognizes the last words on your device.
+  Use /worktree to start an eligible new conversation in its own checkout.
+- When a system or file leaves a frame, the members Ambio placed close up
+  behind it and the frame tightens around what is left, so no empty hole
+  remains. Anything you placed or sized yourself stays exactly where it is,
+  and Undo puts everything back.
+
+- Fixed a brief flash of reply text while the Working timeline closes.
+
+- Agent turns open their Working timeline automatically and show thinking
+  inline. When the turn finishes, the timeline closes before the reply appears.
+
+- The map keeps the same spot centered at the current zoom when you open,
+  close, or resize the Message Agent and Terminal sidebars.
+
+- Messages to an agent no longer have an Ask, Propose or Build choice. Write
+  what you want and the agent works out whether to answer, plan or make the
+  change; how much it may do is set by its access level. Type /plan to have it
+  plan first and wait for your go-ahead, for that message only.
+
+- Open folders directly in Code and map them later. The unmapped Floor keeps
+  indexed source in Unsorted and offers Map Project.
+- Open UTF-8 files directly in Ambio from File → Open File, the command line,
+  desktop drops or the desktop’s Open With menu. Code browses project files on
+  disk and opens loose files in standalone tabs. On Linux, enable Desktop
+  integration in the AppImage’s Advanced settings to add Ambio to Open With.
+
+- Ambio chat now reads your project's `AGENTS.md`, `CLAUDE.md`, or `CONTEXT.md`
+  and keeps its built-in coding guidance, so a new conversation starts out
+  knowing how the project works.
+
+- Opening an empty sheet while the Floor is still framing no longer leaves
+  the camera waiting on the old view.
+
+- Agents use far fewer tokens when adding infrastructure. They search the
+  service catalog instead of reading all of it, and a mistyped service gets
+  the closest matches back.
+
+- Live agent activity shows each thought and group of tool calls in order.
+  Running calls stay visible as the agent moves between thinking and tools.
+
+- Finished agent turns show one reply and one activity disclosure. Open
+  **Worked for…** to see thinking, progress updates and tool calls in order.
+  Consecutive calls fold together. This also applies to Ambio chat and
+  Copilot CLI's print fallback.
+
+- Message agent drops per-turn Accept result and Request changes controls.
+  Send feedback as a follow-up in the conversation. Turn details still show
+  sent sheet comparisons and saved feedback.
+
+- Antigravity reasoning appears as it streams. Running tool calls shimmer in
+  Message agent, including long calls with no output yet.
+
+- Message agent uses one button for Send and Stop. CLI turns show Starting as
+  soon as you send. During a turn, Send queues the follow-up below the agent's
+  activity. Use Steer now on the queued message to send it immediately.
+  Stopped turns keep their messages and activity. Review Changes shows what
+  changed across turns.
+
+- In Message agent, thinking and tool details start collapsed for every agent.
+  A subtle highlight passes through the live activity text. Click the summary to open the details.
+
+- Claude Code, Codex, and Antigravity sign-in controls now fit their agent
+  guides, Settings cards, and failed turns.
+
+- Sign in to Codex with ChatGPT from Ambio. The same account works in the terminal.
+- Sign in to Antigravity with Google from Ambio.
+- Sign in to Claude Code from Settings → Agents, its guide, or a failed turn.
+  The sign-in is shared with Claude Code in your terminal.
+- Ambio is now open source under the Mozilla Public License 2.0 instead of
+  the GNU AGPL v3.0.
+
+- The branch list also shows branches that are only on GitHub or another
+  remote, marked "on origin". Choosing one checks it out on this computer
+  and switches the Floor to it. The list updates when Ambio finishes
+  checking the remote, and branches deleted there drop out of it.
+
+- Review Changes is now a history you can look back on whenever you want,
+  instead of a list to work through. Each agent turn shows what it changed on
+  the map and in the code, including edits made by scripts, and opening a file
+  shows its diff in Code. Commits and uncommitted work are listed too. It opens
+  in Map and in Code, and nothing needs to be marked reviewed.
+- Search the project stays beside Terminal in both Map and Code and searches
+  the whole project from either view.
+
+- Code fills the workspace with a resizable Systems / Files explorer, a single
+  tab strip above the editor and a status bar below. Switch between Map and Code
+  while keeping your edits, terminal sessions and agent conversation open.
+  Right-click source to save, ask an agent about it or show it on the map.
+
+- Mapping puts your whole app on the host that deploys it. When Railway
+  or a similar host builds and serves the project, every part it ships now
+  goes inside it, frontend included, not just the server.
+
+- Agent reasoning and tool details show inputs, outputs and changes without
+  Show on map buttons.
+
+- An agent's turn no longer jumps around as it starts answering. Its steps
+  ease shut instead of snapping closed, and they fold away as soon as the
+  answer arrives, rather than springing back open under the answer until the
+  run ends.
+
+- Every piece of infrastructure now has a profile that you and your agent
+  fill together: a database's tables and schema, a host's services and the
+  variables to set, a queue's topics. Each type has its own, and providers add
+  what is particular to them, such as an Azure tenant or a DynamoDB partition
+  key. Plan a resource before it exists, see who wrote each detail, and keep
+  what you wrote when the code changes.
+
+- Agents Ambio runs start on your request straight away. Claude Code, Codex,
+  Antigravity, Copilot, Devin, Grok, Muse, Cursor and Ambio chat are given your
+  message, attachments, sheet and the conversation so far, with no work-order
+  ID to look up first, and their answer is what they write. This saves a few
+  steps and tokens on every turn, and no more invented "checks" under Details.
+- Agents in other apps, such as Claude Desktop, Cursor or VS Code, are asked in
+  those apps. They keep Ambio's tools, and the map updates beside them as they
+  work. Message agent no longer copies handoffs or sends to watching sessions.
+- Deleting a sheet or discarding an unfinished architecture draft opens an
+  Ambio confirmation dialog with Cancel focused first.
+- Text boxes, including Message agent, check spelling as you type. Right-click
+  for corrections and editing actions in Ambio's own menu style.
+- The Floor pings as Ambio chat and connected agents read files, including
+  files inside collapsed systems. Read pulses trace the node's outline in
+  blueprint ink. Activity labels shrink to a dot, then an outline, as their
+  target gets smaller. Click a label or dot to open the conversation step.
+  Disk changes animate where they happen.
+
+- Getting Started opens Harbor, a sample project. Move a file on the Floor,
+  send a practice message and watch the agent cursor, then approve a proposed
+  system. The tour also shows Code, sheets, Review Changes, Source Control,
+  infrastructure and investigations. Open it again from Help, or choose
+  Start Tutorial Over to reset Harbor.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN
@@ -55,7 +316,8 @@ in the app as "What's New" after updating, so write it for users.
   runs, or dismiss it and its systems stay on the map without it.
 - The home screen scrolls when your recent projects do not fit the window, a
   project's actions menu opens upward near the bottom of the window, and
-  opening it no longer shifts the screen.
+  searching projects keeps the screen steady without layout shift when the
+  list empties.
 - When an agent finishes mapping, setup unrolls a blueprint of the map and
   stamps it, with how many systems were proposed, who mapped them and how long
   it took, right above the button that opens the review.
@@ -79,6 +341,9 @@ in the app as "What's New" after updating, so write it for users.
   repository into a folder you choose and take you straight to project setup.
   The clone dialog shows when downloading starts and displays Git’s percentage
   when available.
+- Build replies complete automatically. Message Agent counts unread replies,
+  and View changes opens available code edits and map changes when you want
+  to inspect them. Checks-only replies keep their details in the conversation.
 - Type /usage to see how much of your agent's plan limits you have used and when
   they reset, or /usage-all for every installed agent at once: Claude Code, Codex and Antigravity read directly, Devin and Cursor
   from their own /usage, and where Copilot, Grok and Muse show theirs. A limit

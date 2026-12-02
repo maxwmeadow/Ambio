@@ -3,20 +3,33 @@ import type { MapBackup, ProjectConfig, TrashedProject, WsMessage } from '../src
 import type { AppSettings } from '../src/shared/appSettings'
 import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
-import type { CommandId, SystemRole } from '../src/shared/appMenu'
+import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
+import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
 import type { AgentCommand } from '../src/shared/agentCommands'
+import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
+import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
+import type { DesktopIntegrationStatus } from './desktopIntegration'
 import type { ConnectionTestResult } from './agentConnectionTest'
 
 export type { ConnectionCheck, ConnectionTestResult } from './agentConnectionTest'
 import type { ChatProvider, ChatProviderInput, ChatConnectionTest, ChatConversation, ChatSnapshot, ChatSendInput } from '../src/shared/agentChat'
 import type { ChatGPTState, ChatGPTModel } from '../src/shared/chatgpt'
+import type { ChangedFile, HistoryFileVersions, HistoryList, HistorySource } from '../src/shared/changeHistory'
 
 // Expose a safe API to the renderer process
 contextBridge.exposeInMainWorld('ambio', {
+  dictation: {
+    begin: id => ipcRenderer.invoke('dictation:begin', id),
+    captured: id => ipcRenderer.invoke('dictation:captured', id),
+    preview: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:preview', id, samples, vocabulary),
+    transcribe: (id, samples, vocabulary) => ipcRenderer.invoke('dictation:transcribe', id, samples, vocabulary),
+    cancel: id => ipcRenderer.invoke('dictation:cancel', id),
+  } satisfies DictationBridge,
   terminal: {
     profiles: () => ipcRenderer.invoke('terminal:profiles'),
     locateProfile: () => ipcRenderer.invoke('terminal:locate-profile'),
@@ -32,6 +45,18 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => ipcRenderer.removeListener('terminal:event', handler)
     },
   } satisfies TerminalBridge,
+  agentSignIn: {
+    status: (hostId: AgentSignInHost): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:status', hostId),
+    start: (hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState> => ipcRenderer.invoke('agent-sign-in:start', hostId, method),
+    submitCode: (hostId: AgentSignInHost, code: string): Promise<void> => ipcRenderer.invoke('agent-sign-in:submit-code', hostId, code),
+    cancel: (hostId: AgentSignInHost): Promise<void> => ipcRenderer.invoke('agent-sign-in:cancel', hostId),
+    signOut: (hostId: AgentSignInHost): Promise<void> => ipcRenderer.invoke('agent-sign-in:sign-out', hostId),
+    onChanged: (callback: (state: AgentSignInState) => void) => {
+      const listener = (_event: Electron.IpcRendererEvent, state: AgentSignInState) => callback(state)
+      ipcRenderer.on('agent-sign-in:changed', listener)
+      return () => ipcRenderer.removeListener('agent-sign-in:changed', listener)
+    },
+  },
   getChatGPTState: (): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:state'),
   signInChatGPT: (id?: string): Promise<ChatGPTState> => ipcRenderer.invoke('chatgpt:sign-in', id),
   cancelChatGPTSignIn: (): Promise<void> => ipcRenderer.invoke('chatgpt:cancel-sign-in'),
@@ -44,11 +69,30 @@ contextBridge.exposeInMainWorld('ambio', {
   saveChatProvider: (input: ChatProviderInput): Promise<ChatProvider> => ipcRenderer.invoke('chat:provider-save', input),
   testChatProvider: (input: ChatProviderInput): Promise<ChatConnectionTest> => ipcRenderer.invoke('chat:provider-test', input),
   removeChatProvider: (id: string): Promise<void> => ipcRenderer.invoke('chat:provider-remove', id),
+  changeHistory: (workspaceId: string): Promise<HistoryList> => ipcRenderer.invoke('history:list', workspaceId),
+  onChangeHistory: (callback: (workspaceId: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
+    ipcRenderer.on('history:changed', listener)
+    return () => ipcRenderer.removeListener('history:changed', listener)
+  },
+  changeHistoryFiles: (workspaceId: string, source: HistorySource): Promise<ChangedFile[]> => ipcRenderer.invoke('history:files', workspaceId, source),
+  changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> => ipcRenderer.invoke('history:versions', workspaceId, source, path, previousPath),
+  conversationTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:conversation-titles', workspaceId),
+  onConversationTitles: (callback: (workspaceId: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
+    ipcRenderer.on('agent:conversation-titles', listener)
+    return () => ipcRenderer.removeListener('agent:conversation-titles', listener)
+  },
   deleteChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:delete', id),
   chatConversations: (workspaceId: string, mappingAttemptId?: string): Promise<ChatConversation[]> => ipcRenderer.invoke('chat:list', workspaceId, mappingAttemptId),
   createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string): Promise<ChatConversation> => ipcRenderer.invoke('chat:create', workspaceId, providerId, model, mappingAttemptId),
   chatSnapshot: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:snapshot', id),
   cachedChat: (id: string): Promise<ChatSnapshot> => ipcRenderer.invoke('chat:cached', id),
+  onAgentFileStep: (callback: (step: AgentFileStep) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, step: AgentFileStep) => callback(step)
+    ipcRenderer.on('agent:file-step', listener)
+    return () => ipcRenderer.removeListener('agent:file-step', listener)
+  },
   sendChat: (input: ChatSendInput): Promise<void> => ipcRenderer.invoke('chat:send', input),
   stopChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:stop', id),
   approveChat: (id: string, requestId: string, allow: boolean): Promise<void> => ipcRenderer.invoke('chat:approve', id, requestId, allow),
@@ -81,6 +125,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   listRecentProjects: (): Promise<ProjectConfig[]> =>
     ipcRenderer.invoke('project:list-recent'),
+  getRecentProject: (id: string): Promise<ProjectConfig | null> => ipcRenderer.invoke('project:get-recent', id),
 
   removeProject: (projectId: string): Promise<void> =>
     ipcRenderer.invoke('project:remove', projectId),
@@ -244,13 +289,17 @@ contextBridge.exposeInMainWorld('ambio', {
   pasteIntoFocus: (): Promise<void> => ipcRenderer.invoke('clipboard:paste'),
 
   // Opening from outside: `ambio .`, dock drops, links, dropped folders.
-  takeOpenRequest: (): Promise<ProjectConfig | null> => ipcRenderer.invoke('app:take-open-request'),
+  takeOpenRequest: (): Promise<EditorOpenRequest[]> => ipcRenderer.invoke('app:take-open-request'),
   onOpenRequest: (callback: () => void) => {
     const handler = () => callback()
     ipcRenderer.on('app:open-request', handler)
     return () => { ipcRenderer.removeListener('app:open-request', handler) }
   },
-  openPath: (path: string): Promise<void> => ipcRenderer.invoke('app:open-path', path),
+  openEditorFiles: (): Promise<void> => ipcRenderer.invoke('editor:open-dialog'),
+  openDroppedFiles: (files: File[]): Promise<void> => ipcRenderer.invoke('editor:open-dropped', files.map(file => webUtils.getPathForFile(file)).filter(Boolean)),
+  listEditorDirectory: (workspaceId: string, directory: string): Promise<EditorDirectoryEntry[]> => ipcRenderer.invoke('editor:list', workspaceId, directory),
+  readEditorFile: (workspaceId: string, file: EditorFile): Promise<FileSource> => ipcRenderer.invoke('editor:read', workspaceId, file),
+  saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string): Promise<SaveSourceResult> => ipcRenderer.invoke('editor:save', workspaceId, file, content, hash),
   /** The filesystem path of a dropped File (Electron no longer puts it on File). */
   pathForFile: (file: File): string => webUtils.getPathForFile(file),
   saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }): Promise<Attachment> =>
@@ -262,6 +311,7 @@ contextBridge.exposeInMainWorld('ambio', {
   listAgentCommands: (workspaceId: string, hostId: string): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId),
   listAgentUsage: (hostId?: string): Promise<ClientUsage[]> => ipcRenderer.invoke('agent:usage', hostId),
   installCli: (): Promise<{ ok: boolean; path?: string; manual?: string; detail: string }> => ipcRenderer.invoke('cli:install'),
+  desktopIntegration: (enabled?: boolean): Promise<DesktopIntegrationStatus> => ipcRenderer.invoke('app:desktop-integration', enabled),
   takeWhatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:take-whats-new'),
   whatsNew: (): Promise<{ version: string; notes: string } | null> => ipcRenderer.invoke('app:whats-new'),
   clearAllData: (): Promise<boolean> => ipcRenderer.invoke('app:clear-all-data'),
@@ -276,6 +326,12 @@ contextBridge.exposeInMainWorld('ambio', {
   // Menus and commands
   setMenuState: (state: { projectOpen: boolean }): Promise<void> => ipcRenderer.invoke('menu:state', state),
   runMenuRole: (role: SystemRole): Promise<void> => ipcRenderer.invoke('menu:role', role),
+  onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, menu: NativeTextFieldMenu) => callback(menu)
+    ipcRenderer.on('text-menu:open', handler)
+    return () => { ipcRenderer.removeListener('text-menu:open', handler) }
+  },
+  applySpelling: (id: number, suggestion?: string): Promise<void> => ipcRenderer.invoke('text-menu:spelling', id, suggestion),
   developerMenuEnabled: (): Promise<boolean> => ipcRenderer.invoke('menu:developer'),
   onMenuCommand: (callback: (id: CommandId) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, id: CommandId) => callback(id)
@@ -301,6 +357,7 @@ contextBridge.exposeInMainWorld('ambio', {
 
   // archd's ports: read once at startup, then pushed when they change.
   archdPortsSync: (): { api: number; ws: number; runtime: number } => ipcRenderer.sendSync('archd:ports-sync'),
+  waitForArchdPorts: (): Promise<{ api: number; ws: number; runtime: number } | null> => ipcRenderer.invoke('archd:ports-ready'),
   onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, ports: { api: number; ws: number; runtime: number }) => callback(ports)
     ipcRenderer.on('archd:ports', handler)
@@ -408,6 +465,14 @@ declare global {
   interface Window {
     ambio: {
       terminal: TerminalBridge
+      agentSignIn: {
+        status(hostId: AgentSignInHost): Promise<AgentSignInState>
+        start(hostId: AgentSignInHost, method?: 'device-code'): Promise<AgentSignInState>
+        submitCode(hostId: AgentSignInHost, code: string): Promise<void>
+        cancel(hostId: AgentSignInHost): Promise<void>
+        signOut(hostId: AgentSignInHost): Promise<void>
+        onChanged(callback: (state: AgentSignInState) => void): () => void
+      }
       getChatGPTState: () => Promise<ChatGPTState>
       signInChatGPT: (id?: string) => Promise<ChatGPTState>
       cancelChatGPTSignIn: () => Promise<void>
@@ -417,13 +482,25 @@ declare global {
       selectChatGPTModel: (slug: string) => Promise<ChatGPTState>
       manageChatGPTUsage: () => Promise<void>
       chatProviders: () => Promise<ChatProvider[]>
+      dictation: DictationBridge
       saveChatProvider: (input: ChatProviderInput) => Promise<ChatProvider>
       testChatProvider: (input: ChatProviderInput) => Promise<ChatConnectionTest>
       removeChatProvider: (id: string) => Promise<void>
+      /** Review Changes: agent turns, commits and uncommitted work in the Floor's checkout. */
+      changeHistory: (workspaceId: string) => Promise<HistoryList>
+      /** An agent turn started or ended in this project. */
+      onChangeHistory: (callback: (workspaceId: string) => void) => () => void
+      changeHistoryFiles: (workspaceId: string, source: HistorySource) => Promise<ChangedFile[]>
+      changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string) => Promise<HistoryFileVersions>
+      /** What agents named this project's conversations, by conversation id. */
+      conversationTitles: (workspaceId: string) => Promise<Record<string, string>>
+      /** An agent named one of this project's conversations. */
+      onConversationTitles: (callback: (workspaceId: string) => void) => () => void
       deleteChat: (id: string) => Promise<void>
       chatConversations: (workspaceId: string, mappingAttemptId?: string) => Promise<ChatConversation[]>
       createChat: (workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => Promise<ChatConversation>
       chatSnapshot: (id: string) => Promise<ChatSnapshot>
+      onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
       sendChat: (input: ChatSendInput) => Promise<void>
       stopChat: (id: string) => Promise<void>
@@ -435,6 +512,7 @@ declare global {
       chooseDirectory: (purpose?: 'clone') => Promise<string | null>
       createProject: (parentDir: string, name: string) => Promise<ProjectConfig>
       listRecentProjects: () => Promise<ProjectConfig[]>
+      getRecentProject: (id: string) => Promise<ProjectConfig | null>
       removeProject: (projectId: string) => Promise<void>
       relocateProject: (projectId: string) => Promise<ProjectConfig | null>
       listTrash: () => Promise<TrashedProject[]>
@@ -490,6 +568,7 @@ declare global {
       onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
       onArchdStatus: (callback: (status: ArchdStatus) => void) => () => void
       archdPortsSync: () => { api: number; ws: number; runtime: number }
+      waitForArchdPorts: () => Promise<{ api: number; ws: number; runtime: number } | null>
       onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => () => void
       restartArchd: () => Promise<void>
       uninstallAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
@@ -509,9 +588,13 @@ declare global {
       onOpenRecent: (callback: (projectId: string) => void) => () => void
       copyText: (text: string) => Promise<void>
       pasteIntoFocus: () => Promise<void>
-      takeOpenRequest: () => Promise<ProjectConfig | null>
+      takeOpenRequest: () => Promise<EditorOpenRequest[]>
       onOpenRequest: (callback: () => void) => () => void
-      openPath: (path: string) => Promise<void>
+      openEditorFiles: () => Promise<void>
+      openDroppedFiles: (files: File[]) => Promise<void>
+      listEditorDirectory: (workspaceId: string, directory: string) => Promise<EditorDirectoryEntry[]>
+      readEditorFile: (workspaceId: string, file: EditorFile) => Promise<FileSource>
+      saveEditorFile: (workspaceId: string, file: EditorFile, content: string, hash: string) => Promise<SaveSourceResult>
       pathForFile: (file: File) => string
       saveAttachment: (workspaceId: string, input: { kind: 'text'; text: string } | { kind: 'image'; bytes: Uint8Array; type: string; name?: string }) => Promise<Attachment>
       describeAttachments: (paths: string[]) => Promise<Attachment[]>
@@ -521,12 +604,15 @@ declare global {
       listAgentCommands: (workspaceId: string, hostId: string) => Promise<AgentCommand[]>
       listAgentUsage: (hostId?: string) => Promise<ClientUsage[]>
       installCli: () => Promise<{ ok: boolean; path?: string; manual?: string; detail: string }>
+      desktopIntegration: (enabled?: boolean) => Promise<DesktopIntegrationStatus>
       takeWhatsNew: () => Promise<{ version: string; notes: string } | null>
       whatsNew: () => Promise<{ version: string; notes: string } | null>
       clearAllData: () => Promise<boolean>
       notify: (notice: { title: string; body: string; tag: string; workspaceId?: string; threadId?: string }) => Promise<boolean>
       setMenuState: (state: { projectOpen: boolean }) => Promise<void>
       runMenuRole: (role: SystemRole) => Promise<void>
+      onTextFieldMenu: (callback: (menu: NativeTextFieldMenu) => void) => () => void
+      applySpelling: (id: number, suggestion?: string) => Promise<void>
       developerMenuEnabled: () => Promise<boolean>
       onOpenConversation: (callback: (target: { workspaceId: string; threadId: string }) => void) => () => void
       onMenuCommand: (callback: (id: CommandId) => void) => () => void

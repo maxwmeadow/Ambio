@@ -35,7 +35,7 @@ const INSETS: Record<ShellShape, { top: number; right: number; bottom: number; l
   note:     { top: 0,  right: 0,  bottom: 0,  left: 0 },   // dog-ear lives in a corner
 }
 
-function shellPath(shape: ShellShape, w: number, h: number): string {
+export function shellPath(shape: ShellShape, w: number, h: number): string {
   switch (shape) {
     case 'classbox': {
       // The class silhouette: chamfered top corners - the compartment box
@@ -78,10 +78,8 @@ function cylinderRimPath(w: number): string {
 // layout engine (file cards in the grid): absolutely fills the parent and
 // draws the shell path behind existing content. Parent must be
 // position:relative with its own background suppressed.
-// Chrome spec (design consult, 2026-07): one drop-shadow for every card
-// shape; accent/heat expressed as a PERIMETER stroke color shift (quiet =
-// hairline, hot/selected = full accent), never an asymmetric bar glued to
-// one edge - the silhouette IS the highlight surface.
+// A card uses the same drop shadow for every shape. Highlighting follows the
+// perimeter of the silhouette.
 // Hard warm-gray offset shadow - a card pinned to the parchment board, never
 // a soft black glow (which muddies on a light surface). Mirrors the mockup's
 // `3px 3px 0` material pass.
@@ -89,7 +87,7 @@ export const CARD_SHADOW = 'drop-shadow(3px 3px 0 rgba(86,91,85,0.38))'
 
 export function ShapeBackdrop({
   shape, stroke, strokeWidth = 1, dashed, fill = 'var(--bg-surface)',
-  stock = 'paper', headBand, headBandOpacity = 1, width, height,
+  stock = 'paper', headBand, headBandOpacity = 1, width, height, children,
 }: {
   shape: ShellShape
   stroke: string
@@ -105,6 +103,7 @@ export function ShapeBackdrop({
   headBandOpacity?: number
   width?: number
   height?: number
+  children?: React.ReactNode
 }) {
   const clipId = React.useId()
   const ref = useRef<SVGSVGElement>(null)
@@ -201,6 +200,7 @@ export function ShapeBackdrop({
         <path ref={rimRef} d={cylinderRimPath(initialW)} fill="none" stroke={stroke} strokeWidth={strokeWidth}
           strokeDasharray={dashed ? '6 4' : undefined} style={{ transition: 'stroke 0.2s ease' }} />
       )}
+      {children}
     </svg>
   )
 }

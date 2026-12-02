@@ -17,15 +17,16 @@ const agentLabel = (hosts: readonly DeliveryHost[], agent: string) =>
  * watching Ambio): its Ambio calls are its steps, in the same card as a turn
  * Ambio ran.
  */
-export function OutsideAgentTurn({ agent, actions, working, answer, hosts }: {
+export function OutsideAgentTurn({ agent, actions, working, answer, hosts, footer }: {
   agent: string
   actions: readonly AgentAction[]
   working: boolean
   answer?: { text: string; onCopy?: () => void; copied?: boolean }
   hosts: readonly DeliveryHost[]
+  footer?: React.ReactNode
 }) {
   return <AgentTurnCard agent={agentLabel(hosts, agent)} working={working} startedAt={actions[0]?.ts} lastAt={actions.at(-1)?.ts}
-    items={actions.map(actionWorkItem)} answer={answer} />
+    items={actions.map(actionWorkItem)} answer={answer} footer={footer} />
 }
 
 /**

@@ -30,7 +30,7 @@ async function fixture(t, options = {}) {
       return Buffer.concat([decipher.update(data.subarray(28)), decipher.final()]).toString()
     },
   }
-  const opened = [], requests = []
+  const opened = [], requests = [], callbacks = []
   let url
   const controls = { scopes, subject: 'user-1', expires: 3600, failToken: false, failKeys: false, revoked: true, refreshIdentity: false, ...options }
   const idToken = async (clientId, nonce) => new SignJWT({ email: 'same@example.com', ...(nonce ? { nonce } : {}) })
@@ -71,17 +71,20 @@ async function fixture(t, options = {}) {
     assert.equal(callback.hostname, '127.0.0.1')
     if (controls.cancel) { auth.cancelSignIn(); return }
     callback.search = new URLSearchParams({ state: 'wrong', code: 'authorization-code', client_id: controls.clientId ?? 'oaiapp_one' })
-    assert.equal((await fetch(callback)).status, 400, 'an unrelated callback cannot consume the attempt')
+    const invalidResponse = await fetch(callback)
+    assert.equal(invalidResponse.status, 400, 'an unrelated callback cannot consume the attempt')
+    callbacks.push({ status: invalidResponse.status, headers: invalidResponse.headers, body: await invalidResponse.text() })
     callback.searchParams.set('state', url.searchParams.get('state'))
     if (controls.denied) { callback.searchParams.set('error', 'access_denied') }
     const saved = url.searchParams.get('client_id')
     if (saved !== 'dynamic_agent_client') callback.searchParams.set('client_id', saved)
     const response = await fetch(callback)
     assert.equal(response.status, controls.denied ? 400 : 200)
+    callbacks.push({ status: response.status, headers: response.headers, body: await response.text() })
   }
   const configuration = { directory, encryption, fetch: fetcher, openBrowser }
   const auth = new ChatGPTAuth(configuration)
-  return { auth, configuration, directory, encryption, opened, requests, controls }
+  return { auth, configuration, directory, encryption, opened, requests, callbacks, controls }
 }
 
 test('browser PKCE sign-in encrypts credentials, verifies identity and persists the installation and registration', async t => {
@@ -195,4 +198,35 @@ test('unavailable encryption and damaged credential files fail closed without de
   assert.throws(() => auth.state(), /preserved/)
   await assert.rejects(auth.signIn(), /preserved/)
   assert.equal(fs.readFileSync(file, 'utf8'), 'damaged ciphertext')
+})
+
+test('loopback callback returns branded HTML with strict headers and never leaks callback parameters', async t => {
+  const successFixture = await fixture(t)
+  await successFixture.auth.signIn()
+  const [invalid, success] = successFixture.callbacks
+  const deniedFixture = await fixture(t, { denied: true })
+  await assert.rejects(deniedFixture.auth.signIn(), /not approved/)
+  const [, incomplete] = deniedFixture.callbacks
+
+  for (const entry of [invalid, success, incomplete]) {
+    assert.equal(entry.headers.get('content-type'), 'text/html; charset=utf-8')
+    assert.equal(entry.headers.get('cache-control'), 'no-store')
+    assert.equal(entry.headers.get('referrer-policy'), 'no-referrer')
+    assert.equal(entry.headers.get('x-content-type-options'), 'nosniff')
+    assert.match(entry.headers.get('content-security-policy') ?? '', /default-src 'none'/)
+    assert.equal(entry.body.includes('<script'), false)
+    assert.equal(entry.body.includes('\u00b7'), false)
+    for (const secret of ['authorization-code', 'oaiapp_one', 'access_denied', successFixture.opened[0].searchParams.get('state')]) {
+      assert.equal(entry.body.includes(secret), false)
+    }
+  }
+
+  assert.match(success.body, /Sign-in received/)
+  assert.match(success.body, /Return to Ambio to finish connecting/)
+  assert.match(success.body, /data-tone="ok"/)
+  assert.match(incomplete.body, /Sign-in was not completed/)
+  assert.match(incomplete.body, /Return to Ambio to try again/)
+  assert.match(incomplete.body, /data-tone="error"/)
+  assert.match(invalid.body, /Invalid sign-in link/)
+  assert.match(invalid.body, /data-tone="error"/)
 })

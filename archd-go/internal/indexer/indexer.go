@@ -1,12 +1,10 @@
 // Package indexer orchestrates the full file walk for a root directory:
-// parses each file, writes symbols and import edges, then runs Louvain clustering.
+// parses each file and writes symbols, imports and calls.
 // On subsequent runs it only re-parses files whose mtime has changed.
 package indexer
 
 import (
-	"crypto/sha256"
 	"database/sql"
-	"encoding/hex"
 	"fmt"
 	"log"
 	"os"
@@ -18,12 +16,10 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
-	"time"
 
 	"github.com/google/uuid"
 
 	"ambio.local/archd/internal/activity"
-	"ambio.local/archd/internal/cluster"
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/hub"
 	"ambio.local/archd/internal/parser"
@@ -73,18 +69,12 @@ func IsSupportedSourceFile(path string) bool {
 }
 
 // IsDocumentationFile marks readable repository context that belongs in the
-// Documents library, never in clustering or on the architecture Floor.
+// Documents library and stays off the architecture Floor.
 func IsDocumentationFile(path string) bool {
 	return documentExts[strings.ToLower(filepath.Ext(path))]
 }
 
-// ClassifierVersion invalidates persisted inferred systems when the membership
-// contract changes. Version 4 removes documentation from architectural
-// clustering while keeping it indexed for the Documents library.
-const ClassifierVersion = 4
-
 // IndexRoot walks the root directory and indexes all source files.
-// After parsing, runs Louvain clustering and assigns files to cluster systems.
 // ignoredPaths is a list of absolute path globs (e.g. "C:\proj\Library\**") to skip.
 func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) error {
 	log.Printf("[indexer] IndexRoot called: root=%s ignoredPaths=%v", root.Path, ignoredPaths)
@@ -157,13 +147,7 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 		log.Printf("indexer: build call graph: %v", err)
 	}
 
-	// Cluster files by import topology and assign to systems. The initial
-	// index establishes the baseline, so its systems are not drift.
-	if err := clusterAndAssign(sqlDB, root, false); err != nil {
-		log.Printf("indexer: cluster: %v", err)
-	}
-
-	if err := db.MarkRootIndexed(sqlDB, root.ID, ClassifierVersion); err != nil {
+	if err := db.MarkRootIndexed(sqlDB, root.ID, SemanticEvidenceVersion); err != nil {
 		log.Printf("indexer: mark indexed: %v", err)
 	}
 	if err := db.SetDetectionEvidenceVersion(sqlDB, root.ID, DetectionEvidenceVersion); err != nil {
@@ -174,29 +158,19 @@ func IndexRoot(sqlDB *sql.DB, h *hub.Hub, root db.Root, ignoredPaths []string) e
 	return nil
 }
 
-// ClusterOnly rebuilds derived semantic evidence from the already-indexed
-// files, then runs classification. Persisted imports/calls may have been
-// produced by an older resolver, so classifying them without this refresh can
-// turn a connected project into an arbitrary graph of isolated files.
-func ClusterOnly(sqlDB *sql.DB, root db.Root) error {
-	defer lockRoot(root.ID)()
-	if err := rebuildSemanticEvidence(sqlDB, root); err != nil {
-		return fmt.Errorf("rebuild semantic evidence: %w", err)
-	}
-	// A classifier-contract migration reshapes systems wholesale. That is a
-	// change in how Ambio reads the code, not a change in the code, so it must
-	// never appear in the user's delta as if their agents did it.
-	if err := clusterAndAssign(sqlDB, root, false); err != nil {
-		return err
-	}
-	return db.MarkRootClassifierVersion(sqlDB, root.ID, ClassifierVersion)
-}
+// SemanticEvidenceVersion tracks resolver changes for previously indexed roots.
+const SemanticEvidenceVersion = 4
 
-func rebuildSemanticEvidence(sqlDB *sql.DB, root db.Root) error {
+// RefreshSemanticEvidence updates imports and calls written by older resolvers.
+func RefreshSemanticEvidence(sqlDB *sql.DB, root db.Root) error {
+	defer lockRoot(root.ID)()
 	if err := buildImportDependencies(sqlDB, root); err != nil {
 		return err
 	}
-	return rebuildAllCallGraph(sqlDB, root)
+	if err := rebuildAllCallGraph(sqlDB, root); err != nil {
+		return err
+	}
+	return db.MarkRootSemanticEvidenceVersion(sqlDB, root.ID, SemanticEvidenceVersion)
 }
 
 func rebuildAllCallGraph(sqlDB *sql.DB, root db.Root) error {
@@ -334,7 +308,7 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		moveMu.Unlock()
 	}
 
-	// Snapshot the pre-edit state for activity weighting (live edit tracking).
+	// Keep the previous file and symbols to detect changes after indexing.
 	var prev *db.File
 	var prevSyms []db.Symbol
 	if p, ok := existing[relPath]; ok {
@@ -362,7 +336,8 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	}
 	newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
 	move := gitWrote(sqlDB, root, relPath, absPath, false)
-	actor, contentChanged := recordActivity(sqlDB, root.WorkspaceID, prev, prevSyms, file, absPath, move != moveNone)
+	contentChanged := file.ContentHash != "" && (prev == nil || prev.ContentHash != file.ContentHash)
+	actor := activity.ActorFor(root.WorkspaceID)
 	resolutionChanged := prev == nil || movedFrom != "" || symbolResolutionChanged(prevSyms, newSyms)
 
 	// A new file can satisfy imports that were previously external/unresolved,
@@ -422,11 +397,6 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		}
 	}
 
-	// Broadcast with the churn display value freshly ranked against the
-	// workspace so the canvas heat border moves live.
-	if norm, err := normalizedChurn(sqlDB, root.WorkspaceID, file.ID); err == nil {
-		file.ChurnScore = norm
-	}
 	change := "updated"
 	if prev == nil {
 		change = "created"
@@ -435,9 +405,6 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 	// Journal the same facts we are about to broadcast, so the Morning Delta
 	// can show this change to a user who was not watching. A pure no-op save
 	// (unchanged content) is not an architectural fact and is not journaled.
-	if actor == "" {
-		actor = activity.ActorFor(root.WorkspaceID)
-	}
 	if contentChanged || prev == nil || movedFrom != "" {
 		done := journalForMove(move, root, relPath, &actor)
 		labeler := newSystemLabeler(sqlDB, root)
@@ -579,94 +546,6 @@ func RemoveFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
 	return nil
 }
 
-// recordActivity turns one watcher-detected save into a weighted edit burst
-// (see internal/activity). No-op saves (unchanged content hash) are dropped.
-// gitWritten skips the burst: a branch switch or pull is nobody's editing.
-func recordActivity(sqlDB *sql.DB, workspaceID string, prev *db.File, prevSyms []db.Symbol, file *db.File, absPath string, gitWritten bool) (actor string, contentChanged bool) {
-	raw, err := os.ReadFile(absPath)
-	if err != nil {
-		return "", false
-	}
-	sum := sha256.Sum256(raw)
-	hash := hex.EncodeToString(sum[:])
-
-	prevHash, prevLines, prevScore := "", 0, 0.0
-	var prevAt int64
-	if prev != nil {
-		prevHash, prevLines = prev.ContentHash, prev.LineCount
-		prevScore, prevAt = prev.ActivityScore, prev.ActivityAt
-	}
-	if hash == prevHash {
-		return "", false // formatter/editor no-op save - not activity
-	}
-	if gitWritten {
-		return activity.ActorGit, true
-	}
-
-	newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
-	symDelta := diffSymbols(prevSyms, newSyms)
-	linesDelta := file.LineCount - prevLines
-	if linesDelta < 0 {
-		linesDelta = -linesDelta
-	}
-	actor = activity.ActorFor(workspaceID)
-	weight := activity.Weight(linesDelta, symDelta, true, actor)
-
-	newScore, now, err := activity.RecordBurst(sqlDB, workspaceID, file.ID, actor, weight, linesDelta, symDelta, prevScore, prevAt)
-	if err != nil {
-		log.Printf("indexer: record activity for %s: %v", file.RelPath, err)
-		return actor, true
-	}
-	if err := db.UpdateFileActivity(sqlDB, file.ID, newScore, now, hash); err != nil {
-		log.Printf("indexer: persist activity for %s: %v", file.RelPath, err)
-		return actor, true
-	}
-	file.ActivityScore, file.ActivityAt, file.ContentHash = newScore, now, hash
-	log.Printf("[activity] %s burst: actor=%s weight=%.2f (Δlines=%d Δsymbols=%d) score=%.2f",
-		file.RelPath, actor, weight, linesDelta, symDelta, newScore)
-	return actor, true
-}
-
-// diffSymbols counts added, removed, and moved symbols between two parses.
-// Keyed by name+kind; a surviving symbol whose line span changed counts once.
-func diffSymbols(before, after []db.Symbol) int {
-	key := func(s db.Symbol) string { return s.Kind + "\x00" + s.Name }
-	old := make(map[string][2]int, len(before))
-	for _, s := range before {
-		old[key(s)] = [2]int{s.LineStart, s.LineEnd}
-	}
-	delta := 0
-	seen := make(map[string]bool, len(after))
-	for _, s := range after {
-		k := key(s)
-		seen[k] = true
-		if span, ok := old[k]; !ok {
-			delta++ // added
-		} else if span[0] != s.LineStart || span[1] != s.LineEnd {
-			delta++ // moved/resized - its body changed or code shifted through it
-		}
-	}
-	for k := range old {
-		if !seen[k] {
-			delta++ // removed
-		}
-	}
-	return delta
-}
-
-// normalizedChurn ranks one file's decayed activity against the workspace.
-func normalizedChurn(sqlDB *sql.DB, workspaceID, fileID string) (float64, error) {
-	files, err := db.GetFiles(sqlDB, workspaceID)
-	if err != nil {
-		return 0, err
-	}
-	entries := make([]activity.ScoreEntry, len(files))
-	for i, f := range files {
-		entries[i] = activity.ScoreEntry{ID: f.ID, Score: f.ActivityScore, AtMs: f.ActivityAt}
-	}
-	return activity.Normalize(entries, time.Now().UnixMilli())[fileID], nil
-}
-
 // ─── Shape inference (docs/history/UML_UX_PLAN.md Rev 2b: shape = semantic role) ────────────
 //
 // Shape is what a node IS, not where it came from. Inferred each parse;
@@ -748,9 +627,8 @@ func indexParsedFile(sqlDB *sql.DB, root db.Root, relPath, absPath string, resul
 	if err := db.UpsertFile(sqlDB, f); err != nil {
 		return err
 	}
-	if raw, err := os.ReadFile(absPath); err == nil {
-		sum := sha256.Sum256(raw)
-		if err := db.SetFileContentHash(sqlDB, fileID, hex.EncodeToString(sum[:])); err != nil {
+	if hash := contentHash(absPath); hash != "" {
+		if err := db.SetFileContentHash(sqlDB, fileID, hash); err != nil {
 			return err
 		}
 	}
@@ -990,404 +868,6 @@ func buildCallGraph(sqlDB *sql.DB, root db.Root, rawCallsMap *sync.Map) error {
 	}
 	log.Printf("[callgraph] resolved %d call traces across %d files", totalTraces, len(rawCalls))
 	return nil
-}
-
-// minClusterFiles is the minimum number of files a cluster must have
-// before we attempt to sub-cluster it further.
-const minClusterFiles = 4
-
-// maxClusterDepth is the maximum system nesting depth (0-indexed).
-// Files are assigned at whatever level recursion stops.
-const maxClusterDepth = 4
-
-// liveClusterMinFiles keeps a lone new file visible at the Floor root. One
-// file is not enough evidence for an architectural system; the next write
-// burst can classify it once semantic relationship evidence exists.
-const liveClusterMinFiles = 2
-
-type clusterPlan struct {
-	systems            map[string]db.System
-	assignments        map[string]*string
-	protectedSystemIDs map[string]struct{}
-}
-
-func newClusterPlan(files []db.File, protectedSystemIDs map[string]struct{}) *clusterPlan {
-	assignments := make(map[string]*string, len(files))
-	for _, file := range files {
-		assignments[file.ID] = nil
-	}
-	return &clusterPlan{
-		systems:            make(map[string]db.System),
-		assignments:        assignments,
-		protectedSystemIDs: protectedSystemIDs,
-	}
-}
-
-func (p *clusterPlan) assign(files []db.File, systemID *string) int {
-	for _, file := range files {
-		p.assignments[file.ID] = systemID
-	}
-	if systemID == nil {
-		return 0
-	}
-	return len(files)
-}
-
-func stableClusterSystemID(workspaceID string, parentID *string, name string) string {
-	parent := "root"
-	if parentID != nil {
-		parent = *parentID
-	}
-	canonical := strings.ToLower(strings.TrimSpace(name))
-	sum := sha256.Sum256([]byte(workspaceID + "\x00" + parent + "\x00" + canonical))
-	return "cluster_" + hex.EncodeToString(sum[:12])
-}
-
-// clusterScope separates classifier-owned reality from authored intent.
-// A file is eligible only when it is unassigned or every system in its
-// ancestry is classifier-owned. A cluster nested under a user/agent system is
-// protected together with that authored boundary.
-func clusterScope(files []db.File, systems []db.System) (managed []db.File, pruneableSystemIDs map[string]struct{}) {
-	byID := make(map[string]db.System, len(systems))
-	for _, system := range systems {
-		byID[system.ID] = system
-	}
-
-	autoMemo := make(map[string]bool, len(systems))
-	var isAutoSystem func(string, map[string]struct{}) bool
-	isAutoSystem = func(id string, visiting map[string]struct{}) bool {
-		if value, ok := autoMemo[id]; ok {
-			return value
-		}
-		system, ok := byID[id]
-		if !ok || (system.Source != "cluster" && system.Source != "directory") {
-			autoMemo[id] = false
-			return false
-		}
-		if _, cycle := visiting[id]; cycle {
-			autoMemo[id] = false
-			return false
-		}
-		if system.ParentID == nil {
-			autoMemo[id] = true
-			return true
-		}
-		visiting[id] = struct{}{}
-		auto := isAutoSystem(*system.ParentID, visiting)
-		delete(visiting, id)
-		autoMemo[id] = auto
-		return auto
-	}
-
-	pruneableSystemIDs = make(map[string]struct{})
-	for _, system := range systems {
-		if isAutoSystem(system.ID, make(map[string]struct{})) {
-			pruneableSystemIDs[system.ID] = struct{}{}
-		}
-	}
-
-	for _, file := range files {
-		if IsDocumentationFile(file.RelPath) {
-			continue
-		}
-		if file.SystemID == nil || isAutoSystem(*file.SystemID, make(map[string]struct{})) {
-			managed = append(managed, file)
-		}
-	}
-	return managed, pruneableSystemIDs
-}
-
-// ClusterLive runs only when a watcher burst introduced unclassified files and
-// there is enough evidence to form a useful group. Ordinary edits never
-// reshuffle an already-classified architecture.
-func ClusterLive(sqlDB *sql.DB, root db.Root) (bool, error) {
-	// A batch half applied (a branch switch still being read in) would have
-	// its new files drawn unclassified, beside the systems they belong in.
-	defer lockRoot(root.ID)()
-	files, err := db.GetFilesByRoot(sqlDB, root.ID)
-	if err != nil {
-		return false, err
-	}
-	systems, err := db.GetSystems(sqlDB, root.WorkspaceID)
-	if err != nil {
-		return false, err
-	}
-	managed, _ := clusterScope(files, systems)
-	hasUnclassified := false
-	for _, file := range managed {
-		if file.SystemID == nil {
-			hasUnclassified = true
-			break
-		}
-	}
-	if !hasUnclassified || len(managed) < liveClusterMinFiles {
-		return false, nil
-	}
-	// Live re-clustering happens because real new code arrived, so a system
-	// born here is genuine architectural drift worth reviewing.
-	if err := clusterAndAssign(sqlDB, root, true); err != nil {
-		return false, err
-	}
-	return true, nil
-}
-
-// clusterAndAssign runs hierarchical multi-signal clustering on the indexed files.
-// It builds TF-IDF vectors and git co-change scores once, then recursively
-// subdivides large clusters using all signals combined.
-// journalDrift is false for baseline and migration passes, which reshape
-// systems wholesale for reasons that have nothing to do with the user's code.
-func clusterAndAssign(sqlDB *sql.DB, root db.Root, journalDrift bool) error {
-	log.Printf("[cluster] clusterAndAssign START workspace=%s root=%s", root.WorkspaceID, root.Path)
-
-	files, err := db.GetFilesByRoot(sqlDB, root.ID)
-	if err != nil {
-		return err
-	}
-	for i := range files {
-		if !IsDocumentationFile(files[i].RelPath) || files[i].SystemID == nil {
-			continue
-		}
-		if err := db.ClearFileSystem(sqlDB, files[i].ID); err != nil {
-			return fmt.Errorf("detach document %s from architecture: %w", files[i].RelPath, err)
-		}
-		files[i].SystemID = nil
-	}
-	systems, err := db.GetSystems(sqlDB, root.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	managedFiles, pruneableSystemIDs := clusterScope(files, systems)
-	log.Printf("[cluster] got %d files for root (%d classifier-managed)", len(files), len(managedFiles))
-
-	dependencies, err := db.GetDependencies(sqlDB, root.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	log.Printf("[cluster] got %d dependencies", len(dependencies))
-
-	// Build TF-IDF vectors from all symbols (single bulk query).
-	fileSymbols, err := db.GetSymbolsByRoot(sqlDB, root.ID)
-	if err != nil {
-		log.Printf("[indexer] symbols load error (TF-IDF disabled): %v", err)
-		fileSymbols = nil
-	}
-	var tfidf map[string]cluster.FileVec
-	if fileSymbols != nil {
-		tfidf = cluster.BuildTFIDF(managedFiles, fileSymbols)
-		log.Printf("[cluster] TF-IDF built for %d files", len(tfidf))
-	} else {
-		log.Printf("[cluster] TF-IDF disabled (no symbols)")
-	}
-
-	// Build co-change matrix from git history (skipped gracefully if git unavailable).
-	cochange := cluster.BuildCochange(root.Path, managedFiles)
-	log.Printf("[cluster] co-change matrix: %d pairs", len(cochange))
-
-	// Sample first few file paths for debugging.
-	sampleN := 5
-	if len(managedFiles) < sampleN {
-		sampleN = len(managedFiles)
-	}
-	for i := 0; i < sampleN; i++ {
-		log.Printf("[cluster]   sample file[%d]: %s", i, managedFiles[i].RelPath)
-	}
-
-	input := cluster.ClusterInput{
-		Files:        managedFiles,
-		Dependencies: dependencies,
-		TFIDF:        tfidf,
-		Cochange:     cochange,
-	}
-
-	protectedSystemIDs := make(map[string]struct{})
-	for _, system := range systems {
-		if _, pruneable := pruneableSystemIDs[system.ID]; !pruneable {
-			protectedSystemIDs[system.ID] = struct{}{}
-		}
-	}
-	plan := newClusterPlan(managedFiles, protectedSystemIDs)
-	assigned, err := clusterRepositories(plan, root, input, Repositories(root), systems)
-	if err != nil {
-		return err
-	}
-
-	plannedSystems := make([]db.System, 0, len(plan.systems))
-	for _, system := range plan.systems {
-		plannedSystems = append(plannedSystems, system)
-		delete(pruneableSystemIDs, system.ID)
-	}
-	sort.Slice(plannedSystems, func(i, j int) bool {
-		if plannedSystems[i].Depth != plannedSystems[j].Depth {
-			return plannedSystems[i].Depth < plannedSystems[j].Depth
-		}
-		if plannedSystems[i].Name != plannedSystems[j].Name {
-			return plannedSystems[i].Name < plannedSystems[j].Name
-		}
-		return plannedSystems[i].ID < plannedSystems[j].ID
-	})
-
-	assignments := make([]db.FileSystemAssignment, 0, len(plan.assignments))
-	for fileID, systemID := range plan.assignments {
-		assignments = append(assignments, db.FileSystemAssignment{FileID: fileID, SystemID: systemID})
-	}
-	sort.Slice(assignments, func(i, j int) bool { return assignments[i].FileID < assignments[j].FileID })
-
-	staleSystemIDs := make([]string, 0, len(pruneableSystemIDs))
-	for id := range pruneableSystemIDs {
-		staleSystemIDs = append(staleSystemIDs, id)
-	}
-	sort.Strings(staleSystemIDs)
-
-	if err := db.ApplyClusterPlan(sqlDB, root.WorkspaceID, plannedSystems, assignments, staleSystemIDs); err != nil {
-		return fmt.Errorf("apply cluster plan: %w", err)
-	}
-	if journalDrift {
-		journalSystemPlan(sqlDB, root, systems, plannedSystems, staleSystemIDs)
-	}
-	log.Printf("[cluster] clusterAndAssign DONE: %d/%d managed files assigned, %d stable systems, %d stale removed",
-		assigned, len(managedFiles), len(plannedSystems), len(staleSystemIDs))
-	return nil
-}
-
-// clusterLevel recursively discovers semantic communities from dependency
-// topology, symbol similarity, and git co-change. Filesystem directories are
-// deliberately absent: moving files cannot alter architectural membership.
-func clusterLevel(plan *clusterPlan, root db.Root, input cluster.ClusterInput, parentID *string, ancestorNames map[string]struct{}, depth int) (int, error) {
-	files := input.Files
-	if len(files) == 0 {
-		return 0, nil
-	}
-
-	log.Printf("[cluster] clusterLevel depth=%d files=%d parentID=%v", depth, len(files), parentID != nil)
-
-	// Too small to subdivide or at depth cap - assign directly to parent.
-	if (len(files) < minClusterFiles && parentID != nil) || depth >= maxClusterDepth {
-		log.Printf("[cluster] depth=%d: too small (%d files) or at depth cap - assigning directly to parent", depth, len(files))
-		return assignAll(plan, files, parentID)
-	}
-
-	return clusterByLouvain(plan, root, input, parentID, ancestorNames, depth)
-}
-
-// clusterByLouvain runs semantic Louvain and names each resulting community
-// without allowing naming collisions to merge distinct communities.
-func clusterByLouvain(plan *clusterPlan, root db.Root, input cluster.ClusterInput, parentID *string, ancestorNames map[string]struct{}, depth int) (int, error) {
-	clusterMap := cluster.Cluster(input)
-
-	rawGroups := make(map[int][]db.File)
-	for _, f := range input.Files {
-		rawGroups[clusterMap[f.ID]] = append(rawGroups[clusterMap[f.ID]], f)
-	}
-
-	if len(rawGroups) <= 1 && parentID != nil {
-		return assignAll(plan, input.Files, parentID)
-	}
-
-	groupIDs := make([]int, 0, len(rawGroups))
-	for groupID := range rawGroups {
-		groupIDs = append(groupIDs, groupID)
-	}
-	sort.Ints(groupIDs)
-	named := make(map[string][]db.File, len(rawGroups))
-	nameCounts := make(map[string]int)
-	for _, groupID := range groupIDs {
-		members := rawGroups[groupID]
-		baseName := cluster.NameCluster(members, input.TFIDF)
-		nameCounts[baseName]++
-		name := baseName
-		if nameCounts[baseName] > 1 {
-			name = fmt.Sprintf("%s %d", baseName, nameCounts[baseName])
-		}
-		named[name] = members
-	}
-
-	if len(named) <= 1 && parentID != nil {
-		return assignAll(plan, input.Files, parentID)
-	}
-
-	log.Printf("[cluster] depth=%d louvain: %d groups from %d files", depth, len(named), len(input.Files))
-	return applyGroupClustering(plan, root, named, input, parentID, ancestorNames, depth)
-}
-
-// ─── Clustering helpers ────────────────────────────────────────────────────────
-
-// assignAll records every assignment in the in-memory plan. Database writes
-// happen only after the complete hierarchy has been computed.
-func assignAll(plan *clusterPlan, files []db.File, sysID *string) (int, error) {
-	return plan.assign(files, sysID), nil
-}
-
-// applyGroupClustering creates one system per named group and recurses into
-// groups that are large enough for further subdivision.
-func applyGroupClustering(plan *clusterPlan, root db.Root, groups map[string][]db.File, input cluster.ClusterInput, parentID *string, ancestorNames map[string]struct{}, depth int) (int, error) {
-	// Sort names for deterministic system creation order.
-	names := make([]string, 0, len(groups))
-	for n := range groups {
-		names = append(names, n)
-	}
-	sort.Strings(names)
-
-	total := 0
-	for _, name := range names {
-		members := groups[name]
-		if len(members) == 0 {
-			continue
-		}
-		// A single file is not architectural evidence. Keep it directly in the
-		// current scope (or at the Floor root) instead of inventing a system.
-		if len(members) < 2 {
-			n, _ := assignAll(plan, members, parentID)
-			total += n
-			continue
-		}
-		// A group named the same as any ancestor creates uninformative nesting
-		// (e.g. World > World, Editor > Pawn > Editor). Fold into parent instead.
-		if _, forbidden := ancestorNames[name]; forbidden && parentID != nil {
-			n, _ := assignAll(plan, members, parentID)
-			total += n
-			continue
-		}
-		sysID := stableClusterSystemID(root.WorkspaceID, parentID, name)
-		if _, protected := plan.protectedSystemIDs[sysID]; protected {
-			// A user confirmed this exact inferred boundary. New matching files
-			// may join it, but the classifier can never rewrite or prune it.
-			n, _ := assignAll(plan, members, &sysID)
-			total += n
-			continue
-		}
-		plan.systems[sysID] = db.System{
-			ID:          sysID,
-			WorkspaceID: root.WorkspaceID,
-			Name:        name,
-			ParentID:    parentID,
-			Source:      "cluster",
-			Depth:       depth,
-		}
-
-		if len(members) >= minClusterFiles && depth+1 < maxClusterDepth {
-			// Build a new ancestor set that includes the current system name.
-			childAncestors := make(map[string]struct{}, len(ancestorNames)+1)
-			for k := range ancestorNames {
-				childAncestors[k] = struct{}{}
-			}
-			childAncestors[name] = struct{}{}
-			subInput := cluster.ClusterInput{
-				Files:        members,
-				Dependencies: input.Dependencies,
-				TFIDF:        input.TFIDF,
-				Cochange:     input.Cochange,
-			}
-			n, err := clusterLevel(plan, root, subInput, &sysID, childAncestors, depth+1)
-			total += n
-			if err != nil {
-				return total, err
-			}
-		} else {
-			n, _ := assignAll(plan, members, &sysID)
-			total += n
-		}
-	}
-	return total, nil
 }
 
 func buildExistingMap(sqlDB *sql.DB, rootID string) (map[string]db.File, error) {

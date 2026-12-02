@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import type { NoteAutosave } from '../canvas/noteAutosave'
+import type { ChangeStatus, HistorySource } from '../../shared/changeHistory'
+import type { EditorFile } from '../../shared/editorFiles'
 
 /**
  * The one source viewer anything in the app can open at a line: a chat
@@ -8,6 +10,8 @@ import type { NoteAutosave } from '../canvas/noteAutosave'
  */
 export interface SourcePreviewRequest {
   fileId: string
+  /** A file opened from disk, which may have no architecture index entry. */
+  diskFile?: EditorFile
   workspaceId: string
   /** What the viewer is about: the symbol's or reference's name. */
   name: string
@@ -38,10 +42,27 @@ interface FileTab {
   path?: string
 }
 
+/** One file's change in a Review Changes entry, shown before and after. */
+export interface DiffRequest {
+  workspaceId: string
+  source: HistorySource
+  path: string
+  previousPath?: string
+  status: ChangeStatus
+  /** The entry it belongs to, as a person reads it: "Claude Code, 3:12 PM". */
+  origin: string
+  /** The file on the map, when it has one, for Open file and Show on Map. */
+  fileId?: string
+}
+
 export type SourceTab = FileTab | {
   kind: 'note'
   id: string
   request: NotePreviewRequest
+} | {
+  kind: 'diff'
+  id: string
+  request: DiffRequest
 }
 
 /** Past this, opening a tab closes the least recently used tab without unsaved changes. */
@@ -49,6 +70,7 @@ export const MAX_SOURCE_TABS = 12
 
 export const sourceTabId = (request: Pick<SourcePreviewRequest, 'fileId' | 'workspaceId'>) => `${request.workspaceId}:${request.fileId}`
 const noteTabId = (request: NotePreviewRequest) => `note:${request.workspaceId}:${request.noteId}`
+export const diffTabId = (request: DiffRequest) => `diff:${request.workspaceId}:${request.source.kind === 'working' ? 'working' : request.source.id}:${request.path}`
 
 interface SourcePreviewStore {
   /** The project the open tabs belong to. */
@@ -74,6 +96,8 @@ interface SourcePreviewStore {
   showEditor: (workspaceId: string) => void
   open: (request: SourcePreviewRequest) => void
   openNote: (request: NotePreviewRequest) => void
+  /** Open a file's change from Review Changes in a read-only diff tab. */
+  openDiff: (request: DiffRequest) => void
   /** Go to a definition, remembering where it was followed from. */
   follow: (request: SourcePreviewRequest, from: SourcePreviewRequest) => void
   back: () => void
@@ -118,7 +142,7 @@ function readSaved(workspaceId: string): Partial<State> {
 }
 function writeSaved(state: State) {
   if (!state.workspaceId) return
-  const tabs = state.tabs.filter(tab => tab.kind === 'file')
+  const tabs = state.tabs.filter((tab): tab is FileTab => tab.kind === 'file' && tab.request.diskFile?.kind !== 'standalone')
   try {
     if (!tabs.length) storage()?.removeItem(savedKey(state.workspaceId))
     else {
@@ -135,7 +159,10 @@ function show(current: State, tab: SourceTab): Partial<State> {
   const { id } = tab
   let tabs = state.tabs.some(existing => existing.id === id)
     ? state.tabs.map(existing => existing.id !== id ? existing
-      : tab.kind === 'file' && existing.kind === 'file' ? { ...tab, path: existing.path } : tab)
+      : tab.kind === 'file' && existing.kind === 'file' ? {
+        ...tab, path: existing.path,
+        request: existing.request.diskFile ? { ...tab.request, diskFile: existing.request.diskFile } : tab.request,
+      } : tab)
     : [...state.tabs, tab]
   let recent = [...state.recent.filter(other => other !== id), id]
   while (tabs.length > MAX_SOURCE_TABS) {
@@ -155,7 +182,7 @@ function without(state: State, tabId: string): State {
   const tabs = state.tabs.filter(tab => tab.id !== tabId)
   const recent = state.recent.filter(id => id !== tabId)
   const { [tabId]: _closed, ...dirty } = state.dirty
-  if (!tabs.length) return { ...state, tabs, recent, dirty, active: null, visible: false, closing: null, history: [] }
+  if (!tabs.length) return { ...state, tabs, recent, dirty, active: null, closing: null, history: [] }
   return { ...state, tabs, recent, dirty, active: state.active === tabId ? recent[recent.length - 1] ?? tabs[0].id : state.active }
 }
 
@@ -192,6 +219,7 @@ export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
   })),
   open: request => set(state => ({ ...show(state, fileTab(request)), history: [], closing: null })),
   openNote: request => set(state => ({ ...show(state, { kind: 'note', id: noteTabId(request), request }), closing: null })),
+  openDiff: request => set(state => ({ ...show(state, { kind: 'diff', id: diffTabId(request), request }), closing: null })),
   follow: (request, from) => set(state => ({ ...show(state, fileTab(request)), history: [...state.history.slice(-19), from] })),
   back: () => set(state => state.history.length
     ? { ...show(state, fileTab(state.history[state.history.length - 1])), history: state.history.slice(0, -1) }

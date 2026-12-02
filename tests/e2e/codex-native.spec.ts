@@ -9,6 +9,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-codex-ui-'))
   const root = path.join(home, 'project'), bin = path.join(home, 'bin')
   fs.mkdirSync(root); fs.mkdirSync(bin); fs.mkdirSync(path.join(home, '.ambio'))
+  fs.writeFileSync(path.join(root, 'app.ts'), 'export const app = true\n')
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Codex fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   const peer = fs.readFileSync(path.join(__dirname, 'fixtures', 'codex-app-server.cjs'), 'utf8')
   const entry = path.join(bin, 'node_modules', '@openai', 'codex', 'bin', 'codex.js')
@@ -24,22 +25,34 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     const page = await app.firstWindow()
     await page.setViewportSize({ width: 1280, height: 1000 }); await skipAgentGuides(page)
     const orders: any[] = []
+    let releaseFirstSave!: () => void
+    const firstSave = new Promise<void>(resolve => { releaseFirstSave = resolve })
     await app.evaluate(() => {
       const runtime = globalThis as any
       runtime.codexOrders = {}
       runtime.fetch = async (input: string, init?: RequestInit) => {
         const url = new URL(String(input))
+        // Ambio holds the turn for the agent and records its answer (DECISIONS 2026-11-16).
+        const held = url.pathname === '/api/canvas/claim' ? runtime.codexOrders[JSON.parse(String(init?.body)).messageId] : undefined
+        if (url.pathname === '/api/canvas/claim') return new Response(JSON.stringify(held ? { messages: [{ ...held, leaseToken: 'held' }] } : { error: 'not found' }), { status: held ? 200 : 409 })
+        if (url.pathname === '/api/canvas/context') return new Response(JSON.stringify({ text: '', nextOffset: -1 }))
+        if (url.pathname === '/api/canvas/reply' || url.pathname === '/api/canvas/release') return new Response('{}')
         if (url.pathname === '/api/agent/permission' && init?.method === 'POST') {
           runtime.codexPermission = JSON.parse(String(init.body))
           return new Promise(resolve => { runtime.codexDecide = (answer: object) => resolve(new Response(JSON.stringify(answer))) })
         }
         const order = runtime.codexOrders[url.searchParams.get('messageId') ?? '']
+        if (order && !runtime.firstLaunchSeen) {
+          runtime.firstLaunchSeen = true
+          await new Promise<void>(resolve => { runtime.releaseFirstLaunch = resolve })
+        }
         return new Response(JSON.stringify(order ?? { error: 'not found' }), { status: order ? 200 : 404 })
       }
     })
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
       const url = new URL(route.request().url()); let body: any = []
       if (url.pathname === '/api/canvas/send') {
+        if (!orders.length) await firstSave
         body = { ...route.request().postDataJSON(), status: 'queued', createdAt: Date.now() }; orders.push(body)
         await app.evaluate((_, order) => { (globalThis as any).codexOrders[order.id] = order }, body)
       }
@@ -62,12 +75,76 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Codex CLI, Fixture model, High thinking')
     const composer = inbox.getByRole('textbox', { name: 'Instruction for your agent' })
     const send = inbox.locator('form').getByRole('button', { name: 'Start Codex CLI', exact: true })
+    await page.evaluate(filePath => {
+      const store = (window as any).__ambioGraphStore.getState()
+      const file = store.files.find((entry: { systemId?: string }) => entry.systemId)
+      store.applyDbPatch({ type: 'file:updated', payload: { ...file, path: filePath, relPath: 'app.ts' } })
+    }, path.join(fs.realpathSync(root), 'app.ts'))
     setMode('hold')
     await composer.fill('Read the project'); await send.click()
+    const startingCard = inbox.getByRole('region', { name: 'Codex CLI working' })
+    await expect(inbox.getByText('Read the project', { exact: true }).last()).toBeVisible()
+    await expect(startingCard.getByText('Starting…')).toBeVisible()
+    expect(orders).toHaveLength(0)
+    releaseFirstSave()
+    await expect.poll(() => app.evaluate(() => !!(globalThis as any).releaseFirstLaunch)).toBe(true)
+    await expect(startingCard.getByText('Starting…')).toBeVisible()
+    await expect(inbox.getByText('No agent has taken this turn.')).toHaveCount(0)
+    await app.evaluate(() => (globalThis as any).releaseFirstLaunch())
     await expect(composer).toBeEnabled()
-    await expect(composer).toHaveAttribute('placeholder', 'Send a correction while Codex CLI works…')
+    await expect(composer).toHaveAttribute('placeholder', 'Write a follow-up…')
+    const primary = inbox.locator('.ambio-inbox__compose .ambio-inbox__send')
+    await expect(primary).toHaveCount(1)
+    await expect(primary).toHaveAccessibleName('Stop')
     await expect(inbox.getByRole('list', { name: 'What the agent is doing' })).toContainText('Fixture is reading the project.')
-    await composer.fill('Keep the public API'); await inbox.getByRole('button', { name: 'Send correction' }).click()
+    const activity = inbox.locator('.ambio-turn').last().getByRole('button', { name: /2 tool calls/ })
+    const liveLabel = activity.locator('[data-live]')
+    const command = inbox.locator('.ambio-turn__tool').filter({ hasText: 'fixture check' })
+    await expect(activity).toHaveAttribute('aria-expanded', 'false')
+    await expect(liveLabel).toContainText('read app.ts')
+    await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'none' })
+    await expect(liveLabel).toHaveCSS('animation-name', 'ambio-turn-shimmer')
+    await expect(liveLabel).toHaveCSS('background-clip', 'text')
+    await expect(command).toBeHidden()
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(liveLabel).toHaveCSS('animation-name', 'none')
+    await expect(liveLabel).toHaveCSS('background-image', 'none')
+    await page.emulateMedia({ reducedMotion: 'no-preference', forcedColors: 'active' })
+    await expect(liveLabel).toHaveCSS('animation-name', 'none')
+    await page.emulateMedia({ forcedColors: 'none' })
+    await activity.click()
+    await expect(command).toBeVisible()
+    await expect(command).toContainText('running')
+    // A command wraps inside the panel; the conversation never scrolls sideways.
+    // The one-line activity rule is applied last, as the development server
+    // loads it, so the result cannot depend on stylesheet order.
+    await page.addStyleTag({ content: ".ambio-inbox__activity li[data-kind='tool'] { white-space: nowrap; }" })
+    await expect(command.locator('xpath=ancestor::li[1]')).toHaveCSS('white-space', 'normal')
+    expect(await inbox.getByLabel('Messages').evaluate(list => list.scrollWidth <= list.clientWidth + 1)).toBe(true)
+    await activity.click()
+    await expect(command).toBeHidden()
+    // Codex's cursor goes to the file it reads, in Codex's colour. app.ts is
+    // inside a collapsed system here, so its card folds down out of the
+    // cursor's bubble, and nothing is drawn on the system.
+    const reading = page.getByRole('button', { name: /^Codex(, .+)?: Reading app\.ts$/ })
+    await expect(reading).toBeVisible()
+    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('Canvas Renderer')
+    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('app.ts')
+    await expect(page.locator('.react-flow__node-system .ambio-agent-file-outline')).toHaveCount(0)
+    await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
+    await expect(inbox).not.toBeVisible()
+    await page.screenshot({ path: 'test-results/codex-native-reading-on-floor.png' })
+    fs.writeFileSync(path.join(root, 'finish-read.flag'), '')
+    await page.getByRole('button', { name: /^Codex(, .+)?: / }).first().click()
+    await expect(inbox.locator('.ambio-turn__tool').filter({ hasText: 'app.ts' })).toBeFocused()
+    await expect(inbox.getByRole('button', { name: /Show .*on map/ })).toHaveCount(0)
+    await composer.fill('Keep the public API')
+    await expect(primary).toHaveAccessibleName('Queue next message')
+    await primary.click()
+    const queue = inbox.getByLabel('Messages').getByRole('list', { name: 'Queued messages' })
+    await expect(queue).toContainText('Keep the public API')
+    expect(captured().corrections).toHaveLength(0)
+    await queue.getByRole('button', { name: 'Steer now', exact: true }).click()
     await expect.poll(() => captured().corrections?.length).toBe(1)
     expect(captured().effort).toBe('high')
     await expect(composer).toHaveValue('')
@@ -76,6 +153,12 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await inbox.getByRole('button', { name: 'Stop', exact: true }).click()
     await expect.poll(() => captured().interrupted).toBe(true)
     await expect(send).toBeVisible()
+    const stopped = inbox.locator('.ambio-turn[data-state="stopped"]')
+    await expect(stopped.getByRole('status')).toHaveText('Stopped')
+    await expect(stopped.getByText('Fixture is reading the project.')).toBeVisible()
+    await expect(stopped.locator('.ambio-turn__work .ambio-turn__tool').filter({ hasText: 'fixture check' })).toHaveCount(1)
+    await expect(stopped.locator('[data-live]')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Ran a command', exact: true })).toHaveCount(0)
     // Host-list IPC returned before discovery. Reopening refreshes from its cache.
     await expect.poll(async () => page.evaluate(async () => (await window.ambio.listDeliveryHosts()).find(host => host.id === 'codex')?.access)).toContain('auto')
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
@@ -94,10 +177,28 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await page.evaluate(request => { (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'agent:permission', payload: { ...request, id: 'native-approval', askedAt: Date.now(), expiresAt: Date.now() + 100000 } }) }, permission)
     const card = inbox.getByRole('group', { name: 'Permission request: Codex wants to run a command' })
     await expect(card).toContainText('fixture check')
+    const orderCount = orders.length
+    await composer.fill('Queued draft')
+    await inbox.getByRole('button', { name: 'Queue next message' }).click()
+    await expect(queue).toContainText('Queued draft')
+    await queue.getByRole('button', { name: 'Edit', exact: true }).click()
+    await queue.getByRole('textbox', { name: 'Edit queued message' }).fill('Run the queued fixture')
+    await queue.getByRole('button', { name: 'Save' }).click()
+    await composer.fill('Discard this queued draft')
+    await inbox.getByRole('button', { name: 'Queue next message' }).click()
+    await queue.getByRole('listitem').filter({ hasText: 'Discard this queued draft' }).getByRole('button', { name: 'Remove queued message' }).click()
+    expect(orders).toHaveLength(orderCount)
+    setMode('complete')
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
-    await expect.poll(() => captured().decision).toBe('accept')
+    await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
+    await expect.poll(() => orders.length).toBe(orderCount + 1)
+    expect(orders.at(-1).note).toBe('Run the queued fixture')
+    expect(orders.at(-1).threadId).toBe(orders[0].id)
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    await expect(queue).toHaveCount(0)
     await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
     await expect(inbox).toContainText('12 input, 3 output tokens')
+    await expect(stopped.getByText('Fixture is reading the project.')).toBeVisible()
     setMode('complete')
     // /review runs Codex's native reviewer on the current changes.
     await composer.fill('/review'); await send.click()
@@ -106,10 +207,9 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await expect.poll(() => captured().prompt ?? '').toContain('Fixture native review found no issues')
     await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
     await page.screenshot({ path: 'test-results/codex-native-review.png' })
-    // Auto uses the native reviewer, retaining an Ask's read-only sandbox.
+    // Auto uses the native reviewer, retaining a /plan turn's read-only sandbox.
     await setAgentAccess(inbox, 'Codex CLI', 'Auto')
-    await inbox.getByRole('button', { name: /^Request type/ }).click()
-    await inbox.getByRole('menuitemradio', { name: 'Ask' }).click()
+    await composer.fill('/plan'); await composer.press('Enter')
     await composer.fill('Use automatic review for this check'); await send.click()
     await expect.poll(() => captured().setup.approvalsReviewer).toBe('auto_review')
     expect(captured().setup.sandbox).toBe('read-only')
@@ -125,7 +225,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await page.screenshot({ path: 'test-results/codex-native-auto-subagent.png' })
     // The steps between messages are one line; opened, every step shows whole.
     const steps = inbox.locator('.ambio-turn').last().locator('.ambio-turn__steps-toggle').last()
-    await expect(steps).toHaveText('Ran a command, used a tool and a subagent')
+    await expect(steps).toContainText('3 tool calls')
     await steps.click()
     await expect(inbox.locator('.ambio-turn').last().locator('.ambio-turn__step-list').last()).toBeVisible()
     await inbox.locator('.ambio-turn').last().screenshot({ path: 'test-results/codex-native-steps.png' })

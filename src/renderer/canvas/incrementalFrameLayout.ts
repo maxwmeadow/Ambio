@@ -1,4 +1,5 @@
 import type { FrameGeometry } from './frameGeometry.ts'
+import { placeNearest } from './packing.ts'
 
 export interface FramePlacementCandidate {
   id: string
@@ -111,6 +112,31 @@ export function compressFrameToContainChildren(
   return { frame: { ...frame, interiorScale: fit }, children: moved }
 }
 
+/**
+ * Children shown inside a frame's title band or left edge (a compression that
+ * scaled their positions toward the frame's corner) move together until the
+ * first of them clears it again; their arrangement is kept. `insets` are in the
+ * frame's own units, as frameContentInsets gives them.
+ */
+export function clearFrameChrome(
+  frame: FrameGeometry,
+  children: readonly FrameGeometry[],
+  insets: { left: number; top: number },
+): FrameGeometry[] | undefined {
+  // Only a compressed interior scales its children toward the corner.
+  if (children.length === 0 || !(frame.interiorScale > 0 && frame.interiorScale < 0.999)) return undefined
+  const interior = frame.interiorScale
+  let left = Infinity, top = Infinity
+  for (const child of children) {
+    left = Math.min(left, child.x)
+    top = Math.min(top, child.y)
+  }
+  const dx = left * interior < insets.left - 0.5 ? insets.left / interior - left : 0
+  const dy = top * interior < insets.top - 0.5 ? insets.top / interior - top : 0
+  if (!dx && !dy) return undefined
+  return children.map(child => ({ ...child, x: child.x + dx, y: child.y + dy }))
+}
+
 export interface SiblingRect {
   x: number
   y: number
@@ -141,6 +167,10 @@ export function fitFrameAmongSiblings(
   padding: number,
   siblings: readonly SiblingRect[],
   gap = 0,
+  /** A top-level frame has no container to shrink into: when its contents
+   *  cannot compress enough, it moves to the nearest place with the full gap
+   *  rather than growing into a neighbour. */
+  moveWhenCramped = false,
 ): FrameGeometry {
   const grown = growFrameToContainChildren(frame, children, padding)
   if (grown.width === frame.width && grown.height === frame.height) return grown
@@ -168,7 +198,14 @@ export function fitFrameAmongSiblings(
     right > 0 ? (frame.width - padding) / right : 1,
     bottom > 0 ? (frame.height - padding) / bottom : 1,
   )
-  if (!(fit >= LIVE_FIT_MIN_INTERIOR_SCALE)) return grown
+  if (!(fit >= LIVE_FIT_MIN_INTERIOR_SCALE)) {
+    if (!moveWhenCramped) return grown
+    const spot = placeNearest(
+      { id: 'grown', width: grown.width * scale, height: grown.height * scale },
+      siblings, { baseGap: gap, preferred: { x: grown.x, y: grown.y } },
+    )
+    return spot ? { ...grown, x: spot.x, y: spot.y } : grown
+  }
   return { ...frame, interiorScale: fit }
 }
 

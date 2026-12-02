@@ -18,12 +18,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log"
 	"net/http"
+	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"ambio.local/archd/internal/activity"
 	"ambio.local/archd/internal/db"
 	"ambio.local/archd/internal/indexer"
 	"ambio.local/archd/internal/infradetect"
@@ -100,8 +103,12 @@ func (s *Server) handleInfra(w http.ResponseWriter, r *http.Request) {
 		s.writeInfraList(w, sqlDB, workspaceID)
 
 	case http.MethodPost:
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		var n db.InfraNode
-		if err := json.NewDecoder(r.Body).Decode(&n); err != nil {
+		var by struct {
+			CreatedBy string `json:"createdBy"`
+		}
+		if err != nil || json.Unmarshal(raw, &n) != nil || json.Unmarshal(raw, &by) != nil {
 			jsonError(w, "bad request", 400)
 			return
 		}
@@ -118,9 +125,18 @@ func (s *Server) handleInfra(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), 404)
 			return
 		}
+		existed := false
+		if n.ID != "" {
+			if old, err := db.GetInfraNode(sqlDB, n.ID); err == nil && old != nil {
+				existed = true
+			}
+		}
 		if err := db.UpsertInfraNode(sqlDB, &n); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
+		}
+		if !existed && n.Status == "confirmed" {
+			journalInfraNode(sqlDB, n, db.EventInfraCreated, infraEdgeActor(by.CreatedBy))
 		}
 		s.broadcastPatch("infra:upserted", n)
 		jsonOK(w, n)
@@ -190,6 +206,7 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 			n.Subtype = *body.Subtype
 		}
 		statusChanged := false
+		wasConfirmed := n.Status == "confirmed"
 		if body.Status != nil {
 			if !validDecision(*body.Status) {
 				jsonError(w, "status must be proposed|confirmed|dismissed", 400)
@@ -214,6 +231,14 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 		if err := db.UpsertInfraNode(sqlDB, n); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
+		}
+		// A detected node joins the map when it is confirmed, and leaves it when dismissed.
+		if isConfirmed := n.Status == "confirmed"; isConfirmed != wasConfirmed {
+			kind := db.EventInfraCreated
+			if !isConfirmed {
+				kind = db.EventInfraDeleted
+			}
+			journalInfraNode(sqlDB, *n, kind, infraEdgeActor(body.DecidedBy))
 		}
 		if statusChanged && n.Status != "proposed" {
 			// Deciding a node decides what detection proposed about it; a
@@ -240,12 +265,19 @@ func (s *Server) handleInfraByID(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), 404)
 			return
 		}
+		removed, _ := db.GetInfraNode(sqlDB, id)
 		if err := db.DeleteInfraNode(sqlDB, id); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
 		}
+		if removed != nil && removed.Status == "confirmed" {
+			journalInfraNode(sqlDB, *removed, db.EventInfraDeleted, activity.ActorFor(workspaceID))
+		}
 		s.broadcastPatch("infra:deleted", map[string]string{"id": id, "workspaceId": workspaceID})
 		jsonOK(w, map[string]string{"deleted": id})
+
+	case (r.Method == http.MethodGet || r.Method == http.MethodPost) && sub == "record":
+		s.handleInfraRecord(w, r, id)
 
 	case r.Method == http.MethodPost && sub == "contents":
 		s.handleInfraContents(w, r, id)
@@ -444,6 +476,7 @@ func (s *Server) handleInfraContents(w http.ResponseWriter, r *http.Request, inf
 	var body struct {
 		WorkspaceID string `json:"workspaceId"`
 		Source      string `json:"source"`
+		Actor       string `json:"actor"` // the agent's name, for who wrote an attribute
 		Items       []struct {
 			Kind     string          `json:"kind"`
 			Name     string          `json:"name"`
@@ -460,18 +493,33 @@ func (s *Server) handleInfraContents(w http.ResponseWriter, r *http.Request, inf
 		jsonError(w, err.Error(), 404)
 		return
 	}
-	if n, err := db.GetInfraNode(sqlDB, infraID); err != nil || n == nil {
+	node, err := db.GetInfraNode(sqlDB, infraID)
+	if err != nil || node == nil {
 		jsonError(w, "infra node not found", 404)
 		return
+	}
+	profile := s.currentRegistry().InfraProfile(node.Category, node.Subtype, node.Provider, node.Service)
+	author := strings.TrimSpace(body.Actor)
+	if body.Source == "user" {
+		author = "you"
 	}
 	saved := make([]db.InfraContent, 0, len(body.Items))
 	for _, item := range body.Items {
 		if !db.ContentKinds[item.Kind] || strings.TrimSpace(item.Name) == "" {
-			jsonError(w, fmt.Sprintf("item %q: kind must be one of table, collection, topic, key_pattern, bucket, index, method, webhook, model, prompt, flag, schedule, channel, route, event, and name is required", item.Name), 400)
+			kinds := make([]string, 0, len(db.ContentKinds))
+			for kind := range db.ContentKinds {
+				kinds = append(kinds, kind)
+			}
+			sort.Strings(kinds)
+			jsonError(w, fmt.Sprintf("item %q: kind must be one of %s, and name is required", item.Name, strings.Join(kinds, ", ")), 400)
+			return
+		}
+		if err := validateItemDetail(profile, item.Kind, item.Detail); err != nil {
+			jsonError(w, fmt.Sprintf("item %q: %s", item.Name, err.Error()), 400)
 			return
 		}
 		c := db.InfraContent{WorkspaceID: body.WorkspaceID, InfraID: infraID, Kind: item.Kind,
-			Name: strings.TrimSpace(item.Name), Detail: item.Detail, Evidence: item.Evidence, Source: body.Source}
+			Name: strings.TrimSpace(item.Name), Detail: item.Detail, Evidence: item.Evidence, Source: body.Source, Author: author}
 		if err := db.UpsertInfraContent(sqlDB, &c); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
@@ -623,6 +671,11 @@ func (s *Server) writeInfraList(w http.ResponseWriter, sqlDB *sql.DB, workspaceI
 		jsonError(w, err.Error(), 500)
 		return
 	}
+	entries, err := db.GetInfraRecordEntries(sqlDB, workspaceID, "", false)
+	if err != nil {
+		jsonError(w, err.Error(), 500)
+		return
+	}
 	s.detectMu.Lock()
 	unresolved := s.infraUnresolved[workspaceID]
 	s.detectMu.Unlock()
@@ -636,5 +689,5 @@ func (s *Server) writeInfraList(w http.ResponseWriter, sqlDB *sql.DB, workspaceI
 		edgeKinds[n.Category] = registry.EdgeKindsFor(n.Category)
 	}
 	jsonOK(w, map[string]any{"nodes": nodes, "edges": edges, "contents": contents,
-		"requirements": requirements, "unresolved": unresolved, "edgeKinds": edgeKinds})
+		"requirements": requirements, "unresolved": unresolved, "edgeKinds": edgeKinds, "recordEntries": entries})
 }

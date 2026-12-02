@@ -21,7 +21,7 @@ export interface AgentFamilyPresentation {
 }
 
 export function connectionCheckPrompt(project: { id: string; name: string; rootPath: string }): string {
-  return `Check Ambio access for project "${project.name}" (${project.rootPath}). Call get_inbox with verifyOnly true and expectedWorkspaceId "${project.id}". Do not claim or work on any request. Tell me whether inboxReady is true and the returned workspace ID matches.`
+  return `Check Ambio access for project "${project.name}" (${project.rootPath}). Call Ambio's get_architecture with scope "overview" and tell me whether it answers for this project. Do not change anything.`
 }
 
 /**

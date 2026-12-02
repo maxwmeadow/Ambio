@@ -146,3 +146,79 @@ func TestMappingAttemptWaitsForRootSync(t *testing.T) {
 		t.Fatal("attempt did not wait for the sync")
 	}
 }
+
+// Setup mapping is not a conversation and not work on the Floor: its turn is
+// marked in the history the agent panel reads, and its actions are marked so
+// the Floor draws no cursor for them (Max, 2026-11-29).
+func TestMappingTurnsAndActionsSayTheyAreMapping(t *testing.T) {
+	h := hub.New()
+	s := NewServer(t.TempDir(), h, ambioruntime.NewManager(h))
+	d, err := s.openDB("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.closeDB("ws") })
+	for _, err := range []error{db.UpsertWorkspace(d, db.Workspace{ID: "ws", Name: "mapping"}), db.UpsertRoot(d, db.Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir(), IsPrimary: true}), db.UpsertFile(d, db.File{ID: "a", RootID: "root", Path: "a.go", RelPath: "a.go", Language: "go"})} {
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	s.RegisterRoutes(mux)
+	handler := s.RequireAPIToken("desktop-secret", mux)
+	request := func(token, method, path string, body any) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		r := httptest.NewRequest(method, path, bytes.NewReader(raw))
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	for _, id := range []string{"map-turn", "chat-turn"} {
+		if w := request("desktop-secret", "POST", "/api/canvas/send", map[string]any{"workspaceId": "ws", "id": id, "note": id, "mode": "propose", "threadId": id}); w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+	}
+	create := request("desktop-secret", "POST", "/api/mapping-attempts", map[string]any{"workspaceId": "ws", "messageId": "map-turn"})
+	if create.Code != 200 {
+		t.Fatal(create.Body.String())
+	}
+	var binding struct {
+		Attempt db.MappingAttempt `json:"attempt"`
+		Token   string            `json:"token"`
+	}
+	json.Unmarshal(create.Body.Bytes(), &binding)
+
+	history := request("desktop-secret", "GET", "/api/canvas/history?workspace=ws", nil)
+	var page struct {
+		Messages []db.InboxItem `json:"messages"`
+	}
+	if err := json.Unmarshal(history.Body.Bytes(), &page); err != nil {
+		t.Fatal(history.Body.String())
+	}
+	marked := map[string]bool{}
+	for _, item := range page.Messages {
+		marked[item.ID] = item.Mapping
+	}
+	if len(marked) != 2 || !marked["map-turn"] || marked["chat-turn"] {
+		t.Fatalf("mapping marks = %#v", marked)
+	}
+
+	action := func(token string) db.AgentAction {
+		t.Helper()
+		w := request(token, "POST", "/api/agent/action", map[string]any{"workspaceId": "ws", "agent": "antigravity", "tool": "edit_systems", "kind": "plan", "summary": "chunk", "targets": []string{"a"}, "status": "ok"})
+		if w.Code != 200 {
+			t.Fatal(w.Body.String())
+		}
+		var recorded db.AgentAction
+		json.Unmarshal(w.Body.Bytes(), &recorded)
+		return recorded
+	}
+	if !action(binding.Token).Mapping {
+		t.Fatal("a mapping run's action is not marked")
+	}
+	if action("desktop-secret").Mapping {
+		t.Fatal("an ordinary agent's action is marked as mapping")
+	}
+}

@@ -1,59 +1,41 @@
 import type {
   AgentAction,
   DbFile,
-  DbSystem,
   DeltaSummary,
+  DeltaWorkSession,
   FloorLayout,
   BranchReview,
   CheckoutsSnapshot,
 } from '../../shared/types'
 import { archdWsHttp } from '../archdEndpoint.ts'
 import type { CodeFitFinding } from './codeFit.ts'
+import type { HistoryWindow } from '../../shared/changeHistory.ts'
+import type { FileSource, SaveSourceResult } from '../../shared/editorFiles'
 
 
-/**
- * Fetching a delta never acknowledges it. The watermark only moves on
- * apiAckDelta, so closing Ambio mid-review leaves the delta waiting.
- */
-export async function apiGetDelta(workspaceId: string, signal?: AbortSignal): Promise<DeltaSummary> {
-  return apiGetDeltaForRoot(workspaceId, undefined, undefined, signal)
-}
-
-export async function apiGetDeltaForRoot(
+/** The map half of each Review Changes entry: what changed in its window of time. */
+export async function apiHistoryMap(
   workspaceId: string,
-  rootId?: string,
-  branch?: string,
+  path: string,
+  windows: HistoryWindow[],
   signal?: AbortSignal,
-): Promise<DeltaSummary> {
-  const params = new URLSearchParams({ workspace: workspaceId })
-  if (rootId) params.set('root', rootId)
-  if (branch) params.set('branch', branch)
-  const res = await fetch(`${archdWsHttp()}/api/delta?${params}`, { signal })
-  if (!res.ok) throw new Error(await res.text() || `Unable to load delta (${res.status})`)
-  return res.json() as Promise<DeltaSummary>
-}
-
-/**
- * Acknowledges up to the moment the reviewed delta was computed - never "now"
- * - so changes that landed while the user was reading survive into the next
- * delta instead of being silently swallowed.
- */
-export async function apiAckDelta(workspaceId: string, until: number): Promise<void> {
-  return apiAckDeltaForRoot(workspaceId, until)
-}
-
-export async function apiAckDeltaForRoot(
-  workspaceId: string,
-  until: number,
-  rootId?: string,
-  branch?: string,
-): Promise<void> {
-  const res = await fetch(`${archdWsHttp()}/api/delta/ack`, {
+): Promise<Record<string, DeltaSummary>> {
+  const res = await fetch(`${archdWsHttp()}/api/history/map`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ workspaceId, rootId, branch, until }),
+    body: JSON.stringify({ workspaceId, path, windows }),
+    signal,
   })
-  if (!res.ok) throw new Error(await res.text() || `Unable to acknowledge delta (${res.status})`)
+  if (!res.ok) throw new Error(await res.text() || `Unable to load map changes (${res.status})`)
+  const body = await res.json() as { windows?: Record<string, DeltaSummary> }
+  return body.windows ?? {}
+}
+
+/** The agents working in a project right now, by their own account. */
+export async function apiGetActiveWork(workspaceId: string, signal?: AbortSignal): Promise<DeltaWorkSession[]> {
+  const res = await fetch(`${archdWsHttp()}/api/work/active?${new URLSearchParams({ workspace: workspaceId })}`, { signal })
+  if (!res.ok) throw new Error(await res.text() || `Unable to load active work (${res.status})`)
+  return (await res.json() as DeltaWorkSession[] | null) ?? []
 }
 
 export async function apiGetCheckouts(
@@ -105,8 +87,9 @@ export function apiFinishRunWorktree(workspaceId: string, rootId: string, action
 
 /** Switch the Floor's checkout to another branch, or to a new one started
  *  where it is; refused with uncommitted changes. */
-export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string) {
-  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}) }, 'Unable to switch branch')
+/** With remote (origin/fix/retry), creates the local branch tracking it first. */
+export function apiSwitchBranch(workspaceId: string, branch: string, create = false, repository?: string, remote?: string) {
+  return postCheckout<{ branch: string }>('/api/checkouts/switch', { workspaceId, branch, repository, ...(create ? { create } : {}), ...(remote ? { remote } : {}) }, 'Unable to switch branch')
 }
 
 /** Delete a local branch whose commits are safe elsewhere; Git refuses otherwise. */
@@ -164,9 +147,11 @@ export function apiCommit(workspaceId: string, message: string, all: boolean, re
   return postCheckout<{ commit: string; branch: string; files: number }>('/api/checkouts/commit', { workspaceId, message, all, repository }, 'Unable to commit')
 }
 
-/** A local branch as the branch menu lists it. */
+/** A branch as the branch menu lists it: local, or only on a remote. */
 export interface BranchListing {
   name: string
+  /** Only on a remote: its remote-tracking branch (origin/fix/retry). */
+  remote?: string
   /** The checkout it is open in, if any. */
   rootId?: string
   worktreePath?: string
@@ -195,17 +180,7 @@ export async function apiFocusCheckout(workspaceId: string, rootId: string): Pro
   if (!res.ok) throw new Error(await res.text() || `Unable to show that checkout (${res.status})`)
 }
 
-export interface FileSource {
-  fileId: string
-  relPath: string
-  language: string
-  lineCount: number
-  content: string
-  /** SHA-256 of the bytes on disk; a save names it so a stale edit is refused. */
-  hash: string
-  /** False when the file is not UTF-8 text and so cannot be edited faithfully. */
-  editable: boolean
-}
+export type { FileSource, SaveSourceResult } from '../../shared/editorFiles'
 
 export async function apiGetFileSource(fileId: string, workspaceId: string, signal?: AbortSignal): Promise<FileSource> {
   const res = await fetch(`${archdWsHttp()}/api/files/${encodeURIComponent(fileId)}/source?workspace=${encodeURIComponent(workspaceId)}`, { signal })
@@ -239,12 +214,6 @@ export async function apiGetCommittedSource(fileId: string, workspaceId: string,
   return res.json() as Promise<CommittedSource>
 }
 
-export type SaveSourceResult =
-  | { status: 'saved'; source: FileSource }
-  /** The file changed on disk since it was opened; nothing was written. */
-  | { status: 'conflict'; current: FileSource }
-  | { status: 'failed'; error: string }
-
 /** Write an edit made against the file whose hash is baseHash. */
 export async function apiSaveFileSource(fileId: string, workspaceId: string, content: string, baseHash: string): Promise<SaveSourceResult> {
   let res: Response
@@ -263,15 +232,22 @@ export async function apiSaveFileSource(fileId: string, workspaceId: string, con
   return { status: 'failed', error: body?.error || `Unable to save (${res.status})` }
 }
 
-export async function apiSaveFloorLayouts(workspaceId: string, layouts: Omit<FloorLayout, 'workspaceId' | 'updatedAt'>[]): Promise<FloorLayout[]> {
+export interface FloorLayoutSaveResult {
+  /** The rows as saved, with any rows a departure's gap closing moved. */
+  layouts: FloorLayout[]
+  /** Rows the gap closing moved or shrank, as they were, for Undo. */
+  reflowedBefore: FloorLayout[]
+}
+
+export async function apiSaveFloorLayouts(workspaceId: string, layouts: Omit<FloorLayout, 'workspaceId' | 'updatedAt'>[]): Promise<FloorLayoutSaveResult> {
   const res = await fetch(`${archdWsHttp()}/api/layout/batch`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ workspaceId, layouts }),
   })
   if (!res.ok) throw new Error(await res.text())
-  const result = await res.json() as { revision: number; layouts: FloorLayout[] }
-  return result.layouts
+  const result = await res.json() as { revision: number; layouts: FloorLayout[]; reflowedBefore?: FloorLayout[] }
+  return { layouts: result.layouts, reflowedBefore: result.reflowedBefore ?? [] }
 }
 
 export type MeaningEdit =
@@ -382,15 +358,6 @@ export async function apiUpdateFileSize(fileId: string, w: number, h: number, wo
     body: JSON.stringify({ w, h, workspaceId }),
   })
   if (!res.ok) console.error('[arcdApi] updateFileSize failed', await res.text())
-}
-
-export async function apiUpdateSystem(system: DbSystem): Promise<void> {
-  const res = await fetch(`${archdWsHttp()}/api/systems/${system.id}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(system),
-  })
-  if (!res.ok) throw new Error(await res.text() || `Unable to update system (${res.status})`)
 }
 
 export async function apiSaveNodePosition(

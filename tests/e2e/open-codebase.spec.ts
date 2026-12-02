@@ -59,6 +59,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
     const page = await app.firstWindow()
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.route(/\/api\/workspace$/, route => route.fulfill({ json: { ok: true } }))
     await page.route(/\/api\/workspace-scope\//, route => route.fulfill({ json: { indexed: false } }))
     await app.evaluate(({ dialog }, paths) => {
       dialog.showOpenDialog = async (_window, options?: Electron.OpenDialogOptions) => ({
@@ -70,6 +71,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
     const openCodebase = page.getByRole('button', { name: 'Open Codebase' })
     const choices = page.getByRole('dialog', { name: 'Open Codebase' })
     const folder = choices.getByRole('button', { name: 'Open Folder…' })
+    // Opening from home goes through mapping, starting with the project's scope.
     const projectName = page.getByRole('textbox', { name: 'Project name' })
     await openCodebase.click()
     await expectCentered(choices)

@@ -32,6 +32,7 @@ interface Props {
   fileCount: number
   indexing: boolean
   blankProject: boolean
+  optionalMapping?: boolean
   backLabel?: string
   onComplete: () => void
   onReview: () => void
@@ -51,7 +52,7 @@ const CODEBASE_STEPS: Array<{ id: SetupStep; label: string }> = [
 ]
 
 export function ConnectAgentScreen({
-  project, fileCount, indexing, blankProject, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
+  project, fileCount, indexing, blankProject, optionalMapping = false, backLabel = '← Projects', onComplete, onReview, onSkip, onBack,
 }: Props) {
   // Reopening the project returns to the step it was left on.
   const [activeStep, setActiveStepState] = useState<SetupStep>(() => {
@@ -389,7 +390,7 @@ export function ConnectAgentScreen({
                       {selectedHost?.modalityLabel || selectedHost?.label} called Ambio from this project. The inbox connection is verified.
                     </p>
                     <div className="ambio-connect__waiting-line" data-state="connected" aria-live="polite">
-                      <span aria-hidden="true" /> Inbox access verified
+                      <span aria-hidden="true" /> Ambio access verified
                     </div>
                   </>
                 ) : selectedOnline ? (
@@ -435,11 +436,10 @@ export function ConnectAgentScreen({
 
             {activeStep === 2 && !blankProject && (
               <div className="ambio-connect__step-panel">
-                <p className="ambio-connect__step-kicker">Step 2 of 3</p>
                 {mappingRun ? (
                   <>
                     <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
-                    <p className="ambio-connect__step-copy">Review opens after the complete map is submitted and the agent session has stopped.</p>
+                    <p className="ambio-connect__step-copy ambio-connect__step-copy--single-line">Review opens after the complete map is submitted and the agent session has stopped.</p>
                     <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
                     {mappingWarning && <p className="ambio-map-activity__detail" role="status">{mappingWarning}</p>}
                   </>
@@ -467,7 +467,7 @@ export function ConnectAgentScreen({
               <div className="ambio-connect__step-panel">
                 <p className="ambio-connect__step-kicker">Step 3 of 3</p>
                 <h2>{mappingRun ? `Project mapping with ${mappingLabel}` : 'Start mapping in step 1'}</h2>
-                <p className="ambio-connect__step-copy">
+                <p className={`ambio-connect__step-copy${mappingRun ? ' ambio-connect__step-copy--single-line' : ''}`}>
                   {mappingRun
                     ? 'Review opens after the complete map is submitted and the agent session has stopped.'
                     : 'Choose an agent in step 1 to create a complete map.'}
@@ -482,16 +482,12 @@ export function ConnectAgentScreen({
 
         {!blankProject && (
           <footer className="ambio-connect__footer">
-            {activeStep > 1 ? (
+            {activeStep > 2 ? (
               <button
                 type="button"
                 className="ambio-connect__secondary ambio-connect__footer-back"
                 onClick={() => {
-                  if (activeStep === 2) {
-                    setActiveStep(1)
-                  } else {
-                    setActiveStep((activeStep - 1) as SetupStep)
-                  }
+                  setActiveStep((activeStep - 1) as SetupStep)
                 }}
               >
                 Back
@@ -499,7 +495,7 @@ export function ConnectAgentScreen({
             ) : (
               <span />
             )}
-            <button type="button" onClick={() => setConfirmSkipOpen(true)}>Open canvas without mapping</button>
+            <button type="button" onClick={() => setConfirmSkipOpen(true)}>{optionalMapping ? 'Continue without mapping' : 'Open canvas without mapping'}</button>
           </footer>
         )}
       </main>
@@ -516,7 +512,7 @@ export function ConnectAgentScreen({
           >
             <div className="ambio-remove-modal__head">
               <span className="ambio-remove-modal__kicker">OPEN WITHOUT MAPPING</span>
-              <h3 id="skip-mapping-title">Are you sure?</h3>
+              <h3 id="skip-mapping-title">{optionalMapping ? 'Return to the workspace?' : 'Are you sure?'}</h3>
               <button
                 type="button"
                 className="ambio-remove-modal__close"
@@ -528,7 +524,7 @@ export function ConnectAgentScreen({
             </div>
 
             <p className="ambio-remove-modal__body">
-              Opening the canvas without mapping is not the intended experience and is not recommended. Ambio works best when an agent maps your architecture first so your systems and components are understood.
+              {optionalMapping ? 'You can map this project later from the canvas.' : 'You can work in this project and map it later.'}
             </p>
 
             <div className="ambio-remove-modal__actions">
@@ -545,11 +541,11 @@ export function ConnectAgentScreen({
                 className="ambio-remove-modal__danger"
                 onClick={() => {
                   setConfirmSkipOpen(false)
-                  if (mappingRun) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingWarning(String(error)))
+                  if (mappingRun && !readyForReview) void stopMappingRun(mappingRun).then(onSkip).catch(error => setMappingWarning(String(error)))
                   else onSkip()
                 }}
               >
-                Open without mapping
+                {optionalMapping ? 'Return to workspace' : 'Open without mapping'}
               </button>
             </div>
           </div>

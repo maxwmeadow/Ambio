@@ -13,6 +13,13 @@ try {
   // Browser demo or tests: keep the defaults.
 }
 
+export async function waitForArchdPorts(): Promise<void> {
+  if (!window.ambio?.waitForArchdPorts) return
+  const confirmed = await window.ambio.waitForArchdPorts()
+  if (!confirmed) throw new Error('Ambio’s local service did not publish its ports.')
+  ports = confirmed
+}
+
 /** Base URL of archd's HTTP API. */
 export function archdApi(): string {
   return `http://127.0.0.1:${ports.api}`

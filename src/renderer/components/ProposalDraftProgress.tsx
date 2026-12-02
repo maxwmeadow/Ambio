@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
 import { archdApi } from '../archdEndpoint.ts'
 import { emitCommand, useCommandHandlers } from '../app/commands'
-import { raiseFailure, raiseNotice, resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
+import { raiseNotice, resolveInterruption, useInterruptionStore } from '../store/interruptionStore'
+import { ConfirmDialog } from './ui/ConfirmDialog'
 
 interface DraftSummary {
   sessionId: string
@@ -18,13 +19,12 @@ interface DraftSummary {
  */
 export function useProposalDrafts(workspaceId: string, pollMs?: number) {
   const [drafts, setDrafts] = useState<DraftSummary[]>([])
-  const [discarding, setDiscarding] = useState(false)
-  const [error, setError] = useState('')
+  const [discardTarget, setDiscardTarget] = useState<{ workspaceId: string; sessionId: string } | null>(null)
 
   useEffect(() => {
     let active = true
     setDrafts([])
-    setError('')
+    setDiscardTarget(null)
     const refresh = async () => {
       try {
         const response = await fetch(`${archdApi()}/api/architecture-proposal-drafts?workspace=${encodeURIComponent(workspaceId)}`)
@@ -49,30 +49,35 @@ export function useProposalDrafts(workspaceId: string, pollMs?: number) {
   }, [workspaceId, pollMs])
 
   const newest = drafts[0] as DraftSummary | undefined
-  const discard = async () => {
-    if (!newest || !window.confirm('Discard this unfinished architecture draft? Your code and current map will be kept.')) return
-    setDiscarding(true)
-    setError('')
-    try {
-      const response = await fetch(`${archdApi()}/api/architecture-proposal-drafts/${encodeURIComponent(newest.sessionId)}/abort`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ workspaceId }),
-      })
-      if (!response.ok) throw new Error('Could not discard draft')
-      setDrafts(current => current.filter(draft => draft.sessionId !== newest.sessionId))
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not discard draft')
-    } finally {
-      setDiscarding(false)
-    }
+  const discard = () => {
+    if (newest) setDiscardTarget({ workspaceId, sessionId: newest.sessionId })
   }
-  return { drafts, newest, discard, discarding, error }
+  const discardDialog = discardTarget?.workspaceId === workspaceId && (
+    <ConfirmDialog
+      title="Discard this unfinished architecture draft?"
+      confirmLabel="Discard draft"
+      onClose={() => setDiscardTarget(null)}
+      onConfirm={async () => {
+        const { sessionId } = discardTarget
+        const response = await fetch(`${archdApi()}/api/architecture-proposal-drafts/${encodeURIComponent(sessionId)}/abort`, {
+          method: 'POST',
+          signal: AbortSignal.timeout(15000),
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ workspaceId }),
+        })
+        if (!response.ok) throw new Error('Could not discard the architecture draft.')
+        setDrafts(current => current.filter(draft => draft.sessionId !== sessionId))
+      }}
+    >
+      Your code and current map will be kept.
+    </ConfirmDialog>
+  )
+  return { newest, discard, discardDialog }
 }
 
 /** The draft is visible as progress, never as an approved map. */
 export function ProposalDraftProgress({ workspaceId, inline = false }: { workspaceId: string; inline?: boolean }) {
-  const { newest, discard, discarding, error } = useProposalDrafts(workspaceId)
+  const { newest, discard, discardDialog } = useProposalDrafts(workspaceId)
   const [dismissed, setDismissed] = useState<string | null>(null)
   const [paused, setPaused] = useState(false)
   useEffect(() => {
@@ -91,7 +96,7 @@ export function ProposalDraftProgress({ workspaceId, inline = false }: { workspa
       createdAt: newest.updatedAt,
       actions: [
         { label: 'Open chat', run: () => emitCommand('agent.message') },
-        { label: discarding ? 'Discarding…' : 'Discard draft', run: async () => { if (!discarding) await discard() } },
+        { label: 'Discard draft', run: discard },
       ],
       onDismiss: () => setDismissed(newest.sessionId),
       dismissHint: 'Hide — reopen from Agent → Architecture Draft',
@@ -102,19 +107,15 @@ export function ProposalDraftProgress({ workspaceId, inline = false }: { workspa
     if (inline) return
     if (!newest || dismissed === newest.sessionId) { resolveInterruption('map-draft'); return }
     show()
-  }, [newest, dismissed, paused, discarding, inline])
-  useEffect(() => {
-    if (inline) return
-    if (error) raiseFailure('map-draft-error', 'Could not discard the architecture draft', error)
-    else resolveInterruption('map-draft-error')
-  }, [error, inline])
+  }, [newest, dismissed, paused, inline])
   useEffect(() => () => {
-    if (!inline) { resolveInterruption('map-draft'); resolveInterruption('map-draft-error') }
+    if (!inline) resolveInterruption('map-draft')
   }, [inline])
-  if (inline && newest) return <aside className="ambio-draft-progress ambio-draft-progress--inline" role="status" aria-label="Architecture mapping progress">
-    <div className="ambio-draft-progress__content"><strong>{paused ? 'An architecture draft is unfinished' : 'Your agent is mapping the project…'}</strong><p>{newest.systemCount} systems drafted</p></div>
-    <button type="button" disabled={discarding} onClick={() => void discard()}>{discarding ? 'Discarding…' : 'Discard draft'}</button>
-    {error && <span role="alert">{error}</span>}
-  </aside>
-  return null
+  return <>
+    {inline && newest && <aside className="ambio-draft-progress ambio-draft-progress--inline" role="status" aria-label="Architecture mapping progress">
+      <div className="ambio-draft-progress__content"><strong>{paused ? 'An architecture draft is unfinished' : 'Your agent is mapping the project…'}</strong><p>{newest.systemCount} systems drafted</p></div>
+      <button type="button" onClick={discard}>Discard draft</button>
+    </aside>}
+    {discardDialog}
+  </>
 }

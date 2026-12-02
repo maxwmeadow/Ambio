@@ -17,6 +17,7 @@ func (d *detection) extractContracts() {
 		return
 	}
 	d.extractTables()
+	d.extractDynamoUsage()
 	d.extractTopics()
 	d.extractCollections()
 	d.extractCacheKeys()
@@ -26,14 +27,19 @@ func (d *detection) extractContracts() {
 
 var (
 	createTable = regexp.MustCompile(`(?is)create\s+table\s+(?:if\s+not\s+exists\s+)?["` + "`" + `]?([a-z_][a-z0-9_]*)["` + "`" + `]?\s*\((.*?)(?:\)\s*;|\n\s*\)\s*(?:\n|$))`)
-	prismaModel = regexp.MustCompile(`(?m)^model\s+([A-Za-z_][A-Za-z0-9_]*)\s*\{`)
+	prismaModel = regexp.MustCompile(`(?m)^model[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*\{`)
+	prismaEnd   = regexp.MustCompile(`(?m)^[ \t]*\}`)
+	prismaMap   = regexp.MustCompile(`(?m)^[ \t]*@@map\(\s*"([\w.-]+)"\s*\)`)
+	prismaField = regexp.MustCompile(`(?m)^[ \t]*([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*(?:\[\]|\?)?)(?:[ \t]|\r?$)`)
 	sqlWrite    = regexp.MustCompile(`(?i)\b(?:insert\s+into|update|delete\s+from)\s+["` + "`" + `]?([a-z_][a-z0-9_]*)`)
 	// The optional "delete" consumes DELETE FROM, which is a write, not a read.
 	sqlRead = regexp.MustCompile(`(?i)(?:\bdelete\s+)?\b(?:from|join)\s+["` + "`" + `]?([a-z_][a-z0-9_]*)`)
 	// Prisma model calls name the table: prisma.orderItem.create writes it.
-	prismaWrite = regexp.MustCompile(`\b\w+\.([a-zA-Z_]\w*)\.(?:create|createMany|update|updateMany|upsert|delete|deleteMany)\(`)
-	prismaRead  = regexp.MustCompile(`\b\w+\.([a-zA-Z_]\w*)\.(?:findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|count|aggregate|groupBy)\(`)
-	columnName  = regexp.MustCompile(`(?m)^\s*["` + "`" + `]?([a-z_][a-z0-9_]*)["` + "`" + `]?\s+[a-z]`)
+	prismaWrite          = regexp.MustCompile(`\b\w+\.([a-zA-Z_]\w*)\.(?:create|createMany|update|updateMany|upsert|delete|deleteMany)\(`)
+	prismaRead           = regexp.MustCompile(`\b\w+\.([a-zA-Z_]\w*)\.(?:findMany|findFirst|findUnique|findFirstOrThrow|findUniqueOrThrow|count|aggregate|groupBy)\(`)
+	columnName           = regexp.MustCompile(`(?i)^\s*["` + "`" + `\[]?([a-z_][a-z0-9_]*)["` + "`" + `\]]?\s+[a-z]`)
+	leadingColumnComment = regexp.MustCompile(`(?s)^\s*(?:(?:/\*.*?\*/|--[^\n]*)(?:\s*))*`)
+	columnToken          = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*|'(?:''|[^'])*'|"(?:""|[^"])*"|` + "`[^`]*`" + `|[(),]`)
 )
 
 // sqlDatabase picks the node SQL belongs to: the one SQL database proposal,
@@ -49,6 +55,42 @@ func (d *detection) sqlDatabase() *Proposal {
 		}
 	}
 	return best
+}
+
+// Split the CREATE TABLE body on top-level commas so inline declarations,
+// type parameters and constraints can share a line.
+func sqlColumns(body []byte) []string {
+	var columns []string
+	depth, start := 0, 0
+	record := func(end int) {
+		definition := body[start:end]
+		if comment := leadingColumnComment.FindIndex(definition); comment != nil {
+			definition = definition[comment[1]:]
+		}
+		if col := columnName.FindSubmatch(definition); col != nil {
+			word := strings.ToLower(string(col[1]))
+			switch word {
+			case "primary", "foreign", "unique", "constraint", "check", "key", "index":
+			default:
+				columns = append(columns, word)
+			}
+		}
+	}
+	for _, m := range columnToken.FindAllIndex(body, -1) {
+		switch body[m[0]] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				record(m[0])
+				start = m[1]
+			}
+		}
+	}
+	record(len(body))
+	return columns
 }
 
 func (d *detection) extractTables() {
@@ -86,11 +128,29 @@ func (d *detection) extractTables() {
 			body = sources[file]
 		}
 		if path.Base(file) == "schema.prisma" {
-			for _, m := range prismaModel.FindAllSubmatchIndex(body, -1) {
+			models := prismaModel.FindAllSubmatchIndex(body, -1)
+			for i, m := range models {
 				name := strings.ToLower(string(body[m[2]:m[3]]))
 				if !tables[name] {
 					tables[name] = true
-					db.Contents = append(db.Contents, Content{Kind: "table", Name: name, Evidence: ref(file, lineAt(body, m[0]))})
+					var fields []string
+					end := len(body)
+					if i+1 < len(models) {
+						end = models[i+1][0]
+					}
+					fieldsBody := body[m[1]:end]
+					if close := prismaEnd.FindIndex(fieldsBody); close != nil {
+						fieldsBody = fieldsBody[:close[0]]
+					}
+					for _, field := range prismaField.FindAllSubmatch(fieldsBody, -1) {
+						fields = append(fields, string(field[1])+" "+string(field[2]))
+					}
+					detail := map[string]any{"model": string(body[m[2]:m[3]]), "fields": fields}
+					if mapped := prismaMap.FindSubmatch(fieldsBody); mapped != nil {
+						detail["mappedTable"] = string(mapped[1])
+					}
+					db.Contents = append(db.Contents, Content{Kind: "table", Name: name, Detail: detail,
+						Evidence: ref(file, lineAt(body, m[0]))})
 				}
 			}
 			continue
@@ -101,17 +161,8 @@ func (d *detection) extractTables() {
 				continue
 			}
 			tables[name] = true
-			var columns []string
-			for _, col := range columnName.FindAllSubmatch(body[m[4]:m[5]], -1) {
-				word := strings.ToLower(string(col[1]))
-				switch word {
-				case "primary", "foreign", "unique", "constraint", "check", "key", "index":
-					continue
-				}
-				columns = append(columns, word)
-			}
 			db.Contents = append(db.Contents, Content{Kind: "table", Name: name,
-				Detail: map[string]any{"columns": columns}, Evidence: ref(file, lineAt(body, m[0]))})
+				Detail: map[string]any{"columns": sqlColumns(body[m[4]:m[5]])}, Evidence: ref(file, lineAt(body, m[0]))})
 		}
 	}
 	if len(tables) == 0 {

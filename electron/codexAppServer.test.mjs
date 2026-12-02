@@ -28,10 +28,10 @@ function fixture(t, overrides = {}, handle = () => undefined) {
 async function running(f) { const outcome = f.client.run(); await tick(); return { outcome } }
 
 test('native launch preserves MCP, model, mapping credential and host identity without exec flags', () => {
-  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'ask', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
+  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'build', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
   assert.equal(args[0], 'app-server')
   assert.ok(args.some(arg => arg.startsWith('mcp_servers={') && arg.includes('"AMBIO_API_TOKEN"="scoped-token"')))
-  assert.ok(args.some(arg => arg.includes('"AMBIO_RUN_MESSAGE_ID"="request"')))
+  assert.ok(!args.some(arg => arg.includes('AMBIO_RUN_MESSAGE_ID')))
   assert.ok(args.some(arg => arg.includes('--ambio-host=codex')))
   assert.ok(!args.includes('exec') && !args.includes('--json') && !args.includes('-') && !args.includes('secret prompt'))
 })
@@ -44,6 +44,11 @@ test('handshake, native thread configuration and streamed activity retain identi
   assert.deepEqual(f.sessions, ['thread'])
   f.notify('item/agentMessage/delta', { itemId: 'message', delta: 'Hello ' })
   f.notify('item/agentMessage/delta', { itemId: 'message', delta: 'world' })
+  f.notify('item/reasoning/summaryTextDelta', { itemId: 'thought', delta: '**Checking ' })
+  f.notify('item/reasoning/summaryTextDelta', { itemId: 'thought', delta: 'the fixture**' })
+  f.client.flush()
+  assert.deepEqual(f.events.find(e => e.id === 'codex:thought'), { id: 'codex:thought', kind: 'thinking', text: 'Checking the fixture', live: true })
+  f.notify('item/completed', { item: { type: 'reasoning', id: 'thought', summary: ['**Checking the fixture.**'] } })
   f.notify('item/started', { item: { type: 'commandExecution', id: 'shell', command: 'npm test', status: 'inProgress' } })
   f.notify('item/commandExecution/outputDelta', { itemId: 'shell', delta: 'passed' })
   f.notify('item/completed', { item: { type: 'commandExecution', id: 'shell', command: 'npm test', status: 'completed', exitCode: 0 } })
@@ -55,6 +60,7 @@ test('handshake, native thread configuration and streamed activity retain identi
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } })
   assert.deepEqual(await outcome, { stopReason: 'completed', resumed: false })
   assert.equal(f.events.find(e => e.id === 'codex:message').text, 'Hello world')
+  assert.deepEqual(f.events.findLast(e => e.id === 'codex:thought'), { id: 'codex:thought', kind: 'thinking', text: 'Checking the fixture.' })
   assert.equal(f.events.find(e => e.id === 'codex:shell').output, 'passed')
   assert.equal(f.events.find(e => e.id === 'codex:shell').exitCode, 0)
   assert.match(f.events.find(e => e.id === 'codex:edit').diff, /a.ts\n\+fixed/)
@@ -71,9 +77,9 @@ test('resume is exact and failure never creates a replacement thread or starts a
   assert.ok(!f.sent.some(m => ['turn/start', 'thread/start'].includes(m.method)))
 })
 
-test('Ask/Propose preserve platform sandbox and refuse file approval; scoped command approvals expire', async t => {
+test('a /plan turn preserves the platform sandbox and refuses file approval; scoped command approvals expire', async t => {
   let signal, answer
-  const f = fixture(t, { mode: 'ask', approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
+  const f = fixture(t, { mode: 'propose', approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
   const { outcome } = await running(f)
   assert.equal(f.sent.find(m => m.method === 'thread/start').params.sandbox, codexSandbox('ask'))
   f.request('item/fileChange/requestApproval')
@@ -264,5 +270,16 @@ test('a resolved question never gets a second reply from a late desk answer', as
   f.notify('serverRequest/resolved', { requestId: 'approval' })
   finish({ answers: { 'Proceed?': 'Yes' } }); await tick()
   assert.ok(!f.sent.some(message => message.id === 'approval'))
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
+})
+
+test('a name Codex gives its thread is passed on; another thread\'s is not', async t => {
+  const names = []
+  const f = fixture(t, { onThreadName: name => names.push(name) })
+  const { outcome } = await running(f)
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'other', threadName: 'Not this one' } }))
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread', threadName: 'Pantry quantity route' } }))
+  f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread' } }))
+  assert.deepEqual(names, ['Pantry quantity route'])
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
 })

@@ -1,6 +1,7 @@
 package infradetect
 
 import (
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -153,6 +154,9 @@ func normalizeKey(expr string, constants map[string]string) string {
 var (
 	flagCall  = regexp.MustCompile(`(?:\.variation|\.boolVariation|\.isEnabled|\bisEnabled|\bisFeatureEnabled|\.isOn|\.getFeatureValue|\.getValue|\bflag|\bfeature)\s*\(\s*` + keyExpr)
 	modelName = regexp.MustCompile(`\bmodel\s*[:=]\s*["']([\w.:/-]+)["']`)
+
+	bedrockModel = regexp.MustCompile(`\bmodel(?:Id|_id)\s*[:=]\s*(?:["']([\w.:-]+)["']|([\w.]+)\s*[,\)])`)
+	modelDefault = regexp.MustCompile(`(?m)^[ \t]*(\w+)[ \t]*=[ \t]*os\.environ\.get\([ \t]*["']([A-Z_][A-Z0-9_]*)["'][ \t]*,[ \t]*["']([\w.:-]+)["'][ \t]*\)`)
 )
 
 func (d *detection) extractFlagsAndModels() {
@@ -179,6 +183,9 @@ func (d *detection) extractFlagsAndModels() {
 				continue // a test's fake model or flag is not what the code relies on
 			}
 			source := d.in.ReadSource(file.RelPath)
+			if p.Service == "aws/bedrock" {
+				d.extractBedrockModels(p, edge.FileID, source)
+			}
 			for _, m := range pattern.FindAllSubmatchIndex(source, -1) {
 				name := string(source[m[2]:m[3]])
 				if kind == "flag" {
@@ -201,8 +208,45 @@ func (d *detection) extractFlagsAndModels() {
 		}
 		sort.Strings(names)
 		for _, name := range names {
-			p.Contents = append(p.Contents, Content{Kind: kind, Name: name,
-				Detail: map[string]any{"users": sortedKeys(users[name])}, Evidence: firstValue(users[name])})
+			addContent(p, kind, name, map[string]any{"users": sortedKeys(users[name])}, firstValue(users[name]))
+		}
+	}
+}
+
+// Bedrock commonly passes an explicit modelId, or reads the choice from an
+// environment variable with a source-declared default. Only the default and
+// the variable name are collected.
+func (d *detection) extractBedrockModels(p *Proposal, fileID string, source []byte) {
+	file := d.files[fileID].RelPath
+	for _, match := range bedrockModel.FindAllSubmatchIndex(source, -1) {
+		evidence := ref(file, lineAt(source, match[0]))
+		if match[2] >= 0 {
+			addContent(p, "model", string(source[match[2]:match[3]]), nil, evidence)
+			continue
+		}
+		expr := string(source[match[4]:match[5]])
+		module, name, qualified := strings.Cut(expr, ".")
+		body := source
+		if qualified {
+			body = nil
+			for _, id := range d.imports[fileID] {
+				imported := d.files[id].RelPath
+				if path.Base(imported) == module+".py" {
+					if body != nil {
+						body = nil
+						break
+					}
+					body = d.in.ReadSource(imported)
+				}
+			}
+		} else {
+			name = module
+		}
+		for _, m := range modelDefault.FindAllSubmatch(body, -1) {
+			if string(m[1]) == name {
+				addResourceContent(p, "model", string(m[3]), map[string]any{"overrideEnv": string(m[2])}, evidence)
+				break
+			}
 		}
 	}
 }

@@ -123,7 +123,7 @@ async function launch(checkouts: unknown) {
       createRequests.push(request)
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({
         id: `file_new_${createRequests.length}`, rootId: 'root_demo', path: `/code/ambio/${request.relPath}`, relPath: request.relPath,
-        language: 'typescript', systemId: request.systemId || null, lineCount: 0, churnScore: 0, activityScore: 0,
+        language: 'typescript', systemId: request.systemId || null, lineCount: 0,
       }) })
       return
     }
@@ -177,7 +177,7 @@ test('the branch chip shows the Floor’s branch and opens every checkout', asyn
   await launch(PARALLEL)
   const chip = page.locator('.ambio-branch-chip')
   await expect(chip).toContainText('main')
-  const project = page.getByLabel('Current project', { exact: true })
+  const project = page.getByRole('button', { name: 'Switch project, Ambio Canvas Fixture', exact: true })
   await expect(project).toContainText('Ambio Canvas Fixture')
   const projectBox = (await project.boundingBox())!
   const chipBox = (await chip.boundingBox())!
@@ -246,41 +246,38 @@ test('a folder without Git reads as a state, not an error', async () => {
   await expect(page.getByRole('dialog', { name: 'Branches and worktrees' })).toContainText('Ambio’s own record')
 })
 
-test('another branch’s work is drawn on the Floor until the lens turns it off', async () => {
+test('another branch’s work marks the systems it changes until the lens turns it off', async () => {
   await launch(PARALLEL)
-  const rail = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-arrivals')
-  await expect(rail).toBeVisible()
-  await expect(rail).toContainText('RetryBanner.tsx')
-  await expect(rail).toContainText('codex/retry-checkout')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'overlay-rail.png') })
-
-  // File cards mount once their system opens; search flies to one.
-  await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/canvas/AmbioCanvas.tsx')
-  await page.getByRole('option').first().click()
-  const modified = page.locator('.react-flow__node[data-id="file_canvas"] .ambio-branch-overlay-mark[data-change="modified"]')
-  await expect(modified).toBeVisible()
-  await expect(modified).toHaveAttribute('title', 'Changed on codex/retry-checkout')
-  // Each search really fits its target now. Inspect the other file explicitly;
-  // an offscreen sibling need not remain mounted just to expose its badge.
-  await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the map' }).fill('src/renderer/store/graphStore.ts')
-  await page.getByRole('option').first().click()
-  await expect(page.locator('.react-flow__node[data-id="file_store"] .ambio-branch-overlay-mark[data-change="deleted"]')).toBeVisible()
-  await page.waitForTimeout(900)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'overlay-files.png') })
-  await page.keyboard.press('Escape')
+  // One tab under the system's frame per branch changing it, in the colour
+  // of the agent working there, saying what that branch does here.
+  const tab = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')
+  await expect(tab).toBeVisible()
+  await expect(tab).toContainText('codex/retry-checkout')
+  await expect(tab).toHaveAttribute('title', /changes AmbioCanvas\.tsx/)
+  await expect(tab).toHaveAttribute('title', /deletes graphStore\.ts/)
+  await expect(tab).toHaveAttribute('title', /adds RetryBanner\.tsx/)
+  await expect(tab).toHaveAttribute('title', /Click to show codex\/retry-checkout's map/)
+  // Files carry no branch marks of their own any more.
+  await expect(page.locator('.ambio-branch-overlay-mark, .ambio-branch-arrivals')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'branch-elsewhere.png') })
 
   await page.keyboard.press('ControlOrMeta+Shift+B')
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   await expect(popover.locator('.ambio-checkout').nth(1)).toContainText('+1 ~1 \u22121 files on its branch')
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'checkouts-lens.png') })
   await popover.getByRole('radio', { name: 'Off' }).click()
-  await expect(rail).toHaveCount(0)
-  await expect(page.locator('.ambio-branch-overlay-mark')).toHaveCount(0)
+  await expect(tab).toHaveCount(0)
+  await popover.getByRole('radio', { name: 'Agents only' }).click()
+  await expect(tab).toBeVisible()
 
   await popover.getByRole('button', { name: 'Show on the Floor' }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+  await page.keyboard.press('Escape')
+  // The mark itself shows that branch's map.
+  focusRequests = []
+  await tab.click()
+  await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+  await expect(page.getByRole('status').filter({ hasText: 'SWITCHING MAP' })).toContainText('codex/retry-checkout')
 })
 
 test('a branch is reviewed as architecture, from the branch menu', async () => {
@@ -357,7 +354,8 @@ test('branch marks survive compact file presentation on a larger Floor', async (
   expect(await page.evaluate(() => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform)).toContain('scale(0.95)')
   const sibling = page.locator('.react-flow__node[data-id="file_store"]')
   await expect(sibling.locator('[data-render-tier]')).toHaveAttribute('data-render-tier', 'identity')
-  await expect(sibling.locator('.ambio-branch-overlay-mark')).toHaveAttribute('title', 'Deleted on codex/retry-checkout')
+  // What the other branch does inside is said on the system, not on each card.
+  await expect(page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')).toHaveAttribute('title', /deletes graphStore\.ts/)
   // Wheel navigation preserves focus. Culling an editor must finish its usual
   // blur commit before removing the input, rather than silently losing a draft.
   const sent: unknown[] = []
@@ -518,7 +516,10 @@ test('changed files are listed, staged and committed from the branch menu', asyn
   await expect(unstaged.getByRole('listitem')).toHaveCount(2)
   const canvas = unstaged.getByRole('listitem').filter({ hasText: 'AmbioCanvas.tsx' })
   await expect(canvas).toContainText('src/renderer/canvas')
-  await expect(canvas.getByRole('button', { name: /AmbioCanvas\.tsx, Modified/ })).toBeVisible()
+  const openFile = canvas.getByRole('button', { name: /AmbioCanvas\.tsx, Modified/ })
+  await expect(openFile).toBeVisible()
+  await expect(openFile).toHaveAccessibleDescription('System: Canvas Renderer')
+  await expect(canvas).not.toContainText('Canvas Renderer')
 
   // With changes to commit, Commit leads and Push steps back.
   const commit = popover.getByRole('button', { name: 'Commit all 2' })
@@ -538,13 +539,46 @@ test('changed files are listed, staged and committed from the branch menu', asyn
   await expect(plan).toContainText('It was never committed')
   await plan.getByRole('button', { name: 'Keep them' }).click()
 
-  await popover.getByRole('textbox', { name: 'Commit message' }).fill('Tidy the canvas')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'source-control-commit.png') })
-  await popover.getByRole('textbox', { name: 'Commit message' }).press('ControlOrMeta+Enter')
+  const message = popover.getByRole('textbox', { name: 'Commit message' })
+  const height = () => message.evaluate(field => field.clientHeight)
+  const initialHeight = await height()
+  await expect(message).toHaveCSS('resize', 'none')
+  await message.fill('Tidy the canvas and organize source files. '.repeat(6))
+  expect(await height()).toBeGreaterThan(initialHeight)
+  await message.fill('Tidy the canvas\n'.repeat(12))
+  const maximumHeight = await height()
+  expect(await message.evaluate(field => field.scrollHeight)).toBeGreaterThan(maximumHeight)
+  await message.fill('Tidy the canvas\n'.repeat(20))
+  expect(await height()).toBe(maximumHeight)
+  await message.fill('Tidy the canvas')
+  expect(await height()).toBe(initialHeight)
+  if (SHOTS) await popover.screenshot({ path: join(SHOTS, 'source-control-commit.png') })
+  await message.press('ControlOrMeta+Enter')
   await expect.poll(() => commitRequests).toEqual([{ workspaceId: 'demo', message: 'Tidy the canvas', all: false }])
   await expect(popover).toContainText('Committed 1 file to main as c0ffee1.')
   await expect(staged).toHaveCount(0)
-  await expect(popover.getByRole('textbox', { name: 'Commit message' })).toHaveValue('')
+  await expect(message).toHaveValue('')
+})
+
+test('Source Control opens the Code workspace or a specific changed file', async () => {
+  await launch(PARALLEL)
+  const chip = page.locator('.ambio-branch-chip')
+  const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const editor = page.locator('.source-preview-dialog')
+  await chip.click()
+  const header = popover.locator('header')
+  await expect(header.getByRole('button', { name: 'Switch branch…' })).toHaveText('main')
+  await expect(header).not.toContainText('/code/ambio')
+  await expect(header.getByRole('button', { name: 'Reveal folder' })).toBeVisible()
+  await header.getByRole('button', { name: 'Open in editor', exact: true }).click()
+  await expect(popover).toBeHidden()
+  await expect(editor.getByRole('complementary', { name: 'Editor explorer' })).toBeVisible()
+  await expect(editor.getByRole('tablist', { name: 'Open files' }).getByRole('tab')).toHaveCount(0)
+
+  await chip.click()
+  await popover.getByRole('button', { name: /AmbioCanvas\.tsx, Modified/ }).click()
+  await expect(popover).toBeHidden()
+  await expect(editor.getByRole('tab', { name: /AmbioCanvas\.tsx/ })).toBeVisible()
 })
 
 test('the editor explorer marks changed and ignored files, and the systems and folders holding them', async () => {

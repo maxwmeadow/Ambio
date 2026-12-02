@@ -1,0 +1,350 @@
+/* Agent cursors: see canvas/AgentCursorLayer.tsx. Screen space, one size at
+   every zoom. Drawn in the Floor's own drafting language: hard offset shadows,
+   square corners, monospace labels with a coloured rule, dashed leaders. The
+   agent's colour is the ink; everything else is the sheet. */
+
+.ambio-agent-cursors {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ambio-agent-cursors__fx {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.ambio-agent-cursors__fx * { fill: none; vector-effect: non-scaling-stroke; }
+.ambio-agent-cursors__thread { stroke-width: 1; stroke-dasharray: 3 3; }
+.ambio-agent-cursors__fx .ambio-agent-cursors__trace { stroke: none; }
+/* A thought bubble's leader: from the cursor to the nearest edge of its bubble, any length. */
+.ambio-agent-cursors__leader { stroke-width: 1; }
+
+/* The cursor: a plan marker on the sheet, its label a bubble on a leader drawn in the fx layer. */
+.ambio-agent-cursor {
+  position: absolute;
+  left: 0;
+  top: 0;
+  will-change: transform;
+  animation: ambioAgentCursorArrive 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both;
+}
+.ambio-agent-cursor[data-placed='false'] { visibility: hidden; }
+
+.ambio-agent-cursor__dot {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid var(--bg-surface);
+  background: var(--agent-ink);
+  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.38);
+  transform: rotate(45deg);
+  transition: opacity 0.2s ease;
+}
+/* Its pulse: a hairline square widening out once as it lands somewhere new;
+   still, it is still. */
+.ambio-agent-cursor__dot::after {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border: 1px solid var(--agent-ink);
+  opacity: 0;
+}
+
+
+.ambio-agent-cursor__arrow {
+  position: absolute;
+  left: -10px;
+  top: -10px;
+  width: 20px;
+  height: 20px;
+  display: none;
+  fill: var(--agent-ink);
+  stroke: var(--bg-surface);
+  stroke-width: 1.2;
+  filter: drop-shadow(2px 2px 0 rgba(29, 35, 32, 0.38));
+  transform: rotate(var(--edge-angle, 0rad));
+}
+.ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__arrow { display: block; }
+.ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__dot { opacity: 0; }
+
+/* The label: the same drafting label the Floor uses for live changes. */
+.ambio-agent-cursor__tag {
+  position: absolute;
+  /* Floated off the cursor by AgentCursorLayer (bubblePlacement): its transform says where. */
+  left: 0;
+  top: 0;
+  will-change: transform;
+  /* One row: logo, conversation, what it does; the thought spans a row below. */
+  display: grid;
+  /* The title gives way first: what it is doing always shows. */
+  grid-template-columns: auto minmax(0, auto) auto;
+  align-items: center;
+  column-gap: 6px;
+  /* Sized to its words, not to the room beside the cursor. */
+  width: max-content;
+  max-width: 340px;
+  padding: 3px 10px 3px 7px;
+  border: 1px solid color-mix(in srgb, var(--agent-ink) 55%, var(--border));
+  border-top: 2px solid var(--agent-ink);
+  border-radius: 2px;
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  /* Room for descenders: nothing in the tag is cut at the bottom. */
+  line-height: 1.4;
+  white-space: nowrap;
+  row-gap: 3px;
+  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.3);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: translate 0.12s ease, box-shadow 0.12s ease;
+}
+.ambio-agent-cursor__logo {
+  width: 13px;
+  height: 13px;
+  flex: 0 0 auto;
+  object-fit: contain;
+}
+/* Its conversation, then what it is doing, in one phrase. */
+.ambio-agent-cursor__tag strong {
+  /* Stretched to its column, never past it: a long title is cut, not drawn over what it is doing. */
+  justify-self: stretch;
+  text-align: left;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--agent-ink);
+  font-family: var(--font-ui, inherit);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+.ambio-agent-cursor__activity {
+  min-width: 0;
+  overflow: hidden;
+  padding-left: 7px;
+  border-left: 1px solid var(--border-dim);
+  color: var(--text-primary);
+  font-family: var(--font-ui, inherit);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+}
+/* While it thinks: what it is thinking or running, on a line of its own. */
+.ambio-agent-cursor__thought {
+  grid-column: 1 / -1;
+  max-width: 320px;
+  margin-top: 1px;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-family: var(--font-ui, inherit);
+  font-size: 11px;
+  font-style: italic;
+  text-overflow: ellipsis;
+}
+.ambio-agent-cursor__tag:hover { translate: -1px -1px; box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.34); }
+.ambio-agent-cursor__tag:active { translate: 1px 1px; box-shadow: 1px 1px 0 rgba(29, 35, 32, 0.3); }
+.ambio-agent-cursor__tag:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
+/* Going home: the dot flies into its square; the tag is not left under the strip. */
+.ambio-agent-cursor[data-homing='true'] .ambio-agent-cursor__tag {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-agent-cursor__dot::after { animation: ambioAgentCursorPulse 0.75s ease-out 1; }
+  .ambio-agent-cursor__activity,
+  .ambio-agent-cursor__thought { animation: ambioAgentCursorWords 0.22s ease-out both; }
+  /* Done: home to its square on the strip and into it; with no square, it fades where it is. */
+  .ambio-agent-cursor[data-verb='done'][data-homing='false'] { animation: ambioAgentCursorLeave 0.4s ease-in 1.15s forwards; }
+  .ambio-agent-cursor[data-verb='done'][data-home='true'] { animation: ambioAgentCursorDock 0.32s ease-in forwards; }
+  .ambio-agent-cursor__dot { animation: ambioAgentCursorDotIn 0.28s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
+  .ambio-agent-cursor[data-verb='done'][data-home='true'] .ambio-agent-cursor__dot { animation: ambioAgentCursorDotDock 0.32s ease-in forwards; }
+  .ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__arrow { animation: ambioAgentCursorNudge 1.2s ease-in-out infinite; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambio-agent-cursor { animation: none; }
+  .ambio-agent-cursor[data-verb='done'] { opacity: 0.6; }
+}
+
+/* The root only fades: its position is in its transform, and scaling it
+   would scale that position too and pull the cursor across the map. Size
+   changes belong to the dot. */
+@keyframes ambioAgentCursorArrive {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes ambioAgentCursorLeave {
+  to { opacity: 0; }
+}
+@keyframes ambioAgentCursorDock {
+  to { opacity: 0; }
+}
+@keyframes ambioAgentCursorDotIn {
+  from { scale: 0.4; }
+  to { scale: 1; }
+}
+@keyframes ambioAgentCursorDotDock {
+  to { scale: 0.3; }
+}
+@keyframes ambioAgentCursorPulse {
+  from { opacity: 0.9; transform: scale(0.7); }
+  to { opacity: 0; transform: scale(2.2); }
+}
+@keyframes ambioAgentCursorWords {
+  from { opacity: 0; translate: 0 3px; }
+}
+@keyframes ambioAgentCursorThinking {
+  50% { opacity: 0.35; }
+}
+@keyframes ambioAgentCursorNudge {
+  50% { translate: 2px 0; }
+}
+
+/* A hidden file the agent works on: a card folded down out of its bubble,
+   drawn like the file cards themselves. It opens and closes by its rows, so
+   the bubble grows and shrinks with it. */
+.ambio-agent-cursor__fold {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-rows: 0fr;
+  min-width: 220px;
+  /* Out to the bubble's edges, under its padding. */
+  margin: 0 -10px -3px -7px;
+  opacity: 0;
+  transition: grid-template-rows 0.28s cubic-bezier(0.2, 0.9, 0.3, 1), opacity 0.2s ease;
+}
+.ambio-agent-cursor__fold[data-open='true'] { grid-template-rows: 1fr; opacity: 1; }
+.ambio-agent-cursor__fold-body {
+  display: grid;
+  min-height: 0;
+  overflow: hidden;
+  margin-top: 2px;
+  border-top: 1px solid var(--border-dim);
+  background: var(--bg-surface);
+  white-space: nowrap;
+  text-align: left;
+}
+.ambio-agent-peek__crumbs {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 8px 4px;
+  border-bottom: 1px solid var(--border-dim);
+  background: var(--bg-raised);
+  color: var(--text-dim);
+  font: 700 8.5px/1.3 var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.ambio-agent-peek__crumbs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-agent-peek__crumbs b { flex: 0 0 auto; color: var(--agent-ink); font-weight: 900; letter-spacing: 0.12em; }
+.ambio-agent-peek__file { display: grid; }
+.ambio-agent-peek__name { display: block; }
+.ambio-agent-peek__name {
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--border-dim);
+  font: 700 11.5px/1.25 var(--font-mono);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ambio-agent-peek__lines { display: block; padding: 8px 9px 10px; }
+/* The code itself: the scan runs over these lines and nothing else. */
+.ambio-agent-peek__code { position: relative; display: grid; gap: 6px; overflow: hidden; }
+.ambio-agent-peek__lines i {
+  display: block;
+  height: 5px;
+  border-radius: 1px;
+  background: #cfcabb;
+}
+/* Reading: a band sweeps down the lines. */
+.ambio-agent-peek__scan {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 9px;
+  background: color-mix(in srgb, var(--agent-ink) 24%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--agent-ink) 55%, transparent);
+  top: calc(100% - 9px);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-agent-peek__name { animation: ambioAgentPeekSwap 0.26s ease-out both; }
+  /* Each file reads at its own pace, so cards side by side never sweep in step. */
+  .ambio-agent-peek__scan { animation: ambioAgentPeekScan var(--scan-pace, 0.8s) ease-in-out var(--scan-delay, 0s) 2 alternate both; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambio-agent-cursor__fold { transition: none; }
+  .ambio-agent-peek__scan { display: none; }
+}
+@keyframes ambioAgentPeekSwap {
+  from { opacity: 0; translate: 0 -5px; }
+}
+@keyframes ambioAgentPeekScan {
+  from { top: 0; }
+  to { top: calc(100% - 9px); }
+}
+
+
+/* A change to a hidden file: the same card, saying what was done and
+   playing it as a small diff in the change's colour. */
+.ambio-agent-peek__verb {
+  margin-right: 7px;
+  color: var(--agent-ink);
+  font-size: 9.5px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+}
+
+/* Edited: one line goes, one changes, one is new. */
+.ambio-agent-peek__lines[data-change='edit'] i:nth-child(2),
+.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(2) { background: #b6534b; opacity: 0.8; }
+.ambio-agent-peek__lines[data-change='edit'] i:nth-child(3),
+.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(3) { background: #2fa35d; opacity: 0.85; }
+/* Added: every line is new. */
+.ambio-agent-peek__lines:is([data-change='enter'], [data-change='surface-add'], [data-change='flow-add']) i { background: #2fa35d; opacity: 0.8; }
+/* Removed: every line goes. */
+.ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { background: #b6534b; opacity: 0.55; }
+/* Moved or touched by a change elsewhere: the lines stay, lit in the ink. */
+.ambio-agent-peek__lines:is([data-change='classify'], [data-change='flow-update']) i { background: color-mix(in srgb, var(--agent-ink) 45%, #cfcabb); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-agent-peek__lines[data-change] i { transform-origin: left center; animation: ambioAgentPeekDiff 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+  .ambio-agent-peek__lines[data-change] i:nth-child(2) { animation-delay: 0.1s; }
+  .ambio-agent-peek__lines[data-change] i:nth-child(3) { animation-delay: 0.2s; }
+  .ambio-agent-peek__lines[data-change] i:nth-child(4) { animation-delay: 0.3s; }
+  .ambio-agent-peek__lines[data-change] i:nth-child(n + 5) { animation-delay: 0.4s; }
+  .ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { animation-name: ambioAgentPeekStrike; }
+  .ambio-agent-peek__lines:is([data-change='edit'], [data-change='surface-update']) i:nth-child(2) { animation-name: ambioAgentPeekStrike; }
+  .ambio-agent-peek__lines:is([data-change='edit'], [data-change='surface-update']) i:not(:nth-child(2), :nth-child(3)) { animation: none; }
+}
+@keyframes ambioAgentPeekDiff {
+  from { opacity: 0; transform: scaleX(0.15); }
+}
+@keyframes ambioAgentPeekStrike {
+  from { opacity: 1; transform: scaleX(1); background: #cfcabb; }
+  to { transform: scaleX(0.4); }
+}
+
+/* Its session square is under the pointer (SessionStrip): the cursor lifts
+   and its pulse rings once, so it can be found on a busy map. */
+.ambio-agent-cursor[data-emphasis='true'] { z-index: 2; }
+.ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__tag {
+  translate: -1px -1px;
+  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.36), 0 0 0 2px color-mix(in srgb, var(--agent-ink) 35%, transparent);
+}
+.ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__dot::after { animation: ambioAgentCursorFind 0.9s ease-out infinite; }
+@keyframes ambioAgentCursorFind {
+  from { inset: -4px; opacity: 0.9; }
+  to   { inset: -14px; opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__dot::after { animation: none; opacity: 1; }
+}

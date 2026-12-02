@@ -2,7 +2,7 @@
 // been offered. Remembered per person (this app's storage), not per project:
 // someone who has seen the tour on one project is not offered it on the next.
 import { create } from 'zustand'
-import { clampStop } from '../../shared/tutorial.ts'
+import { clampStop, type TourPractice } from '../../shared/tutorial.ts'
 
 const KEY = 'ambio:tour'
 
@@ -30,11 +30,13 @@ interface TutorialState extends Stored {
   open: boolean
   /** The one-time welcome that offers the tour is showing. */
   welcome: boolean
+  practiced: Partial<Record<TourPractice, true>>
+  completePractice: (exercise: TourPractice) => void
   /** Show the welcome that offers the tour; records the offer as made. */
   showWelcome: () => void
   dismissWelcome: () => void
   /** Open the tour, at `stop` or where it was last left. */
-  start: (stop?: number) => void
+  start: (stop?: number, fresh?: boolean) => void
   go: (stop: number) => void
   close: () => void
   markOffered: () => void
@@ -44,14 +46,16 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   ...(typeof localStorage === 'undefined' ? { offered: false, stop: 0 } : load()),
   open: false,
   welcome: false,
+  practiced: {},
+  completePractice: exercise => set(state => ({ practiced: { ...state.practiced, [exercise]: true } })),
   showWelcome: () => {
     get().markOffered()
     set({ welcome: true })
   },
   dismissWelcome: () => set({ welcome: false }),
-  start: stop => {
+  start: (stop, fresh) => {
     const next = clampStop(stop ?? get().stop)
-    set({ open: true, stop: next, offered: true })
+    set({ open: true, stop: next, offered: true, ...(fresh ? { practiced: {} } : {}) })
     save({ offered: true, stop: next })
   },
   go: stop => {

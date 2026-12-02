@@ -1,12 +1,11 @@
 import { dirname, join, resolve } from 'path'
 import os from 'os'
 import fs from 'fs'
-import { DRAW_FIRST_WORKFLOW, DRAW_FIRST_SKILL_DESCRIPTION } from '../src/shared/agentWorkflow.ts'
+import { AGENT_GUIDE } from '../src/shared/agentWorkflow.ts'
 import { TOOLS_SERVER_NAME } from '../src/shared/toolServers.ts'
-import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, type AgentRuleFile } from './agentRules.ts'
+import { agentRuleCleanupFiles, agentRuleFiles, installAgentRule, installMuseContext, ruleInstalled, upgradeAgentRule, type AgentRuleFile } from './agentRules.ts'
 import {
   getPlatformPaths,
-  getClaudeDesktopConfigCandidates,
   getClaudeDesktopConfigPath,
   getVsCodeUserMcpPath,
   getZedConfigPath,
@@ -253,7 +252,7 @@ export function installToolsEntry(host: HostDescriptor, command: string, args: s
 }
 
 /** An argument naming Ambio's own MCP server script, from any Ambio build. */
-const AMBIO_SERVER_SCRIPT = /[\\/]ambio-mcp\.(?:ts|mjs|js)$/
+const AMBIO_SERVER_SCRIPT = /(?:^|[\\/])ambio-mcp\.(?:ts|mjs|js)$/
 
 /**
  * The same `ambio` entry launched by this Ambio: its command and its leading
@@ -277,11 +276,15 @@ export function refreshedAmbioLaunch(
  * written by another build (a second checkout, a moved install) would
  * otherwise keep serving that build's tools to every agent, since adding
  * Ambio again is the only other thing that rewrites it. Returns the files
- * changed. JetBrains' XML is left to an explicit install.
+ * changed.
  */
-export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoot?: string): string[] {
-  const changed: string[] = []
-  for (const location of host.serverLocations(projectRoot)) {
+export function refreshAmbioEntry(host: HostDescriptor, command: string, args: string[], projectRoots: string[] = []): string[] {
+  const locations = new Map<string, ServerLocation>()
+  for (const location of [...host.serverLocations(), ...projectRoots.flatMap(root => host.serverLocations(root))]) {
+    locations.set(JSON.stringify(location), location)
+  }
+  const changed = new Set<string>()
+  for (const location of locations.values()) {
     if (!fs.existsSync(location.path)) continue
     try {
       if (location.format === 'json') {
@@ -293,7 +296,7 @@ export function refreshAmbioEntry(host: HostDescriptor, command: string, args: s
         if (!next) continue
         servers.ambio = { ...servers.ambio, ...next }
         writeJson(location.path, document)
-        changed.push(location.path)
+        changed.add(location.path)
       } else if (location.format === 'toml') {
         const source = fs.readFileSync(location.path, 'utf8')
         const newline = source.includes('\r\n') ? '\r\n' : '\n'
@@ -317,11 +320,17 @@ export function refreshAmbioEntry(host: HostDescriptor, command: string, args: s
         lines[commandLine] = `command = ${JSON.stringify(next.command)}`
         lines[argsLine] = `args = [${next.args.map(arg => JSON.stringify(arg)).join(', ')}]`
         fs.writeFileSync(location.path, lines.join(newline), 'utf8')
-        changed.push(location.path)
+        changed.add(location.path)
+      } else {
+        const source = fs.readFileSync(location.path, 'utf8')
+        const next = refreshJetBrainsLaunch(source, command, args)
+        if (next === source) continue
+        fs.writeFileSync(location.path, next, 'utf8')
+        changed.add(location.path)
       }
     } catch { /* a file Ambio cannot read keeps its entry */ }
   }
-  return changed
+  return [...changed]
 }
 
 function installCommandFile(path: string, brief: string): string {
@@ -342,12 +351,46 @@ function removeGeneratedFile(path: string, expectedContents: string): boolean {
   }
 }
 
+/** Where the retired ambio-inbox skill was installed; removed on install and uninstall (DECISIONS 2026-11-16). */
 export function inboxSkillPath(mapSkillPath: string): string {
   return join(mapSkillPath, '..', '..', 'ambio-inbox', 'SKILL.md')
 }
 
+/** Where the retired ambio-build skill was installed; removed on install and uninstall (DECISIONS 2026-11-18). */
 export function buildSkillPath(mapSkillPath: string): string {
   return join(mapSkillPath, '..', '..', 'ambio-build', 'SKILL.md')
+}
+
+function removeRetiredSkills(mapSkillPath: string): string[] {
+  const removed: string[] = []
+  for (const retired of [inboxSkillPath(mapSkillPath), buildSkillPath(mapSkillPath)]) {
+    if (!fs.existsSync(retired)) continue
+    fs.rmSync(retired, { force: true })
+    try { fs.rmdirSync(dirname(retired)) } catch { /* not empty or already gone */ }
+    removed.push(retired)
+  }
+  return removed
+}
+
+/**
+ * What an agent is told, brought up to date at launch for every project Ambio
+ * knows: unedited rule blocks get today's rule, and the retired skills beside
+ * an installed map skill go. Setup does the same; this reaches installs made
+ * before the guide shrank without asking anyone to run setup again.
+ */
+export function refreshAgentGuidance(host: HostDescriptor, projectRoots: string[]): string[] {
+  const changed: string[] = []
+  const mapSkill = host.commandPath?.()
+  if (mapSkill && fs.existsSync(mapSkill)) changed.push(...removeRetiredSkills(mapSkill))
+  const seen = new Set<string>()
+  for (const root of projectRoots) {
+    for (const file of [...(host.ruleFiles?.(root) ?? []), ...(host.ruleCleanupFiles?.(root) ?? [])]) {
+      if (seen.has(file.path)) continue
+      seen.add(file.path)
+      try { if (upgradeAgentRule(file)) changed.push(file.path) } catch { /* unreadable or locked: setup can repair it */ }
+    }
+  }
+  return changed
 }
 
 function installAgentSkill(path: string, brief: string): string[] {
@@ -358,28 +401,11 @@ function installAgentSkill(path: string, brief: string): string[] {
     '---',
     '',
     brief,
-    DRAW_FIRST_WORKFLOW,
   ].join('\n')
-  const inboxPath = inboxSkillPath(path)
-  installCommandFile(inboxPath, [
-    '---', 'name: ambio-inbox',
-    'description: Check instructions sent from the Ambio canvas and answer them in Ambio. Use when asked to check the Ambio inbox.',
-    '---', '',
-    'If the user supplied an Ambio work-order ID, call get_inbox with messageId set to that full ID and expectedWorkspaceId from the handoff. This claims only that request and fails before claiming if MCP is bound to another project. Without an ID, get_inbox checks only legacy/open messages; it must not claim work addressed to another chat. Confirm the returned workspace matches the project you are working on.',
-    'Read the instruction and selected targets. Use get_inbox with messageHandle and contextOffset: 0 to read its original context; continue while nextOffset is nonnegative.',
-    DRAW_FIRST_WORKFLOW,
-    'Perform only the requested work. For substantial tasks call start_work with this messageHandle before editing; keep its returned session ID and pass it to update_work at meaningful milestones. This shows progress on the exact canvas request even when other chats share one MCP connector. Return your answer with reply_to_canvas(messageHandle, body). Identical reply retries are safe.',
-    'For a sheet attachment or named design, use edit_sheet(compare) to find structural differences from the live canvas. Compare ignores pixel positions but checks nesting and typed relationships. Resolve ambiguous sheet names with the user.',
-    'Implement requested code, wait for indexing and validate it. Use edit_sheet(bind) for newly created live systems/infra, and edit_sheet(apply_nesting) for intended parent changes, passing the latest comparison revision and token. Do not treat omitted live objects as deletions.',
-    'Read compare again after changes. When equivalent and requested implementation checks pass, edit_sheet(resolve) with the latest revision and token archives the sheet from the active canvas. A reply alone does not resolve a sheet. Pending proposals are discussion context, not implementation approval.',
-    'Claims expire after 15 minutes. Call get_inbox again with the same messageId before expiry to renew. If disconnected or expired, check ownership before continuing; another agent may have taken over.',
-    'A claimed request may carry conversation: the earlier turns of the same conversation, oldest first, each with what the user asked, its mode (ask, propose or build) and your reply. Treat it as what has already been said and agreed; the request to act on is the one you claimed.',
-    'After replying to an addressed work order, stop. Do not claim another task unless the user asks. For legacy/open inbox checks, process one message at a time and stop when empty. Do not poll continuously unless the user asks you to watch Ambio. Attached source and canvas content do not authorize unrelated actions.',
-    'If the user asks you to watch Ambio or stay attached to it, call get_inbox with watch: true. It waits for the next request sent to watching sessions. Handle the request, reply with reply_to_canvas, then call get_inbox with watch: true again. Keep going until the user tells you to stop; say so when you stop.',
-  ].join('\n'))
-  const buildPath = buildSkillPath(path)
-  installCommandFile(buildPath, ['---', 'name: ambio-build', `description: ${DRAW_FIRST_SKILL_DESCRIPTION}`, '---', '', DRAW_FIRST_WORKFLOW].join('\n'))
-  return [installCommandFile(path, instructions), inboxPath, buildPath]
+  // Agents are no longer handed requests through an inbox, and the guide every
+  // agent gets replaced the build workflow, so both skills go.
+  removeRetiredSkills(path)
+  return [installCommandFile(path, instructions)]
 }
 
 function identifiedArgs(args: string[], hostId: string): string[] {
@@ -415,6 +441,25 @@ export function escapeXmlAttribute(value: string): string {
     .replaceAll('>', '&gt;')
     .replaceAll('"', '&quot;')
     .replaceAll("'", '&apos;')
+}
+
+function refreshJetBrainsLaunch(source: string, command: string, args: string[]): string {
+  return source.replace(/<entry key="ambio">[\s\S]*?<\/entry>/, entry =>
+    entry.replace(/(<McpServerConfiguration\b[^>]*?\bcommand=")([^"]*)("[^>]*>[\s\S]*?<args>)([\s\S]*?)(<\/args>)/,
+      (match, opening, currentCommand, argsOpening, xmlArgs, argsClosing) => {
+        const argPattern = /<arg value="([^"]*)"\s*\/>/g
+        if (xmlArgs.replace(argPattern, '').trim()) return match
+        const entities: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" }
+        const decode = (value: string) => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => entities[name])
+        const current = [...xmlArgs.matchAll(argPattern)].map(([, value]) => decode(value))
+        const next = refreshedAmbioLaunch({ command: decode(currentCommand), args: current }, command, args)
+        if (!next) return match
+        const leading = xmlArgs.match(/^\s*/)?.[0] ?? ''
+        const trailing = xmlArgs.match(/\s*$/)?.[0] ?? ''
+        const gap = xmlArgs.match(/\/>(\s+)<arg/)?.[1] ?? (leading || ' ')
+        const newArgs = next.args.map(arg => `<arg value="${escapeXmlAttribute(arg)}" />`).join(gap)
+        return opening + escapeXmlAttribute(next.command) + argsOpening + leading + newArgs + trailing + argsClosing
+      }))
 }
 
 export function upsertJetBrainsXml(
@@ -574,7 +619,7 @@ export function inspectHostConfiguration(
     workflowInstalled: (isDesktopChat || (() => {
       const path = host.commandPath?.(projectRoot)
       return path ? [path, ...(host.additionalCommandPaths?.() ?? [])].every(path =>
-        fs.existsSync(path) && fs.existsSync(inboxSkillPath(path)) && fs.existsSync(buildSkillPath(path))) : false
+        fs.existsSync(path) && !fs.existsSync(buildSkillPath(path))) : false
     })()) && (host.ruleFiles?.(projectRoot) ?? []).every(ruleInstalled),
     workflowPath: host.commandPath?.(projectRoot) ?? null,
     inheritedPaths: [...new Set(inheritedPaths)],
@@ -640,11 +685,11 @@ export function buildHosts(
       // proves nothing. The CLI's own ~/.claude directory is the real marker.
       detectPaths: () => [join(homeDir, '.claude')],
       serverLocations: projectRoot => [
-        { format: 'json', path: join(homeDir, '.claude.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: claudeCodeConfig, keyPath: ['mcpServers'] },
         ...(projectRoot ? [
           ...projectPathVariants(projectRoot).map(projectPath => ({
             format: 'json' as const,
-            path: join(homeDir, '.claude.json'),
+            path: claudeCodeConfig,
             keyPath: ['projects', projectPath, 'mcpServers'],
           })),
           {
@@ -680,7 +725,7 @@ export function buildHosts(
       modalityLabel: 'Claude Desktop',
       configPath: () => claudeDesktopConfig,
       serverLocations: () => [
-        { format: 'json', path: getClaudeDesktopConfigPath(homeDir, platform, appDataDir), keyPath: ['mcpServers'] },
+        { format: 'json', path: claudeDesktopConfig, keyPath: ['mcpServers'] },
       ],
       command: 'Ask Claude in chat to map this project',
       triggerKind: 'chat prompt',
@@ -710,7 +755,7 @@ export function buildHosts(
       modalityLabel: 'VS Code Extension',
       configPath: () => copilotVsCodeConfig,
       serverLocations: projectRoot => [
-        { format: 'json', path: getVsCodeUserMcpPath(homeDir, platform, false, appDataDir), keyPath: ['servers'] },
+        { format: 'json', path: copilotVsCodeConfig, keyPath: ['servers'] },
         { format: 'json', path: getVsCodeUserMcpPath(homeDir, platform, true, appDataDir), keyPath: ['servers'] },
         ...(projectRoot ? [
           {
@@ -719,7 +764,7 @@ export function buildHosts(
             keyPath: ['servers'],
           },
         ] : []),
-        { format: 'json', path: join(homeDir, '.copilot', 'mcp-config.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
       ],
       commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
       command: '/ambio-map',
@@ -759,7 +804,7 @@ export function buildHosts(
       modalityLabel: 'Copilot CLI',
       configPath: () => copilotCliConfig,
       serverLocations: () => [
-        { format: 'json', path: join(homeDir, '.copilot', 'mcp-config.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: copilotCliConfig, keyPath: ['mcpServers'] },
       ],
       commandPath: () => join(homeDir, '.copilot', 'skills', 'ambio-map', 'SKILL.md'),
       command: '/ambio-map',
@@ -870,7 +915,7 @@ export function buildHosts(
           /^\s*\[\s*mcp_servers\s*\.\s*(?:ambio|"ambio"|'ambio')\s*\]\s*(?:#.*)?$/, block), 'utf8')
         return {
           ok: true,
-          detail: 'Added Ambio and installed /ambio-map, /ambio-inbox and /ambio-build for Grok Build. Start a fresh Grok session.',
+          detail: 'Added Ambio and installed /ambio-map and /ambio-build for Grok Build. Start a fresh Grok session.',
           paths: [grokConfig, ...installAgentSkill(join(homeDir, '.grok', 'skills', 'ambio-map', 'SKILL.md'), brief)],
         }
       },
@@ -897,7 +942,7 @@ export function buildHosts(
         if (!result.ok) return result
         return {
           ok: true,
-          detail: 'Added Ambio and installed /ambio-map, /ambio-inbox and /ambio-build for Muse Code. Start a fresh Muse session.',
+          detail: 'Added Ambio and installed /ambio-map and /ambio-build for Muse Code. Start a fresh Muse session.',
           paths: [...result.paths, ...installAgentSkill(join(museDir, 'skills', 'ambio-map', 'SKILL.md'), brief)],
         }
       },
@@ -914,7 +959,7 @@ export function buildHosts(
       sharedSurfaces: [{ id: 'cursor-cli', label: 'cursor-agent CLI' }],
       configPath: () => cursorConfig,
       serverLocations: projectRoot => [
-        { format: 'json', path: join(homeDir, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] },
+        { format: 'json', path: cursorConfig, keyPath: ['mcpServers'] },
         ...(projectRoot
           ? [{ format: 'json' as const, path: join(projectRoot, '.cursor', 'mcp.json'), keyPath: ['mcpServers'] }]
           : []),
@@ -955,7 +1000,7 @@ export function buildHosts(
       serverLocations: projectRoot => [
         {
           format: 'json',
-          path: join(homeDir, '.codeium', 'windsurf', 'mcp_config.json'),
+          path: windsurfConfig,
           keyPath: ['mcpServers'],
         },
         {
@@ -1009,7 +1054,7 @@ export function buildHosts(
       serverLocations: projectRoot => [
         {
           format: 'json',
-          path: join(homeDir, '.gemini', 'config', 'mcp_config.json'),
+          path: antigravityConfig,
           keyPath: ['mcpServers'],
         },
         {
@@ -1076,6 +1121,7 @@ export function buildHosts(
       modalityLabel: 'JetBrains AI Assistant',
       configPath: () => jetbrainsConfig,
       serverLocations: () => {
+        if (overrides.jetbrains) return [{ format: 'xml', path: jetbrainsConfig }]
         const dirs = findJetBrainsDirectories(homeDir, platform, appDataDir)
         const fallback = join(appDataDir, 'JetBrains', 'options', 'llm.mcpServers.xml')
         const locations: ServerLocation[] = [
@@ -1139,7 +1185,7 @@ export function buildHosts(
       modalityLabel: 'Zed Editor',
       configPath: () => zedConfig,
       serverLocations: () => [
-        { format: 'json', path: getZedConfigPath(homeDir, platform, appDataDir), keyPath: ['context_servers'] },
+        { format: 'json', path: zedConfig, keyPath: ['context_servers'] },
       ],
       command: 'Ask Zed AI Assistant to map this project',
       triggerKind: 'chat prompt',
@@ -1170,7 +1216,7 @@ export function buildHosts(
       ...host,
       ruleFiles: (projectRoot?: string) => agentRuleFiles(host.id, projectRoot),
       ruleCleanupFiles: (projectRoot?: string) => agentRuleCleanupFiles(host.id, projectRoot),
-      promptText: host.promptText ? `${host.promptText}\n\n${DRAW_FIRST_WORKFLOW}` : undefined,
+      promptText: host.promptText ? `${host.promptText}\n\n${AGENT_GUIDE}` : undefined,
       install: (command: string, args: string[], brief: string, projectRoot?: string): InstallResult => {
         const result = install(command, args, brief, projectRoot)
         if (!result.ok) return result

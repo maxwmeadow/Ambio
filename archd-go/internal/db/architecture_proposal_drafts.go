@@ -57,6 +57,9 @@ type ArchitectureProposalDraft struct {
 	// Skipped is set only on the reply to an added chunk: the files of that
 	// chunk that were left out, and why.
 	Skipped []SkippedDraftFile `json:"skipped,omitempty"`
+	// Unhosted is set on a status read of an open draft: the top-level
+	// systems a host deploys by folder that name no host.
+	Unhosted []UnhostedDraftSystem `json:"unhosted,omitempty"`
 }
 
 // DraftFileNotIndexed is the reason for a path with no row in files. The API
@@ -138,8 +141,22 @@ func GetMappingDraftStatus(database *sql.DB, id, workspaceID string, offset int)
 	if err != nil {
 		return nil, nil, err
 	}
+	if err := withUnhostedSystems(tx, draft); err != nil {
+		return nil, nil, err
+	}
 	coverage, err := mappingDraftCoverage(tx, draft, offset)
 	return draft, coverage, err
+}
+
+// withUnhostedSystems fills a status read of an open draft with the systems
+// it left off a host that deploys them.
+func withUnhostedSystems(reader proposalReader, draft *ArchitectureProposalDraft) error {
+	if draft.Status != "open" {
+		return nil
+	}
+	unhosted, err := draftUnhostedSystems(reader, draft)
+	draft.Unhosted = unhosted
+	return err
 }
 
 func BeginArchitectureProposalDraft(database *sql.DB, workspaceID, rationale string) (*ArchitectureProposalDraft, error) {
@@ -167,7 +184,11 @@ type proposalReader interface {
 }
 
 func GetArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (*ArchitectureProposalDraft, error) {
-	return getArchitectureProposalDraft(database, id, workspaceID)
+	draft, err := getArchitectureProposalDraft(database, id, workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	return draft, withUnhostedSystems(database, draft)
 }
 
 func getArchitectureProposalDraft(database proposalReader, id, workspaceID string) (*ArchitectureProposalDraft, error) {
@@ -356,7 +377,17 @@ func AddArchitectureProposalDraftChunk(database *sql.DB, id, workspaceID, chunkI
 	}
 	if retried {
 		if previous != string(raw) {
-			return nil, fmt.Errorf("chunkId already exists with different systems")
+			// A resend may change hosts only: session_status names systems a
+			// host deploys that the agent left off, and this is how it adds them.
+			if !sameDraftSystemsButHosts(previous, placed) {
+				return nil, fmt.Errorf("chunkId already exists with different systems; a resend may change only host")
+			}
+			if status != "open" {
+				return nil, fmt.Errorf("draft is already %s", status)
+			}
+			if _, err := tx.Exec(`UPDATE architecture_proposal_draft_chunks SET systems_json=? WHERE draft_id=? AND chunk_id=?`, string(raw), id, chunkID); err != nil {
+				return nil, err
+			}
 		}
 		return finish()
 	}
@@ -548,4 +579,23 @@ func AbortArchitectureProposalDraft(database *sql.DB, id, workspaceID string) er
 		return err
 	}
 	return tx.Commit()
+}
+
+// sameDraftSystemsButHosts reports whether a saved chunk and its resend hold
+// the same systems and files, differing at most in host.
+func sameDraftSystemsButHosts(saved string, resent []DraftSystem) bool {
+	var previous []DraftSystem
+	if json.Unmarshal([]byte(saved), &previous) != nil || len(previous) != len(resent) {
+		return false
+	}
+	for index := range previous {
+		a, b := previous[index], resent[index]
+		a.Host, b.Host = "", ""
+		left, _ := json.Marshal(a)
+		right, _ := json.Marshal(b)
+		if string(left) != string(right) {
+			return false
+		}
+	}
+	return true
 }

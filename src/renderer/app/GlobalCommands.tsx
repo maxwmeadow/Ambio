@@ -2,6 +2,8 @@ import { DisclosureSummary } from '../components/ui/Chevron'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings } from '../../shared/appSettings'
+import { useTutorialStore } from '../store/tutorialStore'
+import { TOUR_STOPS } from '../../shared/tutorial'
 import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
 import { MarkdownView } from '../components/MarkdownView'
@@ -54,7 +56,7 @@ export function GlobalCommands() {
   // keys (Shift+1) never fire while typing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return
+      if (event.defaultPrevented || event.repeat || useTutorialStore.getState().welcome) return
       const id = commandForKey(event, platform)
       if (!id) return
       // The terminal owns editing, signals and shell shortcuts. Only its toggle
@@ -74,7 +76,11 @@ export function GlobalCommands() {
   }, [platform])
 
   // The native macOS menu reports clicks here.
-  useEffect(() => window.ambio?.onMenuCommand?.(id => emitCommand(id)), [])
+  useEffect(() => window.ambio?.onMenuCommand?.(id => {
+    const tour = useTutorialStore.getState()
+    if (tour.welcome || (tour.open && TOUR_STOPS[tour.stop].practice)) return
+    emitCommand(id)
+  }), [])
 
   // Project commands enable and disable with the project.
   useEffect(() => { void window.ambio?.setMenuState?.({ projectOpen }) }, [projectOpen])
@@ -82,7 +88,7 @@ export function GlobalCommands() {
   useEffect(() => {
     const open = (event: Event) => {
       setModelServiceSetup({ ...(event as CustomEvent<ModelServiceSetupRequest>).detail })
-      setSettingsSection('agents'); setDialog('settings')
+      setSettingsSection('connections'); setDialog('settings')
     }
     window.addEventListener(OPEN_MODEL_SERVICES, open)
     return () => window.removeEventListener(OPEN_MODEL_SERVICES, open)
@@ -223,7 +229,6 @@ function CommandPalette({ projectOpen, platform, onClose }: {
           placeholder="Type a command…"
           aria-label="Command"
           aria-controls="ambio-palette-results"
-          spellCheck={false}
           onChange={event => setQuery(event.target.value)}
           onKeyDown={event => {
             if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
@@ -310,7 +315,7 @@ function AboutDialog({ onClose }: { onClose: () => void }) {
         <AmbioWordmark />
         <p>Version {info?.version ?? '…'}{info && !info.isPackaged ? ' (development)' : ''}</p>
         <p>A live architecture map of your codebase, shared with your coding agents.</p>
-        <p>Free software under the GNU Affero General Public License v3.0.</p>
+        <p>Open source under the Mozilla Public License 2.0.</p>
         <div className="ambio-about__links">
           <button type="button" onClick={() => void window.ambio?.openHelp('license')}>License</button>
           <button type="button" onClick={() => void window.ambio?.openHelp('privacy')}>Privacy</button>
@@ -342,12 +347,13 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'mcp' | 'privacy' | 'advanced'
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
   { id: 'advanced', label: 'Advanced' },
@@ -366,7 +372,16 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
   const [chatProviders, setChatProviders] = useState<ChatProvider[]>([])
   const projectOpen = project !== null
 
-  useEffect(() => { if (modelServiceSetup) setSection('agents') }, [modelServiceSetup])
+  useEffect(() => { if (modelServiceSetup) setSection('connections') }, [modelServiceSetup])
+
+  useEffect(() => {
+    if (section !== 'connections' || !window.ambio) return
+    let active = true
+    const refresh = () => { void window.ambio.chatProviders().then(providers => { if (active) setChatProviders(providers) }) }
+    refresh()
+    window.addEventListener(CHAT_PROVIDERS_CHANGED, refresh)
+    return () => { active = false; window.removeEventListener(CHAT_PROVIDERS_CHANGED, refresh) }
+  }, [section])
 
   useEffect(() => {
     if (!window.ambio) { setLoaded(true); return }
@@ -378,7 +393,6 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
     void window.ambio.getAppPaths().then(setPaths)
     void window.ambio.getAppInfo().then(info => setVersion(info.version))
     void window.ambio.listEditors?.().then(setEditors)
-    void window.ambio.chatProviders().then(setChatProviders)
     return window.ambio.onSettingsChanged(setSettings)
   }, [])
 
@@ -499,16 +513,19 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
           {section === 'agents' && (
             <>
               <AgentConnections
-                setupRequest={modelServiceSetup}
                 workspaceId={project?.id}
                 projectRoot={project?.rootPath}
                 projectName={project?.name}
                 onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
-                chat={<div className="ambio-chat"><ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup} onSaved={() => { void window.ambio.chatProviders().then(setChatProviders); window.dispatchEvent(new Event(CHAT_PROVIDERS_CHANGED)) }} /></div>}
               />
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
+
+          {section === 'connections' && <div className="ambio-chat">
+            <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}
+              onSaved={() => window.dispatchEvent(new Event(CHAT_PROVIDERS_CHANGED))} />
+          </div>}
 
           {section === 'mcp' && <ToolServerSettings projectRoot={project?.rootPath} projectName={project?.name} />}
 
@@ -541,6 +558,7 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 onChange={value => update({ developerMenu: value })}
               />
               <CliInstallRow />
+              <AppImageIntegrationRow />
               <PathRow label="Settings folder" path={paths?.config} onOpen={() => void window.ambio?.openAppPath('config')} />
             </>
           )}
@@ -609,7 +627,7 @@ function CliInstallRow() {
     <div className="ambio-settings__row">
       <div>
         <strong>Command-line launcher</strong>
-        <small>{result?.detail ?? 'Open any folder from a terminal with: ambio .'}</small>
+        <small>{result?.detail ?? 'Open a folder with ambio . or a file with ambio path/to/file.'}</small>
       </div>
       {result?.manual ? (
         <button type="button" className="ambio-settings__button" onClick={() => void window.ambio?.copyText(result.manual!)}>Copy</button>
@@ -620,6 +638,26 @@ function CliInstallRow() {
       )}
     </div>
   )
+}
+
+function AppImageIntegrationRow() {
+  const [status, setStatus] = useState<Awaited<ReturnType<Window['ambio']['desktopIntegration']>> | null>(null)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => {
+    if (window.ambio?.platform === 'linux') void window.ambio.desktopIntegration?.().then(setStatus).catch(() => {})
+  }, [])
+  if (!status?.available) return null
+  return <div className="ambio-settings__row">
+    <div>
+      <strong>Desktop integration</strong>
+      <small>{status.detail ?? 'Show Ambio in your application launcher and Open With menu.'}</small>
+    </div>
+    <button type="button" className="ambio-settings__button" disabled={busy} onClick={() => {
+      setBusy(true)
+      void window.ambio.desktopIntegration(!status.enabled).then(setStatus)
+        .catch(error => setStatus({ ...status, detail: String(error) })).finally(() => setBusy(false))
+    }}>{status.enabled ? 'Remove' : 'Enable'}</button>
+  </div>
 }
 
 /** Undo every agent install. Two clicks, because it reaches into other tools' settings. */

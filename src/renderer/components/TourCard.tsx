@@ -34,7 +34,7 @@ interface Box { left: number; top: number; width: number; height: number }
  * part of what the stop shows.
  */
 const WINDOWS = [
-  '.source-preview-backdrop:not([hidden])',
+  '[data-tutorial-target="code-editor"]:not([hidden])',
   '.ambio-search-backdrop',
   '.ambio-dialog-backdrop',
   '.ambio-guide-backdrop',
@@ -62,8 +62,9 @@ export function visibleWindows(): Set<Element> {
 }
 
 function boxOf(element: Element): Box | null {
+  if (element.closest('[hidden], [inert], [aria-hidden="true"]')) return null
   const rect = element.getBoundingClientRect()
-  return rect.width > 0 && rect.height > 0 ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
+  return rect.width > 0 && rect.height > 0 && getComputedStyle(element).visibility === 'visible' ? { left: rect.left, top: rect.top, width: rect.width, height: rect.height } : null
 }
 
 function targetElements(names: readonly string[] | undefined): HTMLElement[] {
@@ -97,17 +98,23 @@ function onTop(element: HTMLElement) {
 /** Whether a window is in front, and what else is lit, for this stop right now. */
 function findOverlays(stop: TourStop, baseline: Set<Element>): { aside: boolean; lit: HTMLElement[] } {
   // What the stop itself shows is never "in the way" of it.
-  const own = targetElements([...(stop.targets ?? []), ...(stop.also ?? [])])
+  const own = targetElements([...(stop.targets ?? []), ...(stop.also ?? [])]).filter(element => boxOf(element))
   const ours = (element: Element) => !!element.closest('.ambio-tour')
-    || own.some(target => target === element || target.contains(element) || element.contains(target))
+    || own.some(target => target === element || element.contains(target))
   for (const element of document.querySelectorAll(WINDOWS)) {
-    if (boxOf(element) && !ours(element)) return { aside: true, lit: [] }
+    if (!boxOf(element) || element.closest('[data-closing="true"]')) continue
+    // Review Changes moves inside Code when a diff opens. Its presence there
+    // still means the learner opened a new workspace from the Map.
+    const ownsWindow = element.matches('[data-tutorial-target="code-editor"]')
+      ? stop.targets?.includes('code-editor')
+      : ours(element)
+    if (!ownsWindow) return { aside: true, lit: [] }
   }
   for (const element of document.querySelectorAll(WINDOW_LIKE)) {
     if (baseline.has(element) || element.matches(LIT) || element.closest(LIT)) continue
     if (boxOf(element) && !ours(element)) return { aside: true, lit: [] }
   }
-  const lit = [...document.querySelectorAll<HTMLElement>(LIT)].filter(element => boxOf(element) && !ours(element) && onTop(element))
+  const lit = stop.practice ? [] : [...document.querySelectorAll<HTMLElement>(LIT)].filter(element => boxOf(element) && !ours(element) && onTop(element))
   return { aside: false, lit: [...targetElements(stop.also).filter(element => boxOf(element)), ...lit] }
 }
 
@@ -182,6 +189,7 @@ function shortcut(id: CommandId) {
 }
 
 /** Keys that move around inside the card itself. */
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
 const CARD_KEYS = ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Shift']
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve(undefined)))
@@ -210,6 +218,7 @@ export function TourCard() {
   const close = useTutorialStore(s => s.close)
   const welcome = useTutorialStore(s => s.welcome)
   const stop = TOUR_STOPS[index]
+  const practiced = useTutorialStore(s => stop.practice && s.practiced[stop.practice])
   const card = useRef<HTMLElement>(null)
   const [spot, setSpot] = useState<Spot>(NO_SPOT)
   // A window the person opened is in front: the tour waits.
@@ -259,11 +268,11 @@ export function TourCard() {
     void (async () => {
       const shownDemo: ShownDemo = await pending
       if (left) return
-      setMissing(!!shownDemo.missing)
       // Wait for what the stop shows to be on screen (a sheet, a panel).
       const deadline = performance.now() + SETTLE_WAIT_MS
       while (!left && !findTarget(stop.targets?.slice(0, 1)) && performance.now() < deadline) await sleep(50)
       if (left) return
+      setMissing(!!shownDemo.missing)
       if (stop.fit) {
         const target = findTarget(stop.targets)
         const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
@@ -290,6 +299,14 @@ export function TourCard() {
   useEffect(() => {
     if (!open) return
     const track = (event: PointerEvent) => { pointer.current = { x: event.clientX, y: event.clientY } }
+    const guardPointer = (event: Event) => {
+      if (!stopRef.current.practice) return
+      const target = event.target instanceof HTMLElement ? event.target : null
+      if (target?.closest('.ambio-tour, .ambio-tour__veil')) return
+      if (['pointerdown', 'click'].includes(event.type) && target?.closest('[data-tour-action]')) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+    }
     const guard = (event: KeyboardEvent) => {
       if (asideRef.current) return
       const target = event.target instanceof Node ? event.target : null
@@ -309,6 +326,25 @@ export function TourCard() {
       }
       if (changingRef.current) { event.preventDefault(); event.stopPropagation(); return }
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
+      if (event.key === 'Tab') {
+        const { target: spotlit, lit } = live.current
+        const roots = stopRef.current.practice ? [card.current] : [card.current, spotlit, ...lit]
+        const controls = [...new Set(roots.flatMap(root => root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE), ...(root.matches(FOCUSABLE) ? [root] : [])] : []))]
+        if (stopRef.current.practice) controls.push(...document.querySelectorAll<HTMLElement>('[data-tour-action]'))
+        const shown = controls.filter(element => !element.closest('[inert], [hidden], [aria-hidden="true"]') && !element.matches(':disabled') && !!boxOf(element))
+        const at = shown.indexOf(document.activeElement as HTMLElement)
+        const next = event.shiftKey ? (at <= 0 ? shown.length - 1 : at - 1) : (at + 1) % shown.length
+        event.preventDefault()
+        event.stopPropagation()
+        shown[next]?.focus()
+        return
+      }
+      if (stopRef.current.practice && !inCard) {
+        if (plain && target instanceof HTMLElement && target.closest('[data-tour-action]') && ['Enter', ' '].includes(event.key)) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+        return
+      }
       if (inCard) {
         if (plain && CARD_KEYS.includes(event.key)) return
       } else {
@@ -317,9 +353,12 @@ export function TourCard() {
       }
       event.preventDefault(); event.stopPropagation()
     }
+    const pointerEvents = ['pointerdown', 'click', 'dblclick', 'contextmenu', 'wheel', 'dragstart']
+    for (const event of pointerEvents) window.addEventListener(event, guardPointer, { capture: true, passive: false })
     window.addEventListener('pointermove', track, true)
     window.addEventListener('keydown', guard, true)
     return () => {
+      for (const event of pointerEvents) window.removeEventListener(event, guardPointer, true)
       window.removeEventListener('pointermove', track, true)
       window.removeEventListener('keydown', guard, true)
     }
@@ -334,10 +373,10 @@ export function TourCard() {
       const overlays = findOverlays(stop, baseline.current)
       // While the stop is changing, its own panels come and go: not a window
       // the person opened.
-      setAside(!changingRef.current && overlays.aside)
+      setAside(!stop.practice && !changingRef.current && overlays.aside)
       const found = findTarget(stop.targets)
       live.current = { target: found?.element ?? null, lit: overlays.lit }
-      const holes = overlays.lit.map(boxOf).filter((box): box is Box => !!box)
+      const holes = overlays.lit.filter(element => element !== found?.element).map(boxOf).filter((box): box is Box => !!box)
       const next: Spot = found ? { key: found.name, box: found.box, holes } : { ...NO_SPOT, holes }
       setSpot(current => sameSpot(current, next) ? current : next)
     }
@@ -401,7 +440,12 @@ export function TourCard() {
   if (changing) return <>{leavingVeil}<Veil key="changing" spot={NO_SPOT} plain onBlocked={() => {}} /></>
 
   const last = index === TOUR_STOPS.length - 1
-  const position = placeCard(spot.box, spot.holes, height)
+  const lockedNext = !!stop.practice && !practiced && !missing
+  const position = stop.practice === 'approve'
+    ? { left: MARGIN, top: (spot.box?.top ?? 82) + 22 }
+    : stop.practice === 'move-file' || stop.practice === 'agent'
+      ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
+      : placeCard(spot.box, spot.holes, height)
 
   return (
     <>
@@ -419,7 +463,7 @@ export function TourCard() {
         tabIndex={-1}
         style={{ left: position.left, top: position.top, width: cardWidth() }}
         onKeyDown={event => {
-          if (event.key === 'ArrowRight' && !last) go(index + 1)
+          if (event.key === 'ArrowRight' && !last && !lockedNext) go(index + 1)
           else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
         }}
       >
@@ -432,7 +476,7 @@ export function TourCard() {
           <ol className="ambio-tour__contents" aria-label="Tour contents">
             {TOUR_STOPS.map((item, at) => (
               <li key={item.id}>
-                <button type="button" aria-current={at === index ? 'step' : undefined} onClick={() => go(at)}>
+                <button type="button" aria-current={at === index ? 'step' : undefined} disabled={at > index && lockedNext} onClick={() => go(at)}>
                   {item.title}
                 </button>
               </li>
@@ -441,6 +485,7 @@ export function TourCard() {
         ) : (
           <div className="ambio-tour__body">
             {stop.body.map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {stop.practice && practiced && !missing && <p className="ambio-tour__success" role="status">{stop.practice === 'move-file' ? 'receipts.ts is now in Notifications.' : stop.practice === 'agent' ? 'The demo agent finished tracing the checkout.' : 'Refunds is approved and ready to send.'}</p>}
             {missing && (
               <p className="ambio-tour__missing">
                 This part of Harbor has changed since the tour began, so there may be less to see here.
@@ -458,7 +503,7 @@ export function TourCard() {
             <button type="button" className="ambio-tour__button" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
             {last
               ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" onClick={() => { go(0); close() }}>Done</button>
-              : <button type="button" className="ambio-tour__button ambio-tour__button--primary" onClick={() => go(index + 1)}>Next</button>}
+              : <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={lockedNext} onClick={() => go(index + 1)}>Next</button>}
           </div>
         </footer>
       </section>
@@ -493,7 +538,7 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
     points.push(`${hole.left}px ${hole.top}px`, `${hole.right}px ${hole.top}px`, `${hole.right}px ${hole.bottom}px`,
       `${hole.left}px ${hole.bottom}px`, `${hole.left}px ${hole.top}px`, '0 0')
   }
-  const ring = !plain && spot.box && !isLarge(spot.box) ? spot.box : null
+  const ring = !plain && spot.box && spot.key !== 'canvas' && !isLarge(spot.box) ? spot.box : null
   return (
     <>
       <div

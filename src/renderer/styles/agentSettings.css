@@ -1,5 +1,4 @@
 /* Connection cards and the on-demand API editor, shared by chat setup surfaces. */
-.ambio-agent-settings__intro { margin: 0 0 20px; color: #5f6b66; font-size: 13px; line-height: 1.6; }
 .ambio-chat__settings .ambio-chatgpt,
 .ambio-agent-settings__api { box-sizing: border-box; padding: 20px; margin: 0 0 18px; border: 1px solid #cdd4cb; border-radius: 10px; background: #fbfaf6; }
 .ambio-chat__settings .ambio-chatgpt { border-color: #a9c3b4; background: #f0f5ef; }
