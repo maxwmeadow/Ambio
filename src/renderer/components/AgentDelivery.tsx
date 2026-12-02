@@ -112,7 +112,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     return () => { active = false; clearTimeout(timer) }
   }, [workspaceId, isOpen])
   // `place` is the turn's own: only a conversation's first Build can ask for a worktree.
-  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team'> = {}, reportFailure = false) => {
+  const deliver = async (messageId: string, destination = hostId, model?: string, place: 'here' | 'worktree' = 'here', options: { thinking?: string; access?: AgentAccess } & Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess'> = {}, reportFailure = false) => {
     if (!destination || lock.current) {
       if (reportFailure) throw new Error('Another message is being sent.')
       return

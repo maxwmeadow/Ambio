@@ -246,3 +246,15 @@ test('a lead whose Ambio server comes from its own settings finds the endpoint, 
   endpoint.stop()
   assert.equal(fs.existsSync(discoveryFile), false, 'the file goes when Ambio stops')
 })
+
+test('each member runs at the access level the person set for its agent, else the lead’s', async t => {
+  const f = fixture(t)
+  const team = f.engine.save(teamInput())
+  const own = f.engine.bindLead('ws', 'lead', team.id, { access: 'auto', memberAccess: { 'antigravity-cli': 'full' } })
+  await f.engine.delegate(own.id, { role: 'executor', task: 'Fix it.' })
+  assert.equal(f.turns.at(-1).member.client, 'antigravity-cli')
+  assert.equal(f.turns.at(-1).access, 'full')
+  const unset = f.engine.bindLead('ws', 'lead-2', team.id, { access: 'auto' })
+  await f.engine.delegate(unset.id, { role: 'executor', task: 'Fix that.' })
+  assert.equal(f.turns.at(-1).access, 'auto')
+})

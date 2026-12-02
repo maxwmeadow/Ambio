@@ -118,7 +118,7 @@ export interface TeamAttempt {
   /** The child conversation: an archd thread, or `chat:<id>` for Ambio chat. */
   threadId: string
   runKey?: string
-  /** The access it runs at, when its agent does not offer the lead's level. */
+  /** The access it runs at, when its route does not offer its agent's chosen level. */
   access?: string
   state: 'working' | 'done' | 'failed' | 'stopped' | 'out-of-usage'
   failure?: import('./agentFailure').AgentFailure
@@ -165,8 +165,10 @@ export interface TeamSession {
     threadId: string
     candidate: number
     member: TeamMember
-    /** The access level the person chose for the lead; tasks never get more (D3). */
+    /** The access level the person chose for the lead's agent. */
     access?: string
+    /** Each member's own access level, by client, as the person set it for that agent (D3). */
+    memberAccess?: Record<string, string>
     /** Earlier leads, when one ran out and a backup took over. */
     previous?: Array<{ member: TeamMember; failure?: import('./agentFailure').AgentFailure; at: number }>
   }

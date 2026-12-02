@@ -563,10 +563,13 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     setNote(''); setCodeFitFileIds([]); setAttachedCode(() => []); setPlanNext(false); setWorktreeNext(false)
     nearBottom.current = true
   }
+  // Each agent on a team runs at the level the person set for that agent, as it would on its own.
+  const teamAccess = () => Object.fromEntries([...new Set([...(chosenTeam?.lead ?? []), ...(chosenTeam?.roles.flatMap(role => role.candidates) ?? [])].map(member => member.client))]
+    .flatMap(client => { const level = rememberedAccess(client); return level ? [[client, level] as const] : [] }))
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
-    ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id } : {}),
+    ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
   })
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
     const codexReview = codexTransport === 'app-server' && text === '/review'
@@ -582,11 +585,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam && !current ? teamLeader?.model : agentModel.value) || undefined,
       thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam && !current ? teamLeader?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
-      codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id } : {}) }
+      codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}) }
   }
   const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, mode: draft.mode })
   const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
-    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command, ...(draft.team ? { team: draft.team } : {}) }, reportFailure)
+    { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command, ...(draft.team ? { team: draft.team, ...(draft.teamAccess ? { teamAccess: draft.teamAccess } : {}) } : {}) }, reportFailure)
   const showStarting = (draft: DeliveryTurnDraft) => {
     if (!draft.hostId) return
     delivery.setNotice('')

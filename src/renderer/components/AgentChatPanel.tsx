@@ -97,7 +97,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
   }, [activeId, running])
 
   /** Send one turn; starts the conversation when there is none. Returns its id. */
-  const send = async ({ conversationId, providerId, text, mode, selection, sheetId, model, team }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
+  const send = async ({ conversationId, providerId, text, mode, selection, sheetId, model, team, teamAccess }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
     if (lock.current) {
       if (requestId) throw new Error('Another message is being sent.')
       return null
@@ -117,7 +117,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
         message += `${CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
       }
       if (message.length > 32000) throw new Error('This message and its attached context exceed 32,000 characters. Shorten the message or remove the attachment.')
-      await window.ambio.sendChat({ conversationId: id, text: message, mode, model, requestId, ...(team ? { team } : {}) })
+      await window.ambio.sendChat({ conversationId: id, text: message, mode, model, requestId, ...(team ? { team, ...(teamAccess ? { teamAccess } : {}) } : {}) })
       const value = await window.ambio.cachedChat(id)
       if (!requestId || selectedId.current === id) setSnapshot(value)
       setConversations(items => items.map(item => item.id === id ? value.conversation : item))

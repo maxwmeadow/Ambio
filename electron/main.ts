@@ -1317,6 +1317,9 @@ function setupIPC(): void {
     return chatgpt.state()
   }))
   chatGPTHandler('chatgpt:usage', () => shell.openExternal(CHATGPT_USAGE_URL))
+  /** Each team member's own access level, by client, as the renderer sent it. */
+  const memberAccess = (value: unknown): Record<string, string> => value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).filter(([client, level]) => client.length <= 100 && isAgentAccess(level)).slice(0, 20)) : {}
   const ensureChatReady = () => { if (changingChatGPT) throw new Error('Finish or cancel ChatGPT sign-in before sending another conversation.') }
   ipcMain.handle('chat:providers', () => chatProviders.list())
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
@@ -1332,7 +1335,7 @@ function setupIPC(): void {
     // A conversation started with a team leads it from its first message.
     if (typeof input?.team === 'string' && input.team) {
       const conversation = agentChat!.cached(input.conversationId).conversation
-      teamEngine?.bindLead(conversation.workspaceId, `chat:${conversation.id}`, input.team)
+      teamEngine?.bindLead(conversation.workspaceId, `chat:${conversation.id}`, input.team, { memberAccess: memberAccess(input.teamAccess) })
     }
     return agentChat!.send(input)
   })
@@ -2215,7 +2218,7 @@ function setupIPC(): void {
       // A turn the person sent replaces any continuation planned for this conversation.
       if (!origin.resume && !mapping) resumeScheduler?.cancel(project.id, conversation)
       // A conversation started with a team leads it; a team's own turns carry their link.
-      if (request.team && !mapping && !origin.team) teamEngine?.bindLead(project.id, conversation, request.team, request.access ? { access: request.access } : {})
+      if (request.team && !mapping && !origin.team) teamEngine?.bindLead(project.id, conversation, request.team, { ...(request.access ? { access: request.access } : {}), memberAccess: memberAccess(request.teamAccess) })
       const teamOf = mapping ? undefined : teamEngine?.ofThread(project.id, conversation)
       const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
       const teamLink = origin.team ?? (teamOf ? { sessionId: teamOf.session.id, ...(teamOf.task ? { taskId: teamOf.task.id } : {}) } : undefined)
@@ -2267,7 +2270,7 @@ function setupIPC(): void {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
       const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
-      // A team's task runs at the lead's level, or the most its agent offers below it; never above (teams D3).
+      // A team's task runs at its agent's own level, or the most its route offers below it; never above.
       const stepped = origin.team?.taskId && isAgentAccess(request.access) && honoured && !honoured.includes(request.access) ? accessAtMost(request.access, honoured) : undefined
       if (stepped) request = { ...request, access: stepped }
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)

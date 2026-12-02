@@ -83,7 +83,7 @@ export const AGENT_ACCESS: { id: AgentAccess; label: string; hint: string }[] = 
 
 export const isAgentAccess = (value: unknown): value is AgentAccess => AGENT_ACCESS.some(level => level.id === value)
 
-/** The most an agent offers without going above a level: how a team's task runs when its agent lacks the lead's level (teams D3). */
+/** The most an agent offers without going above a level: how a team's task runs when its route lacks its agent's chosen level. */
 export function accessAtMost(ceiling: AgentAccess, offered: readonly string[]): AgentAccess | undefined {
   const top = AGENT_ACCESS.findIndex(level => level.id === ceiling)
   return AGENT_ACCESS.slice(0, top + 1).reverse().find(level => offered.includes(level.id))?.id
@@ -194,6 +194,8 @@ export interface DeliveryRequest {
   command?: { name: string; args: string; path?: string }
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
+  /** Each team member's own access level, by client, as the person set it for that agent. */
+  teamAccess?: Record<string, AgentAccess>
 }
 
 /** A model an agent can be asked to use. */

@@ -97,7 +97,9 @@ export interface ChatSnapshot {
 /** model picks one of the service's models for this turn; unset keeps the conversation's. */
 export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; requestId?: string
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
-  team?: string }
+  team?: string
+  /** Each team member's own access level, by client, as the person set it for that agent. */
+  teamAccess?: Record<string, import('./agentDelivery').AgentAccess> }
 
 /** The models a conversation on this service can use, its default first. */
 export function chatModels(provider: Pick<ChatProvider, 'model' | 'models'>): string[] {

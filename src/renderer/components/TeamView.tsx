@@ -107,7 +107,7 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <span className="ambio-team__state" data-state={task.state} role="status"><i aria-hidden="true" />{taskStateText(task)}</span>
     </header>
     {/* A task that changed hands says who ran out and who continued; otherwise who is doing it. */}
-    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}{attempt && accessNote(attempt.access, session.lead.access)}</p>
+    <p className="ambio-team__who">{handoff ?? (attempt ? names(attempt.member) : 'Choosing an agent')}{attempt && accessNote(attempt.access, session.lead.memberAccess?.[attempt.member.client] ?? session.lead.access)}</p>
     {task.state === 'failed' && task.result && <p className="ambio-team__failure">{task.result.summary}</p>}
     {ran ? (ran.threadId.startsWith('chat:')
       ? <ChatTaskActivity conversationId={ran.threadId.slice('chat:'.length)} label={names(ran.member)} working={live(task)} />
@@ -141,11 +141,11 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
   </section>
 }
 
-/** Why an agent runs below the lead's access: its client does not offer the lead's level. */
-function accessNote(access: string | undefined, lead: string | undefined) {
+/** Why an agent runs below the level set for it: this route of its client does not offer that level. */
+function accessNote(access: string | undefined, chosen: string | undefined) {
   const level = (id: string | undefined) => AGENT_ACCESS.find(item => item.id === id)?.label
-  if (!access || !lead || access === lead || !level(access) || !level(lead)) return null
-  return `. It runs at ${level(access)}, since its client has no ${level(lead)}.`
+  if (!access || !chosen || access === chosen || !level(access) || !level(chosen)) return null
+  return `. It runs at ${level(access)}, since this model has no ${level(chosen)}.`
 }
 
 /** A task run by a CLI client: its latest turn, streaming like any turn. */

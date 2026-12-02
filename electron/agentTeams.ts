@@ -153,7 +153,7 @@ export class TeamEngine {
    * A conversation starts as a team's lead (the composer chose a team). The
    * team is frozen into the session. An existing session is returned as is.
    */
-  bindLead(workspaceId: string, threadId: string, teamId: string, options: { access?: string } = {}): TeamSession {
+  bindLead(workspaceId: string, threadId: string, teamId: string, options: { access?: string; memberAccess?: Record<string, string> } = {}): TeamSession {
     const existing = this.ofThread(workspaceId, threadId)
     if (existing && !existing.task) return existing.session
     if (existing?.task) throw new Error('This conversation is a task in another team.')
@@ -163,7 +163,7 @@ export class TeamEngine {
     const candidate = Math.max(0, team.lead.findIndex(member => this.host.available(member)))
     const session: TeamSession = {
       id: `teamsession-${randomUUID()}`, workspaceId, team: structuredClone(team),
-      lead: { threadId, candidate, member: structuredClone(team.lead[candidate]), ...(options.access ? { access: options.access } : {}) },
+      lead: { threadId, candidate, member: structuredClone(team.lead[candidate]), ...(options.access ? { access: options.access } : {}), ...(options.memberAccess && Object.keys(options.memberAccess).length ? { memberAccess: options.memberAccess } : {}) },
       tasks: [], createdAt: now, updatedAt: now,
     }
     this.sessionsOf(workspaceId).push(session)
@@ -265,7 +265,8 @@ export class TeamEngine {
     }
     // A finished task takes the follow-up as a new turn in its own conversation.
     task.state = 'working'; task.delivered = false; delete task.result; task.updatedAt = this.now()
-    const started = await this.host.startTurn({ workspaceId: session.workspaceId, threadId: attempt.threadId, member: attempt.member, text, team: { sessionId, taskId: task.id } })
+    const access = this.accessFor(session, attempt.member)
+    const started = await this.host.startTurn({ workspaceId: session.workspaceId, threadId: attempt.threadId, member: attempt.member, text, team: { sessionId, taskId: task.id }, ...(access ? { access } : {}) })
     task.attempts.push({ ...attempt, threadId: started.threadId, ...(started.runKey ? { runKey: started.runKey } : {}), state: 'working', startedAt: this.now(), endedAt: undefined, failure: undefined })
     this.persist(session.workspaceId)
     return { task: task.id, sent: 'as a new turn', next: 'Its result comes back to you as a message. Do not poll.' }
@@ -319,6 +320,11 @@ export class TeamEngine {
     return earliest ? { index: -1, waitUntil: earliest } : undefined
   }
 
+  /** The level a member runs at: the one the person set for its agent, else the lead's (D3). */
+  private accessFor(session: TeamSession, member: TeamMember): string | undefined {
+    return session.lead.memberAccess?.[member.client] ?? session.lead.access
+  }
+
   private async runNext(session: TeamSession, task: TeamTask, from: number): Promise<void> {
     const role = session.team.roles.find(item => item.id === task.role)!
     const outOfUsage = new Set(task.attempts.filter(attempt => attempt.state === 'out-of-usage').map(attempt => attempt.candidate))
@@ -351,7 +357,7 @@ export class TeamEngine {
       const started = await this.host.startTurn({
         workspaceId: session.workspaceId, ...(sameThread ? { threadId: sameThread } : {}), member, text,
         where: task.isolation === 'worktree' ? 'worktree' : 'here',
-        ...(session.lead.access ? { access: session.lead.access } : {}),
+        ...(this.accessFor(session, member) ? { access: this.accessFor(session, member) } : {}),
         team: { sessionId: session.id, taskId: task.id },
       })
       attempt.threadId = started.threadId
@@ -455,7 +461,7 @@ export class TeamEngine {
           this.stateNote(session),
           'Continue where the last lead left off.',
         ].join('\n\n')
-        await this.host.startTurn({ workspaceId: session.workspaceId, ...(crossing ? {} : { threadId: session.lead.threadId }), member: session.lead.member, text, team: { sessionId: session.id }, ...(session.lead.access ? { access: session.lead.access } : {}) })
+        await this.host.startTurn({ workspaceId: session.workspaceId, ...(crossing ? {} : { threadId: session.lead.threadId }), member: session.lead.member, text, team: { sessionId: session.id }, ...(this.accessFor(session, session.lead.member) ? { access: this.accessFor(session, session.lead.member) } : {}) })
           .then(started => { if (started.threadId !== session.lead.threadId) this.rebindLead(session.id, started.threadId) })
         return true
       }
@@ -497,7 +503,7 @@ export class TeamEngine {
       // A lead mid-turn takes it now where its client allows; otherwise it waits for that turn to end.
       if (!await this.host.steer(session.workspaceId, lead, text).catch(() => false)) return
     } else {
-      await this.host.startTurn({ workspaceId: session.workspaceId, threadId: lead, member: session.lead.member, text, team: { sessionId }, ...(session.lead.access ? { access: session.lead.access } : {}) })
+      await this.host.startTurn({ workspaceId: session.workspaceId, threadId: lead, member: session.lead.member, text, team: { sessionId }, ...(this.accessFor(session, session.lead.member) ? { access: this.accessFor(session, session.lead.member) } : {}) })
     }
     for (const task of ready) task.delivered = true
     this.notes.delete(sessionId)

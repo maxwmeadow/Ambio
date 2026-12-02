@@ -81,7 +81,7 @@ and resumes the conversation by itself when the limit resets.
 |---|---|
 | D1 | The lead delegates **by role**, never by model. Ambio resolves the role to the team's candidate list. The lead cannot reach a model the team does not list. |
 | D2 | Children start in the **lead's checkout** by default; a team can choose **own worktree** per child. Worktree changes are never applied automatically: the person applies them from the branch menu or Review Changes, as today. |
-| D3 | At most **3 children at once** per team conversation (setting, 1 to 6). Children cannot delegate (depth 1). A child's access level never exceeds the lead's. |
+| D3 | At most **3 children at once** per team conversation (setting, 1 to 6). Children cannot delegate (depth 1). Each child runs at the access level the person set for its own agent, else the lead's (DECISIONS 2026-12-02; this replaced a cap at the lead's level). |
 | D4 | When the lead runs out: switch to the next backup lead if the team has one; otherwise wait for the reset and resume. When every candidate of a role is out: wait for the earliest reset and resume, and say so. Never fall outside the list. |
 | D5 | Auto-resume after a usage reset is **on by default for every conversation**, with a Settings → Agents switch and a per-turn "Don't resume". |
 | D6 | Any client Ambio runs can be a lead or an executor. Agents in other apps cannot be in a team (Ambio cannot start their turns). |
