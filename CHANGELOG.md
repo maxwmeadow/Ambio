@@ -274,7 +274,8 @@ in the app as "What's New" after updating, so write it for users.
   send a practice message and watch the agent cursor, then approve a proposed
   system. The tour also shows Code, sheets, Review Changes, Source Control,
   infrastructure and investigations. Open it again from Help, or choose
-  Start Tutorial Over to reset Harbor.
+  Start Tutorial Over to reset Harbor. Skip it during setup or use Exit tour
+  at any point, including while a panel or dialog is open.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN

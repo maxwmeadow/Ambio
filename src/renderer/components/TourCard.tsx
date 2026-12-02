@@ -12,6 +12,7 @@
 //   put away, the next opened, the map framed), then the new spotlight and
 //   card fade in where they belong. The card never shows at the old place.
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import { COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
 import { TOUR_STOPS, fillShortcuts, type TourStop } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
@@ -223,6 +224,8 @@ export function TourCard() {
   const [spot, setSpot] = useState<Spot>(NO_SPOT)
   // A window the person opened is in front: the tour waits.
   const [aside, setAside] = useState(false)
+  const [exitDialog, setExitDialog] = useState<HTMLElement | null>(null)
+  const floatingExit = useRef<HTMLButtonElement>(null)
   // Between stops that show different things: everything changes under a
   // plain dim, and nothing of the next stop is drawn until it is ready.
   const [changing, setChanging] = useState(false)
@@ -264,7 +267,7 @@ export function TourCard() {
     setMissing(false)
     if (!quiet) setChanging(true)
     let left = false
-    const pending = showDemo(stop.demo)
+    const pending = showDemo(stop.demo, () => !left)
     void (async () => {
       const shownDemo: ShownDemo = await pending
       if (left) return
@@ -302,7 +305,7 @@ export function TourCard() {
     const guardPointer = (event: Event) => {
       if (!stopRef.current.practice) return
       const target = event.target instanceof HTMLElement ? event.target : null
-      if (target?.closest('.ambio-tour, .ambio-tour__veil')) return
+      if (target?.closest('.ambio-tour, .ambio-tour__veil, [data-tour-exit]')) return
       if (['pointerdown', 'click'].includes(event.type) && target?.closest('[data-tour-action]')) return
       event.preventDefault()
       event.stopImmediatePropagation()
@@ -310,6 +313,7 @@ export function TourCard() {
     const guard = (event: KeyboardEvent) => {
       if (asideRef.current) return
       const target = event.target instanceof Node ? event.target : null
+      if (target === floatingExit.current && ['Enter', ' '].includes(event.key)) return
       const inCard = !!target && !!card.current?.contains(target)
       const { target: spotlit, lit } = live.current
       const inLit = !!target && lit.some(element => element.contains(target))
@@ -324,7 +328,10 @@ export function TourCard() {
         event.preventDefault(); event.stopPropagation(); close()
         return
       }
-      if (changingRef.current) { event.preventDefault(); event.stopPropagation(); return }
+      if (changingRef.current) {
+        if (event.key === 'Tab') floatingExit.current?.focus()
+        event.preventDefault(); event.stopPropagation(); return
+      }
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
       if (event.key === 'Tab') {
         const { target: spotlit, lit } = live.current
@@ -367,13 +374,18 @@ export function TourCard() {
   // Follow the target every frame: panels slide in, sidebars resize, menus
   // open, windows open and close. A spotlight that lags behind looks broken.
   useLayoutEffect(() => {
-    if (!open) { setSpot(NO_SPOT); setAside(false); return }
+    if (!open) { setSpot(NO_SPOT); setAside(false); setExitDialog(null); return }
     let frame = 0
     const measure = () => {
       const overlays = findOverlays(stop, baseline.current)
       // While the stop is changing, its own panels come and go: not a window
       // the person opened.
       setAside(!stop.practice && !changingRef.current && overlays.aside)
+      // Keep Exit inside a modal's focus scope, including native dialogs
+      // that make the rest of the window inert.
+      const dialog = document.querySelector<HTMLElement>('dialog:modal')
+        ?? (overlays.aside ? [...document.querySelectorAll<HTMLElement>('[aria-modal="true"]')].filter(boxOf).at(-1) : null)
+      setExitDialog(dialog ?? null)
       const found = findTarget(stop.targets)
       live.current = { target: found?.element ?? null, lit: overlays.lit }
       const holes = overlays.lit.filter(element => element !== found?.element).map(boxOf).filter((box): box is Box => !!box)
@@ -388,7 +400,7 @@ export function TourCard() {
 
   // The old spotlight fades out where it was whenever what is shown changes:
   // a new stop, a window stepping the tour aside, the tour closing.
-  const showing = open && !aside && !changing
+  const showing = open && !aside && !changing && !exitDialog
   const shownKey = showing ? `${previousSameViewGroup(index)}:${spot.key}` : null
   // A fade owns its own timer: a later change replaces it, but nothing else
   // may cancel it, or the fading layer would stay on screen for good.
@@ -434,10 +446,13 @@ export function TourCard() {
   useEffect(() => setContents(false), [index])
 
   const leavingVeil = leaving && <Veil key={`leaving:${leaving.key}`} spot={leaving} leaving />
-  if (!open || aside) return leavingVeil || null
-  // Changing: the old spotlight fades out over a plain dim that holds the
-  // pointer while the app changes underneath.
-  if (changing) return <>{leavingVeil}<Veil key="changing" spot={NO_SPOT} plain onBlocked={() => {}} /></>
+  if (!open) return leavingVeil || null
+  if (aside || changing || exitDialog) return <>
+    {leavingVeil}
+    {changing && !exitDialog && <Veil key="changing" spot={NO_SPOT} plain onBlocked={() => floatingExit.current?.focus()} />}
+    {createPortal(<button type="button" ref={floatingExit} className="ambio-tour__close ambio-tour__close--floating"
+      data-tour-exit data-dialog={!!exitDialog || undefined} onClick={close}>Exit tour</button>, exitDialog ?? document.body)}
+  </>
 
   const last = index === TOUR_STOPS.length - 1
   const lockedNext = !!stop.practice && !practiced && !missing
@@ -469,7 +484,7 @@ export function TourCard() {
       >
         <header className="ambio-tour__header">
           <h2 className="ambio-tour__title">{stop.title}</h2>
-          <button type="button" className="ambio-tour__close" onClick={close} aria-label="Close the tour" title="Close the tour">×</button>
+          <button type="button" className="ambio-tour__close" data-tour-exit onClick={close}>Exit tour</button>
         </header>
 
         {contents ? (

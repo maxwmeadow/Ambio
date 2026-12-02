@@ -4,21 +4,21 @@
 import { useEffect, useId, useRef } from 'react'
 import { useTutorialStore } from '../store/tutorialStore'
 
-export function TourWelcome({ onSkip }: { onSkip: () => void }) {
+export function TourWelcome({ covered, onSkip }: { covered: boolean; onSkip: () => void }) {
   const open = useTutorialStore(s => s.welcome)
   const start = useTutorialStore(s => s.start)
   const dismiss = useTutorialStore(s => s.dismissWelcome)
   const primary = useRef<HTMLButtonElement>(null)
   const titleId = useId()
 
-  useEffect(() => { if (open) primary.current?.focus() }, [open])
+  useEffect(() => { if (open && !covered) primary.current?.focus() }, [open, covered])
   if (!open) return null
 
   const take = () => { dismiss(); start(0) }
   const skip = () => { dismiss(); onSkip() }
 
   return (
-    <div className="ambio-welcome-backdrop">
+    <div className="ambio-welcome-backdrop" aria-hidden={covered || undefined} ref={node => { if (node) node.inert = covered }}>
       <section
         className="ambio-welcome"
         role="dialog"

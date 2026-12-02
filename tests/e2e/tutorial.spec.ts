@@ -81,6 +81,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     const search = page.getByRole('dialog', { name: PROJECT_SEARCH_LABEL })
     await expect(search).toBeVisible()
     await expect(tour).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Exit tour' })).toBeVisible()
     await search.getByRole('combobox').or(search.locator('input')).first().fill('placeOrder')
     await expect(search).toContainText('placeOrder')
     // Opening a result shows it in the editor with the tour out of the way,
@@ -187,7 +188,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
       await tour.getByRole('button', { name: 'Changing the map' }).click()
       await expect(file).toBeVisible()
       await expect(nextButton).toBeDisabled()
-      await tour.getByRole('button', { name: 'Close the tour' }).click()
+      await tour.getByRole('button', { name: 'Exit tour' }).click()
       await expect(launcher).toBeVisible()
     }
   } finally {

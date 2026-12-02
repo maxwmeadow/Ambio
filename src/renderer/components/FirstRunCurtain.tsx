@@ -2,16 +2,34 @@
 // tutorial project, with nothing in between. This is the same splash
 // (index.html's .ambio-boot), drawn over the workbench until Harbor's map has
 // drawn, then faded away to show it with the welcome already up.
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import wordmark from '../assets/branding/wordmark.svg'
 
 /** How long to wait for the map before showing the workbench anyway. */
 const MAP_WAIT_MS = 8000
 const FADE_MS = 320
 
-export function FirstRunCurtain({ onDone }: { onDone: () => void }) {
+export function FirstRunCurtain({ waiting = false, onDone, onSkip }: {
+  waiting?: boolean; onDone: () => void; onSkip: () => void
+}) {
   const [leaving, setLeaving] = useState(false)
+  const skipButton = useRef<HTMLButtonElement>(null)
 
   useEffect(() => {
+    skipButton.current?.focus()
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' && event.key !== 'Tab') return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      if (event.key === 'Escape') onSkip()
+      else skipButton.current?.focus()
+    }
+    window.addEventListener('keydown', handleKey, true)
+    return () => window.removeEventListener('keydown', handleKey, true)
+  }, [onSkip])
+
+  useEffect(() => {
+    if (waiting) return
     const started = Date.now()
     let timer = 0
     const check = () => {
@@ -25,7 +43,7 @@ export function FirstRunCurtain({ onDone }: { onDone: () => void }) {
     }
     check()
     return () => window.clearTimeout(timer)
-  }, [])
+  }, [waiting])
 
   useEffect(() => {
     if (!leaving) return
@@ -34,23 +52,17 @@ export function FirstRunCurtain({ onDone }: { onDone: () => void }) {
   }, [leaving, onDone])
 
   return (
-    <div className="ambio-boot ambio-firstrun-curtain" data-leaving={leaving || undefined} role="status" aria-label="Setting up Ambio">
+    <div className="ambio-boot ambio-firstrun-curtain" data-leaving={leaving || undefined} aria-label="Setting up Ambio">
       <div className="ambio-boot__bar" />
       <div className="ambio-boot__body">
-        <img src="./assets/branding/wordmark.svg" alt="Ambio" />
+        <img src={wordmark} alt="Ambio" />
         <div className="ambio-boot__track" />
-        <FirstRunWelcome />
+        <div className="ambio-boot__welcome" role="status">
+          <strong>Getting your first look ready</strong>
+          <span>Setting up Harbor, a small sample project with its map already made.</span>
+        </div>
+        <button ref={skipButton} type="button" className="ambio-welcome__secondary" onClick={onSkip}>Skip tour</button>
       </div>
-    </div>
-  )
-}
-
-/** The words under the splash while the first launch sets up Harbor. */
-export function FirstRunWelcome() {
-  return (
-    <div className="ambio-boot__welcome">
-      <strong>Getting your first look ready</strong>
-      <span>Setting up Harbor, a small sample project with its map already made.</span>
     </div>
   )
 }

@@ -521,6 +521,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-01 `tutorial-exit` Made Harbor setup skippable and kept Exit tour available on every stop, including transitions and opened dialogs. (`claude/tutorial-tour`)
+
 - 2026-12-01 `tutorial-overhaul` Brought Harbor onto the current workbench, Code editor, Review Changes and Source Control. Added guided file assignment, a local scripted agent turn with the map cursor, and approval of the Refunds proposal. (`claude/tutorial-tour`)
 
 - 2026-12-01 `unsorted-before-mapping` Made Unsorted independent of setup state, aligned repository visibility, let a live system take an automatic Git frame’s name, and kept authored names during upgrade. (`codex/agent-driven-mapping`)

@@ -694,16 +694,21 @@ export default function App() {
   // The Getting Started tour runs in the tutorial project (Harbor), which the
   // main process installs on first use, so it never touches the person's own
   // code or map. Opening it from another project closes that project first.
+  const startupTourSkipped = useRef(false)
   const openTutorial = useCallback(async ({ fresh = false, then }: { fresh?: boolean; then: 'welcome' | 'tour' }): Promise<boolean> => {
+    const requestedAt = projectOpenGeneration.current
+    const skipped = () => then === 'welcome' && startupTourSkipped.current
     try {
       const { project } = await window.ambio.openTutorial(fresh)
+      if (skipped() || requestedAt !== projectOpenGeneration.current) return false
       await openProject(project)
-      if (useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) return false
+      if (skipped() || useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) return false
       const tour = useTutorialStore.getState()
       if (then === 'welcome') tour.showWelcome()
       else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop, fresh)
       return true
     } catch (error) {
+      if (skipped()) return false
       console.error('[tutorial] Could not open Harbor:', error)
       raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
       return false
@@ -714,10 +719,12 @@ export default function App() {
   // resuming straight back into what was just left. archd keeps the project
   // indexed; this closes the view, not the workspace.
   const closeProject = useCallback(async () => {
-    try { await forgetOpenProject() }
-    catch (error) {
-      raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
-      return
+    if (useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) {
+      try { await forgetOpenProject() }
+      catch (error) {
+        raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
+        return
+      }
     }
     projectOpenGeneration.current++
     disconnectFromArchd()
@@ -733,7 +740,9 @@ export default function App() {
     setMappingFromWorkbench(false)
     setReviewActive(false)
     setDocumentsOpen(false)
-  }, [setStoreProject])
+    setSearchOpen(false)
+    setExplorerOpen(false)
+  }, [setStoreProject, setDocumentsOpen])
 
   const openProjectDialog = useCallback(async () => {
     if (window.ambio) {
@@ -766,6 +775,15 @@ export default function App() {
   // Decided once, when startup has settled: a launch that resumed a project
   // is not a first launch, and the tutorial never springs open later.
   const finishFirstRun = useCallback(() => setFirstRun(null), [])
+  const skipFirstRun = useCallback(() => {
+    startupTourSkipped.current = true
+    projectOpenGeneration.current++
+    const tour = useTutorialStore.getState()
+    tour.markOffered()
+    tour.dismissWelcome()
+    finishFirstRun()
+    if (useGraphStore.getState().currentProject?.id === TUTORIAL_PROJECT_ID) void closeProject()
+  }, [closeProject, finishFirstRun])
   const firstRunDecided = useRef(false)
   useEffect(() => {
     if (E2E_MODE || !resumeChecked || firstRunDecided.current) return
@@ -1022,12 +1040,12 @@ export default function App() {
   }
   if (projectSurface && !currentProject) return projectSurface
 
-  // Keep the splash in index.html visible while we decide whether to resume.
-  if (!currentProject && (!resumeChecked || firstRun)) {
-    // The startup splash (index.html) stays up; on a first launch it says
-    // what it is doing.
-    return <div className={firstRun === 'installing' ? 'ambio-resume-hold ambio-firstrun-hold' : 'ambio-resume-hold'} hidden />
+  // Keep the static splash while deciding whether to resume. Once Harbor is
+  // being prepared, the interactive splash offers an immediate way to skip.
+  if (!currentProject && firstRun === 'installing') {
+    return <FirstRunCurtain waiting onDone={finishFirstRun} onSkip={skipFirstRun} />
   }
+  if (!currentProject && (!resumeChecked || firstRun)) return <div className="ambio-resume-hold" hidden />
 
   // Home screen when no project is open
   if (!currentProject) {
@@ -1235,8 +1253,8 @@ export default function App() {
         {currentProject.id === TUTORIAL_PROJECT_ID && <>
           <TourMoveFile />
           <TourCard />
-          <TourWelcome onSkip={() => { void closeProject() }} />
-          {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} />}
+          <TourWelcome covered={firstRun === 'installing'} onSkip={() => { void closeProject() }} />
+          {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} onSkip={skipFirstRun} />}
         </>}
       </div>
     </ReactFlowProvider>

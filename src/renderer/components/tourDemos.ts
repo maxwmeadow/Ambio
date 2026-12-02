@@ -40,9 +40,9 @@ export function enqueueTourWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /** Open what a stop shows, in turn. A stop with no demo still waits its turn. */
-export function showDemo(demo: TourDemo | undefined): Promise<ShownDemo> {
+export function showDemo(demo: TourDemo | undefined, isActive: () => boolean): Promise<ShownDemo> {
   return enqueueTourWork(async () => {
-    if (!demo) return { undo: nothing }
+    if (!demo || !isActive()) return { undo: nothing }
     try {
       return await open(demo)
     } catch {
@@ -93,23 +93,31 @@ async function showSheet(name: string): Promise<ShownDemo> {
   const findSheet = () => useSheetStore.getState().sheets.find(item => item.name === name)
   if (!findSheet()) await useSheetStore.getState().fetchSheets(workspaceId)
   const sheet = findSheet()
-  if (!sheet) return { undo: nothing, missing: true }
+  if (!sheet || workspaceId !== workspace()) return { undo: nothing, missing: true }
   return { undo: await showOnly(workspaceId, sheet.id) }
 }
 
 /** Refunds, with the agent's proposal still waiting under To review. */
 async function showProposal(): Promise<ShownDemo> {
+  const workspaceId = workspace()
   const shown = await showSheet(TUTORIAL_SHEETS.proposed)
-  if (shown.missing) return shown
+  if (shown.missing || workspaceId !== workspace()) return shown
+  // Keep the proposal visible inside Commerce even when the sheet is fit
+  // at a zoom where the parent would normally close.
+  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 1 }))
+  const undo = async () => {
+    if (workspaceId === workspace()) window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
+    await shown.undo()
+  }
   const sheet = useSheetStore.getState().sheets.find(item => item.name === TUTORIAL_SHEETS.proposed)
   const layer = sheet ? useSheetStore.getState().layersById[sheet.id] : undefined
   if (layer?.planned.some(node => node.name === 'Refunds' && node.approvalStatus === 'approved')) {
     useTutorialStore.getState().completePractice('approve')
-    return shown
+    return { undo }
   }
   const pending = !!layer && (layer.planned.some(node => node.approvalStatus === 'pending')
     || layer.plannedEdges.some(edge => edge.approvalStatus === 'pending'))
-  return { ...shown, missing: !pending }
+  return { undo, missing: !pending }
 }
 
 /**
@@ -122,6 +130,7 @@ async function openBuildConversation(): Promise<ShownDemo> {
   if (!workspaceId) return { undo: nothing, missing: true }
   if (useSheetStore.getState().workspaceId !== workspaceId) await useSheetStore.getState().fetchSheets(workspaceId)
   await refreshInbox(workspaceId)
+  if (workspaceId !== workspace()) return { undo: nothing, missing: true }
   const message = useSheetStore.getState().messages.find(item => item.mode === 'build')
   if (!message) return { undo: nothing, missing: true }
   const undoSheets = await showOnly(workspaceId, null)

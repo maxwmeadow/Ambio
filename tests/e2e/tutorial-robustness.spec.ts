@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS } from '../../src/shared/tutorial'
 
 // People will try to break the tour. Each check here does something a person
@@ -128,11 +129,56 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await whole('proposals')
     await page.screenshot({ path: 'test-results/break-changed.png' })
 
-    // ── Escape from the card closes the tour and leaves Harbor.
-    await tour.focus()
-    await page.keyboard.press('Escape')
+    // Exit remains available while Search has taken over the screen.
+    await goTo('find')
+    await page.getByRole('button', { name: PROJECT_SEARCH_LABEL, exact: true }).click()
+    const search = page.getByRole('dialog', { name: PROJECT_SEARCH_LABEL })
+    await expect(search).toBeVisible()
     await expect(tour).toHaveCount(0)
-    await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
+    await page.getByRole('button', { name: 'Exit tour' }).click()
+    await expect(search).toHaveCount(0)
+    const launcher = page.locator('.ambio-launcher')
+    await expect(launcher).toBeVisible()
+
+    // The tour can also be exited while the next example is still loading.
+    await page.evaluate(() => window.dispatchEvent(new CustomEvent('ambio:command', { detail: 'help.tour' })))
+    await expect(title).toHaveText(titleOf('find'))
+    let releaseInbox!: () => void
+    const holdInbox = new Promise<void>(resolve => { releaseInbox = resolve })
+    const inboxRoute = /\/api\/canvas\/history\?/
+    await page.route(inboxRoute, async route => { await holdInbox; await route.continue().catch(() => {}) })
+    try {
+      await tour.getByRole('button', { name: new RegExp(`^\\d+ of ${TOUR_STOPS.length}$`) }).click()
+      await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: titleOf('compare') }).click()
+      await expect(page.locator('.ambio-tour__veil[data-plain]:not([data-leaving])')).toBeVisible()
+      const exit = page.getByRole('button', { name: 'Exit tour' })
+      await page.keyboard.press('Tab')
+      await expect(exit).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(launcher).toBeVisible()
+    } finally {
+      releaseInbox()
+      await page.unroute(inboxRoute)
+    }
+
+    // Simulate a slow first install. Skipping returns to the launcher before
+    // the install replies, and a late reply never opens the tour.
+    const installed = await page.evaluate(() => window.ambio.openTutorial())
+    await page.evaluate(() => localStorage.removeItem('ambio:tour'))
+    await app.evaluate(({ ipcMain }, result) => {
+      let release!: () => void
+      const gate = new Promise<void>(resolve => { release = resolve })
+      Object.assign(globalThis, { releaseTutorialInstall: release })
+      ipcMain.removeHandler('project:list-recent')
+      ipcMain.handle('project:list-recent', () => [])
+      ipcMain.removeHandler('tutorial:open')
+      ipcMain.handle('tutorial:open', async () => { await gate; return result })
+    }, installed)
+    await page.reload()
+    await page.getByRole('button', { name: 'Skip tour', exact: true }).click()
+    await expect(launcher).toBeVisible()
+    await app.evaluate(() => (globalThis as typeof globalThis & { releaseTutorialInstall: () => void }).releaseTutorialInstall())
+    await expect(launcher).toBeVisible()
   } finally {
     await app?.close().catch(() => {})
     rmSync(home, { recursive: true, force: true })

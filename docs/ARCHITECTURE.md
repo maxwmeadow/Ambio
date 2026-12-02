@@ -112,7 +112,10 @@ available, and relocating the imported map. `npm run build:tutorial` uses a
 private daemon to index and seed the sample, then exports the map with
 machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
 stops. `TourCard` spotlights surfaces marked `data-tutorial-target`, and
-`tourDemos.ts` opens and cleans them up in sequence. During an exercise the
+`tourDemos.ts` opens and cleans them up in sequence. `TourCard` keeps Exit tour
+available while the step changes or another surface takes focus. The first-run
+curtain can skip opening Harbor while its installation is still in flight.
+During an exercise the
 card limits pointer and keyboard input to the current action and its own
 navigation. `TourMoveFile` records the assignment through the Floor’s normal
 meaning edit path. `TourAgentPractice` supplies a local transcript and feeds

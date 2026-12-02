@@ -1298,7 +1298,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   until the designated action completes. The toured file can only be dropped
   into Notifications. The practice message moves the agent cursor through
   Api, Commerce and Storage and displays a scripted reply. Back and Close
-  remain available.
+  remain available. Skip leaves for the launcher during Harbor setup or the
+  welcome. Exit tour stays visible when a step is changing and when an open
+  workspace, panel, or dialog has replaced the card.
 - Outside the guided exercises, opening a window from the spotlight (the
   editor from a file or symbol link, search, a dialog or a replay) steps the
   tour aside until it closes, then the same

@@ -37,15 +37,29 @@
   color: #ffffff;
 }
 
-.ambio-tour__close {
-  width: 22px;
-  height: 22px;
-  margin: -3px -6px 0 0;
-  color: #9fb0a9;
-  font-size: 18px;
-  line-height: 1;
+button.ambio-tour__close {
+  flex: none;
+  padding: 3px 8px;
+  border: 1px solid #5f726b;
+  border-radius: 3px;
+  background: #26302d;
+  color: #e3ebe7;
+  font: 600 12px/1.5 var(--font-ui);
 }
-.ambio-tour__close:hover { color: #ffffff; }
+button.ambio-tour__close:hover { background: #3a4b45; color: #ffffff; }
+button.ambio-tour__close:focus-visible { outline: 2px solid #78c5b5; outline-offset: 2px; }
+button.ambio-tour__close--floating {
+  position: fixed;
+  bottom: 16px;
+  left: 16px;
+  z-index: 2147483001;
+  padding: 6px 10px;
+}
+button.ambio-tour__close--floating[data-dialog] {
+  position: static;
+  display: block;
+  margin: 0 16px 16px auto;
+}
 
 .ambio-tour__body p { margin: 0; }
 .ambio-tour__missing {
