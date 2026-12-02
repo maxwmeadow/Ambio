@@ -521,6 +521,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-02 `tutorial-native-lessons` Kept the camera and spotlight between the opening lessons, restored keyboard pan, enabled the partial Search match, moved the practice turn into Agent Inbox with native file activity, and showed the built Loyalty system beside its original plan and comparison. (`claude/tutorial-tour`)
+
 - 2026-12-02 `tutorial-guided-actions` Scoped the Floor’s camera interactions, kept instructions visible through Code and Search, restricted Search to the Harbor exercise, and reused the Floor’s native drag and drop for receipts.ts. (`claude/tutorial-tour`)
 
 - 2026-12-01 `tutorial-welcome-copy` Described Getting Started as a short, guided tour and led with what people will learn in Harbor. (`claude/tutorial-tour`)

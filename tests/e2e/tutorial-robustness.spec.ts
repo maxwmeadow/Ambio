@@ -59,10 +59,10 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await expect(sidebar.locator('.ambio-inbox__attachment')).toHaveCount(0)
 
     await goTo('agent')
-    const practice = page.getByRole('complementary', { name: 'Agent practice' })
+    const practice = page.locator('[data-tutorial-target="practice-agent"]')
     await expect(tour.getByRole('button', { name: 'Next' })).toBeDisabled()
     await practice.getByRole('button', { name: 'Send' }).click()
-    await expect(tour.getByRole('button', { name: 'Next' })).toBeEnabled()
+    await expect(tour.getByRole('button', { name: 'Next' })).toBeEnabled({ timeout: 20_000 })
 
     // ── 7 to 8: the card never appears at 7's place, and never moves once shown.
     const positions: Array<{ title: string; x: number; y: number }> = []
@@ -146,7 +146,8 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     try {
       await tour.getByRole('button', { name: new RegExp(`^\\d+ of ${TOUR_STOPS.length}$`) }).click()
       await tour.getByRole('list', { name: 'Tour contents' }).getByRole('button', { name: titleOf('compare') }).click()
-      await expect(page.locator('.ambio-tour__veil[data-plain]:not([data-leaving])')).toBeVisible()
+      await expect(tour).toHaveAttribute('aria-busy', 'true')
+      await expect(page.locator('.ambio-tour__veil')).toHaveCount(1)
       const exit = page.getByRole('button', { name: 'Exit tour' })
       await page.keyboard.press('Tab')
       await expect(exit).toBeFocused()

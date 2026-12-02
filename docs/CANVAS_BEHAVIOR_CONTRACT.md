@@ -1291,20 +1291,21 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   another project ends it. (Max, 2026-11-16.)
 - Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
   share a single lit area. Pointer and keyboard input follow the lesson’s
-  actions, so a lit canvas can support panning and zooming while its bins,
+  actions, so a lit canvas can support pointer and keyboard panning and zooming while its bins,
   infrastructure tab and session rail stay held. Native menu shortcuts
   follow the same lesson allowlist.
 - From map to source opens Harbor’s pricing.ts in Code. Finding things keeps
-  the instructions beside project search, enables only the placeOrder symbol
-  in orderService.ts, and tells the person what they are viewing once Code
+  the instructions beside centered project search, enables the placeOrder symbol
+  in orderService.ts as soon as it appears, and tells the person what they are viewing once Code
   opens. Both lessons keep the tour card visible and spotlight Map for the
   return to the Floor. Other lessons may step aside for a surface they ask
   the person to open, such as investigation replay.
 - The file move, practice message and Refunds approval hold Next until the
   exercise completes. The native file drag and drop can reassign receipts.ts
   to Notifications. An invalid drop restores its original placement and asks
-  the person to try again. The practice message moves the agent cursor through
-  Api, Commerce and Storage and displays a scripted reply. Back and Exit
+  the person to try again. The practice message uses the Agent Inbox and
+  shows the native cursor thinking, reading, and simulating an edit before
+  the scripted reply. Back and Exit
   tour remain available, including during transitions and opened surfaces.
   Skip leaves for the launcher during Harbor setup or the welcome. An agent’s
   first-use guide waits until the tour closes.
@@ -1312,14 +1313,14 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   back when the person moves on. These changes run strictly in turn: one
   stop's panels and sheets are put away before the next stop opens anything,
   however fast the person pages. The practice conversation runs locally.
-  The saved build example opens without attaching a draft. When Harbor no
+  The saved build opens on the live Floor beside its Turn details, which shows
+  the sent sheet and comparison. It opens without attaching a draft. When Harbor no
   longer has what a stop shows, the card points to Start Tutorial Over.
-- Moving to a stop that shows the same thing changes only the words. Moving
-  to one that shows something else happens in order: the spotlight and card
-  fade out, the app changes under a plain dim that holds the pointer, the map
-  is framed if the stop asks (leaving room for the card), then the new
-  spotlight and card fade in where they belong. The card never appears at the
-  previous stop's place and never moves once shown; nothing slides.
+- Moving between the Floor and the source lesson keeps the camera and canvas
+  spotlight in place. The source lesson adds a ring when pricing.ts is visible.
+  For a new surface, the existing spotlight and card stay in place while the
+  app readies the example and holds input. Then the card and spotlight update
+  together. Exit remains available throughout.
 - The card sits beside its target; for the map, in the first corner at the
   window's left edge that covers nothing else the stop lights (the proposal
   stop lights the sheet and To review together). It is dark graphite with a

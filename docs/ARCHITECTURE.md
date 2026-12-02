@@ -119,8 +119,11 @@ navigation to the practice symbol. `tourDemos.ts` opens and cleans up examples
 in sequence. The first-run curtain can skip Harbor installation, and the
 tour keeps Exit tour available. The Floor’s native drag and drop limits the
 receipts.ts exercise to the designated file and destination, using ordinary
-placement and meaning edits. `TourAgentPractice` supplies a local transcript and feeds
-scripted positions to the normal agent cursor layer. Refunds uses the regular
+placement and meaning edits. `useTutorialChat` feeds a local turn to the
+normal `SendToAgentDialog` composer and `ChatTranscript`. It publishes ordinary
+agent file activity to the map for thoughts, reads, and a simulated edit.
+The live Floor shows the completed Loyalty system while the native Turn
+details shows the sent sheet and comparison. Refunds uses the regular
 sheet approval controls. `tutorialStore` remembers the offer and stop.
 `panelStore` remembers only
 the Sheet Rail and Detail Panel; older saved footer preferences are ignored.

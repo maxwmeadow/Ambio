@@ -12,7 +12,10 @@ export const TUTORIAL_PROJECT_ID = 'ambio-tutorial-harbor'
 export const TUTORIAL_MOVE = { file: 'src/billing/receipts.ts', system: 'Notifications' } as const
 export const TUTORIAL_PRICING_FILE = 'src/orders/pricing.ts'
 export const TUTORIAL_SEARCH = { query: 'placeOrder', file: 'src/orders/orderService.ts' } as const
-export const TUTORIAL_QUESTION = 'How does Harbor handle a checkout?'
+export const TUTORIAL_CHECKOUT_FILES = [
+  'src/api/routes.ts', TUTORIAL_SEARCH.file, TUTORIAL_PRICING_FILE, 'src/storage/ordersRepo.ts',
+] as const
+export const TUTORIAL_QUESTION = 'Trace Harbor’s checkout and clarify the comment where the total is calculated.'
 
 /** Harbor's sheets, by what they show. The generator makes them with these names. */
 export const TUTORIAL_SHEETS = {
@@ -80,7 +83,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     title: 'The Floor',
     body: [
       'This is the Floor: a live map of Harbor\'s code. Each box is a system, a part of the project, and the files that belong to it are inside.',
-      'Drag the background to pan and scroll to zoom. Use the depth slider beside the minimap to show more or fewer levels, or click Fit view beneath it to bring the map back into view.',
+      'Drag the background to pan or use WASD over the map. When the map has focus, the arrow keys also pan. Scroll to zoom or use Fit view beneath the depth slider to reset the view.',
     ],
     targets: ['canvas'],
     fit: true,
@@ -144,7 +147,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'agent',
     title: 'Working with your agent',
     body: [
-      'Send the prepared checkout question and watch the demo agent trace the request on the Floor.',
+      'Send the prepared message. Follow the Tutorial cursor on the Floor as it reads checkout code and simulates an edit to pricing.ts.',
       'In your own project, use Message agent to ask questions, request changes, or start a message with /plan to ask for a plan first.',
     ],
     targets: ['practice-agent'],
@@ -169,12 +172,11 @@ export const TOUR_STOPS: readonly TourStop[] = [
     id: 'compare',
     title: 'Checking what was built',
     body: [
-      'Loyalty points was sent to the agent as a work order, and the agent built it. Here is that order: what was sent, what the agent did, and how the code compares with the sheet.',
-      'When something is built differently from the plan, the difference is listed, so you review the shape of the change instead of a long diff.',
+      'The Loyalty system is now on the live Floor. In the saved conversation, expand Work, then open Turn details to see the plan the agent received and how the result compares.',
+      'The comparison lists differences by system and connection, so you can review how the code matches your plan.',
     ],
     targets: ['agent-conversation', 'agent-panel', 'canvas'],
     also: ['canvas'],
-    fit: true,
     demo: 'loyalty-build',
   },
   {

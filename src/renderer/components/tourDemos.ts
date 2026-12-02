@@ -6,7 +6,7 @@
 // Openers and their undos run strictly one after another (a queue): paging
 // quickly back and forth must never let one stop record another stop's sheet
 // or panel as "what was open before", or undo out of order.
-import { TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
+import { TUTORIAL_CHECKOUT_FILES, TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useHistoryStore } from '../store/historyStore'
@@ -63,6 +63,15 @@ async function open(demo: TourDemo): Promise<ShownDemo> {
     case 'code-editor': return showCodeEditor()
     case 'investigations': return showInvestigations()
   }
+}
+
+async function waitForAgentLayout() {
+  const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  await frame(); await frame()
+  const workbench = document.querySelector('.ambio-project-workbench')
+  await Promise.allSettled(workbench?.getAnimations().map(animation => animation.finished) ?? [])
+  // Let the canvas apply the sidebar’s last width change before fitting.
+  await frame(); await frame()
 }
 
 function workspace() {
@@ -131,13 +140,12 @@ async function openBuildConversation(): Promise<ShownDemo> {
   if (useSheetStore.getState().workspaceId !== workspaceId) await useSheetStore.getState().fetchSheets(workspaceId)
   await refreshInbox(workspaceId)
   if (workspaceId !== workspace()) return { undo: nothing, missing: true }
-  const message = useSheetStore.getState().messages.find(item => item.mode === 'build')
+  const message = useSheetStore.getState().messages.find(item => item.mode === 'build' && item.sentSheetName === TUTORIAL_SHEETS.built)
   if (!message) return { undo: nothing, missing: true }
   const undoSheets = await showOnly(workspaceId, null)
   emitCommand('agent.message')
   useConversationPreferences.setState({ requested: { workspaceId, threadId: message.threadId ?? message.id } })
-  // Let the panel open (and settle its attachment) before anything else moves.
-  await sleep(150)
+  await waitForAgentLayout()
   return {
     undo: async () => {
       window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
@@ -151,10 +159,17 @@ async function showPracticeAgent(): Promise<ShownDemo> {
   if (!workspaceId) return { undo: nothing, missing: true }
   const undoSheets = await showOnly(workspaceId, null)
   emitCommand('agent.message')
-  await sleep(250)
-  window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding: { top: '44px', right: '34px', bottom: '200px', left: '34px' } } }))
+  window.dispatchEvent(new Event('ambio:tour-clear-selection'))
+  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
+  await waitForAgentLayout()
+  const files = useGraphStore.getState().files
+  const nodes = files.filter(file => TUTORIAL_CHECKOUT_FILES.some(path => path === file.relPath))
+  window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
+    detail: { nodes, maxZoom: 0.9, padding: { top: '145px', right: '42px', bottom: '195px', left: '34px' } },
+  }))
   return { undo: async () => {
     window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
+    window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
     await undoSheets()
   } }
 }
@@ -193,15 +208,27 @@ async function showMoveFile(): Promise<ShownDemo> {
   } }
 }
 
-/** The Loyalty work order open beside its sheet, which the code now matches. */
+/** The Loyalty work order open beside the completed system on the Floor. */
 async function showBuild(): Promise<ShownDemo> {
   const conversation = await openBuildConversation()
   if (conversation.missing) return conversation
-  const sheet = await showSheet(TUTORIAL_SHEETS.built, 1)
-  return {
-    missing: sheet.missing,
-    undo: async () => { await sheet.undo(); await conversation.undo() },
+  window.dispatchEvent(new Event('ambio:tour-clear-selection'))
+  window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 1 }))
+  const commerce = useGraphStore.getState().systems.find(system => system.name === 'Commerce')
+  const fit = () => {
+    const compact = window.innerWidth <= 1200
+    window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
+      detail: { nodes: commerce ? [{ id: commerce.id }] : undefined, maxZoom: 0.9,
+        padding: { top: compact ? '108px' : '140px', right: '36px', bottom: compact ? '286px' : '210px', left: '36px' } },
+    }))
   }
+  fit()
+  window.addEventListener('resize', fit)
+  return { undo: async () => {
+    window.removeEventListener('resize', fit)
+    window.dispatchEvent(new CustomEvent('ambio:tour-depth'))
+    await conversation.undo()
+  } }
 }
 
 /** Open the checkout’s Map and Code history. */

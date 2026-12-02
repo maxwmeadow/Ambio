@@ -21,7 +21,6 @@
   max-height: calc(100vh - 24px);
   overflow-y: auto;
   outline: none;
-  animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 
 .ambio-tour__header {
@@ -116,7 +115,6 @@ button.ambio-tour__close--floating[data-dialog] {
 .ambio-tour__button:hover:not(:disabled) { border-color: #9fb0a9; }
 .ambio-tour__button:disabled { opacity: 0.35; cursor: default; }
 .ambio-tour__success { color: #b7ded1; }
-.ambio-tour__veil[data-plain]:not([data-leaving]) { z-index: 10004; }
 
 /* Let the file itself receive the lesson gesture across its normal artwork. */
 :is([data-tutorial-target='pricing-file'], [data-tutorial-target='practice-file']) .ambio-file-node__normal * {
@@ -130,8 +128,11 @@ button.ambio-tour__close--floating[data-dialog] {
   pointer-events: none;
 }
 
-.ambio-search-backdrop[data-tour-practice] { justify-content: flex-end; background: transparent; backdrop-filter: none; }
-.ambio-search-backdrop[data-tour-practice] .ambio-search-window { width: min(620px, calc(100vw - 388px)); }
+.ambio-search-backdrop[data-tour-practice] { background: transparent; backdrop-filter: none; }
+@media (max-width: 1354px) {
+  .ambio-search-backdrop[data-tour-practice] { padding-top: 244px; }
+  .ambio-search-backdrop[data-tour-practice] .ambio-search-window { max-height: calc(100vh - 268px); }
+}
 .ambio-search-backdrop[data-tour-practice] .ambio-search-result:disabled { opacity: .5; cursor: default; pointer-events: none; }
 .ambio-search-tour-hint {
   margin: 0;
@@ -150,26 +151,6 @@ button.ambio-tour__close--floating[data-dialog] {
     --sidebar-content-width: min(var(--sidebar-committed-width), var(--tour-agent-width));
   }
 }
-.ambio-tour-agent__label { margin-inline-start: auto; font-size: 12px; }
-.ambio-tour-agent__compose, .ambio-tour-agent__reply { display: grid; gap: 8px; padding: 12px 16px; }
-.ambio-tour-agent__compose { border-top: 1px solid var(--border); }
-.ambio-tour-agent__compose textarea {
-  width: 100%;
-  padding: 8px 10px;
-  resize: none;
-  border: 1px solid #a6b2a9;
-  border-radius: 3px;
-  background: #f8f7f1;
-  color: #26332f;
-  font: inherit;
-}
-.ambio-tour-agent__compose button.ambio-tour__button {
-  justify-self: end;
-  padding: 6px 14px;
-  color: #fff;
-  background: #317669;
-}
-.ambio-tour-agent__compose button.ambio-tour__button:hover:not(:disabled) { background: #285f55; }
 .ambio-tour__button--primary {
   border-color: #3d8a7b;
   background: #3d8a7b;
@@ -186,7 +167,6 @@ button.ambio-tour__close--floating[data-dialog] {
   z-index: 10002;
   background: rgba(14, 19, 17, 0.58);
   cursor: default;
-  animation: ambio-tour-fade-in 0.22s ease-out both;
 }
 
 .ambio-tour__ring {
@@ -194,20 +174,6 @@ button.ambio-tour__close--floating[data-dialog] {
   z-index: 10003;
   border: 2px solid #5fa596;
   pointer-events: none;
-  animation: ambio-tour-fade-in 0.22s ease-out both;
-}
-
-/* Moving to something else fades one spotlight out as the next fades in;
-   nothing slides, and a fading veil no longer holds the pointer. */
-.ambio-tour__veil[data-leaving],
-.ambio-tour__ring[data-leaving] { animation: ambio-tour-fade-out 0.22s ease-in both; pointer-events: none; }
-
-@keyframes ambio-tour-fade-in { from { opacity: 0; } }
-@keyframes ambio-tour-fade-out { to { opacity: 0; } }
-
-@media (prefers-reduced-motion: reduce) {
-  .ambio-tour, .ambio-tour__veil, .ambio-tour__ring { animation: none; }
-  .ambio-tour__veil[data-leaving], .ambio-tour__ring[data-leaving] { display: none; }
 }
 
 /* The one-time welcome (components/TourWelcome.tsx): a modal, so the offer

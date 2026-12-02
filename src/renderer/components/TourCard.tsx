@@ -3,7 +3,7 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
+import { CANVAS_PAN_KEYS, COMMANDS, commandForKey, formatAccelerator, type CommandId } from '../../shared/appMenu'
 import { TOUR_STOPS, fillShortcuts, type TourStop } from '../../shared/tutorial'
 import { currentPlatform, emitCommand } from '../app/commands'
 import { useTutorialStore } from '../store/tutorialStore'
@@ -14,7 +14,6 @@ const GAP = 14
 const MARGIN = 12
 /** The lit margin around a spotlit element, where its ring sits. */
 const PAD = 4
-const FADE_MS = 220
 /** How long a changing stop waits for what it shows before showing anyway. */
 const SETTLE_WAIT_MS = 900
 
@@ -133,7 +132,7 @@ function guidedView(stop: TourStop): { phase: GuidedPhase; targets?: string[]; a
     return { phase: 'code', targets: ['source-content', 'code-editor'], also: ['map'] }
   }
   if (stop.id === 'find' && findTarget(['search-window'])) return { phase: 'search', targets: ['search-window'] }
-  if (stop.id === 'zoom') return { phase: 'map', targets: ['pricing-file', 'canvas'], also: ['canvas'] }
+  if (stop.id === 'zoom') return { phase: 'map', targets: ['canvas'], also: ['pricing-file'] }
   return { phase: 'map', targets: stop.targets, also: stop.also }
 }
 
@@ -178,8 +177,19 @@ function guidedPointerAllowed(stop: TourStop, phase: GuidedPhase, target: Elemen
   return stop.id !== 'meaning' && cameraAction(target, eventType)
 }
 
+function agentPracticeAllows(target: Element, eventType: string) {
+  if (target.closest('[data-tour-action]')) return ['pointerdown', 'click'].includes(eventType)
+  if (!target.closest('[data-tutorial-target="practice-agent"] [data-tutorial-target="agent-conversation"]')) return false
+  return eventType === 'wheel' || (['pointerdown', 'click'].includes(eventType)
+    && !!target.closest('summary, .ambio-turn__steps-toggle, button.ambio-turn__tool'))
+}
+
 function canvasLessonAllows(stop: TourStop, target: Element, eventType: string) {
-  if (!target.closest('[data-tutorial-target="canvas"]')) return true
+  if (!target.closest('[data-tutorial-target="canvas"]')) {
+    if (stop.id !== 'compare') return true
+    return !!target.closest('[data-tutorial-target="agent-conversation"]')
+      && (eventType === 'wheel' || !!target.closest('summary, .ambio-inbox__review-toggle, .ambio-inbox__review-compare, .ambio-inbox__comparison-summary'))
+  }
   switch (stop.id) {
     case 'draw':
       return !!target.closest('[data-tutorial-target="stencils"], .react-flow__handle') || cameraAction(target, eventType)
@@ -253,6 +263,13 @@ function placeCard(target: Box | null, holes: Box[], height: number): { left: nu
   return { left: clampX(centreX), top: clampY(centreY) }
 }
 
+function searchCardPosition(search: Box, height: number) {
+  const left = search.left - cardWidth() - GAP
+  return left >= MARGIN
+    ? { left, top: search.top }
+    : { left: (window.innerWidth - cardWidth()) / 2, top: Math.max(MARGIN, search.top - height - GAP) }
+}
+
 function stopCardPosition(stop: TourStop, target: Box | null, holes: Box[], height: number) {
   if (stop.practice === 'approve') return { left: MARGIN, top: (target?.top ?? 82) + 22 }
   if (stop.practice === 'move-file' || stop.practice === 'agent' || stop.id === 'compare') {
@@ -267,7 +284,8 @@ function shortcut(id: CommandId) {
 }
 
 /** Keys that move around inside the card itself. */
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+const FOCUSABLE = 'summary, button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], [tabindex="0"]'
+const CAMERA_KEYS = Object.values(CANVAS_PAN_KEYS).flat() as readonly string[]
 const CARD_KEYS = ['Tab', 'Enter', ' ', 'ArrowLeft', 'ArrowRight', 'Shift']
 
 const nextFrame = () => new Promise(resolve => requestAnimationFrame(() => resolve(undefined)))
@@ -275,19 +293,18 @@ const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 
 /** Whether moving from one stop to the next only changes the words. */
 function sameView(from: TourStop | undefined, to: TourStop) {
+  if (from && ['floor', 'zoom'].includes(from.id) && ['floor', 'zoom'].includes(to.id)) return true
   return !!from && !from.demo && !to.demo && !to.fit && !from.reveal && !to.reveal
     && (from.targets ?? []).join() === (to.targets ?? []).join() && (from.also ?? []).join() === (to.also ?? []).join()
 }
 
 /** Frame the map beside the card, or above it when the conversation narrows the map. */
-async function frameMap(cardRight: number, compactComparison: boolean) {
+async function frameMap(cardRight: number) {
   const canvas = document.querySelector('[data-tutorial-target="canvas"]')
   const box = canvas && boxOf(canvas)
   if (!box) return
   const left = Math.max(40, cardRight - box.left + 32)
-  const padding = compactComparison
-    ? { top: '118px', right: '24px', bottom: '306px', left: '110px' }
-    : { top: '60px', right: '60px', bottom: '60px', left: `${left}px` }
+  const padding = { top: '60px', right: '60px', bottom: '60px', left: `${left}px` }
   window.dispatchEvent(new CustomEvent('ambio:tour-fit', { detail: { padding } }))
   await nextFrame(); await nextFrame()
 }
@@ -299,8 +316,11 @@ export function TourCard() {
   const close = useTutorialStore(s => s.close)
   const welcome = useTutorialStore(s => s.welcome)
   const stop = TOUR_STOPS[index]
-  const practiced = useTutorialStore(s => stop.practice && s.practiced[stop.practice])
-  const moveFeedback = useTutorialStore(s => stop.practice === 'move-file' ? s.moveFeedback : null)
+  const [presentedIndex, setPresentedIndex] = useState<number | null>(null)
+  const page = presentedIndex ?? index
+  const presented = TOUR_STOPS[page]
+  const practiced = useTutorialStore(s => presented.practice && s.practiced[presented.practice])
+  const moveFeedback = useTutorialStore(s => presented.practice === 'move-file' ? s.moveFeedback : null)
   const [phase, setPhase] = useState<GuidedPhase>('map')
   const card = useRef<HTMLElement>(null)
   const [spot, setSpot] = useState<Spot>(NO_SPOT)
@@ -308,17 +328,13 @@ export function TourCard() {
   const [aside, setAside] = useState(false)
   const [exitDialog, setExitDialog] = useState<HTMLElement | null>(null)
   const floatingExit = useRef<HTMLButtonElement>(null)
-  // Between stops that show different things: everything changes under a
-  // plain dim, and nothing of the next stop is drawn until it is ready.
+  // Keep the previous card and spotlight while the next surface prepares.
   const [changing, setChanging] = useState(false)
   const changingRef = useRef(false)
   changingRef.current = changing
   const [missing, setMissing] = useState(false)
   const [height, setHeight] = useState(220)
   const [contents, setContents] = useState(false)
-  // The spotlight being left, fading out while the next fades in.
-  const [leaving, setLeaving] = useState<Spot | null>(null)
-  const shown = useRef<Spot | null>(null)
   // What is live right now, for the keyboard: the spotlit element and any
   // menu or panel lit beside it, and where the pointer last was.
   const live = useRef<{ target: HTMLElement | null; lit: HTMLElement[] }>({ target: null, lit: [] })
@@ -343,11 +359,21 @@ export function TourCard() {
   // Each stop opens what it shows, in turn after the last stop has put its
   // own things away, frames the map if it asks to, and only then appears.
   useLayoutEffect(() => {
-    if (!open) { previousStop.current = undefined; return }
+    if (!open) {
+      previousStop.current = undefined
+      setPresentedIndex(null)
+      setChanging(false)
+      return
+    }
     const quiet = sameView(previousStop.current, stop)
     previousStop.current = stop
-    setMissing(false)
-    if (!quiet) setChanging(true)
+    if (quiet) {
+      setMissing(false)
+      setPresentedIndex(index)
+      return
+    }
+    changingRef.current = true
+    setChanging(true)
     let left = false
     const pending = showDemo(stop.demo, () => !left)
     void (async () => {
@@ -357,16 +383,17 @@ export function TourCard() {
       const deadline = performance.now() + SETTLE_WAIT_MS
       while (!left && !findTarget(stop.targets?.slice(0, 1)) && performance.now() < deadline) await sleep(50)
       if (left) return
-      setMissing(!!shownDemo.missing)
       if (stop.fit) {
         const target = findTarget(stop.targets)
         const holes = targetElements(stop.also).map(boxOf).filter((box): box is Box => !!box)
         const place = stopCardPosition(stop, target?.box ?? null, holes, card.current?.offsetHeight || height)
-        await frameMap(place.left + cardWidth(), stop.id === 'compare' && window.innerWidth <= 1200)
+        await frameMap(place.left + cardWidth())
       }
       if (left) return
       // What is already open now belongs to the stop; anything that opens later is the person's.
       baseline.current = visibleWindows()
+      setMissing(!!shownDemo.missing)
+      setPresentedIndex(index)
       setChanging(false)
     })()
     return () => {
@@ -388,10 +415,12 @@ export function TourCard() {
       const step = stopRef.current
       const target = event.target instanceof Element ? event.target : null
       if (target?.closest('.ambio-tour, .ambio-tour__veil, [data-tour-exit]')) return
+      if (changingRef.current) { event.preventDefault(); event.stopImmediatePropagation(); return }
       if (isGuided(step)) {
         if (!changingRef.current && target && guidedPointerAllowed(step, guidedView(step).phase, target, event.type)) return
       } else {
         if (!step.practice && (asideRef.current || (target && canvasLessonAllows(step, target, event.type)))) return
+        if (step.practice === 'agent' && target && agentPracticeAllows(target, event.type)) return
         if (['pointerdown', 'click'].includes(event.type) && target?.closest('[data-tour-action]')) return
       }
       event.preventDefault()
@@ -401,9 +430,9 @@ export function TourCard() {
       const step = stopRef.current
       const guided = isGuided(step)
       const lesson = guided ? guidedView(step) : null
-      if (!guided && asideRef.current) return
+      if (!guided && asideRef.current && !changingRef.current) return
       const target = event.target instanceof Node ? event.target : null
-      if (target === floatingExit.current && ['Enter', ' '].includes(event.key)) return
+      if (target instanceof Element && target.closest('[data-tour-exit]') && ['Enter', ' '].includes(event.key)) return
       const inCard = !!target && !!card.current?.contains(target)
       const { target: spotlit, lit } = live.current
       const inLit = !!target && lit.some(element => element.contains(target))
@@ -424,7 +453,7 @@ export function TourCard() {
         return
       }
       if (changingRef.current) {
-        if (event.key === 'Tab') floatingExit.current?.focus()
+        if (event.key === 'Tab') (card.current?.querySelector<HTMLElement>('[data-tour-exit]') ?? floatingExit.current)?.focus()
         event.preventDefault(); event.stopPropagation(); return
       }
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
@@ -433,12 +462,13 @@ export function TourCard() {
         const guidedControls = lesson?.phase === 'search' ? targetElements(['search-window'])
           : lesson?.phase === 'code' ? targetElements(['map'])
             : step.id === 'find' ? targetElements(['search'])
-              : step.id === 'meaning' ? [] : [document.querySelector<HTMLElement>('.ambio-canvas-view')]
-        const roots = guided ? [card.current, ...guidedControls] : step.practice ? [card.current] : [card.current, spotlit, ...lit]
-        const controls = [...new Set(roots.flatMap(root => root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE), ...(root.matches(FOCUSABLE) ? [root] : [])] : []))]
+              : step.id === 'meaning' ? [] : [document.querySelector<HTMLElement>('[data-tutorial-target="canvas"] [data-ambio-canvas]'), document.querySelector<HTMLElement>('.ambio-canvas-view')]
+        const roots = guided ? [card.current, ...guidedControls] : step.practice && step.practice !== 'agent' ? [card.current] : [card.current, spotlit, ...lit]
+        const controls = [...new Set(roots.flatMap(root => root ? [...root.querySelectorAll<HTMLElement>(FOCUSABLE), ...(root.matches(FOCUSABLE) || (guided && root.matches('[data-ambio-canvas]')) ? [root] : [])] : []))]
         if (step.practice && !guided) controls.push(...document.querySelectorAll<HTMLElement>('[data-tour-action]'))
         const shown = controls.filter(element => !element.closest('[inert], [hidden], [aria-hidden="true"]') && !element.matches(':disabled')
-          && !!boxOf(element) && (guided || canvasLessonAllows(step, element, 'click')))
+          && !!boxOf(element) && (guided || card.current?.contains(element) || (step.practice === 'agent'
+            ? agentPracticeAllows(element, 'click') : canvasLessonAllows(step, element, 'click'))))
         const at = shown.indexOf(document.activeElement as HTMLElement)
         const next = event.shiftKey ? (at <= 0 ? shown.length - 1 : at - 1) : (at + 1) % shown.length
         event.preventDefault()
@@ -446,6 +476,9 @@ export function TourCard() {
         shown[next]?.focus()
         return
       }
+      if (lesson?.phase === 'map' && (step.id === 'floor' || step.id === 'zoom') && plain && !event.shiftKey
+        && CAMERA_KEYS.includes(event.key.length === 1 ? event.key.toLowerCase() : event.key)
+        && (!event.key.startsWith('Arrow') || (target instanceof Element && target.matches('[data-ambio-canvas]')))) return
       if (guided && !inCard) {
         const command = commandForKey(event, currentPlatform())
         const control = target instanceof Element ? target : null
@@ -457,7 +490,8 @@ export function TourCard() {
         event.preventDefault(); event.stopImmediatePropagation(); return
       }
       if (step.practice && !inCard) {
-        if (plain && target instanceof HTMLElement && target.closest('[data-tour-action]') && ['Enter', ' '].includes(event.key)) return
+        if (plain && target instanceof HTMLElement && ['Enter', ' '].includes(event.key)
+          && (step.practice === 'agent' ? agentPracticeAllows(target, 'click') : target.closest('[data-tour-action]'))) return
         event.preventDefault()
         event.stopImmediatePropagation()
         return
@@ -488,6 +522,10 @@ export function TourCard() {
     if (!open) { setSpot(NO_SPOT); setAside(false); setExitDialog(null); return }
     let frame = 0
     const measure = () => {
+      if (changingRef.current) {
+        setExitDialog(document.querySelector<HTMLElement>('dialog:modal'))
+        return
+      }
       const guide = isGuided(stop) ? guidedView(stop) : null
       const overlays = guide
         ? { aside: false, lit: targetElements(guide.also).filter(element => boxOf(element)) }
@@ -510,49 +548,18 @@ export function TourCard() {
     measure()
     frame = requestAnimationFrame(loop)
     return () => cancelAnimationFrame(frame)
-  }, [open, stop])
+  }, [open, stop, changing])
 
-  // The old spotlight fades out where it was whenever what is shown changes:
-  // a new stop, a window stepping the tour aside, the tour closing.
-  const showing = open && !aside && !changing && !exitDialog
-  const viewKey = isGuided(stop) ? `lesson:${index}` : `${previousSameViewGroup(index)}:${spot.key}`
-  const shownKey = showing ? viewKey : null
-  // A fade owns its own timer: a later change replaces it, but nothing else
-  // may cancel it, or the fading layer would stay on screen for good.
-  const leavingTimer = useRef(0)
-  useLayoutEffect(() => {
-    const before = shown.current
-    if (!before || (showing && sameViewKey(before, spot))) return
-    setLeaving(before)
-    window.clearTimeout(leavingTimer.current)
-    leavingTimer.current = window.setTimeout(() => setLeaving(null), FADE_MS)
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [shownKey])
-  useEffect(() => { shown.current = showing ? spot : null })
-  // When a stop has finished changing, the plain dim fades out under the new
-  // spotlight rather than vanishing: no bright frame in between.
-  const [leavingPlain, setLeavingPlain] = useState(false)
-  const wasChanging = useRef(false)
-  const plainTimer = useRef(0)
-  useLayoutEffect(() => {
-    const ended = wasChanging.current && !changing
-    wasChanging.current = changing
-    if (changing) { window.clearTimeout(plainTimer.current); setLeavingPlain(false); return }
-    if (!ended || !open) return
-    setLeavingPlain(true)
-    window.clearTimeout(plainTimer.current)
-    plainTimer.current = window.setTimeout(() => setLeavingPlain(false), FADE_MS)
-  }, [changing, open])
-  useEffect(() => () => { window.clearTimeout(leavingTimer.current); window.clearTimeout(plainTimer.current) }, [])
+  const showing = open && presentedIndex !== null && (changing || !aside) && !exitDialog
 
   useLayoutEffect(() => {
     if (open && card.current) setHeight(card.current.offsetHeight)
   })
 
   // The card takes focus when it appears, so Next is one key away.
-  useEffect(() => { if (showing) card.current?.focus() }, [showing, index])
+  useEffect(() => { if (showing && !changing) card.current?.focus() }, [showing, changing, presentedIndex])
   // The window controls dim with the rest, unless a window is in front.
-  const dimmed = (open && !aside) || welcome
+  const dimmed = showing || welcome
   useEffect(() => {
     if (!dimmed) return
     void window.ambio?.setTitleBarDimmed?.(true)
@@ -560,45 +567,40 @@ export function TourCard() {
   }, [dimmed])
   useEffect(() => setContents(false), [index])
 
-  const leavingVeil = leaving && <Veil key={`leaving:${leaving.key}`} spot={leaving} leaving />
-  if (!open) return leavingVeil || null
-  if (aside || changing || exitDialog) return <>
-    {leavingVeil}
-    {changing && !exitDialog && <Veil key="changing" spot={NO_SPOT} plain onBlocked={() => floatingExit.current?.focus()} />}
+  if (!open) return null
+  if (!showing) return <>
     {createPortal(<button type="button" ref={floatingExit} className="ambio-tour__close ambio-tour__close--floating"
       data-tour-exit data-dialog={!!exitDialog || undefined} onClick={close}>Exit tour</button>, exitDialog ?? document.body)}
   </>
 
-  const last = index === TOUR_STOPS.length - 1
-  const lockedNext = !!stop.practice && !practiced && !missing
+  const last = page === TOUR_STOPS.length - 1
+  const lockedNext = !!presented.practice && !practiced && !missing
   const position = phase === 'code' ? { left: MARGIN, top: Math.max(MARGIN, Math.min(88, window.innerHeight - height - MARGIN)) }
-    : phase === 'search' ? { left: MARGIN, top: spot.box?.top ?? 90 }
-      : stop.id === 'zoom' ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
-        : stopCardPosition(stop, spot.box, spot.holes, height)
+    : phase === 'search' && spot.box ? searchCardPosition(spot.box, height)
+      : presented.id === 'floor' || presented.id === 'zoom'
+        ? { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
+        : stopCardPosition(presented, spot.box, spot.holes, height)
 
   return (
     <>
-      {leavingVeil}
-      {leavingPlain && <Veil key="changed" spot={NO_SPOT} plain leaving />}
-      <Veil key={`spot:${viewKey}`} spot={spot} onBlocked={() => card.current?.focus()} />
+      <Veil spot={spot} showRings={presented.id === 'zoom'} onBlocked={() => card.current?.focus()} />
       <section
-        // Redrawn, and so faded in, only when it moves to something else.
-        key={`card:${index}`}
         ref={card}
         className="ambio-tour"
-        data-tour-step={stop.id} data-tour-phase={phase}
+        data-tour-step={presented.id} data-tour-phase={phase} aria-busy={changing || undefined}
         role="dialog"
         aria-modal="false"
         aria-label="Getting started"
         tabIndex={-1}
         style={{ left: position.left, top: position.top, width: cardWidth() }}
         onKeyDown={event => {
-          if (event.key === 'ArrowRight' && !last && !lockedNext) go(index + 1)
-          else if (event.key === 'ArrowLeft' && index > 0) go(index - 1)
+          if (changing) return
+          if (event.key === 'ArrowRight' && !last && !lockedNext) go(page + 1)
+          else if (event.key === 'ArrowLeft' && page > 0) go(page - 1)
         }}
       >
         <header className="ambio-tour__header">
-          <h2 className="ambio-tour__title">{stop.title}</h2>
+          <h2 className="ambio-tour__title">{presented.title}</h2>
           <button type="button" className="ambio-tour__close" data-tour-exit onClick={close}>Exit tour</button>
         </header>
 
@@ -606,7 +608,7 @@ export function TourCard() {
           <ol className="ambio-tour__contents" aria-label="Tour contents">
             {TOUR_STOPS.map((item, at) => (
               <li key={item.id}>
-                <button type="button" aria-current={at === index ? 'step' : undefined} disabled={at > index && lockedNext} onClick={() => { setContents(false); go(at) }}>
+                <button type="button" aria-current={at === page ? 'step' : undefined} disabled={changing || (at > page && lockedNext)} onClick={() => { setContents(false); go(at) }}>
                   {item.title}
                 </button>
               </li>
@@ -614,9 +616,9 @@ export function TourCard() {
           </ol>
         ) : (
           <div className="ambio-tour__body">
-            {guidedBody(stop, phase).map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
+            {guidedBody(presented, phase).map(paragraph => <p key={paragraph}>{fillShortcuts(paragraph, shortcut)}</p>)}
             {moveFeedback && !practiced && <p className="ambio-tour__missing" role="status">{moveFeedback}</p>}
-            {stop.practice && practiced && !missing && <p className="ambio-tour__success" role="status">{stop.practice === 'move-file' ? 'receipts.ts is now in Notifications.' : stop.practice === 'agent' ? 'The demo agent finished tracing the checkout.' : 'Refunds is approved and ready to send.'}</p>}
+            {presented.practice && practiced && !missing && <p className="ambio-tour__success" role="status">{presented.practice === 'move-file' ? 'receipts.ts is now in Notifications.' : presented.practice === 'agent' ? 'The demo agent finished tracing the checkout.' : 'Refunds is approved and ready to send.'}</p>}
             {missing && (
               <p className="ambio-tour__missing">
                 This part of Harbor has changed since the tour began, so there may be less to see here.
@@ -627,30 +629,19 @@ export function TourCard() {
         )}
 
         <footer className="ambio-tour__footer">
-          <button type="button" className="ambio-tour__position" aria-expanded={contents} onClick={() => setContents(value => !value)}>
-            {contents ? 'Back to this part' : `${index + 1} of ${TOUR_STOPS.length}`}
+          <button type="button" className="ambio-tour__position" aria-expanded={contents} disabled={changing} onClick={() => setContents(value => !value)}>
+            {contents ? 'Back to this part' : `${page + 1} of ${TOUR_STOPS.length}`}
           </button>
           <div className="ambio-tour__nav">
-            <button type="button" className="ambio-tour__button" disabled={index === 0} onClick={() => go(index - 1)}>Back</button>
+            <button type="button" className="ambio-tour__button" disabled={changing || page === 0} onClick={() => go(page - 1)}>Back</button>
             {last
-              ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" onClick={() => { go(0); close() }}>Done</button>
-              : <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={lockedNext} onClick={() => go(index + 1)}>Next</button>}
+              ? <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={changing} onClick={() => { go(0); close() }}>Done</button>
+              : <button type="button" className="ambio-tour__button ambio-tour__button--primary" disabled={changing || lockedNext} onClick={() => go(page + 1)}>Next</button>}
           </div>
         </footer>
       </section>
     </>
   )
-}
-
-/** Stops that only change the words share a card (and a spotlight) with the stop before. */
-function previousSameViewGroup(index: number) {
-  let at = index
-  while (at > 0 && sameView(TOUR_STOPS[at - 1], TOUR_STOPS[at])) at--
-  return at
-}
-
-function sameViewKey(a: Spot, b: Spot) {
-  return a.key === b.key
 }
 
 type Hole = { left: number; right: number; top: number; bottom: number }
@@ -678,10 +669,10 @@ function disjointHoles(holes: Hole[]): Hole[] {
 /**
  * The dimmed layer over everything but the spotlit part and whatever is lit
  * beside it. Its holes are live; the rest takes every click, scroll and
- * right-click. Plain: no holes, while a stop changes. Fades, never slides.
+ * right-click.
  */
-function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot; leaving?: boolean; plain?: boolean; onBlocked?: () => void }) {
-  const holes = plain ? [] : [...(spot.box ? [spot.box] : []), ...spot.holes].map(box => ({
+function Veil({ spot, showRings, onBlocked }: { spot: Spot; showRings: boolean; onBlocked?: () => void }) {
+  const holes = [...(spot.box ? [spot.box] : []), ...spot.holes].map(box => ({
     left: box.left - PAD, top: box.top - PAD, right: box.left + box.width + PAD, bottom: box.top + box.height + PAD,
   }))
   // One even-odd polygon: the window, then each hole, joined back to the
@@ -691,15 +682,13 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
     points.push(`${hole.left}px ${hole.top}px`, `${hole.right}px ${hole.top}px`, `${hole.right}px ${hole.bottom}px`,
       `${hole.left}px ${hole.bottom}px`, `${hole.left}px ${hole.top}px`, '0 0')
   }
-  const rings = !plain && spot.box && spot.key !== 'canvas' && !isLarge(spot.box) ? [spot.box] : []
-  if (spot.key === 'practice-file' || spot.key === 'source-content') rings.push(...spot.holes)
+  const rings = spot.box && spot.key !== 'canvas' && !isLarge(spot.box) ? [spot.box] : []
+  if (showRings || spot.key === 'practice-file' || spot.key === 'source-content') rings.push(...spot.holes)
   return (
     <>
       <div
         className="ambio-tour__veil"
         aria-hidden="true"
-        data-leaving={leaving || undefined}
-        data-plain={plain || undefined}
         style={{ clipPath: `polygon(evenodd, ${points.join(', ')})` }}
         onPointerDown={event => { event.preventDefault(); onBlocked?.() }}
         onWheel={event => event.stopPropagation()}
@@ -710,7 +699,6 @@ function Veil({ spot, leaving = false, plain = false, onBlocked }: { spot: Spot;
           key={index}
           className="ambio-tour__ring"
           aria-hidden="true"
-          data-leaving={leaving || undefined}
           style={{ left: ring.left - PAD, top: ring.top - PAD, width: ring.width + PAD * 2, height: ring.height + PAD * 2 }}
         />
       ))}

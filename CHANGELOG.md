@@ -270,6 +270,11 @@ in the app as "What's New" after updating, so write it for users.
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
 
+- Getting Started preserves the Floor camera between the first two lessons,
+  supports keyboard panning, and opens centered Search with the guided result
+  available as soon as it appears. The practice turn uses the Agent Inbox and
+  animates thinking, reads, and an edit preview on the map. The Loyalty review
+  shows the built system once, with the original plan in Turn details.
 - Getting Started keeps instructions visible alongside Search and Code, and
   guides you to one file and one search result. The Floor shows camera
   controls first, and the file move uses Ambio’s normal drag and drop.

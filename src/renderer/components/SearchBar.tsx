@@ -120,9 +120,9 @@ export function SearchBar({ onClose }: SearchBarProps) {
 
   const browsing = !query.trim()
   const taskMatches = query.trim().toLowerCase() === TUTORIAL_SEARCH.query.toLowerCase()
-  const canOpen = useCallback((result: SearchResult) => !guided || (taskMatches && result.kind === 'symbol'
+  const canOpen = useCallback((result: SearchResult) => !guided || (result.kind === 'symbol'
     && result.symbol.name === TUTORIAL_SEARCH.query
-    && files.some(file => file.id === result.symbol.fileId && file.relPath === TUTORIAL_SEARCH.file)), [guided, taskMatches, files])
+    && files.some(file => file.id === result.symbol.fileId && file.relPath === TUTORIAL_SEARCH.file)), [guided, files])
   const selectedIdx = guided ? results.findIndex(canOpen) : activeIdx
 
   const systemNames = useMemo(
@@ -228,7 +228,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
           <kbd>Esc</kbd>
         </div>
 
-        {guided && !browsing && !taskMatches && <p className="ambio-search-tour-hint" role="status">Search for {TUTORIAL_SEARCH.query} to continue this exercise.</p>}
+        {guided && !browsing && !taskMatches && selectedIdx < 0 && <p className="ambio-search-tour-hint" role="status">Search for {TUTORIAL_SEARCH.query} to continue this exercise.</p>}
         <div className="ambio-search-body">
           {results.length > 0 && (
             <>

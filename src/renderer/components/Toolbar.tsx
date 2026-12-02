@@ -23,7 +23,6 @@ import { useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { TourAgentPractice } from './TourAgentPractice'
 import { useTutorialStore } from '../store/tutorialStore'
 import { TUTORIAL_PROJECT_ID, TOUR_STOPS } from '../../shared/tutorial'
 import { useHistoryStore } from '../store/historyStore'
@@ -236,7 +235,7 @@ export function Toolbar({
           const resize = panel(sidebar)
           return <WorkbenchSidebar key={sidebar} sidebar={sidebar} open={sidebar === 'agent' ? agentOpen : terminalOpen} width={resize.width}>
             {visible => sidebar === 'agent'
-              ? tutorialAgent && visible ? <TourAgentPractice /> : <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent}
+              ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent} tutorial={tutorialAgent}
                   onManageConnections={onManageAgentConnections} resize={resize} />
               : terminalMounted && <Suspense fallback={null}>
                   <TerminalPanel key={workspaceId} workspaceId={workspaceId} open={terminalOpen} visible={visible}
