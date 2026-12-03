@@ -68,6 +68,9 @@ type InboxItem struct {
 	Conversation []ThreadTurn `json:"conversation,omitempty"`
 	// ConversationOmitted counts earlier turns left out of Conversation.
 	ConversationOmitted int `json:"conversationOmitted,omitempty"`
+	// Mapping marks the turn a setup mapping run was sent as. It is not a
+	// conversation: the agent panel and the session strip leave it out.
+	Mapping bool `json:"mapping,omitempty"`
 }
 
 // ThreadTurn is one earlier exchange in a conversation: what the user asked
@@ -253,6 +256,24 @@ func scanInbox(row inboxScanner, now int64) (*InboxItem, error) {
 
 // History reads replies and ownership in the same SQLite snapshot. It never
 // loads large context payloads or exposes claim credentials.
+// mappingMessageIDs is the turns setup mapping runs were sent as.
+func mappingMessageIDs(d *sql.DB, workspace string) (map[string]bool, error) {
+	rows, err := d.Query(`SELECT message_id FROM mapping_attempts WHERE workspace_id=? AND COALESCE(message_id,'')<>''`, workspace)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := map[string]bool{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids[id] = true
+	}
+	return ids, rows.Err()
+}
+
 func InboxHistory(d *sql.DB, workspace, before string, limit int, now int64) ([]InboxItem, error) {
 	if limit < 1 || limit > 100 {
 		limit = 50
@@ -285,7 +306,12 @@ func InboxHistory(d *sql.DB, workspace, before string, limit int, now int64) ([]
 	if err != nil {
 		return nil, err
 	}
+	mapping, err := mappingMessageIDs(d, workspace)
+	if err != nil {
+		return nil, err
+	}
 	for i := range items {
+		items[i].Mapping = mapping[items[i].ID]
 		items[i].Sessions = sessions[items[i].ID]
 		if err := loadPriorReplies(d, &items[i]); err != nil {
 			return nil, err

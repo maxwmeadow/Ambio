@@ -54,6 +54,7 @@ export function ChooseAgent({
 }) {
   const discovery = useRunnableChoices()
   const sectionId = useId()
+  const accessDescriptionId = `${sectionId}-access`
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const selectedPill = useRef<HTMLButtonElement | null>(null)
   const closeSidebar = () => {
@@ -198,9 +199,9 @@ export function ChooseAgent({
       <p>{run.label} connects to Ambio through {needs.app}. Ambio will configure {needs.app} automatically before mapping.</p>
 
     </div>
-    action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Adding Ambio\u2026' : `Add Ambio and map with ${run.label}`}</button></div>
+    action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" aria-describedby={accessDescriptionId} disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Adding Ambio\u2026' : `Add Ambio and map with ${run.label}`}</button></div>
   } else if (run) {
-    action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Starting…' : `Map with ${run.label}`}</button></div>
+    action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" aria-describedby={accessDescriptionId} disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Starting…' : `Map with ${run.label}`}</button></div>
   } else if (app && appState) {
     const working = installing === app.id
     const hasCommand = (app.triggerKind === 'slash command' || app.triggerKind === 'skill command') && app.command
@@ -367,7 +368,18 @@ export function ChooseAgent({
           </div>
         </div>}
       </div>
-      <footer className="ambio-choose__footer" aria-label="Next step">{action}</footer>
+      <footer className="ambio-choose__footer" aria-label="Next step">
+        {!blankProject && run?.kind === 'chat' && <p id={accessDescriptionId} className="ambio-choose__access">
+          Ambio chat can read project files and draft a map for review. It sends the context it uses to your selected model service.
+        </p>}
+        {!blankProject && run?.kind === 'run' && run.host.available && <p id={accessDescriptionId} className="ambio-choose__access">
+          This agent can read project files and may send code and project context to its model service.
+          {run.host.id === 'claude-code'
+            ? ' Claude Code runs with full access during mapping and can act without approval prompts.'
+            : ' Command and file permissions depend on the CLI and platform.'}
+        </p>}
+        {action}
+      </footer>
     </section>, sidebarTarget)}
   </>
 }

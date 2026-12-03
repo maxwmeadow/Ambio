@@ -208,11 +208,17 @@ test('each host\'s output is read for its session and for what the agent is doin
   assert.equal(claude.read(JSON.stringify({ type: 'result', is_error: false, result: 'ok' })).ended, true)
   assert.equal(claude.read(JSON.stringify({ type: 'user', isReplay: true, uuid: 'm-1', message: { content: 'x' } })).delivered, 'm-1')
   assert.equal(claude.read(JSON.stringify({ type: 'user', message: { content: [{ type: 'tool_result' }] } })).delivered, undefined)
-  // Text as it is written, the main agent's only.
+  // Text and thinking as they are written, and pending tool_use starts before arguments finish.
   const delta = (text, parent = null) => JSON.stringify({ type: 'stream_event', parent_tool_use_id: parent, event: { type: 'content_block_delta', delta: { type: 'text_delta', text } } })
   assert.equal(claude.read(delta('Look')).partial, 'Look')
   assert.equal(claude.read(delta('sub', 'tool-1')).partial, undefined)
-  assert.equal(claude.read(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'x' } } })).partial, undefined)
+  const thinkingStream = claude.read(JSON.stringify({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'x' } } }))
+  assert.equal(thinkingStream.partial, undefined)
+  assert.equal(thinkingStream.partialThinking, 'x')
+  const toolStart = claude.read(JSON.stringify({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'tool_use', id: 'stream-1', name: 'mcp__ambio__get_architecture' } } }))
+  assert.deepEqual(toolStart.events, [{ id: 'claude:stream-1', kind: 'tool', text: 'Ambio · get_architecture', status: 'pending' }])
+  assert.equal(readClaudeMessage({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id: 'stream-1', name: 'mcp__ambio__get_architecture', input: { scope: 'overview' } }] } }).events[0].status, 'inProgress')
+  assert.equal(readClaudeMessage({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'stream-1', content: 'ok' }] } }).events[0].status, 'completed')
   assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p').sdk.options.includePartialMessages, true)
   assert.deepEqual(claude.read('not json').events, [])
 
@@ -339,7 +345,7 @@ test('Cursor CLI stays listed when missing and becomes available when installed 
 
 // A stand-in for a host CLI: prints the lines it is given, one a line, and
 // exits with the given code.
-const speak = (lines, code = 0) => ['-e', `for (const line of ${JSON.stringify(lines)}) console.log(line); process.exit(${code})`]
+const speak = (lines, code = 0, stderr = '') => ['-e', `for (const line of ${JSON.stringify(lines)}) console.log(line); ${stderr ? `console.error(${JSON.stringify(stderr)}); ` : ''}process.exit(${code})`]
 
 test('a run records what the agent said and did, and remembers its session for the next turn', async t => {
   const root = fixture(t)
@@ -369,6 +375,40 @@ test('a run records what the agent said and did, and remembers its session for t
   // Another project cannot read this run's activity.
   assert.deepEqual(runner.events('other', run.key), [])
   assert.deepEqual(runner.events('ws', '../escape'), [])
+})
+
+test('Claude streaming thinking, text, and pending tool starts settle cleanly into one item each', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const driver = agentDriver('claude-code')
+  const lines = [
+    JSON.stringify({ type: 'system', subtype: 'init', session_id: 's-stream' }),
+    JSON.stringify({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: 'Checking ' } } }),
+    JSON.stringify({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_delta', delta: { type: 'text_delta', text: 'Reading ' } } }),
+    JSON.stringify({ type: 'stream_event', parent_tool_use_id: null, event: { type: 'content_block_start', content_block: { type: 'tool_use', id: 't1', name: 'Read' } } }),
+    JSON.stringify({ type: 'assistant', parent_tool_use_id: null, message: { content: [
+      { type: 'thinking', thinking: '**Checking**\nReading the file.' },
+      { type: 'text', text: 'Reading the file.' },
+      { type: 'tool_use', id: 't1', name: 'Read', input: { file_path: 'src/app.ts' } },
+    ] } }),
+    JSON.stringify({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }] } }),
+    JSON.stringify({ type: 'result', is_error: false, result: 'Done.' }),
+  ]
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'turn-stream', hostId: 'claude-code', rootPath: root, revision: 'initial', prompt: 'p',
+    launcher: { command: process.execPath, args: [] }, args: speak(lines), stdin: 'p',
+    threadId: 'thread-stream', mode: 'ask', driver, sessionId: 'named-by-ambio',
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'completed')
+  assert.deepEqual(
+    runner.events('ws', run.key).map(event => ({ kind: event.kind, text: event.text, status: event.status, live: event.live })),
+    [
+      { kind: 'thinking', text: 'Checking — Reading the file.', status: undefined, live: undefined },
+      { kind: 'text', text: 'Reading the file.', status: undefined, live: undefined },
+      { kind: 'tool', text: 'Read · src/app.ts', status: 'completed', live: undefined },
+    ],
+  )
 })
 
 const streamingHost = fileURLToPath(new URL('../tests/e2e/fixtures/claude-agent-sdk.cjs', import.meta.url))
@@ -612,4 +652,55 @@ test('Copilot print mode reports tool calls in place and streams the final answe
   assert.equal(completed.output, 'alder')
   assert.equal(read('assistant.message_delta', { deltaContent: 'alder' }).partial, 'alder')
   assert.deepEqual(read('assistant.message', { content: 'alder/cedar' }).events, [{ kind: 'text', text: 'alder/cedar' }])
+})
+
+test('a Claude run that runs out of usage says so, with when it resets', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const resetsAt = Math.floor(Date.now() / 1000) + 3600
+  const lines = [
+    JSON.stringify({ type: 'rate_limit_event', rate_limit_info: { status: 'rejected', resetsAt, rateLimitType: 'five_hour' } }),
+    JSON.stringify({ type: 'result', is_error: true, result: "You've hit your 5-hour limit" }),
+  ]
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'limited', hostId: 'claude-code', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak(lines, 1), stdin: 'p', prompt: 'p',
+    driver: agentDriver('claude-code'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.equal(run.failure.class, 'usage_limit')
+  assert.equal(run.failure.resetAt, new Date(resetsAt * 1000).toISOString())
+  assert.match(run.detail, /out of usage/)
+  const error = runner.events('ws', run.key).find(event => event.kind === 'error')
+  assert.equal(error.failure.class, 'usage_limit')
+})
+
+test('any client whose error says it ran out is out of usage, with no client-specific code', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const started = await runner.start({
+    workspaceId: 'ws', messageId: 'limited-copilot', hostId: 'copilot-cli', rootPath: root, revision: 'initial',
+    launcher: { command: process.execPath, args: [] }, args: speak([], 1, 'Error: You have exceeded your monthly quota. Try again in 2h.'), stdin: 'p', prompt: 'p',
+    driver: agentDriver('copilot-cli'),
+  })
+  const run = await settled(runner, 'ws', started.key)
+  assert.equal(run.state, 'failed')
+  assert.equal(run.failure?.class, 'usage_limit')
+  assert.ok(Date.parse(run.failure.resetAt) > Date.now())
+})
+
+test("a team's lead gets the team endpoint on the Ambio server Ambio configures for its turn; nobody else does", () => {
+  const team = { url: 'http://127.0.0.1:5', token: 'lead-token' }
+  // Clients Ambio configures per turn. ACP clients get it with their session (main.ts);
+  // clients whose Ambio server comes from their own settings claim it (TeamEndpoint discovery).
+  for (const host of ['claude-code', 'codex', 'copilot-cli']) {
+    const lead = deliveryPlan(host, mcp, 'ws', 'Plan the widget', { team })
+    const plain = deliveryPlan(host, mcp, 'ws', 'Plan the widget')
+    const text = JSON.stringify(lead)
+    assert.ok(text.includes('lead-token') && text.includes('AMBIO_TEAM_URL'), `${host} passes the team endpoint to Ambio's server`)
+    assert.ok(!JSON.stringify(plain).includes('AMBIO_TEAM'), `${host} gives no team tool to a conversation that does not lead one`)
+  }
+  const mapping = deliveryPlan('claude-code', mcp, 'ws', 'Map it', { team, mapping: { attempt: { id: 'a' }, token: 't' } })
+  assert.ok(!JSON.stringify(mapping).includes('AMBIO_TEAM'), 'a mapping turn never leads a team')
 })

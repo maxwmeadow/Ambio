@@ -229,3 +229,9 @@
 .ambio-agent-connections__hint code::-webkit-scrollbar-thumb:hover {
   background: #7e9487;
 }
+
+/* A CLI not found: what it needs before Ambio can run it. */
+.ambio-agent-connections__setup { margin: 10px 0 4px; padding: 12px 14px; border-left: 3px solid #2f5f56; background: #edf0e8; }
+.ambio-agent-connections__setup h4 { margin: 0 0 6px; color: #1f2a26; font-size: 13px; }
+.ambio-agent-connections__setup ol { margin: 0; padding-left: 18px; color: #1f2a26; font-size: 12.5px; line-height: 1.55; }
+.ambio-agent-connections__setup p { margin: 6px 0 0; color: #5f6b66; font-size: 12px; }

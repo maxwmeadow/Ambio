@@ -84,3 +84,61 @@ test('Copilot, Devin and Grok list their own commands over ACP, as Antigravity d
   }
   assert.deepEqual(await listAgentCommands('cursor-cli', standIn(['plan']).launcher, os.tmpdir(), os.tmpdir()), [], 'Cursor runs in print mode, where its commands are not run')
 })
+
+function antigravityStandIn(mode) {
+  const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-agy-usage-'))
+  const log = path.join(directory, 'calls.log')
+  const script = path.join(directory, 'agy.cjs')
+  const payload = JSON.stringify({
+    command: {
+      name: 'usage',
+      data: { groups: [{ name: 'Gemini Models', buckets: [{ window: 'weekly', remaining_fraction: 0.75, reset_time: '2026-12-08T18:33:14Z' }] }] },
+    },
+  })
+  fs.writeFileSync(script, `
+    const fs = require('fs')
+    const args = process.argv.slice(2)
+    fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, disableAutoUpdate: process.env.AGY_CLI_DISABLE_AUTO_UPDATE ?? null }) + '\\n')
+    if (args[0] === 'usage') {
+      if (${JSON.stringify(mode)} === 'direct') {
+        process.stdout.write(${JSON.stringify(payload)} + '\\n')
+        process.exit(0)
+      }
+      if (${JSON.stringify(mode)} === 'legacy') {
+        process.stderr.write('Error: unexpected argument "usage".\\n')
+        process.exit(2)
+      }
+      process.stderr.write('Not signed in.\\n')
+      process.exit(1)
+    }
+    if (args[0] === '-p' && args[1] === '/usage') {
+      process.stdout.write(JSON.stringify({ event: 'command_result', ...${payload} }) + '\\n')
+      process.exit(0)
+    }
+    process.exit(1)
+  `)
+  const calls = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [])
+  return { launcher: { command: process.execPath, args: [script] }, calls }
+}
+
+test('Antigravity usage prefers `agy usage --json` and falls back to `/usage` only on older CLIs', async () => {
+  const direct = antigravityStandIn('direct')
+  const directResult = await clientUsage('antigravity-cli', 'Antigravity', direct.launcher)
+  assert.equal(directResult.state, 'read')
+  assert.deepEqual(directResult.windows, [{ label: 'Weekly (Gemini Models)', usedPercent: 25, resetsAt: '2026-12-08T18:33:14Z' }])
+  assert.deepEqual(direct.calls(), [{ args: ['usage', '--json'], disableAutoUpdate: 'true' }])
+
+  const legacy = antigravityStandIn('legacy')
+  const legacyResult = await clientUsage('antigravity-cli', 'Antigravity', legacy.launcher)
+  assert.equal(legacyResult.state, 'read')
+  assert.deepEqual(legacyResult.windows, [{ label: 'Weekly (Gemini Models)', usedPercent: 25, resetsAt: '2026-12-08T18:33:14Z' }])
+  assert.deepEqual(legacy.calls(), [
+    { args: ['usage', '--json'], disableAutoUpdate: 'true' },
+    { args: ['-p', '/usage', '--output-format', 'stream-json'], disableAutoUpdate: 'true' },
+  ])
+
+  const signedOut = antigravityStandIn('signed-out')
+  const signedOutResult = await clientUsage('antigravity-cli', 'Antigravity', signedOut.launcher)
+  assert.equal(signedOutResult.state, 'error')
+  assert.deepEqual(signedOut.calls(), [{ args: ['usage', '--json'], disableAutoUpdate: 'true' }])
+})

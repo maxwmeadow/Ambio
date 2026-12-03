@@ -20,6 +20,15 @@ export const SHEET_ACTIONS = {
 
 export const PROJECT_SEARCH_LABEL = 'Search the project'
 
+/** The session strip's own menu, and the same choices in the agent panel. */
+export const SESSION_STRIP_ACTIONS = {
+  open: 'Open conversation',
+  pin: 'Pin to the strip',
+  unpin: 'Unpin from the strip',
+  remove: 'Remove from the strip',
+  show: 'Show on the strip',
+} as const
+
 /** Continuous pan keys for the map canvas. */
 export const CANVAS_PAN_KEYS = {
   left: ['a', 'ArrowLeft'],
@@ -87,7 +96,8 @@ export type CommandId =
   | 'project.map'
   | 'help.shortcuts'
   | 'help.whatsNew'
-  | 'help.guide'
+  | 'help.tour'
+  | 'help.tourReset'
   | 'help.docs'
   | 'help.reportBug'
   | 'help.feedback'
@@ -178,7 +188,9 @@ export const COMMANDS: Record<CommandId, CommandSpec> = {
   'agent.guidedSetup': { id: 'agent.guidedSetup', label: 'Set Up Agent…', needsProject: true },
   'help.shortcuts': { id: 'help.shortcuts', label: 'Keyboard Shortcuts', accelerator: 'CmdOrCtrl+/' },
   'help.whatsNew': { id: 'help.whatsNew', label: "What's New" },
-  'help.guide': { id: 'help.guide', label: 'Setup Guide', needsProject: true },
+  // The tour runs in the tutorial project, so both work from the launcher too.
+  'help.tour': { id: 'help.tour', label: 'Getting Started' },
+  'help.tourReset': { id: 'help.tourReset', label: 'Start Tutorial Over' },
   'help.docs': { id: 'help.docs', label: 'Documentation' },
   'help.reportBug': { id: 'help.reportBug', label: 'Report a Bug…' },
   'help.feedback': { id: 'help.feedback', label: 'Send Feedback…' },
@@ -330,7 +342,7 @@ export function buildMenu(platform: MenuPlatform, options: { developer?: boolean
 
   sections.push({
     id: 'help', label: 'Help', entries: [
-      command('help.shortcuts'), command('help.guide'), command('help.docs'), command('help.whatsNew'), separator,
+      command('help.shortcuts'), command('help.tour'), command('help.tourReset'), command('help.docs'), command('help.whatsNew'), separator,
       command('help.feedback'), command('help.reportBug'), command('help.copyDiagnostics'), command('help.openLogs'), separator,
       command('help.privacy'), command('help.license'), command('help.acknowledgements'),
       ...(mac ? [] : [separator, command('app.checkUpdates'), command('app.about')]),

@@ -65,6 +65,8 @@ export interface AgentAttention {
   step?: AgentFileStep
   pulseKey?: number
   operation?: 'read' | 'write'
+  /** The agent's own colour, so its scan matches its cursor. */
+  color?: string
 }
 
 export function sameLiveStep(a: AgentFileStep | undefined, b: AgentFileStep): boolean {

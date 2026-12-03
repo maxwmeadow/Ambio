@@ -56,6 +56,8 @@ export function buildRelationshipIndex(nodes: SceneIndex, edges: readonly Relati
 }
 const CELL = 512
 export const VIEW_BUFFER_PX = 240
+/** Below this many screen pixels on its shortest side, a node is a bare silhouette. */
+export const SILHOUETTE_PX = 8
 /** Avoid mounting every root while the first worker answer is in flight. */
 export function initialRootVisible(record: SceneRecord, q: CameraQuery): boolean {
   return !record.hidden && !record.parentId && intersects({ x: record.x, y: record.y, width: record.width, height: record.height }, cameraRect(q, VIEW_BUFFER_PX))
@@ -116,7 +118,10 @@ export function queryScene(index: SceneIndex, q: CameraQuery) {
     if (!intersects(r.rect, bounds)) continue
     const pixels = Math.min(r.width, r.height) * q.zoom
     const onScreen = intersects(r.rect, viewport)
-    const tier: RenderTier = pixels < 14 ? 0 : r.detail && onScreen && !q.moving ? 2 : 1
+    // Only a speck is a bare silhouette: anything you can make out shows its
+    // cheap identity (icon and name), so a card in a compressed system never
+    // reads as one that failed to load.
+    const tier: RenderTier = pixels < SILHOUETTE_PX ? 0 : r.detail && onScreen && !q.moving ? 2 : 1
     visible.push({ id, tier, distance: Math.hypot(r.rect.x + r.width / 2 - cx, r.rect.y + r.height / 2 - cy) })
   }
   visible.sort((a, b) => a.distance - b.distance)

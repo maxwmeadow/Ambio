@@ -85,149 +85,6 @@
   --font-ui:   'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
 }
 
-/* First-run payoff: a compact, non-modal guide that follows real persisted
-   state. It never covers the stencil rail or command strip it asks the user
-   to operate, and can be hidden without falsely marking the cycle complete. */
-.ambio-onboarding-guide {
-  --workbench-accent: #4f8279;
-  position: absolute;
-  right: 18px;
-  /* Clear of the Unsorted and Documents bins in the same corner: covering
-     them hid where new files land and blocked dropping onto them. */
-  bottom: 72px;
-  /* Below floating windows (60): a tray or bin the person opened is what
-     they are working in, and the guide must not sit on its buttons. */
-  z-index: 50;
-  width: min(370px, calc(100% - 36px));
-  padding: 18px 20px 16px 30px;
-  background: color-mix(in srgb, var(--bg-raised) 96%, transparent);
-  border: 1px solid var(--border);
-  box-shadow: 5px 5px 0 rgba(58, 66, 62, 0.24);
-  color: var(--text-primary);
-}
-
-.ambio-onboarding-guide::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  border-top: 3px solid var(--workbench-accent);
-  pointer-events: none;
-}
-
-.ambio-onboarding-guide--complete::before {
-  border-top-color: #4f8b62;
-}
-
-.ambio-onboarding-guide__rail {
-  position: absolute;
-  left: 12px;
-  top: 23px;
-  bottom: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.ambio-onboarding-guide__rail span {
-  width: 4px;
-  flex: 1;
-  min-height: 10px;
-  background: var(--border);
-}
-
-.ambio-onboarding-guide__rail span.is-active {
-  background: var(--workbench-accent);
-}
-
-.ambio-onboarding-guide__rail span.is-complete {
-  background: #4f8b62;
-}
-
-.ambio-onboarding-guide__close {
-  position: absolute;
-  top: 9px;
-  right: 10px;
-  width: 24px;
-  height: 24px;
-  border: 0;
-  background: transparent;
-  color: var(--text-dim);
-  font-size: 18px;
-  line-height: 1;
-  cursor: pointer;
-}
-
-.ambio-onboarding-guide__eyebrow {
-  display: block;
-  margin-bottom: 7px;
-  color: var(--workbench-accent);
-  font: 700 9px/1 var(--font-mono);
-  letter-spacing: 0.13em;
-}
-
-.ambio-onboarding-guide h2 {
-  margin: 0 22px 7px 0;
-  font-size: 18px;
-  line-height: 1.15;
-  font-weight: 650;
-}
-
-.ambio-onboarding-guide p {
-  margin: 0;
-  color: var(--text-secondary);
-  font-size: 12px;
-  line-height: 1.5;
-}
-
-.ambio-onboarding-guide__actions {
-  display: flex;
-  align-items: center;
-  min-height: 31px;
-  margin-top: 14px;
-}
-
-.ambio-onboarding-guide__actions button {
-  min-height: 31px;
-  padding: 0 12px;
-  border: 1px solid color-mix(in srgb, var(--workbench-accent) 72%, var(--border));
-  background: color-mix(in srgb, var(--workbench-accent) 14%, var(--bg-deep));
-  color: var(--text-primary);
-  font: 700 10px/1 var(--font-mono);
-  letter-spacing: 0.035em;
-  cursor: pointer;
-}
-
-.ambio-onboarding-guide__actions button:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--workbench-accent) 24%, var(--bg-deep));
-}
-
-.ambio-onboarding-guide__actions button:disabled {
-  opacity: 0.55;
-  cursor: wait;
-}
-
-.ambio-onboarding-guide__waiting {
-  color: var(--text-dim);
-  font: 700 9px/1.3 var(--font-mono);
-  letter-spacing: 0.09em;
-}
-
-.ambio-onboarding-guide__waiting::before {
-  content: '';
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin-right: 7px;
-  background: var(--workbench-accent);
-  animation: pulse 1.35s ease-in-out infinite;
-}
-
-.ambio-onboarding-guide__error {
-  margin-top: 10px;
-  color: var(--error);
-  font: 600 10px/1.4 var(--font-mono);
-}
-
 /* ─── Reset ─────────────────────────────────────────────────────────────── */
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { width: 100%; height: 100%; }
@@ -1955,6 +1812,8 @@ a { color: var(--accent); text-decoration: none; }
   filter: brightness(1.11);
   box-shadow: inset 0 1px #ffffff52, 0 2px 4px #263c328c;
 }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__rail { opacity: 0.45; }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__thumb { opacity: 0.78; }
 .ambio-canvas-view input {
   writing-mode: vertical-lr;
   position: absolute;
@@ -1966,6 +1825,7 @@ a { color: var(--accent); text-decoration: none; }
   touch-action: none;
   cursor: ns-resize;
 }
+.ambio-canvas-view input:disabled { cursor: default; }
 .ambio-canvas-view__fader:has(input:focus-visible) .ambio-canvas-view__thumb {
   outline: 2px solid var(--view-ink);
   outline-offset: 2px;
@@ -2172,7 +2032,6 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-system-telemetry-glow {
   vector-effect: non-scaling-stroke;
-  filter: drop-shadow(0 0 6px currentColor);
   animation: ambioSystemTelemetryGlow 0.6s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
@@ -2281,9 +2140,9 @@ a { color: var(--accent); text-decoration: none; }
   padding: 3px 9px 3px 7px;
   border: 1px solid color-mix(in srgb, var(--living-label-color) 55%, var(--border));
   border-top: 2px solid var(--living-label-color);
-  border-radius: 3px;
+  border-radius: 2px;
   background: var(--bg-raised);
-  box-shadow: 0 3px 10px rgba(40, 51, 47, 0.2);
+  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.3);
   white-space: nowrap;
   font-family: var(--font-mono);
   line-height: 1;
@@ -2293,7 +2152,6 @@ a { color: var(--accent); text-decoration: none; }
   width: 6px;
   height: 6px;
   flex-shrink: 0;
-  border-radius: 50%;
   background: var(--living-label-color);
 }
 .ambio-living-window-label__verb {
@@ -2319,6 +2177,7 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-living-inspection-window {
   vector-effect: non-scaling-stroke;
+  stroke-dasharray: 6 3;
 }
 
 .react-flow__edge.trace-edge .react-flow__edge-path {
@@ -2339,6 +2198,68 @@ a { color: var(--accent); text-decoration: none; }
 /* Live choreography - the Floor reacting to real code changes. */
 /* A node that just came into existence pops onto the board with a slight
    overshoot so creation reads as a deliberate, satisfying arrival. */
+/* A system's own life on the map. A rename flips its letters over like a
+   departures board and the folder glows as the new name lands; taking a
+   member in pulses the folder; a removal dissolves it. Off when motion is
+   reduced (see SplitFlapTitle). */
+.ambio-split-flap { display: inline-flex; max-width: 100%; overflow: hidden; vertical-align: bottom; }
+.ambio-split-flap__cell {
+  position: relative;
+  display: inline-block;
+  min-width: 0.56em;
+  margin-right: 1px;
+  padding: 0 1px;
+  border-radius: 2px;
+  background: var(--text-primary);
+  color: var(--bg-surface);
+  text-align: center;
+  white-space: pre;
+  animation: ambioSplitFlap 0.12s ease-in both;
+}
+.ambio-split-flap__cell::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: rgba(0, 0, 0, 0.5);
+}
+.ambio-split-flap[data-settling='true'] .ambio-split-flap__cell {
+  margin-right: 0;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  color: inherit;
+  animation: none;
+  transition: background 0.35s ease, color 0.35s ease, margin 0.35s ease, padding 0.35s ease, min-width 0.35s ease;
+}
+.ambio-split-flap[data-settling='true'] .ambio-split-flap__cell::after { opacity: 0; transition: opacity 0.35s ease; }
+@media (prefers-reduced-motion: no-preference) {
+  .ambio-system-backdrop[data-motion='rename'] { animation: ambioSystemRenamed 1.1s ease-out 0.55s both; }
+  .ambio-system-backdrop[data-motion='receive'] { animation: ambioSystemReceive 0.9s ease-out; }
+  .ambio-system-node__shell[data-motion='dissolve'] { animation: ambioSystemDissolve 0.48s ease-in both; }
+}
+/* Perspective in em: a fixed distance smeared the letters of a large title. */
+@keyframes ambioSplitFlap {
+  from { transform: perspective(4em) rotateX(70deg); }
+  to   { transform: none; }
+}
+@keyframes ambioSystemRenamed {
+  0%   { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 0 rgba(60,125,118,0)); }
+  35%  { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 12px rgba(60,125,118,0.7)); }
+  100% { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 0 rgba(60,125,118,0)); }
+}
+@keyframes ambioSystemReceive {
+  0%   { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 0 rgba(60,125,118,0)); }
+  30%  { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 9px rgba(60,125,118,0.55)); }
+  100% { filter: drop-shadow(4px 4px 0 rgba(76,81,75,0.34)) drop-shadow(0 0 0 rgba(60,125,118,0)); }
+}
+@keyframes ambioSystemDissolve {
+  0%   { opacity: 1; transform: none; filter: none; }
+  100% { opacity: 0; transform: scale(0.94); filter: blur(2px); }
+}
+
 @keyframes ambioMaterialize {
   0%   { opacity: 0; transform: translateY(10px) scale(0.9); }
   55%  { opacity: 1; transform: translateY(0) scale(1.035); }
@@ -3199,10 +3120,11 @@ a { color: var(--accent); text-decoration: none; }
   --inspector-muted: #596661;
   position: fixed;
   top: var(--chrome-toolbar-height);
-  right: 0;
+  /* Beside the agent or terminal panel, never under it. */
+  right: var(--workbench-sidebar-inset, 0px);
   bottom: var(--chrome-status-height);
   z-index: 10;
-  width: 286px;
+  width: var(--detail-panel-width, 286px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -3210,9 +3132,10 @@ a { color: var(--accent); text-decoration: none; }
   background: var(--inspector-panel);
   box-shadow: -3px 0 0 rgba(15, 20, 18, 0.18);
   color: var(--inspector-ink);
-  animation: ambioPanelInRight var(--panel-enter) both;
+  /* Slides with the same value the canvas edge follows (appChrome.css). */
+  transform: translateX(calc(100% * (1 - var(--detail-panel-progress, 1))));
+  opacity: calc(0.4 + 0.6 * var(--detail-panel-progress, 1));
 }
-.ambio-detail-panel[data-closing] { animation: ambioPanelOutRight var(--panel-exit) both; }
 
 .ambio-detail-panel__titlebar {
   height: 29px;

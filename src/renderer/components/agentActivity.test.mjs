@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activityBeforeAnswer, activityBlocks, activityWhileWorking, isLiveStep, projectPath, statusLabel, toolGroupSummary, toolRow } from './agentActivity.ts'
+import { activityBeforeAnswer, activityBlocks, activityWhileWorking, isLiveStep, projectPath, statusLabel, stepInWords, toolGroupSummary, toolRow } from './agentActivity.ts'
 
 test('every agent\'s tool rows get the badge for what the tool does', () => {
   // Claude Code, Codex and an ACP agent name the same kinds of tool differently.
@@ -47,13 +47,15 @@ test('statuses read the same for every agent', () => {
     ['running', 'running', 'waiting', 'done', 'failed', 'declined', 'cancelled'])
 })
 
-test('only streaming reasoning and running tools are marked live', () => {
+test('streaming reasoning, running tools, and pending tools are marked live', () => {
   const thought = { kind: 'thinking', text: 'Checking the project' }
   const command = { kind: 'tool', text: 'Shell · npm test', status: 'in_progress' }
   const read = { kind: 'tool', text: 'Read · app.ts', status: 'running' }
-  assert.equal([thought, { ...command, status: 'pending' }, { ...read, status: 'completed' }].some(isLiveStep), false)
+  const pending = { kind: 'tool', text: 'Edit · app.ts', status: 'pending' }
+  const waiting = { kind: 'tool', text: 'Ambio · get_architecture', status: 'waiting' }
+  assert.equal([thought, { ...read, status: 'completed' }, { ...command, status: 'failed' }].some(isLiveStep), false)
   assert.equal(isLiveStep({ ...thought, live: true }), true)
-  assert.deepEqual([command, read].filter(isLiveStep), [command, read])
+  assert.deepEqual([command, read, pending, waiting].filter(isLiveStep), [command, read, pending, waiting])
 })
 
 test('MCP tools read the same whichever agent named them', async () => {
@@ -113,4 +115,10 @@ test('thinking text strips bold stars while keeping code blocks and inline code 
   assert.equal(normalizeThinkingText('**Implementing generic'), 'Implementing generic')
   assert.equal(normalizeThinkingText('Checking `a ** b` and **routes.ts**'), 'Checking `a ** b` and routes.ts')
   assert.equal(normalizeThinkingText('```python\nx = 2 ** 3\n```\n**Done**'), '```python\nx = 2 ** 3\n```\nDone')
+})
+
+test('a step in a few words names its verb and the file', () => {
+  assert.equal(stepInWords('Edit · pose_engine/ik.py'), 'Edit ik.py')
+  assert.equal(stepInWords('Bash · python -m pytest -q'), 'Run python -m pytest -q')
+  assert.equal(stepInWords('Bash · pytest tests/test_ik.py'), 'Run pytest tests/test_ik.py')
 })

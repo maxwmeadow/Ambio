@@ -33,13 +33,15 @@ interface DepthProps {
 }
 
 function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
-  const level = Math.min(depth ?? AUTO_DEPTH, maxDepth)
+  const locked = maxDepth <= 0
+  const maxSelectable = locked ? AUTO_DEPTH : maxDepth
+  const level = locked ? AUTO_DEPTH : Math.min(depth ?? AUTO_DEPTH, maxDepth)
   const travel = RULER_HEIGHT - RULER_INSET * 2
-  const spacing = Math.max(TICK_SPACING, travel / (maxDepth - AUTO_DEPTH))
+  const spacing = Math.max(TICK_SPACING, travel / Math.max(1, maxDepth - AUTO_DEPTH))
   // Scroll only while the ruler can fill the window. Near either end, the
   // ruler stops and the badge covers the remaining distance to the endpoint.
   const badgeY = (value: number) => Math.max(
-    RULER_HEIGHT - RULER_INSET - (maxDepth - value) * spacing,
+    RULER_HEIGHT - RULER_INSET - (Math.max(0, maxDepth) - value) * spacing,
     Math.min(RULER_HEIGHT / 2, RULER_INSET + (value - AUTO_DEPTH) * spacing),
   )
   const ruler = useRef<HTMLDivElement>(null)
@@ -50,13 +52,13 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
   const wheelTimer = useRef(0)
   const [position, setPosition] = useState(level)
   const [dragging, setDragging] = useState(false)
-  const clamp = (next: number) => Math.max(AUTO_DEPTH, Math.min(maxDepth, next))
+  const clamp = (next: number) => Math.max(AUTO_DEPTH, Math.min(maxSelectable, next))
   const paint = (next: number) => {
     currentPosition.current = next
     setPosition(next)
   }
   const choose = (next: number) => {
-    if (next === currentLevel.current) return
+    if (locked || next === currentLevel.current) return
     currentLevel.current = next
     onDepthChange(next === AUTO_DEPTH ? undefined : next)
   }
@@ -97,12 +99,16 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
   }, [depth, level])
   useLayoutEffect(() => {
     stopMotion()
+    if (locked) {
+      drag.current = null
+      setDragging(false)
+    }
     paint(level)
     return stopMotion
-  }, [maxDepth])
+  }, [maxDepth, locked])
 
   const beginDrag = (event: SliderPointer) => {
-    if (!event.isPrimary || event.button !== 0) return
+    if (locked || !event.isPrimary || event.button !== 0) return
     event.preventDefault()
     stopMotion()
     event.currentTarget.focus({ preventScroll: true })
@@ -152,7 +158,7 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
 
   const handleWheel = useRef<(event: WheelEvent) => void>()
   handleWheel.current = event => {
-    if (event.ctrlKey || !event.deltaY || drag.current) return
+    if (locked || event.ctrlKey || !event.deltaY || drag.current) return
     event.preventDefault()
     // Mouse detents can arrive as line deltas or large pixel deltas scaled
     // by the display. Small trackpad deltas accumulate before snapping.
@@ -174,34 +180,38 @@ function DepthRuler({ depth, maxDepth, onDepthChange }: DepthProps) {
   }, [])
 
   const valueText = level === AUTO_DEPTH ? 'Auto (follow zoom)' : level === 0 ? 'Level 0 (top level)' : 'Level ' + level
-  const base = Math.floor(position)
-  const preview = Math.round(position)
+  const titleText = locked ? 'Auto (no nested levels)' : valueText
+  const shownPosition = locked ? AUTO_DEPTH : position
+  const base = Math.floor(shownPosition)
+  const preview = Math.round(shownPosition)
   // Recycle the same seven marks regardless of how deep the loaded map gets.
-  return <div ref={ruler} className="ambio-canvas-view__fader" data-dragging={dragging}
-    style={{ '--depth-badge-y': badgeY(position) + 'px' } as React.CSSProperties}>
+  return <div ref={ruler} className="ambio-canvas-view__fader" data-dragging={dragging} data-locked={locked}
+    title={locked ? titleText : undefined}
+    style={{ '--depth-badge-y': badgeY(shownPosition) + 'px' } as React.CSSProperties}>
     <div className="ambio-canvas-view__rail" aria-hidden="true">
       {Array.from({ length: 7 }, (_, index) => {
         const tick = base + index - 3
-        return <span key={index} className="ambio-canvas-view__tick" hidden={tick < AUTO_DEPTH || tick > maxDepth}
-          style={{ transform: 'translateY(' + (tick - position) * spacing + 'px)' }} />
+        return <span key={index} className="ambio-canvas-view__tick" hidden={tick < AUTO_DEPTH || tick > maxSelectable}
+          style={{ transform: 'translateY(' + (tick - shownPosition) * spacing + 'px)' }} />
       })}
     </div>
     <span className="ambio-canvas-view__thumb" aria-hidden="true" data-auto={preview === AUTO_DEPTH}>
       {preview === AUTO_DEPTH ? 'Auto' : 'L' + preview}
     </span>
-    <input type="range" min={AUTO_DEPTH} max={maxDepth} step={1} value={level}
+    <input type="range" min={AUTO_DEPTH} max={maxSelectable} step={1} value={level} disabled={locked}
       aria-label="Canvas nesting depth" aria-orientation="vertical" aria-valuetext={valueText}
-      title={valueText}
+      title={titleText}
       onPointerDown={beginDrag} onPointerMove={moveDrag} onPointerUp={event => finishDrag(event)}
       onPointerCancel={event => finishDrag(event, true)} onLostPointerCapture={event => finishDrag(event, true)}
       onKeyDown={event => {
+        if (locked) return
         const offset = DEPTH_KEY_OFFSETS[event.key]
         const next = event.key === 'Home' ? AUTO_DEPTH : event.key === 'End' ? maxDepth : clamp(currentLevel.current) + offset
         if (event.key !== 'Home' && event.key !== 'End' && !offset) return
         event.preventDefault()
         settle(next)
       }}
-      onChange={event => settle(event.currentTarget.valueAsNumber)} />
+      onChange={event => { if (!locked) settle(event.currentTarget.valueAsNumber) }} />
   </div>
 }
 
@@ -209,7 +219,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxD
   return <Panel position="top-right" className="ambio-canvas-view nopan nodrag nowheel"
     role="group" aria-label="Canvas view"
     style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8, gap: CONTROL_GAP }}>
-    {maxDepth > 0 && <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />}
+    <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
       style={{ width: FIT_SIZE, height: FIT_SIZE }} onClick={() => emitCommand('view.fitView')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"

@@ -1,0 +1,78 @@
+/* A team conversation (components/TeamView.tsx): each task as a card where its lead delegated it, and slim rows where
+   results went back to the lead. Same paper and ink as the turns. */
+
+@keyframes ambio-team-pulse { from { opacity: 1; } to { opacity: .35; } }
+
+/* A task: the same paper, rule and heading as an agent's reply card, indented
+   under the lead's turn that handed it out. */
+.ambio-team__task { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 2px 0 0 14px; border-left: 3px solid #86998c; scroll-margin: 12px; }
+.ambio-team__task[data-state='working'],
+.ambio-team__task[data-state='starting'] { border-left-color: #548b75; }
+.ambio-team__task[data-state='done'] { border-left-color: #4d8b5f; }
+.ambio-team__task[data-state='waiting-reset'] { border-left-color: #b9a36c; }
+.ambio-team__task[data-state='failed'] { border-left-color: #b0412c; }
+.ambio-team__task[data-state='stopped'] { border-left-color: #a9b4ad; }
+
+/* A task is a row that opens: the agent's logo, its role, the title and the state. */
+.ambio-team__task-head { display: flex; align-items: stretch; min-width: 0; height: 30px; border: 1px solid #c4cdc0; border-left: 0; color: #2f4c40; background: #f3f2eb; box-shadow: inset 0 1px #fff; cursor: pointer; font: inherit; text-align: left; }
+.ambio-team__task-head:hover { background: #eceee6; }
+.ambio-inbox .ambio-team__task-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
+.ambio-team__task-toggle > svg { flex: none; color: #6b7a72; }
+.ambio-team__task-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 8px 10px; border: 1px solid #c4cdc0; border-top: 0; border-left: 0; background: #f3f2eb; }
+.ambio-team__task > .ambio-team__failure { border-top: 0; border-left: 0; }
+/* Its work sits in the row's body: no card or heading of its own. */
+.ambio-turn--bare { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
+/* Tasks still working stay pinned under the conversation; a finished one takes its place in it. */
+.ambio-team__dock { position: sticky; bottom: -19px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px; max-height: 55%; margin: 0 -16px -19px; padding: 8px 16px 10px; overflow-y: auto; border-top: 1px solid #c4cdc0; background: #e9ebe3; box-shadow: 0 -6px 12px -10px #2f4c4066; }
+.ambio-team__dock .ambio-team__task { margin: 0; }
+.ambio-team__logo { display: block; flex: none; width: 15px; height: 15px; object-fit: contain; }
+.ambio-team__role { flex: none; color: #356f63; font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.ambio-team__task-head strong { flex: 1; min-width: 0; overflow: hidden; color: #2f4c40; font: 600 12.5px/1.3 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
+/* No label for the state: working shows what it is doing and for how long,
+   with a light running along the row's edge; done, a tick and its time. */
+.ambio-team__task-head { position: relative; }
+.ambio-team__state { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; max-width: 50%; color: #64776d; font: 500 11.5px/1.3 var(--font-ui, sans-serif); white-space: nowrap; }
+.ambio-team__state time { flex: none; color: #7a8a81; font: 500 10.5px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.ambio-team__now { min-width: 0; overflow: hidden; color: #4f6a5f; font-style: italic; text-overflow: ellipsis; }
+.ambio-team__state[data-state='done'] svg { flex: none; width: 13px; height: 13px; margin-right: -4px; color: #3f8a5a; }
+.ambio-team__state[data-state='waiting-reset'] { color: #8a6516; }
+.ambio-team__state[data-state='failed'] { color: #9b3a2a; font-weight: 600; }
+.ambio-team__task[data-state='working'] .ambio-team__task-head::after,
+.ambio-team__task[data-state='starting'] .ambio-team__task-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: linear-gradient(90deg, transparent, #4f9a86 45%, #8fd0bc 50%, #4f9a86 55%, transparent) no-repeat; background-size: 35% 100%; animation: ambio-team-sweep 1.6s ease-in-out infinite; pointer-events: none; }
+@keyframes ambio-team-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
+
+.ambio-team__who { margin: 0; color: #5f6f67; font-size: 11.5px; overflow-wrap: anywhere; }
+.ambio-team__failure { margin: 0; padding: 6px 8px; border: 1px solid #e0c4b9; background: #f8ece6; color: #7d3324; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ambio-team__quiet { margin: 0; color: #6b7a72; font-size: 12px; font-style: italic; }
+.ambio-team__waiting { margin: 0; color: #9b3a2a; font-size: 12px; }
+.ambio-team__task .ambio-turn { margin: 0; }
+.ambio-team__error { margin: 0; color: #9b3a2a; font-size: 12px; }
+
+/* The card's foot: the brief to the left, what can be done to the right. */
+
+
+.ambio-team__child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 7px 10px; border: 1px solid #c4cdc0; color: #4f5f58; background: #f3f5ef; font-size: 12px; }
+.ambio-inbox .ambio-team__child button { padding: 2px 9px; border: 1px solid #b9c4b8; color: #2f4c40; background: #fff; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-team__task-head::after { animation: none !important; background: #4f9a86 !important; opacity: .6; }
+}
+@media (max-width: 420px) {
+  .ambio-team__task { margin-left: 4px; }
+  .ambio-team__task-head { height: auto; min-height: 30px; }
+  .ambio-inbox .ambio-team__task-toggle { flex-wrap: wrap; padding-block: 4px; }
+}
+
+/* A task above the lead's reply about it reads as part of that reply. */
+.ambio-inbox__message > .ambio-team__task + .ambio-team__task { margin-top: 0; }
+.ambio-inbox__message > .ambio-team__task:has(+ :not(.ambio-team__task)) { margin-bottom: -2px; }
+
+/* The row's toggle fills it; the icons after it open the agent's conversation or stop it. */
+.ambio-inbox .ambio-team__task-toggle { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; padding: 0 9px 0 7px; border: 0; color: inherit; background: none; cursor: pointer; font: inherit; text-align: left; }
+.ambio-inbox .ambio-team__icon { display: grid; flex: none; place-items: center; width: 28px; padding: 0; border: 0; border-left: 1px solid #d6ddd3; color: #5f7a6d; background: none; cursor: pointer; opacity: 0; }
+.ambio-team__task-head:hover .ambio-team__icon, .ambio-team__task-head:focus-within .ambio-team__icon, .ambio-team__icon.ambio-team__stop { opacity: 1; }
+@media (hover: none) { .ambio-inbox .ambio-team__icon { opacity: 1; } }
+.ambio-inbox .ambio-team__icon:hover:not(:disabled) { color: #2f6a5d; background: #e3e9e0; }
+.ambio-inbox .ambio-team__icon:focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
+.ambio-inbox .ambio-team__stop:hover:not(:disabled) { color: #9b3a2a; background: #f6e9e3; }
+.ambio-inbox .ambio-team__icon:disabled { opacity: .5; cursor: default; }

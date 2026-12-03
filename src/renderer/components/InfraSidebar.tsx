@@ -1,4 +1,5 @@
 import { Chevron } from './ui/Chevron'
+import { filesByStructure } from '../canvas/fileStructure'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { usePresence } from './ui/usePresence'
@@ -10,6 +11,7 @@ import { useRegistryStore } from '../store/registryStore'
 import { CATEGORY_GLYPHS } from '../canvas/nodes/infraIcons'
 import { fileName, holdsSystems, readDetectedBy, roleLabel, unresolvedText } from '../canvas/infraRoles'
 import { infraLinks } from '../canvas/infraLinks'
+import { infraFramePadding, whenCanvasSettles } from '../canvas/infraFraming'
 import { CreateInfraDialog } from './CreateInfraDialog'
 import { currentPlatform, useCommandHandlers } from '../app/commands'
 import { COMMANDS, formatAccelerator } from '../../shared/appMenu'
@@ -46,7 +48,7 @@ export function InfraSidebar() {
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const infraNodes = useGraphStore(s => s.infraNodes)
   const dependencies = useGraphStore(s => s.dependencies)
-  const files = useGraphStore(s => s.files)
+  const files = useGraphStore(s => filesByStructure(s.files))
   const systems = useGraphStore(s => s.systems)
   const floorLayouts = useGraphStore(s => s.floorLayouts)
   const contents = useGraphStore(s => s.infraContents)
@@ -100,16 +102,17 @@ export function InfraSidebar() {
     return { users, implementers, gaps }
   }, [dependencies, contents])
 
-  // Rows the selected system or file touches, lit while the sidebar is open.
+  // Rows the selected system or file touches, lit while the sidebar is open,
+  // each with what the selection does with it.
   const touched = useMemo(() => {
-    if (!open || selectedInfraId || !selectedNodeId) return new Set<string>()
+    if (!open || selectedInfraId || !selectedNodeId) return new Map<string, string>()
     const fileSystem = new Map(files.map(file => [file.id, file.systemId ?? null]))
     const systemParent = new Map(systems.map(system => [system.id, system.parentId ?? null]))
-    return new Set(infraLinks({
+    return new Map(infraLinks({
       selectedInfraId: null, selectedNodeId, dependencies,
       infraIds: new Set(listed.map(node => node.id)), fileSystem, systemParent,
       visibleNodeId: id => id,
-    }).map(link => link.infraId))
+    }).map(link => [link.infraId, link.label]))
   }, [open, selectedInfraId, selectedNodeId, dependencies, listed, files, systems])
 
   // A new proposal pulses the collapsed tab once, like a file arriving in Unsorted.
@@ -140,9 +143,13 @@ export function InfraSidebar() {
     }
     setSelectedInfra(node.id)
     setInspectedNode(node.id)
-    // Hosting is on the canvas as well: bring its frame into view.
+    // Hosting is on the canvas as well: bring its frame into view, beside
+    // the sidebar rather than under it, once Properties has made its room.
     if (holdsSystems(node) && node.status !== 'proposed') {
-      void fitView({ nodes: [{ id: node.id }], padding: 0.3, duration: 500, maxZoom: 1 })
+      whenCanvasSettles(() => {
+        if (useGraphStore.getState().selectedInfraId !== node.id) return
+        void fitView({ nodes: [{ id: node.id }], padding: infraFramePadding(), duration: 500, maxZoom: 1 })
+      })
     }
   }
 
@@ -211,7 +218,7 @@ export function InfraSidebar() {
           data-proposed={proposal || undefined}
           aria-pressed={selectedInfraId === node.id}
           onClick={() => select(node)}
-          title={gaps.length > 0 ? gaps.join('\n') : undefined}
+          title={[touched.get(node.id), ...gaps].filter(Boolean).join('\n') || undefined}
         >
           <span className="ambio-infra-sidebar__icon" aria-hidden="true">
             {service ? <ServiceIcon service={service} size={18} /> : (
@@ -262,6 +269,7 @@ export function InfraSidebar() {
       key={`tab-${pulse}`}
       type="button"
       className="ambio-infra-sidebar-tab"
+      data-tutorial-target="infrastructure"
       data-open={open || undefined}
       data-arriving={pulse > 0 || undefined}
       onClick={() => setOpen(!open)}
@@ -300,7 +308,7 @@ export function InfraSidebar() {
 
   return (
     <>
-    <aside className="ambio-infra-sidebar" aria-label="Infrastructure" data-closing={presence.closing || undefined}>
+    <aside className="ambio-infra-sidebar" aria-label="Infrastructure" data-tutorial-target="infra-sidebar" data-closing={presence.closing || undefined}>
       <header className="ambio-infra-sidebar__header">
         <div>
           <h2>Infrastructure</h2>
@@ -355,7 +363,7 @@ export function InfraSidebar() {
       </div>
       <footer className="ambio-infra-sidebar__footer">
         {selected
-          ? <>Showing what uses <strong>{infraLabel(selected)}</strong>. Esc to clear.</>
+          ? <>Highlighting what uses <strong>{infraLabel(selected)}</strong>. Esc to clear.</>
           : touched.size > 0
             ? <>The selection uses {touched.size} of these.</>
             : 'Select one to see what uses it, or select a system to see what it uses.'}

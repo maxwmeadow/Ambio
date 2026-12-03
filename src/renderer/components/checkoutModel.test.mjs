@@ -59,7 +59,7 @@ test('odd states are written as states, not errors', () => {
   assert.equal(checkoutName(checkout({ headState: 'detached', branch: '(detached)' })), '1234567 (detached)')
   assert.equal(checkoutName(checkout({ headState: 'unborn', headCommit: '' })), 'main')
   assert.match(checkoutState(checkout({ headState: 'unborn' })), /No commits yet/)
-  assert.match(checkoutState(checkout({ headState: 'none' })), /Ambio’s own record/)
+  assert.equal(checkoutState(checkout({ headState: 'none' })), 'This folder is not a Git repository.')
   const plain = buildBranchChip(snapshot([checkout({ headState: 'none', branch: '', headCommit: '' })], [], 'none'))
   assert.equal(plain.plain, true)
   assert.equal(plain.title, 'This folder is not a Git repository')
@@ -245,4 +245,19 @@ test('a branch only on a remote is listed under its local name and is not offere
   assert.equal(rows[1].onRemote, 'origin')
   assert.equal(rows[0].remote, undefined)
   assert.equal(buildBranchRows(listing, 'seo/prerender').create, null)
+})
+
+test('an unborn repository with a remote can check updates and check out remote main', () => {
+  const now = Date.parse('2026-10-28T20:00:00Z')
+  const unborn = buildSync(checkout({
+    headState: 'unborn', headCommit: '', remotes: [{ name: 'origin', url: 'https://example.com/repo.git' }],
+  }), now)
+  assert.equal(unborn.canCheck, true)
+  assert.equal(unborn.checked, 'Not checked yet')
+  assert.equal(unborn.remotes.length, 1)
+
+  const listing = { current: 'main', branches: [{ name: 'main', remote: 'origin/main', subject: 'Initial' }] }
+  const { rows } = buildBranchRows(listing, '', now)
+  assert.equal(rows[0].current, false)
+  assert.equal(rows[0].remote, 'origin/main')
 })

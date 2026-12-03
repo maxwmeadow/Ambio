@@ -115,20 +115,27 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await activity.click()
     await expect(command).toBeVisible()
     await expect(command).toContainText('running')
+    // A command wraps inside the panel; the conversation never scrolls sideways.
+    // The one-line activity rule is applied last, as the development server
+    // loads it, so the result cannot depend on stylesheet order.
+    await page.addStyleTag({ content: ".ambio-inbox__activity li[data-kind='tool'] { white-space: nowrap; }" })
+    await expect(command.locator('xpath=ancestor::li[1]')).toHaveCSS('white-space', 'normal')
+    expect(await inbox.getByLabel('Messages').evaluate(list => list.scrollWidth <= list.clientWidth + 1)).toBe(true)
     await activity.click()
     await expect(command).toBeHidden()
-    const reading = page.getByRole('button', { name: 'Reading, show agent step' })
+    // Codex's cursor goes to the file it reads, in Codex's colour. app.ts is
+    // inside a collapsed system here, so its card folds down out of the
+    // cursor's bubble, and nothing is drawn on the system.
+    const reading = page.getByRole('button', { name: /^Codex(, .+)?: Reading app\.ts$/ })
     await expect(reading).toBeVisible()
-    await expect(reading).toHaveCSS('font-family', /JetBrains Mono/)
-    const ping = page.locator('.ambio-agent-file-highlight[data-operation="read"]')
-    await expect(ping).toHaveCSS('animation-name', 'ambio-agent-read-ping')
-    await expect(ping).toHaveCSS('stroke', 'rgb(47, 95, 143)')
-    expect(await ping.evaluate(path => path.getAttribute('d') === path.closest('svg')?.querySelector('path')?.getAttribute('d'))).toBe(true)
+    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('Canvas Renderer')
+    await expect(reading.locator('.ambio-agent-cursor__fold')).toContainText('app.ts')
+    await expect(page.locator('.react-flow__node-system .ambio-agent-file-outline')).toHaveCount(0)
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
     await expect(inbox).not.toBeVisible()
     await page.screenshot({ path: 'test-results/codex-native-reading-on-floor.png' })
     fs.writeFileSync(path.join(root, 'finish-read.flag'), '')
-    await page.getByRole('button', { name: 'Read, show agent step' }).click()
+    await page.getByRole('button', { name: /^Codex(, .+)?: / }).first().click()
     await expect(inbox.locator('.ambio-turn__tool').filter({ hasText: 'app.ts' })).toBeFocused()
     await expect(inbox.getByRole('button', { name: /Show .*on map/ })).toHaveCount(0)
     await composer.fill('Keep the public API')

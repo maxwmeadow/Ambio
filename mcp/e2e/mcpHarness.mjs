@@ -47,7 +47,7 @@ function freePort() {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-/** A tiny two-system fixture: enough for clustering to find a boundary. */
+/** A small fixture with real imports inside two source folders. */
 function writeFixture(dir) {
   mkdirSync(join(dir, 'storage'), { recursive: true })
   mkdirSync(join(dir, 'api'), { recursive: true })
@@ -167,10 +167,17 @@ export async function startHarness(options = {}) {
   archd.stdout.on('data', chunk => { archdLog += chunk })
   archd.stderr.on('data', chunk => { archdLog += chunk })
 
-  const cleanup = () => {
+  // archd holds its folders until it has exited (Windows refuses to remove
+  // them before), so cleanup waits for the exit, briefly.
+  const exited = new Promise(resolve => {
+    if (archd.exitCode !== null || archd.signalCode !== null) resolve()
+    else archd.once('exit', () => resolve())
+  })
+  const cleanup = async () => {
     try { archd.kill() } catch { /* already gone */ }
+    await Promise.race([exited, new Promise(resolve => setTimeout(resolve, 5000))])
     for (const dir of ownsProject ? [dataDir, projectDir] : [dataDir]) {
-      try { rmSync(dir, { recursive: true, force: true }) } catch { /* windows lock */ }
+      try { rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }) } catch { /* windows lock */ }
     }
   }
 
@@ -203,6 +210,8 @@ export async function startHarness(options = {}) {
       throw new Error(`fixture never finished indexing.\narchd log:\n${archdLog}`)
     }
 
+    if (options.daemonOnly) return { snapshot, workspaceId, projectDir, apiBase, archdLog: () => archdLog, stop: cleanup }
+
     const activeProjectPath = join(dataDir, 'active_project.json')
     writeFileSync(activeProjectPath, JSON.stringify({
       workspaceId, rootPath: projectDir, name: options.projectName ?? 'harness',
@@ -232,8 +241,9 @@ export async function startHarness(options = {}) {
 
     return {
       client,
-      async createClient(environment) {
-        const child = spawn(process.execPath, [MCP_ENTRY, '--ambio-host=ambio-harness'], { cwd: projectDir, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, AMBIO_API_URL: apiBase, AMBIO_API_TOKEN: API_TOKEN, AMBIO_ACTIVE_PROJECT: activeProjectPath, ...environment } })
+      // cwd: the folder the agent works in, such as a worktree of the project.
+      async createClient(environment, cwd = projectDir) {
+        const child = spawn(process.execPath, [MCP_ENTRY, '--ambio-host=ambio-harness'], { cwd, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, AMBIO_API_URL: apiBase, AMBIO_API_TOKEN: API_TOKEN, AMBIO_ACTIVE_PROJECT: activeProjectPath, ...environment } })
         const connected = new McpClient(child)
         await connected.request('initialize', { protocolVersion: '2024-11-05', capabilities: {}, clientInfo: { name: 'ambio-mapping-harness', version: '1.0.0' } })
         return connected
@@ -246,7 +256,8 @@ export async function startHarness(options = {}) {
       apiBase,
       wsUrl: `ws://127.0.0.1:${wsPort}/ws`,
       archdLog: () => archdLog,
-      stop: () => { client.close(); cleanup() },
+      /** Resolves once archd has exited and its folders are removed. */
+      stop: () => { client.close(); return cleanup() },
     }
   } catch (err) {
     cleanup()

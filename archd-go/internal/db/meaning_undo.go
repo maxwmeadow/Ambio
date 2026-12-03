@@ -37,6 +37,7 @@ type undoDetail struct {
 	ToSystemID     *string  `json:"toSystemId"`
 	Name           string   `json:"name"`
 	Source         string   `json:"source"`
+	Kind           string   `json:"kind"`
 	Description    *string  `json:"description"`
 	Color          *string  `json:"color"`
 	ParentID       *string  `json:"parentId"`
@@ -57,10 +58,18 @@ type undoEvent struct {
 func UndoMeaningEvents(
 	database *sql.DB, workspaceID string, actor MeaningActor, eventIDs []int64,
 ) (MeaningResult, error) {
+	return UndoMeaningEventsOn(database, nil, workspaceID, actor, eventIDs)
+}
+
+// UndoMeaningEventsOn is UndoMeaningEvents on a chosen branch's map; a nil
+// target is the live map.
+func UndoMeaningEventsOn(
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, eventIDs []int64,
+) (MeaningResult, error) {
 	if len(eventIDs) == 0 {
 		return MeaningResult{}, meaningErr("eventIds is required")
 	}
-	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
+	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		events, err := b.loadUndoEvents(eventIDs)
 		if err != nil {
 			return err
@@ -243,12 +252,15 @@ func (b *meaningBatch) restore(ev undoEvent) error {
 		}
 	}
 	source := d.Source
+	if isRetiredSystemSource(source) {
+		return conflictErr("the old automatically created system %s was retired", ev.SubjectLabel)
+	}
 	if source == "" {
 		source = b.actor.source()
 	}
 	system := &System{
 		ID: ev.SubjectID, WorkspaceID: b.workspaceID, Name: d.Name, ParentID: parentID,
-		Source: source, Description: d.Description, Color: d.Color,
+		Source: source, Kind: d.Kind, Description: d.Description, Color: d.Color,
 		Depth: b.depthUnder(parentID), CreatedAt: b.base.TS, UpdatedAt: b.base.TS,
 	}
 	if system.Name == "" {
@@ -256,10 +268,10 @@ func (b *meaningBatch) restore(ev undoEvent) error {
 	}
 	if _, err := b.tx.Exec(`
 		INSERT INTO systems (id, workspace_id, name, parent_id, source, color, description,
-		                     depth, position_x, position_y, created_at, updated_at)
-		VALUES (?,?,?,?,?,?,?,?,0,0,?,?)`,
+		                     depth, position_x, position_y, created_at, updated_at, kind)
+		VALUES (?,?,?,?,?,?,?,?,0,0,?,?,?)`,
 		system.ID, system.WorkspaceID, system.Name, system.ParentID, system.Source, system.Color,
-		system.Description, system.Depth, system.CreatedAt, system.UpdatedAt); err != nil {
+		system.Description, system.Depth, system.CreatedAt, system.UpdatedAt, system.Kind); err != nil {
 		return err
 	}
 	b.systems[system.ID] = system

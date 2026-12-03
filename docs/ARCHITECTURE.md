@@ -43,8 +43,11 @@ underline below the native window controls.
 The launcher’s Open Codebase dialog can pick a local folder or clone a Git
 remote into a new subfolder of the selected location. The main process runs
 system Git with its configured credential helpers and SSH settings, and both
-paths use `registerFolder`. A new folder opens in Code with the Files explorer
-and archd starts indexing with its built-in exclusions. `ProjectConfig.openedForCode`
+paths use `registerFolder`. A new folder opened from inside Ambio (home, Open
+Folder, Open Recent) starts the mapping journey; one launched from outside (a
+file manager or the command line, `openRequested` with `allowQuickOpen`) opens
+in Code with the Files explorer while archd indexes with its built-in
+exclusions. `ProjectConfig.openedForCode`
 records direct entry separately from source-boundary and mapping-review completion.
 The Floor offers Map Project, which opens the source-boundary setup if needed,
 then the existing agent mapping flow and Mapping Review. The project workbench
@@ -100,7 +103,32 @@ a project uses the same `App` navigation as File's Open Recent. There is no
 permanent status footer or idle indexing label. The Floor name appears only in
 the left rail. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
-draft recovery, and Help → Setup Guide for the opt-in legacy tutorial.
+draft recovery, and Help → Getting Started for the tour. The tour runs in the
+tutorial project, Harbor: its source (`resources/tutorial/harbor`) and map
+(`resources/tutorial/harbor.ambiomap`) ship with the app, and
+`electron/tutorialProject.ts` installs them on first use by copying the source
+into the app-data folder, creating a local sample Git repository when Git is
+available, and relocating the imported map before the daemon reconciles its
+files. `npm run build:tutorial` uses a private daemon to index and seed the
+sample, then exports the map with
+machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
+stops. Harbor stays registered for the workbench and daemon, while recent
+project queries and menus exclude its bundled project ID. `TourCard` spotlights surfaces marked `data-tutorial-target`, limits
+pointer and keyboard input to lesson actions, and keeps its guidance visible
+alongside project Search and Code. Search uses its normal index and limits
+navigation to the practice symbol. `tourDemos.ts` opens and cleans up examples
+in sequence. The Code and terminal lesson waits for the terminal sidebar
+layout to settle before switching away. Harbor’s shell ends when its
+sidebar closes so it releases the sample folder before a reset. The Branches
+and Investigations lessons share a card position where the popover fits beside it. The first-run curtain can skip Harbor installation, and the
+tour keeps Exit tour available. The Floor’s native drag and drop limits the
+receipts.ts exercise to the designated file and destination, using ordinary
+placement and meaning edits. `useTutorialChat` feeds a local turn to the
+normal `SendToAgentDialog` composer and `ChatTranscript`. It publishes ordinary
+agent file activity to the map for thoughts, reads, and a simulated edit.
+The live Floor shows the completed Loyalty system while the native Turn
+details shows the sent sheet and comparison. Refunds uses the regular
+sheet approval controls. `tutorialStore` remembers the offer and stop.
 `panelStore` remembers only
 the Sheet Rail and Detail Panel; older saved footer preferences are ignored.
 
@@ -116,7 +144,9 @@ recording, starting, saving or offering the saved capture for replay.
 
 ## Integrated terminals
 
-`TerminalPanel` is lazy-loaded from the toolbar. `useWorkbenchSidebars` owns
+`TerminalPanel` is lazy-loaded from the toolbar. A sidebar error boundary keeps
+load and render failures inside Terminal, where it can still be hidden.
+`useWorkbenchSidebars` owns
 the open state, order, displayed widths and persisted preferences of both
 right sidebars. The separate `ambio:workbench-agent-width` and
 `ambio:workbench-terminal-width` keys carry forward the previous shared width.
@@ -309,10 +339,18 @@ read actions, including [Muse session tool items](https://meta-models.github.io/
 A transport that sends only text has no read target. Electron
 scopes targets to the actual checkout. The renderer matches indexed absolute
 paths, so the same relative path in another checkout cannot light the Floor.
-Live reads project onto the file or its visible system with a keyed pulse.
-`canvasZoomChrome` budgets the activity chrome against each target's screen
-size. A label keeps its screen size for as long as there is room, then leaves
-space for a compact dot or the pulse alone.
+Each step also names its agent host, and a turn's end is published as a step
+with `ended` and no targets. The store folds steps and MCP actions into one
+cursor per agent thread (`canvas/agentCursors.ts`; an MCP call joins the
+thread of the same agent that was active in the last minute, otherwise it
+gets its own). `AgentCursorLayer` draws them in screen space inside the flow:
+`agentCursorPlan.ts` resolves each cursor's targets to visible nodes, hidden
+paths and boundaries, and `agentCursorMotion.ts` holds the spring, the edge
+clamp and the peek placement. Positions are flow coordinates projected
+through the camera each frame by one animation loop that runs only while
+something moves. Live reads also mark the file or its visible system in the
+agent's colour (`AgentFileActivityOutline`): a scan, a dashed edge for a
+write, and a fading edge after.
 Active writes show their target when known. A file patch can link to a conversation
 step when there is one compatible, nearby reported write for that path and
 one corresponding change. The indexer alone animates changes.
@@ -366,6 +404,13 @@ The mapping brief tells the agent to reconcile those paths before submission.
 The same check inside the commit transaction records incomplete coverage as
 partial. Review shows the count from the current index and lists missing files
 in Unsorted.
+
+On the live Floor, the renderer and MCP share `src/shared/floorPlacement.ts`.
+The agent outline, file lookup, and `get_architecture` scope `unclassified`
+use the files and systems visible on that Floor. Unsorted includes indexed
+source without a home even when the project has no systems or desktop project
+record. Git repository frames appear in the same map reads. Root-placed files
+stay on the Floor, and documentation is in Documents.
 
 `internal/api/mapping_attempts.go` issues a random task credential whose hash is
 persisted. Every mapped MCP/HTTP call is scoped to the attempt and workspace;
@@ -444,10 +489,52 @@ Electron app (electron/)            Coding agents (Claude Code, Codex, Cursor, .
         |  HTTP + WebSocket              |  HTTP
         v                                v
             archd (archd-go/): the Go daemon on 127.0.0.1
-            indexing, clustering, journal, delta, sheets, inbox,
+            indexing, journal, delta, sheets, inbox,
             infra detection, runtime, per-project SQLite
 ```
 
+
+## Agent teams and usage limits
+
+A team (`src/shared/agentTeams.ts`) is a lead and roles, each an ordered list
+of members (client, Ambio chat connection, model, thinking). Saved teams live
+in `~/.ambio/teams.json`; each team conversation is a **team session**
+(`~/.ambio/teams/<workspace>.json`) with a frozen copy of the team, its lead
+and its tasks, each task with its attempts (who ran it, in which thread, how it
+ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md).
+
+- **Engine** (`electron/agentTeams.ts`, `TeamEngine`): binds a conversation
+  as a lead, delegates a task to a role's first available member, moves a task
+  to the next member when one runs out (a continuation brief, same thread for
+  CLI clients), waits for the earliest reset when all are out
+  (`resumeWaiting`, every minute), wakes the lead with results in one batched
+  turn (`wakeText`) or a steer, and fails the lead over to a backup. It names
+  no client: main implements `TeamHost` (start a turn, steer, stop, working,
+  available, usage), so a new client in `CLI_CLIENTS` joins teams as is.
+- **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
+  lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
+  gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by
+  `mcpEnvironment` and `deliveryPlan`); Ambio chat's harness gets a project
+  token and names its session, and OpenCode allows the tool only to the
+  `ambio-team` agent. A server started from a client's own settings claims a
+  lead token through `~/.ambio/team-endpoint.json` (`/team/claim`, matched to
+  the one running turn of that client in its folder).
+- **Delivery** (`deliver()` in `electron/main.ts`): `DeliveryRequest.team` binds
+  the lead; a lead's fresh session is prepended its brief; runs carry
+  `DeliveryRun.team`; a turn's end goes to `teamEngine.turnEnded` before the
+  resume scheduler. Stop on a lead stops its tasks. Ambio chat does the same
+  through `ChatSendInput.team` and its `turnEnded`.
+- **Usage limits** (`src/shared/agentFailure.ts`): drivers report a structured
+  failure where the client has one; every error event and stderr line goes
+  through `classifyFailure`. `DeliveryRun.failure` and `conversation.failure`
+  carry it; `electron/resumeScheduler.ts` (`~/.ambio/resume.json`) continues the
+  conversation after the reset, and the turn shows `UsageLimitNotice`.
+- **View** (`src/renderer/components/TeamView.tsx`): the lead's conversation
+  shows a `TeamTaskCard` after the turn that started each task
+  (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
+  `AgentTurnCard`); results going back to the lead are not shown again. Task
+  conversations leave the conversation list (`childThreads`) and show as dots
+  under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`.
 
 ## External MCP clients
 
@@ -493,6 +580,13 @@ owned by other clients are reported as shared setup and are not removed.
   starts archd on demand. The `archd mcp-run` launcher supplies the daemon
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
+
+Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
+and dictation before invoking electron-builder. The app archive contains the
+compiled main, preload and renderer bundles plus production dependencies.
+The daemon, MCP bundles, adapters, OpenCode, dictation, branding, notices and
+changelog live under `process.resourcesPath`. The platform-specific OpenCode
+package supplies the binary at build time.
 
 ### Direct ChatGPT plan connection
 
@@ -548,9 +642,8 @@ to API-key billing or another account. Setup and live-account validation:
 - **Files** (one node each, fixed-size cards) and **symbols** (in files, from
   tree-sitter; not canvas nodes on the Floor).
 - **Systems**: semantic groupings of files, nested as a tree; a file belongs
-  to one leaf system. Folders never define systems. Sources: `cluster`
-  (automatic), `agent`, `user`. Human- and agent-authored systems are protected
-  from re-clustering.
+  to one system. Source is `agent` or `user`. A Git boundary is a separate
+  frame with source and kind `repository`.
 - **Relationships**: import edges and a call graph (calls matched by name
   across the project, imports as a tie-breaker; no type resolution), plus
   variable references for data flow (TS/JS, Python, Go).
@@ -630,6 +723,20 @@ to API-key billing or another account. Setup and live-account validation:
   kinds. Proposed systems show a collapsed summary; full descriptions use
   normal double-click Properties inspection, without a separate header badge.
   Description edits do not alter frame/child geometry.
+  The Floor scene is built from the files' structure only
+  (`canvas/fileStructure.ts`): an edit that changes a file's contents (line
+  count, index time) keeps `structuralFiles` and the `FloorModel` as
+  they were, so it never re-runs scene preparation; `withLatestFileContents`
+  patches those cards' data instead. Links reach the `FloorModel` only while
+  the Floor has no saved layout. Panels that read only where files are and what
+  they are called select `filesByStructure`; chat messages share one link
+  index (`components/messageReferences.ts`). A file card playing an effect is
+  lifted to the top of the paint order (`canvas/paintOrder.ts`), so its
+  compositor layer does not force every card painted over it onto layers too.
+  `tests/e2e/agent-activity-performance.spec.ts` replays two fast agents and
+  fails if the map goes back to preparing; `AMBIO_PERF_PROFILE=1` prints frame
+  times, `AMBIO_PERF_CPU`, `AMBIO_PERF_TRACE` and `AMBIO_PERF_LAYERS` add a CPU
+  profile, a rendering trace and the compositor layers.
   Sticky notes are native `note` leaves in the Floor/sheet canonical scene.
   `FloorModel.notes`, numeric preparation, worker transfer, projection and the
   standard `planCanvasDrop`/`planCanvasResize` paths include them. They inherit
@@ -689,14 +796,24 @@ to API-key billing or another account. Setup and live-account validation:
   to - goes through one path, `POST /api/architecture/edits`
   (`internal/db/meaning.go`). A batch is one transaction; each change writes a
   journal row with before/after detail and a stated actor (`human`, or a named
-  agent and its work session; never inferred). Touching an inferred (cluster)
-  system adopts it so re-clustering cannot undo the decision. The older
+  agent and its work session). The older
   `/api/systems` and `/api/files/:id/assign` routes funnel meaning changes
   through the same path and refuse them without an actor; geometry (position,
   size, colour) stays presentation and is never journaled.
+  The daemon sends `system:upserted` before `file:assigned` patches.
+  Code fit checks files whose ownership changed.
+  The renderer clears stale system layouts on a parent mismatch, preserving
+  drag layouts that already match and infrastructure hosting on the live Floor.
+  The Floor geometry worker fits systems without saved dimensions around
+  their children before sibling placement. It keeps positioned children and
+  fills free space with unplaced ones. A generated empty system starts at
+  `320 x 220`, and incremental Floor persistence saves the fitted geometry.
   Review Changes turns these rows into claims ("billing.ts moved from Orders to
   Payments", "Auth merged into Identity"), collapsed to net effect, each with
-  the event IDs that produced it. `POST /api/architecture/undo` reverses them
+  the event IDs that produced it. The panel's Map rows use `canvasChanges.ts`
+  to turn those changes into verb-first sentences. An ungroup carries the file
+  and system IDs it moved so the row can describe the former contents.
+  `POST /api/architecture/undo` reverses meaning edits
   (`internal/db/meaning_undo.go`): the inverse is itself a recorded edit that
   names the row it reverses, it is refused with 409 when later work would be
   overwritten, and an edit and its undo in the same window cancel out.
@@ -760,6 +877,37 @@ to API-key billing or another account. Setup and live-account validation:
   file rows to it (`db.MoveRootProjection`, same IDs) and reconciles quietly
   (`indexer.ReconcileRootQuietly`). Removing the focused worktree moves the
   Floor back the same way.
+- **Branch maps** (`db/branch_maps.go`, `db/branch_shadow.go`,
+  `api/branch_maps.go`; DECISIONS 2026-11-24): each branch's map is its
+  parent's map plus a layer of its own changes, flattened to keys
+  (`s/<id>/name`, `s/<id>/parent`, `f/<rel path>` …) with each entry's base
+  value kept for merging. The live tables always hold the Floor's branch's
+  map (`branch_map_state.live_branch`); its layer is captured after every
+  meaning broadcast, after each root sync and every 10 s
+  (`CaptureLayer`, which never forgets a file the tables do not hold). A
+  branch switch (focus or HEAD move, seen in `syncWorkspaceWorktrees`)
+  captures first, then writes the new branch's map into the tables
+  (`MaterializeMap`, foreign keys off so sheet and history references to a
+  system another branch lacks survive), and files that arrive with the
+  reconcile are placed from the map afterwards (`ApplyPendingFiles`). An
+  agent whose `cwd` is a checkout on another branch reads and edits that
+  branch's map through a shadow map: temporary `systems`, `files` and
+  `floor_layouts` on its own connection, which SQLite resolves before the
+  real tables, so every query and `ApplyMeaningEditsOn` works unchanged
+  while history is written for real. An agent's reads reuse one kept shadow
+  map until a broadcast announces a change (`hub.Changes`, `keptShadow`, 8 s
+  at most). Undo puts an edit back on the map it was made on
+  (`undoGroups`). Merging (`PlanMapMerge`) applies what
+  does not clash as ordinary meaning edits (`MapChangesToEdits`), so it is
+  journaled and undoable, and holds a system with any clash back whole in
+  `branch_map_conflicts`. Merges are noticed when a branch's tip reaches its
+  parent's (`detectBranchMerges`, every 10 s), when an Ambio run is applied,
+  or asked for (`/api/branch-maps/merge`); a branch Git no longer has with
+  unmerged changes is reported `gone` for the person. The renderer keeps the
+  view in `store/branchMapStore.ts`, draws other branches' work on systems
+  (`branchMapModel.ts`, `BranchElsewhereMark`), the switch card, MAP label
+  and notices (`BranchMaps.tsx`), and the session strip
+  (`SessionStrip.tsx`, fed by the agent panel through `agentSessionStore`).
 - **Review a branch** (`api/branch_review.go`, `GET /api/checkouts/review`):
   a branch's architecture against its base, from Git rather than the
   journal, so it covers work done anywhere. Another checkout is compared
@@ -779,8 +927,9 @@ to API-key billing or another account. Setup and live-account validation:
   (`POST /api/checkouts/worktree`) under `~/.ambio/worktrees/<workspace>/<slug>`
   on `ambio/<slug>`, started at the Floor's commit, and returns once the root
   is registered; the run's cwd and handoff are that folder, so its MCP
-  connection resolves there and the one-run-per-root limit no longer blocks a
-  second run. A conversation's later turns reuse its worktree. Finishing
+  connection resolves there. Runs are not limited per folder: any number of
+  agents and Ambio chat conversations work at once (DECISIONS 2026-11-24). A
+  conversation's later turns reuse its worktree. Finishing
   (`POST /api/checkouts/finish`, Ambio's own worktrees only) applies the run's
   commits and uncommitted work to the Floor's checkout as uncommitted changes
   (`gitworktree.ChangesAsPatch`/`ApplyPatch`, refused over uncommitted edits
@@ -815,12 +964,21 @@ to API-key billing or another account. Setup and live-account validation:
   and a 2-minute limit so a missing credential fails rather than hangs.
   `syncRefusal` turns Git's refusals (diverged, local changes in the way,
   rejected push, sign-in, network) into what to do. The snapshot's Floor
-  checkout carries `fetchedAt` (`FETCH_HEAD`'s time) and `publishRemote`;
+  checkout carries `fetchedAt` (`FETCH_HEAD`'s time), `publishRemote`, and
+  `remotes` (`{ name, url }`);
   the popover (`buildSync` in `checkoutModel.ts`) says where the branch
   stands, leads with Pull, Push, Publish or Check for updates, and fetches
   on open unless it fetched in the last minute. A pull is journalled by the
   existing HEAD reconcile as one "Pulled N commits" entry. Ambio does not
-  commit or merge yet (stages 2-3).
+  merge yet (stage 3).
+- **Initializing and linking remotes** (`api/checkout_setup.go`,
+  `gitworktree/manage.go`, `gitworktree/sync.go`): a plain folder (`vcs: "none"`)
+  shows a single plain message without querying Git changes and offers `POST
+  /api/checkouts/init` (`git init -b <branch>`) to initialize Git and attach the
+  metadata watcher right away. `POST /api/checkouts/remotes` (`add`, `set-url`,
+  `remove`) links, edits, and removes Git remotes for the Floor's checkout or
+  a nested repository, and `POST /api/checkouts/sync` accepts an optional
+  `remote` when publishing with multiple remotes.
 - **Repositories inside a project** (stage 6): a root is
   searched (depth 4, the indexer's skip rules, cached 30 s) for repositories
   inside it - several under a parent folder, or submodules
@@ -833,12 +991,9 @@ to API-key billing or another account. Setup and live-account validation:
   folder of repositories); the chip reads "N repos". The map is one
   projection of the parent folder, with a top-level frame per repository: a
   system of kind `repository` (`systems.kind`, schema 10) with an ID stable
-  per folder (`repositoryFrameID`). The classifier clusters each
-  repository's files on their own, under its frame, with that repository's
-  co-change (`indexer.clusterRepositories`), so no inferred system spans two
-  repositories; files outside every repository cluster at the top level. A
-  map indexed before frames existed reclusters once on its next sync
-  (`NeedsRepositoryFrames`). Imports resolve against the whole project, so an
+  per folder (`RepositoryFrameID`). Root sync maintains frames from the Git
+  inventory. File membership comes from explicit architecture edits. Imports
+  resolve against the whole project, so an
   edge between repositories is drawn wherever an import resolves across them
   (DECISIONS 2026-10-21). The Source Control handlers accept an optional
   repository folder and resolve it against the focused root's discovered
@@ -867,9 +1022,9 @@ to API-key billing or another account. Setup and live-account validation:
 **Indexing** (`internal/indexer`, `internal/parser`, `internal/watcher`):
 walk the root with ignore rules and the 1 MB / `*.min.*` limits → parse with
 tree-sitter → symbols, imports, calls, variable references, package imports
-and environment reads → call graph → clustering → infra detection. fsnotify
+and environment reads → call graph → infra detection. fsnotify
 changes are gathered into bursts (150 ms quiet, at most 2 s) and a 1.5 s
-re-cluster debounce; hitting the OS watch limit degrades loudly. A burst of
+settle debounce; hitting the OS watch limit degrades loudly. A burst of
 fewer than 8 files is indexed file by file and animates; a larger one, or any
 holding a file Git wrote (`indexer.GitWroteAny`; a save in the minute after
 a cherry-pick still animates), and a reconcile
@@ -879,8 +1034,7 @@ changed files' parses reused, and a file's imports rewritten only when they
 differ), one relationship diff, no per-file canvas patches (the settle sends
 `classification:updated`). Per file, a switch had cost a whole-project
 reparse and an animation each. Changes to one root's map are serialized
-(`lockRoot`), and live classification (`ClusterLive`, `ClusterOnly`) waits
-on the same lock, so it never sees a batch half read in. Relationships a switch shifts between files it did not touch
+(`lockRoot`). One-time evidence refreshes wait on the same lock. Relationships a switch shifts between files it did not touch
 are not journaled; after a pull they are Git's. The Floor moving to another
 checkout (a quiet-all reconcile) always takes the batch path, so it replays
 nothing on the canvas, and Review Changes neither diffs nor saves an
@@ -928,12 +1082,12 @@ language, and the toolchain each needs: [INVESTIGATION_RUNTIMES.md](INVESTIGATIO
 The [README language table](../README.md#file-policy) lists supported file
 extensions and investigation run capabilities.
 
-**Clustering** (`internal/cluster`): Louvain over a weighted graph of import
-edges (3.0), TF-IDF similarity of symbol and file-name tokens (3.0) and git
-co-change (1.5, from `git log`), recursive into nested systems with stable IDs
-and TF-IDF names; in a folder of repositories, per repository under its
-frame. Agents are asked to author the real tree (`name-architecture`
-prompt) rather than repair clusters.
+**Architecture mapping** uses the file, symbol, import and call evidence.
+The agent drafts systems and memberships for review or makes explicit live
+edits through the meaning API. Schema 21 retires unconfirmed automatically
+created systems and their memberships from the Floor and saved branch maps.
+It preserves indexed evidence, authored systems, and Git frames. Existing hand-placed root layouts still count as
+placed.
 
 **Review Changes** is a history of entries, each with a code half and a map
 half; nothing in it is acknowledged (DECISIONS 2026-11-17).
@@ -1333,7 +1487,7 @@ fit and selection centres in what is visible.
 
 The editor explorer (`SourceExplorer.tsx`) has two views. Systems groups
 source files by live system membership and uses the shared document
-classifier for its Documents group. It initializes expansion from the first
+file kind for its Documents group. It initializes expansion from the first
 active item's ancestors and reads note membership from canonical Floor and
 visible sheet layouts. Files uses the current checkout's indexed relative
 paths to group the same files and documents by folder. Both views use the
@@ -1682,7 +1836,8 @@ and stays active whenever the Depth fader is set to a fixed level.
 `canvas/semanticZoom.ts` caches ancestry order and reveal/detail thresholds per
 immutable scene array; between thresholds an easing frame performs a binary
 search and reuses the scene. Geometry/measurement edits invalidate the cache.
-The fader uses the deepest prepared descriptor for the active surface.
+The fader uses the deepest prepared descriptor for the active surface; when
+nothing is nested (`maxDepth <= 0`), it renders locked to `Auto`.
 `CanvasViewControls.tsx` keeps fractional scrolling in the control, recycling
 seven ticks. It sends whole depth levels to the canvas and defers the commit
 of a fast drag until the ruler settles. Its Fit button dispatches the existing
@@ -1962,8 +2117,7 @@ run and pass their JSON reports to `node scripts/playwright-shards.mjs --record
 - The MCP connection binds to one root; multi-folder projects are held.
 - Name-matched calls can create false edges; languages outside TS/JS, Python
   and Go get a weaker map.
-- Full re-cluster reads the whole git history and rebuilds the root graph;
-  not benchmarked on very large repos.
+- Initial indexing and re-indexing still need benchmarks on very large repositories.
 - Sheet Note creation persists positioned annotations, but the canvas does not
   yet project or edit them; completion is tracked by `sheet-note-rendering`.
 - macOS auto-update needs code signing.

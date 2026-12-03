@@ -7,7 +7,7 @@ import { GitIcon } from './GitIcon'
 import { SectionLabel, ToolButton } from './SourceControlParts'
 import { SourceControlChanges } from './SourceControlChanges'
 import { Chevron } from './ui/Chevron'
-import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiListBranches, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
+import { apiDeleteBranch, apiFinishRunWorktree, apiFocusCheckout, apiGetBranchReview, apiInitGit, apiListBranches, apiManageRemote, apiSwitchBranch, apiSyncCheckout, type BranchListing, type CheckoutSyncAction } from '../canvas/arcdApi'
 import { useGraphStore } from '../store/graphStore'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import type { BranchReview } from '../../shared/types'
@@ -87,6 +87,8 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const [confirmDiscard, setConfirmDiscard] = useState<string | null>(null)
+  const [remoteForm, setRemoteForm] = useState<{ mode: 'add' | 'edit'; name: string; url: string } | null>(null)
+  const [confirmRemoveRemote, setConfirmRemoveRemote] = useState<string | null>(null)
   // "Review this branch" swaps the popover's list for that branch's claims.
   const [reviewing, setReviewing] = useState<{ rootId?: string; repository?: string; name: string } | null>(null)
   const [review, setReview] = useState<BranchReview | null>(null)
@@ -153,7 +155,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     const fresh = useCheckoutStore.getState().snapshot
     if (signal.aborted || fresh?.workspaceId !== workspaceId) return
     const floor = repository ? fresh.repositories?.find(entry => entry.folder === repository) : focusedCheckout(fresh)
-    if (!floor || ('submodule' in floor && floor.submodule) || floor.headState !== 'commit' || !(floor.upstream || floor.publishRemote)) return
+    if (!floor || ('submodule' in floor && floor.submodule) || (floor.headState !== 'commit' && floor.headState !== 'unborn') || !(floor.upstream || floor.publishRemote || floor.remotes?.length)) return
     if (floor.fetchedAt && Date.now() - floor.fetchedAt < FETCH_FRESH_MS) return
     setChecking(true)
     setCheckError(null)
@@ -197,14 +199,16 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     if (!open) return
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || busy !== null || checking) return
-      if (reviewing) setReviewing(null)
+      if (confirmRemoveRemote) setConfirmRemoveRemote(null)
+      else if (remoteForm) setRemoteForm(null)
+      else if (reviewing) setReviewing(null)
       else if (branches) closeBranches()
       else if (repository) setRepository(undefined)
       else setOpen(false)
     }
     window.addEventListener('keydown', closeOnEscape)
     return () => window.removeEventListener('keydown', closeOnEscape)
-  }, [open, busy, checking, branches, repository, reviewing])
+  }, [open, busy, checking, confirmRemoveRemote, remoteForm, branches, repository, reviewing])
 
   useEffect(() => { setOpen(false); setRepository(undefined) }, [workspaceId])
   useEffect(() => {
@@ -218,12 +222,14 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
     window.addEventListener(REVIEW_BRANCH, reviewBranch)
     return () => window.removeEventListener(REVIEW_BRANCH, reviewBranch)
   }, [updatePosition])
-  useEffect(() => { if (!open) { setReviewing(null); closeBranches(); setConfirmDiscard(null); setCheckError(null) } }, [open])
+  useEffect(() => { if (!open) { setReviewing(null); closeBranches(); setConfirmDiscard(null); setRemoteForm(null); setConfirmRemoveRemote(null); setCheckError(null) } }, [open])
 
   const selectRepository = (folder?: string) => {
     closeBranches()
     setReviewing(null)
     setNotice(null)
+    setRemoteForm(null)
+    setConfirmRemoveRemote(null)
     setCheckError(null)
     setRepository(folder)
   }
@@ -340,16 +346,78 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   }
 
   const SYNCING: Record<CheckoutSyncAction, string> = { fetch: 'Checking…', pull: 'Pulling…', push: 'Pushing…', publish: 'Publishing…' }
-  const runSync = (kind: CheckoutSyncAction) => act(`sync:${kind}`, async () => {
+  const runSync = (kind: CheckoutSyncAction, remote?: string) => act(`sync:${kind}`, async () => {
     const floor = syncTarget
     setCheckError(null)
-    await apiSyncCheckout(workspaceId, kind, repository)
+    await apiSyncCheckout(workspaceId, kind, repository, remote)
     const count = (n: number) => `${n} commit${n === 1 ? '' : 's'}`
     if (kind === 'pull' && floor) return `Pulled ${count(floor.behind)}. Review Changes shows what they changed on the map.`
     if (kind === 'push' && floor) return `Pushed ${count(floor.ahead)} to ${floor.upstream}.`
-    if (kind === 'publish' && floor) return `Published ${floor.branch} to ${floor.publishRemote}; it now tracks it.`
+    if (kind === 'publish' && floor) return `Published ${floor.branch} to ${remote || floor.publishRemote}; it now tracks it.`
     return null
   })
+
+  const initGit = () => act('init', async () => {
+    const result = await apiInitGit(workspaceId)
+    return `Initialized Git repository on ${result.branch || 'main'}.`
+  })
+
+  const openRemoteForm = (mode: 'add' | 'edit', remote?: { name: string; url: string }) => {
+    setConfirmRemoveRemote(null)
+    setNotice(null)
+    if (mode === 'edit' && remote) {
+      setRemoteForm({ mode: 'edit', name: remote.name, url: remote.url })
+      return
+    }
+    const existing = new Set(sync.remotes.map(entry => entry.name))
+    setRemoteForm({ mode: 'add', name: existing.has('origin') ? '' : 'origin', url: '' })
+  }
+
+  const saveRemote = async () => {
+    if (!remoteForm || busy !== null) return
+    const name = remoteForm.name.trim()
+    const url = remoteForm.url.trim()
+    if (!name || !url) return
+    const action = remoteForm.mode === 'edit' ? 'set-url' : 'add'
+    let saved = false
+    await act(`remote:${action}:${name}`, async () => {
+      await apiManageRemote(workspaceId, { action, name, url, repository })
+      saved = true
+      setRemoteForm(null)
+      return action === 'add' ? `Linked remote ${name}.` : `Updated ${name}.`
+    })
+    if (!saved) return
+    setChecking(true)
+    setCheckError(null)
+    try {
+      await apiSyncCheckout(workspaceId, 'fetch', repository)
+      await useCheckoutStore.getState().refresh(workspaceId)
+    } catch (error) {
+      setCheckError(error instanceof Error ? error.message : 'Ambio could not reach the remote.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
+  const removeRemote = (name: string) => act(`remote:remove:${name}`, async () => {
+    setConfirmRemoveRemote(null)
+    await apiManageRemote(workspaceId, { action: 'remove', name, repository })
+    return `Removed remote ${name}.`
+  })
+
+  // The tracked remote entry matching sync.remote (e.g. "origin/main" -> "origin").
+  const primaryRemote = useMemo(() => {
+    if (!sync.remote) return undefined
+    const exact = sync.remotes.find(entry => entry.name === sync.remote)
+    if (exact) return exact
+    return [...sync.remotes]
+      .sort((a, b) => b.name.length - a.name.length)
+      .find(entry => sync.remote!.startsWith(`${entry.name}/`))
+  }, [sync.remote, sync.remotes])
+  const extraRemotes = useMemo(
+    () => (primaryRemote ? sync.remotes.filter(entry => entry.name !== primaryRemote.name) : sync.remotes),
+    [primaryRemote, sync.remotes],
+  )
 
   const openCheckout = async (rootId: string, how: 'reveal' | 'editor', repositoryFolder?: string) => {
     const result = await window.ambio?.openCheckout?.(workspaceId, rootId, how, repositoryFolder)
@@ -364,6 +432,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
         type="button"
         ref={anchorRef}
         className="ambio-branch-chip"
+        data-tutorial-target="branch-chip"
         data-plain={chip.plain || undefined}
         data-colliding={chip.collisions > 0 || undefined}
         title={chip.title}
@@ -403,13 +472,13 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
             <header className="ambio-checkouts__header">
               <div className="ambio-scm__titlebar">
                 <span>Source control</span>
-                {mainView && selectedRow && <div className="ambio-scm__title-tools">
+                {(mainView || chip.plain) && selectedRow && <div className="ambio-scm__title-tools">
                   {repository && <button type="button" className="ambio-checkouts__back" disabled={busy !== null || checking} onClick={() => selectRepository()}>Repositories</button>}
-                  {sync.canCheck && !selectedRepository?.submodule && (
+                  {mainView && sync.canCheck && !selectedRepository?.submodule && (
                     <ToolButton icon="refresh" label="Check for updates" hint="fetch from the remote; changes no files"
                       disabled={checking || busy !== null} spinning={checking || busy === 'sync:fetch'} onClick={() => void runSync('fetch')} />
                   )}
-                  {selectedRepository?.headState === 'commit' && <ToolButton icon="review" label="Review this branch"
+                  {mainView && selectedRepository?.headState === 'commit' && <ToolButton icon="review" label="Review this branch"
                     onClick={() => setReviewing({ name: selectedRepository.branch, repository })} />}
                   <ToolButton icon="folder" label="Reveal folder" onClick={() => void openCheckout(selectedRow.rootId, 'reveal', repository)} />
                   <ToolButton icon="code" label="Open in editor" hint="Show Ambio’s Code workspace" onClick={() => {
@@ -431,18 +500,18 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
                   {!repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
                 </div>
-              ) : (
+              ) : !chip.plain ? (
                 <div className="ambio-scm__view">
                   <div>
-                    <h2>{reviewing ? `Review ${reviewing.name}` : chip.repositories ? 'Repositories' : chip.plain ? 'No Git' : 'Branches and worktrees'}</h2>
+                    <h2>{reviewing ? `Review ${reviewing.name}` : chip.repositories ? 'Repositories' : 'Branches and worktrees'}</h2>
                     {reviewing ? <p>{reviewing.repository && `${reviewing.repository} `}
                       {review ? `Against ${review.base || 'its base'}, ${review.files} file${review.files === 1 ? '' : 's'}` : 'Reading the branch…'}</p>
-                      : chip.repositories ? <p>Each repository in this folder</p> : chip.plain ? <p>This folder is not a Git repository</p> : null}
+                      : chip.repositories ? <p>Each repository in this folder</p> : null}
                   </div>
                   {chip.repositories > 0 && <output>{chip.repositories}</output>}
                   {reviewing && <button type="button" className="ambio-checkouts__back" onClick={() => setReviewing(null)}>← Back</button>}
                 </div>
-              )}
+              ) : null}
             </header>
             {picking && branches ? (
               <div className="ambio-checkouts__body ambio-branches" role="group" aria-label="Branches">
@@ -544,7 +613,24 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
               </div>
             ) : (<>
             <div className="ambio-checkouts__body">
-              {selectedRow && (
+              {chip.plain && (
+                <div className="ambio-scm__plain">
+                  <div className="ambio-sync__status">
+                    <GitIcon name="branch" size={15} />
+                    <p className="ambio-sync__headline">This folder is not a Git repository.</p>
+                  </div>
+                  <button
+                    type="button"
+                    className="ambio-sync__action"
+                    disabled={busy !== null}
+                    onClick={() => void initGit()}
+                  >
+                    <GitIcon name="plus" size={14} className={busy === 'init' ? 'ambio-tool__pulse' : undefined} />
+                    <span>{busy === 'init' ? 'Initializing…' : 'Initialize Git repository'}</span>
+                  </button>
+                </div>
+              )}
+              {!chip.plain && selectedRow && (
                 <article className="ambio-checkout ambio-sync" data-focused data-state={sync.state}>
                   <SourceControlChanges key={JSON.stringify([workspaceId, repository])} workspaceId={workspaceId} repository={repository}
                     readOnly={selectedRepository?.submodule} branch={selectedRow.name} uncommitted={sync.uncommitted}
@@ -575,20 +661,125 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       </div>}
                     </>} />
                   {checkError && !checking && <p className="ambio-sync__error" role="alert">{checkError}</p>}
-                  {sync.remote && <>
-                    <SectionLabel>Remote</SectionLabel>
-                    <div className="ambio-scm__row ambio-sync__remote">
-                      <GitIcon name="cloud" size={14} />
-                      <span className="ambio-sync__upstream" title={sync.remote}>{sync.remote}</span>
-                      {sync.state !== 'unpublished' && (
-                        <span className="ambio-sync__counts" aria-label={`${sync.behind} to pull, ${sync.ahead} to push`}>
-                          <span data-some={sync.behind > 0 || undefined}><GitIcon name="pull" size={11} />{sync.behind}</span>
-                          <span data-some={sync.ahead > 0 || undefined}><GitIcon name="push" size={11} />{sync.ahead}</span>
-                        </span>
+                  {!selectedRepository?.submodule && (syncTarget?.headState === 'commit' || syncTarget?.headState === 'unborn') && (
+                    <section className="ambio-sync__remotes" aria-label="Remote">
+                      <SectionLabel tools={(sync.remotes.length > 0 || !!sync.remote) && !remoteForm ? (
+                        <ToolButton icon="plus" label="Add remote…" disabled={busy !== null || checking} onClick={() => openRemoteForm('add')} />
+                      ) : undefined}>Remote</SectionLabel>
+                      {!sync.remote && sync.remotes.length === 0 && !remoteForm && (
+                        <button
+                          type="button"
+                          className="ambio-sync__action"
+                          data-secondary={sync.state !== 'local' || sync.uncommitted > 0 || undefined}
+                          disabled={busy !== null || checking}
+                          onClick={() => openRemoteForm('add')}
+                        >
+                          <GitIcon name="cloud" size={14} />
+                          <span>Link remote…</span>
+                        </button>
                       )}
-                      <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
-                    </div>
-                  </>}
+                      {sync.remote && (
+                        <div className="ambio-scm__row ambio-sync__remote">
+                          <GitIcon name="cloud" size={14} />
+                          <span className="ambio-sync__upstream" title={primaryRemote ? `${sync.remote}\n${primaryRemote.url}` : sync.remote}>{sync.remote}</span>
+                          {sync.state !== 'unpublished' && (
+                            <span className="ambio-sync__counts" aria-label={`${sync.behind} to pull, ${sync.ahead} to push`}>
+                              <span data-some={sync.behind > 0 || undefined}><GitIcon name="pull" size={11} />{sync.behind}</span>
+                              <span data-some={sync.ahead > 0 || undefined}><GitIcon name="push" size={11} />{sync.ahead}</span>
+                            </span>
+                          )}
+                          <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
+                          {primaryRemote && (
+                            <span className="ambio-sync__remote-tools" role="toolbar" aria-label={`${primaryRemote.name} remote actions`}>
+                              <ToolButton icon="edit" label="Edit remote URL…" disabled={busy !== null || checking} onClick={() => openRemoteForm('edit', primaryRemote)} />
+                              <ToolButton icon="trash" label="Remove remote…" danger disabled={busy !== null || checking} onClick={() => setConfirmRemoveRemote(confirmRemoveRemote === primaryRemote.name ? null : primaryRemote.name)} />
+                            </span>
+                          )}
+                        </div>
+                      )}
+                      {extraRemotes.map(entry => (
+                        <div className="ambio-scm__row ambio-sync__remote" key={entry.name}>
+                          <GitIcon name="cloud" size={14} />
+                          <span className="ambio-sync__upstream" title={entry.url}>{entry.name}</span>
+                          <span className="ambio-sync__remote-url" title={entry.url}>{entry.url}</span>
+                          {syncTarget?.headState === 'unborn' && sync.remotes.length === 1 && (
+                            <span className="ambio-sync__checked">{checking || busy === 'sync:fetch' ? 'Checking…' : checkError ? 'Check failed' : sync.checked}</span>
+                          )}
+                          {syncTarget?.headState === 'commit' && !syncTarget.upstream && !sync.action && (
+                            <button
+                              type="button"
+                              className="ambio-checkouts__back"
+                              disabled={busy !== null || checking}
+                              onClick={() => void runSync('publish', entry.name)}
+                            >
+                              Publish
+                            </button>
+                          )}
+                          <span className="ambio-sync__remote-tools" role="toolbar" aria-label={`${entry.name} remote actions`}>
+                            <ToolButton icon="edit" label="Edit remote URL…" disabled={busy !== null || checking} onClick={() => openRemoteForm('edit', entry)} />
+                            <ToolButton icon="trash" label="Remove remote…" danger disabled={busy !== null || checking} onClick={() => setConfirmRemoveRemote(confirmRemoveRemote === entry.name ? null : entry.name)} />
+                          </span>
+                        </div>
+                      ))}
+                      {confirmRemoveRemote && (
+                        <div className="ambio-worktree__confirm ambio-sync__confirm" role="group" aria-label="Confirm remove remote">
+                          <span>Remove remote {confirmRemoveRemote}? Only its link in this repository is removed.</span>
+                          <button type="button" data-danger disabled={busy !== null} onClick={() => void removeRemote(confirmRemoveRemote)}>Remove remote</button>
+                          <button type="button" onClick={() => setConfirmRemoveRemote(null)}>Keep it</button>
+                        </div>
+                      )}
+                      {remoteForm && (
+                        <form
+                          className="ambio-scm-remote-form"
+                          onSubmit={event => { event.preventDefault(); void saveRemote() }}
+                          onKeyDown={event => {
+                            if (event.key === 'Escape') {
+                              event.stopPropagation()
+                              setRemoteForm(null)
+                            }
+                          }}
+                        >
+                          {remoteForm.mode === 'add' ? (
+                            <label className="ambio-scm-remote-form__field">
+                              <span>Name</span>
+                              <input
+                                value={remoteForm.name}
+                                placeholder="origin"
+                                aria-label="Remote name"
+                                disabled={busy !== null}
+                                onChange={event => setRemoteForm(current => current ? { ...current, name: event.target.value } : null)}
+                              />
+                            </label>
+                          ) : (
+                            <div className="ambio-scm-remote-form__heading">Remote <code>{remoteForm.name}</code></div>
+                          )}
+                          <label className="ambio-scm-remote-form__field">
+                            <span>URL</span>
+                            <input
+                              autoFocus
+                              value={remoteForm.url}
+                              placeholder="https://github.com/user/repo.git"
+                              aria-label="Remote URL"
+                              disabled={busy !== null}
+                              onChange={event => setRemoteForm(current => current ? { ...current, url: event.target.value } : null)}
+                            />
+                          </label>
+                          <div className="ambio-scm-remote-form__actions">
+                            <button
+                              type="submit"
+                              className="ambio-sync__action"
+                              disabled={busy !== null || !remoteForm.name.trim() || !remoteForm.url.trim()}
+                            >
+                              {busy?.startsWith('remote:') ? 'Saving…' : remoteForm.mode === 'edit' ? 'Save URL' : 'Link remote'}
+                            </button>
+                            <button type="button" className="ambio-checkouts__back" disabled={busy !== null} onClick={() => setRemoteForm(null)}>
+                              Cancel
+                            </button>
+                          </div>
+                        </form>
+                      )}
+                    </section>
+                  )}
                   {selectedRow.agents.length > 0 && (
                     <ul className="ambio-checkout__agents">
                       {selectedRow.agents.map(agent => (

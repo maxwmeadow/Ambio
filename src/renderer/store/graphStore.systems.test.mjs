@@ -36,6 +36,33 @@ function withTimersOff(fn) {
   try { return fn() } finally { globalThis.setTimeout = original }
 }
 
+test('a live system reparent drops its old layout and preserves matching or hosted layouts', () => {
+  const parent = { ...authored, id: 'sys-parent' }
+  const rootLayout = {
+    workspaceId: 'ws', nodeId: authored.id, nodeType: 'system',
+    parentNodeId: null, parentNodeType: null, containmentKind: 'root',
+    positionX: 120, positionY: 80, width: 300, height: 200, scale: 1, interiorScale: 1, updatedAt: 0,
+  }
+  const matchingLayout = { ...rootLayout, parentNodeId: parent.id, parentNodeType: 'system', containmentKind: 'part_of' }
+  const hostedLayout = { ...rootLayout, parentNodeId: 'infra-host', parentNodeType: 'infra', containmentKind: 'hosted_by' }
+  const unrelatedLayout = { ...rootLayout, nodeId: parent.id }
+  const cases = [
+    { layout: rootLayout, keep: false },
+    { layout: matchingLayout, keep: true },
+    { layout: hostedLayout, keep: true },
+  ]
+  for (const { layout, keep } of cases) {
+    useGraphStore.getState().applySnapshot({
+      workspaceId: 'ws', systems: [authored, parent], files: [], infraNodes: [], dependencies: [],
+      floorLayouts: [layout, unrelatedLayout],
+    })
+    useGraphStore.getState().applyDbPatch({ type: 'system:upserted', payload: { ...authored, parentId: parent.id } })
+    const state = useGraphStore.getState()
+    assert.equal(state.systems.find(system => system.id === authored.id).parentId, parent.id)
+    assert.deepEqual(state.floorLayouts, keep ? [layout, unrelatedLayout] : [unrelatedLayout])
+  }
+})
+
 test('files an agent builds wait in Unsorted, even when the clusterer guessed a system', () => {
   useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored, inferred], files: [], infraNodes: [], dependencies: [], floorLayouts: [] })
   withTimersOff(() => {
@@ -76,19 +103,17 @@ test('a snapshot with null lists still applies', () => {
   assert.deepEqual(useGraphStore.getState().systems, [])
 })
 
-// In a folder holding several repositories each repository is a frame, though
-// the clusterer made it; a file whose own system is an inferred guess is drawn
-// in its repository's frame, and a file in no repository stays unplaced.
-test('repository frames show, and files in inferred systems sit in their repository', () => {
-  const web = { id: 'repo-web', name: 'web', source: 'cluster', kind: 'repository', parentId: null, workspaceId: 'ws' }
-  const inner = { id: 'cluster_web_ui', name: 'Ui', source: 'cluster', parentId: 'repo-web', workspaceId: 'ws' }
-  const loose = { id: 'cluster_loose', name: 'Loose', source: 'cluster', parentId: null, workspaceId: 'ws' }
+test('repository frames preserve explicit membership and leave other files unassigned', () => {
+  const web = { id: 'repo-web', name: 'web', source: 'repository', kind: 'repository', parentId: null, workspaceId: 'ws' }
   const file = (id, systemId) => ({ id, rootId: 'r', path: '/r/' + id, relPath: id, language: 'typescript', lineCount: 1, systemId })
-  useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [web, inner, loose], files: [file('a.ts', 'cluster_web_ui'), file('b.ts', 'cluster_loose'), file('c.ts', 'repo-web')], infraNodes: [], dependencies: [], floorLayouts: [] })
+  useGraphStore.getState().applySnapshot({
+    workspaceId: 'ws', systems: [web], files: [file('a.ts', null), file('b.ts', 'repo-web')],
+    infraNodes: [], dependencies: [], floorLayouts: [],
+  })
   const state = useGraphStore.getState()
   assert.deepEqual(state.systems.map(system => system.id), ['repo-web'])
-  assert.deepEqual(Object.fromEntries(state.files.map(item => [item.id, item.systemId])), { 'a.ts': 'repo-web', 'b.ts': null, 'c.ts': 'repo-web' })
+  assert.deepEqual(Object.fromEntries(state.files.map(item => [item.id, item.systemId])), { 'a.ts': null, 'b.ts': 'repo-web' })
 
-  withTimersOff(() => useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: file('d.ts', 'cluster_web_ui'), change: 'created', animate: true } }))
-  assert.equal(useGraphStore.getState().files.find(item => item.id === 'd.ts').systemId, 'repo-web', 'a live file lands in its repository too')
+  withTimersOff(() => useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: file('c.ts', null), change: 'created', animate: true } }))
+  assert.equal(useGraphStore.getState().files.find(item => item.id === 'c.ts').systemId, null)
 })

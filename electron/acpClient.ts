@@ -384,7 +384,7 @@ export class AcpClient {
     const input = prior?.input ?? toolInput(update.rawInput)
     const detail = acpToolDetail(update.content, update.rawOutput)
     const status = this.turn.mapping && kind === 'execute' && update.status === 'completed' && /^Command failed to run:/m.test(detail.output ?? '')
-      ? 'failed' : update.status
+      ? 'failed' : update.status ?? prior?.status ?? (update.sessionUpdate === 'tool_call' && id ? 'pending' : undefined)
     const operation = kind === 'read' ? 'read' : kind === 'edit' ? 'write' : kind === 'delete' ? 'delete' : undefined
     const paths = [
       ...(Array.isArray(update.locations) ? update.locations.map((entry: any) => entry?.path) : []),

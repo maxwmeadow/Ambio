@@ -5,7 +5,8 @@ import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
 import type { AgentCommand, CommandCall } from '../src/shared/agentCommands.ts'
 import { commandReadTargets, patchFileTargets } from './agentFileTargets.ts'
-import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError } from './codexProtocol.ts'
+import { CODEX_CLIENT_INFO, CODEX_SIGN_IN_MESSAGE, codexAuthError, codexUsageFailure } from './codexProtocol.ts'
+import { classifyFailure, mergeFailure } from '../src/shared/agentFailure.ts'
 
 export class CodexAuthError extends Error {
   constructor() { super(CODEX_SIGN_IN_MESSAGE) }
@@ -99,6 +100,12 @@ export interface CodexAppServerTurn {
 }
 
 /** Native Codex stdio protocol. Process ownership and launch receipts stay in DeliveryRunner. */
+/** A Codex error with its structured usage-limit fact, when it has one; its text says the reset. */
+function usageOf(error: any): { failure?: import('../src/shared/agentFailure.ts').AgentFailure } {
+  const failure = mergeFailure(codexUsageFailure(error), classifyFailure(String(error?.message ?? '')))
+  return failure ? { failure } : {}
+}
+
 export class CodexAppServer {
   private nextId = 1
   private pending = new Map<number, Pending>()
@@ -283,11 +290,11 @@ export class CodexAppServer {
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
       if (codexAuthError(params.turn?.error)) this.reportAuthError()
-      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message })
+      else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message, ...usageOf(params.turn.error) })
       this.completion?.resolve(params.turn?.status ?? 'failed')
     } else if (message.method === 'error') {
       if (!params.willRetry && codexAuthError(params.error)) this.reportAuthError()
-      else this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.') })
+      else if (!params.willRetry || !codexUsageFailure(params.error)) this.turn.onEvent({ kind: 'error', text: String(params.error?.message ?? 'Codex reported an error.'), ...usageOf(params.error) })
     } else if (message.method === 'thread/tokenUsage/updated') {
       // `last` is the last inference, not the whole turn (which can make many calls).
       const usage = params.tokenUsage?.total ?? params.tokenUsage?.last
@@ -345,7 +352,7 @@ export class CodexAppServer {
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
       update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) })
     }
-    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status, diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
+    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status ?? (done ? 'completed' : 'inProgress'), diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
     if (item.type === 'mcpToolCall') {
       // What it was asked and what it answered, so the step can be opened.
       const answered = Array.isArray(item.result?.content) ? item.result.content.filter((part: any) => part?.type === 'text').map((part: any) => String(part.text ?? '')).join('\n') : ''
@@ -353,12 +360,12 @@ export class CodexAppServer {
       const output = (item.error?.message ? String(item.error.message) : answered).slice(0, 8000)
       update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status ?? (done ? item.error ? 'failed' : 'completed' : 'inProgress'), ...(input ? { input } : {}), ...(output ? { output } : {}) })
     }
-    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status })
+    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status ?? (done ? 'completed' : 'inProgress') })
     if (item.type === 'collabAgentToolCall') {
       const receivers = [...new Set<string>([...(item.receiverThreadIds ?? []), ...Object.keys(item.agentsStates ?? {})])]
       const targets = receivers.map((id: string) => `${this.agents.get(id) ?? id}${item.agentsStates?.[id]?.status ? ` (${item.agentsStates[id].status})` : ''}`).join(', ')
       const source = item.senderThreadId && item.senderThreadId !== this.threadId ? this.agents.get(item.senderThreadId) ?? item.senderThreadId : 'Main agent'
-      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status })
+      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status ?? (done ? 'completed' : 'inProgress') })
     }
     if (item.type === 'subAgentActivity') {
       const name = this.agents.get(item.agentThreadId) ?? item.agentPath ?? item.agentThreadId

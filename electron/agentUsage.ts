@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { spawn } from 'node:child_process'
 import { StringDecoder } from 'node:string_decoder'
-import type { DriverLauncher } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 import { CodexAppServer } from './codexAppServer.ts'
 import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsage, type ClientUsage } from '../src/shared/agentUsage.ts'
@@ -12,7 +12,8 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
  * Each client's plan limits for /usage, read the way it allows without
  * spending a request (src/shared/agentUsage.ts):
  *  - Claude Code: `claude -p "/usage"` (no turn, $0), checked on 2.1.322.
- *  - Antigravity: `agy -p "/usage" --output-format stream-json` (no turn), checked on 1.5.6.
+ *  - Antigravity: `agy usage --json` (no turn), checked on 1.5.22, with
+ *    fallback to `agy -p "/usage" --output-format stream-json` for older installs (1.5.6).
  *  - Codex: App Server account/rateLimits/read (no turn), checked on 0.162.1.
  *  - Devin and Cursor: their own /usage over ACP, only when the agent lists it
  *    (documented by both; not run on a real install here).
@@ -21,39 +22,55 @@ import { USAGE_ELSEWHERE, parseAntigravityUsage, parseClaudeUsage, parseCodexUsa
 
 type Launcher = DriverLauncher & { bundledNode?: boolean }
 
-const childEnv = (launcher: Launcher) => {
-  const env = { ...process.env }
+const childEnv = (launcher: Launcher, extra?: Readonly<Record<string, string>>) => {
+  const env = { ...process.env, ...extra }
   if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
   else delete env.ELECTRON_RUN_AS_NODE
   return env
 }
 
-/** Runs a client once and returns what it printed, or '' when it fails or takes too long. */
-function output(launcher: Launcher, args: string[], timeoutMs = 30_000): Promise<string> {
+/** Runs a client once and returns what it printed to stdout and stderr, or empty strings when it fails or takes too long. */
+function runOutput(launcher: Launcher, args: string[], timeoutMs = 30_000, extraEnv?: Readonly<Record<string, string>>): Promise<{ stdout: string; stderr: string }> {
   return new Promise(resolve => {
     const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-usage-'))
-    // No shell: the slash in "/usage" must reach the client as it is.
-    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'ignore'] })
-    const decoder = new StringDecoder('utf8')
-    let text = '', done = false
-    const finish = () => { if (done) return; done = true; clearTimeout(timer); child.kill(); resolve(text); fs.rm(cwd, { recursive: true, force: true }, () => {}) }
+    // No shell: slashes in arguments such as "/usage" must reach the client as they are.
+    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher, extraEnv), windowsHide: true, shell: false, stdio: ['ignore', 'pipe', 'pipe'] })
+    const outDecoder = new StringDecoder('utf8')
+    const errDecoder = new StringDecoder('utf8')
+    let stdout = '', stderr = '', done = false
+    const finish = () => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      stdout += outDecoder.end()
+      stderr += errDecoder.end()
+      child.kill()
+      resolve({ stdout, stderr })
+      fs.rm(cwd, { recursive: true, force: true }, () => {})
+    }
     const timer = setTimeout(finish, timeoutMs)
-    child.stdout?.on('data', chunk => { text += decoder.write(chunk); if (text.length > 1 << 20) finish() })
+    child.stdout?.on('data', chunk => { stdout += outDecoder.write(chunk); if (stdout.length + stderr.length > 1 << 20) finish() })
+    child.stderr?.on('data', chunk => { stderr += errDecoder.write(chunk); if (stdout.length + stderr.length > 1 << 20) finish() })
     child.on('error', finish)
     child.on('close', finish)
   })
 }
 
 async function claudeUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
-  const text = await output(launcher, ['-p', '/usage'])
-  const windows = parseClaudeUsage(text)
+  const { stdout } = await runOutput(launcher, ['-p', '/usage'])
+  const windows = parseClaudeUsage(stdout)
   return windows.length ? { state: 'read', windows, note: 'From Claude Code’s /usage.' }
     : { state: 'error', windows: [], note: 'Claude Code did not report its usage. Is it signed in?' }
 }
 
 async function antigravityUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
-  const windows = parseAntigravityUsage(await output(launcher, ['-p', '/usage', '--output-format', 'stream-json']))
-  return windows.length ? { state: 'read', windows, note: 'From Antigravity’s /usage.' }
+  const direct = await runOutput(launcher, ['usage', '--json'], 30_000, ANTIGRAVITY_CLI_ENV)
+  let windows = parseAntigravityUsage(direct.stdout)
+  if (!windows.length && /unexpected argument|unknown command|unrecognized/i.test(direct.stderr)) {
+    const legacy = await runOutput(launcher, ['-p', '/usage', '--output-format', 'stream-json'], 30_000, ANTIGRAVITY_CLI_ENV)
+    windows = parseAntigravityUsage(legacy.stdout)
+  }
+  return windows.length ? { state: 'read', windows, note: 'From Antigravity’s usage.' }
     : { state: 'error', windows: [], note: 'Antigravity did not report its usage. Is it signed in?' }
 }
 

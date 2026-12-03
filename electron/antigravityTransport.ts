@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentCommand } from '../src/shared/agentCommands.ts'
-import type { DriverLauncher } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
 
 /** Combine vendor catalogs; no model-family or client-identity guesses. */
@@ -55,7 +55,7 @@ export function antigravityRoute(models: ModelOption[], selected: string | undef
 export function inspectAntigravity(launcher: DriverLauncher, spawnProcess: typeof spawn = spawn): Promise<any> {
   return new Promise(resolve => {
     const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-agy-catalog-'))
-    const child = spawnProcess(launcher.command, [...launcher.args, 'acp'], { cwd, shell: false, windowsHide: true, env: { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['pipe', 'pipe', 'ignore'] })
+    const child = spawnProcess(launcher.command, [...launcher.args, 'acp'], { cwd, shell: false, windowsHide: true, env: { ...process.env, ...ANTIGRAVITY_CLI_ENV, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['pipe', 'pipe', 'ignore'] })
     let buffer = '', finished = false
     const decoder = new StringDecoder('utf8')
     let discovered: any

@@ -18,8 +18,14 @@
   transition: --drawings-inset var(--panel-enter);
 }
 .ambio-map-workspace { position: absolute; inset: 0; display: flex; overflow: hidden; }
-.ambio-code-workspace, .ambio-workspace-overlays {
+.ambio-code-workspace {
   position: absolute; inset: 0 var(--workbench-sidebar-inset, 0px) 0 0;
+}
+/* Notices over the workspace centre on what is visible: clear of the agent
+   panel and, on the map, of the properties panel and the session strip. */
+.ambio-workspace-overlays {
+  position: absolute;
+  inset: 0 calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px) + var(--session-strip-space, 0px)) 0 0;
 }
 .ambio-code-workspace { display: flex; overflow: hidden; }
 .ambio-code-workspace[hidden] { display: none; }
@@ -32,13 +38,34 @@
 @property --workbench-agent-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --workbench-terminal-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 .ambio-project-workbench {
-  --workbench-sidebar-inset: calc(var(--workbench-agent-visible-width) + var(--workbench-terminal-visible-width));
+  --workbench-agent-layout-width: var(--workbench-agent-visible-width);
+  --workbench-sidebar-inset: calc(var(--workbench-agent-layout-width) + var(--workbench-terminal-visible-width));
 }
 .ambio-project-workbench[data-sidebar-motion='enter'] {
   transition: --workbench-agent-visible-width var(--panel-enter), --workbench-terminal-visible-width var(--panel-enter);
 }
 .ambio-project-workbench[data-sidebar-motion='exit'] {
   transition: --workbench-agent-visible-width var(--panel-exit), --workbench-terminal-visible-width var(--panel-exit);
+}
+/* The properties panel docks beside the agent panel (or the window edge) and
+   takes its width from the map the same way: one animated value moves the
+   panel, the canvas edge, the map's controls and the session strip together.
+   It animates on <body>, not :root, so its animation never replaces the
+   agent panel's. */
+@property --detail-panel-progress { syntax: '<number>'; inherits: true; initial-value: 0; }
+body { --detail-panel-inset: calc(var(--detail-panel-width, 286px) * var(--detail-panel-progress)); }
+body[data-detail-panel-state='open'] {
+  --detail-panel-progress: 1;
+  animation: ambioDetailPanelIn var(--panel-enter) both;
+}
+body[data-detail-panel-state='closing'] {
+  --detail-panel-progress: 0;
+  animation: ambioDetailPanelOut var(--panel-exit) both;
+}
+@keyframes ambioDetailPanelIn { from { --detail-panel-progress: 0; } to { --detail-panel-progress: 1; } }
+@keyframes ambioDetailPanelOut { from { --detail-panel-progress: 1; } to { --detail-panel-progress: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  body[data-detail-panel-state] { animation: none; }
 }
 .ambio-workbench-sidebars {
   position: fixed; z-index: 181; top: var(--chrome-toolbar-height, 82px); right: 0; bottom: 0;
@@ -47,7 +74,7 @@
 .ambio-workbench-sidebar {
   position: relative; isolation: isolate; flex: none; width: var(--sidebar-visible-width);
 }
-.ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-visible-width); }
+.ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-layout-width); }
 .ambio-workbench-sidebar[data-sidebar='terminal'] { --sidebar-visible-width: var(--workbench-terminal-visible-width); }
 .ambio-workbench-sidebar__body {
   /* Anchor full-sized content to the leading edge. As its slot collapses
@@ -391,11 +418,41 @@
   cursor: pointer;
 }
 
+/* A switch, as on the MCP servers page, not the system's checkbox. */
 .ambio-settings__toggle input {
+  position: relative;
   width: 34px;
   height: 18px;
   flex: 0 0 auto;
-  accent-color: #2f5f56;
+  margin: 0;
+  border: 1px solid #8a948f;
+  border-radius: 9px;
+  background: #dcd9ce;
+  cursor: pointer;
+  appearance: none;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.ambio-settings__toggle input::before {
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #f7f6f1;
+  box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
+  content: '';
+  transition: transform 120ms ease;
+}
+
+.ambio-settings__toggle input:checked { border-color: #2f5f56; background: #2f5f56; }
+.ambio-settings__toggle input:checked::before { transform: translateX(16px); }
+.ambio-settings__toggle input:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .ambio-settings__toggle input,
+  .ambio-settings__toggle input::before { transition: none; }
 }
 
 .ambio-settings__button {

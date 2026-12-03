@@ -102,6 +102,12 @@ func Publish(ctx context.Context, path, remote, branch string) error {
 	return err
 }
 
+// Remote is one configured remote repository (name and fetch URL).
+type Remote struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+}
+
 // Remotes lists the repository's remote names.
 func Remotes(path string) ([]string, error) {
 	output, err := gitOutput(path, "remote")
@@ -115,6 +121,93 @@ func Remotes(path string) ([]string, error) {
 		}
 	}
 	return remotes, nil
+}
+
+// ListRemotes lists each configured remote with its fetch URL (falling back to
+// push URL when no fetch URL is present).
+func ListRemotes(path string) ([]Remote, error) {
+	output, err := gitOutput(path, "remote", "-v")
+	if err != nil {
+		return nil, err
+	}
+	remotes := []Remote{}
+	byName := map[string]int{}
+	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
+		if line == "" {
+			continue
+		}
+		name, rest, ok := strings.Cut(line, "\t")
+		if !ok {
+			continue
+		}
+		url := rest
+		isFetch := false
+		if trimmed, hadSuffix := strings.CutSuffix(rest, " (fetch)"); hadSuffix {
+			url, isFetch = trimmed, true
+		} else if trimmed, hadSuffix := strings.CutSuffix(rest, " (push)"); hadSuffix {
+			url = trimmed
+		}
+		name, url = strings.TrimSpace(name), strings.TrimSpace(url)
+		if name == "" {
+			continue
+		}
+		if index, seen := byName[name]; seen {
+			if isFetch {
+				remotes[index].URL = url
+			}
+			continue
+		}
+		byName[name] = len(remotes)
+		remotes = append(remotes, Remote{Name: name, URL: url})
+	}
+	return remotes, nil
+}
+
+// ValidRemoteName reports whether Git accepts name as a remote name.
+func ValidRemoteName(path, name string) bool {
+	if name == "" || strings.HasPrefix(name, "-") || strings.ContainsAny(name, " \t\r\n\x00/\\") {
+		return false
+	}
+	_, err := gitOutput(path, "check-ref-format", "refs/remotes/"+name+"/head")
+	return err == nil
+}
+
+// ValidRemoteURL reports whether url is safe to pass to git remote add / set-url.
+func ValidRemoteURL(rawURL string) bool {
+	return rawURL != "" && !strings.HasPrefix(rawURL, "-") && !strings.ContainsAny(rawURL, "\r\n\x00")
+}
+
+// AddRemote links a remote repository to the checkout.
+func AddRemote(ctx context.Context, path, name, rawURL string) error {
+	if !ValidRemoteName(path, name) {
+		return fmt.Errorf("%q is not a valid remote name", name)
+	}
+	if !ValidRemoteURL(rawURL) {
+		return errors.New("a valid remote URL is required")
+	}
+	_, err := writeGit(ctx, path, "", "remote", "add", name, rawURL)
+	return err
+}
+
+// SetRemoteURL updates an existing remote's URL.
+func SetRemoteURL(ctx context.Context, path, name, rawURL string) error {
+	if !ValidRemoteName(path, name) {
+		return fmt.Errorf("%q is not a valid remote name", name)
+	}
+	if !ValidRemoteURL(rawURL) {
+		return errors.New("a valid remote URL is required")
+	}
+	_, err := writeGit(ctx, path, "", "remote", "set-url", name, rawURL)
+	return err
+}
+
+// RemoveRemote unlinks a remote from the checkout's configuration.
+func RemoveRemote(ctx context.Context, path, name string) error {
+	if !ValidRemoteName(path, name) {
+		return fmt.Errorf("%q is not a valid remote name", name)
+	}
+	_, err := writeGit(ctx, path, "", "remote", "remove", name)
+	return err
 }
 
 // PublishRemote is where a branch without an upstream would be published: the

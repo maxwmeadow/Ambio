@@ -4,7 +4,10 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agen
 import { normalizeThinkingText, type ChatPart } from '../../shared/agentChat'
 import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
+import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import { AgentMessageContent } from './AgentMessageContent'
+import { ConnectorLogo } from './ConnectorLogo'
+import { hasConnectorLogo } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
@@ -96,15 +99,17 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
   const focus = useContext(FileStepFocusContext)
   const containsFocus = items.some(item => isFocusedStep(item, focus))
   useEffect(() => { if (containsFocus) setOpen(true) }, [focus, containsFocus])
-  const running = working ? items.findLast(isLiveStep) : undefined
+  const running = working
+    ? items.findLast(item => isLiveStep(item) && statusLabel(item.status ?? '') === 'running') ?? items.findLast(isLiveStep)
+    : undefined
   const summary = toolGroupSummary(items)
-  return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined}>
-    <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+  return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined} data-live={running ? 'true' : undefined}>
+    <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} data-running={running ? 'true' : undefined} onClick={() => setOpen(!open)}>
       <Chevron size={11} expanded={open} />
-      <span>{summary.title}</span>
+      <span className="ambio-turn__steps-title">{summary.title}</span>
       {running && !open
         ? <span className="ambio-turn__group-counts" data-live="true">{toolActivityLabel(projectPath(running.text, rootPath))}</span>
-        : summary.detail && <span className="ambio-turn__group-counts">{summary.detail}</span>}
+        : summary.detail && <span className="ambio-turn__group-counts" data-live={running ? 'true' : undefined}>{summary.detail}</span>}
     </button>
     {/* Closing eases the run shut instead of dropping everything below it at once. */}
     <div className="ambio-turn__step-reveal" data-open={open ? 'true' : undefined}><div>
@@ -203,19 +208,20 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
   const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
     : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''
+  const live = state === 'running' || state === 'waiting'
   const more = !!(item.input || item.output || item.diff)
   const line = <>
     <span className="ambio-turn__verb" data-badge={fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase()}>{verb}</span>
     <span className="ambio-turn__what">
       {tool.subagent !== undefined && <span className="ambio-turn__subagent" title="Done by a subagent">{tool.subagent || 'Subagent'}</span>}
-      <span className="ambio-turn__tool-name" data-live={state === 'running' ? 'true' : undefined} title={file ? named[0] : undefined}>{name}</span>
+      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={file ? named[0] : undefined}>{name}</span>
       {about && <span className="ambio-turn__target" title={about}>{about}</span>}
     </span>
     {state && <span className="ambio-turn__state" data-failed={failed || undefined}>{state}</span>}
   </>
-  if (!more) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool"><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
+  if (!more) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
   return <div ref={row} className="ambio-turn__tool-item" data-open={open || undefined}>
-    <button type="button" className="ambio-turn__tool" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="ambio-turn__tool" data-live={live ? 'true' : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Chevron size={10} expanded={open} />{line}
     </button>
     {open && <div className="ambio-turn__tool-detail">
@@ -226,13 +232,34 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   </div>
 }
 
+const isAmbioClient = (clientId: string) =>
+  clientId === 'ambio-chat' || clientId === 'chat-setup' || clientId.startsWith('chat:')
+
+/** Resolve a client id from a host id or display label for logo lookup. */
+export function resolveTurnClientId(hosts: readonly DeliveryHost[], raw?: string): string | undefined {
+  if (!raw) return undefined
+  return hosts.find(host => host.id === raw || host.label === raw)?.id ?? raw
+}
+
+/** Render the client's logo when bundled, or Ambio's generic agent icon otherwise. */
+export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientId?: string; className?: string }) {
+  if (clientId && (hasConnectorLogo(clientId) || isAmbioClient(clientId))) {
+    return <ConnectorLogo clientId={clientId} className={className} />
+  }
+  return <InboxIcon name="agent" size={16} />
+}
+
 /**
  * The turn's card: the agent's name, then its work streaming while it works,
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
   agent: string
+  /** The client, shown by its logo. */
+  clientId?: string
+  /** Inside something that already names the agent (a team's task): no card or heading of its own. */
+  bare?: boolean
   className?: string
   working: boolean
   stopped?: boolean
@@ -299,24 +326,24 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
   const workedFor = startedAt !== undefined && lastAt !== undefined ? elapsed(lastAt - startedAt) : ''
   const quietFor = lastAt ? now - lastAt : 0
   const waitingForUpdate = working && !answer && !stopping && quietFor > 60000 &&
-    !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live || item.kind === 'tool' && statusLabel(item.status ?? '') === 'waiting')
+    !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live)
   const summary = [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
   // The same disclosure stays mounted through the handoff, allowing its
   // live contents to fold closed instead of disappearing on completion.
   const hasWork = work.length > 0 || !!footer
   const showDisclosure = working || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
   const signIn = !working ? work.find(item => item.signIn)?.signIn : undefined
-  return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
-    <div className="ambio-inbox__reply-heading">
-      <InboxIcon name="agent" size={16} /><strong>{agent}</strong>
+  return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
+    {!bare && <div className="ambio-inbox__reply-heading">
+      <TurnLogo clientId={clientId} /><strong>{agent}</strong>
       {(working || stopped) && <span className="ambio-turn__working" role="status" title={waitingForUpdate ? `Last update ${elapsed(quietFor)} ago` : undefined}>{stopped ? 'Stopped' : stopping ? 'Stopping…' : waitingForUpdate ? 'Waiting for an update' : took ? `Working for ${took}` : 'Working'}</span>}
       {answer?.onCopy && !working && answerMode !== 'pending' && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
-    </div>
+    </div>}
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
-      <DisclosureSummary>{working ? 'Working…' : summary}</DisclosureSummary>
+      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span> : summary}</DisclosureSummary>
       <div ref={foldBody} className="ambio-turn__fold-body">
         <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
-        {working && !items.length && <p className="ambio-turn__starting">Starting…</p>}
+        {working && !items.length && <p className="ambio-turn__starting" data-live="true">Starting…</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
     </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
@@ -332,33 +359,41 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
  * it works, then folded above the reply. Without a run (an agent outside
  * Ambio replied) it is just the reply.
  */
-export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, onCopy, copied, details }: {
+export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry, onCopy, copied, details, bare }: {
   run?: DeliveryRun; hosts: DeliveryHost[]; events?: DeliveryEvent[]
   opening?: { hostId: string; startedAt: number }
   reply?: { agent: string; body: string }
   onRetry?: () => void; onCopy?: () => void; copied?: boolean
   details?: ReactNode
+  bare?: boolean
 }) {
   const [requestedAt] = useState(opening?.startedAt)
   const hostId = run?.hostId ?? opening?.hostId ?? reply?.agent ?? ''
-  const label = hosts.find(host => host.id === hostId)?.label ?? reply?.agent ?? hostId
+  const resolvedHost = hosts.find(host => host.id === hostId || host.label === hostId)
+  const label = resolvedHost?.label ?? reply?.agent ?? hostId
+  const clientId = resolvedHost?.id ?? (hostId || undefined)
   const working = run ? run.state === 'starting' || run.state === 'running' || run.state === 'stopping' : !!opening && !reply
   const lastAt = run ? events.reduce((latest, event) => Math.max(latest, event.at), run.startedAt) : undefined
   const wasStopped = !reply && run?.state === 'stopped'
-  const ended = run && !working && !reply && !wasStopped
+  // Out of usage is not an error: say when it resets and that Ambio continues then.
+  const outOfUsage = !working && !reply && run?.failure?.class === 'usage_limit' ? run.failure : undefined
+  const resumes = useResumeEntries(run?.workspaceId)
+  const plan = outOfUsage ? resumes.find(entry => entry.threadId === run?.threadId) : undefined
+  const ended = outOfUsage ? <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
+    : run && !working && !reply && !wasStopped
     ? run.state === 'completed' ? `${label} finished without replying.`
         : `${label} stopped without an answer.`
     : undefined
   const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
   // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
   // signing in, the person sends the message again from the composer.
-  const retry = onRetry && !signInHost && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
+  const retry = onRetry && !signInHost && !outOfUsage && <button type="button" className="ambio-inbox__turn-action" onClick={onRetry}>Try again</button>
   const footer = run && <>
     {run.usage && <small>{run.usage.scope === 'thread' ? 'Thread total: ' : ''}{run.usage.inputTokens.toLocaleString()} input, {run.usage.outputTokens.toLocaleString()} output tokens{run.usage.cachedInputTokens ? `, ${run.usage.cachedInputTokens.toLocaleString()} cached` : ''}</small>}
     {/* The raw log is for after the fact; while it works, the stream is the output. */}
     {!working && <button type="button" className="ambio-inbox__turn-link" onClick={() => window.ambio.showInFolder(run.logPath)}>Show output</button>}
   </>
-  return <AgentTurnCard agent={label} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
+  return <AgentTurnCard agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={details ? <>{footer}{details}</> : footer}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

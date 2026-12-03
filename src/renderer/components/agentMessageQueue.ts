@@ -10,9 +10,13 @@ export interface ChatTurnDraft {
   sheetId: string | null
   codeFitFileIds: string[]
   model?: string
+  /** A new conversation started with a team leads it. */
+  team?: string
+  /** Each team member's own access level, by client. */
+  teamAccess?: Record<string, AgentAccess>
 }
 
-export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command'> {
+export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport' | 'codexReview' | 'command' | 'team' | 'teamAccess'> {
   id: string
   note: string
   selection: string[]

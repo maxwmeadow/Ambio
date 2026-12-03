@@ -2,6 +2,11 @@ import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipbo
 import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
+import { ResumeScheduler } from './resumeScheduler'
+import { TeamEngine, TeamEndpoint } from './agentTeams'
+import { AMBIO_CHAT_CLIENT, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
+import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
+import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
 import { ClaudeSignIn } from './claudeSignIn'
 import { isAgentSignInHost, type AgentSignInHost } from '../src/shared/agentSignIn'
@@ -38,6 +43,7 @@ import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
+import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
 import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
@@ -47,7 +53,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -113,6 +119,14 @@ const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
   hostId => agentSignIn?.accountRejected(hostId))
 let agentChat: AgentChat | undefined
+/** Continues conversations by themselves when their usage resets (AGENT_TEAMS_PLAN §6.3). */
+let resumeScheduler: ResumeScheduler | undefined
+/** Teams: a lead that hands work to its agents (docs/AGENT_TEAMS_PLAN.md). */
+let teamEngine: TeamEngine | undefined
+let teamEndpoint: TeamEndpoint | undefined
+let teamEndpointUrl = ''
+/** Set by the team engine: resumes a team's lead or task its own way; undefined leaves it to the conversation. */
+let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
@@ -217,8 +231,12 @@ function saveRecentProjects(projects: ProjectConfig[]): void {
   if (app.isReady()) refreshApplicationMenu()
 }
 
+function userProjects(): ProjectConfig[] {
+  return loadRecentProjects().filter(project => project.id !== TUTORIAL_PROJECT_ID)
+}
+
 function recentForMenu(): Array<{ id: string; name: string; rootPath: string }> {
-  return loadRecentProjects()
+  return userProjects()
     .filter(project => !project.hiddenFromRecents)
     .sort((left, right) => (right.openedAt ?? 0) - (left.openedAt ?? 0))
     .slice(0, 10)
@@ -610,17 +628,18 @@ function startArchd(): void {
     archdProcess = null
     archdPortsConfirmed = false
     if (quitting) return
+    if (code !== 3) { handleArchdCrash(code); return }
     // Exit 3: another archd already holds this data folder (an agent started
     // one a moment earlier). Use it rather than treating this as a crash.
-    const running = code === 3 ? readDaemonFile() : null
-    if (running && processAlive(running.pid)) {
+    // A project opening meanwhile waits for this search (publishedArchdPorts).
+    archdPortPublication = findRunningDaemon().then(running => {
+      if (quitting) return
+      if (!running) { handleArchdCrash(code); return }
       console.log(`[main] archd pid ${running.pid} already owns the data folder; attaching`)
       attachedDaemon = running
       setArchdPorts(running.ports)
       watchAttachedDaemon()
-      return
-    }
-    handleArchdCrash(code)
+    })
   })
 
   console.log('[main] archd started, pid:', archdProcess.pid)
@@ -664,6 +683,43 @@ function processAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM'
   }
+}
+
+/** Ask a port which daemon answers there, as daemon.json would say. */
+async function daemonAt(api: number): Promise<RunningDaemon | null> {
+  try {
+    const response = await fetch(`http://127.0.0.1:${api}/api/daemon/info`, {
+      headers: { Authorization: `Bearer ${readDaemonToken()}` },
+      signal: AbortSignal.timeout(1500),
+    })
+    if (!response.ok) return null
+    const info = await response.json() as { pid?: unknown; version?: unknown; headless?: unknown; apiPort?: unknown; wsPort?: unknown; runtimePort?: unknown }
+    if (typeof info.pid !== 'number' || !processAlive(info.pid)) return null
+    const port = (value: unknown, fallback: number) => (typeof value === 'number' && value > 0 ? value : fallback)
+    return {
+      pid: info.pid, version: String(info.version ?? ''), headless: Boolean(info.headless),
+      ports: { api: port(info.apiPort, api), ws: port(info.wsPort, PREFERRED_PORTS.ws), runtime: port(info.runtimePort, PREFERRED_PORTS.runtime) },
+    }
+  } catch { return null }
+}
+
+/**
+ * The daemon holding the data folder. Its daemon.json can be missing or name
+ * a daemon that has gone (one that was killed, or a write that did not land);
+ * archd writes it again within a couple of seconds, and meanwhile the daemon
+ * usually answers on the default port.
+ */
+async function findRunningDaemon(timeoutMs = 6000): Promise<RunningDaemon | null> {
+  const deadline = Date.now() + timeoutMs
+  while (!quitting) {
+    const published = readDaemonFile()
+    if (published && processAlive(published.pid) && await daemonAnswers(published.ports)) return published
+    const answering = await daemonAt(PREFERRED_PORTS.api)
+    if (answering) return answering
+    if (Date.now() >= deadline) return null
+    await new Promise(resolve => setTimeout(resolve, 250))
+  }
+  return null
 }
 
 async function daemonAnswers(ports: ArchdPorts = archdPorts): Promise<boolean> {
@@ -800,7 +856,10 @@ function handleArchdCrash(code: number | null): void {
 
 async function publishedArchdPorts(): Promise<ArchdPorts | null> {
   await archdStartup
-  await archdPortPublication
+  // The spawned daemon may step aside for one already running; the search for
+  // that one replaces the publication being waited on.
+  let waited: Promise<void> | undefined
+  while (waited !== archdPortPublication) { waited = archdPortPublication; await waited }
   return archdPortsConfirmed ? archdPorts : null
 }
 
@@ -1152,6 +1211,11 @@ function setupIPC(): void {
     return changeHistory.versions(workspaceId, await focusedCheckout(workspaceId), historySource(source), path, previousPath as string | undefined)
   })
   agentChat = new AgentChat({
+    teamEndpoint: workspaceId => teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.projectToken(workspaceId) } : undefined,
+    teamLead: conversation => {
+      const found = teamEngine?.ofThread(conversation.workspaceId, `chat:${conversation.id}`)
+      return found && !found.task ? teamEngine!.leadBrief(found.session, { sessionArgument: true }) : undefined
+    },
     directory: chatDirectory,
     binary: app.isPackaged ? join(process.resourcesPath, 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode') : join(__dirname, '../agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'),
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
@@ -1165,6 +1229,18 @@ function setupIPC(): void {
       chatTurns.set(conversation.id, { historyId, sessionId: session.id })
     },
     turnEnded: (conversation, outcome, answer) => {
+      const teamThread = `chat:${conversation.id}`
+      const inTeam = !conversation.mappingAttemptId && !!teamEngine?.ofThread(conversation.workspaceId, teamThread)
+      if (inTeam) void teamEngine!.turnEnded(conversation.workspaceId, teamThread, {
+        state: outcome, ...(conversation.failure ? { failure: conversation.failure } : {}), ...(answer ? { answer } : {}), rootPath: conversation.rootPath,
+      }).then(handled => {
+        if (!handled && outcome === 'failed' && conversation.failure?.class === 'usage_limit') resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'team-lead', threadId: teamThread, client: 'ambio-chat', clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
+      }).catch(() => {})
+      if (!inTeam && outcome === 'failed' && conversation.failure?.class === 'usage_limit' && !conversation.mappingAttemptId) {
+        resumeScheduler?.schedule({ workspaceId: conversation.workspaceId, kind: 'chat', threadId: `chat:${conversation.id}`, client: 'ambio-chat',
+          clientLabel: 'Ambio chat', model: conversation.model, failure: conversation.failure, failedTurn: `${conversation.id}:${conversation.updatedAt}` })
+      }
+      sendAgentFileStep({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: `ended:${Date.now()}`, at: Date.now(), targets: [], agent: 'ambio-chat', ended: true })
       const turn = chatTurns.get(conversation.id)
       chatTurns.delete(conversation.id)
       if (!turn) return
@@ -1176,7 +1252,6 @@ function setupIPC(): void {
       if (response.status !== 200) throw failure('This mapping session is unavailable', response.body)
       return response.body as MappingBinding
     },
-    assertExternalIdle: root => deliveryRunner.assertRootAvailable(root),
   })
   const ensureChatIdle = () => { if (agentChat!.hasActive()) throw new Error('Stop active conversations before changing model services.') }
   let changingChatGPT = false
@@ -1247,18 +1322,34 @@ function setupIPC(): void {
     return chatgpt.state()
   }))
   chatGPTHandler('chatgpt:usage', () => shell.openExternal(CHATGPT_USAGE_URL))
+  /** Each team member's own access level, by client, as the renderer sent it. */
+  const memberAccess = (value: unknown): Record<string, string> => value && typeof value === 'object'
+    ? Object.fromEntries(Object.entries(value).filter(([client, level]) => client.length <= 100 && isAgentAccess(level)).slice(0, 20)) : {}
   const ensureChatReady = () => { if (changingChatGPT) throw new Error('Finish or cancel ChatGPT sign-in before sending another conversation.') }
   ipcMain.handle('chat:providers', () => chatProviders.list())
   ipcMain.handle('chat:provider-save', (_event, input: ChatProviderInput) => { ensureChatIdle(); return chatProviders.save(input) })
   ipcMain.handle('chat:provider-test', (_event, input: ChatProviderInput) => chatProviders.test(input))
   ipcMain.handle('chat:provider-remove', (_event, id: string) => { ensureChatIdle(); chatProviders.remove(id) })
-  ipcMain.handle('chat:delete', (_event, id: string) => agentChat!.remove(id))
+  ipcMain.handle('chat:delete', (_event, id: string) => { resumeScheduler?.cancelThread(`chat:${id}`); return agentChat!.remove(id) })
   ipcMain.handle('chat:list', async (_event, workspaceId: string, mappingAttemptId?: string) => { if (mappingAttemptId || agentChat!.needsMappingRecovery(workspaceId)) await recoverMappingAttempts(workspaceId); return agentChat!.list(workspaceId) })
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
   ipcMain.handle('chat:cached', (_event, id: string) => agentChat!.cached(id))
-  ipcMain.handle('chat:send', (_event, input: ChatSendInput) => { ensureChatReady(); return agentChat!.send(input) })
-  ipcMain.handle('chat:stop', (_event, id: string) => agentChat!.stop(id))
+  ipcMain.handle('chat:send', (_event, input: ChatSendInput) => {
+    ensureChatReady(); resumeScheduler?.cancelThread(`chat:${input?.conversationId}`)
+    // A conversation started with a team leads it from its first message.
+    if (typeof input?.team === 'string' && input.team) {
+      const conversation = agentChat!.cached(input.conversationId).conversation
+      teamEngine?.bindLead(conversation.workspaceId, `chat:${conversation.id}`, input.team, { memberAccess: memberAccess(input.teamAccess) })
+    }
+    return agentChat!.send(input)
+  })
+  ipcMain.handle('chat:stop', async (_event, id: string) => {
+    resumeScheduler?.cancelThread(`chat:${id}`)
+    const conversation = agentChat!.cached(id).conversation
+    await teamEngine?.stopAll(conversation.workspaceId, `chat:${id}`)
+    return agentChat!.stop(id)
+  })
   ipcMain.handle('chat:approve', (_event, id: string, requestId: string, allow: boolean) => { if (typeof allow !== 'boolean') throw new Error('Invalid approval.'); return agentChat!.approve(id, requestId, allow) })
   ipcMain.handle('chat:answer', (_event, id: string, requestId: string, answers: string[][] | null) => agentChat!.answer(id, requestId, answers))
   // Open a project directory - returns config only; the renderer registers it via REST.
@@ -1289,7 +1380,8 @@ function setupIPC(): void {
       throw new Error('Choose or import the project folder first.')
     }
     // Opening a project is the clearest signal it is recent again.
-    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: false })
+    const isTutorial = registered.id === TUTORIAL_PROJECT_ID
+    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: isTutorial })
     upsertRecentProject(currentConfig)
     fs.mkdirSync(DATA_DIR, { recursive: true })
     fs.writeFileSync(
@@ -1300,7 +1392,9 @@ function setupIPC(): void {
     // daemon does not support the old open:project stdin command.
     activeProject = currentConfig
     // The OS recent list (macOS Recent Items, Windows recent documents).
-    try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    if (!isTutorial) {
+      try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    }
     return currentConfig
   })
 
@@ -1528,9 +1622,9 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:list-recent', () => Promise.all(userProjects().map(readRecentProjectDiskState)))
   ipcMain.handle('project:get-recent', (_event, projectId: string) => {
-    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    const project = userProjects().find(candidate => candidate.id === projectId)
     return project ? readRecentProjectDiskState(project) : null
   })
 
@@ -1795,6 +1889,37 @@ function setupIPC(): void {
     if (existing) updateRegistryProject(id, () => next)
     else upsertRecentProject(next)
     return refreshProjectDiskState(next)
+  })
+
+  // The Getting Started tutorial project (electron/tutorialProject.ts): opened,
+  // and installed on first use, from the copy that ships with Ambio.
+  let tutorialInstall: Promise<Awaited<ReturnType<typeof openTutorialProject>>> | undefined
+  ipcMain.handle('tutorial:open', async (_event, fresh?: boolean) => {
+    if (tutorialInstall) return tutorialInstall
+    if (!(await publishedArchdPorts())) throw new Error('Ambio’s local map service is unavailable.')
+    if (tutorialInstall) return tutorialInstall
+    const resources = app.isPackaged ? join(process.resourcesPath, 'tutorial') : join(app.getAppPath(), 'resources', 'tutorial')
+    const existing = loadRecentProjects().find(project => project.id === TUTORIAL_PROJECT_ID)
+    tutorialInstall = openTutorialProject({
+      resources,
+      // Ambio's app-data folder, not ~/.ambio: agents may work on Harbor, and
+      // they are told never to read Ambio's own data.
+      destination: join(app.getPath('userData'), 'Tutorial', 'Harbor'),
+      archd: archdJson,
+      existing,
+      removeMap: async () => {
+        await removeProjectData({ projectId: TUTORIAL_PROJECT_ID, dataDir: DATA_DIR, apiPort: archdPorts.api,
+          request: (input, init) => fetch(input, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${readDaemonToken()}` } }),
+        })
+      },
+      register: config => {
+        if (loadRecentProjects().some(project => project.id === config.id)) updateRegistryProject(config.id, () => config)
+        else upsertRecentProject(config)
+        return refreshProjectDiskState(config)
+      },
+    }, fresh === true)
+    try { return await tutorialInstall }
+    finally { tutorialInstall = undefined }
   })
 
   // Send a mutation intent to archd
@@ -2067,8 +2192,13 @@ function setupIPC(): void {
     if (typeof workspaceId !== 'string' || typeof key !== 'string' || !loadRecentProjects().some(project => project.id === workspaceId)) return []
     return deliveryRunner.events(workspaceId, key, typeof after === 'number' && after > 0 ? Math.floor(after) : 0)
   })
-  ipcMain.handle('agent:delivery-stop', (_event, workspaceId: string, key: string) => {
+  ipcMain.handle('agent:delivery-stop', async (_event, workspaceId: string, key: string) => {
     if (typeof workspaceId !== 'string' || typeof key !== 'string') throw new Error('Invalid agent run.')
+    const run = deliveryRunner.list(workspaceId).find(item => item.key === key)
+    if (run?.threadId) {
+      resumeScheduler?.cancel(workspaceId, run.threadId)
+      await teamEngine?.stopAll(workspaceId, run.threadId)
+    }
     return deliveryRunner.stop(workspaceId, key)
   })
   ipcMain.handle('agent:mapping-continue', (_event, workspaceId: string, key: string) => {
@@ -2081,7 +2211,7 @@ function setupIPC(): void {
   })
   // One bootstrap per attempt: retries must not rotate a live agent's credential.
   const mappingLaunches = new Map<string, Promise<unknown>>()
-  const deliver = async (request: DeliveryRequest) => {
+  const deliver = async (request: DeliveryRequest, origin: { resume?: boolean; team?: { sessionId: string; taskId?: string } } = {}) => {
     if (!request || ![request.workspaceId, request.messageId, request.hostId].every(value => typeof value === 'string' && value.length > 0 && value.length <= 256)) throw new Error('Invalid work-order destination.')
     const project = loadRecentProjects().find(item => item.id === request.workspaceId)
     if (!project || !fs.existsSync(project.rootPath)) throw new Error('This project is unavailable. Open or relocate it before sending work.')
@@ -2124,6 +2254,14 @@ function setupIPC(): void {
       // Where the run works: a conversation keeps the worktree it started in;
       // a new one asked for its own worktree gets one from archd.
       const conversation = typeof body.threadId === 'string' && body.threadId ? body.threadId : request.messageId
+      // A turn the person sent replaces any continuation planned for this conversation.
+      if (!origin.resume && !mapping) resumeScheduler?.cancel(project.id, conversation)
+      // A conversation started with a team leads it; a team's own turns carry their link.
+      if (request.team && !mapping && !origin.team) teamEngine?.bindLead(project.id, conversation, request.team, { ...(request.access ? { access: request.access } : {}), memberAccess: memberAccess(request.teamAccess) })
+      const teamOf = mapping ? undefined : teamEngine?.ofThread(project.id, conversation)
+      const leadSession = teamOf && !teamOf.task ? teamOf.session : undefined
+      const teamLink = origin.team ?? (teamOf ? { sessionId: teamOf.session.id, ...(teamOf.task ? { taskId: teamOf.task.id } : {}) } : undefined)
+      const teamAccess = leadSession && teamEndpoint && teamEndpointUrl ? { url: teamEndpointUrl, token: teamEndpoint.tokenFor(leadSession) } : undefined
       const antigravity = request.hostId === 'antigravity-cli'
       const prior = antigravity ? deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.hostId === request.hostId).sort((a, b) => b.startedAt - a.startedAt)[0] : undefined
       const models = antigravity ? antigravityCatalog.read(target.launcher!).models : []
@@ -2150,7 +2288,6 @@ function setupIPC(): void {
         if (made.status !== 200 || typeof made.body?.path !== 'string') throw failure('Ambio could not make a worktree for this agent', made.body)
         workPath = made.body.path
       }
-      agentChat?.assertRootAvailable(project.rootPath)
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
       const driver = agentDriver(request.hostId, chosen?.transport)
@@ -2163,19 +2300,24 @@ function setupIPC(): void {
       const held = mapping ? undefined : await holdTurn(project.id, request.messageId, request.hostId, `ambio-run:${request.hostId}:${request.messageId}:${revision}`)
       // The turn's work session, opened and closed by Ambio.
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
-      const freshPrompt = held ? directTurnPrompt(held.request, { withConversation: true, title: true }) : prompt
+      // A lead's fresh session is told it leads a team; a continued one already knows (AGENT_TEAMS_PLAN §7.4).
+      const leadBrief = leadSession ? `${teamEngine!.leadBrief(leadSession)}\n\n` : ''
+      const freshPrompt = held ? `${leadBrief}${directTurnPrompt(held.request, { withConversation: true, title: true })}` : prompt
       if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false, title: true }) : freshPrompt
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
       // Antigravity's print route always runs with full access, so only that level is honoured there.
       const honoured = driver?.access ?? (antigravity ? ['full'] : undefined)
+      // A team's task runs at its agent's own level, or the most its route offers below it; never above.
+      const stepped = origin.team?.taskId && isAgentAccess(request.access) && honoured && !honoured.includes(request.access) ? accessAtMost(request.access, honoured) : undefined
+      if (stepped) request = { ...request, access: stepped }
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
       // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, cwd: workPath, mapping, ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
@@ -2203,7 +2345,7 @@ function setupIPC(): void {
         ...(attachments.length ? { attachments } : {}),
         ...(command ? { command } : {}),
         mcpServers: [
-          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, request.messageId, mapping)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
+          (spec => ({ name: 'ambio', command: spec.command, args: [...spec.args, `--ambio-host=${request.hostId}`], env: Object.entries(mcpEnvironment(request.hostId, project.id, threadId, mapping, teamAccess)).map(([name, value]) => ({ name, value })) }))(mcpLaunchSpec()),
           // ACP agents offer the model only the servers named here (Antigravity
           // CLI 1.5.6 connects to the ones in its own config but does not list
           // their tools), so Ambio tools goes in too. Mapping uses only Ambio.
@@ -2221,6 +2363,8 @@ function setupIPC(): void {
         agent: target.label, ...(turn.model ? { model: turn.model } : {}), ownCheckout: workPath !== project.rootPath,
       })
       const endHistory = (state: DeliveryRun['state'], answer = '') => {
+        // The agent's cursor on the map says it is done and leaves.
+        sendAgentFileStep({ workspaceId: project.id, threadId, itemId: `ended:${request.messageId}`, at: Date.now(), targets: [], agent: request.hostId, ended: true, rootPath: workPath })
         void changeHistory.end(project.id, historyId, state === 'completed' ? 'completed' : state === 'stopped' ? 'stopped' : state === 'interrupted' ? 'interrupted' : 'failed')
         void turnSessions.close(project.id, opened.id, state === 'completed' ? answer || 'Finished.' : state === 'stopped' ? 'Stopped.' : state === 'interrupted' ? 'Cut off.' : 'Failed.')
       }
@@ -2228,6 +2372,7 @@ function setupIPC(): void {
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
+        team: teamLink,
         codexTransport,
         ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
         ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
@@ -2235,6 +2380,23 @@ function setupIPC(): void {
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
           const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.
+          const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, {
+            state: ended.state === 'interrupted' ? 'interrupted' : ended.state === 'launch-failed' ? 'launch-failed' : ended.state === 'completed' ? 'completed' : ended.state === 'stopped' ? 'stopped' : 'failed',
+            ...(ended.failure ? { failure: ended.failure } : {}), answer: answer ?? turnAnswer(events),
+            filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
+            rootPath: workPath,
+          }).catch(() => false) : undefined
+          if (teamEnded) void teamEnded.then(handled => {
+            if (!handled && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !teamLink?.taskId) {
+              resumeScheduler?.schedule({ workspaceId: project.id, kind: 'team-lead', threadId, client: request.hostId, clientLabel: target.label, ...(turn.model ? { model: turn.model } : {}), ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
+            }
+          })
+          if (!teamLink && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
+            resumeScheduler?.schedule({ workspaceId: project.id, kind: 'cli', threadId, client: request.hostId, clientLabel: target.label,
+              ...(turn.model ? { model: turn.model } : {}), ...(ended.thinking ? { thinking: ended.thinking } : {}),
+              ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
+          }
           endHistory(ended.state, answer)
           return held?.settle(answer)
         } } : {}),
@@ -2242,7 +2404,7 @@ function setupIPC(): void {
       // A launch that never ran, or a run that had already happened, records nothing new.
       if (!['starting', 'running'].includes(run.state)) endHistory(run.state)
       if (run.state === 'launch-failed') await held?.settle(undefined)
-      return { detail: run.detail, run }
+      return { detail: run.detail, run, ...(stepped ? { access: stepped } : {}) }
       } catch (error) {
         void changeHistory.end(project.id, historyId, 'failed')
         void turnSessions.close(project.id, opened.id, 'Failed.')
@@ -2262,6 +2424,140 @@ function setupIPC(): void {
       throw error
     }
   }
+  /** A new turn in the same conversation, as if the person had sent it. */
+  const continueConversation = async (entry: ResumeEntry) => {
+    if (entry.kind === 'chat') {
+      ensureChatReady()
+      await agentChat!.send({ conversationId: entry.threadId.slice('chat:'.length), text: RESUME_MESSAGE, mode: 'build', ...(entry.model ? { model: entry.model } : {}) })
+      return
+    }
+    const messageId = resumeId()
+    const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: entry.workspaceId, note: RESUME_MESSAGE, selection: '[]', threadId: entry.threadId, deliveryMode: 'addressed' }) })
+    if (sent.status !== 200 && sent.status !== 201) throw failure('Could not continue the conversation', sent.body)
+    await deliver({ workspaceId: entry.workspaceId, messageId, hostId: entry.client, ...(entry.model ? { model: entry.model } : {}), ...(entry.thinking ? { thinking: entry.thinking } : {}), ...(entry.access ? { access: entry.access as DeliveryRequest['access'] } : {}) }, { resume: true })
+  }
+  resumeScheduler = new ResumeScheduler({
+    file: join(CONFIG_DIR, 'resume.json'),
+    resume: entry => teamResume?.(entry) ?? continueConversation(entry),
+    usage: async hostId => {
+      const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+      return target ? clientUsage(target.id, target.label, target.launcher) : undefined
+    },
+    working: entry => entry.kind === 'chat'
+      ? ['working', 'waiting'].includes(agentChat?.cached(entry.threadId.slice('chat:'.length)).conversation.state ?? '')
+      : deliveryRunner.list(entry.workspaceId).some(run => run.threadId === entry.threadId && ['starting', 'running', 'stopping'].includes(run.state)),
+    changed: state => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('resume:changed', state) },
+  })
+  // ─── Teams (docs/AGENT_TEAMS_PLAN.md) ──────────────────────────────────────
+  const clientLabel = (client: string) => client === AMBIO_CHAT_CLIENT ? 'Ambio chat' : CLI_CLIENTS.find(item => item.id === client)?.label.replace(/ CLI$/, '') ?? client
+  const memberName = (member: TeamMember) => {
+    const connection = member.client === AMBIO_CHAT_CLIENT && member.connection ? chatProviders.list().find(item => item.id === member.connection)?.name : undefined
+    return `${clientLabel(member.client)}${connection ? ` (${connection})` : ''}${member.model ? `, ${member.model}` : ''}`
+  }
+  const usageCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof clientUsage>> | undefined> }>()
+  const activeRuns = (workspaceId: string, threadId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId && ['starting', 'running', 'stopping'].includes(run.state))
+  const chatIdOf = (threadId: string) => threadId.startsWith('chat:') ? threadId.slice('chat:'.length) : undefined
+  teamEngine = new TeamEngine(CONFIG_DIR, {
+    startTurn: async input => {
+      const member = input.member
+      if (member.client === AMBIO_CHAT_CLIENT) {
+        ensureChatReady()
+        let id = input.threadId ? chatIdOf(input.threadId) : undefined
+        if (!id) {
+          if (!member.connection) throw new Error('This team member uses Ambio chat without a connection.')
+          id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
+          nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
+        }
+        await agentChat!.send({ conversationId: id, text: input.text, mode: 'build', ...(member.model ? { model: member.model } : {}) })
+        return { threadId: `chat:${id}` }
+      }
+      // A new conversation is named by its first message: archd takes a turn
+      // on another thread only when that thread already exists.
+      const messageId = resumeId()
+      const threadId = input.threadId ?? messageId
+      const sent = await archdJson('/api/canvas/send', { method: 'POST', body: JSON.stringify({ id: messageId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId, deliveryMode: 'addressed' }) })
+      if (sent.status !== 200 && sent.status !== 201) throw failure('Could not start the task', sent.body)
+      try {
+        const result = await deliver({
+          workspaceId: input.workspaceId, messageId, hostId: member.client,
+          ...(member.model ? { model: member.model } : {}), ...(member.thinking ? { thinking: member.thinking } : {}),
+          ...(input.access ? { access: input.access as DeliveryRequest['access'] } : {}), ...(input.where ? { where: input.where } : {}),
+        }, { resume: true, team: input.team })
+        return { threadId, runKey: result.run.key, ...('access' in result && result.access ? { access: result.access } : {}) }
+      } catch (error) {
+        // A request no agent took is withdrawn, so it does not wait in the conversations as if someone were on it.
+        await archdJson('/api/canvas/cancel', { method: 'POST', body: JSON.stringify({ workspaceId: input.workspaceId, msgId: messageId }) }).catch(() => {})
+        throw error
+      }
+    },
+    steer: async (workspaceId, threadId, text) => {
+      if (chatIdOf(threadId)) return false
+      const run = activeRuns(workspaceId, threadId).find(item => item.canSteer)
+      if (!run) return false
+      await deliveryRunner.steer(workspaceId, run.key, text)
+      return true
+    },
+    working: (workspaceId, threadId) => {
+      const chatId = chatIdOf(threadId)
+      if (chatId) { try { return ['working', 'waiting'].includes(agentChat!.cached(chatId).conversation.state) } catch { return false } }
+      return activeRuns(workspaceId, threadId).length > 0
+    },
+    stop: async (workspaceId, threadId) => {
+      const chatId = chatIdOf(threadId)
+      if (chatId) { await agentChat!.stop(chatId).catch(() => {}); return }
+      for (const run of activeRuns(workspaceId, threadId)) await deliveryRunner.stop(workspaceId, run.key).catch(() => {})
+    },
+    available: member => member.client === AMBIO_CHAT_CLIENT
+      ? chatProviders.list().some(item => item.id === member.connection)
+      : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available),
+    usage: client => {
+      if (client === AMBIO_CHAT_CLIENT) return Promise.resolve(undefined)
+      // A /usage reading can start the client; one every few minutes is plenty.
+      const cached = usageCache.get(client)
+      if (cached && Date.now() - cached.at < 5 * 60_000) return cached.value
+      const target = availableTargets().find(host => host.id === client && host.route === 'run' && host.available)
+      const value = target ? clientUsage(target.id, target.label, target.launcher).catch(() => undefined) : Promise.resolve(undefined)
+      usageCache.set(client, { at: Date.now(), value })
+      return value
+    },
+    name: memberName,
+    changed: (workspaceId, sessions) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('team-sessions:changed', { workspaceId, sessions }) },
+    teamsChanged: teams => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('teams:changed', teams) },
+  }, () => new Set([...CLI_CLIENTS.map(client => client.id), AMBIO_CHAT_CLIENT]))
+  // A lead whose Ambio server comes from its client's own settings finds the
+  // endpoint through a file and is matched to its running turn by client and folder.
+  const within = (child: string, parent: string) => {
+    const key = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+    return key(child) === key(parent) || key(child).startsWith(`${key(parent)}/`)
+  }
+  teamEndpoint = new TeamEndpoint(teamEngine, {
+    discoveryFile: join(CONFIG_DIR, 'team-endpoint.json'),
+    findLead: (host, cwd) => {
+      // Only when this client has exactly one turn running in this folder and it
+      // is a lead's: a task of the same client there must never get the lead's token.
+      const workspaces = new Set(teamEngine!.leadSessions().map(session => session.workspaceId))
+      const running = [...workspaces].flatMap(workspaceId => deliveryRunner.list(workspaceId))
+        .filter(run => run.hostId === host && ['starting', 'running', 'stopping'].includes(run.state) && within(cwd, run.rootPath))
+      if (running.length !== 1) return undefined
+      const found = running[0].threadId ? teamEngine!.ofThread(running[0].workspaceId, running[0].threadId) : undefined
+      return found && !found.task ? found.session : undefined
+    },
+  })
+  app.on('will-quit', () => teamEndpoint?.stop())
+  void teamEndpoint.start().then(url => { teamEndpointUrl = url }).catch(() => {})
+  // Tasks waiting for a usage reset are looked at every minute (AGENT_TEAMS_PLAN §6.3).
+  setInterval(() => { void teamEngine?.resumeWaiting().catch(() => {}) }, 60_000).unref()
+  ipcMain.handle('teams:list', () => teamEngine!.list())
+  ipcMain.handle('teams:save', (_event, team: AgentTeam) => teamEngine!.save(team))
+  ipcMain.handle('teams:remove', (_event, id: unknown) => { if (typeof id === 'string') teamEngine!.remove(id) })
+  ipcMain.handle('team-sessions:list', (_event, workspaceId: unknown) => typeof workspaceId === 'string' ? teamEngine!.snapshot(workspaceId) : [])
+  ipcMain.handle('team-task:cancel', (_event, sessionId: unknown, taskId: unknown) => { if (typeof sessionId !== 'string') throw new Error('Invalid team.'); return teamEngine!.cancel(sessionId, taskId) })
+  ipcMain.handle('team-task:send', (_event, sessionId: unknown, taskId: unknown, message: unknown) => { if (typeof sessionId !== 'string') throw new Error('Invalid team.'); return teamEngine!.send(sessionId, taskId, message) })
+
+  ipcMain.handle('resume:state', (_event, workspaceId?: string) => ({ enabled: resumeScheduler!.enabled, entries: resumeScheduler!.list(typeof workspaceId === 'string' ? workspaceId : undefined) }))
+  ipcMain.handle('resume:set-enabled', (_event, enabled: unknown) => { if (typeof enabled !== 'boolean') throw new Error('Invalid setting.'); resumeScheduler!.setEnabled(enabled) })
+  ipcMain.handle('resume:now', (_event, id: unknown) => { if (typeof id !== 'string') throw new Error('Invalid id.'); return resumeScheduler!.continueNow(id) })
+  ipcMain.handle('resume:cancel', (_event, id: unknown) => { if (typeof id === 'string') resumeScheduler!.cancelId(id) })
   ipcMain.handle('agent:deliver', (_event, request: DeliveryRequest) => {
     if (!request?.mappingAttemptId) return deliver(request)
     const id = request.mappingAttemptId
@@ -2584,20 +2880,32 @@ function setupIPC(): void {
     return mainWindow?.isMaximized() ?? false
   })
 
-  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
-    if (mainWindow && !mainWindow.isDestroyed() && process.platform === 'win32') {
-      try {
-        // Reserve the bottom 2px for the title bar's underline (highlight + border)
-        // so the native caption overlay does not paint over them on Windows.
-        mainWindow.setTitleBarOverlay({
-          color: '#26332f',
-          symbolColor: '#f2f1eb',
-          height: Math.max(0, height - 2),
-        })
-      } catch {
-        // Ignore if unsupported
-      }
+  // Windows draws the window controls itself, outside the page, so a dimmed
+  // page (the Getting Started tour) has to dim them here to match.
+  let titleBarHeight = 32
+  let titleBarDimmed = false
+  const applyTitleBarOverlay = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return
+    try {
+      mainWindow.setTitleBarOverlay(titleBarDimmed
+        // #26332f and #f2f1eb under the tour's rgba(14, 19, 17, 0.58).
+        ? { color: '#18201e', symbolColor: '#6e706d', height: titleBarHeight }
+        : { color: '#26332f', symbolColor: '#f2f1eb', height: titleBarHeight })
+    } catch {
+      // Ignore if unsupported
     }
+  }
+
+  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
+    // Reserve the bottom 2px for the title bar's underline (highlight + border)
+    // so the native caption overlay does not paint over them on Windows.
+    titleBarHeight = Math.max(0, height - 2)
+    applyTitleBarOverlay()
+  })
+
+  ipcMain.handle('window:set-title-bar-dimmed', (_event, dimmed: boolean) => {
+    titleBarDimmed = dimmed === true
+    applyTitleBarOverlay()
   })
 }
 
@@ -2670,8 +2978,9 @@ that belong to it.
 **How to work.** Start from the file tree only to orient yourself. Then READ.
 Open entry points, the largest files, anything whose name suggests it
 coordinates others. Do not infer from filenames - a file called utils.ts may be
-the core of a system. Do not begin from the systems already on the map: those
-were named automatically from word frequency and describe nothing.
+the core of a system. When a boundary is unclear, inspect imports and calls.
+Use Ambio’s get_architecture scope unclassified for file IDs and neighbors
+for a specific file’s links.
 
 **Submit it incrementally** with Ambio's \`edit_systems\` tool. Call
 \`begin_session\` once, then \`add_chunk\` for small groups of systems with a

@@ -40,11 +40,13 @@ type MeaningChange struct {
 	ToLabel      string   `json:"toLabel,omitempty"`
 	FileIDs      []string `json:"fileIds,omitempty"`
 	FileLabels   []string `json:"fileLabels,omitempty"`
-	Actor        string   `json:"actor"`
-	Agent        string   `json:"agent,omitempty"`
-	SessionID    string   `json:"sessionId,omitempty"`
-	TS           int64    `json:"ts"`
-	EventIDs     []int64  `json:"eventIds"`
+	// SystemIDs are the systems an ungroup moved up a level.
+	SystemIDs []string `json:"systemIds,omitempty"`
+	Actor     string   `json:"actor"`
+	Agent     string   `json:"agent,omitempty"`
+	SessionID string   `json:"sessionId,omitempty"`
+	TS        int64    `json:"ts"`
+	EventIDs  []int64  `json:"eventIds"`
 	// Undoable is false for changes Ambio cannot reverse from the review
 	// (a restored system, or a change with conflicting sessions).
 	Undoable bool `json:"undoable"`
@@ -72,6 +74,8 @@ type meaningDetail struct {
 	ParentName     string  `json:"parentName"`
 	// MovedFileIDs are the files a merge or ungroup moved.
 	MovedFileIDs []string `json:"movedFileIds"`
+	// MovedSystemIDs are the systems an ungroup moved up a level.
+	MovedSystemIDs []string `json:"movedSystemIds"`
 }
 
 func parseMeaning(ev db.StructuralEvent) meaningDetail {
@@ -211,8 +215,9 @@ func (m *meaningAccumulator) add(ev db.StructuralEvent) bool {
 			Kind: kind, SubjectID: ev.SubjectID, SubjectLabel: ev.SubjectLabel,
 			ToID: ev.ObjectID, ToLabel: ev.ObjectLabel, Undoable: true,
 		}
-		if kind == "merged" {
-			change.FileIDs = detail.MovedFileIDs
+		change.FileIDs = detail.MovedFileIDs
+		if kind == "ungrouped" {
+			change.SystemIDs = detail.MovedSystemIDs
 		}
 		m.touch(change, ev, detail)
 		m.others = append(m.others, change)
@@ -395,10 +400,15 @@ func meaningClaim(change MeaningChange) Claim {
 		focus = append(focus, change.ToID)
 	case "ungrouped":
 		kind = ClaimUngrouped
-		if change.ToID == "" {
-			title = fmt.Sprintf("%s ungrouped; its contents moved to the top level", change.SubjectLabel)
-		} else {
-			title = fmt.Sprintf("%s ungrouped into %s", change.SubjectLabel, systemLabel(change.ToLabel, change.ToID))
+		switch {
+		case len(change.FileIDs)+len(change.SystemIDs) == 0:
+			title = fmt.Sprintf("%s removed", change.SubjectLabel)
+		case change.ToID == "":
+			title = fmt.Sprintf("%s removed; its contents moved to the top level", change.SubjectLabel)
+		default:
+			title = fmt.Sprintf("%s removed; its contents moved into %s", change.SubjectLabel, systemLabel(change.ToLabel, change.ToID))
+		}
+		if change.ToID != "" {
 			focus = append(focus, change.ToID)
 		}
 	}

@@ -38,6 +38,13 @@ merges the two macOS update manifests into one `latest-mac.yml`. A manual run
 (`workflow_dispatch`) builds the same artifacts without publishing, for a dry
 run.
 
+`npm run package -- --dir --publish never` produces an unpacked bundle for
+local inspection. Check that `app.asar` contains the compiled app and its
+runtime dependencies. Check the external `adapters/` and `agent/` resources
+and look for stray checkout files or duplicate OpenCode binaries in the archive.
+For local content inspection on Windows without symlink privileges, add
+`--config.win.signAndEditExecutable=false`.
+
 ## Review the draft
 
 - Every platform's installer is attached, plus `latest.yml`,

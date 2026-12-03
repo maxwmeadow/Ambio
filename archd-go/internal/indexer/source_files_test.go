@@ -93,14 +93,3 @@ func TestDocumentationCannotBecomeArchitectureMembership(t *testing.T) {
 		t.Fatalf("documentation membership error = %v", err)
 	}
 }
-
-func TestClusterScopeExcludesDocumentation(t *testing.T) {
-	files := []db.File{
-		{ID: "source", RelPath: "main.go", Language: "go"},
-		{ID: "docs", RelPath: "README.md", Language: "markdown"},
-	}
-	managed, _ := clusterScope(files, nil)
-	if len(managed) != 1 || managed[0].ID != "source" {
-		t.Fatalf("classifier-managed files = %#v, want source only", managed)
-	}
-}

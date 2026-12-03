@@ -83,6 +83,12 @@ export const AGENT_ACCESS: { id: AgentAccess; label: string; hint: string }[] = 
 
 export const isAgentAccess = (value: unknown): value is AgentAccess => AGENT_ACCESS.some(level => level.id === value)
 
+/** The most an agent offers without going above a level: how a team's task runs when its route lacks its agent's chosen level. */
+export function accessAtMost(ceiling: AgentAccess, offered: readonly string[]): AgentAccess | undefined {
+  const top = AGENT_ACCESS.findIndex(level => level.id === ceiling)
+  return AGENT_ACCESS.slice(0, top + 1).reverse().find(level => offered.includes(level.id))?.id
+}
+
 /**
  * The level suggested when an agent is first chosen, never preselected: the
  * agent's own safety check where it has one, else full access (DECISIONS
@@ -135,6 +141,10 @@ export interface DeliveryRun {
   mappingAttemptId?: string
   /** The agent finished a prompt early and is waiting in the same mapping session. */
   mappingPaused?: boolean
+  /** Why the turn stopped short, when it did (out of usage, signed out, a service error). */
+  failure?: import('./agentFailure').AgentFailure
+  /** The run belongs to a team: the lead's conversation, or one of its tasks (docs/AGENT_TEAMS_PLAN.md). */
+  team?: { sessionId: string; taskId?: string }
 }
 
 export const MAPPING_DRAFT_GUIDANCE = 'Use Ambio edit_systems to save small chunks as you go. Keep scratch work in memory and avoid long inline shell commands. Do not write any files in the project, including temporary scripts or mapping JSON. If a command fails or a write is refused, proceed using read-only inspection and submit the map through Ambio. Before submitting, call session_status with missingOffset: 0 and check sourceCoverage. Read all missing-file pages using nextOffset as missingOffset before adding the missing files. Recheck from offset 0 after saving more chunks. When session_status lists unhosted systems, set host on each unless that host never ships its code.'
@@ -159,6 +169,8 @@ export interface DeliveryEvent {
   live?: boolean
   /** On an error: the agent is signed out; the turn offers its sign-in. */
   signIn?: import('./agentSignIn').AgentSignInHost
+  /** On an error: why the turn stopped, as one shape for every client. */
+  failure?: import('./agentFailure').AgentFailure
 }
 
 export interface DeliveryRequest {
@@ -180,6 +192,10 @@ export interface DeliveryRequest {
   access?: AgentAccess
   /** One of the agent's own commands the message starts with; the agent runs it before the request (src/shared/agentCommands.ts). */
   command?: { name: string; args: string; path?: string }
+  /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
+  team?: string
+  /** Each team member's own access level, by client, as the person set it for that agent. */
+  teamAccess?: Record<string, AgentAccess>
 }
 
 /** A model an agent can be asked to use. */
@@ -235,6 +251,8 @@ export function chooseDeliveryHost({ hosts, remembered, liveIds, installedIds }:
   const runnable = hosts.filter(host => host.route === 'run' && host.available)
   const usable = (id: string) => runnable.some(host => host.id === id)
   if (remembered === CHAT_DELIVERY || remembered?.startsWith(`${CHAT_DELIVERY}:`)) return CHAT_DELIVERY
+  // A team (AGENT_TEAMS_PLAN §8): the message box starts it on its first lead that can run.
+  if (remembered?.startsWith('team:')) return remembered
   if (remembered && usable(remembered)) return remembered
   const live = liveIds.find(usable)
   if (live) return live

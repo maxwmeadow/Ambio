@@ -116,9 +116,9 @@
 }
 .review-changes__file[aria-current] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
 
-/* Canvas changes: what appeared (+), changed (~) or left (-) on the map,
-   under Systems, Files and Infrastructure. One line each: its name, then
-   what happened to it. */
+/* Canvas changes under Systems, Files and Infrastructure, each a sentence:
+   a coloured verb, then the thing and where it went, with a short second
+   line ("from File") only when there is more to say. */
 .review-changes__canvas-group { padding: 4px 0 2px; }
 .review-changes__canvas-group h4 {
   margin: 6px 12px 2px;
@@ -127,31 +127,32 @@
   font-weight: 650;
 }
 .review-changes__canvas-group ul { margin: 0; padding: 0; list-style: none; }
-.review-changes__canvas { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 8px; padding-right: 10px; }
+.review-changes__canvas { display: flex; align-items: flex-start; flex-wrap: wrap; column-gap: 8px; padding-right: 10px; }
 .review-changes__canvas[data-active] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
 .review-changes__canvas-head {
   display: flex;
   flex: 1;
   min-width: 0;
-  align-items: baseline;
-  gap: 7px;
-  padding: 4px 0 4px 12px;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 5px 0 5px 12px;
   color: inherit;
   text-align: left;
 }
 .review-changes__canvas:hover { background: #3c7d760f; }
-.review-changes__sign { flex: none; width: 11px; font: 700 12px/1 var(--font-mono); text-align: center; }
-.review-changes__sign[data-change='added'] { color: #2d7a3e; }
-.review-changes__sign[data-change='changed'] { color: #2a6f93; }
-.review-changes__sign[data-change='removed'] { color: #a4433a; }
-.review-changes__canvas-name { flex: none; max-width: 60%; overflow: hidden; font-size: 12.5px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.review-changes__canvas[data-change='removed'] .review-changes__canvas-name { color: var(--delta-muted); text-decoration: line-through; text-decoration-thickness: 1px; }
-.review-changes__canvas-detail { flex: 1; min-width: 0; overflow: hidden; color: var(--delta-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
-.review-changes__undo { flex: none; padding: 0; border: 0; background: none; color: var(--delta-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
+.review-changes__verb { flex: none; width: 56px; font-size: 12px; font-weight: 500; line-height: 18px; }
+.review-changes__verb[data-change='added'] { color: #2d7a3e; }
+.review-changes__verb[data-change='changed'] { color: #2a6f93; }
+.review-changes__verb[data-change='removed'] { color: #a4433a; }
+.review-changes__canvas-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
+.review-changes__canvas-line { font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
+.review-changes__canvas-line b { font-weight: 600; }
+.review-changes__canvas-detail { overflow: hidden; color: var(--delta-muted); font-size: 11.5px; text-overflow: ellipsis; white-space: nowrap; }
+.review-changes__undo { flex: none; padding: 6px 0 0; border: 0; background: none; color: var(--delta-muted); font-size: 11.5px; cursor: pointer; opacity: 0; }
 .review-changes__canvas:hover .review-changes__undo, .review-changes__undo:focus-visible { opacity: 1; }
 .review-changes__undo:hover { color: var(--delta-ink); text-decoration: underline; }
 .review-changes__undone { flex: none; color: var(--delta-muted); font-size: 11.5px; }
-.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 30px; color: #a4433a; font-size: 11.5px; }
+.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 78px; color: #a4433a; font-size: 11.5px; }
 
 .review-changes__files { margin: 0; padding: 0; list-style: none; }
 .review-changes__file {
@@ -225,6 +226,6 @@
 .history-diff-open { margin-right: 12px; padding: 0; border: 0; background: none; color: #84bbaa; font: inherit; cursor: pointer; }
 .history-diff-open:hover { color: #b4dccf; text-decoration: underline; }
 .review-changes--code .review-changes__canvas[data-active] { background: #84bbaa1f; }
-.review-changes--code .review-changes__sign[data-change='added'] { color: #6cc57f; }
-.review-changes--code .review-changes__sign[data-change='changed'] { color: #6fb4dc; }
-.review-changes--code .review-changes__sign[data-change='removed'] { color: #ef7a6e; }
+.review-changes--code .review-changes__verb[data-change='added'] { color: #6cc57f; }
+.review-changes--code .review-changes__verb[data-change='changed'] { color: #6fb4dc; }
+.review-changes--code .review-changes__verb[data-change='removed'] { color: #ef7a6e; }

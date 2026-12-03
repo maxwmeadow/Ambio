@@ -3,11 +3,9 @@ const ZOOM_CHROME_SELECTOR = [
   '.ambio-surface-activity-pill',
   '.ambio-living-file-telemetry__badge',
   '.ambio-living-window-rail',
-  '.ambio-agent-file-badge',
   '[data-ambio-activity-size]',
-  // Other checkouts' work (GIT_AND_PROJECT_SHAPES stage 2).
-  '.ambio-branch-overlay-mark',
-  '.ambio-branch-arrivals',
+  // What other branches are doing to a system (branch maps).
+  '.ambio-branch-elsewhere',
 ].join(',')
 
 /** Keep text legible only where its target has room for it in screen pixels. */

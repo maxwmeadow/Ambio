@@ -32,10 +32,19 @@ export type TurnMode = 'ask' | 'propose' | 'build'
 
 export interface DriverLauncher { command: string; args: string[]; bundledNode?: boolean }
 
+/**
+ * Disable Antigravity CLI's detached background self-updater when Ambio spawns
+ * `agy`: its detached `--bg-updater` child starts `agy --version` without a
+ * console, which flashes a visible terminal window on Windows.
+ */
+export const ANTIGRAVITY_CLI_ENV: Readonly<Record<string, string>> = { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' }
+
 export interface DriverTurn {
   hostId: string
   /** The turn's request ID, so the run's questions land on that turn. */
   messageId?: string
+  /** The conversation the turn belongs to; Ambio's MCP server tags each call with it. */
+  threadId?: string
   /** The project folder the run starts in. */
   cwd?: string
   mode: TurnMode
@@ -55,6 +64,8 @@ export interface DriverTurn {
   /** An effort level the chosen model offers (ModelOption.thinkingLevels); unset keeps the host's own. */
   effort?: string
   mapping?: MappingBinding
+  /** A team's lead: its MCP server reaches Ambio's team endpoint with this session's token (AGENT_TEAMS_PLAN §7.2). */
+  team?: { url: string; token: string }
   /** How much the agent may do without asking, for a driver that offers levels (AgentDriver.access). */
   access?: AgentAccess
   /** What the person attached from outside the map; a driver that takes images inline sends them with the turn. */
@@ -85,8 +96,12 @@ export interface DriverOutput {
   delivered?: string
   /** More of the text the agent is writing, before its message is complete. */
   partial?: string
+  /** More of the thinking the agent is writing, before its message is complete. */
+  partialThinking?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
+  /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
+  failure?: import('../src/shared/agentFailure.ts').AgentFailure
 }
 
 export interface AgentDriver {
@@ -186,12 +201,17 @@ function parse(line: string): Record<string, any> | null {
 }
 
 /**
- * The Ambio MCP server's environment for one turn: its project, and on a
- * mapping turn the attempt and its scoped credential.
+ * The Ambio MCP server's environment for one turn: its project, the
+ * conversation its calls belong to (so each call moves that session's cursor,
+ * not another session's of the same agent), and on a mapping turn the attempt
+ * and its scoped credential.
  */
-export function mcpEnvironment(_hostId: string, workspaceId: string, _messageId?: string, mapping?: MappingBinding): Record<string, string> {
+export function mcpEnvironment(_hostId: string, workspaceId: string, threadId?: string, mapping?: MappingBinding, team?: { url: string; token: string }): Record<string, string> {
   return {
     AMBIO_WORKSPACE_ID: workspaceId,
+    ...(threadId ? { AMBIO_THREAD_ID: threadId } : {}),
+    // A team's lead gets the `team` tool; nobody else does (and a mapping never).
+    ...(team && !mapping ? { AMBIO_TEAM_URL: team.url, AMBIO_TEAM_TOKEN: team.token } : {}),
     ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}),
   }
 }
@@ -199,7 +219,7 @@ export function mcpEnvironment(_hostId: string, workspaceId: string, _messageId?
 function mcpServer(turn: DriverTurn) {
   return {
     command: turn.mcp.command, args: [...turn.mcp.args, `--ambio-host=${turn.hostId}`],
-    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.messageId, turn.mapping),
+    env: mcpEnvironment(turn.hostId, turn.workspaceId, turn.threadId ?? turn.messageId, turn.mapping, turn.team),
   }
 }
 
@@ -283,6 +303,14 @@ function claudeInput(name: string, input: unknown): string | undefined {
   try { return keep(JSON.stringify(input, null, 2), 4000) } catch { return undefined }
 }
 
+function claudeToolStart(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'> {
+  const name = String(block.name ?? 'tool')
+  const text = [subagent ? 'Subagent' : '', name.replace(/^mcp__ambio__/, 'Ambio · ')].filter(Boolean).join(' · ')
+  if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
+  claudeTools.set(block.id, { text, name })
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'pending' }
+}
+
 function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'> {
   const name = String(block.name ?? 'tool')
   const text = [subagent ? 'Subagent' : '', name.replace(/^mcp__ambio__/, 'Ambio · '), toolTarget(block.input)].filter(Boolean).join(' · ')
@@ -362,11 +390,23 @@ export function readClaudeMessage(message: any): DriverOutput {
   if (message.type === 'user' && Array.isArray(message.message?.content)) {
     return { sessionId, events: message.message.content.flatMap((block: any) => block?.type === 'tool_result' ? [claudeToolResult(block, message.tool_use_result)].filter(event => !!event) : []) }
   }
-  // The main agent's text as it is written; the whole message follows as `assistant`.
+  // The main agent's text and thinking as they are written, and tool starts before
+  // their arguments finish streaming; the whole message follows as `assistant`.
   if (message.type === 'stream_event') {
     const event = message.event
-    return !message.parent_tool_use_id && event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string'
-      ? { sessionId, partial: event.delta.text, events: [] } : { sessionId, events: [] }
+    if (!message.parent_tool_use_id && event?.type === 'content_block_delta') {
+      if (event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') {
+        return { sessionId, partial: event.delta.text, events: [] }
+      }
+      if (event.delta?.type === 'thinking_delta' && typeof event.delta.thinking === 'string') {
+        return { sessionId, partialThinking: event.delta.thinking, events: [] }
+      }
+    }
+    const block = event?.type === 'content_block_start' ? event.content_block : undefined
+    if (block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
+      return { sessionId, events: [claudeToolStart(block, !!message.parent_tool_use_id)] }
+    }
+    return { sessionId, events: [] }
   }
   if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
     const authText = message.message.content.find((block: any) => block?.type === 'text' && claudeNeedsSignIn(block.text))?.text
@@ -391,6 +431,13 @@ export function readClaudeMessage(message: any): DriverOutput {
         return []
       }),
     }
+  }
+  // Claude's own word that the plan is spent, with when it resets; the
+  // result that follows only says the turn failed (AGENT_TEAMS_PLAN §6.1).
+  if (message.type === 'rate_limit_event' && message.rate_limit_info?.status === 'rejected') {
+    const info = message.rate_limit_info
+    const resetsAt = typeof info.resetsAt === 'number' ? new Date(info.resetsAt * 1000).toISOString() : undefined
+    return { sessionId, events: [], failure: { class: 'usage_limit', message: 'Claude Code is out of usage.', retryable: true, ...(resetsAt ? { resetAt: resetsAt } : {}) } }
   }
   if (message.type === 'result') {
     const usage = claudeUsage(message.usage)
@@ -466,6 +513,7 @@ const codex: AgentDriver = {
       '-c', `mcp_servers.ambio.command=${JSON.stringify(server.command)}`,
       '-c', `mcp_servers.ambio.args=${JSON.stringify(server.args)}`,
       '-c', `mcp_servers.ambio.env.AMBIO_WORKSPACE_ID=${JSON.stringify(turn.workspaceId)}`,
+      ...(turn.team ? ['-c', `mcp_servers.ambio.env.AMBIO_TEAM_URL=${JSON.stringify(turn.team.url)}`, '-c', `mcp_servers.ambio.env.AMBIO_TEAM_TOKEN=${JSON.stringify(turn.team.token)}`] : []),
       '-c', 'mcp_servers.ambio.enabled=true',
       '-c', 'mcp_servers.ambio.default_tools_approval_mode="approve"',
       // Ambio tools keeps Codex's own approvals: they are other people's tools.

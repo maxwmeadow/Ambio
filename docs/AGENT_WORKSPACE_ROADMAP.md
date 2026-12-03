@@ -331,8 +331,8 @@ remain in the existing main-process/proxy boundary.
   child's scope, checkout, tools, progress, dependencies, outputs and cost where
   available. Human and parent can inspect, stop and send a follow-up. Delegation
   stays within authorized scope; creating a child is not blanket permission.
-- Preserve one managed writer per checkout by default. Allow isolated concurrent
-  worktrees, read-only parallel work and explicit scheduling; show overlapping
+- Agents run side by side, in one checkout or in isolated worktrees, with no
+  writer limit (DECISIONS 2026-11-24); show overlapping
   systems before combining changes. Clean up worktrees only through the existing
   reviewed lifecycle, preserving recoverable work.
 - On process/app/daemon crash, sleep/wake, disconnect or provider failure,

@@ -1,47 +1,33 @@
 import type { DbDependency } from '../../shared/types.ts'
+import { relationshipGroup, relationshipSummary } from './infraRoles.ts'
 
 /**
- * The relationships the infrastructure sidebar draws onto the canvas
+ * The relationships the infrastructure sidebar shows on the canvas
  * (docs/INFRA.md, "Canvas placement"). Infra code talks to is not on the
- * canvas; it is a row in the sidebar. Selecting a row draws a line from it to
- * every visible box that touches it; selecting a system or file while the
- * sidebar is open draws a line from that box back to each row it touches.
- * Pure, so the merging and wording are tested without a canvas.
+ * canvas; it is a row in the sidebar. Selecting a row highlights every visible
+ * box that touches it; selecting a system or file while the sidebar is open
+ * lights each row it touches. Pure, so the merging and wording are tested
+ * without a canvas.
  */
 export interface InfraLink {
   key: string
-  /** The visible canvas box the line meets. */
+  /** The visible canvas box that touches the row. */
   nodeId: string
-  /** The sidebar row the line meets. */
+  /** The sidebar row. */
   infraId: string
   kinds: string[]
-  /** Distinct files behind the line. */
+  /** Distinct files behind the link. */
   files: number
+  /** "Reads or writes its data, 2 files". */
   label: string
-  /** Only USES / IMPLEMENTS are known: drawn as a quieter, dashed line. */
+  /** Only an import is known: highlighted more quietly. */
   generic: boolean
 }
 
-const WORD: Record<string, string> = {
-  READS: 'reads', WRITES: 'writes', MIGRATES: 'migrates', INVALIDATES: 'invalidates',
-  PUBLISHES: 'publishes', CONSUMES: 'consumes', SUBSCRIBES: 'subscribes', QUERIES: 'queries',
-  INDEXES: 'indexes', CALLS: 'calls', HANDLES_WEBHOOK: 'webhooks', AUTHENTICATES_VIA: 'auth',
-  PROTECTS: 'protects', DEPLOYS_TO: 'deploys', RUNS_ON: 'runs on', REPORTS_TO: 'reports',
-  CAPTURES: 'captures', SENDS_VIA: 'sends', SCHEDULED_BY: 'scheduled', EVALUATES: 'evaluates',
-  IMPLEMENTS: 'implements', USES: 'uses',
-}
-
-// Most consequential first: a writer matters more than a reader.
-const SPECIFIC_FIRST = [
-  'WRITES', 'MIGRATES', 'PUBLISHES', 'INVALIDATES', 'SENDS_VIA', 'CALLS', 'HANDLES_WEBHOOK',
-  'READS', 'CONSUMES', 'SUBSCRIBES', 'QUERIES', 'INDEXES', 'CAPTURES', 'REPORTS_TO', 'EVALUATES',
-  'AUTHENTICATES_VIA', 'PROTECTS', 'SCHEDULED_BY', 'DEPLOYS_TO', 'RUNS_ON', 'IMPLEMENTS', 'USES',
-]
-
 export interface InfraLinkInput {
-  /** A sidebar row is selected: draw who touches it. */
+  /** A sidebar row is selected: find who touches it. */
   selectedInfraId: string | null
-  /** Otherwise a canvas box is selected: draw what it touches. */
+  /** Otherwise a canvas box is selected: find what it touches. */
   selectedNodeId: string | null
   dependencies: readonly DbDependency[]
   /** Rows the sidebar lists (anything not dismissed). */
@@ -86,20 +72,13 @@ export function infraLinks(input: InfraLinkInput): InfraLink[] {
     group.files.add(dep.src)
     groups.set(key, group)
   }
-  return [...groups.entries()].map(([key, group]) => {
-    const specific = [...group.kinds].filter(kind => kind !== 'USES' && kind !== 'IMPLEMENTS')
-    const shown = (specific.length > 0 ? specific : [...group.kinds])
-      .sort((a, b) => SPECIFIC_FIRST.indexOf(a) - SPECIFIC_FIRST.indexOf(b))
-    const words = shown.slice(0, 3).map(kind => WORD[kind] ?? kind.toLowerCase())
-    const count = group.files.size
-    return {
-      key,
-      nodeId: group.nodeId,
-      infraId: group.infraId,
-      kinds: [...group.kinds],
-      files: count,
-      label: count > 1 ? `${words.join(', ')}, ${count} files` : words.join(', '),
-      generic: specific.length === 0,
-    }
-  })
+  return [...groups.entries()].map(([key, group]) => ({
+    key,
+    nodeId: group.nodeId,
+    infraId: group.infraId,
+    kinds: [...group.kinds],
+    files: group.files.size,
+    label: relationshipSummary(group.kinds, group.files.size),
+    generic: [...group.kinds].every(kind => relationshipGroup(kind).id === 'connected'),
+  }))
 }

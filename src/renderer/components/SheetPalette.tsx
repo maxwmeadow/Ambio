@@ -65,7 +65,7 @@ export function SheetPalette({ onCreate, disabled = false }: { onCreate: (stenci
     return () => { observer.disconnect(); children.disconnect(); canvas.style.removeProperty('--sheet-stencils-bottom'); canvas.style.removeProperty('--sheet-infra-tab-height') }
   }, [])
   return (
-    <div ref={root} className="ambio-sheet-palette" aria-label="Sheet stencils" data-onboarding-target="stencils">
+    <div ref={root} className="ambio-sheet-palette" aria-label="Sheet stencils" data-tutorial-target="stencils">
       <div className="ambio-sheet-palette__title">Stencils</div>
       {STENCILS.map(stencil => (
         <button

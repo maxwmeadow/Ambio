@@ -239,7 +239,7 @@ export interface DbSystem {
   workspaceId: string
   name: string
   parentId: string | null
-  source: 'directory' | 'user' | 'agent' | 'cluster'
+  source: 'repository' | 'user' | 'agent' | 'directory' | 'cluster'
   /** "repository": the frame holding one repository inside a project. */
   kind?: string
   color: string | null
@@ -735,6 +735,10 @@ export interface DeltaSummary {
 export interface AgentAction {
   rootId?: string
   branch?: string
+  /** Made by a setup mapping run: shown on the mapping screen, never on the Floor. */
+  mapping?: boolean
+  /** The conversation an agent Ambio runs made the call in. */
+  threadId?: string
 }
 
 export interface CollisionBranch {
@@ -753,6 +757,12 @@ export interface BranchCollision {
 /** Where a checkout's HEAD is: on a commit, detached, a new repository with no
  *  commits yet, or no Git at all (a plain folder). */
 export type CheckoutHeadState = 'commit' | 'detached' | 'unborn' | 'none'
+
+/** One configured Git remote (GET /api/checkouts). */
+export interface CheckoutRemote {
+  name: string
+  url: string
+}
 
 /** One working copy of the project (GET /api/checkouts). */
 export interface CheckoutStatus {
@@ -774,6 +784,8 @@ export interface CheckoutStatus {
   fetchedAt?: number
   /** Where a branch with no upstream would be published; the Floor's checkout only. */
   publishRemote?: string
+  /** Configured remotes for the Floor's checkout. */
+  remotes?: CheckoutRemote[]
   agents: Array<{ sessionId: string; agent?: string; goal: string; startedAt: number }>
   touchedSystems: number
   collidingSystems: number
@@ -825,6 +837,7 @@ export interface RepositoryStatus {
   behind: number
   fetchedAt?: number
   publishRemote?: string
+  remotes?: CheckoutRemote[]
   submodule?: boolean
   worktrees?: CheckoutStatus[]
   error?: string

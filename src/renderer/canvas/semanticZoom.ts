@@ -242,7 +242,13 @@ export function* zoomVisibilitySteps(nodes: Node[], zoom: number, now = performa
   return result
 }
 
-export function makeFullyVisible(node: Node): Node {
+/**
+ * Make a node itself visible and interactive, whatever semantic zoom says. A
+ * dragged node needs this to receive its own pointerup. It does not open the
+ * node: a container zoomed out to its centred title keeps that title while it
+ * is dragged. Navigation that must show what is inside passes open.
+ */
+export function makeFullyVisible(node: Node, { open = false }: { open?: boolean } = {}): Node {
   const style = node.style ?? {}
   const data = node.data as Record<string, unknown>
   const draggable = canDrag(node, true)
@@ -256,7 +262,7 @@ export function makeFullyVisible(node: Node): Node {
       style.pointerEvents === 'all' &&
       data.selfScale === 1 &&
       data.selfBlur === 0 &&
-      data.childrenVisible === 1) {
+      (!open || data.childrenVisible === 1)) {
     return node
   }
   return {
@@ -266,7 +272,7 @@ export function makeFullyVisible(node: Node): Node {
     selectable: true,
     className: '',
     style: { ...node.style, opacity: 1, pointerEvents: 'all' as const },
-    data: { ...node.data, selfScale: 1, selfBlur: 0, childrenVisible: 1 },
+    data: { ...node.data, selfScale: 1, selfBlur: 0, ...(open ? { childrenVisible: 1 } : {}) },
   }
 }
 
@@ -296,7 +302,7 @@ export function revealNodePath(nodes: Node[], nodeId: string | null): Node[] {
   const revealed = nodes.map(node => {
     if (!path.has(node.id) || (!node.hidden && (node.id === nodeId || node.data.childrenVisible === 1))) return node
     changed = true
-    return makeFullyVisible(node)
+    return makeFullyVisible(node, { open: true })
   })
   return changed ? revealed : nodes
 }

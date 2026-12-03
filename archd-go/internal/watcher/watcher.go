@@ -28,9 +28,9 @@ var skipDirs = map[string]bool{
 }
 
 const (
-	fileChangeDebounce     = 150 * time.Millisecond
-	burstMaxWait           = 2 * time.Second
-	classificationDebounce = 1500 * time.Millisecond
+	fileChangeDebounce = 150 * time.Millisecond
+	burstMaxWait       = 2 * time.Second
+	settleDebounce     = 1500 * time.Millisecond
 )
 
 // Watcher wraps fsnotify and debounces rapid file saves.
@@ -48,13 +48,13 @@ type Watcher struct {
 	flushMu sync.Mutex
 	// batchBroadcast marks roots whose last burst was indexed as a batch,
 	// which sends no per-file patches: the canvas learns of it at settle.
-	batchBroadcast   map[string]bool
-	classificationMu sync.Mutex
-	classifications  map[string]*time.Timer
-	reclusterMu      sync.Mutex
-	closed           atomic.Bool
-	// onSettled runs after a burst of changes has been indexed and classified
-	// - the moment derived views (infra detection) should catch up.
+	batchBroadcast map[string]bool
+	settleMu       sync.Mutex
+	settleTimers   map[string]*time.Timer
+	settleFlushMu  sync.Mutex
+	closed         atomic.Bool
+	// onSettled runs after a burst of changes has been indexed. Derived views such as
+	// infrastructure detection catch up at that point.
 	settledMu sync.RWMutex
 	onSettled func(db.Root)
 }
@@ -87,13 +87,13 @@ func New(sqlDB *sql.DB, h *hub.Hub, roots []db.Root) (*Watcher, error) {
 		return nil, err
 	}
 	w := &Watcher{
-		fw:              fw,
-		sqlDB:           sqlDB,
-		h:               h,
-		roots:           roots,
-		pending:         make(map[string]struct{}),
-		batchBroadcast:  make(map[string]bool),
-		classifications: make(map[string]*time.Timer),
+		fw:             fw,
+		sqlDB:          sqlDB,
+		h:              h,
+		roots:          roots,
+		pending:        make(map[string]struct{}),
+		batchBroadcast: make(map[string]bool),
+		settleTimers:   make(map[string]*time.Timer),
 	}
 	for _, root := range roots {
 		if err := addRecursive(fw, root.Path, root.IgnoredPaths); err != nil {
@@ -145,7 +145,7 @@ func (w *Watcher) Run() {
 				// source, but infra detection reads them.
 				if root := w.rootFor(event.Name); root != nil {
 					if rel, err := filepath.Rel(root.Path, event.Name); err == nil && infradetect.WantsConfig(filepath.ToSlash(rel)) {
-						w.scheduleClassification(*root)
+						w.scheduleSettled(*root)
 					}
 				}
 				continue
@@ -175,12 +175,12 @@ func (w *Watcher) Close() error {
 	w.pending = make(map[string]struct{})
 	w.pendingMu.Unlock()
 
-	w.classificationMu.Lock()
-	for rootID, timer := range w.classifications {
+	w.settleMu.Lock()
+	for rootID, timer := range w.settleTimers {
 		timer.Stop()
-		delete(w.classifications, rootID)
+		delete(w.settleTimers, rootID)
 	}
-	w.classificationMu.Unlock()
+	w.settleMu.Unlock()
 
 	return w.fw.Close()
 }
@@ -256,10 +256,10 @@ func (w *Watcher) handleBurst(root db.Root, paths []string) {
 	if _, err := indexer.ReindexBatch(w.sqlDB, w.h, root, changed, removed); err != nil {
 		log.Printf("watcher: batch %s: %v", root.Path, err)
 	}
-	w.classificationMu.Lock()
+	w.settleMu.Lock()
 	w.batchBroadcast[root.ID] = true
-	w.classificationMu.Unlock()
-	w.scheduleClassification(root)
+	w.settleMu.Unlock()
+	w.scheduleSettled(root)
 }
 
 func (w *Watcher) handleChange(absPath string) {
@@ -276,7 +276,7 @@ func (w *Watcher) handleChange(absPath string) {
 			log.Printf("watcher: remove %s: %v", absPath, err)
 			return
 		}
-		w.scheduleClassification(*root)
+		w.scheduleSettled(*root)
 		return
 	}
 	log.Printf("watcher: changed %s", absPath)
@@ -284,71 +284,60 @@ func (w *Watcher) handleChange(absPath string) {
 		log.Printf("watcher: reindex %s: %v", absPath, err)
 		return
 	}
-	w.scheduleClassification(*root)
+	w.scheduleSettled(*root)
 }
 
-// scheduleClassification waits for the entire write burst to settle. Files
-// still materialize immediately through file:updated patches; only their
-// architectural organization is batched, avoiding a camera/layout churn for
-// every file an agent writes.
-func (w *Watcher) scheduleClassification(root db.Root) {
+// scheduleSettled coalesces batch snapshots and infrastructure refreshes.
+func (w *Watcher) scheduleSettled(root db.Root) {
 	if w.closed.Load() {
 		return
 	}
-	w.classificationMu.Lock()
-	defer w.classificationMu.Unlock()
+	w.settleMu.Lock()
+	defer w.settleMu.Unlock()
 
-	if timer, exists := w.classifications[root.ID]; exists {
+	if timer, exists := w.settleTimers[root.ID]; exists {
 		timer.Stop()
-		timer.Reset(classificationDebounce)
+		timer.Reset(settleDebounce)
 		return
 	}
-	w.classifications[root.ID] = time.AfterFunc(classificationDebounce, func() {
-		w.classificationMu.Lock()
-		delete(w.classifications, root.ID)
-		w.classificationMu.Unlock()
+	w.settleTimers[root.ID] = time.AfterFunc(settleDebounce, func() {
+		w.settleMu.Lock()
+		delete(w.settleTimers, root.ID)
+		w.settleMu.Unlock()
 		if w.closed.Load() {
 			return
 		}
-		w.runClassification(root)
+		w.finishBurst(root)
 	})
 }
 
-func (w *Watcher) runClassification(root db.Root) {
+func (w *Watcher) finishBurst(root db.Root) {
 	if w.closed.Load() {
 		return
 	}
-	// SQLite already serializes writes, but keeping the expensive planning pass
-	// single-flight prevents two roots from racing snapshots and event order.
-	w.reclusterMu.Lock()
-	defer w.reclusterMu.Unlock()
+	// Keep snapshots and settled callbacks in order across roots.
+	w.settleFlushMu.Lock()
+	defer w.settleFlushMu.Unlock()
 
-	changed, err := indexer.ClusterLive(w.sqlDB, root)
 	w.settledMu.RLock()
 	settled := w.onSettled
 	w.settledMu.RUnlock()
 	if settled != nil {
 		defer settled(root)
 	}
-	w.classificationMu.Lock()
+	w.settleMu.Lock()
 	batched := w.batchBroadcast[root.ID]
 	delete(w.batchBroadcast, root.ID)
-	w.classificationMu.Unlock()
-	if err != nil {
-		log.Printf("watcher: live classification %s: %v", root.Path, err)
-		if !batched {
-			return
-		}
-	}
-	if !changed && !batched {
+	w.settleMu.Unlock()
+	if !batched {
 		return
 	}
 	snapshot, err := db.GetCanvasSnapshot(w.sqlDB, root.WorkspaceID)
 	if err != nil {
-		log.Printf("watcher: classification snapshot %s: %v", root.Path, err)
+		log.Printf("watcher: batch snapshot %s: %v", root.Path, err)
 		return
 	}
-	w.h.BroadcastClassification(snapshot)
+	w.h.BroadcastGraphBatch(snapshot)
 }
 
 // watchNewDir begins watching a directory that appeared after startup and

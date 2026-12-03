@@ -444,76 +444,6 @@ func TestFinalizeArchitectureProposalCommitsReviewedTreeAndLayoutAtomically(t *t
 	}
 }
 
-func TestFinalizeArchitectureProposalPrunesSupersededClassifierShells(t *testing.T) {
-	database, err := Open(t.TempDir())
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
-	if err := UpsertWorkspace(database, Workspace{ID: "ws", Name: "test"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := UpsertRoot(database, Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir(), IsPrimary: true}); err != nil {
-		t.Fatal(err)
-	}
-
-	oldParent := System{ID: "cluster_parent", WorkspaceID: "ws", Name: "Old Parent", Source: "cluster"}
-	oldChild := System{ID: "cluster_child", WorkspaceID: "ws", Name: "Old Child", Source: "cluster", ParentID: &oldParent.ID, Depth: 1}
-	retained := System{ID: "cluster_retained", WorkspaceID: "ws", Name: "Still Classified", Source: "cluster"}
-	authoredEmpty := System{ID: "user_empty", WorkspaceID: "ws", Name: "Authored Empty", Source: "user"}
-	for _, system := range []System{oldParent, oldChild, retained, authoredEmpty} {
-		if err := UpsertSystem(database, system); err != nil {
-			t.Fatal(err)
-		}
-	}
-
-	proposal, first, second := proposalFixture(t)
-	proposal.RootID = stringPtr("root")
-	first.SystemID = &oldChild.ID
-	second.SystemID = &oldChild.ID
-	third := File{ID: "file-c", RootID: "root", Path: "c.go", RelPath: "c.go", Language: "go", SystemID: &retained.ID}
-	for _, file := range []*File{first, second, &third} {
-		if err := UpsertFile(database, *file); err != nil {
-			t.Fatal(err)
-		}
-	}
-	created, err := CreateArchitectureProposal(database, *proposal)
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, key := range []string{"parent", "child"} {
-		if _, err := DecideArchitectureProposalSystem(database, created.ID, "ws", key, 1, ArchitectureProposalDecision{
-			Decision: ProposalDecisionApproved, DecidedBy: "max",
-		}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if system, err := GetSystem(database, oldChild.ID); err != nil || system == nil {
-		t.Fatalf("classifier shell disappeared before the review commit: system=%#v err=%v", system, err)
-	}
-
-	if _, err := FinalizeArchitectureProposal(database, created.ID, "ws", 1, "max"); err != nil {
-		t.Fatal(err)
-	}
-	for _, id := range []string{oldChild.ID, oldParent.ID} {
-		if system, err := GetSystem(database, id); err != nil || system != nil {
-			t.Fatalf("superseded classifier shell %s survived: system=%#v err=%v", id, system, err)
-		}
-	}
-	for _, id := range []string{retained.ID, authoredEmpty.ID} {
-		if system, err := GetSystem(database, id); err != nil || system == nil {
-			t.Fatalf("live system %s was pruned: system=%#v err=%v", id, system, err)
-		}
-	}
-	var layoutRevision int
-	if err := database.QueryRow(`SELECT revision FROM floor_layout_revisions WHERE workspace_id='ws'`).Scan(&layoutRevision); err != nil {
-		t.Fatal(err)
-	}
-	if layoutRevision != 1 {
-		t.Fatalf("classifier cleanup must publish one Floor revision, got %d", layoutRevision)
-	}
-}
-
 func TestFinalizeArchitectureProposalRollsBackBlockedRemainder(t *testing.T) {
 	database, err := Open(t.TempDir())
 	if err != nil {
@@ -560,9 +490,9 @@ func TestFinalizeArchitectureProposalRollsBackBlockedRemainder(t *testing.T) {
 }
 
 // An agent naming a responsibility after its folder collides with the
-// placeholder indexing created for that folder. Finalize used to fail on the
+// Git frame representing that folder. Finalize used to fail on the
 // unique-name index at the very last step of onboarding.
-func TestFinalizeTakesANameFromAPlaceholderSystem(t *testing.T) {
+func TestFinalizeTakesANameFromARepositoryFrame(t *testing.T) {
 	database, err := Open(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -574,7 +504,7 @@ func TestFinalizeTakesANameFromAPlaceholderSystem(t *testing.T) {
 	if err := UpsertRoot(database, Root{ID: "root", WorkspaceID: "ws", Path: t.TempDir(), IsPrimary: true}); err != nil {
 		t.Fatal(err)
 	}
-	placeholder := System{ID: "dir_parent", WorkspaceID: "ws", Name: "Parent", Source: "directory"}
+	placeholder := System{ID: "dir_parent", WorkspaceID: "ws", Name: "Parent", Source: "repository", Kind: "repository"}
 	if err := UpsertSystem(database, placeholder); err != nil {
 		t.Fatal(err)
 	}
@@ -598,7 +528,7 @@ func TestFinalizeTakesANameFromAPlaceholderSystem(t *testing.T) {
 	if err := database.QueryRow(`SELECT source FROM systems WHERE workspace_id='ws' AND parent_id IS NULL AND name='Parent'`).Scan(&source); err != nil || source != "agent" {
 		t.Fatalf("the approved system should own the name: source=%q err=%v", source, err)
 	}
-	if system, err := GetSystem(database, placeholder.ID); err != nil || system != nil {
-		t.Fatalf("the emptied placeholder should be pruned: %#v %v", system, err)
+	if system, err := GetSystem(database, placeholder.ID); err != nil || system == nil || system.Name != "Parent (repository)" {
+		t.Fatalf("the Git frame should survive under a distinct name: %#v %v", system, err)
 	}
 }

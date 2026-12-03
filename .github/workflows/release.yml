@@ -6,9 +6,8 @@ on:
   workflow_dispatch:
 
 # Produces the installable artifact for each platform. macOS is split across
-# two runners on purpose (their update manifests are merged afterwards): macos-latest is arm64, macos-13 is the last x64
-# image, and an Intel build cannot be produced from an Apple Silicon host once
-# native modules are involved.
+# two runners on purpose (their update manifests are merged afterwards).
+# Build each architecture on its own runner for the native modules.
 # A pushed v* tag publishes every platform's installer to one draft GitHub
 # Release, together with the latest*.yml files electron-updater reads. Review
 # and publish the draft by hand; installed copies see the update once it is
@@ -26,7 +25,7 @@ jobs:
         include:
           - { os: ubuntu-latest,  label: linux-x64 }
           - { os: macos-latest,   label: macos-arm64 }
-          - { os: macos-13,       label: macos-x64 }
+          - { os: macos-15-intel, label: macos-x64 }
           - { os: windows-latest, label: windows-x64 }
 
     steps:

@@ -1,0 +1,114 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import { fileURLToPath } from 'node:url'
+import test from 'node:test'
+import { build } from 'esbuild'
+import React from 'react'
+import { renderToStaticMarkup } from 'react-dom/server'
+
+const bundled = await build({
+  entryPoints: [fileURLToPath(new URL('./AgentTurn.tsx', import.meta.url))],
+  bundle: true, write: false, platform: 'node', format: 'cjs', jsx: 'automatic', packages: 'external', loader: { '.svg': 'dataurl', '.css': 'empty' },
+  plugins: [{ name: 'turn-stubs', setup(builder) {
+    builder.onResolve({ filter: /(?:AgentSignIn|UsageLimitNotice|AgentMessageContent|InboxIcon)$/ }, args => ({ path: args.path, namespace: 'turn-test' }))
+    builder.onLoad({ filter: /.*/, namespace: 'turn-test' }, args => ({
+      contents: args.path.endsWith('AgentSignIn') ? 'export const AgentSignIn=()=>null;'
+        : args.path.endsWith('UsageLimitNotice') ? 'export const UsageLimitNotice=()=>null; export const useResumeEntries=()=>[];'
+          : args.path.endsWith('AgentMessageContent') ? 'export const AgentMessageContent=({text})=>text;'
+            : 'export const InboxIcon=()=>null;',
+      loader: 'js',
+    }))
+  } }],
+})
+
+const module = { exports: {} }
+const require = createRequire(import.meta.url)
+new Function('require', 'module', 'exports', bundled.outputFiles[0].text)(
+  name => name === 'react' ? { ...React, useLayoutEffect: React.useEffect } : require(name),
+  module,
+  module.exports,
+)
+const { AgentTurnCard } = module.exports
+
+test('working turns mark Working…, Starting…, active groups, and pending or running tools as live', () => {
+  const startingHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI', working: true, items: [],
+  }))
+  assert.match(startingHtml, /class="ambio-turn__working-summary" data-live="true">Working…<\/span>/)
+  assert.match(startingHtml, /class="ambio-turn__starting" data-live="true">Starting…<\/p>/)
+
+  const pendingGroupHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI',
+    working: true,
+    items: [
+      { key: '1', kind: 'tool', text: 'Grep · shimmers', status: 'completed' },
+      { key: '2', kind: 'tool', text: 'Bash · npm test', status: 'pending' },
+    ],
+  }))
+  assert.match(pendingGroupHtml, /class="ambio-turn__steps" data-live="true"/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__steps-toggle"[^>]*data-running="true"/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__steps-title">2 tool calls<\/span>/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__group-counts" data-live="true">Bash, npm test<\/span>/)
+  // Only the group counts carries data-live inside the toggle, keeping strict locators unambiguous.
+  const toggleChunk = pendingGroupHtml.slice(pendingGroupHtml.indexOf('class="ambio-turn__steps-toggle"'), pendingGroupHtml.indexOf('</button>'))
+  assert.equal((toggleChunk.match(/data-live="true"/g) ?? []).length, 1)
+  // Both pending and running tools inside the group carry data-live on the row and tool name.
+  assert.match(pendingGroupHtml, /class="ambio-turn__tool" data-live="true"/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__tool-name" data-live="true">npm test<\/span>/)
+  assert.match(pendingGroupHtml, /class="ambio-turn__state">waiting<\/span>/)
+  // The completed tool in the same group does not carry data-live.
+  assert.equal((pendingGroupHtml.match(/class="ambio-turn__tool" data-live="true"/g) ?? []).length, 1)
+
+  const runningStandaloneHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Codex',
+    working: true,
+    items: [
+      { key: '1', kind: 'tool', text: 'Shell · git status', status: 'inProgress' },
+    ],
+  }))
+  assert.match(runningStandaloneHtml, /class="ambio-turn__tool" data-live="true"/)
+  assert.match(runningStandaloneHtml, /class="ambio-turn__tool-name" data-live="true">git status<\/span>/)
+  assert.match(runningStandaloneHtml, /class="ambio-turn__state">running<\/span>/)
+
+  const finishedGroupHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI',
+    working: false,
+    items: [
+      { key: '1', kind: 'tool', text: 'Grep · shimmers', status: 'completed' },
+      { key: '2', kind: 'tool', text: 'Bash · npm test', status: 'pending' },
+    ],
+    answer: { text: 'Done.' },
+  }))
+  assert.doesNotMatch(finishedGroupHtml, /data-live="true"/)
+  assert.doesNotMatch(finishedGroupHtml, /data-running="true"/)
+  assert.match(finishedGroupHtml, /class="ambio-turn__state">interrupted<\/span>/)
+})
+
+test('renders client logos when known and falls back to generic agent icon otherwise', () => {
+  const withLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI',
+    clientId: 'claude-code',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.match(withLogoHtml, /<img class="ambio-turn__logo"/)
+
+  const chatLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Ambio chat',
+    clientId: 'ambio-chat',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.match(chatLogoHtml, /<img class="ambio-turn__logo"/)
+
+  const unknownLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Custom agent',
+    clientId: 'custom-unknown',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.doesNotMatch(unknownLogoHtml, /class="ambio-turn__logo"/)
+})

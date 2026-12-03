@@ -30,8 +30,9 @@ func TestRelocateWorkspaceKeepsRootIdentityAndRebasesPaths(t *testing.T) {
 	if err := os.MkdirAll(newPath, 0o755); err != nil {
 		t.Fatal(err)
 	}
+	indexedAt := int64(1)
 	root := db.Root{
-		ID: "root-1", WorkspaceID: "ws", Path: oldPath, IsPrimary: true,
+		ID: "root-1", WorkspaceID: "ws", Path: oldPath, IsPrimary: true, IsActive: true, IndexedAt: &indexedAt,
 		IgnoredPaths: []string{filepath.Join(oldPath, "vendor") + "/**", "/elsewhere/**"},
 	}
 	if err := db.UpsertRoot(sqlDB, root); err != nil {
@@ -43,6 +44,9 @@ func TestRelocateWorkspaceKeepsRootIdentityAndRebasesPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// An imported or closed map is opened by the relocate request itself.
+	server.closeDB("ws")
+
 	body, _ := json.Marshal(relocateWorkspaceReq{WorkspaceID: "ws", FromPath: oldPath, ToPath: newPath})
 	rec := httptest.NewRecorder()
 	server.handleWorkspaceRelocate(rec, httptest.NewRequest(http.MethodPost, "/api/workspace-relocate", bytes.NewReader(body)))
@@ -50,6 +54,16 @@ func TestRelocateWorkspaceKeepsRootIdentityAndRebasesPaths(t *testing.T) {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
 	}
 
+	server.mu.RLock()
+	_, startedReconciliation := server.background["ws"]
+	server.mu.RUnlock()
+	if startedReconciliation {
+		t.Fatal("relocating a closed map started reconciliation against its old path")
+	}
+	sqlDB, err = server.openDB("ws")
+	if err != nil {
+		t.Fatal(err)
+	}
 	roots, err := db.GetRoots(sqlDB, "ws")
 	if err != nil {
 		t.Fatal(err)

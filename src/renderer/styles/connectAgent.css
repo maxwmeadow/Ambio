@@ -1286,6 +1286,7 @@
 .ambio-choose__close { flex: none; align-self: flex-start; width: 28px; height: 28px; border: 0; background: transparent; color: #536961; font: 24px/1 var(--font-ui); cursor: pointer; }
 .ambio-choose__close:hover { background: #e1e6de; }
 .ambio-choose__footer { display: grid; flex: none; gap: 12px; margin-top: auto; padding: 18px 20px; border-top: 1px solid #dde1da; background: #ebeae3; }
+.ambio-choose__access { margin: 0; color: #4f6159; font-size: 12px; line-height: 1.5; }
 .ambio-choose__detail { display: flex; flex-direction: column; gap: 12px; flex: 1; min-height: 0; min-width: 0; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; overscroll-behavior: contain; padding: 22px 20px; }
 .ambio-choose__detail > * { flex-shrink: 0; }
 .ambio-choose__required { display: flex; flex-direction: column; gap: 6px; }

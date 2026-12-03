@@ -100,10 +100,10 @@ function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
   })
 }
 
-export function readAgentOutput(launcher: DriverLauncher, args: string[], requireSuccess = false): Promise<string> {
+export function readAgentOutput(launcher: DriverLauncher, args: string[], requireSuccess = false, extraEnv?: Readonly<Record<string, string>>): Promise<string> {
   return new Promise(resolve => {
     // Nothing is written to it: some CLIs (agy) read stdin even when told what to do.
-    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(launcher.command) })
+    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd: tmpdir(), windowsHide: true, env: { ...process.env, ...extraEnv, ...(launcher.bundledNode ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }, stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' && /\.(cmd|bat)$/i.test(launcher.command) })
     let output = ''
     const timer = setTimeout(() => child.kill(), 30000)
     child.stdout?.setEncoding('utf8')

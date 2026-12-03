@@ -24,7 +24,9 @@ import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
 import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
-import { OnboardingGuide } from './components/OnboardingGuide'
+import { TourCard } from './components/TourCard'
+import { TourWelcome } from './components/TourWelcome'
+import { FirstRunCurtain } from './components/FirstRunCurtain'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
 import { HomeScreen } from './screens/HomeScreen'
@@ -37,7 +39,8 @@ import {
 } from './projectLocalState'
 
 import { useGraphStore, connectToArchd, disconnectFromArchd } from './store/graphStore'
-import { useOnboardingStore } from './store/onboardingStore'
+import { useTutorialStore } from './store/tutorialStore'
+import { TOUR_STOPS, TUTORIAL_PROJECT_ID } from '../shared/tutorial'
 import { raiseDecision, raiseFailure, raiseInvitation, raiseNotice, resolveInterruption, useInterruptionStore } from './store/interruptionStore.ts'
 import { useUpdateStatus } from './useUpdateStatus'
 import { emitCommand, useCommandHandlers, useOpenRecent } from './app/commands'
@@ -176,12 +179,17 @@ async function stepHistory(direction: 'undo' | 'redo'): Promise<void> {
 
 export default function App() {
   const [searchOpen, setSearchOpen] = useState(false)
+  useEffect(() => useTutorialStore.subscribe((state, previous) => {
+    if (!previous.open || (state.open && state.stop === previous.stop)) return
+    const id = TOUR_STOPS[previous.stop].id
+    if (id === 'find') setSearchOpen(false)
+    if (id === 'zoom' || id === 'find') useSourcePreviewStore.getState().hide()
+  }), [])
   const panels = {
     sheetRail: usePanelStore(s => s.sheetRail),
     detailPanel: usePanelStore(s => s.detailPanel),
   }
   const [explorerOpen, setExplorerOpen] = useState(false)
-  const caseOpen = useGraphStore(state => state.caseFile !== null || state.replay !== null)
   // Shared with the canvas documents bin, so both entry points open one browser.
   const documentsOpen = useGraphStore(state => state.documentsOpen)
   const setDocumentsOpen = useGraphStore(state => state.setDocumentsOpen)
@@ -198,10 +206,13 @@ export default function App() {
   // Gates the launcher until the resume decision is known, so a resuming
   // launch never flashes the project list on its way into the workbench.
   const [resumeChecked, setResumeChecked] = useState(E2E_MODE && !E2E_EDITOR_LAUNCH)
+  // The very first launch (the tour never offered) goes from the startup
+  // splash straight into Harbor: the splash holds while Harbor is set up
+  // then covers the workbench until its map has drawn.
+  const [firstRun, setFirstRun] = useState<'checking' | 'installing' | null>(() => (E2E_MODE || useTutorialStore.getState().offered ? null : 'checking'))
   // A project created through New Project is deliberately an empty folder, so
   // it must never be diagnosed as misconfigured for being empty.
   const [createdProjectId, setCreatedProjectId] = useState<string | null>(null)
-  const enterOnboardingProject = useOnboardingStore(s => s.enterProject)
 
   const { files: graphFiles, systems: graphSystems, isIndexing: graphIndexing } =
     useGraphStore(useShallow(s => ({
@@ -392,11 +403,6 @@ export default function App() {
     }
   }, [currentProject?.id])
 
-  // Load this project's onboarding progress before anything renders against it,
-  // so opening the guide resumes where the user left off.
-  useEffect(() => {
-    if (currentProject) enterOnboardingProject(currentProject.id)
-  }, [currentProject, enterOnboardingProject])
 
   // Command shortcuts live in GlobalCommands; Escape still closes search.
   useEffect(() => {
@@ -473,7 +479,7 @@ export default function App() {
         return
       }
       if (!isCurrent()) return
-      void rememberOpenProject(config.id).catch(error =>
+      if (config.id !== TUTORIAL_PROJECT_ID) void rememberOpenProject(config.id).catch(error =>
         raiseFailure('resume-save', 'Could not save project resume state', String(error)))
       // Register workspace with archd and start indexing
       console.log('[openProject] posting workspace:', { workspaceId: config.id, rootPath: config.rootPath, ignoredPaths: config.ignoredPaths })
@@ -591,6 +597,9 @@ export default function App() {
   const openProjectRef = useRef(openProject)
   useEffect(() => { openProjectRef.current = openProject }, [openProject])
 
+  // Opening a project in Ambio (home, Open Folder, Open Recent) goes through
+  // mapping. Only a launch from outside Ambio (a file manager, the command
+  // line) may open an unmapped project straight in Code (Max, 2026-11-29).
   const routeProjectBySourceBoundaryState = useCallback(async (config: ProjectConfig, allowQuickOpen = false) => {
     if (allowQuickOpen && !projectHasEnteredWorkbench(config) && !projectSetupInProgress(config) && !projectUsesBlankSetup(config)) {
       await openProject(config, true)
@@ -688,14 +697,40 @@ export default function App() {
     return () => { active = false }
   }, [resumeChecked, openProject, drainOpenRequests])
 
+  // The Getting Started tour runs in the tutorial project (Harbor), which the
+  // main process installs on first use, so it never touches the person's own
+  // code or map. Opening it from another project closes that project first.
+  const startupTourSkipped = useRef(false)
+  const openTutorial = useCallback(async ({ fresh = false, then }: { fresh?: boolean; then: 'welcome' | 'tour' }): Promise<boolean> => {
+    const requestedAt = projectOpenGeneration.current
+    const skipped = () => then === 'welcome' && startupTourSkipped.current
+    try {
+      const { project } = await window.ambio.openTutorial(fresh)
+      if (skipped() || requestedAt !== projectOpenGeneration.current) return false
+      await openProject(project)
+      if (skipped() || useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) return false
+      const tour = useTutorialStore.getState()
+      if (then === 'welcome') tour.showWelcome()
+      else tour.start(fresh || tour.stop === TOUR_STOPS.length - 1 ? 0 : tour.stop, fresh)
+      return true
+    } catch (error) {
+      if (skipped()) return false
+      console.error('[tutorial] Could not open Harbor:', error)
+      raiseFailure('tutorial-open', 'Could not open the tutorial project', error instanceof Error ? error.message : String(error))
+      return false
+    }
+  }, [openProject])
+
   // Leaving a project. Deliberate, so the next launch honours it rather than
   // resuming straight back into what was just left. archd keeps the project
   // indexed; this closes the view, not the workspace.
   const closeProject = useCallback(async () => {
-    try { await forgetOpenProject() }
-    catch (error) {
-      raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
-      return
+    if (useGraphStore.getState().currentProject?.id !== TUTORIAL_PROJECT_ID) {
+      try { await forgetOpenProject() }
+      catch (error) {
+        raiseFailure('resume-clear', 'Could not clear project resume state', String(error))
+        return
+      }
     }
     projectOpenGeneration.current++
     disconnectFromArchd()
@@ -711,13 +746,15 @@ export default function App() {
     setMappingFromWorkbench(false)
     setReviewActive(false)
     setDocumentsOpen(false)
-  }, [setStoreProject])
+    setSearchOpen(false)
+    setExplorerOpen(false)
+  }, [setStoreProject, setDocumentsOpen])
 
   const openProjectDialog = useCallback(async () => {
     if (window.ambio) {
       const config = await window.ambio.openProjectDialog()
       if (config) {
-        await routeProjectBySourceBoundaryState(config, true)
+        await routeProjectBySourceBoundaryState(config)
       }
     }
   }, [routeProjectBySourceBoundaryState])
@@ -738,6 +775,47 @@ export default function App() {
   const cancelSetup = useCallback(() => {
     setPendingSetup(null)
   }, [])
+
+  // The very first time Ambio opens, it opens the tutorial project and
+  // offers the tour, before anyone has to choose a folder or an agent.
+  // Decided once, when startup has settled: a launch that resumed a project
+  // is not a first launch, and the tutorial never springs open later.
+  const finishFirstRun = useCallback(() => setFirstRun(null), [])
+  const skipFirstRun = useCallback(() => {
+    startupTourSkipped.current = true
+    projectOpenGeneration.current++
+    const tour = useTutorialStore.getState()
+    tour.markOffered()
+    tour.dismissWelcome()
+    finishFirstRun()
+    if (useGraphStore.getState().currentProject?.id === TUTORIAL_PROJECT_ID) void closeProject()
+  }, [closeProject, finishFirstRun])
+  const firstRunDecided = useRef(false)
+  useEffect(() => {
+    if (E2E_MODE || !resumeChecked || firstRunDecided.current) return
+    firstRunDecided.current = true
+    const tour = useTutorialStore.getState()
+    void (async () => {
+      const projects = await window.ambio?.listRecentProjects().catch(() => undefined)
+      const first = !tour.offered && !currentProject && !receivedOpen.current && projects?.length === 0
+      if (!first) { tour.markOffered(); finishFirstRun(); return }
+      setFirstRun('installing')
+      // On failure the launcher shows, with the reason in the lane.
+      if (!(await openTutorial({ then: 'welcome' }))) finishFirstRun()
+    })()
+  }, [resumeChecked, currentProject, openTutorial, finishFirstRun])
+
+  // Finishing or closing the tour leaves the tutorial project for the
+  // launcher, where the person opens their own code.
+  const currentProjectId = currentProject?.id
+  useEffect(() => useTutorialStore.subscribe((state, previous) => {
+    if (previous.open && !state.open && currentProjectId === TUTORIAL_PROJECT_ID) void closeProject()
+  }), [currentProjectId, closeProject])
+
+  // The tour belongs to the tutorial project: opening another project ends it.
+  useEffect(() => {
+    if (currentProjectId !== TUTORIAL_PROJECT_ID) useTutorialStore.getState().close()
+  }, [currentProjectId])
 
   // Asks the launcher to open its New Project dialog, even when the command
   // came from inside a project.
@@ -803,7 +881,9 @@ export default function App() {
     },
     'agent.message': () => { window.dispatchEvent(new Event('ambio:open-agent-dispatch')) },
     'agent.guidedSetup': () => { if (currentProject) setAgentSetupOpen(true) },
-    'help.guide': () => { useOnboardingStore.getState().reveal() },
+    // Resume where it was left, unless it was finished: then start over.
+    'help.tour': () => { void openTutorial({ then: 'tour' }) },
+    'help.tourReset': () => { void openTutorial({ fresh: true, then: 'tour' }) },
     'project.clearRecent': () => {
       void window.ambio?.clearRecentProjects()
         .then(() => raiseNotice('recent-cleared', 'Recent list cleared', 'Every project is still under Show all on the project list.'))
@@ -880,11 +960,12 @@ export default function App() {
     const onDragOver = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
-      if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy'
+      if (event.dataTransfer) event.dataTransfer.dropEffect = useTutorialStore.getState().open ? 'none' : 'copy'
     }
     const onDrop = (event: DragEvent) => {
       if (!hasFiles(event)) return
       event.preventDefault()
+      if (useTutorialStore.getState().open) return
       const files = event.dataTransfer?.files
       if (files?.length) void window.ambio.openDroppedFiles(Array.from(files))
     }
@@ -904,7 +985,7 @@ export default function App() {
       if (currentProject?.id === project.id) return
       if (currentProject) await closeProject()
       setProjectSettingsFor(null)
-      await routeProjectBySourceBoundaryState(project, true)
+      await routeProjectBySourceBoundaryState(project)
     })()
   })
 
@@ -966,10 +1047,12 @@ export default function App() {
   }
   if (projectSurface && !currentProject) return projectSurface
 
-  // Keep the splash in index.html visible while we decide whether to resume.
-  if (!currentProject && !resumeChecked) {
-    return <div className="ambio-resume-hold" hidden />
+  // Keep the static splash while deciding whether to resume. Once Harbor is
+  // being prepared, the interactive splash offers an immediate way to skip.
+  if (!currentProject && firstRun === 'installing') {
+    return <FirstRunCurtain waiting onDone={finishFirstRun} onSkip={skipFirstRun} />
   }
+  if (!currentProject && (!resumeChecked || firstRun)) return <div className="ambio-resume-hold" hidden />
 
   // Home screen when no project is open
   if (!currentProject) {
@@ -995,7 +1078,7 @@ export default function App() {
           request={launcherRequest}
           onEditProject={setProjectSettingsFor}
           onOpenProject={(config) => {
-            void routeProjectBySourceBoundaryState(config, true)
+            void routeProjectBySourceBoundaryState(config)
           }}
           onCreateProject={(config) => {
             // A brand-new project has no source boundaries to choose, but it still
@@ -1009,6 +1092,7 @@ export default function App() {
             openProject(completed)
           }}
         />
+        <InterruptionLane />
       </ErrorBoundary>
     )
   }
@@ -1109,8 +1193,8 @@ export default function App() {
           aria-hidden={codeOpen || undefined} ref={element => { if (element) element.inert = codeOpen }}>
           <SheetRail open={panels.sheetRail} />
           <SheetMarkdown />
-          {/* Follow the visible edge of the right sidebars as they move. */}
-          <div style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'var(--workbench-sidebar-inset, 0px)' }}>
+          {/* Follow the visible edge of the right sidebars, and of the properties panel, as they move. */}
+          <div data-tutorial-target="canvas" style={{ flex: 1, position: 'relative', overflow: 'hidden', marginRight: 'calc(var(--workbench-sidebar-inset, 0px) + var(--detail-panel-inset, 0px))' }}>
           {/* REVISION 2: sheets are layers over the live canvas, not separate
               views - AmbioCanvas renders the base layer + active sheet overlay. */}
           <ErrorBoundary>
@@ -1161,10 +1245,6 @@ export default function App() {
           {/* Investigation Capture replay controls */}
           <ReplayBar />
 
-          {/* Setup tips wait while a case is open or replaying - in a trial
-              the first one sat on top of the replay transport. */}
-          {!E2E_MODE && !caseOpen && <OnboardingGuide projectId={currentProject.id} />}
-
           </div>
         </div>
         {/* The primary canvas supplies the editor's live notes and map actions;
@@ -1178,6 +1258,11 @@ export default function App() {
         {explorerOpen && <ModelExplorer onClose={() => setExplorerOpen(false)} />}
         </div>
 
+        {currentProject.id === TUTORIAL_PROJECT_ID && <>
+          <TourCard />
+          <TourWelcome covered={firstRun === 'installing'} onSkip={() => { void closeProject() }} />
+          {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} onSkip={skipFirstRun} />}
+        </>}
       </div>
     </ReactFlowProvider>
     {projectSurface && <div className="ambio-project-surface">{projectSurface}</div>}

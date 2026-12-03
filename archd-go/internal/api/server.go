@@ -125,6 +125,8 @@ type Server struct {
 	agentPresence    map[string]map[string]AgentPresence
 	presenceNow      func() time.Time
 	agentPresenceTTL time.Duration
+	// branchMaps serializes branch map work per workspace (branch_maps.go).
+	branchMaps *branchMapRuntime
 }
 
 type metadataReaders struct {
@@ -133,6 +135,9 @@ type metadataReaders struct {
 }
 
 func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
+	if h != nil {
+		h.CountChanges(mapChangeBroadcasts...)
+	}
 	s := &Server{
 		dataDir:             dataDir,
 		dbs:                 make(map[string]*sql.DB),
@@ -165,6 +170,7 @@ func NewServer(dataDir string, h *hub.Hub, rt *runtime.Manager) *Server {
 		agentPresence:       make(map[string]map[string]AgentPresence),
 		presenceNow:         time.Now,
 		agentPresenceTTL:    15 * time.Second,
+		branchMaps:          newBranchMapRuntime(),
 	}
 	// Adapters started outside the launcher (PYTHONPATH opt-in) have no
 	// AMBIO_WORKSPACE_ID; map them to a workspace by their working directory.
@@ -453,6 +459,7 @@ func (s *Server) closeDB(workspaceID string) {
 			indexer.ForgetCheckout(rootID)
 		}
 	}
+	s.branchMaps.dropShadows(workspaceID)
 	d := s.dbs[workspaceID]
 	delete(s.dbs, workspaceID)
 	delete(s.collisionCache, workspaceID)
@@ -577,7 +584,13 @@ func (s *Server) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/history/map", s.handleHistoryMap)
 	mux.HandleFunc("/api/collisions", s.handleCollisions)
 	mux.HandleFunc("/api/checkouts", s.handleCheckouts)
+	mux.HandleFunc("/api/checkouts/init", s.handleInitGit)
+	mux.HandleFunc("/api/checkouts/remotes", s.handleManageRemotes)
 	mux.HandleFunc("/api/checkouts/focus", s.handleCheckoutFocus)
+	mux.HandleFunc("/api/branch-maps", s.handleBranchMaps)
+	mux.HandleFunc("/api/branch-maps/merge", s.handleBranchMapMerge)
+	mux.HandleFunc("/api/branch-maps/resolve", s.handleBranchMapResolve)
+	mux.HandleFunc("/api/branch-maps/dismiss", s.handleBranchMapDismiss)
 	mux.HandleFunc("/api/checkouts/review", s.handleBranchReview)
 	mux.HandleFunc("/api/checkouts/worktree", s.handleCreateRunWorktree)
 	mux.HandleFunc("/api/checkouts/finish", s.handleFinishRunWorktree)
@@ -876,7 +889,7 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 	case r.Method == http.MethodPut && sub == "":
 		// Presentation (position, size, colour) is saved directly. Meaning
 		// (name, parent, description) goes through the recorded path and
-		// needs a stated actor; confirming an inferred boundary only adopts it.
+		// needs a stated actor.
 		var body struct {
 			db.System
 			Actor *db.MeaningActor `json:"actor"`
@@ -920,9 +933,6 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 		presented.PositionX, presented.PositionY = sys.PositionX, sys.PositionY
 		presented.Width, presented.Height = sys.Width, sys.Height
 		presented.Color, presented.AgentNotes = normalizedColor, sys.AgentNotes
-		if confirmsInferredBoundary(*stored, sys) {
-			presented.Source = sys.Source
-		}
 		if err := db.UpsertSystem(sqlDB, presented); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
@@ -1221,6 +1231,9 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID string `json:"workspaceId"`
 		SQL         string `json:"sql"`
 		Params      []any  `json:"params"`
+		// Cwd is the agent's working folder: a checkout on another branch
+		// reads that branch's map (branch_maps.go).
+		Cwd string `json:"cwd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		jsonError(w, "bad request", 400)
@@ -1234,6 +1247,15 @@ func (s *Server) handleQuery(w http.ResponseWriter, r *http.Request) {
 	sqlDB, err := s.dbFor(body.WorkspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), 404)
+		return
+	}
+	if target := s.branchTargetFor(sqlDB, body.WorkspaceID, body.Cwd); target != nil {
+		result, err := s.queryBranchMap(sqlDB, body.WorkspaceID, target, body.SQL, body.Params)
+		if err != nil {
+			jsonError(w, err.Error(), 500)
+			return
+		}
+		jsonOK(w, result)
 		return
 	}
 	rows, err := sqlDB.Query(body.SQL, body.Params...)

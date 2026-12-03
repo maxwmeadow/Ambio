@@ -59,3 +59,8 @@ test('a recorded call reads as an Ambio step that opens to what it was asked and
   assert.equal(failed.output, 'no such system')
   assert.equal(failed.input, undefined)
 })
+
+test('Ambio chat is never outside work: its calls show in its own conversation, nowhere else', () => {
+  const groups = outsideActivity([action(1, 'ambio-chat', 0), action(2, 'ambio-chat', MIN), action(3, 'claude-code', 2 * MIN)], [], new Set())
+  assert.deepEqual(groups.map(group => group.agent), ['claude-code'])
+})

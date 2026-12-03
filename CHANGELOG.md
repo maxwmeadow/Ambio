@@ -7,9 +7,137 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The canvas nesting depth control now appears on new and flat maps locked to
+  Auto rather than hiding until nested items exist.
+- Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing
+  a Windows Terminal window on Windows, and updated Antigravity usage checks to
+  use `agy usage --json`.
+- Clicking a documentation file chip (such as `README.md`) in an agent reply,
+  message attachment, or project search now opens that document directly in
+  Documents (or in Code when Code is already open), and unplaced source files
+  open in Code instead of failing to focus on the map.
+- Before mapping, Ambio explains what the selected agent can read, what may
+  reach its model service, and when Claude Code runs with full access.
+- Installers package the app and its runtime resources without duplicate
+  OpenCode binaries or files from the developer's checkout.
+- Teams: one agent plans and others do the work. In Settings → Teams, choose
+  a lead (for example Claude Code on Opus) and the agents it can hand work to
+  (an executor on Antigravity, a reviewer on Codex), each with backups. Choose
+  the team in the message box's agent menu and talk to the lead as usual. It
+  hands out tasks with only the brief each needs, and their results come back
+  to it. One conversation shows everything: the team under its title, each
+  task where the lead started it with its agent's live work, and the results
+  going back to the lead. Any agent Ambio runs, and Ambio chat on any
+  connection, can lead or execute.
+- In the message box, a team is listed by its name. Choosing it hides the
+  model and thinking choices, since the team sets its own, and offers Edit
+  team, which opens its page in Settings.
+- A team's task is one row in the conversation: the agent's logo, its role,
+  the title and the state. Open it to see the agent's work. While it works it is
+  pinned under the conversation; when it finishes it takes its place there.
+  Agents' replies show their client's logo. A reply in
+  a team conversation stays with the team. Fixed: a team's helper could never
+  start, which showed as its backup being out of usage.
+- Each agent on a team runs at the access level you set for that agent in
+  Settings → Agents, as it would on its own, so a helper is no longer refused
+  because the lead uses a level its client lacks. A helper that could not start
+  no longer stays on the agents rail as if it were working.
+- A team task's long reply (a code block, a long command) no longer makes the
+  whole conversation scroll sideways; it wraps or scrolls inside its card.
+- Settings → Teams is one row per role. Each agent is chosen as in the
+  message box: client (with its logo), Ambio chat's connection, model and
+  thinking, on one line, with backups under it. Saved teams show the lead and
+  each role side by side. Choices in Settings open Ambio's own menus, and its
+  switches look like switches.
+- Running out of usage is handled for every agent. The turn says the agent is
+  out and when it resets, and Ambio picks the conversation up again by itself
+  once it does (turn off "Continue after a usage reset" in Settings → Agents to
+  leave it to you). In a team, a task whose
+  agent runs out moves to the next backup in the same conversation, and a lead
+  that runs out hands the conversation to its backup lead.
+- Selecting infrastructure in the sidebar now highlights the code that uses
+  it instead of drawing lines: those boxes are outlined, everything else
+  dims, and a count on the edge of the view points to any that are off
+  screen. Panning stays smooth on projects with lots of infrastructure, and
+  nothing covers the file names. Hover an outlined box to see what it does
+  with the resource, in plain words like "Reads or writes its data".
+
+- Scanning code leaves architecture to agents and explicit map edits. Upgrading
+  clears unconfirmed automatic groups and keeps indexed files and authored systems.
+- The map stays smooth while agents work. An agent's edits no longer send the
+  map back to "Preparing map", a file that changes redraws only its own card,
+  and the agent panel no longer re-renders the whole conversation on every
+  save. Agent cursors, and the file cards they open, now play one step at a
+  time, and panning the map never moves them.
+- An agent's changes now appear where its cursor is: it flies to the file it
+  edits or creates and the system it adds, and the change shows as it lands,
+  with its new connections running out from there. Files no longer carry a
+  change label or a coloured dot; the cursor says what the agent is doing.
+- Agent cursors set out from their session's square on the strip and fly back
+  into it when the turn ends. Their tag names the conversation, says what
+  they are doing in one phrase and, while they think, what they are thinking
+  or running. The trail follows the cursor, the endless ping is gone, and no
+  line is drawn between files hidden inside a closed system.
+- The Properties panel now sits beside the agent panel instead of under it,
+  and the map's minimap, zoom controls and agent strip move aside for it. A
+  link to something on the map in a chat reply just takes you there; open
+  Properties from the right-click menu.
+- Pin a conversation to the agent strip so it stays, remove one you are done
+  with, or bring an older one back: right-click its square, or use the
+  conversation's menu in the agent panel. The strip itself is redrawn in
+  Ambio's paper style, says under each square whether it is working, ready
+  or asking, and its card says what the conversation is doing right now.
+- The agent that mapped your project no longer shows up as a conversation or
+  lingers on the map once mapping is done.
+- Opening or creating a project from Ambio's home screen, Open Folder or Open
+  Recent goes through mapping again. Opening a file or folder from your file
+  manager or the command line still starts straight in Code.
+- Every branch has its own map. An agent working on a branch or in its own
+  worktree changes that branch's map, not main's, and its map still picks up
+  what changes on main. When the branch's code is merged, its map comes with
+  it: changes land as ordinary edits you can review and undo, and the few
+  that clash with yours wait for you to pick a side.
+- A strip beside the map shows every agent session at once: who is working,
+  who needs you (with a count), whose reply is ready, and which branch each
+  is on. Click a session to open it; if it works on another branch, the map
+  switches to that branch's map without losing your place. The strip stays
+  when you fold the agent panel away, so the map can take the whole window.
+- Other branches' work shows on the systems it touches, in the colour of the
+  agent working there; click it to see that branch's map. Each agent's cursor
+  appears on its own branch's map.
+- Run as many agents at once as you like: several Ambio chat conversations and
+  other agents can all work in the same project, side by side.
+- You can watch agents work on the map. Every agent at work has a cursor in
+  its own colour, with its name and what it is doing, that glides to each
+  file it reads or changes. A file read inside collapsed systems lifts out
+  where you can see it, and an agent working off screen waits at the edge of
+  the map until you click it to go there. A file changed inside a collapsed
+  system is lifted out the same way, showing what was done to it, instead of
+  being outlined where it hides.
+- Map changes come alive as they happen. A renamed system flips its letters
+  over to the new name like a departures board, a system or file moved elsewhere glides there and its new home
+  pulses, and a removed system dissolves. Reduced motion turns this off.
+
+- Opening an entry in Review Changes now frames and highlights everything it
+  changed, not just its first change. Choose one change to focus on it.
+
+- Automatically placed Floor systems fit their contents when nested, and new
+  empty systems start compact. The layout stays consistent after refresh.
+
+- The Floor updates immediately when an agent nests a system. Previously
+  placed systems move into their new parent.
+
+- Review Changes reads each map change as a sentence, such as "Moved
+  routes.test.js to HTTP Interface", with where it came from underneath. A
+  removed system no longer says "ungrouped"; it says what moved out of it, or
+  nothing when it was empty.
+
 - Source Control shows a cleaner branch header and larger change rows.
   System names are in file tooltips, the commit box grows as you type,
   and Open in editor takes you to Ambio’s Code workspace.
+- Agents and the canvas agree on Unsorted from the first indexed file.
+  Assigning files to a system updates the bin immediately. An architecture
+  system can use the same name as a Git repository.
 
 - Removed the Hot and Active file badges, heat borders, and Churn readout.
   Use Review Changes to revisit recorded edits.
@@ -196,6 +324,30 @@ in the app as "What's New" after updating, so write it for users.
   blueprint ink. Activity labels shrink to a dot, then an outline, as their
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
+
+- Harbor opens through Getting Started and stays out of project lists.
+- The Getting Started guide stays in place between Branches and
+  Investigations. Going back from Code and terminal closes the terminal
+  sidebar before Investigations opens.
+- If Terminal fails to load, its sidebar shows the error and can be closed so
+  the workspace and Getting Started tour stay available.
+- The Tutorial cursor label uses the Ambio logo during the practice conversation.
+- Getting Started preserves the Floor camera between the first two lessons,
+  supports keyboard panning, and opens centered Search with the guided result
+  available as soon as it appears. The practice turn uses the Agent Inbox and
+  animates thinking, reads, and an edit preview on the map. The Loyalty review
+  shows the built system once, with the original plan in Turn details.
+- Getting Started keeps instructions visible alongside Search and Code, and
+  guides you to one file and one search result. The Floor shows camera
+  controls first, and the file move uses Ambio’s normal drag and drop.
+- Getting Started offers a guided tour of Ambio in Harbor, a sample project.
+  Move a file on the Floor, send a practice message and watch the agent cursor,
+  then approve a proposed system. The tour also shows Code, sheets, Review
+  Changes, Source Control, infrastructure and investigations. Open it again
+  from Help, or choose Start Tutorial Over to reset Harbor. Skip it during
+  setup or use Exit tour at any point, including while a panel or dialog is
+  open. The tour keeps its examples in view on compact windows and makes
+  the highlighted actions easier to read.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN

@@ -1,4 +1,5 @@
 import fs from 'node:fs'
+import { classifyFailure } from '../src/shared/agentFailure.ts'
 import { join } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
@@ -51,6 +52,10 @@ export function processStamp(pid: number): string | null {
 }
 export interface ChatProject { id: string; rootPath: string; name: string }
 export interface ChatManagerOptions {
+  /** The project's team endpoint, so a lead's `team` tool reaches Ambio (AGENT_TEAMS_PLAN §7.2). */
+  teamEndpoint?: (workspaceId: string) => { url: string; token: string } | undefined
+  /** A conversation that leads a team: the brief that goes with each of its turns. */
+  teamLead?: (conversation: ChatConversation) => string | undefined
   directory: string
   binary: string
   providers: ChatProviders
@@ -59,7 +64,6 @@ export interface ChatManagerOptions {
   /** Ambio tools (the MCP servers the person added in Ambio), when they have any. */
   tools?: () => { command: string; args: string[] } | undefined
   project: (workspaceId: string) => ChatProject
-  assertExternalIdle: (root: string) => void
   mappingCredentials?: (workspaceId: string, id: string) => Promise<MappingBinding>
   onFileStep?: (step: AgentFileStep) => void
   /**
@@ -105,8 +109,15 @@ export function chatAgentConfig(mode: ChatMode, mapping = false): Json {
   // No prompt: an agent's prompt replaces OpenCode's own coding prompt, so
   // Ambio's rules go with each message instead (chatSystemPrompt).
   return {
-    description: mode === 'build' ? 'Work on this project in Ambio' : 'Plan a change on the map without changing code', mode: 'primary', permission,
+    description: mode === 'build' ? 'Work on this project in Ambio' : 'Plan a change on the map without changing code', mode: 'primary',
+    permission: { ...permission, ambio_team: 'deny' },
   }
+}
+
+/** A team's lead in Ambio chat: a full turn, plus handing work to the team without asking (AGENT_TEAMS_PLAN §7.2). */
+export function chatTeamLeadConfig(): Json {
+  const build = chatAgentConfig('build')
+  return { ...build, description: 'Lead an Ambio team', permission: { ...build.permission, ambio_team: 'allow' } }
 }
 
 /**
@@ -291,9 +302,19 @@ export class AgentChat {
     if (fs.realpathSync(project.rootPath) !== conversation.rootPath) throw new Error('This project moved. Start a new conversation in its current folder.')
     return conversation
   }
+  /** Moving or removing a project waits for the agents working in it. */
   assertRootAvailable(root: string, except?: string) {
     const canonical = fs.realpathSync(root)
     if (this.conversations.some(item => item.id !== except && item.rootPath === canonical && ['working', 'waiting'].includes(item.state))) throw new Error('An integrated agent is working in this project. Stop it or wait for it to finish first.')
+    this.assertNoStrayRuntime(canonical)
+  }
+  /**
+   * A harness from a run that crashed may still hold this project. Several
+   * conversations working at once is fine (Max, 2026-11-24); a process
+   * nobody owns is not.
+   */
+  assertNoStrayRuntime(root: string) {
+    const canonical = fs.realpathSync(root)
     for (const workspaceId of new Set(this.conversations.filter(item => item.rootPath === canonical).map(item => item.workspaceId))) if (!this.runtimes.has(workspaceId) && this.receipt(workspaceId)) throw new Error('A previous integrated agent may still be working. Use Stop previous run before starting another agent here.')
   }
   private async call(runtime: Runtime, path: string, body?: unknown): Promise<any> {
@@ -339,10 +360,10 @@ export class AgentChat {
     const config = {
       share: 'disabled', autoupdate: false, enabled_providers: Object.keys(provider), provider,
       instructions: chatInstructionFiles(project.rootPath),
-      agent: { 'ambio-map': chatAgentConfig('propose', true), ...Object.fromEntries(CHAT_MODES.map(mode => [`ambio-${mode}`, chatAgentConfig(mode)])), build: { disable: true }, plan: { disable: true }, general: { disable: true }, explore: { disable: true } },
+      agent: { 'ambio-map': chatAgentConfig('propose', true), ...Object.fromEntries(CHAT_MODES.map(mode => [`ambio-${mode}`, chatAgentConfig(mode)])), 'ambio-team': chatTeamLeadConfig(), build: { disable: true }, plan: { disable: true }, general: { disable: true }, explore: { disable: true } },
       permission: { '*': 'deny' },
       mcp: {
-        ambio: { type: 'local', command: [mcp.command, ...mcp.args, '--ambio-host=ambio-chat'], environment: { AMBIO_WORKSPACE_ID: project.id, ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : {}) }, enabled: true },
+        ambio: { type: 'local', command: [mcp.command, ...mcp.args, '--ambio-host=ambio-chat'], environment: { AMBIO_WORKSPACE_ID: project.id, ...(mapping ? { AMBIO_MAPPING_ATTEMPT: mapping.attempt.id, AMBIO_API_TOKEN: mapping.token } : ((team => team ? { AMBIO_TEAM_URL: team.url, AMBIO_TEAM_TOKEN: team.token } : {})(this.options.teamEndpoint?.(project.id)))) }, enabled: true },
         // Mapping uses only Ambio. Otherwise the bridge is always there: with no
         // servers it offers nothing, and servers added later reach this runtime.
         ...((tools => tools && !mapping ? { [TOOLS_SERVER_NAME]: { type: 'local', command: [tools.command, ...tools.args, '--ambio-host=ambio-chat'], environment: { AMBIO_TOOLS_CWD: project.rootPath }, enabled: true } } : {})(this.options.tools?.())),
@@ -443,8 +464,8 @@ export class AgentChat {
               if (signature === previous || (!previous && (phase === 'failed' || !targets.length))) continue
               runtime.fileSteps.set(part.id, signature)
               if (runtime.fileSteps.size > 2000) runtime.fileSteps.delete(runtime.fileSteps.keys().next().value!)
-              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets,
-                ...(phase === 'completed' ? {} : { phase }) })
+              this.options.onFileStep?.({ workspaceId: conversation.workspaceId, threadId: conversation.id, itemId: part.id, at: Date.now(), targets, agent: 'ambio-chat',
+                rootPath: conversation.rootPath, ...(conversation.mappingAttemptId ? { mapping: true } : {}), ...(phase === 'completed' ? {} : { phase }) })
             } else if (event.type === 'message.part.delta' && properties?.field === 'text') {
               const part = runtime.liveText.get(properties.partID) ?? { sessionID: properties.sessionID, messageID: properties.messageID, text: '' }
               part.text += properties.delta; runtime.liveText.set(properties.partID, part)
@@ -560,6 +581,7 @@ export class AgentChat {
     const wasActive = ['working', 'waiting'].includes(conversation.state)
     let nextState = conversation.state
     let nextError = conversation.error
+    let nextFailure = conversation.failure
     if (['working', 'waiting'].includes(conversation.state) && !this.sending.has(id)) {
       const lastAssistant = [...messages].reverse().find((item: Json) => item.info?.role === 'assistant')?.info
       const failed = lastAssistant?.time?.created >= conversation.updatedAt ? lastAssistant.error : undefined
@@ -568,12 +590,17 @@ export class AgentChat {
       // after a provider error that never produced an assistant message.
       const stalled = !busy && !completed && !failed && Date.now() - conversation.updatedAt > STALL_AFTER
       nextState = approvals.length || pendingQuestions.length ? 'waiting' : stalled ? 'failed' : busy || !completed && !failed ? 'working' : failed ? 'failed' : 'idle'
-      if (failed) nextError = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
-      else if (stalled) nextError = 'The agent stopped without replying. Check your service settings, then send again.'
-      else if (completed && !busy) nextError = undefined
+      if (failed) {
+        nextError = this.options.providers.redact(String(failed.data?.message ?? 'The model request failed. Check your service settings and usage limits.')).slice(0, 500)
+        // The status and body say a plan or rate limit better than the message alone.
+        const said = classifyFailure([failed.data?.message, failed.data?.statusCode, failed.data?.responseBody, failed.name].filter(Boolean).join(' '))
+        nextFailure = said ? { ...said, message: said.class === 'usage_limit' ? 'The model service is out of usage.' : nextError } : undefined
+      } else if (stalled) { nextError = 'The agent stopped without replying. Check your service settings, then send again.'; nextFailure = undefined }
+      else if (completed && !busy) { nextError = undefined; nextFailure = undefined }
     }
     const ended = wasActive && !['working', 'waiting'].includes(nextState)
     conversation.state = nextState; conversation.error = nextError
+    if (nextFailure) conversation.failure = nextFailure; else delete conversation.failure
     if (ended) this.endRecordedTurn(conversation, nextState === 'idle' ? 'completed' : nextState === 'interrupted' ? 'stopped' : 'failed')
     if (conversation.mappingAttemptId && !['working','waiting'].includes(conversation.state)) {
       const ended = await mappingAttemptState(conversation.workspaceId, conversation.mappingAttemptId, 'cancel')
@@ -607,12 +634,10 @@ export class AgentChat {
     // A turn may use any model the service offers; the conversation remembers the last one.
     const model = input.model ?? conversation.model
     if (typeof model !== 'string' || !chatModels(provider).includes(model)) throw new Error(`${provider.name} no longer offers ${model}. Choose another model.`)
-    this.assertRootAvailable(conversation.rootPath, conversation.id)
-    this.options.assertExternalIdle(conversation.rootPath)
+    // Agents work side by side, in Ambio chat and in other clients, as they
+    // do everywhere else: each one handles the files it shares.
+    this.assertNoStrayRuntime(conversation.rootPath)
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
-    // Repeat after startup, which can yield to another sender.
-    this.assertRootAvailable(conversation.rootPath, conversation.id)
-    this.options.assertExternalIdle(conversation.rootPath)
     if (alreadySent()) return
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
     conversation.model = model
@@ -634,10 +659,12 @@ export class AgentChat {
         this.persist()
       }
       submitted = true
+      // A team's lead may hand out work; its brief goes with every turn (OpenCode keeps no system text between turns).
+      const teamBrief = conversation.mappingAttemptId || input.mode !== 'build' ? undefined : this.options.teamLead?.(conversation)
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, {
-        agent: conversation.mappingAttemptId ? 'ambio-map' : `ambio-${input.mode}`,
+        agent: conversation.mappingAttemptId ? 'ambio-map' : teamBrief ? 'ambio-team' : `ambio-${input.mode}`,
         model: { providerID: `ambio-${provider.id}`, modelID: model },
-        system: chatSystemPrompt(input.mode, !!conversation.mappingAttemptId),
+        system: teamBrief ? `${chatSystemPrompt(input.mode).replace(' or delegate to other agents', '')}\n\n${teamBrief}` : chatSystemPrompt(input.mode, !!conversation.mappingAttemptId),
         parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])],
       })
       if (requestId && conversation.sendReceipts) conversation.sendReceipts[requestId] = 'acknowledged'

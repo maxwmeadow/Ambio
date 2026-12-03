@@ -1,0 +1,284 @@
+/* Settings → Teams (components/AgentTeams.tsx). Same ruled rows, paper and
+   ink as the other Settings pages; client marks wherever an agent is named. */
+
+.ambio-teams,
+.ambio-teams__editor { display: flex; flex-direction: column; }
+
+.ambio-teams__logo { display: block; flex: none; width: 22px; height: 22px; object-fit: contain; }
+.ambio-teams__logo--small { width: 14px; height: 14px; }
+
+.ambio-settings__button.ambio-teams__primary { border-color: #2f5f56; background: #2f5f56; color: #f7f6f1; }
+.ambio-settings__button.ambio-teams__primary:hover:not(:disabled) { border-color: #224740; background: #224740; }
+
+/* No teams yet: a picture of one, what each part does, and one button. */
+.ambio-teams--empty { align-items: center; padding: 36px 0 24px; text-align: center; }
+.ambio-teams--empty h3 { margin: 26px 0 14px; color: #1f2a26; font-size: 17px; font-weight: 600; }
+
+.ambio-teams__diagram { display: flex; align-items: center; gap: 0; }
+.ambio-teams__diagram-helpers { display: flex; flex-direction: column; gap: 10px; }
+
+.ambio-teams__seat {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 132px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #c9ccc3;
+  background: #f7f6f1;
+  color: #1f2a26;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ambio-teams__diagram > .ambio-teams__seat { border-color: #2f5f56; box-shadow: 3px 3px 0 #dcd9ce; }
+
+/* The lead hands work to the roles beside it. */
+.ambio-teams__arrow {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 1px;
+  background: #8a948f;
+}
+
+.ambio-teams__arrow::after {
+  position: absolute;
+  top: -4px;
+  right: 0;
+  border-top: 4.5px solid transparent;
+  border-bottom: 4.5px solid transparent;
+  border-left: 7px solid #8a948f;
+  content: '';
+}
+
+.ambio-teams__steps {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 540px;
+  margin: 0 0 22px;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
+  text-align: left;
+}
+
+.ambio-teams__steps li {
+  position: relative;
+  padding-left: 30px;
+  color: #5f6b66;
+  font-size: 12.5px;
+  line-height: 1.5;
+  counter-increment: step;
+}
+
+.ambio-teams__steps li::before {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 19px;
+  height: 19px;
+  place-items: center;
+  border: 1px solid #2f5f56;
+  color: #2f5f56;
+  content: counter(step);
+  font: 700 10.5px var(--font-mono);
+}
+
+.ambio-teams__steps strong { color: #1f2a26; font-weight: 600; }
+.ambio-teams__hint { margin-top: 10px; color: #5f6b66; font-size: 12px; }
+
+/* Saved teams: the lead, an arrow, then each role, each with its agent's mark. */
+.ambio-teams__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 14px 0;
+  border-bottom: 1px solid #dcd9ce;
+}
+
+.ambio-teams__header p { margin: 0; color: #5f6b66; font-size: 12.5px; line-height: 1.5; }
+.ambio-teams__header .ambio-settings__button { flex: none; }
+
+.ambio-teams__list { display: flex; flex-direction: column; margin: 0; padding: 0; list-style: none; }
+.ambio-teams__team { display: flex; flex-direction: column; gap: 12px; padding: 16px 0 18px; border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__team-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.ambio-teams__team-head strong { color: #1f2a26; font-size: 14px; overflow-wrap: anywhere; }
+
+.ambio-teams__flow { display: flex; align-items: center; }
+.ambio-teams__flow-helpers { display: flex; flex-wrap: wrap; gap: 10px; min-width: 0; }
+
+.ambio-teams__member {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 230px;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border: 1px solid #c9ccc3;
+  background: #f7f6f1;
+}
+
+.ambio-teams__flow > .ambio-teams__member { border-color: #2f5f56; }
+
+.ambio-teams__role-label,
+.ambio-teams__name span,
+.ambio-teams__then {
+  color: #5f6b66;
+  font: 700 10px/1.6 var(--font-mono);
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+
+.ambio-teams__who { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ambio-teams__who > div { display: flex; min-width: 0; flex-direction: column; }
+.ambio-teams__who strong,
+.ambio-teams__who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-teams__who strong { color: #1f2a26; font-size: 13.5px; }
+.ambio-teams__who small,
+.ambio-teams__member > small { color: #5f6b66; font-size: 11.5px; }
+
+.ambio-teams__backup {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding-top: 7px;
+  border-top: 1px dashed #c9ccc3;
+}
+
+.ambio-teams__backup > span { color: #5f6b66; font-size: 11px; }
+.ambio-teams__backup > div { display: flex; align-items: center; gap: 6px; min-width: 0; color: #1f2a26; font-size: 12px; }
+.ambio-teams__backup > div > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ambio-teams__backup + .ambio-teams__backup { padding-top: 0; border-top: 0; }
+
+/* The editor: a name, then one row per role. */
+.ambio-teams__name { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid #dcd9ce; }
+
+.ambio-teams__name input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 420px;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid #8a948f;
+  background: #f7f6f1;
+  color: #1f2a26;
+  font: 13px var(--font-ui);
+}
+
+.ambio-teams__name input::placeholder { color: #7d8681; }
+.ambio-teams__name input:hover { border-color: #2f5f56; }
+.ambio-teams__name input:focus-visible { border-color: #2f5f56; outline: 2px solid #69a799; outline-offset: 1px; }
+
+.ambio-teams__lineup { margin: 0; padding: 0; list-style: none; }
+
+/* A role: its name and what it is for, then its agents on the full width. */
+.ambio-teams__role { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__role-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.ambio-teams__role-name strong { flex: none; color: #1f2a26; font-size: 13.5px; }
+.ambio-teams__role-name small { flex: 1; min-width: 0; color: #5f6b66; font-size: 12px; line-height: 1.45; }
+.ambio-teams__role-name .ambio-teams__icon { align-self: center; }
+
+.ambio-teams__agents { display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 6px; }
+
+/* Each agent is one line: then, client, connection, model, thinking, remove. */
+.ambio-teams__agent { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ambio-teams__then { flex: none; width: 34px; text-align: right; }
+/* The menus share the line and give up width evenly, never wrapping. */
+.ambio-teams__picker { display: flex; flex: 1; flex-wrap: nowrap; align-items: center; gap: 6px; min-width: 0; }
+.ambio-teams__picker > .ambio-select { min-width: 0; }
+.ambio-teams__client { flex: 1 1 170px; max-width: 200px; }
+.ambio-teams__connection { flex: 1 1 140px; max-width: 180px; }
+.ambio-teams__model { flex: 1 1 170px; max-width: 220px; }
+.ambio-teams__thinking { flex: 1 1 120px; max-width: 150px; }
+.ambio-teams__agent > .ambio-teams__icon,
+.ambio-teams__agent::after { flex: none; width: 24px; }
+.ambio-teams__agent:has(> .ambio-teams__icon)::after { display: none; }
+.ambio-teams__agent::after { content: ''; }
+.ambio-teams__agents > .ambio-teams__link { align-self: flex-start; margin-left: 38px; }
+
+.ambio-teams__link,
+.ambio-teams__icon,
+.ambio-teams__add-roles button {
+  border: 0;
+  background: transparent;
+  color: #2f5f56;
+  cursor: pointer;
+  font: 12.5px/1.3 var(--font-ui);
+}
+
+.ambio-teams__link { padding: 4px 2px; }
+.ambio-teams__link:hover { text-decoration: underline; text-underline-offset: 2px; }
+
+.ambio-teams__icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: #5f6b66;
+  font-size: 16px;
+}
+
+.ambio-teams__icon:hover { background: #dcd9ce; color: #1f2a26; }
+
+.ambio-teams__add-roles { display: flex; flex-wrap: wrap; gap: 8px; padding: 12px 0; border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__add-roles button { padding: 5px 10px; border: 1px dashed #8a948f; }
+.ambio-teams__add-roles button:hover { border-style: solid; border-color: #2f5f56; }
+
+.ambio-teams__link:focus-visible,
+.ambio-teams__icon:focus-visible,
+.ambio-teams__add-roles button:focus-visible,
+.ambio-teams__segmented button:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
+
+/* Options most teams never change, folded away. */
+.ambio-teams__options { border-bottom: 1px solid #dcd9ce; }
+.ambio-teams__options > summary { padding: 12px 0; color: #1f2a26; font-size: 13px; }
+
+.ambio-teams__option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 10px 0 14px 20px;
+}
+
+.ambio-teams__option > div:first-child { display: flex; min-width: 0; flex-direction: column; gap: 3px; }
+.ambio-teams__option strong { font-size: 13px; }
+.ambio-teams__option small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
+
+.ambio-teams__segmented { display: inline-flex; flex: none; border: 1px solid #8a948f; }
+
+.ambio-teams__segmented button {
+  min-width: 32px;
+  height: 30px;
+  padding: 0 10px;
+  border: 0;
+  background: #f7f6f1;
+  color: #1f2a26;
+  cursor: pointer;
+  font: 12.5px var(--font-ui);
+}
+
+.ambio-teams__segmented button + button { border-left: 1px solid #c9ccc3; }
+.ambio-teams__segmented button:hover { background: #ebe8df; }
+.ambio-teams__segmented button[aria-checked='true'] { background: #2f5f56; color: #f7f6f1; }
+
+.ambio-teams__error { margin: 12px 0 0; color: #9b3a2a; font-size: 12.5px; }
+.ambio-teams__actions { display: flex; align-items: center; gap: 8px; padding: 16px 0; }
+.ambio-teams__actions > span { flex: 1; }
+
+/* Narrow windows: the role's name goes above its agents, and an agent's
+   menus wrap together rather than squeezing. */
+@media (max-width: 900px) {
+  .ambio-teams__picker { flex-wrap: wrap; }
+  .ambio-teams__picker > .ambio-select { max-width: none; }
+  .ambio-teams__flow { flex-direction: column; align-items: flex-start; gap: 10px; }
+  .ambio-teams__flow .ambio-teams__arrow { width: 1px; height: 18px; margin-left: 20px; }
+  .ambio-teams__flow .ambio-teams__arrow::after { top: auto; right: -4px; bottom: 0; border: 4.5px solid transparent; border-top: 7px solid #8a948f; border-bottom: 0; }
+  .ambio-teams__option { flex-direction: column; align-items: flex-start; padding-left: 0; }
+}

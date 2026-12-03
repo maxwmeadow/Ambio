@@ -196,10 +196,23 @@ export function toolGroupSummary(items: SummaryStep[]): { title: string; detail?
 }
 
 export function isLiveStep(item: SummaryStep): boolean {
-  return item.kind === 'thinking' ? !!item.live : item.kind === 'tool' && statusLabel(item.status ?? '') === 'running'
+  if (item.kind === 'thinking') return !!item.live
+  if (item.kind !== 'tool') return false
+  const status = statusLabel(item.status ?? '')
+  return status === 'running' || status === 'waiting'
 }
 
 /** Formats a tool activity label without displaying its stored field separator. */
+/** A step in a few words, by its verb and the file's name: "Edit ik.py", "Run pytest -q". */
+export function stepInWords(text: string): string {
+  const row = toolRow(text)
+  const first = row.target.split(' \u00b7 ')[0]
+  // A file goes by its name; a command stays whole.
+  const target = row.badge === 'Read' || row.badge === 'Edit' || row.badge === 'List' ? first?.split(/[\\/]/).pop() : first
+  const verb = row.badge === 'Tool' || row.badge === 'Ambio' ? row.tool : STEP_VERBS[row.badge]
+  return target ? `${verb} ${target}` : row.tool
+}
+
 export function toolActivityLabel(text: string): string {
   return text.replaceAll(' \u00b7 ', ', ')
 }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 )
@@ -40,7 +41,87 @@ func writeDaemonInfo(dataDir string, info daemonInfo) error {
 	if err := os.WriteFile(temp, data, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(temp, daemonInfoPath(dataDir))
+	// On Windows the replace fails while another process has the file open
+	// without delete sharing, as a reader may for a moment. Try again shortly.
+	for attempt := 0; ; attempt++ {
+		err = os.Rename(temp, daemonInfoPath(dataDir))
+		if err == nil || attempt == 9 {
+			if err != nil {
+				_ = os.Remove(temp)
+			}
+			return err
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// describesDaemon reports whether daemon.json names this process.
+func describesDaemon(dataDir string, pid int) bool {
+	data, err := os.ReadFile(daemonInfoPath(dataDir))
+	if err != nil {
+		return false
+	}
+	var info daemonInfo
+	return json.Unmarshal(data, &info) == nil && info.PID == pid
+}
+
+// daemonPublisher keeps daemon.json describing this daemon for as long as it
+// holds the data folder. A write that did not land, or a file another program
+// removed or replaced, would otherwise leave the app unable to find a daemon
+// that is running: it cannot start its own while this one holds the lock.
+type daemonPublisher struct {
+	dataDir string
+	info    daemonInfo
+	mu      sync.Mutex
+	stopped bool
+	failing bool
+}
+
+func newDaemonPublisher(dataDir string, info daemonInfo) *daemonPublisher {
+	return &daemonPublisher{dataDir: dataDir, info: info}
+}
+
+// publish writes daemon.json unless it already names this daemon.
+func (p *daemonPublisher) publish() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.stopped || describesDaemon(p.dataDir, p.info.PID) {
+		return
+	}
+	if err := writeDaemonInfo(p.dataDir, p.info); err != nil {
+		if !p.failing {
+			log.Printf("archd: could not write daemon.json: %v", err)
+		}
+		p.failing = true
+		return
+	}
+	if p.failing {
+		log.Printf("archd: daemon.json written")
+	}
+	p.failing = false
+}
+
+// keep re-publishes every interval until stop.
+func (p *daemonPublisher) keep(interval time.Duration) {
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for range ticker.C {
+		p.mu.Lock()
+		stopped := p.stopped
+		p.mu.Unlock()
+		if stopped {
+			return
+		}
+		p.publish()
+	}
+}
+
+// stop withdraws daemon.json; nothing re-publishes it afterwards.
+func (p *daemonPublisher) stop() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.stopped = true
+	removeDaemonInfo(p.dataDir, p.info.PID)
 }
 
 // removeDaemonInfo deletes the discovery file only if it still describes this

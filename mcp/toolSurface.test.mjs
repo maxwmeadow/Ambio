@@ -123,3 +123,15 @@ test('docs/MCP_SURFACE.md lists the real core tools and their ops', () => {
     assert.deepEqual(documented, real, `${name}: documented ops differ from the schema`)
   }
 })
+
+test('the team tool is offered only to a lead, and costs little', () => {
+  const block = sliceBetween('const TEAM_TOOL = {', 'async function teamCall(')
+  const tokens = Math.round(block.length / 3.6)
+  assert.ok(tokens < 400, `the team tool's schema is ~${tokens} tokens, budget is 400`)
+  // Listed only with a team endpoint, and never during mapping.
+  assert.match(source, /mappingAttemptId \? CORE_TOOLS[\s\S]*?: TEAM_URL && TEAM_TOKEN \? \[\.\.\.CORE_TOOLS, TEAM_TOOL\] : CORE_TOOLS/)
+  // Its calls never carry the daemon's token: the module's fetch adds it.
+  const call = sliceBetween('async function teamCall(', 'server.setRequestHandler(ListToolsRequestSchema')
+  assert.match(call, /globalThis\.fetch\(/)
+  assert.doesNotMatch(call, /[^.]\bfetch\(/)
+})

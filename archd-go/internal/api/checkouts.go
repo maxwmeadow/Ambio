@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"path/filepath"
 	"slices"
@@ -46,9 +47,10 @@ type checkoutStatus struct {
 	// FetchedAt is when the repository last heard from a remote (ms; 0 if
 	// never), and PublishRemote where a branch without an upstream would be
 	// published. Both are read for the Floor's checkout only.
-	FetchedAt     int64             `json:"fetchedAt,omitempty"`
-	PublishRemote string            `json:"publishRemote,omitempty"`
-	Agents        []collision.Agent `json:"agents"`
+	FetchedAt     int64                `json:"fetchedAt,omitempty"`
+	PublishRemote string               `json:"publishRemote,omitempty"`
+	Remotes       []gitworktree.Remote `json:"remotes,omitempty"`
+	Agents        []collision.Agent    `json:"agents"`
 	// TouchedSystems counts systems this checkout changes against the others;
 	// CollidingSystems those another checkout changes too.
 	TouchedSystems   int    `json:"touchedSystems"`
@@ -89,9 +91,10 @@ type repositoryStatus struct {
 	Upstream      string           `json:"upstream,omitempty"`
 	Ahead         int              `json:"ahead"`
 	Behind        int              `json:"behind"`
-	FetchedAt     int64            `json:"fetchedAt,omitempty"`
-	PublishRemote string           `json:"publishRemote,omitempty"`
-	Submodule     bool             `json:"submodule,omitempty"`
+	FetchedAt     int64                `json:"fetchedAt,omitempty"`
+	PublishRemote string               `json:"publishRemote,omitempty"`
+	Remotes       []gitworktree.Remote `json:"remotes,omitempty"`
+	Submodule     bool                 `json:"submodule,omitempty"`
 	Error         string           `json:"error,omitempty"`
 	Worktrees     []checkoutStatus `json:"worktrees,omitempty"`
 }
@@ -128,10 +131,19 @@ func repositoryState(folder string) repositoryStatus {
 	if fetched := gitworktree.FetchedAt(folder); !fetched.IsZero() {
 		status.FetchedAt = fetched.UnixMilli()
 	}
-	if remotes, err := gitworktree.Remotes(folder); err == nil {
-		status.PublishRemote = gitworktree.PublishRemote(remotes)
+	if remotes, err := gitworktree.ListRemotes(folder); err == nil {
+		status.Remotes = remotes
+		status.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 	}
 	return status
+}
+
+func remoteNames(remotes []gitworktree.Remote) []string {
+	names := make([]string, len(remotes))
+	for i, remote := range remotes {
+		names[i] = remote.Name
+	}
+	return names
 }
 
 // sourceControlCheckout resolves the selected repository within the watched
@@ -298,8 +310,9 @@ func (s *Server) buildCheckouts(sqlDB *sql.DB, workspaceID string, now int64) (c
 			if fetched := gitworktree.FetchedAt(checkout.Path); !fetched.IsZero() {
 				checkout.FetchedAt = fetched.UnixMilli()
 			}
-			if remotes, err := gitworktree.Remotes(checkout.Path); err == nil {
-				checkout.PublishRemote = gitworktree.PublishRemote(remotes)
+			if remotes, err := gitworktree.ListRemotes(checkout.Path); err == nil {
+				checkout.Remotes = remotes
+				checkout.PublishRemote = gitworktree.PublishRemote(remoteNames(remotes))
 			}
 		}
 	}
@@ -469,6 +482,10 @@ func (s *Server) handleCheckoutFocus(w http.ResponseWriter, r *http.Request) {
 	if !monitored {
 		jsonError(w, "this project is not open", http.StatusConflict)
 		return
+	}
+	// The map as it is now is the leaving branch's, before any file moves.
+	if err := s.captureLiveBranch(sqlDB, body.WorkspaceID); err != nil {
+		log.Printf("[archd] capture branch map before showing another checkout: %v", err)
 	}
 	if err := db.SetFocusedRoot(sqlDB, body.WorkspaceID, body.RootID); err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)

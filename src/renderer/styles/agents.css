@@ -12,6 +12,7 @@
 
 /* The chip reads like the surface readout beside it: a kicker over a value. */
 .ambio-branch-chip {
+  position: relative;
   display: flex;
   min-width: 96px;
   max-width: 260px;
@@ -20,12 +21,28 @@
   justify-content: center;
   padding: 0 10px;
   border: 0;
-  border-left: 1px solid #a3aaa6;
+  border-radius: 2px;
   background: transparent;
   color: #6b7671;
   text-align: left;
   cursor: pointer;
   -webkit-app-region: no-drag;
+}
+
+/* Keep the divider outside the button box so hover highlighting matches ProjectSwitcher. */
+.ambio-branch-chip:not(:first-child) {
+  margin-left: 5px;
+}
+
+.ambio-branch-chip:not(:first-child)::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -5px;
+  width: 1px;
+  background: #a3aaa6;
+  pointer-events: none;
 }
 
 .ambio-branch-chip:hover,
@@ -199,76 +216,6 @@
   font-size: 10px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* Other checkouts' work on the Floor (stage 2 overlays): dashed, tinted per
-   branch, never moving or resizing a node. */
-.ambio-branch-overlay-mark {
-  position: absolute;
-  z-index: 40;
-  bottom: -9px;
-  left: 8px;
-  display: flex;
-  height: 17px;
-  max-width: 180px;
-  align-items: center;
-  gap: 4px;
-  overflow: hidden;
-  padding: 0 5px;
-  border: 1px dashed;
-  background: var(--bg-raised);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  line-height: 1;
-  white-space: nowrap;
-  pointer-events: auto;
-  cursor: help;
-  /* Never smaller on screen than this; grows with the canvas when zoomed in. */
-  scale: max(1, calc(1 / var(--ambio-zoom, 1)));
-  transform-origin: 0 100%;
-}
-
-.ambio-branch-overlay-mark[data-change='deleted'] .ambio-branch-overlay-mark__name {
-  text-decoration: line-through;
-}
-
-.ambio-branch-overlay-mark__name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* Below the system's frame, clear of the cards inside it. */
-.ambio-branch-arrivals {
-  position: absolute;
-  z-index: 40;
-  top: calc(100% + 4px);
-  left: 0;
-  display: flex;
-  max-width: 100%;
-  flex-wrap: wrap;
-  gap: 4px;
-  pointer-events: auto;
-  scale: max(1, calc(1 / var(--ambio-zoom, 1)));
-  transform-origin: 0 0;
-}
-
-.ambio-branch-arrivals__entry {
-  overflow: hidden;
-  max-width: 260px;
-  padding: 2px 6px;
-  border: 1px dashed;
-  background: var(--bg-raised);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: help;
-}
-
-.ambio-branch-arrivals__entry em {
-  font-style: normal;
-  opacity: 0.75;
 }
 
 .ambio-checkout__actions button:disabled {
@@ -628,6 +575,105 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-sync__counts > span[data-some] { color: var(--scm-accent-dark); font-weight: 700; }
 
 .ambio-sync__checked { margin-left: auto; flex: 0 0 auto; color: var(--scm-quiet); font-size: 10px; white-space: nowrap; }
+
+.ambio-scm__plain { padding: 2px 0 6px; }
+.ambio-scm__plain .ambio-sync__status { align-items: center; padding: 10px 10px 6px; }
+.ambio-scm__plain .ambio-sync__status > svg { color: var(--scm-quiet); }
+.ambio-scm__plain .ambio-sync__headline { font-weight: 600; }
+
+.ambio-sync__remote-url {
+  overflow: hidden;
+  min-width: 0;
+  flex: 1 1 auto;
+  color: var(--scm-quiet);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ambio-sync__remote-tools {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 1px;
+  margin-right: -4px;
+  opacity: 0;
+  transition: opacity 100ms ease;
+}
+
+.ambio-sync__remote:hover .ambio-sync__remote-tools,
+.ambio-sync__remote:focus-within .ambio-sync__remote-tools { opacity: 1; }
+.ambio-sync__remote-tools .ambio-tool { width: 20px; height: 20px; }
+.ambio-sync__remote-tools .ambio-tool > svg { width: 12px; height: 12px; }
+
+.ambio-sync__confirm { margin: 6px 10px 4px; }
+
+.ambio-scm-remote-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-top: 1px solid #f5f4ef;
+  border-bottom: 1px solid #c0c3bf;
+  background: var(--scm-row);
+}
+
+.ambio-scm-remote-form__heading {
+  color: var(--scm-muted);
+  font-size: 11px;
+}
+
+.ambio-scm-remote-form__heading code {
+  color: var(--scm-ink);
+  font-family: var(--font-mono);
+  font-weight: 700;
+}
+
+.ambio-scm-remote-form__field {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+}
+
+.ambio-scm-remote-form__field span {
+  color: var(--scm-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-scm-remote-form__field input {
+  min-width: 0;
+  height: 26px;
+  padding: 0 8px;
+  border: 1px solid #858d89;
+  border-radius: 2px;
+  background: #fffef8;
+  color: var(--scm-ink);
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.ambio-scm-remote-form__field input:focus { border-color: var(--scm-accent); outline: 1px solid var(--scm-accent); }
+
+.ambio-scm-remote-form__actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.ambio-scm-remote-form__actions .ambio-sync__action {
+  flex: 1 1 auto;
+  width: auto;
+  height: 26px;
+  margin: 0;
+}
+
+.ambio-scm-remote-form__actions .ambio-checkouts__back { height: 26px; }
 
 .ambio-sync__tree > svg { color: #2f7044; }
 .ambio-sync__tree[data-dirty] > svg { color: #a86a1d; }

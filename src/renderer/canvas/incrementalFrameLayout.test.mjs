@@ -148,3 +148,20 @@ test('a settled frame whose children fit is left alone', async () => {
   assert.equal(compressFrameToContainChildren(frameAt(0, 0, 832, 597.4), [frameAt(12, 35, 476, 269.3), frameAt(12, 316.1, 320, 269.3)], 12), undefined)
   assert.equal(compressFrameToContainChildren(frameAt(0, 0, 300, 200, 0.5), [frameAt(12, 35, 400, 300)], 12), undefined, 'already compressed enough')
 })
+
+test('children a compression scaled under the title move clear of it together (the Search Engine layout)', async () => {
+  const { clearFrameChrome } = await import('./incrementalFrameLayout.ts')
+  const frame = { x: 1134, y: 40, width: 394.8, height: 371.3, scale: 1, interiorScale: 0.4272801972062448 }
+  const child = (x, y) => ({ x, y, width: 320, height: 220, scale: 1, interiorScale: 0.8 })
+  const children = [child(12, 34.8), child(344, 34.8), child(12, 266.8)]
+  const insets = { left: 12, top: 34.8 }
+  const cleared = clearFrameChrome(frame, children, insets)
+  assert.ok(cleared, 'they were inside the title band')
+  // The first is shown exactly at the inset again, and the arrangement is kept.
+  assert.ok(Math.abs(cleared[0].y * frame.interiorScale - insets.top) < 0.01)
+  assert.ok(Math.abs(cleared[0].x * frame.interiorScale - insets.left) < 0.01)
+  assert.equal(cleared[1].x - cleared[0].x, 332)
+  assert.equal(cleared[2].y - cleared[0].y, 232)
+  // At full size nothing moves.
+  assert.equal(clearFrameChrome({ ...frame, interiorScale: 1 }, children, insets), undefined)
+})

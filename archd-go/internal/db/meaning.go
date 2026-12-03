@@ -110,8 +110,7 @@ func (a MeaningActor) validate() error {
 	}
 }
 
-// source is the systems.source value for a boundary this actor authored or
-// confirmed. Authored systems are protected from re-clustering.
+// source records who authored a system.
 func (a MeaningActor) source() string {
 	if a.Kind == "agent" {
 		return "agent"
@@ -142,6 +141,23 @@ type meaningBatch struct {
 func ApplyMeaningEdits(
 	database *sql.DB, workspaceID string, actor MeaningActor, edits []MeaningEdit,
 ) (MeaningResult, error) {
+	return ApplyMeaningEditsOn(database, nil, workspaceID, actor, edits)
+}
+
+// MeaningTarget applies a batch to another branch's map instead of the live
+// one: on a shadow map's connection (branch_shadow.go), journaled with that
+// branch's checkout.
+type MeaningTarget struct {
+	Shadow *ShadowMap
+	RootID string
+	Branch string
+}
+
+// ApplyMeaningEditsOn is ApplyMeaningEdits on a chosen map; a nil target is
+// the live map.
+func ApplyMeaningEditsOn(
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, edits []MeaningEdit,
+) (MeaningResult, error) {
 	// Agents no longer declare their work: an agent's edit belongs to the
 	// session Ambio opened for its turn, found from the systems it touches.
 	if actor.Kind == "agent" && actor.SessionID == "" {
@@ -158,7 +174,7 @@ func ApplyMeaningEdits(
 		}
 		actor.SessionID = ActiveWorkSessionIDForEntities(database, workspaceID, entityIDs...)
 	}
-	return withMeaningBatch(database, workspaceID, actor, func(b *meaningBatch) error {
+	return withMeaningBatch(database, target, workspaceID, actor, func(b *meaningBatch) error {
 		// Each edit's rows after its reflow are the next edit's snapshot.
 		var rows map[string]FloorLayout
 		for i, edit := range edits {
@@ -186,7 +202,7 @@ func ApplyMeaningEdits(
 }
 
 func withMeaningBatch(
-	database *sql.DB, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
+	database *sql.DB, target *MeaningTarget, workspaceID string, actor MeaningActor, run func(*meaningBatch) error,
 ) (MeaningResult, error) {
 	result := MeaningResult{
 		Changes: []MeaningChange{}, UpsertedSystems: []System{},
@@ -210,9 +226,19 @@ func withMeaningBatch(
 			base.RootID, base.Branch = session.RootID, session.Branch
 		}
 	}
+	if target != nil {
+		// The branch's own checkout, whatever session the edit came from.
+		base.RootID, base.Branch = target.RootID, target.Branch
+	}
 	base.RootID, base.Branch = completeHistoryIdentity(database, workspaceID, base.RootID, base.Branch)
 
-	tx, err := database.Begin()
+	var tx *sql.Tx
+	var err error
+	if target != nil {
+		tx, err = target.Shadow.Conn.BeginTx(target.Shadow.ctx, nil)
+	} else {
+		tx, err = database.Begin()
+	}
 	if err != nil {
 		return result, err
 	}
@@ -303,6 +329,15 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 		depth = parent.Depth + 1
 	}
 	now := b.base.TS
+	frameID, frameName, err := yieldRepositoryFrameNameTx(b.tx, b.workspaceID, parentID, name, now)
+	if err != nil {
+		return "", nil, err
+	}
+	if frameID != "" {
+		frame := b.systems[frameID]
+		frame.Name, frame.UpdatedAt = frameName, now
+		b.upserted[frameID] = true
+	}
 	system := &System{
 		ID: id, WorkspaceID: b.workspaceID, Name: name, ParentID: parentID,
 		Source: b.actor.source(), Description: edit.Description, Depth: depth,
@@ -318,11 +353,6 @@ func (b *meaningBatch) create(edit MeaningEdit) (string, []int64, error) {
 	}
 	b.systems[id] = system
 	b.upserted[id] = true
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return "", nil, err
-		}
-	}
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemCreated, SubjectID: id, SubjectLabel: name,
 	}, map[string]any{"parentId": parentID, "parentName": b.nameOf(parentID)})
@@ -355,10 +385,6 @@ func (b *meaningBatch) rename(systemID, name string) ([]int64, error) {
 	from := system.Name
 	system.Name = name
 	if err := b.writeSystem(system); err != nil {
-		return nil, err
-	}
-	// A renamed cluster is a boundary someone has now spoken for.
-	if err := b.adopt(systemID); err != nil {
 		return nil, err
 	}
 	eventID, err := b.journal(StructuralEvent{
@@ -401,14 +427,6 @@ func (b *meaningBatch) nest(systemID string, parentID *string) ([]int64, error) 
 	from := system.ParentID
 	if err := b.reparent(system, parentID); err != nil {
 		return nil, err
-	}
-	if err := b.adopt(systemID); err != nil {
-		return nil, err
-	}
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return nil, err
-		}
 	}
 	eventID, err := b.journal(StructuralEvent{
 		Kind: EventSystemNested, SubjectID: systemID, SubjectLabel: system.Name,
@@ -471,11 +489,6 @@ func (b *meaningBatch) assign(fileIDs []string, systemID string) ([]int64, error
 		}
 		events = append(events, eventID)
 	}
-	if target != nil && len(events) > 0 {
-		if err := b.adopt(systemID); err != nil {
-			return nil, err
-		}
-	}
 	return events, nil
 }
 
@@ -499,9 +512,6 @@ func (b *meaningBatch) merge(sourceID, intoID string) ([]int64, error) {
 		return nil, err
 	}
 	if err := b.deleteSystem(sourceID); err != nil {
-		return nil, err
-	}
-	if err := b.adopt(intoID); err != nil {
 		return nil, err
 	}
 	snapshot["movedFileIds"] = movedFiles
@@ -529,11 +539,6 @@ func (b *meaningBatch) ungroup(systemID string) ([]int64, error) {
 	}
 	if err := b.deleteSystem(systemID); err != nil {
 		return nil, err
-	}
-	if parentID != nil {
-		if err := b.adopt(*parentID); err != nil {
-			return nil, err
-		}
 	}
 	snapshot["movedFileIds"] = movedFiles
 	snapshot["movedSystemIds"] = movedSystems
@@ -602,7 +607,7 @@ func (b *meaningBatch) system(id string) (*System, error) {
 		return nil, meaningErr("systemId is required")
 	}
 	system, ok := b.systems[id]
-	if !ok {
+	if !ok || isRetiredSystemSource(system.Source) {
 		return nil, meaningErr("system %s is not in this project", id)
 	}
 	return system, nil
@@ -636,31 +641,6 @@ func (b *meaningBatch) isWithin(candidate, ancestor string) bool {
 		id = system.ParentID
 	}
 	return false
-}
-
-// adopt marks a system and its ancestors as authored by this actor, so the
-// classifier can never prune or rewrite a boundary someone has spoken for.
-// Systems another person or agent authored keep their source.
-func (b *meaningBatch) adopt(systemID string) error {
-	seen := map[string]bool{}
-	for id := &systemID; id != nil; {
-		if seen[*id] {
-			return nil
-		}
-		seen[*id] = true
-		system, ok := b.systems[*id]
-		if !ok {
-			return nil
-		}
-		if system.Source == "cluster" || system.Source == "directory" {
-			system.Source = b.actor.source()
-			if err := b.writeSystem(system); err != nil {
-				return err
-			}
-		}
-		id = system.ParentID
-	}
-	return nil
 }
 
 func (b *meaningBatch) writeSystem(system *System) error {
@@ -735,26 +715,30 @@ func (b *meaningBatch) moveFile(fileID string, target *string) error {
 	return nil
 }
 
-// emptyInto moves a system's files and child systems to target (nil = out of
-// every system / top level) and reports what moved, for undo.
-func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+func (b *meaningBatch) systemFileIDs(systemID string) ([]string, error) {
 	rows, err := b.tx.Query(`
 		SELECT f.id FROM files f JOIN roots r ON r.id = f.root_id
-		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, system.ID, b.workspaceID)
+		WHERE f.system_id = ? AND r.workspace_id = ? ORDER BY f.rel_path`, systemID, b.workspaceID)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	defer rows.Close()
 	files := []string{}
 	for rows.Next() {
 		var id string
 		if err := rows.Scan(&id); err != nil {
-			rows.Close()
-			return nil, nil, err
+			return nil, err
 		}
 		files = append(files, id)
 	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
+	return files, rows.Err()
+}
+
+// emptyInto moves a system's files and child systems to target (nil = out of
+// every system / top level) and reports what moved, for undo.
+func (b *meaningBatch) emptyInto(system *System, target *string) ([]string, []string, error) {
+	files, err := b.systemFileIDs(system.ID)
+	if err != nil {
 		return nil, nil, err
 	}
 	for _, fileID := range files {
@@ -791,7 +775,7 @@ func (b *meaningBatch) describeForUndo(system *System) map[string]any {
 	return map[string]any{
 		"name": system.Name, "source": system.Source, "description": system.Description,
 		"parentId": system.ParentID, "parentName": b.nameOf(system.ParentID),
-		"color": system.Color,
+		"color": system.Color, "kind": system.Kind,
 	}
 }
 

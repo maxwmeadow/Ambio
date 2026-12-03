@@ -1,5 +1,7 @@
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { isCanvasSourceFile } from '../../shared/fileKinds'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore } from '../store/sheetStore'
 import { canvasScene } from './scene/canonicalScene'
@@ -61,9 +63,10 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
 /**
  * Bring a Floor node into view from outside the canvas (a chip in a reply, a
  * row in a review list), as search does: open its system if it is closed,
- * select it, and fly to it once it has a size.
+ * select it, and fly to it once it has a size. A link only takes you there;
+ * the properties panel opens from the node's own menu (Max, 2026-11-29).
  */
-export function useShowOnMap(inspect = true, options: FlightOptions = {}): (nodeId: string) => void {
+export function useShowOnMap(inspect = false, options: FlightOptions = {}): (nodeId: string) => void {
   const flowStore = useStoreApi()
   const flyToNode = useFlyToNode(options, true)
   return useCallback((nodeId: string) => {
@@ -87,4 +90,15 @@ export function useShowOnMap(inspect = true, options: FlightOptions = {}): (node
       return false
     })
   }, [flowStore, flyToNode, inspect])
+}
+
+/** Whether a project file currently lives on the active canvas or the Floor. */
+export function useIsFileOnMap(): (file: { id: string; language?: string; relPath: string; systemId?: string | null }) => boolean {
+  const flowStore = useStoreApi()
+  return useCallback((file) => {
+    if (!isCanvasSourceFile(file)) return false
+    if (canvasScene(flowStore)?.byId.has(file.id)) return true
+    const graph = useGraphStore.getState()
+    return floorFilePlacement(graph.systems, createLooseFileLookup(graph.floorLayouts)).hasHome(file)
+  }, [flowStore])
 }

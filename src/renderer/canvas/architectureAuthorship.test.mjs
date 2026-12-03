@@ -5,17 +5,14 @@ import { describeAuthorship, readAuthorship } from './architectureAuthorship.ts'
 const files = (count, systemId = 's1') =>
   Array.from({ length: count }, (_, i) => ({ id: `f${i}`, systemId }))
 
-test('a fully clustered map is unnamed even though every file has a system', () => {
+test('a project with Git frames and source still needs an architectural map', () => {
   const authorship = readAuthorship({
-    systems: [
-      { id: 's1', source: 'cluster' },
-      { id: 's2', source: 'cluster' },
-    ],
-    files: files(40),
+    systems: [{ id: 'web', source: 'repository' }, { id: 'api', source: 'repository' }],
+    files: files(40, null),
   })
-  assert.equal(authorship.homeless, 0)
+  assert.equal(authorship.homeless, 40)
   assert.equal(authorship.unnamed, true)
-  assert.equal(authorship.inferred, 2)
+  assert.equal(describeAuthorship(authorship).title, 'This project is unmapped')
 })
 
 test('a map an agent named is not offered for naming again', () => {
@@ -31,10 +28,9 @@ test('a map an agent named is not offered for naming again', () => {
   assert.equal(describeAuthorship(authorship), null)
 })
 
-test('one authored system among many guesses is still an unnamed map', () => {
-  const systems = [{ id: 'authored', source: 'agent' }]
-  for (let i = 0; i < 20; i += 1) systems.push({ id: `c${i}`, source: 'cluster' })
-  assert.equal(readAuthorship({ systems, files: files(80) }).unnamed, true)
+test('Git frames do not drown out an authored system', () => {
+  const systems = [{ id: 'authored', source: 'agent' }, { id: 'web', source: 'repository' }, { id: 'api', source: 'repository' }]
+  assert.equal(readAuthorship({ systems, files: files(80, null) }).unnamed, false)
 })
 
 test('an empty workspace is not an unnamed map', () => {
@@ -51,15 +47,6 @@ test('homeless files are still reported once the map is named', () => {
   assert.equal(authorship.unnamed, false)
   assert.equal(authorship.homeless, 1)
   assert.match(describeAuthorship(authorship).title, /1 file has no architectural home/)
-})
-
-test('the unnamed map is described by what is on screen, not by coverage', () => {
-  const described = describeAuthorship(readAuthorship({
-    systems: [{ id: 'a', source: 'cluster' }, { id: 'b', source: 'cluster' }],
-    files: files(10),
-  }))
-  assert.match(described.title, /guesswork/)
-  assert.match(described.detail, /2 systems were named automatically/)
 })
 
 test('top-level systems are counted separately from the tree', () => {

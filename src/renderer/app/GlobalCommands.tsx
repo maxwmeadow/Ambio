@@ -2,15 +2,21 @@ import { DisclosureSummary } from '../components/ui/Chevron'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
 import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings } from '../../shared/appSettings'
+import { useTutorialStore } from '../store/tutorialStore'
+import { TOUR_STOPS } from '../../shared/tutorial'
 import { useGraphStore } from '../store/graphStore'
 import { currentPlatform, emitCommand, useCommandHandlers } from './commands'
 import { MarkdownView } from '../components/MarkdownView'
 import { AgentConnections } from '../components/AgentConnections'
+import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
+import { TeamSettings } from '../components/AgentTeams'
+import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
+import { Select } from '../components/ui/Select'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
-import { OPEN_MODEL_SERVICES, type ModelServiceSetupRequest } from '../modelServiceNavigation'
+import { OPEN_MODEL_SERVICES, OPEN_TEAM_SETTINGS, type ModelServiceSetupRequest } from '../modelServiceNavigation'
 import type { ChatProvider } from '../../shared/agentChat'
 
 type Dialog = 'palette' | 'settings' | 'shortcuts' | 'about' | 'acknowledgements' | 'whatsNew' | null
@@ -30,6 +36,8 @@ export function GlobalCommands() {
   const [dialog, setDialog] = useState<Dialog>(null)
   const [settingsSection, setSettingsSection] = useState<SettingsSection>('general')
   const [modelServiceSetup, setModelServiceSetup] = useState<ModelServiceSetupRequest>()
+  // A team whose page Settings opens on, from the message box.
+  const [teamToEdit, setTeamToEdit] = useState<{ id: string; at: number }>()
   const [toast, setToast] = useState<string | null>(null)
   const [whatsNew, setWhatsNew] = useState<{ version: string; notes: string } | null>(null)
 
@@ -54,9 +62,10 @@ export function GlobalCommands() {
   // keys (Shift+1) never fire while typing.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.repeat) return
+      const tour = useTutorialStore.getState()
+      if (event.defaultPrevented || event.repeat || tour.welcome) return
       const id = commandForKey(event, platform)
-      if (!id) return
+      if (!id || (tour.open && !TOUR_STOPS[tour.stop].shortcuts?.includes(id))) return
       // The terminal owns editing, signals and shell shortcuts. Only its toggle
       // and the command palette escape to Ambio while it has keyboard focus.
       if ((event.target as Element)?.closest?.('.ambio-terminal__screen') && id !== 'view.terminal' && id !== 'view.commandPalette') return
@@ -74,7 +83,11 @@ export function GlobalCommands() {
   }, [platform])
 
   // The native macOS menu reports clicks here.
-  useEffect(() => window.ambio?.onMenuCommand?.(id => emitCommand(id)), [])
+  useEffect(() => window.ambio?.onMenuCommand?.(id => {
+    const tour = useTutorialStore.getState()
+    if (tour.welcome || (tour.open && !TOUR_STOPS[tour.stop].shortcuts?.includes(id))) return
+    emitCommand(id)
+  }), [])
 
   // Project commands enable and disable with the project.
   useEffect(() => { void window.ambio?.setMenuState?.({ projectOpen }) }, [projectOpen])
@@ -85,7 +98,13 @@ export function GlobalCommands() {
       setSettingsSection('connections'); setDialog('settings')
     }
     window.addEventListener(OPEN_MODEL_SERVICES, open)
-    return () => window.removeEventListener(OPEN_MODEL_SERVICES, open)
+    const openTeam = (event: Event) => {
+      setModelServiceSetup(undefined)
+      setTeamToEdit({ id: (event as CustomEvent<{ teamId: string }>).detail.teamId, at: Date.now() })
+      setSettingsSection('teams'); setDialog('settings')
+    }
+    window.addEventListener(OPEN_TEAM_SETTINGS, openTeam)
+    return () => { window.removeEventListener(OPEN_MODEL_SERVICES, open); window.removeEventListener(OPEN_TEAM_SETTINGS, openTeam) }
   }, [])
 
   useCommandHandlers({
@@ -133,7 +152,7 @@ export function GlobalCommands() {
   return (
     <>
       {dialog === 'palette' && <CommandPalette projectOpen={projectOpen} platform={platform} onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog key={settingsSection} initialSection={settingsSection} modelServiceSetup={modelServiceSetup} onClose={() => setDialog(null)} />}
+      {dialog === 'settings' && <SettingsDialog key={`${settingsSection}:${teamToEdit?.at ?? ''}`} initialSection={settingsSection} modelServiceSetup={modelServiceSetup} editTeam={teamToEdit?.id} onClose={() => { setDialog(null); setTeamToEdit(undefined) }} />}
       {dialog === 'shortcuts' && <ShortcutsDialog platform={platform} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog onClose={() => setDialog(null)} />}
       {dialog === 'acknowledgements' && <AcknowledgementsDialog onClose={() => setDialog(null)} />}
@@ -341,20 +360,31 @@ function AcknowledgementsDialog({ onClose }: { onClose: () => void }) {
 
 // ─── Settings ───────────────────────────────────────────────────────────────
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'connections' | 'mcp' | 'privacy' | 'advanced'
+/** What happens when an agent runs out of usage (AGENT_TEAMS_PLAN §6.3). */
+function UsageLimitSetting() {
+  const [enabled, setEnabled] = useResumeEnabled()
+  return <Toggle label="Continue after a usage reset"
+    detail="When an agent runs out of usage, Ambio picks the conversation up again by itself once its usage resets."
+    checked={enabled} onChange={value => { void setEnabled(value) }} />
+}
+
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'agents', label: 'Agents' },
+  { id: 'teams', label: 'Teams' },
   { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
   { id: 'privacy', label: 'Privacy & Data' },
   { id: 'advanced', label: 'Advanced' },
 ]
 
-function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup }: { onClose: () => void; initialSection?: SettingsSection; modelServiceSetup?: ModelServiceSetupRequest }) {
+function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup, editTeam }: { onClose: () => void; initialSection?: SettingsSection; modelServiceSetup?: ModelServiceSetupRequest; editTeam?: string }) {
   const [section, setSection] = useState<SettingsSection>(initialSection)
+  // The client Teams sent someone to set up.
+  const [setUpClient, setSetUpClient] = useState<string>()
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [initialMotion, setInitialMotion] = useState<AppSettings['reduceMotion'] | null>(null)
@@ -442,14 +472,12 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                       : 'No code editor found. Install VS Code, Cursor, Zed or another editor with a command-line launcher.'}
                   </small>
                 </div>
-                <select
+                <Select
                   value={editors.some(editor => editor.id === settings.editor) ? settings.editor : 'auto'}
-                  aria-label="Open files in"
-                  onChange={event => update({ editor: event.target.value })}
-                >
-                  <option value="auto">{editors[0] ? `Automatic (${editors[0].label})` : 'Automatic'}</option>
-                  {editors.map(editor => <option key={editor.id} value={editor.id}>{editor.label}</option>)}
-                </select>
+                  label="Open files in"
+                  options={[{ value: 'auto', label: 'Automatic', ...(editors[0] ? { detail: editors[0].label } : {}) }, ...editors.map(editor => ({ value: editor.id, label: editor.label }))]}
+                  onChange={editor => update({ editor })}
+                />
               </div>
               <div className="ambio-settings__row">
                 <div>
@@ -492,14 +520,12 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                     {initialMotion !== null && initialMotion !== settings.reduceMotion && ' Takes effect the next time Ambio starts.'}
                   </small>
                 </div>
-                <select
+                <Select<AppSettings['reduceMotion']>
                   value={settings.reduceMotion}
-                  aria-label="Reduce motion"
-                  onChange={event => update({ reduceMotion: event.target.value as AppSettings['reduceMotion'] })}
-                >
-                  <option value="system">Match system setting</option>
-                  <option value="always">Always</option>
-                </select>
+                  label="Reduce motion"
+                  options={[{ value: 'system', label: 'Match system setting' }, { value: 'always', label: 'Always' }]}
+                  onChange={reduceMotion => update({ reduceMotion })}
+                />
               </div>
             </>
           )}
@@ -511,10 +537,17 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
                 projectRoot={project?.rootPath}
                 projectName={project?.name}
                 onGuidedSetup={project ? () => { onClose(); setTimeout(() => emitCommand('agent.guidedSetup'), 0) } : undefined}
+                key={setUpClient} initialClient={setUpClient}
               />
+              <UsageLimitSetting />
               <details className="ambio-agent-connections__bulk"><DisclosureSummary>Disconnect agents from this computer</DisclosureSummary><RemoveFromAgents /></details>
             </>
           )}
+
+          {section === 'teams' && <TeamSettings editTeam={editTeam} onSetUp={client => {
+            if (client === AMBIO_CHAT_CLIENT) { setSection('connections'); return }
+            setSetUpClient(client); setSection('agents')
+          }} />}
 
           {section === 'connections' && <div className="ambio-chat">
             <ChatProviderSettings providers={chatProviders} setupRequest={modelServiceSetup}

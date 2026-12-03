@@ -8,7 +8,6 @@ import type { TerminalProfile } from '../../shared/terminal'
 import { commandForKey } from '../../shared/appMenu'
 import { currentPlatform } from '../app/commands'
 import '@xterm/xterm/css/xterm.css'
-import '../styles/terminal.css'
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 
@@ -101,7 +100,7 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
   }
   const selectedProfile = profiles.find(profile => profile.id === profileId)
   return (
-    <aside ref={panel} className="ambio-terminal" aria-label="Terminal" hidden={!visible}>
+    <aside ref={panel} className="ambio-terminal" aria-label="Terminal" data-tutorial-target="terminal-panel" hidden={!visible}>
       <SidebarResizeHandle {...resize} label="Terminal width" />
       <header className="ambio-workbench-sidebar__header ambio-terminal__header">
       <div ref={tabs} className="ambio-terminal__tabs" role="tablist" aria-label="Terminal sessions" onKeyDown={event => {

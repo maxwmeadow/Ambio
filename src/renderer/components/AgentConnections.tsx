@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AgentHostInfo, ConnectionTestResult } from '../../../electron/preload'
-import { APP_CLIENTS, CLI_CLIENTS, type DeliveryHost } from '../../shared/agentDelivery'
+import { APP_CLIENTS, CLI_CLIENTS, DESTINATION_GUIDE, type DeliveryHost } from '../../shared/agentDelivery'
 import { discoveryRequest } from './agentDiscovery'
 import { AgentSignIn } from './AgentSignIn'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -28,14 +28,16 @@ const CONNECTION_TYPES = [
  * It works with or without a project open; with one open it also covers that
  * project's own files and shows live connections.
  */
-export function AgentConnections({ workspaceId, projectRoot, projectName, onGuidedSetup }: {
+export function AgentConnections({ workspaceId, projectRoot, projectName, onGuidedSetup, initialClient }: {
   workspaceId?: string
   projectRoot?: string
   projectName?: string
   onGuidedSetup?: () => void
+  /** A CLI to open with, as when Teams sends someone to set one up. */
+  initialClient?: string
 }) {
   const [category, setCategory] = useState<'run' | 'apps'>('run')
-  const [selected, setSelected] = useState<Record<string, string>>({})
+  const [selected, setSelected] = useState<Record<string, string>>(() => initialClient ? { run: initialClient } : {} as Record<string, string>)
   const [hosts, setHosts] = useState<AgentHostInfo[] | null>(null)
   const [started, setStarted] = useState<DeliveryHost[]>(() => CLI_CLIENTS.map(client => ({ ...client, route: 'run', available: false, detail: 'Not checked yet.' })))
   const [presence, setPresence] = useState<AgentPresenceEntry[]>([])
@@ -93,6 +95,15 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
     <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void executableAction(id)}>{target?.available ? 'Change executable…' : 'Locate executable…'}</button>
     {target?.executableOverride && <>, <button type="button" className="ambio-agent-connections__link" disabled={!!busy} onClick={() => void executableAction(id, true)}>Use automatic detection</button></>}
   </div>
+
+  // A CLI not on this computer: what it needs, from the same guide the message box shows.
+  const setupSteps = (target: DeliveryHost | undefined, id: string, name: string) => target && !target.available && DESTINATION_GUIDE[id]
+    ? <section className="ambio-agent-connections__setup" aria-label={`Set up ${name}`}>
+      <h4>To use {name}</h4>
+      <ol>{DESTINATION_GUIDE[id].need.map(step => <li key={step}>{step}</li>)}</ol>
+      <p>Then choose Rescan installations.</p>
+    </section>
+    : null
 
   // The same per-agent level the conversation's guide asks for (DECISIONS 2026-11-05).
   const accessDetails = (target: DeliveryHost | undefined) => target?.access?.length
@@ -191,6 +202,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         </div>
 
         {note && <p className={`ambio-agent-connections__note${note.ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{note.text}</p>}
+        {host.modality === 'cli' && setupSteps(target, host.id, name)}
         {host.modality === 'cli' && executableDetails(target, host.id)}
         {host.modality === 'cli' && accessDetails(target)}
         {category === 'run' && target?.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}
@@ -320,6 +332,7 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
                 <ConnectorLogo clientId={target.id} />
                 <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? (target.signIn ? 'CLI found' : 'CLI found, sign in before running') : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
               </div>
+              {setupSteps(target, target.id, target.label)}
               {executableDetails(target, target.id)}
               {accessDetails(target)}
               {category === 'run' && target.signIn && <AgentSignIn key={target.executablePath ?? String(target.available)} hostId={target.signIn} surface="settings" />}

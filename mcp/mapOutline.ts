@@ -10,11 +10,12 @@
  */
 
 export interface MapSystem { id: string; name: string; parentId: string | null; description?: string | null; color?: string | null }
-export interface MapFile { id: string; path: string; systemId: string | null }
+export interface MapFile { id: string; path: string; systemId: string | null; location?: 'Unsorted' | 'Documents' | 'Floor' }
 export interface MapHost { id: string; name: string; subtitle?: string | null; parentId?: string | null }
 export interface MapInput {
   systems: MapSystem[]
   files: MapFile[]
+  unsortedCount?: number
   hosts?: MapHost[]
   /** Top-level system ID -> the host it deploys to. */
   hostOf?: Map<string, string>
@@ -47,7 +48,8 @@ export class MapIndex {
   private readonly hostChildren = new Map<string, Entry[]>()
   private readonly topEntries: Entry[] = []
   readonly files: MapFile[]
-  readonly unassigned: MapFile[]
+  private readonly unsortedCount?: number
+  private readonly sourceCount: number
 
   constructor(input: MapInput) {
     for (const system of input.systems) this.systems.set(system.id, system)
@@ -58,10 +60,10 @@ export class MapIndex {
       else this.roots.push(system)
     }
     this.files = input.files
-    this.unassigned = []
+    this.unsortedCount = input.unsortedCount
+    this.sourceCount = input.files.filter(file => file.location !== 'Documents').length
     for (const file of input.files) {
       if (file.systemId && this.systems.has(file.systemId)) this.directFiles.set(file.systemId, [...(this.directFiles.get(file.systemId) ?? []), file])
-      else this.unassigned.push(file)
     }
     for (const list of this.directFiles.values()) list.sort((a, b) => a.path.localeCompare(b.path))
     const total = (id: string, seen: Set<string>): number => {
@@ -183,9 +185,15 @@ export class MapIndex {
       }
     } else {
       start = this.topEntries
-      header = `Map: ${plural(this.systems.size, 'system')}, ${plural(this.files.length, 'file')}.`
+      header = `Map: ${plural(this.systems.size, 'system')}, ${plural(this.sourceCount, 'file')}.`
     }
 
+    const footer: string[] = []
+    if (!at && this.unsortedCount !== undefined) {
+      footer.push(`Unsorted: ${plural(this.unsortedCount, 'file')}. Use scope "unclassified" to list them.`)
+    }
+    // Keep the Unsorted count in the budget even when the outline is folded.
+    budget -= size(footer)
     // Reveal depth by depth; stop at the first level that would not fit.
     let depth = 1
     const base = at ? '  ' : ''
@@ -201,8 +209,6 @@ export class MapIndex {
     if (this.fullyShown(start, depth) && size(withFiles) + header.length <= budget) lines = withFiles
     if (size(lines) + header.length > budget) lines = clip(lines, budget - header.length)
 
-    const footer: string[] = []
-    if (!at && this.unassigned.length) footer.push(`Not in any system: ${plural(this.unassigned.length, 'file')}.`)
     const folded = lines.some(line => line.includes(' more inside'))
     if (folded) footer.push(`Open a folded system with path "<its path>"; look one up with scope "find".`)
     return [header, ...lines, ...footer].join('\n')
@@ -316,7 +322,7 @@ export class MapIndex {
   }
 
   private ownerText(file: MapFile): string {
-    return file.systemId && this.systems.has(file.systemId) ? this.pathOf(file.systemId) : 'no system yet'
+    return file.location ?? (file.systemId && this.systems.has(file.systemId) ? this.pathOf(file.systemId) : 'no system yet')
   }
 
   hostOfSystem(id: string, hostOf?: Map<string, string>): MapHost | undefined {

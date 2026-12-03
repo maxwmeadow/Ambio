@@ -74,6 +74,8 @@ const PLAIN = {
 let focusRequests: unknown[] = []
 let runRequests: Array<{ path: string; body: unknown }> = []
 let syncRequests: unknown[] = []
+let remoteRequests: unknown[] = []
+let changesRequests = 0
 // The Floor's checkout's changed files, as /api/checkouts/changes answers;
 // staging and committing change them like Git would.
 let changes: Array<{ path: string; staged?: string; unstaged?: string; untracked?: boolean }> = []
@@ -85,9 +87,12 @@ const CHANGES = () => [
 ]
 
 async function launch(checkouts: unknown) {
+  let snapshotState = structuredClone(checkouts) as typeof PARALLEL
   focusRequests = []
   runRequests = []
   syncRequests = []
+  remoteRequests = []
+  changesRequests = 0
   changes = CHANGES()
   commitRequests = []
   createRequests = []
@@ -113,9 +118,44 @@ async function launch(checkouts: unknown) {
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
     const url = route.request().url()
     if (url.includes('/api/checkouts/focus')) focusRequests.push(route.request().postDataJSON())
-    if (url.includes('/api/checkouts/sync')) syncRequests.push(route.request().postDataJSON())
+    if (url.includes('/api/checkouts/sync')) {
+      const request = route.request().postDataJSON()
+      syncRequests.push(request)
+      const focused = snapshotState.checkouts[0] as any
+      if (request.action === 'fetch' && focused) focused.fetchedAt = Date.now()
+      if (request.action === 'publish' && focused) focused.upstream = `${request.remote || focused.publishRemote}/${focused.branch}`
+    }
     for (const path of ['/api/checkouts/finish', '/api/checkouts/switch', '/api/checkouts/branches/delete']) {
       if (url.includes(path)) runRequests.push({ path, body: route.request().postDataJSON() })
+    }
+    if (url.includes('/api/checkouts/init')) {
+      const request = route.request().postDataJSON()
+      runRequests.push({ path: '/api/checkouts/init', body: request })
+      snapshotState = {
+        ...snapshotState,
+        vcs: 'git',
+        checkouts: [checkout({ branch: request.branch || 'main', headCommit: '', headState: 'unborn', changedFiles: changes.length })],
+      }
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ branch: request.branch || 'main', headState: 'unborn' }) })
+      return
+    }
+    if (url.includes('/api/checkouts/remotes')) {
+      const request = route.request().postDataJSON()
+      remoteRequests.push(request)
+      const focused = snapshotState.checkouts[0] as any
+      const currentRemotes: Array<{ name: string; url: string }> = Array.isArray(focused.remotes) ? [...focused.remotes] : []
+      if (request.action === 'add') currentRemotes.push({ name: request.name, url: request.url })
+      else if (request.action === 'set-url') {
+        const entry = currentRemotes.find(item => item.name === request.name)
+        if (entry) entry.url = request.url
+      } else if (request.action === 'remove') {
+        const idx = currentRemotes.findIndex(item => item.name === request.name)
+        if (idx >= 0) currentRemotes.splice(idx, 1)
+      }
+      focused.remotes = currentRemotes
+      focused.publishRemote = currentRemotes.length === 1 ? currentRemotes[0].name : currentRemotes.some(item => item.name === 'origin') ? 'origin' : ''
+      await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ remotes: currentRemotes }) })
+      return
     }
     // Creating a file answers with the file as the map would hold it.
     if (route.request().method() === 'POST' && url.endsWith('/api/files')) {
@@ -138,9 +178,16 @@ async function launch(checkouts: unknown) {
       commitRequests.push(request)
       const files = changes.filter(change => request.all || change.staged).length
       changes = request.all ? [] : changes.filter(change => !change.staged)
+      const focused = snapshotState.checkouts[0] as any
+      if (focused) {
+        focused.headState = 'commit'
+        focused.headCommit = 'c0ffee1'
+        focused.changedFiles = changes.length
+      }
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ commit: 'c0ffee1', branch: 'main', files }) })
       return
     }
+    if (url.includes('/api/checkouts/changes?')) changesRequests += 1
     const body = url.includes('/api/checkouts/focus') ? { ok: true }
       : url.includes('/api/checkouts/changes?') ? { branch: 'main', files: changes, ...(url.includes('ignored=1') ? { ignored: ['src/renderer/store/'] } : {}) }
       : url.includes('/api/checkouts/stage') ? { files: route.request().postDataJSON().paths.length }
@@ -157,7 +204,7 @@ async function launch(checkouts: unknown) {
       // A file made in the editor is empty and has never been committed.
       : /\/api\/files\/file_new_\d+\/source\?/.test(url) ? { fileId: url.split('/api/files/')[1].split('/')[0], relPath: '', language: 'typescript', lineCount: 0, content: '', hash: 'empty', editable: true }
       : /\/api\/files\/file_new_\d+\/committed\?/.test(url) ? { repository: true, tracked: false, content: '', authors: [] }
-      : url.includes('/api/checkouts?') ? checkouts
+      : url.includes('/api/checkouts?') ? snapshotState
       : url.includes('/api/canvas/history') ? { messages: [], nextCursor: '', availableCount: 0 }
       : []
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -237,50 +284,71 @@ test('a system another branch is changing says so on the map and in Properties',
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'system-collision.png') })
 })
 
-test('a folder without Git reads as a state, not an error', async () => {
+test('a folder without Git says so once plainly and can be initialized and linked to a remote', async () => {
   await launch(PLAIN)
   const chip = page.locator('.ambio-branch-chip')
   await expect(chip).toContainText('No Git')
   await expect(chip).toHaveAttribute('title', 'This folder is not a Git repository')
   await chip.click()
-  await expect(page.getByRole('dialog', { name: 'Branches and worktrees' })).toContainText('Ambio’s own record')
+  const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  await expect(popover).toContainText('This folder is not a Git repository.')
+  await expect(popover).not.toContainText('No Git')
+  await expect(popover).not.toContainText('Ambio’s own record')
+  await expect(popover.getByRole('alert')).toHaveCount(0)
+  expect(changesRequests).toBe(0)
+
+  await popover.getByRole('button', { name: 'Initialize Git repository' }).click()
+  await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/init', body: { workspaceId: 'demo' } })
+  await expect(chip).toContainText('main')
+  await expect(popover.getByRole('button', { name: 'Switch branch…' })).toHaveText('main')
+
+  await popover.getByRole('button', { name: 'Link remote…' }).click()
+  await popover.getByLabel('Remote URL').fill('https://github.com/max/pose-engine.git')
+  await popover.getByRole('button', { name: 'Link remote', exact: true }).click()
+  await expect.poll(() => remoteRequests.at(-1)).toEqual({
+    workspaceId: 'demo', action: 'add', name: 'origin', url: 'https://github.com/max/pose-engine.git',
+  })
+
+  await popover.getByLabel('Commit message').fill('Initial commit')
+  await popover.getByRole('button', { name: 'Commit all 2' }).click()
+  const publish = popover.getByRole('button', { name: 'Publish to origin' })
+  await expect(publish).toBeVisible()
+  await publish.click()
+  await expect(popover).toContainText('origin/main')
 })
 
-test('another branch’s work is drawn on the Floor until the lens turns it off', async () => {
+test('another branch’s work marks the systems it changes until the lens turns it off', async () => {
   await launch(PARALLEL)
-  const rail = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-arrivals')
-  await expect(rail).toBeVisible()
-  await expect(rail).toContainText('RetryBanner.tsx')
-  await expect(rail).toContainText('codex/retry-checkout')
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'overlay-rail.png') })
-
-  // File cards mount once their system opens; search flies to one.
-  await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/canvas/AmbioCanvas.tsx')
-  await page.getByRole('option').first().click()
-  const modified = page.locator('.react-flow__node[data-id="file_canvas"] .ambio-branch-overlay-mark[data-change="modified"]')
-  await expect(modified).toBeVisible()
-  await expect(modified).toHaveAttribute('title', 'Changed on codex/retry-checkout')
-  // Each search really fits its target now. Inspect the other file explicitly;
-  // an offscreen sibling need not remain mounted just to expose its badge.
-  await page.keyboard.press('ControlOrMeta+K')
-  await page.getByRole('textbox', { name: 'Search the project' }).fill('src/renderer/store/graphStore.ts')
-  await page.getByRole('option').first().click()
-  await expect(page.locator('.react-flow__node[data-id="file_store"] .ambio-branch-overlay-mark[data-change="deleted"]')).toBeVisible()
-  await page.waitForTimeout(900)
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'overlay-files.png') })
-  await page.keyboard.press('Escape')
+  // One tab under the system's frame per branch changing it, in the colour
+  // of the agent working there, saying what that branch does here.
+  const tab = page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')
+  await expect(tab).toBeVisible()
+  await expect(tab).toContainText('codex/retry-checkout')
+  await expect(tab).toHaveAttribute('title', /changes AmbioCanvas\.tsx/)
+  await expect(tab).toHaveAttribute('title', /deletes graphStore\.ts/)
+  await expect(tab).toHaveAttribute('title', /adds RetryBanner\.tsx/)
+  await expect(tab).toHaveAttribute('title', /Click to show codex\/retry-checkout's map/)
+  // Files carry no branch marks of their own any more.
+  await expect(page.locator('.ambio-branch-overlay-mark, .ambio-branch-arrivals')).toHaveCount(0)
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, 'branch-elsewhere.png') })
 
   await page.keyboard.press('ControlOrMeta+Shift+B')
   const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
   await expect(popover.locator('.ambio-checkout').nth(1)).toContainText('+1 ~1 \u22121 files on its branch')
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'checkouts-lens.png') })
   await popover.getByRole('radio', { name: 'Off' }).click()
-  await expect(rail).toHaveCount(0)
-  await expect(page.locator('.ambio-branch-overlay-mark')).toHaveCount(0)
+  await expect(tab).toHaveCount(0)
+  await popover.getByRole('radio', { name: 'Agents only' }).click()
+  await expect(tab).toBeVisible()
 
   await popover.getByRole('button', { name: 'Show on the Floor' }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+  await page.keyboard.press('Escape')
+  // The mark itself shows that branch's map.
+  focusRequests = []
+  await tab.click()
+  await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+  await expect(page.getByRole('status').filter({ hasText: 'SWITCHING MAP' })).toContainText('codex/retry-checkout')
 })
 
 test('a branch is reviewed as architecture, from the branch menu', async () => {
@@ -357,7 +425,8 @@ test('branch marks survive compact file presentation on a larger Floor', async (
   expect(await page.evaluate(() => (document.querySelector('.react-flow__viewport') as HTMLElement).style.transform)).toContain('scale(0.95)')
   const sibling = page.locator('.react-flow__node[data-id="file_store"]')
   await expect(sibling.locator('[data-render-tier]')).toHaveAttribute('data-render-tier', 'identity')
-  await expect(sibling.locator('.ambio-branch-overlay-mark')).toHaveAttribute('title', 'Deleted on codex/retry-checkout')
+  // What the other branch does inside is said on the system, not on each card.
+  await expect(page.locator('.react-flow__node[data-id="sys_canvas"] .ambio-branch-elsewhere__tab')).toHaveAttribute('title', /deletes graphStore\.ts/)
   // Wheel navigation preserves focus. Culling an editor must finish its usual
   // blur commit before removing the input, rather than silently losing a draft.
   const sent: unknown[] = []

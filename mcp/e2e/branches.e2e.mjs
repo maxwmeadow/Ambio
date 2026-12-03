@@ -60,7 +60,7 @@ test('an agent reads every branch and reviews one', { timeout: 90000 }, async ()
     assert.equal(missing.isError, true)
     assert.match(missing.text, /agent\/notify/)
   } finally {
-    harness.stop()
+    await harness.stop()
     for (const dir of [projectDir, worktreeParent]) rmSync(dir, { recursive: true, force: true })
   }
 })
@@ -91,7 +91,7 @@ test('branch reviews distinguish identical branch names across repositories', { 
       assert.equal(reviewed.payload.review.files, changed, reviewed.text)
     }
   } finally {
-    harness?.stop()
+    await harness?.stop()
     rmSync(projectDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
   }
 })

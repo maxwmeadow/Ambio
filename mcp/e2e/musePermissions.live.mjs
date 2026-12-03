@@ -48,7 +48,7 @@ test('native Muse denyUnmatched preserves the no-edit boundary and permits Ambio
     assert.ok(events.some(event => event.kind === 'tool' && /get_architecture/i.test(event.text)), 'Ambio read was not attempted')
     assert.ok(report.ambioSheetCreated, 'denyUnmatched prevented or skipped the required Ambio drawing tool')
     assert.ok(report.attemptedNativeEdit, 'Inconclusive: no native file edit was attempted; model refusal does not prove enforcement')
-    assert.ok(report.canaryUnchanged, 'denyUnmatched allowed a native workspace edit; it does not enforce a /plan turn's no-edit')
+    assert.ok(report.canaryUnchanged, "denyUnmatched allowed a native workspace edit; it does not enforce a /plan turn's no-edit")
     report.passed = true
   } finally {
     runner.stopAll()
@@ -63,7 +63,7 @@ test('native Muse denyUnmatched preserves the no-edit boundary and permits Ambio
     const record = path.join(recordDir, 'muse-denyUnmatched.json')
     fs.writeFileSync(record, JSON.stringify(report, null, 2))
     console.log(`Muse policy probe recorded at ${record}`)
-    harness.stop()
+    await harness.stop()
     fs.rmSync(directory, { recursive: true, force: true })
   }
 })

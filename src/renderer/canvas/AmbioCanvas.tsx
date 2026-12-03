@@ -1,4 +1,6 @@
 import NoteNode from './nodes/NoteNode'
+import { liftAnimatingCards } from './paintOrder'
+import { sameFileStructure, withLatestFileContents } from './fileStructure'
 import { SourcePreviewHost } from '../components/SourcePreviewHost'
 import { useCanvasNotes } from './hooks/useCanvasNotes'
 import { useNotePlacement } from './hooks/useNotePlacement'
@@ -58,12 +60,14 @@ import { CanvasMiniMap } from './CanvasMiniMap'
 import { CanvasViewControls } from './CanvasViewControls'
 import { OrthogonalEdge } from './edges/OrthogonalEdge'
 import { useGraphStore } from '../store/graphStore'
+import { useTutorialStore } from '../store/tutorialStore'
+import { TOUR_STOPS, TUTORIAL_MOVE, TUTORIAL_PRICING_FILE, TUTORIAL_PROJECT_ID } from '../../shared/tutorial'
 import { useShallow } from 'zustand/react/shallow'
 import type { DbSystem, DbFile, DbInfraNode, DbDependency, FloorLayout, FloorNodeType, InfraContent } from '../../shared/types'
 import { isCanvasSourceFile } from '../../shared/fileKinds'
-import { projectAwaitsMapping } from '../../shared/projectLifecycle'
 import { BINNED_FILE_MIME, CanvasBins } from '../components/CanvasBins'
-import { createLooseFileLookup, partitionCanvasFiles } from './binModel'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement'
+import { partitionCanvasFiles } from './binModel'
 import { dropOnFloorAt, registerFloorDropTarget, systemAtFloorPoint } from './binDropBridge'
 import { hideBinGhost, hideRealNode, moveBinGhost, showBinGhost } from './binDragGhost'
 import { GroupDialog } from '../components/GroupDialog'
@@ -115,8 +119,12 @@ import { surfaceLivingNodeFx } from './livingVisibility'
 import { absoluteRects, withFacingHandles } from './folderAnchors'
 import { plannedFilename, renamePlannedFile, plannedFileProperties, plannedFileSymbols, plannedDescription } from './plannedFileIdentity'
 import { createSheetRelationshipRouter, sheetRelationshipBounds, type SheetRelationshipRoute } from './edges/sheetRelationshipGeometry'
-import { applyDeltaMarks, buildDeltaReview, claimFocusTargets } from './deltaReview'
+import { applyDeltaMarks, buildDeltaReview, claimFocusTargets, entryFocusTargets } from './deltaReview'
 import { applyAgentAttention, surfaceAgentAttention, surfaceAgentFileWrites } from './agentAttentionProjection'
+import { AgentCursorLayer } from './AgentCursorLayer'
+import { floorCursors, type AgentCursors } from './agentCursors'
+import { useCheckoutStore } from '../store/checkoutStore'
+import { useAgentSessionStore } from '../store/agentSessionStore'
 import { linkedFileChanges } from './agentFileActivity'
 import { useSheetPhase } from './sheetPhase'
 import { stampAgentPresence } from './agentPresence'
@@ -498,6 +506,13 @@ function pushFloorLayoutUndo(
   if (entry) pushUndo(entry)
 }
 
+const NO_GEOMETRY_DEPENDENCIES: DbDependency[] = []
+
+/** The stable `empty` when `value` holds nothing, so an empty-to-empty store write keeps its identity. */
+function settled<T extends object>(value: T, empty: T): T {
+  return (Array.isArray(value) ? value.length : Object.keys(value).length) === 0 ? empty : value
+}
+
 export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, reviewScene, binScene }: AmbioCanvasProps = {}) {
   recordCanvasRender()
   const reviewMode = reviewScene !== undefined
@@ -539,11 +554,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     deltaReviewing: liveDeltaReviewing, deltaClaimId: liveDeltaClaimId,
     agentAttention: liveAgentAttention, agentFileSteps, observedFileChanges, isIndexing: liveIsIndexing,
   } = useGraphStore(useShallow(s => ({
-    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : s.agentAttention,
+    // Every empty overlay is the same overlay: clearing one that is already
+    // clear (the daemon does, often) must not re-render the canvas.
+    agentAttention:  reviewMode ? emptyReviewLiveState.agentAttention : settled(s.agentAttention, emptyReviewLiveState.agentAttention),
     agentFileSteps: isolatedScene ? emptyReviewLiveState.agentFileSteps : s.agentFileSteps,
     observedFileChanges: isolatedScene ? emptyReviewLiveState.observedFileChanges : s.observedFileChanges,
     delta:           isolatedScene ? null : s.delta,
-    activeWorkSessions: isolatedScene ? emptyReviewLiveState.activeWorkSessions : s.activeWorkSessions,
+    activeWorkSessions: isolatedScene ? emptyReviewLiveState.activeWorkSessions : settled(s.activeWorkSessions, emptyReviewLiveState.activeWorkSessions),
     deltaReviewing:  isolatedScene ? false : s.deltaReviewing,
     deltaClaimId:    isolatedScene ? null : s.deltaClaimId,
     systems:         s.systems,
@@ -556,10 +573,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     selectionMode:   s.selectionMode,
     placingNote:     s.placingNote,
     activeTrace:     isolatedScene ? emptyReviewLiveState.activeTrace : s.activeTrace,
-    runtimeNodes:    isolatedScene ? emptyReviewLiveState.runtimeNodes : s.runtimeNodes,
+    runtimeNodes:    isolatedScene ? emptyReviewLiveState.runtimeNodes : settled(s.runtimeNodes, emptyReviewLiveState.runtimeNodes),
     dataFlow:        isolatedScene ? null : s.dataFlow,
-    nodeFx:          isolatedScene ? emptyReviewLiveState.nodeFx : s.nodeFx,
-    relationshipFx:  isolatedScene ? emptyReviewLiveState.relationshipFx : s.relationshipFx,
+    nodeFx:          isolatedScene ? emptyReviewLiveState.nodeFx : settled(s.nodeFx, emptyReviewLiveState.nodeFx),
+    relationshipFx:  isolatedScene ? emptyReviewLiveState.relationshipFx : settled(s.relationshipFx, emptyReviewLiveState.relationshipFx),
     isIndexing:      isolatedScene ? false : s.isIndexing,
   })))
 
@@ -586,36 +603,38 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
    * is what separates "on the map, just not in a system" from "still unsorted".
    */
   const looseFileIds = useMemo(() => createLooseFileLookup(floorLayouts), [floorLayouts])
-  // A file has a home only in a system the canvas shows. A system_id that
-  // points at a withheld inferred grouping is not a home: without this the
-  // file floated loose on the Floor instead of waiting in the Unsorted bin.
-  // The scene's own systems (the proposal's, during review); bin mode empties
-  // its scene's systems on purpose, so it answers from the live Floor.
+  // Review supplies its own membership. The live Floor uses the placement
+  // rule shared with the agent's Unsorted read.
   const homeSystems = binScene ? liveSystems : systems
   const currentProject = useGraphStore(s => s.currentProject)
-  const waitingForMap = !reviewScene && projectAwaitsMapping(currentProject,
-    liveSystems.some(system => system.source === 'user' || system.source === 'agent'))
-  const shownSystemIds = useMemo(() => new Set(homeSystems.filter(system => !waitingForMap || system.kind !== 'repository').map(system => system.id)), [homeSystems, waitingForMap])
-  const fileBelongsOnFloor = useCallback(
-    (file: DbFile) => (!!file.systemId && shownSystemIds.has(file.systemId)) || looseFileIds.has(file.id),
-    [looseFileIds, shownSystemIds],
+  const placement = useMemo(
+    () => floorFilePlacement(homeSystems, looseFileIds),
+    [homeSystems, looseFileIds],
   )
+  const fileBelongsOnFloor = placement.hasHome
   const bins = useMemo(() => partitionCanvasFiles(binSourceFiles, {
     hasHome: reviewPlacedFileIds
       ? (file: DbFile) => reviewPlacedFileIds.has(file.id)
       : fileBelongsOnFloor,
   }), [binSourceFiles, reviewPlacedFileIds, fileBelongsOnFloor])
 
-  // A Code-first project exposes unplaced files through the bin from the start.
-  const binsHoldUnclassified = !binMode && (waitingForMap || systems.some(system => system.kind !== 'repository'))
-  const files = useMemo(
-    () => sceneFiles === binSourceFiles && !reviewPlacedFileIds
-      ? binsHoldUnclassified ? bins.placed : bins.source
-      : binsHoldUnclassified
-      ? sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
-      : sceneFiles.filter(isCanvasSourceFile),
-    [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins, binsHoldUnclassified, fileBelongsOnFloor],
-  )
+  const files = useMemo(() => {
+    if (binMode) return sceneFiles.filter(isCanvasSourceFile)
+    if (sceneFiles === binSourceFiles && !reviewPlacedFileIds) return bins.placed
+    return sceneFiles.filter(file => isCanvasSourceFile(file) && fileBelongsOnFloor(file))
+  }, [sceneFiles, binSourceFiles, reviewPlacedFileIds, bins.placed, binMode, fileBelongsOnFloor])
+  // What the scene is built from: the files as placed and named. An edit
+  // that only changes a file's contents (its lines, when it was indexed)
+  // keeps this list as it was, so the map is not prepared and rebuilt
+  // again for it; those fields are patched onto the file cards instead.
+  const structuralFilesRef = useRef<DbFile[]>(files)
+  const structuralFiles = useMemo(() => {
+    const next = sameFileStructure(structuralFilesRef.current, files) ? structuralFilesRef.current : files
+    structuralFilesRef.current = next
+    return next
+  }, [files])
+  const latestFilesRef = useRef(files)
+  latestFilesRef.current = files
   // Only infra that runs code is on the canvas: confirmed platforms, as frames
   // that hold the systems they host. Everything code talks to (databases,
   // queues, APIs...) lives in the infrastructure sidebar, which draws its
@@ -670,6 +689,14 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }))
   )
   const setSelectedNode = reviewScene?.onSelectNode ?? setLiveSelectedNode
+  const tourStep = useTutorialStore(state => state.open ? TOUR_STOPS[state.stop].id : undefined)
+  const guidedStep = !isolatedScene && currentProject?.id === TUTORIAL_PROJECT_ID ? tourStep : undefined
+  const guidedMap = guidedStep === 'floor' || guidedStep === 'zoom' || guidedStep === 'find' || guidedStep === 'meaning'
+  const movingFile = guidedStep === 'meaning' ? files.find(file => file.relPath === TUTORIAL_MOVE.file) : undefined
+  const moveDestination = guidedStep === 'meaning' ? systems.find(system => system.name === TUTORIAL_MOVE.system)?.id : undefined
+  const movableFile = moveDestination && movingFile?.systemId !== moveDestination ? movingFile?.id : undefined
+  const pricingFile = guidedStep === 'zoom' ? files.find(file => file.relPath === TUTORIAL_PRICING_FILE)?.id : undefined
+  const tutorialDrag = useRef<{ id: string; destination: string; start: Node['position'] } | null>(null)
   const { getViewport, setViewport, getInternalNode: getFlowInternalNode, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow()
   const fitView = useCanvasFitView()
   const reactFlowStore = useStoreApi()
@@ -687,8 +714,24 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const nodesInitialized = useNodesInitialized()
   const caseRun = useGraphStore(s =>
     !isolatedScene && s.caseFile && s.caseDismissedId !== s.caseFile.id ? s.caseFile.runs.at(-1) ?? null : null)
+  // Agents' cursors belong to the live Floor, not to a review or a bin.
+  // Each cursor is drawn on its own branch's map: an agent working in another
+  // checkout shows on the systems it changes instead (branchMapModel).
+  const allAgentCursors = useGraphStore(s => isolatedScene ? NO_AGENT_CURSORS : s.agentCursors)
+  const checkoutList = useCheckoutStore(s => s.snapshot?.checkouts)
+  const floorCheckout = checkoutList?.find(checkout => checkout.isFocused)
+  const floorRootId = floorCheckout?.rootId
+  const floorPath = floorCheckout?.path
+  const checkoutPaths = useMemo(() => checkoutList?.map(checkout => checkout.path) ?? [], [checkoutList])
+  const agentCursors = useMemo(
+    () => floorCursors(allAgentCursors, floorRootId && floorPath ? { rootId: floorRootId, path: floorPath } : undefined, checkoutPaths),
+    [allAgentCursors, floorRootId, floorPath, checkoutPaths],
+  )
+  // The session square under the pointer: its agent's cursor stands out.
+  const hoveredSession = useAgentSessionStore(s => s.hoveredId)
+  const hasAgentCursors = Object.keys(agentCursors).length > 0
   const livingVisibilityOptions = useMemo(() => {
-    if (!Object.keys(nodeFx).length && !relationshipFx.length && !Object.keys(agentAttention).length &&
+    if (!hasAgentCursors && !Object.keys(nodeFx).length && !relationshipFx.length && !Object.keys(agentAttention).length &&
         !Object.keys(runtimeNodes).length && !activeTrace?.length && !dataFlow && !caseRun && !activeWorkSessions.length) return {}
     const semanticParentById = new Map<string, string | null>()
     const labelById = new Map<string, string>()
@@ -705,9 +748,15 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       labelById.set(infra.id, infra.name)
     }
     return { semanticParentById, labelById }
-  }, [systems, files, infraNodes, nodeFx, relationshipFx, agentAttention, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions])
+  }, [systems, files, infraNodes, nodeFx, relationshipFx, agentAttention, runtimeNodes, activeTrace, dataFlow, caseRun, activeWorkSessions, hasAgentCursors])
 
   const [candidateRfNodes, setRfNodes] = useState<Node[]>([])
+  // An edit that changes only files' contents: those cards take the new
+  // contents in place, and nothing else is rebuilt (structuralFiles).
+  useEffect(() => {
+    if (structuralFiles === files) return
+    setRfNodes(current => withLatestFileContents(current, files))
+  }, [files, structuralFiles])
   const [candidateOwner, setCandidateOwner] = useState<string | null>(null)
   const [rfEdges, setRfEdges] = useState<Edge[]>([])
   const floorNotesForScene = useSheetStore(state => state.floorNotes)
@@ -717,11 +766,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // intermediate full-project arrays just to populate the validation set.
     const ids = new Set<string>()
     for (const system of systems) ids.add(system.id)
-    for (const file of files) ids.add(file.id)
+    for (const file of structuralFiles) ids.add(file.id)
     for (const infra of infraNodes) ids.add(infra.id)
     if (!isolatedScene) for (const note of floorNotesForScene) if (note.kind === 'note') ids.add(`note:${note.id}`)
     return ids
-  }, [systems, files, infraNodes, floorNoteKey, isolatedScene])
+  }, [systems, structuralFiles, infraNodes, floorNoteKey, isolatedScene])
   const canonicalNodeCount = canonicalNodeIds.size
   const sceneProjectId = binScene ? `bin:${currentProject?.id ?? 'demo'}`
     : reviewScene ? `review:${reviewScene.workspaceId}:${reviewScene.id}` : currentProject?.id ?? 'demo'
@@ -973,11 +1022,16 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => reviewLayoutDependencies?.length ? [...dependencies, ...reviewLayoutDependencies] : dependencies,
     [dependencies, reviewLayoutDependencies],
   )
+  // Links only order the layout of a map that has none saved yet; once it
+  // has, an agent adding or removing a call must not prepare it again.
+  const unplacedFloor = floorLayouts.length === 0
+  const geometryDependencies = useMemo(() => unplacedFloor ? floorDependencies : NO_GEOMETRY_DEPENDENCIES, [unplacedFloor, floorDependencies])
   const floorPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
-  const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + files.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
+  const floorModel = useMemo<FloorModel | null>(() => deferCanvasMaterialization || systems.length + structuralFiles.length + infraNodes.length + canvasNotes.floorGeometryNotes.length === 0 ? null : {
     repairRepositoryOverlaps: !isolatedScene,
-    systems, files, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies: floorDependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
-  }, [systems, files, infraNodes, canvasNotes.floorGeometryNotes, floorDependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
+    sizeUnplacedSystems: !isolatedScene,
+    systems, files: structuralFiles, infraNodes, notes: canvasNotes.floorGeometryNotes, dependencies: geometryDependencies, layouts: floorLayouts, incomingParents: hostingParents, scope: `${sceneProjectId}:floor`,
+  }, [systems, structuralFiles, infraNodes, canvasNotes.floorGeometryNotes, geometryDependencies, floorLayouts, hostingParents, sceneProjectId, deferCanvasMaterialization, isolatedScene])
   const floorPreparation = usePreparedFloorGeometry(sceneWorker, 'floor', floorModel, floorPlacementsRef.current, preparationRetry, () => currentZoomRef.current,
     () => ({
       zoom: layoutBuiltRef.current !== sceneProjectId && systems.length + files.length + infraNodes.length > LARGE_SCENE_NODE_COUNT ? MIN_CANVAS_ZOOM : currentZoomRef.current,
@@ -1173,6 +1227,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     return [...byId.values()]
   }, [floorLayouts, systems, files, liveInfraNodes, overlayPlanned, visibleLayers, workspaceIdForOverlay, sheetMoves])
   const [isTransitioningLayout, setIsTransitioningLayout] = useState(false)
+  // A live move (an agent nesting a system, a file changing systems) eases
+  // into place the same way a drop does; the store raises it in the same
+  // update as the move, so the transition is on before the node moves.
+  const layoutGliding = useGraphStore(state => state.layoutGliding !== 0)
+  const layoutMoving = isTransitioningLayout || layoutGliding
   // Placements decided for nodes with no persisted row. Refs, not state: they
   // must survive every reprojection without causing one. See GeneratedPlacement.
   const sheetPlacementsRef = useRef(new Map<string, GeneratedPlacement>())
@@ -1526,10 +1585,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     const presented = overlaySheetId
       ? visibleSheetNodes ? sheetPresentation.current(visibleSheetNodes, rfNodes, selectedIdsRef.current, activeNodeIds, sheetMeasurements) : []
       : rfNodes
-    return isTransitioningLayout
+    return layoutMoving
       ? presented.map(node => ({ ...node, style: { ...node.style, transition: 'transform 500ms cubic-bezier(0.16, 1, 0.3, 1), width 500ms cubic-bezier(0.16, 1, 0.3, 1), height 500ms cubic-bezier(0.16, 1, 0.3, 1), opacity 400ms ease-in-out' } }))
       : presented
-  }, [overlaySheetId, visibleSheetNodes, rfNodes, selectionRevision, isTransitioningLayout, activeNodeIds, sheetMeasurements])
+  }, [overlaySheetId, visibleSheetNodes, rfNodes, selectionRevision, layoutMoving, activeNodeIds, sheetMeasurements])
 
   const [sheetInteractionNodes, setSheetInteractionNodes] = useState<Node[] | null>(null)
   useLayoutEffect(() => setSheetInteractionNodes(null), [sheetComposition, sceneProjectId])
@@ -1655,7 +1714,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     () => buildDeltaReview(deltaReviewing ? delta : null, deltaKnownNodeIds),
     [delta, deltaReviewing, deltaKnownNodeIds],
   )
+  // One chosen change frames itself; with none chosen, the whole entry is lit
+  // and framed together, so every change it made is in view at once.
   const deltaFocusTargets = useMemo(() => {
+    if (!deltaClaimId) return entryFocusTargets(deltaReview.claims, deltaKnownNodeIds)
     const claim = deltaReview.claims.find(item => item.id === deltaClaimId)
       ?? deltaReview.internalClaims.find(item => item.id === deltaClaimId)
     return claimFocusTargets(claim ?? null, deltaKnownNodeIds)
@@ -1678,6 +1740,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       surfaceAgentFileWrites(reviewDisplayNodes, linkedChanges, nodeFx, livingVisibilityOptions)),
     [reviewDisplayNodes, surfacedAttention, linkedChanges, nodeFx, livingVisibilityOptions],
   )
+  // Files changed while hidden in a collapsed system are lifted out by the
+  // cursor layer, never outlined where they sit.
   // Selecting a claim is explicit navigation, so it frames immediately rather
   // than deferring to the idle-aware growth fit.
   //
@@ -2668,7 +2732,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // an empty folder) has files before any system exists - render them at the
     // top level rather than an empty Floor; live classification groups them into
     // systems as the topology emerges.
-    if (systems.length === 0 && infraNodes.length === 0 && files.length === 0) {
+    if (systems.length === 0 && infraNodes.length === 0 && structuralFiles.length === 0) {
       pendingInitialFitProjectRef.current = null
       setRfNodes(current => current.length ? [] : current)
       setRfEdges(current => current.length ? [] : current)
@@ -2684,11 +2748,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     if (!floorPreparation.current || !floorPreparation.value) return
     const geometry = floorPreparation.value.geometry
     const { generatedLayoutNodeIds, resizedContainerIds } = geometry
-    const layout = floorPreparation.value.nodes
+    // The scene was prepared from the files' structure; their contents are the latest.
+    const layout = withLatestFileContents(floorPreparation.value.nodes, latestFilesRef.current)
     const newEdges: Edge[] = []
     let persistenceIndex: { files: Map<string, DbFile>; systems: Set<string>; infra: Set<string> } | undefined
     const persistence = () => persistenceIndex ??= {
-      files: new Map(files.map(file => [file.id, file])),
+      files: new Map(structuralFiles.map(file => [file.id, file])),
       systems: new Set(systems.map(system => system.id)),
       infra: new Set(infraNodes.map(infra => infra.id)),
     }
@@ -2727,8 +2792,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // Persist the complete result immediately; after this, authored freeform
     // geometry is the sole source of truth and the force layout never reruns.
     // Only freeze an initial layout once real containers exist. Persisting root
-    // positions for still-unclassified files would pin them, blocking live
-    // classification from later moving them into their system.
+    // positions for still-unclassified files would move them out of Unsorted.
     if (reviewMode && saveReviewLayouts && reviewEditableNodeIds) {
       // The live Floor freezes every generated row before the first gesture.
       // Review must do the same. Leaving proposal geometry sparse meant the
@@ -2766,7 +2830,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       } else if (reviewLayoutPersistingSceneRef.current !== projectId) {
         setReviewReadySceneId(current => current === projectId ? current : projectId)
       }
-    } else if (!reviewMode && !binMode && !readOnly && currentProject && systems.length > 0 && floorLayouts.length === 0 && files.every(file => !!file.systemId) && initialFloorPersistRef.current !== projectId) {
+    } else if (!reviewMode && !binMode && !readOnly && currentProject && systems.length > 0 && floorLayouts.length === 0 && structuralFiles.every(file => !!file.systemId) && initialFloorPersistRef.current !== projectId) {
       initialFloorPersistRef.current = projectId
       const initialLayouts = layout.filter(node => hostingEvidenceReady || !persistence().infra.has(node.id)).map(serializeFloorNode)
       const optimistic = initialLayouts.map(item => ({ ...item, workspaceId: currentProject.id, updatedAt: Date.now() }))
@@ -2787,8 +2851,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         } }])
       })
     } else if (!reviewMode && !binMode && !readOnly && currentProject && floorLayouts.length > 0 && (generatedLayoutNodeIds.size > 0 || resizedContainerIds.size > 0)) {
-      // Do not pin a just-created, still-unclassified file to the Floor root.
-      // Its semantic parent arrives in the classifier's atomic snapshot.
+      // Leave new files in Unsorted until someone places them.
       const persistableGeneratedIds = [...generatedLayoutNodeIds].filter(nodeId => {
         if (!hostingEvidenceReady && persistence().infra.has(nodeId)) return false
         const file = persistence().files.get(nodeId)
@@ -2883,7 +2946,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       layoutBuiltRef.current = projectId
       pendingInitialFitProjectRef.current = manualCameraProjectRef.current === projectId ? null : projectId
     }
-  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, files, infraNodes, floorLayouts, dependencies, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId, hostingEvidenceReady, hostingParents])
+  }, [floorPersistenceRetry, floorModel, floorPreparation.current, floorPreparation.value, systems, structuralFiles, infraNodes, floorLayouts, getResizeHandlers, readOnly, deferCanvasMaterialization, reviewMode, reviewLayoutReady, reviewEditableNodeIds, saveReviewLayouts, reviewLayoutPersistenceRevision, interactionProjectionRevision, sceneProjectId, hostingEvidenceReady, hostingParents])
 
   // The first camera used to be an 80ms guess after setRfNodes. That raced both
   // React Flow measurement and the immediate persisted-layout reprojection, so
@@ -3350,6 +3413,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     scheduleVisibility()
   }, [scheduleVisibility])
 
+  useEffect(() => {
+    if (isolatedScene) return
+    const setTourDepth = (event: Event) => changeNestingDepth((event as CustomEvent<number | undefined>).detail ?? undefined)
+    window.addEventListener('ambio:tour-depth', setTourDepth)
+    return () => window.removeEventListener('ambio:tour-depth', setTourDepth)
+  }, [isolatedScene, changeNestingDepth])
+
   const onMove: OnMove = useCallback((event, viewport) => {
     // A width adjustment translates the viewport at the same zoom. Keep the
     // camera and culling current without scheduling another semantic zoom pass.
@@ -3513,18 +3583,19 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // menu. Other nodes (systems, infrastructure, planned files with no code yet)
   // open their Properties.
   const onNodeDoubleClick = useCallback((event: React.MouseEvent, node: Node) => {
-    if (node.type === 'note') return
+    if (node.type === 'note' || (guidedMap && guidedStep !== 'zoom')) return
     const target = event.target as HTMLElement | null
     if (target?.closest('input, textarea, select, button, [contenteditable="true"], [data-node-editable="true"]')) return
-    setSelectedNode(node.id)
     const { files, currentProject } = useGraphStore.getState()
     const file = files.find(candidate => candidate.id === node.id)
+    if (guidedStep === 'zoom' && file?.relPath !== TUTORIAL_PRICING_FILE) return
+    setSelectedNode(node.id)
     if (file && currentProject) {
       openFileCode(currentProject.id, file)
       return
     }
     setInspectedNode(node.id)
-  }, [setSelectedNode, setInspectedNode])
+  }, [guidedMap, guidedStep, setSelectedNode, setInspectedNode])
 
   // Right-click menus on the live Floor. Right-clicking a node outside the
   // current selection selects it first, as file managers do.
@@ -3575,6 +3646,12 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     setInspectedNode(null)
   }, [applySelection, setSelectedNode, setInspectedNode, notePlacementArmed])
 
+  useEffect(() => {
+    if (isolatedScene) return
+    window.addEventListener('ambio:tour-clear-selection', onPaneClick)
+    return () => window.removeEventListener('ambio:tour-clear-selection', onPaneClick)
+  }, [isolatedScene, onPaneClick])
+
   // Escape puts the Note tool down without placing anything.
   useEffect(() => {
     if (!placingNote) return
@@ -3586,6 +3663,11 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // ── Drag visibility override ─────────────────────────────────────────────
   const onNodeDragStart: OnNodeDrag = useCallback((event, node) => {
     if (resizingNodeIdRef.current === node.id) return
+    if (guidedStep === 'meaning' && node.id === movableFile && moveDestination) {
+      tutorialDrag.current = { id: node.id, destination: moveDestination, start: { ...node.position } }
+      useTutorialStore.getState().setMoveFeedback(null)
+      holdCameraForGesture()
+    }
     setIsTransitioningLayout(false)
     setIsDraggingScene(true)
     // A drag out of the bin ends outside the canvas that started it, which is
@@ -3596,7 +3678,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     // So the bin owns the terminating event itself. Bound on the window in the
     // capture phase, it fires wherever the pointer happens to be.
     if (binMode) beginBinDrag(node.id)
-    else if (!readOnly) beginFloorBinDrag(node.id)
+    else if (!readOnly && !tutorialDrag.current) beginFloorBinDrag(node.id)
     // Grabbing a node that was not part of the selection makes it the whole
     // selection, before anything reads the group this gesture will move. A drag
     // never silently carries along whatever was selected beforehand. React Flow
@@ -3688,7 +3770,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         : undefined,
       element: traceState.elements.find(e => (e.systemId ?? e.fileId ?? e.infraId) === node.id),
     })
-  }, [applySelection, getInternalNode, getViewport, screenToFlowPosition, setSelectedNode, updateInteractiveNodes])
+  }, [applySelection, getInternalNode, getViewport, guidedStep, holdCameraForGesture, movableFile, moveDestination, screenToFlowPosition, setSelectedNode, updateInteractiveNodes])
 
   const onNodeDrag: OnNodeDrag = useCallback((event, node) => {
     // Dragging a file out of the bin crosses a window boundary. The window
@@ -3704,7 +3786,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       // Leaving the bin window, which clips its own contents.
       ? !!crossPoint && !rectContains(document.querySelector('[data-bin-window]'), crossPoint)
       // Entering a bin, which is portalled above the Floor and so covers it.
-      : pointOverBinTarget(crossPoint)
+      : !tutorialDrag.current && pointOverBinTarget(crossPoint)
 
     if (crossing !== binCrossingRef.current) {
       binCrossingRef.current = crossing
@@ -3846,6 +3928,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     }
     const frames = allNodes.flatMap((candidate): DropFrame[] => {
       if (candidate.id === node.id || isInsideDraggedSubtree(candidate.id) || candidate.type !== 'system') return []
+      if (tutorialDrag.current && candidate.id !== tutorialDrag.current.destination) return []
       if (reviewMode && files.some(file => file.id === node.id) &&
           !reviewEditableNodeIds?.has(candidate.id)) return []
       // A live system IS a valid drop target on a sheet: nesting a planned
@@ -3968,7 +4051,9 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       hideBinGhost()
     }
     draggingNodeIdRef.current = null
-    const prevTarget = dropTargetRef.current
+    const practice = tutorialDrag.current?.id === node.id ? tutorialDrag.current : null
+    tutorialDrag.current = null
+    const target = dropTargetRef.current
     dropTargetRef.current = null
 
     // Direct DOM cleanup of the React Flow node wrapper styles
@@ -3977,6 +4062,25 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       el.style.transition = ''
       el.style.marginLeft = ''
       el.style.marginTop = ''
+    }
+    if (practice) {
+      const tour = useTutorialStore.getState()
+      const stillPracticing = tour.open && TOUR_STOPS[tour.stop].practice === 'move-file'
+      const destination = canvasRootRef.current?.querySelector(`.react-flow__node[data-id="${CSS.escape(practice.destination)}"]`) ?? null
+      if (!stillPracticing || !pointer || !rectContains(destination, pointer)) {
+        dragAbsolutePositionsRef.current.clear()
+        updateInteractiveNodes(current => current.map(candidate => ({
+          ...candidate,
+          position: candidate.id === node.id ? practice.start : candidate.position,
+          data: { ...candidate.data, isDropTarget: false },
+        })))
+        if (stillPracticing) {
+          commitSelection(emptySelection())
+          setSelectedNode(null)
+          tour.setMoveFeedback('Drop receipts.ts inside Notifications to finish the move.')
+        }
+        return
+      }
     }
     // A drop is one atomic frame transform. On the Floor it may also change
     // what a node belongs to (see the save below); sheets and reviews only
@@ -4014,7 +4118,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     const plan = planCanvasDrop({
       workspaceId: workspaceId ?? null,
       draggedNodeId: node.id,
-      targetNodeId: prevTarget,
+      targetNodeId: practice?.destination ?? target,
       allNodes: all,
       absolutePositions,
       systemIds: sheetId
@@ -4094,7 +4198,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           : commitMeaningEdits(workspaceId, meaningEdits, describeDropEdits(meaningEdits, {
               file: id => graph.files.find(file => file.id === id)?.relPath.split('/').pop() ?? 'File',
               system: id => id === null ? 'no system' : graph.systems.find(system => system.id === id)?.name ?? 'a system',
-            }))
+            }), { announce: !practice })
         useGraphStore.setState(state => ({
           floorLayouts: replaceFloorLayouts(state.floorLayouts, plan.arrivalLayouts, plan.changedKeys),
         }))
@@ -4108,8 +4212,10 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             void ownershipRecorded.then(recorded => {
               if (!recorded) {
                 restoreLayouts()
+                if (practice) useTutorialStore.getState().setMoveFeedback('The move did not save. Try dropping receipts.ts again.')
                 return
               }
+              if (practice) useTutorialStore.getState().completePractice('move-file')
               return apiSaveFloorLayouts(workspaceId, plan.updates).then(saved => {
                 // A drop into another system is a meaning edit with its own
                 // undo; only a plain move is undone as placement.
@@ -4152,7 +4258,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       })))
     }
 
-  }, [currentProject, getInternalNode, getViewport, screenToFlowPosition, overlaySheetId, activeElementByNodeId, activePlannedByNodeId, activeNodeIds, workspaceIdForOverlay, updateInteractiveNodes, sheetSystemIds, sheetFileIds, sheetInfraIds, sheetEffectiveLayouts, reviewMode, reviewScene?.workspaceId, reviewEditableNodeIds, previewReviewLayouts, saveReviewLayouts, systems, files, infraNodes, floorLayouts])
+  }, [commitSelection, currentProject, getInternalNode, getViewport, setSelectedNode, screenToFlowPosition, overlaySheetId, activeElementByNodeId, activePlannedByNodeId, activeNodeIds, workspaceIdForOverlay, updateInteractiveNodes, sheetSystemIds, sheetFileIds, sheetInfraIds, sheetEffectiveLayouts, reviewMode, reviewScene?.workspaceId, reviewEditableNodeIds, previewReviewLayouts, saveReviewLayouts, systems, files, infraNodes, floorLayouts])
 
   // Meaning edits offered to nodes on the live Floor (floorEditContext). The
   // value is stable: it reads current state when called, so providing it
@@ -4170,7 +4276,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // A removal takes the node out of the sheet's picture only (contract: "a
   // proposal never touches reality"); what sits inside it goes with it.
   const renderedNodes = useMemo(() => {
-    if (!overlaySheetId) return attentionNodes
+    if (!overlaySheetId) return liftAnimatingCards(attentionNodes)
     const parentOf = new Map(attentionNodes.map(n => [n.id, n.parentId]))
     const removed = (id: string) => {
       for (let current: string | undefined = id, hops = 0; current && hops < 64; current = parentOf.get(current), hops++) {
@@ -4216,7 +4322,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const pinnedResizeOwners = useMemo(() => new Set(resizeOwner ? [resizeOwner] : []), [resizeOwner])
   const fixedNesting = nestingDepth !== undefined
   const useSpatialBudget = fixedNesting || renderedNodes.length > VIEWPORT_CULLING_NODE_COUNT
-  const renderBudget = useCanvasRenderBudget(renderedNodes, useSpatialBudget, displayEdges, isTransitioningLayout, pinnedResizeOwners, sceneWorker, attachNodeInteractions, fixedNesting)
+  const renderBudget = useCanvasRenderBudget(renderedNodes, useSpatialBudget, displayEdges, layoutMoving, pinnedResizeOwners, sceneWorker, attachNodeInteractions, fixedNesting)
   useEffect(() => {
     const retained = new Set(renderBudget.nodes.map(node => node.id))
     for (const key of resizeHandlersRef.current.keys()) {
@@ -4462,7 +4568,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       className={[
         reviewMode ? 'ambio-canvas-review' : '',
         reviewMode && reviewLayoutReady ? 'ambio-canvas-review-ready' : '',
-        isTransitioningLayout ? 'layout-transition' : '',
+        layoutMoving ? 'layout-transition' : '',
         isDraggingScene ? 'ambio-dragging' : '',
         notePlacementArmed ? 'ambio-canvas-placing-note' : '',
         // Sheet mode is signalled by the SURFACE, not by degrading the nodes.
@@ -4488,7 +4594,14 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
       <RenderBudgetContext.Provider value={renderBudget.budget}>
       <ReactFlow
         zoomOnScroll={false}
-        nodes={renderBudget.nodes}
+        zoomOnDoubleClick={!guidedMap}
+        nodes={guidedMap ? renderBudget.nodes.map(node => {
+          const target = node.id === movingFile?.id ? 'practice-file'
+            : node.id === moveDestination ? 'practice-destination'
+              : node.id === pricingFile ? 'pricing-file' : undefined
+          const marker = target ? { 'data-tutorial-target': target } : undefined
+          return { ...node, draggable: node.id === movableFile, domAttributes: { ...node.domAttributes, ...marker } }
+        }) : renderBudget.nodes}
         edges={renderBudget.edges}
         nodeTypes={NODE_TYPES}
         edgeTypes={EDGE_TYPES}
@@ -4520,22 +4633,23 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         defaultViewport={INITIAL_VIEWPORT}
         fitViewOptions={INITIAL_FIT_OPTIONS}
         proOptions={FLOW_PRO_OPTIONS}
-        panOnDrag={selectionMode || notePlacementArmed ? SELECTION_PAN_BUTTONS : true}
-        selectionOnDrag={readOnly ? false : selectionMode}
+        panOnDrag={guidedStep === 'meaning' ? false : selectionMode || notePlacementArmed ? SELECTION_PAN_BUTTONS : true}
+        selectionOnDrag={!readOnly && !guidedMap && selectionMode}
         selectionMode={selectionMode ? SelectionMode.Partial : SelectionMode.Full}
         // Must match what the click handler treats as "add to my selection", or
         // React Flow collapses the selection on the same click Ambio extends it
         // on, and the highlight disagrees with what the next drag picks up.
         multiSelectionKeyCode={MULTI_SELECTION_KEYS}
-        nodesDraggable={!readOnly}
-        nodesConnectable={!readOnly && (!!overlaySheetId || floorEditable)}
+        nodesDraggable={!readOnly && !guidedMap}
+        autoPanOnNodeDrag={guidedStep !== 'meaning'}
+        nodesConnectable={!readOnly && !guidedMap && (!!overlaySheetId || floorEditable)}
         // Source and target handles share each side, and the target is drawn
         // on top; loose mode lets a drag from any handle reach any other, with
         // the node it started from as the source.
         connectionMode={ConnectionMode.Loose}
         onConnectStart={onConnectStart}
         deleteKeyCode={null}
-        elementsSelectable={!readOnly}
+        elementsSelectable={!readOnly && (!guidedMap || guidedStep === 'meaning')}
         snapToGrid={false}
         // Hidden nodes otherwise still get a NodeWrapper and store subscription.
         // Keep the full geometry in Flow for Fit, navigation and picking, but
@@ -4544,17 +4658,23 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         // A CSS glide still paints between its old and new canonical positions.
         // Retain the existing transition path until it finishes, so exact
         // culling cannot cut off a card that is still moving through the view.
-        onlyRenderVisibleElements={useSpatialBudget && !isTransitioningLayout}
+        onlyRenderVisibleElements={useSpatialBudget && !layoutMoving}
       >
         {/* Pattern color transparent - the drafting line grid is painted by
             .react-flow__background CSS; this component just provides the element. */}
         <Background variant={BackgroundVariant.Dots} gap={24} size={1} color="transparent" />
-        <CanvasMiniMap key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
-        {(!isolatedScene || reviewMode) && <CanvasViewControls key={`${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
+        <CanvasMiniMap key={`minimap:${sceneProjectId}:${overlaySheetId ?? 'floor'}`} setViewport={setViewport} />
+        {(!isolatedScene || reviewMode) && <CanvasViewControls key={`controls:${sceneProjectId}:${overlaySheetId ?? 'floor'}`}
           depth={nestingDepth} maxDepth={maxNestingDepth} onDepthChange={changeNestingDepth} />}
         <LivingFlowOverlay
           events={relationshipFx}
           nodes={livingDisplayNodes}
+          visibilityOptions={livingVisibilityOptions}
+        />
+        <AgentCursorLayer
+          cursors={agentCursors}
+          emphasis={hoveredSession}
+          nodes={attentionNodes}
           visibilityOptions={livingVisibilityOptions}
         />
         <RunTraceOverlay
@@ -4600,13 +4720,13 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
           <Panel position="bottom-right" className="ambio-canvas-bins-panel">
             <CanvasBins
               documents={bins.documents}
-              unclassified={binsHoldUnclassified ? bins.unclassified : []}
+              unclassified={bins.unclassified}
               documentsOpen={documentsOpen}
               onToggleDocuments={() => {
                 const store = useGraphStore.getState()
                 store.setDocumentsOpen(!store.documentsOpen)
               }}
-              dragActive={isDraggingScene}
+              dragActive={isDraggingScene && guidedStep !== 'meaning'}
               readOnly={readOnly}
             />
           </Panel>
@@ -4621,7 +4741,6 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
             dependencies={sheetModel?.dependencies ?? dependencies}
             files={files}
             systems={systems}
-            selectedNodeId={selectedNodeId ?? null}
             visibilityOptions={livingVisibilityOptions}
             containerRef={canvasRootRef}
           />
@@ -4737,3 +4856,5 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
     {!isolatedScene && <SourcePreviewHost layers={visibleLayers} onOpenNote={canvasNotes.openNote} canShowFileOnMap={canShowFileOnMap} />}
   </>)
 }
+
+const NO_AGENT_CURSORS: AgentCursors = {}

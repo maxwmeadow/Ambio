@@ -43,7 +43,7 @@ and change it, and each sees the other's changes:
 
 | Artifact | You → agent | Agent → you | Code → both |
 |---|---|---|---|
-| Systems (what belongs to what) | Rename, regroup, nest; can become a work order | `edit_systems` proposals you review | Clustering + live indexing |
+| Systems (what belongs to what) | Rename, regroup, nest; can become a work order | `edit_systems` proposals you review | Live indexing supplies evidence |
 | Sheets (plans) | Draw, send as a work order, review realisation | `edit_sheet` drafts you confirm | Structural comparison against the live map |
 | Infrastructure | Add, confirm, decide | `edit_infra` records it with evidence | Detection from code and config |
 | Changes | Review Changes; accept or undo | Each turn as a work session: your request and the agent's answer, recorded by Ambio | The structural journal |
@@ -70,7 +70,7 @@ architectural claims.
 
 When an agent makes a file, you see it arrive. When a file changes, you see it.
 When a function starts calling something, the line traces to the other file.
-Systems are clustered from real topology, never from folders.
+Agents build systems from the code and its relationships. The indexer supplies that evidence.
 
 ---
 
@@ -166,7 +166,7 @@ Updated against `main` on 2026-10-20 (first audited 2026-09-30).
 
 | Capability | State |
 |---|---|
-| Indexing (tree-sitter), live watching, clustering into nested systems | ✅ Deep for TS/JS, Python, Go; C# close; Rust, Java, Ruby, C++ and C get symbols, imports and calls; Kotlin, Swift, PHP, Scala, Groovy, Lua, Shell/Bash and Elixir also get symbols and project import links; CSS, Sass/SCSS and Less are mapped too |
+| Indexing (tree-sitter), live watching, and dependency evidence | ✅ Deep for TS/JS, Python, Go; C# close; Rust, Java, Ruby, C++ and C get symbols, imports and calls; Kotlin, Swift, PHP, Scala, Groovy, Lua, Shell/Bash and Elixir also get symbols and project import links; CSS, Sass/SCSS and Less are mapped too |
 | Agents propose the architecture; you review and approve | ✅ Chunked proposal sessions that survive restarts |
 | Sheets → addressed work orders → structural comparison | ✅ Real Codex runs pass end to end; one conversation panel (Ask / Propose / Build) launches Claude Code, Codex, Copilot CLI and Antigravity CLI (Cursor, Devin experimental), optionally in their own worktree, or Ambio chat (API key or ChatGPT plan); copy/open routes for other hosts |
 | Agent-drawn sheets and planned elements | ✅ Draw-first skills, project reminders and MCP guidance across supported hosts; agents nest new systems, move, rename and connect, and every part waits under To review; live Codex Propose runs on a real project |

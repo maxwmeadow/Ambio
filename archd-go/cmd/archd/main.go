@@ -174,11 +174,12 @@ func main() {
 	// We respond by writing JSON to stdout (one line per response).
 	go runIPCLoop(h, srv)
 
-	// Announce ourselves once the listeners are up; see daemonInfo.
-	if err := writeDaemonInfo(*dataDir, info); err != nil {
-		log.Printf("archd: could not write daemon.json: %v", err)
-	}
-	defer removeDaemonInfo(*dataDir, info.PID)
+	// Announce ourselves once the listeners are up, and keep the announcement
+	// true while we run; see daemonInfo and daemonPublisher.
+	publisher := newDaemonPublisher(*dataDir, info)
+	publisher.publish()
+	go publisher.keep(2 * time.Second)
+	defer publisher.stop()
 	if *headless {
 		log.Printf("archd: headless; exits after %s unused", *idleExit)
 		go watchIdle(activity, h.ClientCount, *idleExit, quit)

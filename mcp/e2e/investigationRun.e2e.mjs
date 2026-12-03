@@ -266,8 +266,8 @@ test.before(async () => {
   client = harness.client
 }, { timeout: 90000 })
 
-test.after(() => {
-  harness?.stop()
+test.after(async () => {
+  await harness?.stop()
   // On Windows a toolchain process a run started (a build server) can hold the
   // folder for a moment after the harness stops.
   if (project) rmSync(project, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 })
