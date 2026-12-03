@@ -4,7 +4,7 @@ import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { AgentRunTurn, AgentTurnCard, chatWorkItems, elapsed } from './AgentTurn'
-import { STEP_VERBS, toolRow } from './agentActivity'
+import { stepInWords } from './agentActivity'
 import { ConnectorLogo } from './ConnectorLogo'
 import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
@@ -32,11 +32,7 @@ export function taskStateText(task: TeamTask): string {
 export function nowDoing(events: DeliveryEvent[] = []): string | undefined {
   const last = events.findLast(event => event.kind === 'tool' || (event.kind === 'text' && event.text.trim()))
   if (!last) return undefined
-  if (last.kind === 'text') return last.text.trim().split(/\r?\n/)[0].replace(/^#+\s*/, '')
-  const row = toolRow(last.text)
-  const target = row.target.split(' \u00b7 ')[0]?.split(/[\\/]/).pop()
-  const verb = row.badge === 'Tool' || row.badge === 'Ambio' ? row.tool : STEP_VERBS[row.badge]
-  return target ? `${verb} ${target}` : row.tool
+  return last.kind === 'text' ? last.text.trim().split(/\r?\n/)[0].replace(/^#+\s*/, '') : stepInWords(last.text)
 }
 
 /** The time now, every second while `ticking`. */

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { activityBeforeAnswer, activityBlocks, activityWhileWorking, isLiveStep, projectPath, statusLabel, toolGroupSummary, toolRow } from './agentActivity.ts'
+import { activityBeforeAnswer, activityBlocks, activityWhileWorking, isLiveStep, projectPath, statusLabel, stepInWords, toolGroupSummary, toolRow } from './agentActivity.ts'
 
 test('every agent\'s tool rows get the badge for what the tool does', () => {
   // Claude Code, Codex and an ACP agent name the same kinds of tool differently.
@@ -113,4 +113,10 @@ test('thinking text strips bold stars while keeping code blocks and inline code 
   assert.equal(normalizeThinkingText('**Implementing generic'), 'Implementing generic')
   assert.equal(normalizeThinkingText('Checking `a ** b` and **routes.ts**'), 'Checking `a ** b` and routes.ts')
   assert.equal(normalizeThinkingText('```python\nx = 2 ** 3\n```\n**Done**'), '```python\nx = 2 ** 3\n```\nDone')
+})
+
+test('a step in a few words names its verb and the file', () => {
+  assert.equal(stepInWords('Edit · pose_engine/ik.py'), 'Edit ik.py')
+  assert.equal(stepInWords('Bash · python -m pytest -q'), 'Run python -m pytest -q')
+  assert.equal(stepInWords('Bash · pytest tests/test_ik.py'), 'Run pytest tests/test_ik.py')
 })

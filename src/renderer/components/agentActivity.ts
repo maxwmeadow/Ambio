@@ -200,6 +200,16 @@ export function isLiveStep(item: SummaryStep): boolean {
 }
 
 /** Formats a tool activity label without displaying its stored field separator. */
+/** A step in a few words, by its verb and the file's name: "Edit ik.py", "Run pytest -q". */
+export function stepInWords(text: string): string {
+  const row = toolRow(text)
+  const first = row.target.split(' \u00b7 ')[0]
+  // A file goes by its name; a command stays whole.
+  const target = row.badge === 'Read' || row.badge === 'Edit' || row.badge === 'List' ? first?.split(/[\\/]/).pop() : first
+  const verb = row.badge === 'Tool' || row.badge === 'Ambio' ? row.tool : STEP_VERBS[row.badge]
+  return target ? `${verb} ${target}` : row.tool
+}
+
 export function toolActivityLabel(text: string): string {
   return text.replaceAll(' \u00b7 ', ', ')
 }
