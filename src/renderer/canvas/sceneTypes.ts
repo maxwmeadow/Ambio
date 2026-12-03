@@ -71,6 +71,8 @@ export interface SystemNodeData {
   kind?: string
   color: string
   colorRgb: string
+  /** Color-mix wash percentage over --panel-depth; 0 when using neutral depth fill. */
+  tintPercent?: number
   description: string | null
   agentNotes: string | null
   depth: number

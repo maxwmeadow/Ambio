@@ -1676,10 +1676,10 @@ a { color: var(--accent); text-decoration: none; }
   --bg-raised:  #e6e3d9;   /* chips, hovers, count badges */
   --bg-overlay: #eeece2;   /* in-canvas tooltips */
   /* FLOOR STOCK - see "SHEET STOCK" for the other half of this pair.
-     Sage: the theme's own --color-service (#7A9E7E) tinted toward the cream
-     body, so the shelf belongs to the palette rather than sitting beside it.
-     The pad yellow belongs to sheets, where it means "proposal". */
-  --card-head:  #c7d2bd;
+     Warm stone: a neutral tonal step off the cream card body so files and
+     classes harmonize inside any colored system folder. The pad yellow
+     belongs to sheets, where it means "proposal". */
+  --card-head:  #e5e1d4;
   --infra-surface: #e5dcc5; /* infrastructure body - warm tan, distinct from code */
   --infra-border:  #9a7c5f; /* infrastructure hairline - amber-gray */
 
@@ -3313,6 +3313,344 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-inspector-property > .ambio-inspector-property__value--warn {
   color: #875914;
+}
+
+.ambio-inspector-property__control {
+  padding: 5px 8px;
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+.ambio-inspector-color-recent {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-top: 1px solid #d5d7d2;
+  background: #efede6;
+}
+
+.ambio-inspector-color-recent > span {
+  color: #606b67;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.ambio-color-strip {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.ambio-color-swatch {
+  position: relative;
+  width: 15px;
+  height: 15px;
+  padding: 0;
+  border: 1px solid rgba(35, 45, 41, 0.38);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.ambio-color-swatch:hover {
+  border-color: #1d2724;
+  transform: translateY(-1px);
+}
+
+.ambio-color-swatch:focus-visible {
+  outline: 2px solid var(--inspector-accent);
+  outline-offset: 1px;
+}
+
+.ambio-color-swatch[aria-pressed='true'] {
+  border-color: #1d2724;
+  box-shadow: inset 0 0 0 2px #efede6;
+}
+
+.ambio-color-swatch--reset {
+  background: linear-gradient(135deg, #efede6 46%, #8e9691 49%, #8e9691 51%, #efede6 54%);
+}
+
+.ambio-color-swatch--wheel {
+  display: grid;
+  place-items: center;
+  border-color: #5f6b68;
+  background: #efede6;
+}
+
+.ambio-color-swatch--wheel svg {
+  display: block;
+}
+
+.ambio-context-menu__color-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 5px 10px;
+  color: #1f2a26;
+  font-size: 12.5px;
+}
+
+.ambio-color-wheel {
+  position: fixed;
+  z-index: 10040;
+  width: 256px;
+  border: 1px solid #56635f;
+  background: #efede6;
+  box-shadow: 4px 4px 0 rgba(29, 35, 32, 0.34), 0 14px 28px rgba(0, 0, 0, 0.22);
+  color: #232d29;
+}
+
+.ambio-color-wheel__header {
+  height: 25px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 6px 0 9px;
+  border-bottom: 1px solid #9ca39f;
+  background: linear-gradient(#d8d9d2, #c7c9c2);
+  box-shadow: inset 0 1px #f7f7f2;
+  color: #2f3b37;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-color-wheel__close {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #35403d;
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ambio-color-wheel__close:hover {
+  border-color: #7e8984;
+  background: #e6e4dc;
+}
+
+.ambio-color-wheel__body {
+  padding: 11px;
+  display: grid;
+  gap: 10px;
+}
+
+.ambio-color-wheel__pickers {
+  display: flex;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ambio-color-wheel__canvas-wrap {
+  position: relative;
+  width: 182px;
+  height: 182px;
+  padding: 6px;
+  border: 1px solid #8c948f;
+  background: #e2dfd5;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.5);
+  flex-shrink: 0;
+}
+
+.ambio-color-wheel__canvas {
+  display: block;
+  width: 168px;
+  height: 168px;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.ambio-color-wheel__reticle {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #1f2a26;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+
+.ambio-color-wheel__val-wrap {
+  width: 34px;
+  height: 182px;
+  padding: 4px;
+  border: 1px solid #8c948f;
+  background: #e2dfd5;
+  display: flex;
+}
+
+.ambio-color-wheel__val-bar {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border: 1px solid #5f6b68;
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.ambio-color-wheel__val-thumb {
+  position: absolute;
+  left: -2px;
+  right: -2px;
+  height: 5px;
+  border: 1px solid #1f2a26;
+  background: #f4f0e3;
+  pointer-events: none;
+  transform: translateY(-50%);
+}
+
+.ambio-color-wheel__preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid #9ca39f;
+  background: #f4f0e3;
+}
+
+.ambio-color-wheel__preview-cell {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 7px;
+  color: #46534e;
+  font-family: var(--font-mono);
+  font-size: 8.5px;
+}
+
+.ambio-color-wheel__preview-cell + .ambio-color-wheel__preview-cell {
+  border-left: 1px solid #c4c1b6;
+}
+
+.ambio-color-wheel__preview-chip {
+  width: 16px;
+  height: 16px;
+  border: 1px solid #5f6b68;
+  flex-shrink: 0;
+}
+
+.ambio-color-wheel__fields {
+  display: grid;
+  grid-template-columns: 1.55fr 1fr 1fr 1fr;
+  gap: 5px;
+}
+
+.ambio-color-wheel__field {
+  display: grid;
+  gap: 3px;
+}
+
+.ambio-color-wheel__field > span {
+  color: #59635f;
+  font-family: var(--font-mono);
+  font-size: 7.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-color-wheel__field > input {
+  width: 100%;
+  height: 24px;
+  padding: 0 5px;
+  border: 1px solid #8c948f;
+  background: #fffdf7;
+  box-shadow: inset 1px 1px 0 rgba(0, 0, 0, 0.06);
+  color: #1f2a26;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  outline: none;
+}
+
+.ambio-color-wheel__field > input:focus {
+  border-color: #2d625c;
+}
+
+.ambio-color-wheel__history {
+  display: grid;
+  gap: 5px;
+  padding-top: 8px;
+  border-top: 1px solid #c4c1b6;
+}
+
+.ambio-color-wheel__history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #59635f;
+  font-family: var(--font-mono);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.ambio-color-wheel__history-list {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 16px;
+}
+
+.ambio-color-wheel__history-empty {
+  color: #79817c;
+  font-size: 10px;
+}
+
+.ambio-color-wheel__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  padding-top: 2px;
+}
+
+.ambio-color-wheel__btn {
+  height: 24px;
+  padding: 0 10px;
+  border: 1px solid #7e8984;
+  background: linear-gradient(#f8f6ef, #dddcd5);
+  box-shadow: inset 1px 1px #fff, inset -1px -1px #babeb9;
+  color: #232d29;
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.ambio-color-wheel__btn:hover {
+  border-color: #2d625c;
+  background: #edf2ec;
+}
+
+.ambio-color-wheel__btn--primary {
+  border-color: #244b46;
+  background: linear-gradient(#4d857d, #35675f);
+  box-shadow: inset 1px 1px rgba(255, 255, 255, 0.22);
+  color: #f7f6f1;
+}
+
+.ambio-color-wheel__btn--primary:hover {
+  background: linear-gradient(#569289, #3b7168);
 }
 
 .ambio-inspector-form {
@@ -7767,7 +8105,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
    travels with the board instead of snapping. Must equal the Floor value. */
 .ambio-sheet-mode[data-sheet-phase='entering'] .react-flow__node[data-id^='planned:'],
 .ambio-sheet-mode[data-sheet-phase='leaving'] .react-flow__node[data-id^='planned:'] {
-  --card-head: #c7d2bd;
+  --card-head: #e5e1d4;
 }
 
 /* The board. A photograph of blueprint paper, tiled - not a blue fill. */

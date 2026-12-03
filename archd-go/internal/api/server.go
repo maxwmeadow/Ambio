@@ -838,6 +838,11 @@ func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, "bad request", 400)
 			return
 		}
+		normalizedColor, err := normalizeSystemColor(body.Color)
+		if err != nil {
+			jsonError(w, err.Error(), 400)
+			return
+		}
 		result, ok := s.applyMeaning(w, body.WorkspaceID, body.Actor, []db.MeaningEdit{{
 			Op: db.MeaningCreate, SystemID: body.ID, Name: body.Name,
 			ParentID: body.ParentID, Description: body.Description, FileIDs: body.FileIDs,
@@ -850,6 +855,19 @@ func (s *Server) handleSystems(w http.ResponseWriter, r *http.Request) {
 			if system.ID == result.Changes[0].SystemID {
 				created = system
 			}
+		}
+		if normalizedColor != nil {
+			sqlDB, err := s.dbFor(body.WorkspaceID)
+			if err != nil {
+				jsonError(w, err.Error(), 404)
+				return
+			}
+			created.Color = normalizedColor
+			if err := db.UpsertSystem(sqlDB, created); err != nil {
+				jsonError(w, err.Error(), 500)
+				return
+			}
+			s.broadcastPatch("system:upserted", created)
 		}
 		jsonOK(w, created)
 	default:
@@ -907,9 +925,14 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		presented := *stored
+		normalizedColor, err := normalizeSystemColor(sys.Color)
+		if err != nil {
+			jsonError(w, err.Error(), 400)
+			return
+		}
 		presented.PositionX, presented.PositionY = sys.PositionX, sys.PositionY
 		presented.Width, presented.Height = sys.Width, sys.Height
-		presented.Color, presented.AgentNotes = sys.Color, sys.AgentNotes
+		presented.Color, presented.AgentNotes = normalizedColor, sys.AgentNotes
 		if err := db.UpsertSystem(sqlDB, presented); err != nil {
 			jsonError(w, err.Error(), 500)
 			return
@@ -955,9 +978,77 @@ func (s *Server) handleSystemByID(w http.ResponseWriter, r *http.Request) {
 		}
 		jsonOK(w, map[string]any{"id": id, "x": body.X, "y": body.Y})
 
+	case r.Method == http.MethodPost && sub == "color":
+		var body struct {
+			WorkspaceID string  `json:"workspaceId"`
+			Color       *string `json:"color"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			jsonError(w, "bad request", 400)
+			return
+		}
+		workspaceID := body.WorkspaceID
+		if workspaceID == "" {
+			workspaceID = r.URL.Query().Get("workspace")
+		}
+		normalizedColor, err := normalizeSystemColor(body.Color)
+		if err != nil {
+			jsonError(w, err.Error(), 400)
+			return
+		}
+		sqlDB, err := s.dbFor(workspaceID)
+		if err != nil {
+			jsonError(w, err.Error(), 404)
+			return
+		}
+		stored, err := db.GetSystem(sqlDB, id)
+		if err != nil {
+			jsonError(w, err.Error(), 500)
+			return
+		}
+		if stored == nil || stored.WorkspaceID != workspaceID {
+			jsonError(w, "system not found", 404)
+			return
+		}
+		stored.Color = normalizedColor
+		if err := db.UpsertSystem(sqlDB, *stored); err != nil {
+			jsonError(w, err.Error(), 500)
+			return
+		}
+		s.broadcastPatch("system:upserted", *stored)
+		jsonOK(w, *stored)
+
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func normalizeSystemColor(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if !strings.HasPrefix(trimmed, "#") {
+		return nil, fmt.Errorf("color must be a hex value like #3b6ea5")
+	}
+	hex := strings.ToLower(trimmed[1:])
+	if len(hex) == 3 {
+		hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
+	}
+	if len(hex) != 6 {
+		return nil, fmt.Errorf("color must be #RGB or #RRGGBB")
+	}
+	for i := 0; i < len(hex); i++ {
+		c := hex[i]
+		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+			return nil, fmt.Errorf("color must be valid hex")
+		}
+	}
+	normalized := "#" + hex
+	return &normalized, nil
 }
 
 // ─── Files ────────────────────────────────────────────────────────────────────

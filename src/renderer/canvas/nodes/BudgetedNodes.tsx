@@ -24,13 +24,18 @@ function CompactNode(props: NodeProps & { silhouette: boolean; promote: () => vo
   const scale = file ? fitPresentationScale(width, height, 220, 110, Number(d.worldScale ?? 1)) : 1
   const label = String(d.name ?? d.label ?? '')
   const color = String(d.color ?? 'var(--border)')
+  const tintPercent = Number(d.tintPercent ?? 0)
+  const systemBaseBg = `var(--panel-${Math.min(Math.max(0, Number(d.depth ?? 0)), 3)})`
+  const fill = system
+    ? (tintPercent > 0 ? `color-mix(in srgb, ${color} ${tintPercent}%, ${systemBaseBg})` : systemBaseBg)
+    : 'var(--bg-surface)'
   return <div data-render-tier={props.silhouette ? 'silhouette' : 'identity'} title={label}
     onPointerEnter={props.promote} style={{ position: 'relative', width: '100%', height: '100%',
       opacity: d.dimmed ? (system ? .3 : .22) : 1 }}>
     <SheetChangeBadge change={d.sheetChange} width={width} />
     <div style={{ position: 'absolute', inset: 0, width: `${100 / scale}%`, height: `${100 / scale}%`,
       transform: `scale(${scale})`, transformOrigin: 'top left', isolation: 'isolate' }}>
-      <ShapeBackdrop shape={shape} fill="var(--bg-surface)" stroke={color} width={width / scale} height={height / scale} />
+      <ShapeBackdrop shape={shape} fill={fill} stroke={system ? 'var(--border)' : color} width={width / scale} height={height / scale} />
       {!props.silhouette && <div style={{ position: 'absolute', inset: file ? '10px 14px' : '18px 12px',
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 8,
         pointerEvents: 'none', overflow: 'hidden', textAlign: 'center', color: 'var(--text-primary)' }}>

@@ -129,9 +129,15 @@ test('an agent can curate the architecture map', async () => {
   assert.ok(systemId, `create returned no id: ${created.text}`)
 
   const renamed = await client.callTool('edit_systems', {
-    op: 'update', systemId, name: 'HarnessRenamed',
+    op: 'update', systemId, name: 'HarnessRenamed', color: '#3b6ea5',
   })
   assert.equal(renamed.isError, false, renamed.text)
+
+  const readBack = await client.callTool('get_architecture', {
+    scope: 'system', path: 'HarnessRenamed',
+  })
+  assert.equal(readBack.isError, false, readBack.text)
+  assert.match(readBack.text, /Color: #3b6ea5/)
 
   const files = harness.snapshot.files ?? []
   const assigned = await client.callTool('edit_systems', {

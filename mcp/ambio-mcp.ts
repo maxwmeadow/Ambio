@@ -140,6 +140,15 @@ async function applyMeaningEdits(workspaceId: string, edits: MeaningEdit[]): Pro
   return res.json()
 }
 
+async function setSystemColor(workspaceId: string, systemId: string, color: string | null): Promise<void> {
+  const res = await fetch(`${API_BASE}/api/systems/${encodeURIComponent(systemId)}/color`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ workspaceId, color }),
+  })
+  if (!res.ok) throw new Error(`System color update failed: ${await res.text()}`)
+}
+
 /**
  * Where the code now disagrees with a map change the agent just made, for its
  * tool result. The map change stands either way; this is information, not an
@@ -217,7 +226,7 @@ async function queryDb(workspaceId: string, sql: string, params: any[] = []): Pr
   return res.json() as Promise<any[]>
 }
 
-type IndexedFloorSystem = Pick<DbSystem, 'id' | 'name' | 'parentId' | 'description' | 'source' | 'kind'>
+type IndexedFloorSystem = Pick<DbSystem, 'id' | 'name' | 'parentId' | 'description' | 'color' | 'source' | 'kind'>
 type IndexedFloorFile = { id: string; relPath: string; language: string; systemId: string | null; lineCount: number }
 
 async function loadFloorMap(workspaceId: string) {
@@ -226,7 +235,7 @@ async function loadFloorMap(workspaceId: string) {
   const [rows] = await queryDb(workspaceId, `
     SELECT
       (SELECT json_group_array(json_object(
-        'id', id, 'name', name, 'parentId', parent_id, 'description', description, 'source', source, 'kind', kind))
+        'id', id, 'name', name, 'parentId', parent_id, 'description', description, 'color', color, 'source', source, 'kind', kind))
        FROM systems WHERE workspace_id = ?) AS systems,
       (SELECT json_group_array(json_object(
         'id', f.id, 'relPath', f.rel_path, 'language', f.language, 'systemId', f.system_id, 'lineCount', f.line_count))
@@ -264,7 +273,7 @@ async function loadMap(workspaceId: string, useFloor = false): Promise<{ index: 
   const population = useFloor
     ? loadFloorMap(workspaceId).then(({ systems, files, unsorted }) => ({ systems, files, unsortedCount: unsorted.length }))
     : Promise.all([
-      queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description FROM systems WHERE workspace_id = ?', [workspaceId]),
+      queryDb(workspaceId, 'SELECT id, name, parent_id AS parentId, description, color FROM systems WHERE workspace_id = ?', [workspaceId]),
       queryDb(workspaceId, 'SELECT f.id, f.rel_path AS path, f.system_id AS systemId FROM files f JOIN roots r ON r.id = f.root_id WHERE r.workspace_id = ?', [workspaceId]),
     ]).then(([systems, files]) => ({ systems, files }))
   const [map, hosts, nesting, deploys] = await Promise.all([
@@ -757,6 +766,7 @@ const CORE_TOOLS = [
         name: { type: 'string' },
         description: { type: 'string' },
         parentId: { type: 'string', description: 'Its parent, by path' },
+        color: { type: 'string', description: 'Hex #rrggbb, or "" to reset' },
         fileIds: { type: 'array', items: { type: 'string' }, description: 'assign: files to move into systemId' },
         filePaths: { type: 'array', items: { type: 'string' }, description: 'assign' },
         sourceSystemId: { type: 'string', description: 'merge: system to absorb' },
@@ -1460,6 +1470,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           op: 'create', name: args.name, parentId: args.parentId || null, description: args.description || null,
         }])
         const systemId = created.changes[0]?.systemId
+        if (systemId && args.color !== undefined) {
+          await setSystemColor(project.workspaceId, systemId, args.color ? String(args.color) : null)
+        }
         await postAgentActivity(project.workspaceId, `System "${args.name}" created successfully`, 'success')
         result = { status: 'success', systemId }
         break
@@ -1472,8 +1485,11 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         if (args.parentId !== undefined) edits.push({ op: 'nest', systemId: sysId, parentId: args.parentId || null })
         if (args.description !== undefined) edits.push({ op: 'describe', systemId: sysId, description: args.description || null })
         await postAgentActivity(project.workspaceId, `Updating system "${args.name ?? sysId}"`, 'info')
-        const updated = await applyMeaningEdits(project.workspaceId, edits)
-        result = { status: 'success', changed: updated.changes.some(change => change.changed) }
+        const updated = edits.length > 0 ? await applyMeaningEdits(project.workspaceId, edits) : { changes: [] }
+        if (args.color !== undefined) {
+          await setSystemColor(project.workspaceId, sysId, args.color ? String(args.color) : null)
+        }
+        result = { status: 'success', changed: updated.changes.some(change => change.changed) || args.color !== undefined }
         break
       }
 
@@ -1563,7 +1579,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
         
         // 1. Fetch system metadata
         const systems = await queryDb(project.workspaceId, `
-          SELECT id, name, parent_id as parentId, source, description, depth
+          SELECT id, name, parent_id as parentId, source, color, description, depth
           FROM systems
           WHERE id IN (${placeholders})
         `, systemIds)
@@ -1593,6 +1609,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
           name?: string
           description?: string
           parentId?: string | null
+          color?: string | null
         }>
         
         if (!updates || updates.length === 0) {
@@ -1631,6 +1648,7 @@ server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
             if (u.parentId !== undefined) edits.push({ op: 'nest', systemId: u.systemId, parentId: u.parentId || null })
             if (u.description !== undefined) edits.push({ op: 'describe', systemId: u.systemId, description: u.description || null })
             if (edits.length > 0) await applyMeaningEdits(project.workspaceId, edits)
+            if (u.color !== undefined) await setSystemColor(project.workspaceId, u.systemId, u.color ? String(u.color) : null)
             updatedCount++
           } catch (err: any) {
             errors.push({

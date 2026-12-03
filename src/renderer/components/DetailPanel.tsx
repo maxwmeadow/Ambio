@@ -20,6 +20,7 @@ import { useCheckoutStore } from '../store/checkoutStore'
 
 import { DisclosureSummary } from './ui/Chevron'
 import { InfraProfile } from './InfraProfile'
+import { SystemColorHistoryStrip, SystemColorStrip } from './SystemColorPicker'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import '../styles/infraInspector.css'
 
@@ -542,6 +543,24 @@ function SystemDetail({
           {childSystems.length > 0 && <Stat label="Subsystems" value={String(childSystems.length)} />}
           <Stat label="Source" value={system.source} />
           {parent && <Stat label="Parent" value={parent.name} />}
+          <div className="ambio-inspector-property ambio-inspector-property--color">
+            <span>Color</span>
+            <div className="ambio-inspector-property__control">
+              <SystemColorStrip
+                workspaceId={system.workspaceId}
+                systemId={system.id}
+                systemName={system.name}
+                color={system.color}
+                depth={system.depth}
+              />
+            </div>
+          </div>
+          <SystemColorHistoryStrip
+            workspaceId={system.workspaceId}
+            systemId={system.id}
+            systemName={system.name}
+            color={system.color}
+          />
         </div>
       </Section>
 

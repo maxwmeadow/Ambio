@@ -9,7 +9,7 @@
  * and says how much is folded (DECISIONS 2026-11-19).
  */
 
-export interface MapSystem { id: string; name: string; parentId: string | null; description?: string | null }
+export interface MapSystem { id: string; name: string; parentId: string | null; description?: string | null; color?: string | null }
 export interface MapFile { id: string; path: string; systemId: string | null; location?: 'Unsorted' | 'Documents' | 'Floor' }
 export interface MapHost { id: string; name: string; subtitle?: string | null; parentId?: string | null }
 export interface MapInput {
@@ -349,6 +349,7 @@ export interface SystemLinks {
 export function systemDetail(index: MapIndex, system: MapSystem, links: SystemLinks, host?: MapHost, fileLimit = 60): string {
   const lines = [`${index.pathOf(system.id)} (${plural(index.fileCount(system.id), 'file')})`]
   if (describes(system)) lines.push(oneLine(system.description!, 600))
+  if (system.color) lines.push(`Color: ${system.color}`)
   if (host) lines.push(`Deploys to: ${hostLabel(host)}`)
   const subs = index.subsystems(system.id)
   if (subs.length) lines.push(`Systems: ${subs.map(child => `${child.name} (${plural(index.fileCount(child.id), 'file')})`).join(', ')}`)

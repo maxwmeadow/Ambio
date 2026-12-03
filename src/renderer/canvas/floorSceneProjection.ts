@@ -6,13 +6,10 @@ import { frameContentInsets, type FrameGeometry } from './frameGeometry.ts'
 import { fitPresentationScale, minimumContainerSize } from './resizeGeometry.ts'
 import type { FileNodeData, InfraNodeData, SystemNodeData } from './sceneTypes'
 import { infraLabel } from '../../shared/infraLabel.ts'
+import { hexToRgb, resolveSystemColor } from './systemColors.ts'
 
 const BASE_FILE_WIDTH = 220
 const BASE_FILE_HEIGHT = 110
-// Depth accents for the warm workbench Floor. Darkened green/tan/olive/rose so
-// each reads against the parchment board and cream cards (mirrors the scoped
-// canvas material tokens in global.css).
-const SYSTEM_PALETTE = ['#3c7d76', '#a06a34', '#5a7d4f', '#8a5a67']
 
 export interface FloorSceneDescriptor {
   id: string
@@ -36,18 +33,6 @@ interface FloorSceneProjectionInput {
   worldScaleById: Map<string, number>
   contentScaleById: Map<string, number>
   currentZoom: number
-}
-
-function systemColor(depth: number): string {
-  return SYSTEM_PALETTE[depth % SYSTEM_PALETTE.length]
-}
-
-function hexToRgb(hex: string): string {
-  const value = hex.replace('#', '')
-  const r = parseInt(value.slice(0, 2), 16)
-  const g = parseInt(value.slice(2, 4), 16)
-  const b = parseInt(value.slice(4, 6), 16)
-  return `${r}, ${g}, ${b}`
 }
 
 /** Convert canonical Floor descriptors into the React Flow scene model. */
@@ -144,14 +129,16 @@ export function* projectFloorNodeSteps({
 
     if (descriptor.nodeType === 'system') {
       const system = systemsById.get(id)!
-      const color = system.color ?? systemColor(depth)
+      const resolvedColor = resolveSystemColor(id, systemsById, depth)
       const resizeMinimum = resizeMinimumFor(id, geometry, worldScale, depth)
       const presentationBase = defaultSize(id)
       return {
         id, type: 'system', parentId: parentId ?? undefined, position, style,
         initialWidth: style.width, initialHeight: style.height,
         data: {
-          id, name: system.name, source: system.source, kind: system.kind, color, colorRgb: hexToRgb(color),
+          id, name: system.name, source: system.source, kind: system.kind,
+          color: resolvedColor.color, colorRgb: resolvedColor.colorRgb,
+          tintPercent: resolvedColor.tintPercent,
           description: system.description, agentNotes: system.agentNotes, depth,
           directChildCount: directChildCounts.get(id) ?? 0,
           currentZoom, isChild: !!parentId, childrenVisible: 0, nodeW: style.width,
