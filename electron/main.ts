@@ -1186,6 +1186,12 @@ function setupIPC(): void {
   })
   // Each turn's work session, which Ambio opens and closes so agents never declare their work.
   const turnSessions = new TurnSessions((path, body) => archdJson(path, { method: 'POST', signal: AbortSignal.timeout(10000), body: JSON.stringify(body) }), join(CONFIG_DIR, 'turn-sessions.json'))
+  // Turns cut off when Ambio last quit end once archd is up, so Home stops
+  // counting their agents as active. setImmediate: archd starts after setupIPC.
+  setImmediate(() => {
+    void publishedArchdPorts().then(ports => ports ? turnSessions.sweep() : undefined)
+      .catch(error => console.warn('[main] could not end turns cut off when Ambio closed:', error))
+  })
   // Ambio chat's running turns, by conversation.
   const chatTurns = new Map<string, { historyId?: string; sessionId?: string }>()
   /** The checkout the Floor shows, which is the one Review Changes describes. */

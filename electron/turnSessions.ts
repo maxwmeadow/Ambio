@@ -30,7 +30,8 @@ export class TurnSessions {
   private readonly post: Post
   /** Where open sessions are listed, so ones Ambio quit during are closed next time. */
   private readonly file: string
-  private readonly swept = new Set<string>()
+  /** Sessions of turns running in this Ambio, which no sweep may end. */
+  private readonly live = new Set<string>()
 
   constructor(post: Post, file: string) {
     this.post = post
@@ -60,6 +61,7 @@ export class TurnSessions {
       const goal = start.goal.trim().split('\n')[0].slice(0, GOAL_LIMIT) || 'Agent turn'
       const response = await this.post('/api/work/start', { workspaceId: start.workspaceId, cwd: start.cwd, ownerKey, agent: start.agent, goal })
       if (response.status !== 200 || typeof response.body?.id !== 'string') return {}
+      this.live.add(response.body.id)
       this.write([...this.read(), { workspaceId: start.workspaceId, id: response.body.id, ownerKey }])
       return { id: response.body.id }
     } catch {
@@ -70,19 +72,26 @@ export class TurnSessions {
   /** Closes it with what the agent said at the end, or how the turn ended. */
   async close(workspaceId: string, id: string | undefined, summary: string): Promise<void> {
     if (!id) return
-    const listed = this.read()
-    const session = listed.find(item => item.id === id)
-    this.write(listed.filter(item => item.id !== id))
+    this.live.delete(id)
+    const session = this.read().find(item => item.id === id)
+    let finished = false
     try {
-      await this.post('/api/work/finish', { workspaceId, sessionId: id, ...(session ? { ownerKey: session.ownerKey } : {}), summary: summary.trim().slice(0, SUMMARY_LIMIT) })
-    } catch { /* archd keeps it open; the map shows the agent working for longer */ }
+      const response = await this.post('/api/work/finish', { workspaceId, sessionId: id, ...(session ? { ownerKey: session.ownerKey } : {}), summary: summary.trim().slice(0, SUMMARY_LIMIT) })
+      // 409: archd has no open session by that id, so there is nothing left to end.
+      finished = response.status === 200 || response.status === 409
+    } catch { /* archd is unreachable; a later sweep ends it */ }
+    // A session archd could not end stays listed, or the map would show its agent working for good.
+    if (finished) this.write(this.read().filter(item => item.id !== id))
   }
 
-  /** Sessions of turns that were running when Ambio last quit end now, once per workspace. */
-  private async sweep(workspaceId: string) {
-    if (this.swept.has(workspaceId)) return
-    this.swept.add(workspaceId)
-    const leftover = this.read().filter(item => item.workspaceId === workspaceId)
-    for (const session of leftover) await this.close(workspaceId, session.id, 'Cut off when Ambio closed.')
+  /**
+   * Ends sessions of turns that were running when Ambio last quit, in one
+   * project or in all of them. Ambio sweeps every project once archd is up,
+   * and a project again before each turn, so one archd could not reach is
+   * retried.
+   */
+  async sweep(workspaceId?: string): Promise<void> {
+    const leftover = this.read().filter(item => !this.live.has(item.id) && (!workspaceId || item.workspaceId === workspaceId))
+    for (const session of leftover) await this.close(session.workspaceId, session.id, 'Cut off when Ambio closed.')
   }
 }

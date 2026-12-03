@@ -536,6 +536,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-03 `turn-session-sweep` Turns cut off when Ambio quit now end as soon as archd is up, for every project, instead of at that project's next turn; a session archd could not end stays listed and is retried, so Home no longer shows an agent active that is not. (`claude/turn-session-sweep`)
+
 - 2026-12-03 `tutorial-main-merge` Merged the Harbor tour into main and kept the current agent and team conversation controls. (`main`)
 
 - 2026-12-03 `tutorial-transitions-and-recents` Kept the guide fixed between Branches and Investigations, closed Terminal before leaving its lesson, and kept Harbor out of project discovery lists while retaining the tutorial entry points. (`claude/tutorial-tour`)
