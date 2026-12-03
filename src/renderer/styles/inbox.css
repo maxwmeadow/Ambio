@@ -26,6 +26,8 @@
 .ambio-inbox .ambio-inbox__icon { width: 25px; height: 25px; flex: none; display: grid; place-items: center; color: #496056; }
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: #d2ded2; color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
+.ambio-inbox .ambio-inbox__attach-anchor > .ambio-inbox__icon { width: 28px; height: 28px; }
+.ambio-inbox .ambio-inbox__attach-anchor > .ambio-inbox__icon[aria-expanded='true']:not(:disabled) { background: #d2ded2; color: var(--inbox-accent); }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
 .ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 18px 18px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aeb8ae transparent; background: #efeee6; }
 /* Keep replies wrapped at their starting width while the divider is dragged.

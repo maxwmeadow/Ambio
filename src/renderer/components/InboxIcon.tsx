@@ -4,7 +4,7 @@ type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chev
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18" />,
-  attach: <path d="m8 13 7-7a3 3 0 0 1 4 4l-9 9a5 5 0 0 1-7-7l9-9m-6 12 9-9" />,
+  attach: <path d="m21.72 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18.28 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48" />,
   send: <path d="M12 19V5m-6 6 6-6 6 6" />,
   mic: <><rect x="9" y="3" width="6" height="12" rx="3" /><path d="M5 11v1a7 7 0 0 0 14 0v-1m-7 8v3" /></>,
   sheet: <><path d="M14 3H5v18h14V8zM14 3v5h5M8 12h8M8 16h5" /></>,

@@ -194,12 +194,15 @@ test('the attach picker adds systems and files as context, and the Unsorted wind
     const chips = panel.locator('.ambio-inbox__compose .ambio-inbox__chip')
     await expect(chips).toHaveCount(0)
 
-    // Before typing it offers the map's systems, under a heading, with no extra explanations.
+    // Before typing it offers the map's systems, under a heading, with no extra explanations or pre-selected row.
     await panel.getByRole('button', { name: 'Attach context' }).click()
     const picker = panel.getByRole('dialog', { name: 'Attach context' })
     await expect(picker.locator('.ambio-inbox__picker-label').first()).toHaveText('Systems')
+    await expect(picker.locator('[role="option"][aria-selected="true"]')).toHaveCount(0)
     await expect(picker).not.toContainText(/Snapshot|live comparison|Select a sheet/)
     const search = picker.getByRole('combobox', { name: 'Search for context to attach' })
+    await search.press('ArrowDown')
+    await expect(picker.getByRole('option').first()).toHaveAttribute('aria-selected', 'true')
     await search.fill('mcp')
     await page.screenshot({ path: 'test-results/attach-context.png' })
     await picker.getByRole('option', { name: /MCP Server/ }).first().click()

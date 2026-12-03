@@ -41,7 +41,7 @@ export function InboxSheetPicker({ sheets, attachedId, attachedRefs, onSelect, o
   onClose: () => void
 }) {
   const [query, setQuery] = useState('')
-  const [active, setActive] = useState(0)
+  const [active, setActive] = useState(-1)
   const [symbols, setSymbols] = useState<SymbolMatch[]>([])
   const systems = useGraphStore(s => s.systems)
   const files = useGraphStore(s => s.files)
@@ -65,7 +65,7 @@ export function InboxSheetPicker({ sheets, attachedId, attachedRefs, onSelect, o
     // Sheets first: a sheet is the fullest context there is.
     return [...results.filter(result => result.kind === 'sheet'), ...results.filter(result => result.kind !== 'sheet')]
   }, [query, systems, infraNodes, files, symbols, openSheets])
-  useEffect(() => { setActive(index => Math.min(index, Math.max(0, matches.length - 1))) }, [matches.length])
+  useEffect(() => { setActive(index => matches.length === 0 ? -1 : Math.min(index, matches.length - 1)) }, [matches.length])
 
   const attached = (result: SearchResult) => {
     const target = attachmentFor(result)
@@ -82,16 +82,19 @@ export function InboxSheetPicker({ sheets, attachedId, attachedRefs, onSelect, o
   return <div className="ambio-inbox__picker" role="dialog" aria-label="Attach context" onKeyDown={event => {
     if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose() }
   }}>
-    <div className="ambio-inbox__search"><InboxIcon name="search" /><input autoFocus role="combobox" aria-label="Search for context to attach" aria-expanded="true" aria-controls="inbox-context-options" aria-autocomplete="list" aria-activedescendant={matches[active] ? `inbox-context-option-${active}` : undefined}
-      placeholder="Sheet, system, file or function…" value={query} onChange={event => { setQuery(event.target.value); setActive(0) }} onKeyDown={event => {
+    <div className="ambio-inbox__search"><InboxIcon name="search" /><input autoFocus role="combobox" aria-label="Search for context to attach" aria-expanded="true" aria-controls="inbox-context-options" aria-autocomplete="list" aria-activedescendant={active >= 0 && matches[active] ? `inbox-context-option-${active}` : undefined}
+      placeholder="Sheet, system, file or function…" value={query} onChange={event => { const next = event.target.value; setQuery(next); setActive(next.trim() ? 0 : -1) }} onKeyDown={event => {
         if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
           event.preventDefault()
-          const next = matches.length ? (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length : 0
+          if (!matches.length) return
+          const next = active < 0
+            ? (event.key === 'ArrowDown' ? 0 : matches.length - 1)
+            : (active + (event.key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length
           setActive(next); document.getElementById(`inbox-context-option-${next}`)?.scrollIntoView({ block: 'nearest' })
         }
-        if (event.key === 'Enter') { event.preventDefault(); if (matches[active]) choose(matches[active]) }
+        if (event.key === 'Enter') { event.preventDefault(); if (active >= 0 && matches[active]) choose(matches[active]) }
       }} /><button type="button" className="ambio-inbox__icon" aria-label="Close" onClick={onClose}><InboxIcon name="close" size={14} /></button></div>
-    <div id="inbox-context-options" role="listbox" aria-label="Context to attach">
+    <div id="inbox-context-options" role="listbox" aria-label="Context to attach" onMouseLeave={() => { if (!query.trim()) setActive(-1) }}>
       {matches.map((result, index) => <React.Fragment key={result.id}>
         {(index === 0 || matches[index - 1].kind !== result.kind) && <div className="ambio-inbox__picker-label" role="presentation">{SEARCH_GROUP_LABELS[result.kind]}</div>}
         <button type="button" role="option" aria-selected={active === index} id={`inbox-context-option-${index}`} tabIndex={-1} data-kind={result.kind}
