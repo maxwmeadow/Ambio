@@ -1026,7 +1026,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             event.preventDefault()
             void window.ambio.saveAttachment(graph.workspaceId, { kind: 'text', text }).then(item => attachOutside([item]), attachFailed)
           }}
-          maxLength={NOTE_LIMIT} rows={2} placeholder={caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
+          maxLength={NOTE_LIMIT} rows={2} placeholder={waitingForTranscript ? 'Transcribing…' : caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
           if (dictationPhase || event.nativeEvent.isComposing || event.keyCode === 229) return
           if (commandsOpen) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -1045,14 +1045,16 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
             onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}
+        {waitingForTranscript && <div className="ambio-inbox__dictation-transcribing" role="status" aria-live="polite">
+          <span className="ambio-inbox__dictation-spinner" aria-hidden="true" />
+          <span>Transcribing…</span>
+        </div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
           {dictationPhase ? <>
             <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
               <InboxIcon name="close" size={16} />
             </button>
-            {dictationPhase.status === 'recording'
-              ? <DictationWaveform analyser={dictationPhase.analyser} />
-              : <div className="ambio-inbox__dictation-progress" role="status">Starting microphone…</div>}
+            <DictationWaveform analyser={dictationPhase.status === 'recording' ? dictationPhase.analyser : undefined} />
           </> : <>{!caseTarget && <><div ref={attachmentArea} className="ambio-inbox__attach-anchor">
           <button type="button" className="ambio-inbox__icon" disabled={tutorial || locked} aria-label="Attach context" aria-haspopup="dialog" aria-expanded={pickerOpen} title="Attach a sheet, system, file or function (@)" onClick={() => setPickerOpen(!pickerOpen)}><InboxIcon name="attach" size={19} /></button>
           {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
@@ -1087,14 +1089,18 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}
           <button className="ambio-inbox__dictate" type="button"
-            aria-label={dictationPhase ? 'Finish dictation' : 'Dictate'} title={dictationPhase ? 'Finish dictation' : 'Dictate on this device'}
+            data-transcribing={waitingForTranscript || undefined}
+            aria-label={dictationPhase ? 'Finish dictation' : waitingForTranscript ? 'Transcribing dictation' : 'Dictate'}
+            title={dictationPhase ? 'Finish dictation' : waitingForTranscript ? 'Transcribing…' : 'Dictate on this device'}
             disabled={!dictationScope || waitingForTranscript} aria-disabled={dictationPhase?.status === 'starting' || undefined}
             onClick={() => {
               const input = textarea.current
               if (dictationPhase?.status === 'recording') { dictation.finish(); input?.focus() }
               else if (!dictation.phase && input) void dictation.start({ text: input.value, start: input.selectionStart, end: input.selectionEnd })
             }}>
-            <InboxIcon name={dictationPhase ? 'stop' : 'mic'} size={16} />
+            {waitingForTranscript
+              ? <span className="ambio-inbox__dictation-spinner" aria-hidden="true" />
+              : <InboxIcon name={dictationPhase ? 'stop' : 'mic'} size={16} />}
           </button>
           <button className="ambio-inbox__send" data-tour-action={tutorial && !tutorialChat.sent || undefined} data-action={stopButton ? 'stop' : 'send'} type={stopButton ? 'button' : 'submit'}
             aria-label={stopButton ? 'Stop' : sendLabel} title={stopButton ? 'Stop this turn' : retry.current ? 'Retry original message' : sendLabel}

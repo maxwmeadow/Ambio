@@ -186,10 +186,59 @@
 .ambio-inbox__compose-tools[data-dictating] .ambio-inbox__dictate { margin-left: 0; }
 .ambio-inbox :is(.ambio-inbox__dictate, .ambio-inbox__dictation-cancel):hover:not(:disabled, [aria-disabled='true']) { border-color: #3c7d76; background: #dfeae6; }
 .ambio-inbox .ambio-inbox__dictate[aria-disabled='true'] { opacity: .5; cursor: default; }
-.ambio-inbox__dictation-waveform,
-.ambio-inbox__dictation-progress { flex: 1 1 0; min-width: 0; }
-.ambio-inbox__dictation-waveform canvas { display: block; width: 100%; height: 28px; color: var(--inbox-accent); }
-.ambio-inbox__dictation-progress { color: var(--inbox-muted); font: 11px var(--font-ui, sans-serif); }
+.ambio-inbox .ambio-inbox__dictate[data-transcribing]:disabled { opacity: 1; border-color: #84a59a; background: #e4ede9; }
+.ambio-inbox__dictation-waveform {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  height: 28px;
+  box-sizing: border-box;
+  padding: 0 6px;
+  border: 1px solid #c6cec4;
+  background: #ecebe2;
+  transition: border-color .16s ease, background-color .16s ease;
+}
+.ambio-inbox__dictation-waveform[data-state='recording'] { border-color: #9bb3aa; background: #eaece5; }
+.ambio-inbox__dictation-waveform canvas { display: block; width: 100%; height: 26px; color: var(--inbox-accent); }
+.ambio-inbox__dictation-waveform[data-state='starting'] canvas { color: #4c776f; }
+.ambio-inbox__dictation-transcribing {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px 5px;
+  color: #365a50;
+  font: 500 11px/1.3 var(--font-ui, sans-serif);
+}
+.ambio-inbox__dictation-transcribing::after {
+  content: '';
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 0;
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, #4f9a86 45%, #8fd0bc 50%, #4f9a86 55%, transparent) no-repeat;
+  background-size: 40% 100%;
+  animation: ambio-dictation-sweep 1.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.ambio-inbox__dictation-spinner {
+  width: 11px;
+  height: 11px;
+  flex: none;
+  box-sizing: border-box;
+  border: 1.75px solid #bfd0c6;
+  border-top-color: #2d625c;
+  border-radius: 50%;
+  animation: ambio-dictation-spin 700ms linear infinite;
+}
+@keyframes ambio-dictation-spin { to { transform: rotate(360deg); } }
+@keyframes ambio-dictation-sweep { from { background-position: -65% 0; } to { background-position: 165% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .ambio-inbox__dictation-spinner { animation: none; opacity: .75; }
+  .ambio-inbox__dictation-transcribing::after { animation: none; background: #9bb3aa; opacity: .5; }
+}
 .ambio-inbox__dictation-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 8px 4px 12px; color: #963a30; font: 11px var(--font-ui, sans-serif); }
 .ambio-inbox .ambio-inbox__send { display: grid; place-items: center; width: 32px; height: 28px; border: 1px solid #285e53; box-shadow: inset 1px 1px #6caaa0, inset -1px -1px #23473f; color: white; background: #3c7d76; }
 .ambio-inbox .ambio-inbox__send:hover:not(:disabled) { background: #2b655a; color: white; }
