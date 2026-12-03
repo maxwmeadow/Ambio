@@ -7,6 +7,8 @@ export interface ChatGPTProfile {
   sharing: boolean
   model?: string
   models?: string[]
+  /** Each model's own reasoning levels, from the catalog. */
+  thinking?: Record<string, import('./agentChat').ChatModelThinking>
 }
 
 export interface ChatGPTState {
@@ -18,6 +20,6 @@ export interface ChatGPTState {
   modelError?: string
 }
 
-export interface ChatGPTModel { slug: string; displayName: string }
+export interface ChatGPTModel { slug: string; displayName: string; thinking?: import('./agentChat').ChatModelThinking }
 
 export const CHATGPT_USAGE_URL = 'https://chatgpt.com/#settings/Usage'

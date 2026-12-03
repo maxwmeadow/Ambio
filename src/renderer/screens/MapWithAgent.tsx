@@ -126,7 +126,7 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
   choice: Exclude<RunnableChoice, { kind: 'setup' }>; workspaceId: string; projectRoot: string; installer?: AgentHostInfo
   /** An install the agent cannot work without (RUN_NEEDS_INSTALL): a failure stops the mapping. */
   required?: AgentHostInfo; model?: string
-  /** The chosen model's thinking level, for an agent Ambio runs. */
+  /** The chosen model's thinking level, for Ambio chat or an agent Ambio runs. */
   thinking?: string
 }): Promise<{ run: MappingRun; warning?: string }> {
   if (choice.kind === 'run' && !choice.host.available) throw new Error(choice.host.discoveryError ?? 'This CLI is not available. Locate its executable or rescan before mapping.')
@@ -150,7 +150,7 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
     rememberMappingRun(run, workspaceId)
     try {
-      await window.ambio.sendChat({ conversationId: conversation.id, text: request, mode: 'propose', ...(model ? { model } : {}) })
+      await window.ambio.sendChat({ conversationId: conversation.id, text: request, mode: 'propose', ...(model ? { model } : {}), ...(model && thinking ? { thinking } : {}) })
     } catch (error) { await window.ambio.stopChat(conversation.id); throw error }
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
   } else {

@@ -7,7 +7,7 @@ import { AgentSignIn } from './AgentSignIn'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import { AgentMessageContent } from './AgentMessageContent'
 import { ConnectorLogo } from './ConnectorLogo'
-import { hasConnectorLogo } from './connectorMarks'
+import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
@@ -82,11 +82,12 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
   switch (item.kind) {
     case 'tool': return <ToolLine item={item} rootPath={rootPath} revealed working={working} />
     case 'thinking': return <div className="ambio-turn__thinking">
-      <span data-live={working && item.live ? 'true' : undefined}>Thinking</span>
-      <AgentMessageContent text={normalizeThinkingText(item.text)} mapLinks={false} />
+      <div className="ambio-turn__thinking-body" data-live={working && item.live ? 'true' : undefined}>
+        <AgentMessageContent text={normalizeThinkingText(item.text)} mapLinks={false} />
+      </div>
     </div>
     case 'text': {
-      return <div className="ambio-turn__update"><span>Update</span><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
+      return <div className="ambio-turn__update"><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
     case 'sent': return <p><small>You</small>{item.text}</p>
     case 'error': return <p>{toolActivityLabel(projectPath(item.text, rootPath))}</p>
@@ -232,9 +233,6 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   </div>
 }
 
-const isAmbioClient = (clientId: string) =>
-  clientId === 'ambio-chat' || clientId === 'chat-setup' || clientId.startsWith('chat:')
-
 /** Resolve a client id from a host id or display label for logo lookup. */
 export function resolveTurnClientId(hosts: readonly DeliveryHost[], raw?: string): string | undefined {
   if (!raw) return undefined
@@ -243,7 +241,7 @@ export function resolveTurnClientId(hosts: readonly DeliveryHost[], raw?: string
 
 /** Render the client's logo when bundled, or Ambio's generic agent icon otherwise. */
 export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientId?: string; className?: string }) {
-  if (clientId && (hasConnectorLogo(clientId) || isAmbioClient(clientId))) {
+  if (clientId && (hasConnectorLogo(clientId) || isAmbioClientId(clientId))) {
     return <ConnectorLogo clientId={clientId} className={className} />
   }
   return <InboxIcon name="agent" size={16} />

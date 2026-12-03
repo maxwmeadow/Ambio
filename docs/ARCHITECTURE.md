@@ -255,8 +255,12 @@ session (`agent:models`). A delivery request may carry a model, which each
 driver passes with its own flag. Ambio chat services keep the models found when
 tested, and a turn may use any of them. A model may list thinking levels
 (`ModelOption.thinkingLevels`: Antigravity's per model, Codex's
-`supportedReasoningEfforts`, Claude Code's `--effort` levels); a request's level
-is honoured only when its model lists it. Agent, model and level are chosen in
+`supportedReasoningEfforts`, Claude Code's `--effort` levels, and Ambio chat's
+ChatGPT models from the catalog's `supported_reasoning_levels`, kept per
+connection as `ChatProvider.thinking`); a request's level is honoured only when
+its model lists it. Ambio chat declares each such model's levels to OpenCode as
+model `variants` and sends the chosen one as the prompt's `variant`; API-key
+services list no levels, so their models get none. Agent, model and level are chosen in
 one composer control (`AgentSetupMenu` in `AgentDelivery.tsx`) and in setup,
 remembered per agent.
 

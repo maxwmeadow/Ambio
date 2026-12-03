@@ -270,6 +270,9 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## Inbox
 
+- ⬜ `chat-thinking-api-key-services` Ambio chat on API-key services (OpenAI, Anthropic, Google, compatible) offers no thinking levels: their `/models` lists say nothing about reasoning, and levels must never be guessed or copied between models. Find a per-model source (models.dev, provider capability fields) and fill `ChatProvider.thinking` from it. (2026-12-03, chat-thinking-levels)
+- ⬜ `chat-thinking-live-check` Ambio chat's thinking variants are unit-tested and match OpenCode 1.18.34's config schema, but no live ChatGPT turn has been run at each level; run one at the lowest and highest level and confirm the reasoning depth changes. (2026-12-03, chat-thinking-levels)
+
 - ⬜ `cli-turn-no-reply-flash` A CLI agent turn can show "finished without replying" with Try again for a moment after its run ends and before its reply message lands; the agent-teams e2e caught the lead's first turn in that state in its pinned screenshot, then the reply showed. Wait for the reply before calling the turn empty. (2026-12-03, agent-teams)
 - ⬜ `assign-unindexed-files-silent` `edit_systems` assign (`mcp/ambio-mcp.ts`, filePaths) skips a path archd has not indexed yet and still answers `status: success`; only `assignedCount` hints at it, and the warning goes to the activity feed, not the agent. In the pose-engine team trial the lead assigned the three files it had just written in the same batch as the writes and got `assignedCount: 0`; it assigned them again at the end. Three example JSON files were also dropped silently (5 paths, 2 assigned). Return the paths that were not assigned, and wait briefly for a just-written file to be indexed. (2026-12-02, agent-teams)
 - ⬜ `edit-systems-bulk-new-parent` `edit_systems` op bulk cannot create a parent and its children in one call: children naming the new parent fail with "No system \"Pose Engine\"". A Claude Code lead on an empty map fell back to six single creates. Resolve parents created earlier in the same bulk. (2026-12-02, agent-teams)
@@ -533,6 +536,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ❓ `read-only-cli-mapping` Decide whether to require enforced read-only source access for integrated CLI mapping and how setup should handle clients without that mode. Claude Code mapping currently uses full access by the 2026-11-04 decision and discloses it before launch. (2026-12-02, launch quick fixes)
 - ⬜ `release-electron-upgrade` Move off unsupported Electron 31.7.7 and qualify the supported runtime on each launch OS, including terminal, dictation, bundled MCP startup and packaging. Related: `dependency-audit-triage`. (2026-12-02, launch quick fixes)
 - ⬜ `csharp-token-color-test-flake` The C# token and bracket color test returned the fallback color once in the full Windows suite while packaging ran. It passed in the previous full run and on isolated rerun. (2026-12-02, launch quick fixes)
+- ⬜ `unpacked-linux-update-status` A packaged Linux build without `APPIMAGE` or a recognized `package-type` uses the inactive AppImage updater. `electron/updates.ts` interprets its null result as “up-to-date” and never shows the manual download notice. Report that checking is unavailable, or provide an actual check before promising the fallback. The v0.1 AppImage target is unaffected. (2026-12-03, release review)
 - ⬜ `grok-build-cli-unification` Qualify the unified CLI on the existing `grok` driver and group Desktop and CLI under Grok Build. **Done when** unified binaries are distinguished from legacy Cursor binaries even when both answer to `cursor-agent`, and existing conversations and both MCP config formats survive cutover. Confirm signed-in MCP, model discovery, an ordinary turn, resume and Stop through `grok-muse-live-validation`. **Start** `electron/agentDelivery.ts`, `electron/agentInstallers.ts`. (2026-12-03, upstream rebrand)
 
 ## Done log
@@ -540,6 +544,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - 2026-12-03 `turn-session-sweep` Turns cut off when Ambio quit now end as soon as archd is up, for every project, instead of at that project's next turn; a session archd could not end stays listed and is retried, so Home no longer shows an agent active that is not. (`claude/turn-session-sweep`)
 
 - 2026-12-03 `grok-read-only-sandbox` Blocked native Windows Grok `/plan` and guided setup mapping before spawn. Read-only runs stop when Grok reports a sandbox startup failure. Tests check that mapping is cancelled and that ACP sends no prompt after the warning. (`main`)
+
+- 2026-12-03 `chat-thinking-levels` Ambio chat reads each ChatGPT model's reasoning levels from the catalog, offers them wherever its models are chosen, and sends the chosen one as an OpenCode variant; setup's connection picker uses the shared Select. (`main`)
 
 - 2026-12-03 `tutorial-main-merge` Merged the Harbor tour into main and kept the current agent and team conversation controls. (`main`)
 

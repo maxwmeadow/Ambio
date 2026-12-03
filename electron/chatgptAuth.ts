@@ -4,6 +4,15 @@ import { randomBytes, randomUUID, createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import { createLocalJWKSet, jwtVerify, type JWTPayload, type JSONWebKeySet } from 'jose'
 import type { ChatGPTModel, ChatGPTState } from '../src/shared/chatgpt.ts'
+import type { ChatModelThinking } from '../src/shared/agentChat.ts'
+
+/** A catalog model's reasoning levels (supported_reasoning_levels) and its default, as Codex reads them. */
+export function catalogThinking(model: any): ChatModelThinking | undefined {
+  const levels: string[] = (Array.isArray(model?.supported_reasoning_levels) ? model.supported_reasoning_levels : [])
+    .map((item: any) => item?.effort).filter((level: unknown): level is string => typeof level === 'string' && /^[a-z]{1,20}$/.test(level))
+  if (!levels.length) return undefined
+  return { levels: [...new Set(levels)], ...(levels.includes(model.default_reasoning_level) ? { default: model.default_reasoning_level } : {}) }
+}
 
 const ISSUER = 'https://auth.openai.com'
 const RESOURCE = 'https://api.openai.com/v1'
@@ -141,6 +150,7 @@ interface Tokens {
 interface Profile {
   id: string; label: string; clientId: string; subject?: string; email?: string
   tokens?: Tokens; model?: string; models?: string[]
+  thinking?: Record<string, ChatModelThinking>
 }
 interface Store { version: 1; profiles: Profile[]; activeId?: string }
 export interface CredentialEncryption {
@@ -207,7 +217,7 @@ export class ChatGPTAuth {
         id: profile.id, label: profile.label, email: profile.email,
         connected: !!profile.tokens && !profile.tokens.pendingIdentity,
         sharing: this.canShare(profile),
-        model: profile.model, models: profile.models,
+        model: profile.model, models: profile.models, thinking: profile.thinking,
       })),
       activeId: store.activeId, model: active?.model, signingIn: !!this.authorization,
       secureStorage: this.options.encryption.available(),
@@ -399,13 +409,17 @@ export class ChatGPTAuth {
     if (!response.ok) throw new Error(response.status === 401 ? 'ChatGPT authorization expired. Sign in again.' : 'ChatGPT models are unavailable. Check your plan access and usage in ChatGPT.')
     const body = await response.json()
     if (!Array.isArray(body.models)) throw new Error('OpenAI returned an invalid model catalog.')
-    return body.models.filter((model: any) => model.visibility === 'list' && typeof model.slug === 'string').map((model: any) => ({ slug: model.slug, displayName: typeof model.display_name === 'string' ? model.display_name : model.slug }))
+    return body.models.filter((model: any) => model.visibility === 'list' && typeof model.slug === 'string').map((model: any) => {
+      const thinking = catalogThinking(model)
+      return { slug: model.slug, displayName: typeof model.display_name === 'string' ? model.display_name : model.slug, ...(thinking ? { thinking } : {}) }
+    })
   }
   listModels(): Promise<ChatGPTModel[]> {
     return this.exclusive(async () => {
       const store = this.read(), profile = this.selected(store)
       const models = await this.models(await this.access(store, profile))
       profile.models = models.map(model => model.slug)
+      profile.thinking = Object.fromEntries(models.flatMap(model => model.thinking ? [[model.slug, model.thinking]] : []))
       if (!models.some(model => model.slug === profile.model)) profile.model = models[0]?.slug
       this.save(store)
       return models

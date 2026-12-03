@@ -1724,13 +1724,11 @@ test('presents project navigation as a desktop workbench launcher', async () => 
 
   await expect(launcher).toBeVisible()
   await expect(page.getByRole('heading', { name: 'Ambio', level: 1 })).toBeVisible()
-  // The page is the same with projects to open as without: the introduction
-  // stays beside the project list.
-  await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible()
+  // The simplified launcher keeps one two-pane layout with or without projects:
+  // large wordmark and prominent actions on the left, recent list on the right.
   await expect(openCodebase).toBeVisible()
-  await expect(page.getByText('Draw it, and your agent builds it')).toBeVisible()
-  await expect(page.getByText('Agents show you the plan first')).toBeVisible()
-  await expect(page.getByText('See what every turn changed')).toBeVisible()
+  await expect(page.getByRole('button', { name: /New Project/ })).toBeVisible()
+  await expect(page.getByText('See your entire codebase. Steer what your agents build.')).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Open logs' })).toHaveCount(0)
   await expect(page.locator('button button')).toHaveCount(0)
 
@@ -1739,13 +1737,13 @@ test('presents project navigation as a desktop workbench launcher', async () => 
   expect(bodyBox?.width).toBeGreaterThan(900)
   expect(bodyBox?.height).toBeGreaterThan(700)
   const launcherType = await page.evaluate(() => ({
-    workspaceHeading: parseFloat(getComputedStyle(document.querySelector('.ambio-launcher__workspace-heading h2')!).fontSize),
+    wordmarkWidth: document.querySelector('.ambio-launcher__introduction .ambio-wordmark')!.getBoundingClientRect().width,
     actionLabel: parseFloat(getComputedStyle(document.querySelector('.ambio-launcher__fork-copy strong')!).fontSize),
     actionHeight: document.querySelector('.ambio-launcher__fork')!.getBoundingClientRect().height,
   }))
-  expect(launcherType.workspaceHeading).toBeGreaterThanOrEqual(26)
-  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(16)
-  expect(launcherType.actionHeight).toBeGreaterThanOrEqual(78)
+  expect(launcherType.wordmarkWidth).toBeGreaterThanOrEqual(260)
+  expect(launcherType.actionLabel).toBeGreaterThanOrEqual(17)
+  expect(launcherType.actionHeight).toBeGreaterThanOrEqual(90)
   await expect.poll(() => openCodebase.evaluate(element => {
     const style = getComputedStyle(element)
     return {
@@ -5492,6 +5490,9 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   setupUrl.searchParams.delete('blank')
   await page.goto(setupUrl.toString())
   await expect(page.getByRole('heading', { name: 'Choose who maps this project' })).toBeVisible()
+  // Map project and Review stay shut until an agent is mapping.
+  await expect(page.getByRole('tab', { name: 'Map project' })).toBeDisabled()
+  await expect(page.getByRole('tab', { name: /Review$/ })).toBeDisabled()
   const agents = page.getByRole('radiogroup', { name: 'Agents' })
   const sidebar = page.locator('.ambio-choose__sidebar')
   const claude = agents.getByRole('radio', { name: /Claude Code CLI/ })
@@ -5511,7 +5512,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await expect(sidebar.getByRole('button', { name: 'Connect Ambio chat' })).toBeVisible()
   await claude.click()
   // Adding Ambio for the user's own sessions starts on, and can be turned off.
-  const sessions = sidebar.getByRole('checkbox', { name: /Also add Ambio to your own/ })
+  const sessions = sidebar.getByRole('checkbox', { name: 'Also use Ambio in my own sessions' })
   if (await sessions.count()) {
     await expect(sessions).toBeChecked()
     const info = sidebar.getByRole('button', { name: /About adding Ambio to your own/ })
@@ -5532,17 +5533,17 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
     await expect(sidebar).toBeVisible()
     await expect(info).toBeFocused()
     await info.click()
-    await sidebar.getByRole('heading').click()
+    await sidebar.getByLabel('Next step').click({ position: { x: 4, y: 4 } })
     await expect(help).toBeHidden()
     await sessions.uncheck()
   }
   const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
   await expect(mascot).toHaveCount(0)
-  await expect(sidebar).toContainText('Sign in to this CLI before mapping.')
+  await expect(sidebar).toContainText('Uses your own sign-in and billing.')
   const nextStep = sidebar.getByLabel('Next step')
   const mapWithClaude = nextStep.getByRole('button', { name: 'Map with Claude Code CLI' })
-  await expect(nextStep.getByText(/may send code and project context/)).toBeVisible()
-  await expect(mapWithClaude).toHaveAccessibleDescription(/runs with full access during mapping/)
+  await expect(nextStep.getByText(/Sends project code to Anthropic/)).toBeVisible()
+  await expect(mapWithClaude).toHaveAccessibleDescription(/Runs with full access while mapping/)
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
   // The model and its thinking level are chosen right beside the button that
   // starts the run, in the same control as the message box's (without its Client row).

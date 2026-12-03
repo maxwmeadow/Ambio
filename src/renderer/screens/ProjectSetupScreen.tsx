@@ -176,15 +176,29 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
 
       <div className="ambio-source-setup">
         <header className="ambio-source-setup__header">
-          <button className="ambio-source-setup__back" onClick={onCancel} aria-label={`Back to ${backLabel.toLowerCase()}`}>
-            <span aria-hidden="true">←</span>
-            {backLabel}
-          </button>
+          <div className="ambio-source-setup__topbar">
+            <button className="ambio-source-setup__back" onClick={onCancel} aria-label={`Back to ${backLabel.toLowerCase()}`}>
+              <span aria-hidden="true">←</span>
+              {backLabel}
+            </button>
+
+            <details className="ambio-source-setup__help">
+              <DisclosureSummary>What does Ambio read?</DisclosureSummary>
+              <ul>
+                <li><strong>Source code</strong> (TypeScript, JavaScript, Python, Go, Rust, C#, C and C++, Ruby, Java, Kotlin, Swift, PHP, Scala, Groovy, Lua, Shell/Bash, and Elixir) becomes the map. Stylesheets (CSS, Sass/SCSS, and Less) are included too.</li>
+                <li><strong>Documents</strong> (Markdown and text files) are kept searchable in Documents and are not drawn on the map.</li>
+                <li><strong>Everything else</strong> (images, data, JSON and other configuration) is not read.</li>
+                <li><strong>Dependency and build folders</strong> such as node_modules and dist, and folders whose name starts with a dot, are never read.</li>
+              </ul>
+            </details>
+          </div>
+
           <div className="ambio-source-setup__intro">
             {editing ? (
               <div>
                 <p className="ambio-source-setup__eyebrow">Project settings</p>
                 {nameField}
+                <code className="ambio-source-setup__path" title={rootPath}>{rootPath}</code>
                 <p className="ambio-source-setup__description">
                   Choose which folders Ambio reads. Changing them updates the map, and is not reported as a code
                   change in your review of what agents did.
@@ -198,26 +212,19 @@ export function ProjectSetupScreen({ baseConfig, mode = 'setup', onConfirm, onCa
                 <MapBackups projectId={baseConfig.id} onRestored={onBackupRestored} />
               </div>
             ) : (
-              <div>
-                <h1>Set up your project</h1>
-                {nameField}
-                <code className="ambio-source-setup__path" title={rootPath}>{rootPath}</code>
-                <p className="ambio-source-setup__description">
-                  Ambio reads what is checked below and draws it as your map. The defaults suit most projects.
-                  Uncheck anything that is not your own code, such as generated files, vendored libraries or fixtures.
-                </p>
+              <div className="ambio-source-setup__summary-row">
+                <div className="ambio-source-setup__heading-block">
+                  <h1>Set up your project</h1>
+                  <p className="ambio-source-setup__description">
+                    Ambio reads what is checked below. Uncheck generated, vendored or third-party folders.
+                  </p>
+                </div>
+                <div className="ambio-source-setup__meta-block">
+                  {nameField}
+                  <code className="ambio-source-setup__path" title={rootPath}>{rootPath}</code>
+                </div>
               </div>
             )}
-            {editing && <code className="ambio-source-setup__path" title={rootPath}>{rootPath}</code>}
-            <details className="ambio-source-setup__help">
-              <DisclosureSummary>What does Ambio read?</DisclosureSummary>
-              <ul>
-                <li><strong>Source code</strong> (TypeScript, JavaScript, Python, Go, Rust, C#, C and C++, Ruby, Java, Kotlin, Swift, PHP, Scala, Groovy, Lua, Shell/Bash, and Elixir) becomes the map. Stylesheets (CSS, Sass/SCSS, and Less) are included too.</li>
-                <li><strong>Documents</strong> (Markdown and text files) are kept searchable in Documents and are not drawn on the map.</li>
-                <li><strong>Everything else</strong> (images, data, JSON and other configuration) is not read.</li>
-                <li><strong>Dependency and build folders</strong> such as node_modules and dist, and folders whose name starts with a dot, are never read.</li>
-              </ul>
-            </details>
           </div>
         </header>
 

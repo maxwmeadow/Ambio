@@ -11,6 +11,9 @@ in the app as "What's New" after updating, so write it for users.
   by Ambio closing: the turn ends as soon as Ambio starts again.
 - Grok `/plan` and guided setup mapping stop if the read-only sandbox is
   unavailable. On Windows, Ambio asks you to choose another agent for these tasks.
+- Ambio chat on a ChatGPT connection now offers each model's thinking levels in
+  setup, the message box and Agent Teams, and runs at the level you choose.
+- The Ambio chat connection picker in setup now matches the rest of the app.
 - The canvas nesting depth control now appears on new and flat maps locked to
   Auto rather than hiding until nested items exist.
 - Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing

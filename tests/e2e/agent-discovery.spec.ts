@@ -132,12 +132,18 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     expect(config).toContain('--ambio-host=codex')
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
     await expect(agents().getByRole('radio', { name: /^Codex IDE extension/ })).toContainText('Ambio added')
+    // An app's details name its settings file once, with the full path on hover.
+    await agents().getByRole('radio', { name: /^Codex IDE extension/ }).click()
+    await expect(page.locator('.ambio-choose__options code')).toHaveText('config.toml')
+    await expect(page.locator('.ambio-choose__options code')).toHaveAttribute('title', path.join(home, '.codex', 'config.toml'))
+    await page.screenshot({ path: 'test-results/agent-discovery-app.png' })
+    await codex().click()
     await expect(codex()).toContainText('Not found')
 
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }) }, script)
     await page.getByRole('button', { name: 'Locate Codex CLI…' }).click()
     await expect(codex()).toContainText('On this computer')
-    await expect(page.locator('.ambio-choose__discovery')).toContainText(script)
+    await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', script)
     await expect(page.getByRole('button', { name: /^Map with Codex CLI/ })).toBeEnabled()
     const target = await page.evaluate(() => window.ambio.listDeliveryHosts().then(hosts => hosts.find(host => host.id === 'codex')))
     expect(target?.executableOverride).toBe(script)
@@ -164,7 +170,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     await openSetup()
     await codex().click()
     await expect(codex()).toContainText('On this computer')
-    await expect(page.locator('.ambio-choose__discovery')).toContainText(script)
+    await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', script)
     fs.rmSync(script)
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
     await expect(codex()).toContainText('Could not check')
@@ -178,7 +184,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     fs.mkdirSync(pkg, { recursive: true }); fs.writeFileSync(path.join(pkg, 'codex.js'), 'console.log("codex-cli 1.2.3")')
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
     await expect(codex()).toContainText('On this computer')
-    await expect(page.locator('.ambio-choose__discovery')).toContainText(path.join(pkg, 'codex.js'))
+    await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', path.join(pkg, 'codex.js'))
 
     // A read failure preserves the catalog and exposes retry rather than absence.
     await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('agent:delivery-hosts'); ipcMain.handle('agent:delivery-hosts', () => { throw new Error('fixture scan failure') }) })
@@ -201,7 +207,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     await expect(codex()).toContainText('On this computer')
     await app.evaluate(() => (globalThis as any).resolveOldDiscovery())
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-    await expect(page.locator('.ambio-choose__discovery')).toContainText('newer-result')
+    await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', 'newer-result')
   } finally {
     if (app) await app.close()
     fs.rmSync(home, { recursive: true, force: true })

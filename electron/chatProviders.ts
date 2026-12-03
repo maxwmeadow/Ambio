@@ -50,7 +50,7 @@ export class ChatProviders {
     try {
       subscriptions = this.chatgpt?.state().profiles.filter(profile => profile.model).map(profile => ({
         id: profile.id, name: `ChatGPT (${profile.label})`, kind: 'openai', auth: 'chatgpt',
-        baseUrl: 'https://api.openai.com/v1', model: profile.model!, models: profile.models,
+        baseUrl: 'https://api.openai.com/v1', model: profile.model!, models: profile.models, thinking: profile.thinking,
         hasKey: profile.sharing, persistentKey: profile.sharing,
       })) ?? []
     } catch { /* Locked subscription storage does not disable API-key services. */ }

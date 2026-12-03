@@ -2,16 +2,19 @@ export type DeliveryRoute = 'run' | 'open' | 'copy'
 export type CodexTransport = 'app-server' | 'exec'
 export interface DeliveryUsage { scope?: 'thread'; inputTokens: number; cachedInputTokens: number; outputTokens: number; reasoningOutputTokens: number; totalTokens: number }
 
-/** Supported terminal routes, independent of what happens to be installed. */
+/**
+ * Supported terminal routes, independent of what happens to be installed.
+ * `provider` is who the CLI sends project code to, named in setup.
+ */
 export const CLI_CLIENTS = [
-  { id: 'claude-code', label: 'Claude Code CLI' },
-  { id: 'copilot-cli', label: 'GitHub Copilot CLI' },
-  { id: 'codex', label: 'Codex CLI' },
-  { id: 'grok', label: 'Grok Build CLI' },
-  { id: 'muse', label: 'Muse Code CLI' },
-  { id: 'cursor-cli', label: 'Cursor CLI' },
-  { id: 'devin-cli', label: 'Devin CLI' },
-  { id: 'antigravity-cli', label: 'Antigravity CLI' },
+  { id: 'claude-code', label: 'Claude Code CLI', provider: 'Anthropic' },
+  { id: 'copilot-cli', label: 'GitHub Copilot CLI', provider: 'GitHub' },
+  { id: 'codex', label: 'Codex CLI', provider: 'OpenAI' },
+  { id: 'grok', label: 'Grok Build CLI', provider: 'xAI' },
+  { id: 'muse', label: 'Muse Code CLI', provider: 'Meta' },
+  { id: 'cursor-cli', label: 'Cursor CLI', provider: 'Cursor' },
+  { id: 'devin-cli', label: 'Devin CLI', provider: 'Cognition' },
+  { id: 'antigravity-cli', label: 'Antigravity CLI', provider: 'Google' },
 ] as const
 
 /**
@@ -207,6 +210,11 @@ export interface ModelOption {
   printIds?: string[]
   thinkingLevels?: Array<{ id: string; label: string }>
   defaultThinking?: string
+}
+
+/** An effort level's name as the menu shows it: the service's own values, capitalized ("xhigh" reads "Extra high"). */
+export function effortLabel(level: string): string {
+  return level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1)
 }
 
 export interface DeliveryResult {

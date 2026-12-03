@@ -613,26 +613,28 @@ body[data-detail-panel-state='closing'] {
 .ambio-project-settings__name {
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  margin: 6px 0 10px;
+  gap: 4px;
+  margin: 0;
 }
 
 .ambio-project-settings__name span {
   color: #5f6b66;
   font-family: var(--font-mono);
-  font-size: 10.5px;
+  font-size: 10px;
+  font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
 
 .ambio-project-settings__name input {
+  width: 100%;
   max-width: 420px;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid #8a948f;
   background: #f7f6f1;
   color: #1f2a26;
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 16px;
+  font-weight: 600;
 }
 
 .ambio-project-settings__reindex {

@@ -27,7 +27,7 @@
 .ambio-inbox .ambio-inbox__icon:hover:not(:disabled) { background: #d2ded2; color: var(--inbox-accent); }
 .ambio-inbox__attach-anchor { position: relative; flex: none; }
 .ambio-inbox__thread { position: relative; flex: 1; min-height: 0; }
-.ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 18px 18px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aeb8ae transparent; background-color: #efeee6; background-image: linear-gradient(#2f604508 1px, transparent 1px), linear-gradient(90deg, #2f604508 1px, transparent 1px); background-size: 24px 24px; }
+.ambio-inbox__history { height: 100%; min-height: 0; box-sizing: border-box; padding: 18px 18px 22px; display: flex; flex-direction: column; gap: 18px; overflow-y: auto; overscroll-behavior: contain; scrollbar-color: #aeb8ae transparent; background: #efeee6; }
 /* Keep replies wrapped at their starting width while the divider is dragged.
    The thread clips the preview and the transcript reflows once on release. */
 [data-sidebar-resizing='agent'] .ambio-inbox__thread { overflow: clip; background-color: #efeee6; }
@@ -545,6 +545,7 @@
 .ambio-agent-setup .ambio-agent-setup__trigger:disabled { cursor: default; opacity: .6; }
 .ambio-agent-setup__trigger > svg { flex: none; color: #4f6159; }
 .ambio-agent-setup__trigger > svg:last-child:not(.ambio-chevron) { transform: rotate(-90deg); }
+.ambio-agent-setup__logo { width: 14px; height: 14px; flex: none; object-fit: contain; display: block; }
 .ambio-agent-setup__primary { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ambio-agent-setup__secondary { flex: none; color: #5c6b63; font-weight: 500; white-space: nowrap; }
 .ambio-agent-setup__panel { position: absolute; z-index: 30; left: 0; bottom: calc(100% + 8px); width: 320px; max-width: calc(100vw - 32px); padding: 4px; background: #e9e8e0; border: 1px solid #596b60; box-shadow: 4px 4px 0 #182b1e59; }
@@ -556,7 +557,9 @@
 .ambio-agent-setup .ambio-agent-setup__row:disabled { cursor: default; }
 .ambio-agent-setup__row > svg { color: #4f6159; }
 .ambio-agent-setup__value { display: grid; min-width: 0; }
-.ambio-agent-setup__value strong { overflow: hidden; color: #27332f; font: 600 13px/1.35 var(--font-ui, sans-serif); white-space: nowrap; text-overflow: ellipsis; }
+.ambio-agent-setup__client { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.ambio-agent-setup__client > svg { flex: none; color: #4f6159; }
+.ambio-agent-setup__value strong { min-width: 0; overflow: hidden; color: #27332f; font: 600 13px/1.35 var(--font-ui, sans-serif); white-space: nowrap; text-overflow: ellipsis; }
 .ambio-agent-setup__value small { color: #5c6b63; font: 11px/1.4 var(--font-ui, sans-serif); }
 .ambio-agent-setup__thinking { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; gap: 8px; margin-top: 2px; padding: 10px 9px 8px; border-top: 1px solid #c9cbbf; }
 .ambio-agent-setup__thinking > .ambio-agent-setup__label { padding-top: 6px; }
@@ -595,14 +598,21 @@
 .ambio-agent-menu__list [role='group'] + [role='group'] { margin-top: 2px; padding-top: 2px; border-top: 1px solid #d3d8d0; }
 .ambio-agent-menu__row { position: relative; }
 .ambio-agent-menu__list [role='menuitemradio'] { display: grid; grid-template-columns: minmax(0, 1fr) 16px; column-gap: 8px; align-items: center; width: 100%; padding: 6px 9px; border: 0; background: transparent; color: #27332f; text-align: left; cursor: pointer; }
+.ambio-agent-menu__list[data-logos='true'] [role='menuitemradio'] { grid-template-columns: 16px minmax(0, 1fr) 16px; }
 .ambio-agent-menu__list [role='menuitemradio']:hover:not(:disabled), .ambio-agent-menu__list [role='menuitemradio']:focus-visible { background: #d2ded2; outline: none; }
 .ambio-agent-menu__list [role='menuitemradio'][aria-checked='true'] { background: #dfeae6; }
 .ambio-agent-menu__list [role='menuitemradio']:disabled { cursor: default; opacity: .5; }
+.ambio-agent-menu__logo-slot { grid-column: 1; grid-row: 1 / span 2; display: grid; place-items: center; width: 16px; height: 16px; color: #4f6159; }
+.ambio-agent-menu__logo { width: 15px; height: 15px; flex: none; object-fit: contain; display: block; }
 .ambio-agent-menu__list strong { grid-column: 1; font: 600 12px var(--font-ui, sans-serif); }
 .ambio-agent-menu__list small { grid-column: 1; color: #5c6b63; font: 11px/1.4 var(--font-ui, sans-serif); }
-.ambio-agent-menu__list [role='menuitemradio'] svg { grid-column: 2; grid-row: 1 / span 2; color: #2f6a5d; }
+.ambio-agent-menu__list[data-logos='true'] strong,
+.ambio-agent-menu__list[data-logos='true'] small { grid-column: 2; }
+.ambio-agent-menu__list [role='menuitemradio'] > svg { grid-column: 2; grid-row: 1 / span 2; color: #2f6a5d; }
+.ambio-agent-menu__list[data-logos='true'] [role='menuitemradio'] > svg { grid-column: 3; }
 /* Each row's guide, offered on hover or keyboard focus; the checkmark makes way for it. */
 .ambio-agent-menu__row:has(.ambio-agent-menu__info) [role='menuitemradio'] { grid-template-columns: minmax(0, 1fr) 16px 22px; }
+.ambio-agent-menu__list[data-logos='true'] .ambio-agent-menu__row:has(.ambio-agent-menu__info) [role='menuitemradio'] { grid-template-columns: 16px minmax(0, 1fr) 16px 22px; }
 /* Scoped to the list so the panel's button reset (square, transparent, accent on hover) cannot win. */
 .ambio-agent-menu__list .ambio-agent-menu__info { position: absolute; top: 50%; right: 6px; display: grid; place-items: center; width: 22px; height: 22px; padding: 0; color: #2f6a5d; background: #f4f6f0; border: 1px solid #a9c1b2; border-radius: 50%; cursor: pointer; opacity: 0; transform: translateY(-50%); transition: opacity .12s; }
 .ambio-agent-menu__row:is(:hover, :focus-within) .ambio-agent-menu__info { opacity: 1; }

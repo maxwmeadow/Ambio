@@ -10,6 +10,8 @@ export interface ChatTurnDraft {
   sheetId: string | null
   codeFitFileIds: string[]
   model?: string
+  /** One of the model's thinking levels. */
+  thinking?: string
   /** A new conversation started with a team leads it. */
   team?: string
   /** Each team member's own access level, by client. */

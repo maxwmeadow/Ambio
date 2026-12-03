@@ -30,12 +30,6 @@ interface CommandDeckStatus {
   lastActivityAt: number
 }
 
-const WORKBENCH_CAPABILITIES = [
-  { index: '01', title: 'Draw it, and your agent builds it', detail: 'Sketch a change on a sheet and send it as a work order. Ambio checks what was built against what you drew.' },
-  { index: '02', title: 'Agents show you the plan first', detail: 'Your agents draw what they intend to build on your map. You approve, correct or reject it before any code moves.' },
-  { index: '03', title: 'See what every turn changed', detail: 'Each agent turn shows what it did to the map and to the code, side by side, whenever you want to look back.' },
-] as const
-
 // Mirror of the folder-name sanitiser in main.ts, for the live path preview.
 function safeFolderName(name: string): string {
   return name
@@ -398,33 +392,6 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
       <div className="ambio-launcher__body">
         <section className="ambio-launcher__introduction" aria-labelledby="ambio-launcher-title">
           <h1 id="ambio-launcher-title"><AmbioWordmark /></h1>
-          <p className="ambio-launcher__statement">
-            See your entire codebase.<br />
-            Steer what your agents build.
-          </p>
-          <p className="ambio-launcher__description">
-            A live map of your code, connected to your coding agents. Explore how the system fits together,
-            sketch what you want built, and review what agents changed on the map instead of in a long diff.
-          </p>
-
-          <ol className="ambio-launcher__capabilities">
-            {WORKBENCH_CAPABILITIES.map(capability => (
-              <li key={capability.index}>
-                <span>{capability.index}</span>
-                <div>
-                  <strong>{capability.title}</strong>
-                  <p>{capability.detail}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </section>
-
-        <section className="ambio-launcher__workspace" aria-labelledby="ambio-workspace-title">
-          <div className="ambio-launcher__workspace-heading">
-            <h2 id="ambio-workspace-title">Get started</h2>
-            <p>Open the code you are working on, or start a new project from nothing.</p>
-          </div>
 
           <div className="ambio-launcher__forks">
             <button className="ambio-launcher__fork ambio-launcher__fork--open" aria-haspopup="dialog" onClick={openDialog}>
@@ -446,47 +413,60 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
             </button>
           </div>
 
-          {recentProjects.length > 0 && (
+          <div className="ambio-launcher__footer">
+            <footer className="ambio-launcher__local-note">
+              <p>Ambio indexes code and stores maps on this computer. Connected agents may send project context to their model service.</p>
+            </footer>
+            {window.ambio && <SupportLinks trashCount={trash.length} onOpenTrash={() => { setTrashError(null); setTrashOpen(true) }} />}
+          </div>
+        </section>
+
+        <section className="ambio-launcher__workspace" aria-labelledby="ambio-workspace-title">
+          {recentProjects.length > 0 ? (
             <div className="ambio-launcher__recent">
               <div className="ambio-launcher__section-label">
-                <span>{projectList.mode === 'search' ? 'MATCHING PROJECTS' : projectList.mode === 'all' ? 'ALL PROJECTS' : 'RECENTLY OPENED'}</span>
+                <h2 id="ambio-workspace-title">
+                  {projectList.mode === 'search' ? 'MATCHING PROJECTS' : projectList.mode === 'all' ? 'ALL PROJECTS' : 'RECENTLY OPENED'}
+                </h2>
                 {filteredProjects.length < recentProjects.length && (
                   <small>{filteredProjects.length} OF {recentProjects.length}</small>
                 )}
               </div>
 
-              {showSearch && <div className="ambio-launcher__search-box">
-                <span className="ambio-launcher__search-icon" aria-hidden="true">⌕</span>
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchQuery}
-                  onChange={event => {
-                    setSearchQuery(event.target.value)
-                    setActiveIndex(0)
-                  }}
-                  onFocus={() => setIsSearchFocused(true)}
-                  onBlur={() => setIsSearchFocused(false)}
-                  placeholder="Search projects…"
-                  aria-label="Search all projects"
-                />
-                {searchQuery ? (
-                  <button
-                    type="button"
-                    className="ambio-launcher__search-clear"
-                    onClick={() => {
-                      setSearchQuery('')
-                      setActiveIndex(null)
-                      searchInputRef.current?.focus()
+              {showSearch && (
+                <div className="ambio-launcher__search-box">
+                  <span className="ambio-launcher__search-icon" aria-hidden="true">⌕</span>
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={searchQuery}
+                    onChange={event => {
+                      setSearchQuery(event.target.value)
+                      setActiveIndex(0)
                     }}
-                    aria-label="Clear search"
-                  >
-                    ×
-                  </button>
-                ) : (
-                  <kbd className="ambio-launcher__search-shortcut" title="Press / to focus search">/</kbd>
-                )}
-              </div>}
+                    onFocus={() => setIsSearchFocused(true)}
+                    onBlur={() => setIsSearchFocused(false)}
+                    placeholder="Search projects…"
+                    aria-label="Search all projects"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      className="ambio-launcher__search-clear"
+                      onClick={() => {
+                        setSearchQuery('')
+                        setActiveIndex(null)
+                        searchInputRef.current?.focus()
+                      }}
+                      aria-label="Clear search"
+                    >
+                      ×
+                    </button>
+                  ) : (
+                    <kbd className="ambio-launcher__search-shortcut" title="Press / to focus search">/</kbd>
+                  )}
+                </div>
+              )}
 
               {removeError && (
                 <div className="ambio-launcher__remove-error" role="alert">{removeError}</div>
@@ -516,21 +496,22 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                         onMouseEnter={() => setActiveIndex(index)}
                       >
                         <button
-                          className={`ambio-launcher__recent-open${isActive ? ' ambio-launcher__recent-open--active' : ''}`}
+                          className="ambio-launcher__recent-open"
                           onClick={() => openOrLocate(project)}
                           aria-label={project.rootMissing ? `Locate the folder for ${project.name}` : `Open ${project.name}`}
                         >
-                          <span className="ambio-launcher__project-index" aria-hidden="true">◆</span>
                           <span className="ambio-launcher__project-copy">
-                            <strong>{project.name}</strong>
+                            <span className="ambio-launcher__project-head">
+                              <strong>{project.name}</strong>
+                              {project.rootMissing
+                                ? (
+                                  <span className="ambio-launcher__deck-signals">
+                                    <span className="ambio-launcher__deck-signal ambio-launcher__deck-signal--attention">Locate missing folder</span>
+                                  </span>
+                                )
+                                : <ProjectDeckSignals status={deckStatus[project.id]} setupUnfinished={projectSetupInProgress(project)} />}
+                            </span>
                             <small title={project.rootPath}>{project.rootPath}</small>
-                            {project.rootMissing
-                              ? (
-                                <span className="ambio-launcher__deck-signals">
-                                  <span className="ambio-launcher__deck-signal ambio-launcher__deck-signal--attention">LOCATE MISSING FOLDER</span>
-                                </span>
-                              )
-                              : <ProjectDeckSignals status={deckStatus[project.id]} setupUnfinished={projectSetupInProgress(project)} />}
                           </span>
                           {/* A hand-edited or damaged projects.json can lack the time; the rest of the list still draws. */}
                           {Number.isFinite(project.openedAt) && <time dateTime={new Date(project.openedAt).toISOString()}>{timeAgo(project.openedAt)}</time>}
@@ -610,13 +591,12 @@ export function HomeScreen({ request, onEditProject, onOpenProject, onCreateProj
                 </button>
               )}
             </div>
+          ) : (
+            <div className="ambio-launcher__empty-projects">
+              <h2 id="ambio-workspace-title">NO RECENT PROJECTS</h2>
+              <p>Open a local folder or Git repository on the left to map an existing codebase, or start a new project from nothing.</p>
+            </div>
           )}
-
-          <footer className="ambio-launcher__local-note">
-            <span aria-hidden="true" />
-            <p>Ambio indexes code and stores maps on this computer. Connected agents may send project context to their model service.</p>
-          </footer>
-          {window.ambio && <SupportLinks trashCount={trash.length} onOpenTrash={() => { setTrashError(null); setTrashOpen(true) }} />}
         </section>
       </div>
 
@@ -875,34 +855,34 @@ function SupportLinks({ trashCount, onOpenTrash }: { trashCount: number; onOpenT
 function ProjectDeckSignals({ status, setupUnfinished }: { status?: CommandDeckStatus; setupUnfinished: boolean }) {
   // Opening this project goes back into setup; say so before anything else.
   const unfinished = setupUnfinished
-    ? <span className="ambio-launcher__deck-signal ambio-launcher__deck-signal--attention">SETUP NOT FINISHED</span>
+    ? <span className="ambio-launcher__deck-signal ambio-launcher__deck-signal--attention">Setup not finished</span>
     : null
   if (!status) {
-    return <span className="ambio-launcher__deck-signals ambio-launcher__deck-signals--loading">{unfinished ?? 'READING MAP…'}</span>
+    return unfinished ? <span className="ambio-launcher__deck-signals">{unfinished}</span> : null
   }
   if (!status.indexed) {
-    return <span className="ambio-launcher__deck-signals">{unfinished ?? 'NOT INDEXED YET'}</span>
+    return <span className="ambio-launcher__deck-signals">{unfinished ?? <span className="ambio-launcher__deck-signal">Not indexed</span>}</span>
   }
   const signals: Array<{ label: string; tone?: string }> = []
   if (status.activeWork.length > 0) {
     signals.push({
-      label: `${status.activeWork.length} AGENT${status.activeWork.length === 1 ? '' : 'S'} ACTIVE`,
+      label: `${status.activeWork.length} agent${status.activeWork.length === 1 ? '' : 's'} active`,
       tone: 'live',
     })
   }
   if (status.openPlans > 0) {
-    signals.push({ label: `${status.openPlans} OPEN PLAN${status.openPlans === 1 ? '' : 'S'}` })
+    signals.push({ label: `${status.openPlans} open plan${status.openPlans === 1 ? '' : 's'}` })
   }
   if (status.pendingProposals > 0) {
-    signals.push({ label: `${status.pendingProposals} PROPOSAL${status.pendingProposals === 1 ? '' : 'S'}` })
+    signals.push({ label: `${status.pendingProposals} proposal${status.pendingProposals === 1 ? '' : 's'}` })
   }
   if (signals.length === 0 && !unfinished) {
-    signals.push({ label: `${status.systems} SYSTEM${status.systems === 1 ? '' : 'S'}`, tone: 'clean' })
+    signals.push({ label: `${status.systems} system${status.systems === 1 ? '' : 's'}`, tone: 'clean' })
   }
   return (
     <span className="ambio-launcher__deck-signals">
       {unfinished}
-      {signals.slice(0, unfinished ? 2 : 3).map(signal => (
+      {signals.slice(0, unfinished ? 1 : 2).map(signal => (
         <span
           key={signal.label}
           className={signal.tone

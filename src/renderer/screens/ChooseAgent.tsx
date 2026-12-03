@@ -6,10 +6,11 @@ import { CHAT_SETUP, startMapping, useRunnableChoices, type MappingRun, type Run
 import { openModelServices } from '../modelServiceNavigation'
 import { rememberedChatConnection } from '../projectLocalState'
 import { AgentModelPicker, useAgentModel } from '../components/AgentModelMenu'
-import { chatModels } from '../../shared/agentChat'
-import { APP_CLIENTS, RUN_NEEDS_INSTALL } from '../../shared/agentDelivery'
+import { chatModelOptions } from '../../shared/agentChat'
+import { APP_CLIENTS, CLI_CLIENTS, RUN_NEEDS_INSTALL } from '../../shared/agentDelivery'
 import { ConnectorLogo } from '../components/ConnectorLogo'
 import { InfoPopover } from '../components/ui/InfoPopover'
+import { Select } from '../components/ui/Select'
 
 /**
  * Setup's first step: supported client pills grouped by connection type. Each route keeps
@@ -97,7 +98,7 @@ export function ChooseAgent({
   const model = useAgentModel({
     key: run?.kind === 'run' ? run.host.id : run?.kind === 'chat' ? `chat:${run.provider.id}` : '',
     hostId: run?.kind === 'run' && run.host.available ? run.host.id : undefined,
-    chatOptions: run?.kind === 'chat' ? chatModels(run.provider).map(id => ({ id, label: id })) : undefined,
+    chatOptions: run?.kind === 'chat' ? chatModelOptions(run.provider) : undefined,
   })
   // Adding Ambio to a CLI serves the user's own sessions; Ambio's runs do not need it.
   const installer = run?.kind === 'run' ? hosts.find(host => host.id === run.host.id && host.modality === 'cli') : undefined
@@ -204,65 +205,35 @@ export function ChooseAgent({
     action = <div className="ambio-choose__actions"><AgentModelPicker model={model} disabled={busy} /><button type="button" className="ambio-connect__primary" aria-describedby={accessDescriptionId} disabled={busy} onClick={() => { void map(run) }}>{busy ? 'Starting…' : `Map with ${run.label}`}</button></div>
   } else if (app && appState) {
     const working = installing === app.id
-    const hasCommand = (app.triggerKind === 'slash command' || app.triggerKind === 'skill command') && app.command
+    const summary = (text: React.ReactNode, ...about: React.ReactNode[]) => <div className="ambio-choose__summary">
+      <p>{text}</p>
+      <InfoPopover className="ambio-choose__info" label={`About ${appName} integration`} title={`About ${appName} integration`}>{about}</InfoPopover>
+    </div>
     if (appState === 'missing') {
       detail = <p>{appName} was not found. If it is installed somewhere else, point Ambio at its configuration file.</p>
       action = <button type="button" className="ambio-connect__secondary" onClick={() => onLocate(app)}>Locate {appName}…</button>
     } else if (appState === 'available') {
-      detail = <div className="ambio-choose__required">
-        <div className="ambio-choose__required-head">
-          <strong>Works inside {appName}</strong>
-          <InfoPopover className="ambio-choose__info" label={`About ${appName} integration`} title={`About ${appName} integration`}>
-            <p>Ambio installs its MCP server into {appName}&rsquo;s settings.</p>
-            <p>You interact directly inside {appName}&rsquo;s chat rather than Ambio chat.</p>
-            <p>When the agent uses Ambio&rsquo;s tools, your architecture map updates live in Ambio.</p>
-            <p>Nothing else changes; remove it any time in Settings &rarr; Agents.</p>
-          </InfoPopover>
-        </div>
-        <p>Ambio adds its tools and skills to {appName}. You will run {hasCommand ? <code>{app.command}</code> : 'its mapping prompt'} inside {appName} and look back at Ambio as your map is built.</p>
-      </div>
+      detail = summary(<>Adds Ambio&rsquo;s tools to {appName}. Work there and watch the map update here.</>,
+        <p key="1">Ambio installs its MCP server into {appName}&rsquo;s settings.</p>,
+        <p key="2">You interact directly inside {appName}&rsquo;s chat rather than Ambio chat. When the agent uses Ambio&rsquo;s tools, your architecture map updates live in Ambio.</p>,
+        <p key="3">Nothing else changes; remove it any time in Settings &rarr; Agents.</p>)
       action = <button type="button" className="ambio-connect__primary" disabled={working} onClick={() => onInstall(app)}>{working ? 'Adding Ambio…' : `Add Ambio to ${appName}`}</button>
     } else if (appState === 'repair') {
-      detail = <div className="ambio-choose__required">
-        <div className="ambio-choose__required-head">
-          <strong>Repair setup for {appName}</strong>
-          <InfoPopover className="ambio-choose__info" label={`About ${appName} repair`} title={`About ${appName} repair`}>
-            <p>Ambio&rsquo;s MCP configuration or skills in <code>{app.configPath}</code> need repair.</p>
-            <p>Repairing restores Ambio&rsquo;s tools so {appName} can communicate with your project.</p>
-            <p>Remove it any time in Settings &rarr; Agents.</p>
-          </InfoPopover>
-        </div>
-        <p>Ambio&rsquo;s setup in {appName} is incomplete. Repair it to restore tools and skills, then restart {appName}.</p>
-        <div>
-          <button type="button" className="ambio-choose__quiet" disabled={working} onClick={() => onRemove(app)}>Remove Ambio from {appName}</button>
-          {app.configOverride && <> <button type="button" className="ambio-choose__quiet" onClick={() => onClearOverride(app)}>Use the default location</button></>}
-        </div>
-      </div>
+      detail = summary(<>Ambio&rsquo;s setup in {appName} is incomplete. Repair it, then restart {appName}.</>,
+        <p key="1">Ambio&rsquo;s MCP configuration or skills in <code>{app.configPath}</code> need repair.</p>,
+        <p key="2">Repairing restores Ambio&rsquo;s tools so {appName} can communicate with your project.</p>)
       action = <button type="button" className="ambio-connect__primary" disabled={working} onClick={() => onInstall(app)}>{working ? 'Working…' : `Repair Ambio in ${appName}`}</button>
     } else {
-      detail = <div className="ambio-choose__required">
-        <div className="ambio-choose__required-head">
-          <strong>{appState === 'live' ? `Connected to ${appName}` : `Ready in ${appName}`}</strong>
-          <InfoPopover className="ambio-choose__info" label={`About ${appName} integration`} title={`About ${appName} integration`}>
-            <p>Ambio is configured in <code>{app.configPath}</code>.</p>
-            <p>{app.restartDetail}</p>
-            <p>Work directly in {appName}&rsquo;s chat. When the agent uses Ambio&rsquo;s tools, changes appear live on your canvas.</p>
-            <p>Nothing else changes; remove it any time in Settings &rarr; Agents.</p>
-          </InfoPopover>
-        </div>
-        <p>
-          {blankProject
-            ? `Restart ${appName} if it was open, then check the connection.`
-            : <>Restart {appName} if it was open, then run {hasCommand ? <code>{app.command}</code> : 'its mapping prompt'} inside {appName} and look back at Ambio.</>}
-        </p>
-        <div>
-          <button type="button" className="ambio-choose__quiet" disabled={working} onClick={() => onRemove(app)}>Remove Ambio from {appName}</button>
-          {app.configOverride && <> <button type="button" className="ambio-choose__quiet" onClick={() => onClearOverride(app)}>Use the default location</button></>}
-        </div>
-      </div>
-      action = blankProject ? <button type="button" className="ambio-connect__primary" onClick={onContinue}>Continue with {appName}</button> : <p>Map with Ambio chat or a CLI first. You can work with {appName} from the canvas after review.</p>
+      detail = summary(appState === 'live' ? `Connected to ${appName}.` : blankProject ? `Ambio is added. Restart ${appName} if it was open, then check the connection.` : `Ambio is added. Restart ${appName} if it was open.`,
+        <p key="1">Ambio is configured in <code>{app.configPath}</code>.</p>,
+        app.restartDetail && <p key="2">{app.restartDetail}</p>,
+        <p key="3">Work directly in {appName}&rsquo;s chat. When the agent uses Ambio&rsquo;s tools, changes appear live on your canvas.</p>)
+      action = blankProject
+        ? <button type="button" className="ambio-connect__primary" onClick={onContinue}>Continue with {appName}</button>
+        : <p className="ambio-choose__access">Map with Ambio chat or a CLI first. You can work in {appName} from the canvas after review.</p>
     }
   }
+  const executable = run?.kind === 'run' ? run.host.executablePath ?? run.host.executableOverride : undefined
   const note = app ? notes[app.id] ?? (locateNotices[app.id] ? { ok: true, text: locateNotices[app.id] } : undefined) : undefined
 
   return <>
@@ -321,64 +292,65 @@ export function ChooseAgent({
         <button type="button" className="ambio-choose__close" aria-label="Close connector details" onClick={closeSidebar}>×</button>
       </header>
       <div className="ambio-choose__detail" key={chosen}>
-        {run?.kind === 'run' && <>
-          <p>Ambio calls your local {run.label} installation directly and shows its progress here.{run.host.available && !blankProject && ' Sign in to this CLI before mapping.'}</p>
-          <p>It uses the subscription or API account you configure in {run.label}, where supported. Manage sign-in and billing in that client.</p>
-        </>}
+        {run?.kind === 'run' && run.host.available && <p>Uses your own sign-in and billing.</p>}
         {run?.kind === 'setup' && <>
           <p>Ambio&rsquo;s most native experience: an agent built into your workspace.</p>
           <p><button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('chatgpt')}>Sign in with ChatGPT</button> to use your eligible plan&rsquo;s usage limits.</p>
           <p>Or use your own API key from <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('openai')}>OpenAI</button>, <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('anthropic')}>Anthropic</button>, <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('google')}>Google</button>, or an <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices('compatible')}>OpenAI-compatible provider</button>.</p>
         </>}
         {run?.kind === 'chat' && <div className="ambio-choose__connection">
-          <label>Connection<select value={run.provider.id} disabled={busy} onChange={event => { setConnectionId(event.target.value); setError('') }}>
-            {chatChoices.map(choice => <option key={choice.provider.id} value={choice.provider.id}>{choice.provider.name}</option>)}
-          </select></label>
+          <span className="ambio-choose__connection-label">Connection</span>
+          <Select label="Connection" className="ambio-choose__connection-select" value={run.provider.id} disabled={busy}
+            options={chatChoices.map(choice => ({ value: choice.provider.id, label: choice.provider.name }))}
+            onChange={id => { setConnectionId(id); setError('') }} />
           <button type="button" className="ambio-choose__provider-link" onClick={() => openModelServices()}>Manage connections</button>
         </div>}
         {detail}
         {note && <p className="ambio-choose__note" data-ok={note.ok} role="status">{note.text}</p>}
         {error && <p className="ambio-choose__note" data-ok="false" role="alert">{error}</p>}
-        {app && <div className="ambio-choose__run-settings">
-          <div className="ambio-choose__discovery">
-            {app.detectionError && <p role="alert">{app.detectionError}</p>}
-            {!!app.detectionEvidence?.length && <p>Found: <code>{app.detectionEvidence.join(', ')}</code></p>}
-            <p>{app.configured ? 'Ambio connection: ' : 'Connection settings: '}<code>{app.configPath}</code></p>
-            {app.connectionHostId && <p>Shares connection settings with {app.familyLabel}. This does not install its standalone CLI.</p>}
+        {app && <div className="ambio-choose__run-settings ambio-choose__options">
+          {app.detectionError && <p className="ambio-choose__note" data-ok="false" role="alert">{app.detectionError}</p>}
+          {app.connectionHostId && <p className="ambio-choose__discovery">Shares settings with {app.familyLabel}.</p>}
+          {appState !== 'missing' && <p className="ambio-choose__discovery">
+            Using <code title={app.configPath}>{app.configPath.split(/[\\/]/).pop()}</code>
+            <button type="button" className="ambio-choose__quiet" disabled={!!installing} onClick={() => onLocate(app)}>Change</button>
             {app.configOverride && <button type="button" className="ambio-choose__quiet" disabled={!!installing} onClick={() => onClearOverride(app)}>Use default location</button>}
-            <button type="button" className="ambio-choose__quiet" disabled={!!installing} onClick={() => onLocate(app)}>Locate configuration…</button>
-          </div>
+          </p>}
+          {appState === 'missing' && app.configOverride && <p className="ambio-choose__discovery"><button type="button" className="ambio-choose__quiet" disabled={!!installing} onClick={() => onClearOverride(app)}>Use default location</button></p>}
+          {(appState === 'installed' || appState === 'live' || appState === 'repair') && <p className="ambio-choose__discovery">
+            <button type="button" className="ambio-choose__quiet" disabled={!!installing} onClick={() => onRemove(app)}>Remove Ambio from {appName}</button>
+          </p>}
         </div>}
-        {run?.kind === 'run' && <div className="ambio-choose__run-settings">
-          {run.host.available && offerInstall && !mustInstall && <div>
-            <div className="ambio-choose__sessions-choice">
-              <label className="ambio-choose__sessions">
-                <input type="checkbox" checked={addToSessions} disabled={busy} onChange={event => setAddToSessions(event.target.checked)} />
-                <span>Also add Ambio to your own {run.label} sessions <span className="ambio-choose__recommended">(Recommended)</span></span>
-              </label>
-              <InfoPopover className="ambio-choose__info" label={`About adding Ambio to your own ${run.label} sessions`} title="About your own CLI sessions">
-                <p>Adds Ambio&rsquo;s connection and agent instructions to {run.label}. Sessions you start outside Ambio can then read and update your map and exchange messages with Ambio. Runs started here work without this option. Remove the connection any time in Settings &rarr; Agents.</p>
-              </InfoPopover>
-            </div>
+        {run?.kind === 'run' && run.host.available && <div className="ambio-choose__run-settings ambio-choose__options">
+          {offerInstall && !mustInstall && <div className="ambio-choose__sessions-choice">
+            <label className="ambio-choose__sessions">
+              <input type="checkbox" checked={addToSessions} disabled={busy} onChange={event => setAddToSessions(event.target.checked)} />
+              <span>Also use Ambio in my own sessions</span>
+            </label>
+            <InfoPopover className="ambio-choose__info" label={`About adding Ambio to your own ${run.label} sessions`} title="About your own CLI sessions">
+              <p>Adds Ambio&rsquo;s connection and agent instructions to {run.label}. Sessions you start outside Ambio can then read and update your map and exchange messages with Ambio. Runs started here work without this option. Remove the connection any time in Settings &rarr; Agents.</p>
+            </InfoPopover>
           </div>}
-          <div className="ambio-choose__discovery">
-            {(run.host.executablePath || run.host.executableOverride) && <p>{run.host.executableOverride ? 'Your CLI location: ' : 'Found CLI: '}<code>{run.host.executablePath ?? run.host.executableOverride}</code></p>}
-            {run.host.available && <button type="button" className="ambio-choose__quiet" disabled={busy} onClick={() => void locateExecutable()}>Change executable…</button>}
+          {executable && <p className="ambio-choose__discovery">
+            Using <code title={executable}>{executable.split(/[\\/]/).pop()}</code>
+            <button type="button" className="ambio-choose__quiet" disabled={busy} onClick={() => void locateExecutable()}>Change</button>
             {run.host.executableOverride && <button type="button" className="ambio-choose__quiet" disabled={busy} onClick={() => void locateExecutable(true)}>Use automatic detection</button>}
-          </div>
+          </p>}
         </div>}
+        {run?.kind === 'run' && !run.host.available && run.host.executableOverride && <p className="ambio-choose__discovery">
+          Your CLI location: <code>{run.host.executableOverride}</code>
+          <button type="button" className="ambio-choose__quiet" disabled={busy} onClick={() => void locateExecutable(true)}>Use automatic detection</button>
+        </p>}
       </div>
       <footer className="ambio-choose__footer" aria-label="Next step">
         {!blankProject && run?.kind === 'chat' && <p id={accessDescriptionId} className="ambio-choose__access">
           Ambio chat can read project files and draft a map for review. It sends the context it uses to your selected model service.
         </p>}
-        {!blankProject && run?.kind === 'run' && run.host.available && <p id={accessDescriptionId} className="ambio-choose__access">
-          This agent can read project files and may send code and project context to its model service.
-          {run.host.id === 'claude-code'
-            ? ' Claude Code runs with full access during mapping and can act without approval prompts.'
-            : ' Command and file permissions depend on the CLI and platform.'}
-        </p>}
         {action}
+        {!blankProject && run?.kind === 'run' && run.host.available && <p id={accessDescriptionId} className="ambio-choose__access">
+          Sends project code to {CLI_CLIENTS.find(client => client.id === run.host.id)?.provider ?? 'its model service'}.
+          {run.host.id === 'claude-code' && ' Runs with full access while mapping.'}
+        </p>}
       </footer>
     </section>, sidebarTarget)}
   </>

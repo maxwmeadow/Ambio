@@ -1303,6 +1303,11 @@ function setupIPC(): void {
     }
     return chatgpt.state()
   }
+  // A connection saved before Ambio read each model's thinking levels picks them up once.
+  void (async () => {
+    const state = chatgpt.state()
+    if (state.profiles.some(profile => profile.id === state.activeId && profile.sharing && !profile.thinking)) await refreshChatGPT()
+  })().catch(() => {})
   chatGPTHandler('chatgpt:state', () => chatgpt.state())
   chatGPTHandler('chatgpt:sign-in', (id?: string) => changeChatGPT(async () => {
     if (id !== undefined && (typeof id !== 'string' || id.length > 100)) throw new Error('Invalid ChatGPT connection.')
@@ -2474,7 +2479,7 @@ function setupIPC(): void {
           id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
           nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
         }
-        await agentChat!.send({ conversationId: id, text: input.text, mode: 'build', ...(member.model ? { model: member.model } : {}) })
+        await agentChat!.send({ conversationId: id, text: input.text, mode: 'build', ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
         return { threadId: `chat:${id}` }
       }
       // A new conversation is named by its first message: archd takes a turn

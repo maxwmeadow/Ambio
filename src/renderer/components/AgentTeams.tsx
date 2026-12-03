@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
-import { chatModels, type ChatProvider } from '../../shared/agentChat'
+import { chatModelOptions, type ChatProvider } from '../../shared/agentChat'
 import {
   AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam,
   type AgentTeam, type TeamMember, type TeamSession,
@@ -301,7 +301,7 @@ function useAllModels(clients: TeamClients): (member: TeamMember) => ModelOption
   return (member: TeamMember) => {
     if (member.client !== AMBIO_CHAT_CLIENT) return byClient[member.client] ?? []
     const provider = clients.providers.find(item => item.id === member.connection)
-    return provider ? chatModels(provider).map(id => ({ id, label: id })) : []
+    return provider ? chatModelOptions(provider) : []
   }
 }
 

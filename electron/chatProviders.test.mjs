@@ -6,8 +6,9 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { ChatProviders, providerUrl } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
-import { chatAgentConfig, chatInstructionFiles, chatSystemPrompt, chatTitle, normalizeChatMessages } from './agentChat.ts'
-import { CHAT_MODES, chatContextWindow } from '../src/shared/agentChat.ts'
+import { chatAgentConfig, chatInstructionFiles, chatSystemPrompt, chatTitle, modelVariants, normalizeChatMessages } from './agentChat.ts'
+import { catalogThinking } from './chatgptAuth.ts'
+import { CHAT_MODES, chatContextWindow, chatModelOptions, chatThinking } from '../src/shared/agentChat.ts'
 
 const secure = { available: () => true, encrypt: value => Buffer.from(`encrypted:${value}`), decrypt: value => value.toString().slice(10) }
 const ephemeral = { available: () => false, encrypt: () => { throw Error('Unavailable') }, decrypt: () => { throw Error('Unavailable') } }
@@ -179,4 +180,28 @@ test('reasoning normalization strips bold stars from ChatGPT thoughts while pres
     ['reasoning', 'Checking `a ** b` and routes.ts'],
     ['text', '**Done** implementing.'],
   ])
+})
+
+test('Ambio chat offers each model its own thinking levels from the ChatGPT catalog', () => {
+  const sol = catalogThinking({ slug: 'sol', default_reasoning_level: 'low', supported_reasoning_levels: [{ effort: 'low' }, { effort: 'medium' }, { effort: 'xhigh' }, { effort: 'Bad level' }] })
+  assert.deepEqual(sol, { levels: ['low', 'medium', 'xhigh'], default: 'low' })
+  assert.equal(catalogThinking({ slug: 'plain' }), undefined)
+  assert.deepEqual(catalogThinking({ default_reasoning_level: 'max', supported_reasoning_levels: [{ effort: 'high' }] }), { levels: ['high'] })
+
+  const provider = { kind: 'openai', model: 'sol', models: ['plain'], thinking: { sol } }
+  const [solOption, plainOption] = chatModelOptions(provider)
+  assert.deepEqual(solOption.thinkingLevels, [{ id: 'low', label: 'Low' }, { id: 'medium', label: 'Medium' }, { id: 'xhigh', label: 'Extra high' }])
+  assert.equal(solOption.defaultThinking, 'low')
+  assert.deepEqual(plainOption, { id: 'plain', label: 'plain' }, 'levels are never copied to another model')
+
+  assert.equal(chatThinking(provider, 'sol', 'xhigh'), 'xhigh')
+  assert.equal(chatThinking(provider, 'sol', 'max', 'medium'), 'medium', 'a level the model lacks falls through')
+  assert.equal(chatThinking(provider, 'sol'), 'low')
+  assert.equal(chatThinking(provider, 'plain', 'high'), undefined)
+
+  assert.deepEqual(modelVariants(provider, 'plain'), {})
+  const variants = modelVariants(provider, 'sol')
+  assert.equal(variants.reasoning, true)
+  assert.deepEqual(Object.keys(variants.variants), ['low', 'medium', 'xhigh'])
+  assert.deepEqual(variants.variants.xhigh, { reasoningEffort: 'xhigh', reasoningSummary: 'auto', include: ['reasoning.encrypted_content'] })
 })

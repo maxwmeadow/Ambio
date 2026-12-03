@@ -26,7 +26,7 @@ import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
-import { chatModels } from '../../shared/agentChat'
+import { chatModelOptions } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
@@ -440,9 +440,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     catalogActive: isOpen,
     key: toChat ? (chatProvider ? `chat:${chatProvider.id}` : '') : runHost?.id ?? '',
     hostId: runHost?.id,
-    chatOptions: toChat ? (chatProvider ? chatModels(chatProvider).map(id => ({ id, label: id })) : []) : undefined,
+    chatOptions: toChat ? (chatProvider ? chatModelOptions(chatProvider) : []) : undefined,
     current: chatCurrent?.model ?? conversationRun?.model ?? teamLeader?.model,
-    currentThinking: conversationRun?.thinking ?? teamLeader?.thinking,
+    currentThinking: (toChat ? chatCurrent?.thinking : conversationRun?.thinking) ?? teamLeader?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
   useEffect(() => {
@@ -582,6 +582,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatDraft = (): ChatTurnDraft => ({
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
+    thinking: (chosenTeam && !chatCurrent ? teamLeader?.thinking : agentModel.thinking) || undefined,
     ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
   })
   const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
@@ -1075,7 +1076,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             onFromComputer={fromComputer} />}
         </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
           teamLead={chosenTeam ? hostId : undefined} onEditTeam={openTeamSettings}
-          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, disabled: !team.lead.some(teamClients.usable) }))}
+          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, clientId: teamLead(team, teamClients.usable)?.client ?? team.lead[0]?.client, disabled: !team.lead.some(teamClients.usable) }))}
           connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
@@ -1084,7 +1085,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           } : undefined}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
-          fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : hostId, teamId: ledSession.team.id }
+          fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id }
             : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}

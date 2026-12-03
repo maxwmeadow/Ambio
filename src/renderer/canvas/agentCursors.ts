@@ -110,7 +110,7 @@ export const CURSOR_RUNNING_STALE_MS = 20000
 const THREAD_CLAIMS_MCP_MS = 60000
 
 const AGENTS: Array<{ match: RegExp; id: string; name: string; color: string }> = [
-  { match: /^ambio-chat$/, id: 'ambio-chat', name: 'Ambio', color: '#2f7d72' },
+  { match: /^(ambio-chat|@chat|chat:)/, id: 'ambio-chat', name: 'Ambio', color: '#2f7d72' },
   { match: /claude/i, id: 'claude-code', name: 'Claude', color: '#c95a32' },
   { match: /codex|openai/i, id: 'codex', name: 'Codex', color: '#6a55c9' },
   { match: /antigravity|agy|gemini/i, id: 'antigravity-cli', name: 'Antigravity', color: '#2b74b0' },

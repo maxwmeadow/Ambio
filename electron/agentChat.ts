@@ -5,7 +5,7 @@ import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:net'
-import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, normalizeThinkingText, type ChatConversation, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
+import { CHAT_MODES, chatContextWindow, chatMessageAnswer, chatModels, chatThinking, normalizeThinkingText, type ChatConversation, type ChatProvider, type ChatMode, type ChatSendInput, type ChatSnapshot, type ChatMessage } from '../src/shared/agentChat.ts'
 import { TOOLS_SERVER_NAME, isAmbioToolsPermission } from '../src/shared/toolServers.ts'
 import type { ChatProviders } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
@@ -21,6 +21,20 @@ const STALL_AFTER = 30000
 // OpenCode caps a response at 32k whatever the model allows; a lower limit
 // cuts off long file writes in Build.
 const CHAT_OUTPUT_TOKENS = 32000
+
+/**
+ * A model's own reasoning levels as OpenCode variants, one per level, so a turn
+ * picks one by name (prompt `variant`). OpenCode's own guesses for an unknown
+ * model are not used: a model without levels from its service gets none.
+ */
+export function modelVariants(profile: ChatProvider, model: string): Json {
+  const levels = profile.thinking?.[model]?.levels ?? []
+  if (!levels.length) return {}
+  const options = (level: string) => profile.kind === 'openai'
+    ? { reasoningEffort: level, reasoningSummary: 'auto', include: ['reasoning.encrypted_content'] }
+    : { reasoningEffort: level }
+  return { reasoning: true, variants: Object.fromEntries(levels.map(level => [level, options(level)])) }
+}
 interface Runtime { ending?: boolean; mappingAttemptId?: string; process: ChildProcess; url: string; authorization: string; workspaceId: string; fingerprint: string; events: AbortController; fileSteps: Map<string, string>; liveText: Map<string, { sessionID: string; messageID: string; text: string }> }
 interface RuntimeReceipt { mappingAttemptId?: string; pid: number; stamp: string | null; rootPath: string; binary: string }
 
@@ -355,7 +369,7 @@ export class AgentChat {
     const provider: Json = {}
     for (const profile of this.options.providers.list()) {
       const id = `ambio-${profile.id}`
-      provider[id] = { name: profile.name, npm: profile.kind === 'anthropic' ? '@ai-sdk/anthropic' : profile.kind === 'google' ? '@ai-sdk/google' : profile.kind === 'openai' ? '@ai-sdk/openai' : '@ai-sdk/openai-compatible', options: { apiKey: this.options.proxy.token, baseURL: `${origin}/${profile.id}` }, models: Object.fromEntries(chatModels(profile).map(model => [model, { name: model, limit: { context: chatContextWindow(profile), output: CHAT_OUTPUT_TOKENS } }])) }
+      provider[id] = { name: profile.name, npm: profile.kind === 'anthropic' ? '@ai-sdk/anthropic' : profile.kind === 'google' ? '@ai-sdk/google' : profile.kind === 'openai' ? '@ai-sdk/openai' : '@ai-sdk/openai-compatible', options: { apiKey: this.options.proxy.token, baseURL: `${origin}/${profile.id}` }, models: Object.fromEntries(chatModels(profile).map(model => [model, { name: model, limit: { context: chatContextWindow(profile), output: CHAT_OUTPUT_TOKENS }, ...modelVariants(profile, model) }])) }
     }
     const config = {
       share: 'disabled', autoupdate: false, enabled_providers: Object.keys(provider), provider,
@@ -634,6 +648,9 @@ export class AgentChat {
     // A turn may use any model the service offers; the conversation remembers the last one.
     const model = input.model ?? conversation.model
     if (typeof model !== 'string' || !chatModels(provider).includes(model)) throw new Error(`${provider.name} no longer offers ${model}. Choose another model.`)
+    if (input.thinking !== undefined && typeof input.thinking !== 'string') throw new Error('Invalid thinking level.')
+    // A level the model no longer lists falls back to its default, as the pickers do.
+    const thinking = chatThinking(provider, model, input.thinking, conversation.thinking)
     // Agents work side by side, in Ambio chat and in other clients, as they
     // do everywhere else: each one handles the files it shares.
     this.assertNoStrayRuntime(conversation.rootPath)
@@ -641,6 +658,7 @@ export class AgentChat {
     if (alreadySent()) return
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
     conversation.model = model
+    conversation.thinking = thinking
     conversation.mode = input.mode; conversation.state = 'working'; conversation.error = undefined; conversation.updatedAt = Date.now()
     this.sending.add(conversation.id)
     // A new conversation is titled by its first request until the agent names it in its reply.
@@ -664,6 +682,7 @@ export class AgentChat {
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, {
         agent: conversation.mappingAttemptId ? 'ambio-map' : teamBrief ? 'ambio-team' : `ambio-${input.mode}`,
         model: { providerID: `ambio-${provider.id}`, modelID: model },
+        ...(thinking ? { variant: thinking } : {}),
         system: teamBrief ? `${chatSystemPrompt(input.mode).replace(' or delegate to other agents', '')}\n\n${teamBrief}` : chatSystemPrompt(input.mode, !!conversation.mappingAttemptId),
         parts: [{ type: 'text', text: instruction }, ...(naming ? [{ type: 'text', text: TITLE_INSTRUCTION, synthetic: true }] : [])],
       })

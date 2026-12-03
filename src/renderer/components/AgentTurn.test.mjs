@@ -103,6 +103,15 @@ test('renders client logos when known and falls back to generic agent icon other
   }))
   assert.match(chatLogoHtml, /<img class="ambio-turn__logo"/)
 
+  const composerChatLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Ambio chat',
+    clientId: '@chat',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.match(composerChatLogoHtml, /<img class="ambio-turn__logo"/)
+
   const unknownLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
     agent: 'Custom agent',
     clientId: 'custom-unknown',
@@ -111,4 +120,21 @@ test('renders client logos when known and falls back to generic agent icon other
     answer: { text: 'Ready.' },
   }))
   assert.doesNotMatch(unknownLogoHtml, /class="ambio-turn__logo"/)
+})
+
+test('renders thinking and update entries without Thinking or Update label prefixes', () => {
+  const html = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI',
+    working: true,
+    items: [
+      { key: 't1', kind: 'thinking', text: 'Checking layout first.', live: true },
+      { key: 'u1', kind: 'text', text: 'Reading the frontend files.', live: false },
+      { key: 't2', kind: 'tool', text: 'Read · App.tsx', status: 'inProgress' },
+    ],
+  }))
+  assert.match(html, /class="ambio-turn__thinking"/)
+  assert.match(html, /class="ambio-turn__thinking-body" data-live="true">Checking layout first\.<\/div>/)
+  assert.match(html, /class="ambio-turn__update">Reading the frontend files\.<\/div>/)
+  assert.doesNotMatch(html, />Thinking</)
+  assert.doesNotMatch(html, />Update</)
 })

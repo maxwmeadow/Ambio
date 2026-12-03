@@ -1,5 +1,5 @@
 import { normalizeThinkingText } from '../src/shared/agentChat.ts'
-import type { DeliveryEvent, DeliveryUsage, ModelOption } from '../src/shared/agentDelivery.ts'
+import { effortLabel, type DeliveryEvent, type DeliveryUsage, type ModelOption } from '../src/shared/agentDelivery.ts'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
 import { codexSandbox, type DriverTurn } from './agentDrivers.ts'
 import { attachedImagesNote } from './attachments.ts'
@@ -57,10 +57,7 @@ export function codexAppServerPolicy(mode: DriverTurn['mode'], approval: CodexAp
   }
 }
 
-/** An effort level's name as the menu shows it: Codex's own values, capitalized ("xhigh" reads "Extra high"). */
-export function effortLabel(level: string): string {
-  return level === 'xhigh' ? 'Extra high' : level.charAt(0).toUpperCase() + level.slice(1)
-}
+export { effortLabel }
 
 /** The reasoning efforts a model advertises (model/list), and its own default. */
 export function codexEffort(model: any): Pick<ModelOption, 'thinkingLevels' | 'defaultThinking'> {

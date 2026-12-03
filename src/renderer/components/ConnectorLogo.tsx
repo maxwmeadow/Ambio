@@ -12,7 +12,7 @@ import meta from '../assets/connectors/meta.svg'
 import grok from '../assets/connectors/grok.svg'
 import ambio from '../assets/branding/mark.svg'
 import ambioReversed from '../assets/branding/mark-reversed.svg'
-import { CONNECTOR_MARKS, MONOCHROME_MARKS, type ConnectorMark } from './connectorMarks'
+import { CONNECTOR_MARKS, MONOCHROME_MARKS, isAmbioClientId, type ConnectorMark } from './connectorMarks'
 
 const marks: Record<ConnectorMark, string> = { claude, claudeCode, codex, copilot, antigravity, cursor, devin, windsurf, jetbrains, zed, meta, grok }
 
@@ -22,8 +22,7 @@ const marks: Record<ConnectorMark, string> = { claude, claudeCode, codex, copilo
  */
 export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
-  const isAmbio = clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId === 'tutorial' || clientId.startsWith('chat:')
-  const src = isAmbio ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
+  const src = isAmbioClientId(clientId) ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
   const mono = onDark && !!mark && MONOCHROME_MARKS.has(mark) || undefined
   return src
     ? <img className={className} src={src} alt="" aria-hidden="true" draggable={false} data-mono={mono} />

@@ -322,6 +322,18 @@ export function ConnectAgentScreen({
 
   const stepLabels = blankProject ? BLANK_PROJECT_STEPS : CODEBASE_STEPS
 
+  // Later steps open only once there is something in them: an agent to
+  // connect, a mapping running, a finished map to review.
+  const stepReachable = (step: SetupStep) => {
+    if (step === 1) return true
+    if (blankProject) return !!selectedHost
+    if (step === 2) return !!mappingRun
+    return !!mappingRun && readyForReview
+  }
+  // The remembered step stays stored while the mapping record loads, so a
+  // reopened Review is not lost; until then the nearest open step shows.
+  const shownStep: SetupStep = stepReachable(activeStep) ? activeStep : stepReachable(2) && activeStep > 2 ? 2 : 1
+
 
   return (
     <div className="ambio-connect">
@@ -349,9 +361,10 @@ export function ConnectAgentScreen({
               key={step.id}
               type="button"
               role="tab"
-              aria-selected={activeStep === step.id}
+              aria-selected={shownStep === step.id}
               aria-controls="agent-setup-stage"
-              data-state={stepComplete(step.id) ? 'done' : activeStep === step.id ? 'active' : 'idle'}
+              data-state={stepComplete(step.id) ? 'done' : shownStep === step.id ? 'active' : 'idle'}
+              disabled={!stepReachable(step.id)}
               onClick={() => setActiveStep(step.id)}
             >
               <span>{stepComplete(step.id) ? '✓' : step.id}</span>
@@ -362,7 +375,7 @@ export function ConnectAgentScreen({
 
         <div className="ambio-connect__workspace">
           <section id="agent-setup-stage" className="ambio-connect__stage" role="tabpanel">
-            {activeStep === 1 && (
+            {shownStep === 1 && (
               <div className={`ambio-connect__step-panel${mappingRun ? '' : ' ambio-connect__step-panel--pinned'}`}>
                 <h2>{blankProject ? 'Choose your agent' : 'Choose who maps this project'}</h2>
                 {mappingRun
@@ -380,7 +393,7 @@ export function ConnectAgentScreen({
               </div>
             )}
 
-            {activeStep === 2 && blankProject && (
+            {shownStep === 2 && blankProject && (
               <div className="ambio-connect__step-panel">
                 <p className="ambio-connect__step-kicker">Step 2 of 2</p>
                 <h2>Connect {selectedHost?.modalityLabel || selectedHost?.label || 'your agent'}</h2>
@@ -434,25 +447,20 @@ export function ConnectAgentScreen({
               </div>
             )}
 
-            {activeStep === 2 && !blankProject && (
+            {shownStep === 2 && !blankProject && (
               <div className="ambio-connect__step-panel">
-                {mappingRun ? (
+                {mappingRun && (
                   <>
                     <h2>{readyForReview ? 'Project mapping is complete' : mappingRecord?.state === 'submitted' ? 'Closing the mapping session' : mappingRecord?.state === 'cancelled' ? 'Project mapping stopped' : `Project mapping with ${mappingLabel}`}</h2>
                     <p className="ambio-connect__step-copy ambio-connect__step-copy--single-line">Review opens after the complete map is submitted and the agent session has stopped.</p>
                     <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />
                     {mappingWarning && <p className="ambio-map-activity__detail" role="status">{mappingWarning}</p>}
                   </>
-                ) : (
-                  <>
-                    <h2>Start mapping</h2>
-                    <p className="ambio-connect__step-copy">Select an agent in step 1 to begin mapping your project.</p>
-                  </>
                 )}
               </div>
             )}
 
-            {activeStep === 3 && !blankProject && readyForReview && (
+            {shownStep === 3 && !blankProject && (
               <div className="ambio-connect__step-panel">
                 <MappingReady
                   projectName={project.name}
@@ -463,18 +471,6 @@ export function ConnectAgentScreen({
               </div>
             )}
 
-            {activeStep === 3 && !blankProject && !readyForReview && (
-              <div className="ambio-connect__step-panel">
-                <p className="ambio-connect__step-kicker">Step 3 of 3</p>
-                <h2>{mappingRun ? `Project mapping with ${mappingLabel}` : 'Start mapping in step 1'}</h2>
-                <p className={`ambio-connect__step-copy${mappingRun ? ' ambio-connect__step-copy--single-line' : ''}`}>
-                  {mappingRun
-                    ? 'Review opens after the complete map is submitted and the agent session has stopped.'
-                    : 'Choose an agent in step 1 to create a complete map.'}
-                </p>
-                {mappingRun && <MappingActivity run={mappingRun} onRetry={handleRetry} onDismiss={() => { setMappingRun(null); setActiveStep(1) }} />}
-              </div>
-            )}
           </section>
 
           <div className="ambio-connect__connector-sidebar" ref={setConnectorSidebarTarget} />
@@ -482,12 +478,12 @@ export function ConnectAgentScreen({
 
         {!blankProject && (
           <footer className="ambio-connect__footer">
-            {activeStep > 2 ? (
+            {shownStep > 2 ? (
               <button
                 type="button"
                 className="ambio-connect__secondary ambio-connect__footer-back"
                 onClick={() => {
-                  setActiveStep((activeStep - 1) as SetupStep)
+                  setActiveStep((shownStep - 1) as SetupStep)
                 }}
               >
                 Back

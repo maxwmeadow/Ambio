@@ -1,4 +1,6 @@
-export type ChatProviderKind = 'openai' | 'anthropic' | 'google' | 'compatible'
+import { effortLabel, type ModelOption } from './agentDelivery.ts'
+
+export type ChatProviderKind ='openai' | 'anthropic' | 'google' | 'compatible'
 /**
  * What a chat turn is. Every turn is 'build': the agent works out whether to
  * answer, plan or change code (DECISIONS 2026-11-23). 'propose' is a /plan
@@ -19,6 +21,8 @@ export interface ChatProvider {
   contextWindow?: number
   /** Every model the service offered when it was tested; `model` is the default. */
   models?: string[]
+  /** Each model's own reasoning levels, where the service lists them (ChatGPT's catalog). */
+  thinking?: Record<string, ChatModelThinking>
   hasKey: boolean
   persistentKey: boolean
 }
@@ -33,12 +37,16 @@ export interface ChatProviderInput {
   apiKey?: string
 }
 export interface ChatConnectionTest { models: string[]; detail: string }
+/** A model's reasoning levels, as its service names them, and its own default. */
+export interface ChatModelThinking { levels: string[]; default?: string }
 export interface ChatConversation {
   id: string
   workspaceId: string
   rootPath: string
   providerId: string
   model: string
+  /** The reasoning level the last turn used, for a model that has levels. */
+  thinking?: string
   title: string
   mode: ChatMode
   createdAt: number
@@ -94,8 +102,12 @@ export interface ChatSnapshot {
   approvals: ChatApproval[]
   questions: ChatQuestion[]
 }
-/** model picks one of the service's models for this turn; unset keeps the conversation's. */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; requestId?: string
+/**
+ * model picks one of the service's models for this turn; unset keeps the
+ * conversation's. thinking is one of that model's levels; unset keeps the
+ * conversation's level while the model has it, else the model's default.
+ */
+export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; thinking?: string; requestId?: string
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
   /** Each team member's own access level, by client, as the person set it for that agent. */
@@ -104,6 +116,26 @@ export interface ChatSendInput { conversationId: string; text: string; mode: Cha
 /** The models a conversation on this service can use, its default first. */
 export function chatModels(provider: Pick<ChatProvider, 'model' | 'models'>): string[] {
   return [...new Set([provider.model, ...(provider.models ?? [])])]
+}
+
+/** The same models as pickers offer them, each with its own reasoning levels. */
+export function chatModelOptions(provider: Pick<ChatProvider, 'model' | 'models' | 'thinking'>): ModelOption[] {
+  return chatModels(provider).map(id => {
+    const own = provider.thinking?.[id]
+    if (!own?.levels.length) return { id, label: id }
+    return {
+      id, label: id,
+      thinkingLevels: own.levels.map(level => ({ id: level, label: effortLabel(level) })),
+      ...(own.default && own.levels.includes(own.default) ? { defaultThinking: own.default } : {}),
+    }
+  })
+}
+
+/** The level a turn runs at: the one asked for if the model has it, else the model's default; none for a model without levels. */
+export function chatThinking(provider: Pick<ChatProvider, 'thinking'>, model: string, ...wanted: Array<string | undefined>): string | undefined {
+  const own = provider.thinking?.[model]
+  if (!own?.levels.length) return undefined
+  return wanted.find(level => level && own.levels.includes(level)) ?? (own.default && own.levels.includes(own.default) ? own.default : undefined)
 }
 // The harness compacts history against contextWindow, so too small a value
 // trims early. Hosted models take 1M; compatible services are often local
