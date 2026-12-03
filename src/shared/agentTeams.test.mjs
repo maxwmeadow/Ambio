@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, validateTeam,
+  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamIdOf, teamLead, validateTeam, wakeTaskIds,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -29,11 +29,21 @@ test('a team choice names its team, and a conversation starts on its first lead 
   assert.equal(teamLead(team, () => false), undefined)
 })
 
-test('a finished task takes its place after the lead turn it finished during; a pending one is left for the pinned rows', () => {
+test('a finished task sits above the lead’s reply to the results that report it, else after the turn it finished during', () => {
   const done = (id, endedAt) => ({ ...task(id, 50, [{ endedAt }]), state: 'done', updatedAt: endedAt })
   const tasks = [done('b', 250), done('a', 120), done('c', 400), task('working', 100)]
-  assert.deepEqual(tasksOfTurn(tasks, 100, 300).map(item => item.id), ['a', 'b'])
-  assert.deepEqual(tasksOfTurn(tasks, 300).map(item => item.id), ['c'])
+  const turns = [
+    { createdAt: 100, text: 'Build it.' },
+    { createdAt: 260, text: 'Results from your team.\n\n### b (Executor, task b)\nDone.\n\n### a (Executor, task a)\nDone.' },
+    { createdAt: 300, text: 'And the docs.' },
+  ]
+  const ids = place => ({ before: place.before.map(item => item.id), after: place.after.map(item => item.id) })
+  assert.deepEqual(taskPlaces(tasks, turns).map(ids), [
+    { before: [], after: [] },
+    { before: ['a', 'b'], after: [] },
+    // Not reported yet, and the pending one is left for the pinned rows.
+    { before: [], after: ['c'] },
+  ])
   const sessions = [{ lead: { threadId: 'lead' }, tasks }]
   assert.equal(sessionLedBy(sessions, 'lead'), sessions[0])
   assert.equal(sessionLedBy(sessions, 'other'), undefined)
@@ -45,6 +55,7 @@ test('a wake message is known by how it starts, and names its tasks', () => {
   assert.equal(isTeamWake(text), true)
   assert.equal(isTeamWake('An update from your team.\n\nThe executor is out of usage.'), true)
   assert.equal(isTeamWake('Results from the tests are in'), false)
+  assert.deepEqual(wakeTaskIds(text), ['t1', 't2'])
 })
 
 test('a task that changed hands says who ran out and who continued', () => {

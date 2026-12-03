@@ -113,11 +113,8 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
         ? <ChatTaskActivity conversationId={ran.threadId.slice('chat:'.length)} working={live(task)} />
         : <CliTaskActivity threadId={ran.threadId} working={live(task)} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)
         : live(task) && <p className="ambio-team__quiet">Starting…</p>}
-      {task.result && task.result.filesChanged.length > 0 && <details className="ambio-team__files">
-        <summary>{task.result.filesChanged.length === 1 ? '1 file changed' : `${task.result.filesChanged.length} files changed`}{task.result.worktree ? ' in its own worktree' : ''}</summary>
-        <ul>{task.result.filesChanged.map(file => <li key={file}><code>{file}</code></li>)}</ul>
-        {task.result.worktree && <small>Its changes stay in {task.result.worktree.path} until you apply them.</small>}
-      </details>}
+      {/* The agent's own steps already show what it changed; only where the changes wait is news. */}
+      {task.result?.worktree && <p className="ambio-team__quiet">Its changes stay in {task.result.worktree.path} until you apply them.</p>}
       {message !== null && <form className="ambio-team__message" onSubmit={event => {
         event.preventDefault()
         const text = message.trim()

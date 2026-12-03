@@ -172,8 +172,8 @@ export function chatUserTurn(text: string): { text: string; workOrderId?: string
 
 export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, between }: {
   chat: AgentChatState; workspaceId: string; workOrders: CanvasMessage[]; agentLabel: string
-  /** A team's lead: the tasks each turn started, shown after it (AGENT_TEAMS_PLAN §8). */
-  between?: (startedAt: number | undefined, nextAt: number | undefined) => ReactNode
+  /** A team's lead: its finished tasks, placed before or after each turn (AGENT_TEAMS_PLAN §8). */
+  between?: (turns: { createdAt?: number; text?: string }[]) => { before: ReactNode; after: ReactNode }[]
 }) {
   const snapshot = chat.snapshot
   if (!snapshot) return null
@@ -184,9 +184,11 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
     else turns[turns.length - 1].replies.push(message)
   }
   const state = snapshot.conversation.state
+  const saidOf = (user?: ChatMessage) => user ? chatUserTurn(user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n')) : null
+  const places = between?.(turns.map(turn => ({ createdAt: turn.user?.createdAt, text: saidOf(turn.user)?.text })))
   return <>
     {turns.map((turn, index) => {
-      const said = turn.user ? chatUserTurn(turn.user.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n')) : null
+      const said = saidOf(turn.user)
       const mode = turn.user?.mode ?? (said?.workOrderId ? 'build' : undefined)
       const order = said?.workOrderId ? workOrders.find(item => item.id === said.workOrderId) : undefined
       const current = index === turns.length - 1
@@ -199,6 +201,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
+        {places?.[index]?.before}
         {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
@@ -206,7 +209,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
           {order.codeChecks && order.codeChecks.length > 0 && <WorkOrderCodeChecks checks={order.codeChecks} />}
         </>}
-        {between?.(turn.user?.createdAt, turns[index + 1]?.user?.createdAt)}
+        {places?.[index]?.after}
       </article>
     })}
     {snapshot.approvals.map(item => <section key={item.id} className="ambio-inbox__permission" role="group" aria-label={`Permission request: ${item.permission}`}>

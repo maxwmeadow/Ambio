@@ -215,10 +215,31 @@ export const taskPending = (task: TeamTask) => task.state === 'starting' || task
 /** When a task finished: its last attempt's end, else its last change. */
 export const taskFinishedAt = (task: TeamTask) => task.attempts.at(-1)?.endedAt ?? task.updatedAt
 
-/** The finished tasks that take their place after a lead turn: those that finished before the next one, in the order they finished. */
-export function tasksOfTurn(tasks: readonly TeamTask[], startedAt: number, nextAt = Infinity): TeamTask[] {
-  return tasks.filter(task => !taskPending(task) && taskFinishedAt(task) >= startedAt && taskFinishedAt(task) < nextAt)
-    .sort((a, b) => taskFinishedAt(a) - taskFinishedAt(b))
+/** The tasks a wake message reports, by id: "### Add login (Executor, task t1)". */
+export function wakeTaskIds(text: string): string[] {
+  return [...text.matchAll(/^### .+ \([^()]*, task ([^()]+)\)$/gm)].map(match => match[1])
+}
+
+/**
+ * Where each finished task sits among a lead's turns, in the order they
+ * finished: just above the lead's reply to the results that report it, so it
+ * reads with the reply about it; one not reported yet, after the turn it
+ * finished during.
+ */
+export function taskPlaces(tasks: readonly TeamTask[], turns: readonly { createdAt?: number; text?: string }[]): { before: TeamTask[]; after: TeamTask[] }[] {
+  const places = turns.map(() => ({ before: [] as TeamTask[], after: [] as TeamTask[] }))
+  const reported = new Map<string, number>()
+  turns.forEach((turn, index) => {
+    if (isTeamWake(turn.text)) for (const id of wakeTaskIds(turn.text!)) if (!reported.has(id)) reported.set(id, index)
+  })
+  const finished = tasks.filter(task => !taskPending(task)).sort((a, b) => taskFinishedAt(a) - taskFinishedAt(b))
+  for (const task of finished) {
+    const wake = reported.get(task.id)
+    if (wake !== undefined) { places[wake].before.push(task); continue }
+    const during = turns.findLastIndex(turn => turn.createdAt !== undefined && turn.createdAt <= taskFinishedAt(task))
+    places[Math.max(0, during)]?.after.push(task)
+  }
+  return places
 }
 
 /** "Antigravity ran out at 4:10 PM; Codex continued." for a task that changed hands. */

@@ -5,7 +5,7 @@
 
 /* A task: the same paper, rule and heading as an agent's reply card, indented
    under the lead's turn that handed it out. */
-.ambio-team__task { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 2px 0 2px 14px; border-left: 3px solid #86998c; scroll-margin: 12px; }
+.ambio-team__task { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 2px 0 0 14px; border-left: 3px solid #86998c; scroll-margin: 12px; }
 .ambio-team__task[data-state='working'],
 .ambio-team__task[data-state='starting'] { border-left-color: #548b75; }
 .ambio-team__task[data-state='done'] { border-left-color: #4d8b5f; }
@@ -46,10 +46,6 @@
 .ambio-team__quiet { margin: 0; color: #6b7a72; font-size: 12px; font-style: italic; }
 .ambio-team__waiting { margin: 0; color: #9b3a2a; font-size: 12px; }
 .ambio-team__task .ambio-turn { margin: 0; }
-.ambio-team__files { color: #4f5f58; font-size: 12px; }
-.ambio-team__files summary { cursor: pointer; }
-.ambio-team__files ul { margin: 6px 0; padding-left: 18px; }
-.ambio-team__files code { font: 11px var(--font-mono, monospace); overflow-wrap: anywhere; }
 .ambio-team__brief { margin: 0; padding: 6px 8px; border-left: 2px solid #d1d8ce; color: #3b4a43; font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ambio-team__message { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 .ambio-team__message textarea { box-sizing: border-box; width: 100%; min-height: 60px; padding: 6px 8px; border: 1px solid #b9c4b8; background: #fbfaf6; resize: vertical; font: 12.5px/1.5 var(--font-ui, sans-serif); }
@@ -84,3 +80,6 @@
   .ambio-team__task-head { flex-wrap: wrap; }
 }
 
+/* A task above the lead's reply about it reads as part of that reply. */
+.ambio-inbox__message > .ambio-team__task + .ambio-team__task { margin-top: 0; }
+.ambio-inbox__message > .ambio-team__task:has(+ :not(.ambio-team__task)) { margin-bottom: -2px; }

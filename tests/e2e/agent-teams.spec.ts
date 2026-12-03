@@ -152,6 +152,13 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
     // The results the lead was given are the task row's; they are not shown again as its prompt.
     await expect(inbox.getByText('Results from your team.')).toHaveCount(0)
+    // The task sits just above the lead's reply about it, in the same message, not under the one before.
+    const withTask = inbox.locator('article.ambio-inbox__message', { has: page.getByRole('region', { name: 'Executor task: Build the widget' }) })
+    await expect(withTask).toContainText('The widget is built and checked.')
+    await expect(withTask).not.toContainText('I handed the widget to the executor.')
+    const rowBox = (await task.boundingBox())!, replyBox = (await withTask.locator('.ambio-turn').first().boundingBox())!
+    expect(rowBox.y).toBeLessThan(replyBox.y)
+    expect(replyBox.y - (rowBox.y + rowBox.height)).toBeLessThan(12)
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
     // A task's long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
     const history = inbox.getByLabel('Messages')
