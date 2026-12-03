@@ -83,3 +83,32 @@ test('working turns mark Working…, Starting…, active groups, and pending or 
   assert.doesNotMatch(finishedGroupHtml, /data-running="true"/)
   assert.match(finishedGroupHtml, /class="ambio-turn__state">interrupted<\/span>/)
 })
+
+test('renders client logos when known and falls back to generic agent icon otherwise', () => {
+  const withLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Claude Code CLI',
+    clientId: 'claude-code',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.match(withLogoHtml, /<img class="ambio-turn__logo"/)
+
+  const chatLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Ambio chat',
+    clientId: 'ambio-chat',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.match(chatLogoHtml, /<img class="ambio-turn__logo"/)
+
+  const unknownLogoHtml = renderToStaticMarkup(React.createElement(AgentTurnCard, {
+    agent: 'Custom agent',
+    clientId: 'custom-unknown',
+    working: false,
+    items: [],
+    answer: { text: 'Ready.' },
+  }))
+  assert.doesNotMatch(unknownLogoHtml, /class="ambio-turn__logo"/)
+})

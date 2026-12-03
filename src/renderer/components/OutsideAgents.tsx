@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import type { AgentAction } from '../../shared/types'
 import type { DeliveryHost } from '../../shared/agentDelivery'
-import { AgentTurnCard } from './AgentTurn'
+import { AgentTurnCard, elapsed, resolveTurnClientId } from './AgentTurn'
 import { Chevron } from './ui/Chevron'
 import { actionWorkItem, type OutsideActivity } from './outsideAgentActivity'
-import { elapsed } from './AgentTurn'
 
 /** An outside agent counts as still working this long after its last call. */
 const STILL_WORKING_MS = 2 * 60_000
@@ -25,7 +24,7 @@ export function OutsideAgentTurn({ agent, actions, working, answer, hosts, foote
   hosts: readonly DeliveryHost[]
   footer?: React.ReactNode
 }) {
-  return <AgentTurnCard agent={agentLabel(hosts, agent)} clientId={agent} working={working} startedAt={actions[0]?.ts} lastAt={actions.at(-1)?.ts}
+  return <AgentTurnCard agent={agentLabel(hosts, agent)} clientId={resolveTurnClientId(hosts, agent)} working={working} startedAt={actions[0]?.ts} lastAt={actions.at(-1)?.ts}
     items={actions.map(actionWorkItem)} answer={answer} footer={footer} />
 }
 
@@ -56,7 +55,7 @@ export function OutsideAgents({ groups, hosts, goals, now }: {
           <span><strong>{label}</strong> {working ? 'is working' : 'worked'} outside Ambio{goal ? `: ${goal}` : ''}</span>
           <small>{working ? steps : `${steps}, ${elapsed(now - group.lastAt)} ago`}</small>
         </button>
-        {expanded && <AgentTurnCard className="ambio-outside__turn" agent={`${label}, outside Ambio`} working={working} startedAt={group.startedAt} lastAt={group.lastAt}
+        {expanded && <AgentTurnCard className="ambio-outside__turn" agent={`${label}, outside Ambio`} clientId={resolveTurnClientId(hosts, group.agent)} working={working} startedAt={group.startedAt} lastAt={group.lastAt}
           items={group.actions.map(actionWorkItem)} status={goal} />}
       </div>
     })}

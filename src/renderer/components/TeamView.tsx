@@ -3,9 +3,8 @@ import { AGENT_ACCESS, type DeliveryEvent, type DeliveryHost, type DeliveryRun }
 import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
-import { AgentRunTurn, AgentTurnCard, chatWorkItems, elapsed } from './AgentTurn'
+import { AgentRunTurn, AgentTurnCard, TurnLogo, chatWorkItems, elapsed } from './AgentTurn'
 import { stepInWords } from './agentActivity'
-import { ConnectorLogo } from './ConnectorLogo'
 import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
 import '../styles/teamView.css'
@@ -91,7 +90,7 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
     <div className="ambio-team__task-head">
       <button type="button" className="ambio-team__task-toggle" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={() => setOpen(!open)}>
         <Chevron expanded={open} size={10} />
-        {doing && <ConnectorLogo clientId={doing.client} className="ambio-team__logo" />}
+        {doing && <TurnLogo clientId={doing.client} className="ambio-team__logo" />}
         <span className="ambio-team__role">{task.roleName}</span>
         <strong>{task.title}</strong>
         {/* Working, the row says what the agent is doing and for how long, and its edge moves; done, a tick and the time it took. */}

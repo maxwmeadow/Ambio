@@ -20,11 +20,6 @@ const marks: Record<ConnectorMark, string> = { claude, claudeCode, codex, copilo
  * A client's product mark. `onDark` is for dark chrome: Ambio's own mark is
  * reversed and black marks are drawn light (`data-mono`).
  */
-/** Whether Ambio has a logo for this client. */
-export function hasConnectorLogo(clientId: string): boolean {
-  return clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId.startsWith('chat:') || !!(CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
-}
-
 export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
   const isAmbio = clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId.startsWith('chat:')

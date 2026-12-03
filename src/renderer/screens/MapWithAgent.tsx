@@ -369,7 +369,7 @@ export function MappingActivity({
           following.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60
         }}
       >
-        <AgentTurnCard agent={label} working={state === 'working'} startedAt={startTime}
+        <AgentTurnCard agent={label} clientId={run.kind === 'chat' ? 'ambio-chat' : run.hostId} working={state === 'working'} startedAt={startTime}
           lastAt={attempt?.submittedAt ?? (state === 'done' ? attempt?.endedAt : undefined) ?? lastAt}
           items={items} rootPath={rootPath} answer={answer} mapLinks={false} />
       </div>
