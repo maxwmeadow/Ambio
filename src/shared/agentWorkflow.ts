@@ -3,8 +3,16 @@
  * Ambio chat's system prompt and the project rule file of agents that need
  * one. Keep it short; how to use each tool belongs in that tool's description
  * (DECISIONS 2026-11-18).
+ *
+ * The first line is all some clients show before the agent loads the tools:
+ * Codex lists each MCP server by the first line of its instructions, cut near
+ * 247 characters, and never loads a server it cannot tell is relevant. Keep it
+ * a plain sentence that names what Ambio covers (AGENT_SUMMARY_LIMIT).
  */
-export const AGENT_GUIDE = `## Ambio
+export const AGENT_SUMMARY = "Ambio is this project's live architecture map, which the person you work with watches: systems and their files, the Unsorted bin, dependencies, infrastructure, sheets. Use it for any request about systems, the map or architecture."
+export const AGENT_SUMMARY_LIMIT = 240
+
+export const AGENT_GUIDE = `${AGENT_SUMMARY}
 
 Ambio keeps a map of this project's architecture: its systems, how they depend on each other, and the infrastructure the code uses (databases, queues, external APIs and so on). The person you are working with watches this map.
 
