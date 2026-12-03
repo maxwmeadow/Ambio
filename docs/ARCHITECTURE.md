@@ -112,11 +112,15 @@ available, and relocating the imported map before the daemon reconciles its
 files. `npm run build:tutorial` uses a private daemon to index and seed the
 sample, then exports the map with
 machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
-stops. `TourCard` spotlights surfaces marked `data-tutorial-target`, limits
+stops. Harbor stays registered for the workbench and daemon, while recent
+project queries and menus exclude its bundled project ID. `TourCard` spotlights surfaces marked `data-tutorial-target`, limits
 pointer and keyboard input to lesson actions, and keeps its guidance visible
 alongside project Search and Code. Search uses its normal index and limits
 navigation to the practice symbol. `tourDemos.ts` opens and cleans up examples
-in sequence. The first-run curtain can skip Harbor installation, and the
+in sequence. The Code and terminal lesson waits for the terminal sidebar
+layout to settle before switching away. Harbor’s shell ends when its
+sidebar closes so it releases the sample folder before a reset. The Branches
+and Investigations lessons share a card position where the popover fits beside it. The first-run curtain can skip Harbor installation, and the
 tour keeps Exit tour available. The Floor’s native drag and drop limits the
 receipts.ts exercise to the designated file and destination, using ordinary
 placement and meaning edits. `useTutorialChat` feeds a local turn to the

@@ -6,6 +6,8 @@
 // Openers and their undos run strictly one after another (a queue): paging
 // quickly back and forth must never let one stop record another stop's sheet
 // or panel as "what was open before", or undo out of order.
+import { flushSync } from 'react-dom'
+import { CLOSE_TERMINAL_PANEL } from './WorkbenchSidebars'
 import { TUTORIAL_CHECKOUT_FILES, TUTORIAL_MOVE, TUTORIAL_SHEETS, type TourDemo } from '../../shared/tutorial'
 import { emitCommand } from '../app/commands'
 import { useConversationPreferences } from '../store/conversationPreferences'
@@ -65,12 +67,12 @@ async function open(demo: TourDemo): Promise<ShownDemo> {
   }
 }
 
-async function waitForAgentLayout() {
+async function waitForSidebarLayout() {
   const frame = () => new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
   await frame(); await frame()
   const workbench = document.querySelector('.ambio-project-workbench')
   await Promise.allSettled(workbench?.getAnimations().map(animation => animation.finished) ?? [])
-  // Let the canvas apply the sidebar’s last width change before fitting.
+  // Let the canvas apply the sidebar’s last width change before measuring the next view.
   await frame(); await frame()
 }
 
@@ -145,7 +147,7 @@ async function openBuildConversation(): Promise<ShownDemo> {
   const undoSheets = await showOnly(workspaceId, null)
   emitCommand('agent.message')
   useConversationPreferences.setState({ requested: { workspaceId, threadId: message.threadId ?? message.id } })
-  await waitForAgentLayout()
+  await waitForSidebarLayout()
   return {
     undo: async () => {
       window.dispatchEvent(new Event(CLOSE_AGENT_PANEL))
@@ -161,7 +163,7 @@ async function showPracticeAgent(): Promise<ShownDemo> {
   emitCommand('agent.message')
   window.dispatchEvent(new Event('ambio:tour-clear-selection'))
   window.dispatchEvent(new CustomEvent('ambio:tour-depth', { detail: 3 }))
-  await waitForAgentLayout()
+  await waitForSidebarLayout()
   const files = useGraphStore.getState().files
   const nodes = files.filter(file => TUTORIAL_CHECKOUT_FILES.some(path => path === file.relPath))
   window.dispatchEvent(new CustomEvent('ambio:tour-fit', {
@@ -249,21 +251,39 @@ async function showInfrastructure(): Promise<ShownDemo> {
   return { undo: async () => { useGraphStore.getState().setInfraSidebarOpen(false) } }
 }
 
+async function closeTutorialTerminal() {
+  if (!document.querySelector('.ambio-workbench-sidebar[data-sidebar="terminal"]:not([hidden])')) return
+  window.dispatchEvent(new Event(CLOSE_TERMINAL_PANEL))
+  await waitForSidebarLayout()
+}
+
 async function showCodeEditor(): Promise<ShownDemo> {
   const workspaceId = workspace()
   const editor = useSourcePreviewStore.getState()
   if (!workspaceId) return { undo: nothing, missing: true }
-  if (editor.visible && editor.workspaceId === workspaceId) return { undo: nothing }
-  const pricing = useGraphStore.getState().files.find(file => file.relPath === 'src/orders/pricing.ts')
-  if (pricing) editor.open({ fileId: pricing.id, workspaceId, name: 'pricing.ts', wholeFile: true, lineStart: 1, lineEnd: 1 })
-  else editor.showEditor(workspaceId)
-  return { undo: async () => { useSourcePreviewStore.getState().hide() } }
+  const wasShowing = editor.visible && editor.workspaceId === workspaceId
+  if (!wasShowing) {
+    const pricing = useGraphStore.getState().files.find(file => file.relPath === 'src/orders/pricing.ts')
+    if (pricing) editor.open({ fileId: pricing.id, workspaceId, name: 'pricing.ts', wholeFile: true, lineStart: 1, lineEnd: 1 })
+    else editor.showEditor(workspaceId)
+  }
+  return { undo: async () => {
+    if (workspaceId !== workspace()) return
+    await closeTutorialTerminal()
+    if (!wasShowing && workspaceId === workspace()) flushSync(() => useSourcePreviewStore.getState().hide())
+  } }
 }
 
 /** The saved investigations list, opened and closed by its own toggle command. */
 async function showInvestigations(): Promise<ShownDemo> {
   const isOpen = () => document.querySelector('[data-tutorial-target="investigations-menu"]') !== null
-  if (isOpen()) return { undo: nothing }
-  emitCommand('investigation.browse')
-  return { undo: async () => { if (isOpen()) emitCommand('investigation.browse') } }
+  const workspaceId = workspace()
+  await closeTutorialTerminal()
+  if (!workspaceId || workspaceId !== workspace()) return { undo: nothing }
+  // The toolbar's Investigations trigger is mounted on the Map.
+  const editor = useSourcePreviewStore.getState()
+  if (editor.visible && editor.workspaceId === workspaceId) flushSync(editor.hide)
+  if (!isOpen()) flushSync(() => emitCommand('investigation.browse'))
+  // Commit the popover's removal before the next lesson measures its spotlight.
+  return { undo: async () => { if (isOpen()) flushSync(() => emitCommand('investigation.browse')) } }
 }

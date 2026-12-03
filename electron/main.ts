@@ -231,8 +231,12 @@ function saveRecentProjects(projects: ProjectConfig[]): void {
   if (app.isReady()) refreshApplicationMenu()
 }
 
+function userProjects(): ProjectConfig[] {
+  return loadRecentProjects().filter(project => project.id !== TUTORIAL_PROJECT_ID)
+}
+
 function recentForMenu(): Array<{ id: string; name: string; rootPath: string }> {
-  return loadRecentProjects()
+  return userProjects()
     .filter(project => !project.hiddenFromRecents)
     .sort((left, right) => (right.openedAt ?? 0) - (left.openedAt ?? 0))
     .slice(0, 10)
@@ -1332,7 +1336,8 @@ function setupIPC(): void {
       throw new Error('Choose or import the project folder first.')
     }
     // Opening a project is the clearest signal it is recent again.
-    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: false })
+    const isTutorial = registered.id === TUTORIAL_PROJECT_ID
+    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: isTutorial })
     upsertRecentProject(currentConfig)
     fs.mkdirSync(DATA_DIR, { recursive: true })
     fs.writeFileSync(
@@ -1343,7 +1348,9 @@ function setupIPC(): void {
     // daemon does not support the old open:project stdin command.
     activeProject = currentConfig
     // The OS recent list (macOS Recent Items, Windows recent documents).
-    try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    if (!isTutorial) {
+      try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    }
     return currentConfig
   })
 
@@ -1571,9 +1578,9 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:list-recent', () => Promise.all(userProjects().map(readRecentProjectDiskState)))
   ipcMain.handle('project:get-recent', (_event, projectId: string) => {
-    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    const project = userProjects().find(candidate => candidate.id === projectId)
     return project ? readRecentProjectDiskState(project) : null
   })
 

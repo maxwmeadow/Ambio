@@ -47,7 +47,7 @@ export async function openTutorialProject(install: TutorialInstall, fresh = fals
   }
   const existing = install.existing
   const installed = existing && resolve(existing.rootPath) === destination && fs.existsSync(destination)
-  if (installed && !fresh) return { project: install.register({ ...existing, hiddenFromRecents: false, openedAt: Date.now() }), installed: false }
+  if (installed && !fresh) return { project: install.register({ ...existing, hiddenFromRecents: true, openedAt: Date.now() }), installed: false }
 
   // A map left by an earlier install is replaced outright.
   if (existing || fresh) await install.removeMap()
@@ -73,6 +73,7 @@ export async function openTutorialProject(install: TutorialInstall, fresh = fals
   const config = importedProjectConfig({ ...manifest, name: 'Harbor' }, install.destination)
   const project = install.register({
     ...config,
+    hiddenFromRecents: true,
     // Finished setup, as if the person had mapped and reviewed it.
     sourceBoundariesReviewedAt: config.sourceBoundariesReviewedAt ?? Date.now(),
     setupStartedAt: config.setupStartedAt ?? Date.now(),

@@ -299,6 +299,10 @@ in the app as "What's New" after updating, so write it for users.
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
 
+- Harbor opens through Getting Started and stays out of project lists.
+- The Getting Started guide stays in place between Branches and
+  Investigations. Going back from Code and terminal closes the terminal
+  sidebar before Investigations opens.
 - If Terminal fails to load, its sidebar shows the error and can be closed so
   the workspace and Getting Started tour stay available.
 - The Tutorial cursor label uses the Ambio logo during the practice conversation.

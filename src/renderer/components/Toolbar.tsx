@@ -19,7 +19,7 @@ import { SessionStrip, CLOSE_AGENT_PANEL } from './SessionStrip'
 import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
-import { useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
+import { CLOSE_TERMINAL_PANEL, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
@@ -48,7 +48,8 @@ export function Toolbar({
   const setPlacingNote = useGraphStore(s => s.setPlacingNote)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
-  const tutorialStop = useTutorialStore(state => workspaceId === TUTORIAL_PROJECT_ID && state.open ? TOUR_STOPS[state.stop] : undefined)
+  const tutorialProject = workspaceId === TUTORIAL_PROJECT_ID
+  const tutorialStop = useTutorialStore(state => tutorialProject && state.open ? TOUR_STOPS[state.stop] : undefined)
   const tutorialAgent = tutorialStop?.practice === 'agent'
   const projectName = useGraphStore(s => s.currentProject?.name)
   const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars()
@@ -59,8 +60,12 @@ export function Toolbar({
   useEffect(() => {
     const close = () => setOpen('agent', false)
     window.addEventListener(CLOSE_AGENT_PANEL, close)
-    return () => window.removeEventListener(CLOSE_AGENT_PANEL, close)
-  }, [setOpen])
+    window.addEventListener(CLOSE_TERMINAL_PANEL, closeTerminal)
+    return () => {
+      window.removeEventListener(CLOSE_AGENT_PANEL, close)
+      window.removeEventListener(CLOSE_TERMINAL_PANEL, closeTerminal)
+    }
+  }, [closeTerminal, setOpen])
   const queuedMsgs = useConversationPreferences(s => s.attention[workspaceId] ?? 0)
 
   useEffect(() => {
@@ -77,7 +82,9 @@ export function Toolbar({
   useCommandHandlers(covered ? {} : {
     'view.map': () => useSourcePreviewStore.getState().hide(),
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
-    'view.terminal': () => setOpen('terminal'),
+    'view.terminal': () => {
+      if (!tutorialStop || tutorialStop.id === 'tools') setOpen('terminal')
+    },
     'view.fitView': () => fitView({ padding: 0.15, duration: 850 }),
     // Frames what is selected; with nothing selected it frames the inspected node.
     'view.zoomSelection': () => {
@@ -238,8 +245,9 @@ export function Toolbar({
             {visible => sidebar === 'agent'
               ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent} tutorial={tutorialAgent}
                   onManageConnections={onManageAgentConnections} resize={resize} />
-              : terminalMounted && <ErrorBoundary resetKey={workspaceId} fallback={
-                  <aside className="ambio-terminal" aria-label="Terminal" hidden={!visible}>
+              // Harbor's practice shell must release the sample folder when the panel closes.
+              : (tutorialProject ? visible : terminalMounted) && <ErrorBoundary resetKey={workspaceId} fallback={
+                  <aside className="ambio-terminal" aria-label="Terminal" data-tutorial-target="terminal-panel" hidden={!visible}>
                     <header className="ambio-workbench-sidebar__header ambio-terminal__header">
                       <div className="ambio-terminal__tabs"><span className="ambio-terminal__idle">Terminal</span></div>
                       <div className="ambio-terminal__actions">

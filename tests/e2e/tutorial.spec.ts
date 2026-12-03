@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
-import { TOUR_STOPS, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
+import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
 
 // The first time anyone opens Ambio: no projects, no agent, a real archd.
 // Ambio installs Harbor, the tutorial project, and offers the tour. Every
@@ -330,8 +330,23 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await captureWindow('12a-source-control')
     await page.keyboard.press('Escape')
     await expect(title).toHaveText('Branches and worktrees')
+    const branchesCard = (await tour.boundingBox())!
+    const mapBeforeInvestigations = await viewport()
+    const mapGuide = await tour.elementHandle()
+    const investigations = page.getByRole('dialog', { name: 'Saved investigations' })
+    const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
     await next(); await at('investigations')
-    await page.getByRole('dialog', { name: 'Saved investigations' }).getByRole('button', { name: /Checkout total off by a cent/ }).first().click()
+    expect((await tour.boundingBox())!.x).toBe(branchesCard.x)
+    expect((await tour.boundingBox())!.y).toBe(branchesCard.y)
+    await expect(terminal).toBeHidden()
+    await tour.getByRole('button', { name: 'Back' }).click()
+    await expect(title).toHaveText('Branches and worktrees')
+    await expect(investigations).toHaveCount(0)
+    expect(await mapGuide!.evaluate(node => node.isConnected)).toBe(true)
+    expect(await viewport()).toBe(mapBeforeInvestigations)
+    await next()
+    await expect(title).toHaveText('Investigations')
+    await investigations.getByRole('button', { name: /^Checkout total off by a cent/ }).click()
     const exitReplay = page.getByRole('button', { name: 'Exit replay' })
     await expect(exitReplay).toBeVisible()
     await expect(tour).toHaveCount(0)
@@ -342,17 +357,24 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
       await expect(page.locator('[data-tutorial-target="code-editor"]')).toContainText('priceLines')
     })
     await page.getByRole('button', { name: 'Terminal', exact: true }).click()
-    const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
     await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15_000 })
     const screen = terminal.locator('.ambio-terminal__screen:not([hidden])')
     await screen.locator('textarea').focus()
     await page.keyboard.type(`node -e "console.log('HARBOR_' + 'TERMINAL_READY')"`)
     await page.keyboard.press('Enter')
     await expect(screen).toContainText('HARBOR_TERMINAL_READY', { timeout: 15_000 })
-    await expect(page.getByRole('button', { name: 'Exit tour' })).toBeVisible()
-    await captureWindow('14a-terminal')
-    await terminal.getByRole('button', { name: 'Hide terminal' }).click()
     await expect(title).toHaveText('Code and terminal')
+    await expect(tour.getByRole('button', { name: 'Exit tour' })).toBeVisible()
+    await capture('14a-terminal')
+    await tour.getByRole('button', { name: 'Back' }).click()
+    await expect(title).toHaveText('Investigations')
+    await expect(investigations).toBeVisible()
+    await expect(page.locator('.ambio-terminal')).toHaveCount(0)
+    await expect(page.locator('.ambio-workbench-sidebars')).toHaveCSS('width', '0px')
+    await capture('13b-return-from-terminal')
+    await next()
+    await expect(title).toHaveText('Code and terminal')
+    await expect(terminal).toBeHidden()
     await next(); await at('notes', async () => {
       await expect(page.locator('.react-flow__node').filter({ hasText: 'Start here.' })).toBeInViewport()
     })
@@ -362,10 +384,24 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await tour.getByRole('button', { name: 'Done' }).click()
     await expect(page.getByRole('button', { name: 'Switch project, Harbor' })).toHaveCount(0, { timeout: 15_000 })
     if (compact) await launcher.scrollIntoViewIfNeeded()
+    await expect(launcher).toBeVisible()
+    const listProjects = () => page.evaluate(() => window.ambio.listRecentProjects())
+    expect(await listProjects()).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: TUTORIAL_PROJECT_ID })]))
+    // Older builds persisted Harbor as an ordinary visible recent entry.
+    await page.evaluate(id => window.ambio.setProjectHidden(id, false), TUTORIAL_PROJECT_ID)
+    expect(await listProjects()).not.toEqual(expect.arrayContaining([expect.objectContaining({ id: TUTORIAL_PROJECT_ID })]))
+    expect(await page.evaluate(id => window.ambio.getRecentProject(id), TUTORIAL_PROJECT_ID)).toBeNull()
+    await expect(page.locator('.ambio-launcher').getByText('Harbor', { exact: true })).toHaveCount(0)
     await capture('17-done')
     // Reset is a true reinstall, including completed practice and edited sample data.
     if (process.platform !== 'darwin') {
-      await page.getByRole('menuitem', { name: 'Help', exact: true }).click()
+      const help = page.getByRole('menuitem', { name: 'Help', exact: true })
+      await help.click()
+      await page.getByRole('menuitem', { name: 'Getting Started', exact: true }).click()
+      await expect(title).toHaveText('The Floor', { timeout: 30_000 })
+      await tour.getByRole('button', { name: 'Exit tour' }).click()
+      await expect(launcher).toBeVisible()
+      await help.click()
       await page.getByRole('menuitem', { name: 'Start Tutorial Over' }).click()
       await expect(title).toHaveText('The Floor', { timeout: 30_000 })
       await tour.getByRole('button', { name: `1 of ${TOUR_STOPS.length}` }).click()

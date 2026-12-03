@@ -1,6 +1,8 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PANEL_EXIT_MS, usePresence } from './ui/usePresence'
 
+export const CLOSE_TERMINAL_PANEL = 'ambio:close-terminal-panel'
+
 type Sidebar = 'agent' | 'terminal'
 type Widths = Record<Sidebar, number>
 

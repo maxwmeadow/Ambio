@@ -227,7 +227,7 @@ export const TOUR_STOPS: readonly TourStop[] = [
       'Terminal ({view.terminal}) opens a shell beside the workspace. Documents ({view.documents}) opens the project’s Markdown files.',
     ],
     targets: ['code-editor', 'code'],
-    also: ['terminal'],
+    also: ['terminal', 'terminal-panel'],
     shortcuts: ['view.terminal', 'view.documents'],
     demo: 'code-editor',
   },

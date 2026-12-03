@@ -1293,6 +1293,7 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   shows in between. It is never a lane notice, which was too easy to miss. Help →
   Getting Started opens Harbor and the tour from anywhere, where it was left
   or from the start once finished; Start Tutorial Over reinstalls Harbor.
+  Harbor stays out of recent project lists and the project switcher.
   Finishing or closing the tour leaves Harbor for the launcher, and opening
   another project ends it. (Max, 2026-11-16.)
 - Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
@@ -1306,7 +1307,10 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   opens. Both lessons keep the tour card visible and spotlight Map for the
   return to the Floor. Other lessons may step aside for a surface they ask
   the person to open, such as investigation replay. A failed Terminal load
-  leaves Code and Exit tour available. Hiding Terminal returns to the lesson.
+  leaves Code and Exit tour available. The Code and terminal lesson keeps
+  the guide available while the terminal is open, then closes the terminal
+  and settles the layout before the next lesson appears. The practice shell
+  ends when its sidebar closes.
 - The file move, practice message and Refunds approval hold Next until the
   exercise completes. The native file drag and drop can reassign receipts.ts
   to Notifications. An invalid drop restores its original placement and asks
@@ -1327,7 +1331,9 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   spotlight in place. The source lesson adds a ring when pricing.ts is visible.
   For a new surface, the existing spotlight and card stay in place while the
   app readies the example and holds input. Then the card and spotlight update
-  together. Exit remains available throughout.
+  together. Branches and Investigations keep the same card position when
+  the popover fits beside it. Back closes the popover without moving the map.
+  Exit remains available throughout.
 - The card sits beside its target; for the map, in the first corner at the
   window's left edge that covers nothing else the stop lights (the proposal
   stop lights the sheet and To review together). It is dark graphite with a

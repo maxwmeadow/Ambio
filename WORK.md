@@ -530,6 +530,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-03 `tutorial-transitions-and-recents` Kept the guide fixed between Branches and Investigations, closed Terminal before leaving its lesson, and kept Harbor out of project discovery lists while retaining the tutorial entry points. (`claude/tutorial-tour`)
+
 - 2026-12-03 `terminal-load-recovery` Kept Terminal bundle failures inside the sidebar and covered opening a real shell and recovering from a missing bundle in the Harbor tour. (`claude/tutorial-tour`)
 
 - 2026-12-03 `tutorial-cursor-mark` Used the Ambio mark in the Tutorial cursor label during the practice conversation. (`claude/tutorial-tour`)

@@ -271,6 +271,11 @@ function searchCardPosition(search: Box, height: number) {
 }
 
 function stopCardPosition(stop: TourStop, target: Box | null, holes: Box[], height: number) {
+  // These lessons share an anchor as long as the investigations popover fits beside it.
+  if (stop.id === 'branches' || (stop.id === 'investigations' && target && target.left >= MARGIN + cardWidth() + GAP)) {
+    const toolbarBottom = document.querySelector('.ambio-toolbar')?.getBoundingClientRect().bottom ?? 82
+    return { left: MARGIN, top: toolbarBottom + 8 }
+  }
   if (stop.practice === 'approve') return { left: MARGIN, top: (target?.top ?? 82) + 22 }
   if (stop.practice === 'move-file' || stop.practice === 'agent' || stop.id === 'compare') {
     return { left: MARGIN, top: Math.max(MARGIN, window.innerHeight - height - 24) }
@@ -456,6 +461,7 @@ export function TourCard() {
         if (event.key === 'Tab') (card.current?.querySelector<HTMLElement>('[data-tour-exit]') ?? floatingExit.current)?.focus()
         event.preventDefault(); event.stopPropagation(); return
       }
+      if (step.id === 'tools' && inLit && target instanceof Element && target.closest('.ambio-terminal__screen')) return
       const plain = !event.ctrlKey && !event.metaKey && !event.altKey
       if (event.key === 'Tab') {
         const { target: spotlit, lit } = live.current
@@ -557,7 +563,7 @@ export function TourCard() {
   })
 
   // The card takes focus when it appears, so Next is one key away.
-  useEffect(() => { if (showing && !changing) card.current?.focus() }, [showing, changing, presentedIndex])
+  useEffect(() => { if (showing && !changing) card.current?.focus({ preventScroll: true }) }, [showing, changing, presentedIndex])
   // The window controls dim with the rest, unless a window is in front.
   const dimmed = showing || welcome
   useEffect(() => {

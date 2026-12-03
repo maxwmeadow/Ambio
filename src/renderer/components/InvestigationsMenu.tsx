@@ -138,7 +138,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
 
   useLayoutEffect(() => {
     if (!open) return
-    menuRef.current?.focus()
+    menuRef.current?.focus({ preventScroll: true })
     updatePosition()
     window.addEventListener('resize', updatePosition)
     window.addEventListener('scroll', updatePosition, true)
