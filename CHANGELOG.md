@@ -299,6 +299,8 @@ in the app as "What's New" after updating, so write it for users.
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
 
+- If Terminal fails to load, its sidebar shows the error and can be closed so
+  the workspace and Getting Started tour stay available.
 - The Tutorial cursor label uses the Ambio logo during the practice conversation.
 - Getting Started preserves the Floor camera between the first two lessons,
   supports keyboard panning, and opens centered Search with the guided result

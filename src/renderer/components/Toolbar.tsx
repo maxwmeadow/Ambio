@@ -26,6 +26,7 @@ import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { useTutorialStore } from '../store/tutorialStore'
 import { TUTORIAL_PROJECT_ID, TOUR_STOPS } from '../../shared/tutorial'
 import { useHistoryStore } from '../store/historyStore'
+import '../styles/terminal.css'
 
 const TerminalPanel = lazy(() => import('./TerminalPanel'))
 
@@ -237,10 +238,24 @@ export function Toolbar({
             {visible => sidebar === 'agent'
               ? <SendToAgentDialog key={workspaceId} isOpen={agentOpen} visible={visible} onClose={closeAgent} tutorial={tutorialAgent}
                   onManageConnections={onManageAgentConnections} resize={resize} />
-              : terminalMounted && <Suspense fallback={null}>
-                  <TerminalPanel key={workspaceId} workspaceId={workspaceId} open={terminalOpen} visible={visible}
-                    resize={resize} onClose={closeTerminal} />
-                </Suspense>}
+              : terminalMounted && <ErrorBoundary resetKey={workspaceId} fallback={
+                  <aside className="ambio-terminal" aria-label="Terminal" hidden={!visible}>
+                    <header className="ambio-workbench-sidebar__header ambio-terminal__header">
+                      <div className="ambio-terminal__tabs"><span className="ambio-terminal__idle">Terminal</span></div>
+                      <div className="ambio-terminal__actions">
+                        <button type="button" className="ambio-workbench-sidebar__action" aria-label="Hide terminal" onClick={closeTerminal}>
+                          <InboxIcon name="close" />
+                        </button>
+                      </div>
+                    </header>
+                    <p role="alert" className="ambio-terminal__error">Terminal could not open. Restart Ambio and try again.</p>
+                  </aside>
+                }>
+                  <Suspense fallback={null}>
+                    <TerminalPanel key={workspaceId} workspaceId={workspaceId} open={terminalOpen} visible={visible}
+                      resize={resize} onClose={closeTerminal} />
+                  </Suspense>
+                </ErrorBoundary>}
           </WorkbenchSidebar>
         })}
       </div>

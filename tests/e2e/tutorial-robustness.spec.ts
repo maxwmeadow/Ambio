@@ -7,7 +7,7 @@ import { TOUR_STOPS } from '../../src/shared/tutorial'
 
 // People will try to break the tour. Each check here does something a person
 // would do that is not "press Next", and expects the tour to stay whole.
-test('the tour survives being poked at: links, windows, fast paging, menus and a changed Harbor', async () => {
+test('the tour survives being poked at: links, windows, fast paging, menus and a changed Harbor', async ({}, testInfo) => {
   test.setTimeout(300_000)
   const home = mkdtempSync(join(tmpdir(), 'ambio-tutorial-break-'))
   const appData = join(home, 'AppData', 'Roaming')
@@ -50,6 +50,26 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     const menu = page.locator('.ambio-context-menu')
     await expect(menu).toHaveCount(0)
     await whole('floor')
+
+    // Simulate a preview rebuilt while the tour is still using the previous terminal bundle.
+    await goTo('tools')
+    await app.evaluate(({ session }) => {
+      session.defaultSession.webRequest.onBeforeRequest({ urls: ['file:///*'] }, ({ url }, reply) => {
+        reply({ cancel: /\/TerminalPanel-[^/]+\.js$/.test(url) })
+      })
+    })
+    try {
+      await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+      const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
+      await expect(terminal.getByRole('alert')).toContainText('Terminal could not open')
+      await expect(page.locator('[data-tutorial-target="code-editor"]')).toContainText('priceLines')
+      await expect(page.getByRole('button', { name: 'Exit tour' })).toBeVisible()
+      await page.screenshot({ path: testInfo.outputPath('terminal-load-failure.png') })
+      await terminal.getByRole('button', { name: 'Hide terminal' }).click()
+      await whole('tools')
+    } finally {
+      await app.evaluate(({ session }) => session.defaultSession.webRequest.onBeforeRequest(null))
+    }
 
     // The saved build opens in the real conversation panel.
     await goTo('compare')

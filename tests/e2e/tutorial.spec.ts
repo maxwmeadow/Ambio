@@ -341,6 +341,18 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
     await next(); await at('tools', async () => {
       await expect(page.locator('[data-tutorial-target="code-editor"]')).toContainText('priceLines')
     })
+    await page.getByRole('button', { name: 'Terminal', exact: true }).click()
+    const terminal = page.getByRole('complementary', { name: 'Terminal', exact: true })
+    await expect(terminal.getByRole('tab')).toHaveCount(1, { timeout: 15_000 })
+    const screen = terminal.locator('.ambio-terminal__screen:not([hidden])')
+    await screen.locator('textarea').focus()
+    await page.keyboard.type(`node -e "console.log('HARBOR_' + 'TERMINAL_READY')"`)
+    await page.keyboard.press('Enter')
+    await expect(screen).toContainText('HARBOR_TERMINAL_READY', { timeout: 15_000 })
+    await expect(page.getByRole('button', { name: 'Exit tour' })).toBeVisible()
+    await captureWindow('14a-terminal')
+    await terminal.getByRole('button', { name: 'Hide terminal' }).click()
+    await expect(title).toHaveText('Code and terminal')
     await next(); await at('notes', async () => {
       await expect(page.locator('.react-flow__node').filter({ hasText: 'Start here.' })).toBeInViewport()
     })

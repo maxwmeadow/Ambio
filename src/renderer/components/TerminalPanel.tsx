@@ -8,7 +8,6 @@ import type { TerminalProfile } from '../../shared/terminal'
 import { commandForKey } from '../../shared/appMenu'
 import { currentPlatform } from '../app/commands'
 import '@xterm/xterm/css/xterm.css'
-import '../styles/terminal.css'
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 

@@ -530,6 +530,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-03 `terminal-load-recovery` Kept Terminal bundle failures inside the sidebar and covered opening a real shell and recovering from a missing bundle in the Harbor tour. (`claude/tutorial-tour`)
+
 - 2026-12-03 `tutorial-cursor-mark` Used the Ambio mark in the Tutorial cursor label during the practice conversation. (`claude/tutorial-tour`)
 
 - 2026-12-02 `tutorial-native-lessons` Kept the camera and spotlight between the opening lessons, restored keyboard pan, enabled the partial Search match, moved the practice turn into Agent Inbox with native file activity, and showed the built Loyalty system beside its original plan and comparison. (`claude/tutorial-tour`)

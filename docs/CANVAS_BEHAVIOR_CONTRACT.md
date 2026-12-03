@@ -1305,7 +1305,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   in orderService.ts as soon as it appears, and tells the person what they are viewing once Code
   opens. Both lessons keep the tour card visible and spotlight Map for the
   return to the Floor. Other lessons may step aside for a surface they ask
-  the person to open, such as investigation replay.
+  the person to open, such as investigation replay. A failed Terminal load
+  leaves Code and Exit tour available. Hiding Terminal returns to the lesson.
 - The file move, practice message and Refunds approval hold Next until the
   exercise completes. The native file drag and drop can reassign receipts.ts
   to Notifications. An invalid drop restores its original placement and asks

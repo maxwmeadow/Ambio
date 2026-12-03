@@ -140,7 +140,9 @@ recording, starting, saving or offering the saved capture for replay.
 
 ## Integrated terminals
 
-`TerminalPanel` is lazy-loaded from the toolbar. `useWorkbenchSidebars` owns
+`TerminalPanel` is lazy-loaded from the toolbar. A sidebar error boundary keeps
+load and render failures inside Terminal, where it can still be hidden.
+`useWorkbenchSidebars` owns
 the open state, order, displayed widths and persisted preferences of both
 right sidebars. The separate `ambio:workbench-agent-width` and
 `ambio:workbench-terminal-width` keys carry forward the previous shared width.
