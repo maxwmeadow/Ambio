@@ -1955,6 +1955,8 @@ a { color: var(--accent); text-decoration: none; }
   filter: brightness(1.11);
   box-shadow: inset 0 1px #ffffff52, 0 2px 4px #263c328c;
 }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__rail { opacity: 0.45; }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__thumb { opacity: 0.78; }
 .ambio-canvas-view input {
   writing-mode: vertical-lr;
   position: absolute;
@@ -1966,6 +1968,7 @@ a { color: var(--accent); text-decoration: none; }
   touch-action: none;
   cursor: ns-resize;
 }
+.ambio-canvas-view input:disabled { cursor: default; }
 .ambio-canvas-view__fader:has(input:focus-visible) .ambio-canvas-view__thumb {
   outline: 2px solid var(--view-ink);
   outline-offset: 2px;

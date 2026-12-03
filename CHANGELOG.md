@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The canvas nesting depth control now appears on new and flat maps locked to
+  Auto rather than hiding until nested items exist.
 - Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing
   a Windows Terminal window on Windows, and updated Antigravity usage checks to
   use `agy usage --json`.

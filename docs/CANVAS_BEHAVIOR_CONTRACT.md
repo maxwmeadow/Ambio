@@ -251,6 +251,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
 - The view control beside the minimap matches its height on the Floor and
   sheets. The depth rail sits above the Fit icon. Fit also works in flat
   scenes and leaves the chosen depth in place.
+  When the loaded scene has no nesting (such as an empty map or a flat scene),
+  the depth rail still appears above Fit with only the Auto toggle, disabled so
+  it cannot be switched.
   Equally spaced ticks of equal weight and opacity scroll past the centered
   level badge. Near either end the ticks stop scrolling and the badge moves
   to the edge of the rail, with Auto at the top and the deepest level at the bottom.

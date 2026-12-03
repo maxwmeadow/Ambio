@@ -922,6 +922,46 @@ test('scrolls equally spaced depth ticks and commits only the destination of a f
   await expect(fit).toBeVisible()
 })
 
+test('shows a locked Auto-only depth slider on an empty map until nested items appear', async () => {
+  await page.evaluate(() => (window as any).__ambioGraphStore.getState().applySnapshot({
+    workspaceId: 'demo',
+    systems: [],
+    files: [],
+    dependencies: [],
+    infraNodes: [],
+    floorLayouts: [],
+  }))
+  const controls = page.getByRole('group', { name: 'Canvas view' })
+  const fader = controls.locator('.ambio-canvas-view__fader')
+  const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
+  const thumb = controls.locator('.ambio-canvas-view__thumb')
+  await expect(fader).toBeVisible()
+  await expect(fader).toHaveAttribute('data-locked', 'true')
+  await expect(depth).toBeDisabled()
+  await expect(depth).toHaveAttribute('min', '-1')
+  await expect(depth).toHaveAttribute('max', '-1')
+  await expect(depth).toHaveValue('-1')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Auto (follow zoom)')
+  await expect(thumb).toHaveText('Auto')
+
+  const box = (await fader.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height - 6, { steps: 4 })
+  await page.mouse.up()
+  await page.mouse.wheel(0, 120)
+  await expect(depth).toHaveValue('-1')
+  await expect(thumb).toHaveText('Auto')
+
+  const nested = canvasScaleFixture({ entities: 12, visibleSystems: 3, depth: 2 })
+  await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), nested)
+  await expect(fader).toHaveAttribute('data-locked', 'false')
+  await expect(depth).toBeEnabled()
+  await expect(depth).toHaveAttribute('max', '2')
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+})
+
 test('keeps distant subtrees out of Flow when revealing loaded nesting', async () => {
   const snapshot = canvasScaleFixture({ entities: 7000, visibleSystems: 3, depth: 3 })
   await page.evaluate(value => (window as any).__ambioGraphStore.getState().applySnapshot(value), snapshot)

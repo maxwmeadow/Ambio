@@ -1809,7 +1809,8 @@ and stays active whenever the Depth fader is set to a fixed level.
 `canvas/semanticZoom.ts` caches ancestry order and reveal/detail thresholds per
 immutable scene array; between thresholds an easing frame performs a binary
 search and reuses the scene. Geometry/measurement edits invalidate the cache.
-The fader uses the deepest prepared descriptor for the active surface.
+The fader uses the deepest prepared descriptor for the active surface; when
+nothing is nested (`maxDepth <= 0`), it renders locked to `Auto`.
 `CanvasViewControls.tsx` keeps fractional scrolling in the control, recycling
 seven ticks. It sends whole depth levels to the canvas and defers the commit
 of a fast drag until the ruler settles. Its Fit button dispatches the existing
