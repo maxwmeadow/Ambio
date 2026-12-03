@@ -6927,7 +6927,10 @@ test('a mapping review shows systems inside the hosts the agent chose, and dropp
   const viewControls = page.locator('.ambio-review__canvas').getByRole('group', { name: 'Canvas view' })
   await expect(viewControls.getByRole('button', { name: 'Fit view' })).toBeVisible()
   // A host frame is moved like a system: dragging it moves the frame, not the camera.
+  const reviewViewport = page.locator('.ambio-review__canvas .react-flow__viewport')
+  const zoomedInTransform = await reviewViewport.getAttribute('style')
   await viewControls.getByRole('button', { name: 'Fit view' }).click()
+  await expect.poll(() => reviewViewport.getAttribute('style')).not.toBe(zoomedInTransform)
   const placed = () => railway.evaluate(node => (node as HTMLElement).style.transform)
   await expect.poll(async () => (await railway.boundingBox())?.width ?? 0).toBeLessThan(700)
   const frameAt = await placed()

@@ -697,7 +697,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const movableFile = moveDestination && movingFile?.systemId !== moveDestination ? movingFile?.id : undefined
   const pricingFile = guidedStep === 'zoom' ? files.find(file => file.relPath === TUTORIAL_PRICING_FILE)?.id : undefined
   const tutorialDrag = useRef<{ id: string; destination: string; start: Node['position'] } | null>(null)
-  const { getViewport, setViewport, getInternalNode: getFlowInternalNode, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow()
+  const { getViewport, setViewport, getNodes, getInternalNode: getFlowInternalNode, screenToFlowPosition, zoomIn, zoomOut } = useReactFlow()
   const fitView = useCanvasFitView()
   const reactFlowStore = useStoreApi()
   const [preparationRetry, setPreparationRetry] = useState(0)
@@ -964,7 +964,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   const [sheetSourceIds, setSheetSourceIds] = useState<string[]>([])
   // Review and bin canvases reuse this component; only the live Floor answers.
   useCommandHandlers({ 'map.newSheet': () => {
-    if (isolatedScene) return
+    if (isolatedScene || canvasRootRef.current?.closest('[inert]')) return
     setSheetSourceIds([...selectedIdsRef.current].filter(id => !id.startsWith('note:')))
     setSheetDialogOpen(true)
   } })
@@ -4535,21 +4535,32 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
   // also offers Fit through the same command.
   const tidyFrameRef = useRef(tidyFrame)
   tidyFrameRef.current = tidyFrame
+  const isActiveCanvas = () => !binMode && !canvasRootRef.current?.closest('[inert]')
   useCommandHandlers({
     'map.addNote': () => {
-      if (binMode || reviewMode || readOnly || isolatedScene) return
+      if (!isActiveCanvas() || reviewMode || readOnly || isolatedScene) return
       holdCameraForGesture()
       const bounds = canvasRootRef.current?.getBoundingClientRect()
       if (!bounds) return
       void canvasNotes.create(screenToFlowPosition({ x: bounds.left + bounds.width / 2 - 130, y: bounds.top + bounds.height / 2 - 90 }))
         .catch(reason => raiseFailure('canvas-note-create', 'Could not create note', reason instanceof Error ? reason.message : String(reason)))
     },
-    'view.zoomMapIn': () => { if (!binMode) void zoomIn({ duration: 180 }) },
-    'view.zoomMapOut': () => { if (!binMode) void zoomOut({ duration: 180 }) },
-    'map.tidy': () => { if (!binMode && !readOnly) void tidyFrameRef.current() },
-    'view.sheetRelationships': () => { if (!binMode && !reviewMode && overlaySheetId) useSheetView.getState().toggleRelationships() },
+    'view.fitView': () => {
+      if (isActiveCanvas()) void fitView({ padding: 0.15, duration: 850 })
+    },
+    // Frames what is selected; with nothing selected it frames the inspected node.
+    'view.zoomSelection': () => {
+      if (!isActiveCanvas()) return
+      const selected = getNodes().filter(node => node.selected).map(node => ({ id: node.id }))
+      const nodes = selected.length > 0 ? selected : selectedNodeId ? [{ id: selectedNodeId }] : []
+      if (nodes.length > 0) void fitView({ nodes, padding: 0.3, duration: 600, maxZoom: 1.6 })
+    },
+    'view.zoomMapIn': () => { if (isActiveCanvas()) void zoomIn({ duration: 180 }) },
+    'view.zoomMapOut': () => { if (isActiveCanvas()) void zoomOut({ duration: 180 }) },
+    'map.tidy': () => { if (isActiveCanvas() && !readOnly) void tidyFrameRef.current() },
+    'view.sheetRelationships': () => { if (isActiveCanvas() && !reviewMode && overlaySheetId) useSheetView.getState().toggleRelationships() },
     'view.infrastructure': () => {
-      if (binMode || reviewMode) return
+      if (!isActiveCanvas() || reviewMode) return
       const store = useGraphStore.getState()
       store.setInfraSidebarOpen(!store.infraSidebarOpen)
     },

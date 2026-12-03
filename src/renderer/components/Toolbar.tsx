@@ -1,7 +1,7 @@
 import { useConversationPreferences } from '../store/conversationPreferences'
 import { useCanvasFitView } from '../canvas/useCanvasFitView'
 import { lazy, Suspense, useCallback, useEffect } from 'react'
-import { useReactFlow, type FitViewOptions } from '@xyflow/react'
+import type { FitViewOptions } from '@xyflow/react'
 import { useGraphStore } from '../store/graphStore'
 import { SendToAgentDialog } from './SendToAgentDialog'
 import { useSheetStore, refreshInbox } from '../store/sheetStore'
@@ -39,7 +39,6 @@ interface ToolbarProps {
 export function Toolbar({
   onSearch, onManageAgentConnections, covered = false,
 }: ToolbarProps) {
-  const { getNodes } = useReactFlow()
   const fitView = useCanvasFitView()
   const reviewingChanges = useHistoryStore(s => s.open)
   const selectionMode = useGraphStore(s => s.selectionMode)
@@ -84,14 +83,6 @@ export function Toolbar({
     'view.code': () => { if (workspaceId) useSourcePreviewStore.getState().showEditor(workspaceId) },
     'view.terminal': () => {
       if (!tutorialStop || tutorialStop.id === 'tools') setOpen('terminal')
-    },
-    'view.fitView': () => fitView({ padding: 0.15, duration: 850 }),
-    // Frames what is selected; with nothing selected it frames the inspected node.
-    'view.zoomSelection': () => {
-      const selected = getNodes().filter(node => node.selected).map(node => ({ id: node.id }))
-      const fallback = useGraphStore.getState().selectedNodeId
-      const nodes = selected.length > 0 ? selected : fallback ? [{ id: fallback }] : []
-      if (nodes.length > 0) void fitView({ nodes, padding: 0.3, duration: 600, maxZoom: 1.6 })
     },
     'map.lasso': () => setSelectionMode(!useGraphStore.getState().selectionMode),
   })
