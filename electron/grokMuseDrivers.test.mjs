@@ -201,13 +201,12 @@ function grokTurn(root, mode = 'build') {
   }
 }
 
-test('missing Linux bubblewrap blocks Grok Ask and setup mapping before spawning', async t => {
+test('missing Linux bubblewrap blocks Grok read-only turns before spawning', async t => {
   const root = fixture(t)
   const driver = agentDriver('grok')
   for (const mode of ['ask', 'propose']) {
     assert.throws(() => driver.preflight(mode, { PATH: root }, 'linux'), /Install bubblewrap.*bwrap on PATH/)
     assert.doesNotThrow(() => driver.preflight(mode, { PATH: root }, 'darwin'))
-    assert.doesNotThrow(() => driver.preflight(mode, { PATH: root }, 'win32'))
   }
   assert.doesNotThrow(() => driver.preflight('build', { PATH: root }, 'linux'))
   let spawned = false
@@ -217,6 +216,36 @@ test('missing Linux bubblewrap blocks Grok Ask and setup mapping before spawning
   const run = await runner.start(input)
   assert.equal(run.state, 'launch-failed')
   assert.match(run.detail, /Install bubblewrap/)
+  assert.equal(spawned, false)
+})
+
+test('Windows blocks Grok /plan and cancels guided mapping before spawning', async t => {
+  const root = fixture(t)
+  const driver = agentDriver('grok')
+  const reason = /read-only sandbox is unavailable on Windows/
+  assert.throws(() => driver.preflight('ask', {}, 'win32'), reason)
+  assert.doesNotThrow(() => driver.preflight('build', {}, 'win32'))
+  const calls = []
+  const previousToken = process.env.AMBIO_API_TOKEN
+  process.env.AMBIO_API_TOKEN = 'test'.repeat(8)
+  t.after(() => { if (previousToken === undefined) delete process.env.AMBIO_API_TOKEN; else process.env.AMBIO_API_TOKEN = previousToken })
+  const mapping = { attempt: { id: 'mapping-test', workspaceId: 'ws', state: 'mapping' }, token: 'fixture' }
+  t.mock.method(globalThis, 'fetch', async url => {
+    const action = new URL(url).pathname.split('/').at(-1)
+    calls.push(action)
+    return Response.json({ ...mapping.attempt, state: 'cancelled' })
+  })
+  let spawned = false
+  const runner = new DeliveryRunner(path.join(root, 'runs'), () => { spawned = true; throw new Error('Must not spawn') })
+  const input = grokTurn(root, 'propose')
+  input.driver = { ...driver, preflight: (mode, env) => driver.preflight(mode, env, 'win32') }
+  const plan = await runner.start(input)
+  const setup = await runner.start({ ...input, messageId: 'mapping', mapping })
+  for (const blocked of [plan, setup]) {
+    assert.equal(blocked.state, 'launch-failed')
+    assert.match(blocked.detail, reason)
+  }
+  assert.deepEqual(calls, ['cancel', 'settle'])
   assert.equal(spawned, false)
 })
 
@@ -245,6 +274,17 @@ test('a present but unusable Grok sandbox fails with bubblewrap recovery guidanc
   assert.equal(run.state, 'failed')
   assert.match(runner.events('ws', run.key).map(event => event.text).join(' '), /install bubblewrap.*user namespaces/)
   assert.ok(input.args.includes('read-only'))
+})
+
+test('Grok sandbox warning ends a /plan run before ACP sends the prompt', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), (command, args, options) => testSpawn(command, args, { ...options, env: { ...options.env, AMBIO_FIXTURE_SANDBOX_WARN: '1' } }))
+  const input = grokTurn(root, 'propose')
+  input.driver = { ...input.driver, preflight: () => {} } // Exercise the reported failure after launch.
+  const run = await settled(runner, (await runner.start(input)).key)
+  assert.equal(run.state, 'failed')
+  assert.match(run.detail, /Grok could not start its read-only sandbox/)
+  assert.equal(fs.existsSync(path.join(root, 'captured-grok.json')), false)
 })
 
 test('Grok Stop ends its protocol process while the prompt is pending', async t => {

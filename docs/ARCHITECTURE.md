@@ -263,19 +263,21 @@ remembered per agent.
 Grok Build runs `grok --sandbox <profile> agent --no-leader [--model …] stdio`
 through `acpClient.ts`. Its advertised authentication method uses the CLI's
 existing account (bounded handshake); each session receives explicit Ambio
-host and workspace identity. Every protocol carries its request in the prompt;
-a mapping turn's MCP server also gets the attempt and its scoped credential
+host and workspace identity. `/plan` and guided setup mapping request the
+read-only profile and refuse ACP file-edit permissions. Ordinary turns use the
+unrestricted profile. The driver rejects read-only launches on native Windows,
+where Grok can start ACP without enforcing that profile, and requires executable
+`bwrap` on Linux. If Grok reports a sandbox startup failure, the runner closes
+the protocol and terminates the process. Every protocol carries its request in the prompt. A
+mapping turn's MCP server also gets the attempt and its scoped credential
 (`mcpEnvironment` in `agentDrivers.ts`).
-A /plan turn uses the read-only sandbox and
-refuses ACP file-edit permissions. Any other turn uses the unrestricted profile.
 Muse Code runs `muse serve` through `museClient.ts`, implementing Meta's
 published MSP v1: initialize, session start/resume with MCP overrides, model
 selection, item events, turn completion and interruption. A resumed session
 must match the project root. Interactive native requests fail visibly rather
 than hanging. A Muse /plan turn relies on the prompt's instruction; there is
 no claim of an enforced read-only sandbox for it.
-A Grok /plan turn on Linux requires executable `bwrap` before spawn; a failed native
-sandbox reports installation/user-namespace recovery without widening access.
+On Linux, a sandbox launch failure reports bubblewrap and user-namespace recovery.
 Grok initialization/authentication use 30s deadlines, while session new/load/
 resume allow 120s for MCP startup. Startup timeouts do not trigger a second
 session or suggest signing in. Muse starts plain `serve`; `allowAll` affects

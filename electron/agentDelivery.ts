@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan, type TurnMode } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
@@ -560,6 +560,7 @@ export class DeliveryRunner {
   private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
     const key = run.key
     const rootPath = run.rootPath
+    const mode = input.mode ?? 'build'
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
@@ -705,9 +706,13 @@ export class DeliveryRunner {
       // the protocol, and the turn ends when the agent says it has.
       let acpStopReason: string | undefined
       let acpError: string | undefined
+      let startupError: string | undefined
       const protocolTurn = {
-        cwd: rootPath, prompt: input.prompt, mode: input.mode ?? 'build',
-        send: (line: string) => { try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ } },
+        cwd: rootPath, prompt: input.prompt, mode,
+        send: (line: string) => {
+          if (startupError) return
+          try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
+        },
         onSession: session, onEvent: report,
       }
       const acp = input.muse ? new MuseClient({ ...protocolTurn, ...input.muse }) : !(attempt.acp && input.acp) ? undefined : new AcpClient({
@@ -852,6 +857,7 @@ export class DeliveryRunner {
       // Some hosts explain a turn that went nowhere on their error output.
       let pendingError = ''
       const understandError = (chunk: Buffer) => {
+        if (startupError) return
         pendingError += chunk.toString('utf8')
         const lines = pendingError.split(/\r?\n/)
         pendingError = (lines.pop() ?? '').slice(-65536)
@@ -859,8 +865,19 @@ export class DeliveryRunner {
           // Every client's stderr is read for a spent plan, whether or not its driver reads stderr.
           const said = classifyFailure(line)
           if (said?.class === 'usage_limit') noteFailure(said)
-          if (!input.driver?.readError) continue
-          try { for (const event of input.driver.readError(line).events) report(event) } catch { /* not something this driver reads */ }
+          let output: DriverOutput | undefined
+          try { output = input.driver?.readError?.(line, mode) } catch { continue }
+          if (!output) continue
+          if (output.startupError) {
+            startupError = output.startupError
+            protocol?.close(startupError)
+            if (child.pid && child.exitCode === null && child.signalCode === null) {
+              void terminateAgentProcess(child.pid, true).catch(() => { child.kill() })
+            }
+            report({ kind: 'error', text: startupError })
+            return
+          }
+          for (const event of output.events) report(event)
         }
       }
       let printSignIn = false
@@ -912,6 +929,7 @@ export class DeliveryRunner {
           if (!this.live.has(key)) { settle(); return }
           this.save(run)
         }
+        if (startupError) { settle(); return }
         if (protocol) {
           if (codex) this.codex.set(key, codex)
           else this.acp.set(key, acp!)
@@ -930,6 +948,7 @@ export class DeliveryRunner {
             return true
           }
           const failed = (error: unknown): void => {
+            if (startupError) return
             const event: Omit<DeliveryEvent, 'at'> = error instanceof CodexAuthError
               ? { kind: 'error', text: error.message, signIn: 'codex' }
               : input.hostId === 'antigravity-cli' && antigravityAcpSignInRequired(error)
@@ -1001,7 +1020,7 @@ export class DeliveryRunner {
             const attempt = await mappingAttemptState(run.workspaceId, input.mapping.attempt.id, 'settle')
             run.state = attempt.state === 'submitted' ? 'completed' : 'stopped'
             run.detail = attempt.state === 'submitted' ? 'Mapping submitted. The agent session is closed.'
-              : acpError ?? (code && !signal ? `The agent exited with code ${code} before submitting the map.` : 'Mapping stopped before submission.')
+              : startupError ?? acpError ?? (code && !signal ? `The agent exited with code ${code} before submitting the map.` : 'Mapping stopped before submission.')
           } catch { run.state = 'interrupted'; run.detail = 'The agent exited, but its mapping session could not be settled. Reconnect before reviewing.' }
           this.save(run)
           return
@@ -1009,6 +1028,8 @@ export class DeliveryRunner {
         if (run.state === 'launch-failed') return
         if (run.state === 'stopping') {
           run.state = 'stopped'; run.detail = 'Agent stopped. Edits already made are kept.'
+        } else if (startupError) {
+          run.state = 'failed'; run.detail = startupError
         } else if (codex) {
           run.canSteer = false
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
@@ -1087,7 +1108,7 @@ export class DeliveryRunner {
       return { askPermission }
     }
     try {
-      input.driver?.preflight?.(input.mode ?? 'build', env, process.platform)
+      input.driver?.preflight?.(mode, env, process.platform)
       const startProtocol = input.driver?.startProtocol
       if (!attempt.sdk || !startProtocol) {
         attach(spawnChild(attempt.args, env), env)

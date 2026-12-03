@@ -290,7 +290,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
   grok: {
     need: ['Grok Build CLI installed and signed in with grok login. Nothing needs to be open.'],
     how: STARTED('Grok Build CLI'),
-    can: ['Full access to files and commands; it works out from your message whether to answer, plan or make the change.', '/plan: runs in Grok’s read-only sandbox and draws a plan for you to approve; file-edit requests are refused.', FULL_ACCESS],
+    can: ['Full access to files and commands; it works out from your message whether to answer, plan or make the change.', 'A /plan turn uses Grok’s read-only sandbox to draw a plan for you to approve. On Windows, choose another agent for /plan or guided setup mapping.', FULL_ACCESS],
   },
   muse: {
     need: ['Muse Code CLI installed and signed in. Nothing needs to be open.'],

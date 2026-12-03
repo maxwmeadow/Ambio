@@ -102,6 +102,8 @@ export interface DriverOutput {
   usage?: DeliveryUsage
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
   failure?: import('../src/shared/agentFailure.ts').AgentFailure
+  /** A launch requirement failed even if the agent process is still running. */
+  startupError?: string
 }
 
 export interface AgentDriver {
@@ -134,7 +136,7 @@ export interface AgentDriver {
   read(line: string): DriverOutput
   readMessage?: typeof readClaudeMessage
   /** What a line of the host's error output means, for hosts that explain a failed turn there. */
-  readError?(line: string): DriverOutput
+  readError?(line: string, mode: TurnMode): DriverOutput
   /**
    * Follows what the host records of a session outside its output, for hosts
    * whose output leaves work out. Started once the session is known; returns
@@ -842,17 +844,25 @@ const DRIVERS: Record<string, AgentDriver> = {
   grok: {
     resumable: true, acp: true, acpAuthentication: 'grok',
     preflight(mode, env, platform) {
-      if (platform !== 'linux' || mode === 'build') return
+      if (mode === 'build') return
+      // Native Windows builds can start ACP even with the sandbox disabled.
+      if (platform === 'win32') throw new Error('Grok’s read-only sandbox is unavailable on Windows. Choose another agent for /plan or guided setup mapping.')
+      if (platform !== 'linux') return
       const pathKey = Object.keys(env).find(key => key.toLowerCase() === 'path') ?? 'PATH'
       const found = (env[pathKey] ?? '').split(delimiter).filter(Boolean).some(directory => {
         try { const file = join(directory, 'bwrap'); fs.accessSync(file, fs.constants.X_OK); return fs.statSync(file).isFile() } catch { return false }
       })
-      if (!found) throw new Error('Grok /plan turns and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again. Ambio has kept the read-only sandbox enabled.')
+      if (!found) throw new Error('Grok /plan turns and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again.')
     },
     plan: turn => ({ args: ['--sandbox', turn.mode === 'build' ? 'off' : 'read-only', 'agent', '--no-leader', ...modelFlag(turn), 'stdio'] }),
-    readError: line => /bwrap.*(?:failed|not found)|could not apply.*sandbox|Refusing to start.*(?:unprotected|protections missing)/i.test(line)
-      ? { events: [{ kind: 'error', text: 'Grok could not start its read-only sandbox. On Linux, install bubblewrap and enable the user namespaces it needs. Fix the sandbox setup, then try again; Ambio has kept read-only protection enabled.' }] }
-      : /error:|not signed in|authentication required/i.test(line) ? { events: [{ kind: 'error', text: prose(line) }] } : NOTHING,
+    readError(line, mode) {
+      if (mode !== 'build' && /bwrap.*(?:failed|not found)|could not apply.*sandbox|sandbox could not be applied|Refusing to start.*(?:unprotected|protections missing)/i.test(line)) {
+        return { events: [], startupError: /bwrap|bubblewrap|linux/i.test(line)
+          ? 'Grok could not start its read-only sandbox. On Linux, install bubblewrap and enable the user namespaces it needs, then try again.'
+          : 'Grok could not start its read-only sandbox. Check the run output or choose another agent for /plan or guided setup mapping.' }
+      }
+      return /error:|not signed in|authentication required/i.test(line) ? { events: [{ kind: 'error', text: prose(line) }] } : NOTHING
+    },
     read: () => NOTHING,
   },
   muse: {

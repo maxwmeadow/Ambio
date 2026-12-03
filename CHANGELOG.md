@@ -9,6 +9,8 @@ in the app as "What's New" after updating, so write it for users.
 
 - A project no longer shows an agent active after its agent's turn was cut off
   by Ambio closing: the turn ends as soon as Ambio starts again.
+- Grok `/plan` and guided setup mapping stop if the read-only sandbox is
+  unavailable. On Windows, Ambio asks you to choose another agent for these tasks.
 - The canvas nesting depth control now appears on new and flat maps locked to
   Auto rather than hiding until nested items exist.
 - Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing

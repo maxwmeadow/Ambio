@@ -14,6 +14,9 @@ if (process.env.AMBIO_FIXTURE_SANDBOX_FAIL) {
   console.error('bwrap exec failed: No such file or directory. Refusing to start with denied paths unprotected')
   process.exit(1)
 }
+if (process.env.AMBIO_FIXTURE_SANDBOX_WARN) {
+  console.error("warning: sandbox could not be applied: this build has no sandbox enforcement for this platform. The 'read-only' profile is not in effect.")
+}
 const sessionId = '0198f0aa-1111-7000-8000-0000000000aa'
 let servers = [], promptId, turnId
 const send = message => console.log(JSON.stringify({ jsonrpc: '2.0', ...message }))
