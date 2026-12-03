@@ -79,6 +79,16 @@ test('a non-empty unindexed codebase still receives exactly one setup', () => {
   assert.equal(unresolved, null)
 })
 
+test('a project indexed only from opening a file still requires setup when opened as a folder', () => {
+  const unresolved = resolveProjectSourceBoundaries(project({ openedForCode: true }), {
+    indexed: true,
+    ignoredPaths: [],
+    sourceBoundariesReviewedAt: null,
+  }, 300)
+
+  assert.equal(unresolved, null)
+})
+
 test('setup left part-way is resumed; finished, skipped and older projects are not', () => {
   assert.equal(projectSetupInProgress({ setupStartedAt: 100, workbenchOpenedAt: 100 }), true)
   assert.equal(projectSetupInProgress({ setupStartedAt: 100, agentSetupCompletedAt: 200 }), false)

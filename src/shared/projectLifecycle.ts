@@ -90,6 +90,11 @@ export function resolveProjectSourceBoundaries(
   if (sourceBoundariesAreComplete(project)) {
     return project
   }
+  // A project quick-opened via a loose/editor file is indexed in the background,
+  // so background indexing alone must not skip initial boundary setup.
+  if (project.openedForCode && (status?.sourceBoundariesReviewedAt ?? 0) <= 0) {
+    return null
+  }
   if (!status || (!status.indexed && (status.sourceBoundariesReviewedAt ?? 0) <= 0)) {
     return null
   }

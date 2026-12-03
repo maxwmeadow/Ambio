@@ -7,33 +7,21 @@ import { ContextMenu, type ContextMenuEntry } from './ContextMenu'
 import { noteTitle } from './NoteMarkdown'
 import { Chevron } from './ui/Chevron'
 import { InboxIcon } from './InboxIcon'
-
-/** A tab's label: the file name, with its folder when another open file has the same name. */
-function tabLabels(tabs: Extract<SourceTab, { kind: 'file' }>[], paths: Map<string, string>): Map<string, { name: string; path: string }> {
-  type FileTab = typeof tabs[number]
-  const pathOf = (tab: FileTab) => tab.path ?? paths.get(tab.request.fileId) ?? tab.request.name
-  const nameOf = (path: string) => path.split('/').pop() || path
-  const counts = new Map<string, number>()
-  for (const tab of tabs) counts.set(nameOf(pathOf(tab)), (counts.get(nameOf(pathOf(tab))) ?? 0) + 1)
-  return new Map(tabs.map(tab => {
-    const path = pathOf(tab)
-    const name = nameOf(path)
-    const folder = path.split('/').slice(-2, -1)[0]
-    return [tab.id, { path, name: (counts.get(name) ?? 0) > 1 && folder ? `${name}, ${folder}` : name }]
-  }))
-}
+import { STANDALONE_EDITOR } from '../../shared/editorFiles'
+import { buildFileTabLabels, fileBaseName } from './sourceTabLabels'
 
 /**
  * File and note tabs sit against the editor and stay open when Map is shown.
  */
 export function SourceTabs() {
   const current = useSourcePreviewStore(state => state.active)
+  const workspaceId = useSourcePreviewStore(state => state.workspaceId)
   const tabs = useSourcePreviewStore(state => state.tabs)
   const dirty = useSourcePreviewStore(state => state.dirty)
   const files = useGraphStore(state => state.files)
   const floorNotes = useSheetStore(state => state.floorNotes)
   const layers = useSheetStore(state => state.layersById)
-  const labels = React.useMemo(() => tabLabels(tabs.filter(tab => tab.kind === 'file'), new Map(files.map(file => [file.id, file.relPath.replace(/\\/g, '/')]))), [tabs, files])
+  const labels = React.useMemo(() => buildFileTabLabels(tabs.filter(tab => tab.kind === 'file'), new Map(files.map(file => [file.id, file.relPath.replace(/\\/g, '/')]))), [tabs, files])
   const strip = React.useRef<HTMLDivElement>(null)
   const [overflow, setOverflow] = React.useState(false)
   const [menu, setMenu] = React.useState<{ x: number; y: number; entries: ContextMenuEntry[] } | null>(null)
@@ -44,8 +32,8 @@ export function SourceTabs() {
   const nameOf = (tab: SourceTab) => {
     const note = tab.kind === 'note' ? (tab.request.sheetId ? layers[tab.request.sheetId]?.annotations : floorNotes)
       ?.find(note => note.id === tab.request.noteId) : undefined
-    if (tab.kind === 'diff') return tab.request.path.split('/').pop() || tab.request.path
-    return note ? noteTitle(note.body) : labels.get(tab.id)?.name ?? tab.request.name
+    if (tab.kind === 'diff') return fileBaseName(tab.request.path)
+    return note ? noteTitle(note.body) : labels.get(tab.id)?.name ?? fileBaseName(tab.request.name)
   }
   React.useLayoutEffect(() => {
     const rail = strip.current
@@ -61,6 +49,7 @@ export function SourceTabs() {
     for (const tab of rail.children) observer.observe(tab)
     return () => observer.disconnect()
   }, [current, tabs])
+  const isStandaloneFile = (tab: SourceTab) => tab.kind === 'file' && tab.request.diskFile?.kind === 'standalone'
   const openMenu = (event: React.MouseEvent, tab: SourceTab, path?: string) => {
     event.preventDefault()
     setShowingFiles(false)
@@ -72,7 +61,7 @@ export function SourceTabs() {
         { label: 'Close', run: () => store.requestClose([tab.id]) },
         { label: 'Close Others', disabled: !others.length, run: () => store.requestClose(others) },
         { label: 'Close All', run: () => store.requestClose(tabs.map(each => each.id)) },
-        ...(path ? ['separator', { label: 'Copy Relative Path', run: () => { if (window.ambio?.copyText) void window.ambio.copyText(path); else void navigator.clipboard?.writeText(path) } }] as ContextMenuEntry[] : []),
+        ...(path ? ['separator', { label: isStandaloneFile(tab) ? 'Copy Path' : 'Copy Relative Path', run: () => { if (window.ambio?.copyText) void window.ambio.copyText(path); else void navigator.clipboard?.writeText(path) } }] as ContextMenuEntry[] : []),
       ],
     })
   }
@@ -96,10 +85,11 @@ export function SourceTabs() {
           const label = labels.get(tab.id)
           const name = nameOf(tab)
           const path = tab.kind === 'diff' ? tab.request.path : label?.path
+          const external = isStandaloneFile(tab) && workspaceId !== STANDALONE_EDITOR
           const selected = tab.id === current
           return (
-            <div key={tab.id} className={`source-preview-tab${tab.kind === 'note' ? ' source-preview-tab--note' : ''}${tab.kind === 'diff' ? ' source-preview-tab--diff' : ''}${selected ? ' source-preview-tab-active' : ''}`}
-              title={tab.kind === 'diff' ? `Changes to ${tab.request.path}, ${tab.request.origin}` : path ?? name}
+            <div key={tab.id} className={`source-preview-tab${tab.kind === 'note' ? ' source-preview-tab--note' : ''}${tab.kind === 'diff' ? ' source-preview-tab--diff' : ''}${external ? ' source-preview-tab--external' : ''}${selected ? ' source-preview-tab-active' : ''}`}
+              title={tab.kind === 'diff' ? `Changes to ${tab.request.path}, ${tab.request.origin}` : external && path ? `Outside this project: ${path}` : path ?? name}
               onContextMenu={event => openMenu(event, tab, path)}
               onAuxClick={event => { if (event.button === 1) { event.preventDefault(); store.requestClose([tab.id]) } }}>
               <button type="button" role="tab" id={`editor-tab-${tab.id}`} aria-controls={`editor-panel-${tab.id}`}

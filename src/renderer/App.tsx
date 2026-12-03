@@ -597,15 +597,14 @@ export default function App() {
   const openProjectRef = useRef(openProject)
   useEffect(() => { openProjectRef.current = openProject }, [openProject])
 
-  // Opening a project in Ambio (home, Open Folder, Open Recent) goes through
-  // mapping. Only a launch from outside Ambio (a file manager, the command
-  // line) may open an unmapped project straight in Code (Max, 2026-11-29).
-  const routeProjectBySourceBoundaryState = useCallback(async (config: ProjectConfig, allowQuickOpen = false) => {
-    if (allowQuickOpen && !projectHasEnteredWorkbench(config) && !projectSetupInProgress(config) && !projectUsesBlankSetup(config)) {
-      await openProject(config, true)
-      return
-    }
-    if (config.openedForCode || sourceBoundariesAreComplete(config)) {
+  // Opening a folder goes through project setup unless boundaries are already
+  // decided. Only file launches (or resuming a file-opened session) enter Code directly.
+  const routeProjectBySourceBoundaryState = useCallback(async (
+    config: ProjectConfig,
+    options?: { preferSetup?: boolean },
+  ) => {
+    const preferSetup = options?.preferSetup ?? false
+    if ((!preferSetup && config.openedForCode) || sourceBoundariesAreComplete(config)) {
       await openProject(config)
       return
     }
@@ -754,7 +753,7 @@ export default function App() {
     if (window.ambio) {
       const config = await window.ambio.openProjectDialog()
       if (config) {
-        await routeProjectBySourceBoundaryState(config)
+        await routeProjectBySourceBoundaryState(config, { preferSetup: true })
       }
     }
   }, [routeProjectBySourceBoundaryState])
@@ -766,7 +765,12 @@ export default function App() {
   const confirmSetup = useCallback((config: ProjectConfig) => {
     if (confirmingSetup.current === config.id) return
     confirmingSetup.current = config.id
-    void openProject(config).catch(() => {}).finally(() => {
+    // Starting setup from a previously file-opened project commits to the
+    // mapping journey rather than bouncing back into Code.
+    const prepared: ProjectConfig = config.openedForCode && !config.reviewCompletedAt
+      ? { ...config, openedForCode: false, workbenchOpenedAt: undefined, setupStartedAt: config.setupStartedAt || Date.now() }
+      : config
+    void openProject(prepared).catch(() => {}).finally(() => {
       confirmingSetup.current = null
       setPendingSetup(current => (current?.id === config.id ? null : current))
     })
@@ -940,7 +944,7 @@ export default function App() {
     if (project && project.id !== liveProject?.id) {
       if (liveProject) await closeProject()
       if (file) await openProject(project, true)
-      else await routeProjectBySourceBoundaryState(project, true)
+      else await routeProjectBySourceBoundaryState(project, { preferSetup: true })
     }
     if (!file) return
     const openedProject = useGraphStore.getState().currentProject
@@ -1077,8 +1081,8 @@ export default function App() {
         <HomeScreen
           request={launcherRequest}
           onEditProject={setProjectSettingsFor}
-          onOpenProject={(config) => {
-            void routeProjectBySourceBoundaryState(config)
+          onOpenProject={(config, options) => {
+            void routeProjectBySourceBoundaryState(config, options)
           }}
           onCreateProject={(config) => {
             // A brand-new project has no source boundaries to choose, but it still
@@ -1125,6 +1129,7 @@ export default function App() {
               .catch(error => raiseFailure('agent-setup-save', 'Could not save agent setup', String(error)))
             setCompletedAgentSetupId(currentProject.id)
             setAgentSetupOpen(false)
+            if (mappingFromWorkbench) setMappingFromWorkbench(false)
           }}
           onReview={() => {
             setBrowsingWithoutAgent(currentProject.id)

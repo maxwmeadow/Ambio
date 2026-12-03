@@ -464,6 +464,10 @@ a { color: var(--accent); text-decoration: none; }
 }
 
 .source-preview-tab button[role='tab'] svg { flex: none; color: #86b5a5; }
+.source-preview-tab--external button[role='tab'] svg { color: #c7a97b; }
+.source-preview-tab--external button[role='tab'] span { font-style: italic; }
+.source-preview-tab--external.source-preview-tab-active,
+.source-preview-tab--external.source-preview-tab-active:hover { border-top-color: #c7a97b; }
 .source-preview-tab button[role='tab'] span { overflow: hidden; text-overflow: ellipsis; }
 
 .source-preview-tab button[role='tab']:focus-visible {

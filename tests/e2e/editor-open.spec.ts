@@ -32,20 +32,26 @@ async function launch(...paths: string[]) {
   return app.firstWindow()
 }
 
-test('opens an unmapped folder in Files, places source in Unsorted, and keeps edits through mapping setup', async () => {
+test('opens an unmapped folder in setup, and opens a file in a registered unmapped project in Code with edits kept through Map Project', async () => {
   const project = join(fixture, 'small project')
   mkdirSync(join(project, 'config'), { recursive: true })
   writeFileSync(join(project, 'index.ts'), 'export const answer = 42\n')
   const config = join(project, 'config', 'options.json')
   writeFileSync(config, '{ "mode": "casual" }\n')
-  const page = await launch(project)
+
+  // Opening an unmapped folder enters Project Setup (even from CLI / launch args).
+  const firstPage = await launch(project)
+  await expect(firstPage.getByRole('heading', { name: 'Set up your project' })).toBeVisible()
+  await app!.close()
+  app = undefined
+
+  // Double-clicking a file inside that registered-but-unmapped project opens straight in Code.
+  const page = await launch(config)
   const workspace = page.getByRole('group', { name: 'Workspace view' })
   const code = workspace.getByRole('button', { name: 'Code' })
   const map = workspace.getByRole('button', { name: 'Map' })
   await expect(code).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('tab', { name: 'Files', exact: true })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('button', { name: 'config', exact: true }).click()
-  await page.getByRole('button', { name: 'options.json', exact: true }).click()
   const editor = page.locator('.source-preview-panel:not([hidden]) .cm-content')
   await expect(editor).toContainText('casual')
   await editor.press('ControlOrMeta+a')
@@ -63,6 +69,20 @@ test('opens an unmapped folder in Files, places source in Unsorted, and keeps ed
   await expect(editor).toContainText('edited')
   await editor.press('ControlOrMeta+s')
   await expect.poll(() => readFileSync(config, 'utf8')).toBe('{ "mode": "edited" }\n')
+
+  // Opening an outside file (even from another folder) via Open File keeps the active project open as a standalone tab.
+  const outsideFile = join(fixture, 'outside-scratch.py')
+  writeFileSync(outsideFile, 'print("hello outside")\n')
+  await app!.evaluate(({ dialog }, filePath) => {
+    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [filePath] })
+  }, outsideFile)
+  await page.evaluate(() => {
+    window.ambio.openEditorFiles()
+  })
+  const tabs = page.getByRole('tablist', { name: 'Open files', exact: true })
+  await expect(tabs.getByRole('tab', { name: 'outside-scratch.py' })).toHaveAttribute('aria-selected', 'true')
+  await expect(editor).toContainText('hello outside')
+  await expect(tabs.getByRole('tab', { name: 'options.json' })).toBeVisible()
 
   await app!.close()
   app = undefined

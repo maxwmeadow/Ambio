@@ -31,7 +31,7 @@ import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './file
 import { estimateScope } from './scopeEstimate'
 import { skipReasons } from './scopeDefaults'
 import { cloneCodebase } from './projectClone'
-import { parseAmbioUrl, parseLaunchRequests, type LaunchRequest } from './launchRequests'
+import { parseAmbioUrl, parseLaunchRequests, resolvePathLaunch, type LaunchRequest } from './launchRequests'
 import { containsEditorPath, EditorFiles } from './editorFiles'
 import type { EditorFile, EditorOpenRequest } from '../src/shared/editorFiles'
 import { installCliLauncher } from './cliLauncher'
@@ -374,17 +374,34 @@ async function resolveLaunchRequest(request: LaunchRequest): Promise<EditorOpenR
   } catch { return null }
   if (!stat.isDirectory() && !stat.isFile()) return null
 
-  // A path belongs to the narrowest known project that contains its real path.
+  // Check active project containment first for files so nested registered
+  // projects do not hijack tabs away from the open workspace.
   let owner: { project: ProjectConfig; root: string } | undefined
-  for (const project of projects) {
-    if (!project.rootPath) continue
-    if (!containsEditorPath(project.rootPath, request.path) && !containsEditorPath(project.rootPath, path)) continue
-    try {
-      const root = await fs.promises.realpath(project.rootPath)
-      if (!containsEditorPath(root, path)) continue
-      if (!owner || root.length > owner.root.length) owner = { project, root }
-    } catch { /* project was moved or deleted */ }
+  if (stat.isFile() && activeProject?.rootPath) {
+    if (containsEditorPath(activeProject.rootPath, request.path) || containsEditorPath(activeProject.rootPath, path)) {
+      try {
+        const root = await fs.promises.realpath(activeProject.rootPath)
+        if (containsEditorPath(root, path)) owner = { project: activeProject, root }
+      } catch { /* active project was moved or deleted */ }
+    }
   }
+  if (!owner) {
+    for (const project of projects) {
+      if (!project.rootPath) continue
+      if (!containsEditorPath(project.rootPath, request.path) && !containsEditorPath(project.rootPath, path)) continue
+      try {
+        const root = await fs.promises.realpath(project.rootPath)
+        if (!containsEditorPath(root, path)) continue
+        if (!owner || root.length > owner.root.length) owner = { project, root }
+      } catch { /* project was moved or deleted */ }
+    }
+  }
+  const decision = resolvePathLaunch({
+    kind: stat.isDirectory() ? 'directory' : 'file',
+    ownerProjectId: owner?.project.id ?? null,
+    activeProjectId: activeProject?.id ?? null,
+    inWindow: request.inWindow,
+  })
   if (request.fromLink && !owner && mainWindow) {
     const answer = await dialog.showMessageBox(mainWindow, {
       type: 'question',
@@ -396,8 +413,10 @@ async function resolveLaunchRequest(request: LaunchRequest): Promise<EditorOpenR
     })
     if (answer.response !== 0) return null
   }
-  if (stat.isDirectory()) return { project: owner?.project ?? registerFolder(path) }
-  if (owner) return { project: owner.project, file: { kind: 'project', path, relPath: relative(owner.root, path) } }
+  if (decision.mode === 'open-project') return { project: owner?.project ?? registerFolder(path) }
+  if (decision.mode === 'project-file' && owner) {
+    return { project: owner.project, file: { kind: 'project', path, relPath: relative(owner.root, path) } }
+  }
   return { project: null, file: editorFiles.select(path) }
 }
 
@@ -1602,12 +1621,12 @@ function setupIPC(): void {
     const result = await dialog.showOpenDialog(mainWindow!, {
       title: 'Open File', defaultPath: activeProject?.rootPath, properties: ['openFile', 'multiSelections'],
     })
-    if (!result.canceled) handleLaunchRequests(result.filePaths.map(path => ({ kind: 'path', path })))
+    if (!result.canceled) handleLaunchRequests(result.filePaths.map(path => ({ kind: 'path', path, inWindow: true })))
   })
   ipcMain.handle('editor:open-dropped', (event, paths: string[]) => {
     checkEditorSender(event)
     if (!Array.isArray(paths)) return
-    handleLaunchRequests(paths.filter(path => typeof path === 'string' && isAbsolute(path)).map(path => ({ kind: 'path', path })))
+    handleLaunchRequests(paths.filter(path => typeof path === 'string' && isAbsolute(path)).map(path => ({ kind: 'path', path, inWindow: true })))
   })
   ipcMain.handle('editor:list', (event, workspaceId: string, directory: string) => {
     checkEditorSender(event)
