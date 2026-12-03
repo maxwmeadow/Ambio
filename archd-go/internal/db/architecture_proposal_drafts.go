@@ -24,6 +24,9 @@ type DraftSystem struct {
 	// Host names the hosting infra node (Railway, Docker, ...) a top-level
 	// system runs on, by id or name.
 	Host string `json:"host,omitempty"`
+	// Color is a top-level system's #rrggbb. A root left without one gets
+	// the next unused curated color when the draft is committed.
+	Color string `json:"color,omitempty"`
 }
 
 // DraftSystems is a chunk's systems as an agent sent them. They decode
@@ -252,6 +255,11 @@ func ListOpenArchitectureProposalDrafts(database *sql.DB, workspaceID string) ([
 func validateDraftSystem(system DraftSystem) error {
 	if strings.TrimSpace(system.SystemKey) == "" || strings.TrimSpace(system.Name) == "" {
 		return fmt.Errorf("each system needs a systemKey and name")
+	}
+	if system.Color != "" {
+		if _, ok := NormalizeSystemColor(system.Color); !ok {
+			return fmt.Errorf("system %s: color must be #rrggbb", system.SystemKey)
+		}
 	}
 	for _, file := range system.Files {
 		clean := path.Clean(strings.ReplaceAll(file, "\\", "/"))
@@ -485,6 +493,7 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 		return depth, nil
 	}
 	round := ArchitectureProposalRound{Rationale: draft.Rationale, Coverage: "no_change", Systems: []ArchitectureProposalSystem{}, Memberships: []ArchitectureProposalMembership{}}
+	rootColors := draftRootColors(draft.Systems)
 	for _, system := range draft.Systems {
 		depth, err := depthOf(system.SystemKey)
 		if err != nil {
@@ -494,7 +503,11 @@ func CommitArchitectureProposalDraft(database *sql.DB, id, workspaceID string) (
 		if system.ParentKey != "" {
 			parentType = "proposed_system"
 		}
-		round.Systems = append(round.Systems, ArchitectureProposalSystem{SystemKey: system.SystemKey, Name: system.Name, Description: system.Description, ParentRefType: parentType, ParentRefID: system.ParentKey, HostRefID: system.Host, Depth: depth})
+		color, _ := NormalizeSystemColor(system.Color)
+		if system.ParentKey == "" {
+			color = rootColors[system.SystemKey]
+		}
+		round.Systems = append(round.Systems, ArchitectureProposalSystem{SystemKey: system.SystemKey, Name: system.Name, Description: system.Description, ParentRefType: parentType, ParentRefID: system.ParentKey, HostRefID: system.Host, Color: color, Depth: depth})
 		for _, file := range system.Files {
 			round.Memberships = append(round.Memberships, ArchitectureProposalMembership{RootID: system.RootID, FilePath: file, TargetSystemKey: system.SystemKey, Disposition: "assign"})
 		}

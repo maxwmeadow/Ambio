@@ -62,7 +62,7 @@ export function buildProposalPreviewModel(
             ? proposal.parentScopeId ?? null
             : null,
       source: 'agent' as const,
-      color: null,
+      color: system.color || null,
       description: system.description ?? null,
       agentNotes: null,
       depth: system.depth,

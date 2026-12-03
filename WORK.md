@@ -542,6 +542,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-03 `mapping-root-colors` Mapping gives every top-level system a color: agents set `color` on proposed systems (mapping briefs list the curated swatches), archd fills an unused swatch for any root left uncolored, Mapping Review draws them, and approval keeps them. Schema v22. (`feat/mapping-root-colors`)
 - 2026-12-03 `replay-timeline-removed` Removed the saved-investigation replay bar (raw-event slider, Restart/Step/speed): the case card is the whole player, with Play/Pause in its footer and branch@commit and Exit in its header. (`claude/remove-replay-timeline`)
 
 - 2026-12-03 `turn-session-sweep` Turns cut off when Ambio quit now end as soon as archd is up, for every project, instead of at that project's next turn; a session archd could not end stays listed and is retried, so Home no longer shows an agent active that is not. (`claude/turn-session-sweep`)

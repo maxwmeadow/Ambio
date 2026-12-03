@@ -40,6 +40,25 @@ test('proposal preview preserves proposed nesting and Markdown memberships', () 
   assert.match(core.id, /^proposal:proposal-1:/)
 })
 
+test('proposal preview shows the color mapping gave each root system', async () => {
+  const { resolveSystemColor } = await import('./systemColors.ts')
+  const colored = {
+    ...proposal,
+    systems: proposal.systems.map(system => system.systemKey === 'core' ? { ...system, color: '#b0513c' } : { ...system, color: '' }),
+  }
+  const preview = buildProposalPreviewModel(colored, [], [])
+  const byId = new Map(preview.systems.map(system => [system.id, system]))
+  const core = preview.systems.find(system => system.name === 'Core')
+  const docs = preview.systems.find(system => system.name === 'Documentation')
+
+  assert.equal(core.color, '#b0513c')
+  assert.equal(docs.color, null)
+  assert.equal(resolveSystemColor(core.id, byId, 0).tintPercent, 15)
+  const inherited = resolveSystemColor(docs.id, byId, 1)
+  assert.equal(inherited.color, '#b0513c')
+  assert.equal(inherited.inherited, true)
+})
+
 test('proposal preview clones indexed metadata without reusing canonical identity', () => {
   const indexed = {
     id: 'canonical-file', rootId: 'root-1', path: 'C:/repo/README.md', relPath: 'README.md',

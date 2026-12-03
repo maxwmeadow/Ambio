@@ -3005,6 +3005,12 @@ asked what this application is made of. For each: a name of two to four words,
 one sentence saying what it is responsible for, and for leaf systems the files
 that belong to it.
 
+**Color.** Give every top-level system its own \`color\` (#rrggbb) so its area
+reads apart from its neighbours; sub-systems take shades of it on their own.
+Pick a different one per top-level system from #3b6ea5 slate blue, #3c7d76
+teal, #5a7d4f sage, #a06a34 amber, #b0513c terracotta, #8a5a67 rose, #5b58b0
+indigo and #58656b slate, reusing them only after all are taken.
+
 **How to work.** Start from the file tree only to orient yourself. Then READ.
 Open entry points, the largest files, anything whose name suggests it
 coordinates others. Do not infer from filenames - a file called utils.ts may be
@@ -3015,8 +3021,8 @@ for a specific file’s links.
 **Submit it incrementally** with Ambio's \`edit_systems\` tool. Call
 \`begin_session\` once, then \`add_chunk\` for small groups of systems with a
 stable chunkId per group. Each system takes a systemKey, name, description,
-optional parentKey (which may refer to another chunk), and repository-relative
-files. Set rootId on a system when its file paths are ambiguous across roots.
+optional parentKey (which may refer to another chunk), repository-relative
+files, and a color on each top-level system. Set rootId on a system when its file paths are ambiguous across roots.
 Call \`commit_session\` after the whole tree is submitted. If your
 session is interrupted, use \`session_status\` and resume with the same
 sessionId. A small map can still use \`op: "propose"\` in one call.

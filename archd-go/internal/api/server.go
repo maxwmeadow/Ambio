@@ -1031,23 +1031,10 @@ func normalizeSystemColor(raw *string) (*string, error) {
 	if trimmed == "" {
 		return nil, nil
 	}
-	if !strings.HasPrefix(trimmed, "#") {
+	normalized, ok := db.NormalizeSystemColor(trimmed)
+	if !ok {
 		return nil, fmt.Errorf("color must be a hex value like #3b6ea5")
 	}
-	hex := strings.ToLower(trimmed[1:])
-	if len(hex) == 3 {
-		hex = string([]byte{hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]})
-	}
-	if len(hex) != 6 {
-		return nil, fmt.Errorf("color must be #RGB or #RRGGBB")
-	}
-	for i := 0; i < len(hex); i++ {
-		c := hex[i]
-		if !((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
-			return nil, fmt.Errorf("color must be valid hex")
-		}
-	}
-	normalized := "#" + hex
 	return &normalized, nil
 }
 
