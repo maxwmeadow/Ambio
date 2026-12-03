@@ -6,6 +6,8 @@ import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActiv
 import { AgentSignIn } from './AgentSignIn'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import { AgentMessageContent } from './AgentMessageContent'
+import { ConnectorLogo } from './ConnectorLogo'
+import { hasConnectorLogo } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
 import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
 import '../styles/agentTurn.css'
@@ -230,13 +232,31 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   </div>
 }
 
+const isAmbioClient = (clientId: string) =>
+  clientId === 'ambio-chat' || clientId === 'chat-setup' || clientId.startsWith('chat:')
+
+/** Resolve a client id from a host id or display label for logo lookup. */
+export function resolveTurnClientId(hosts: readonly DeliveryHost[], raw?: string): string | undefined {
+  if (!raw) return undefined
+  return hosts.find(host => host.id === raw || host.label === raw)?.id ?? raw
+}
+
+/** Render the client's logo when bundled, or Ambio's generic agent icon otherwise. */
+export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientId?: string; className?: string }) {
+  if (clientId && (hasConnectorLogo(clientId) || isAmbioClient(clientId))) {
+    return <ConnectorLogo clientId={clientId} className={className} />
+  }
+  return <InboxIcon name="agent" size={16} />
+}
+
 /**
  * The turn's card: the agent's name, then its work streaming while it works,
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
+export function AgentTurnCard({ agent, clientId, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
   agent: string
+  clientId?: string
   className?: string
   working: boolean
   stopped?: boolean
@@ -312,7 +332,7 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
   const signIn = !working ? work.find(item => item.signIn)?.signIn : undefined
   return <section className={`ambio-inbox__reply ambio-turn${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     <div className="ambio-inbox__reply-heading">
-      <InboxIcon name="agent" size={16} /><strong>{agent}</strong>
+      <TurnLogo clientId={clientId} /><strong>{agent}</strong>
       {(working || stopped) && <span className="ambio-turn__working" role="status" title={waitingForUpdate ? `Last update ${elapsed(quietFor)} ago` : undefined}>{stopped ? 'Stopped' : stopping ? 'Stopping…' : waitingForUpdate ? 'Waiting for an update' : took ? `Working for ${took}` : 'Working'}</span>}
       {answer?.onCopy && !working && answerMode !== 'pending' && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
     </div>
@@ -345,7 +365,9 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
 }) {
   const [requestedAt] = useState(opening?.startedAt)
   const hostId = run?.hostId ?? opening?.hostId ?? reply?.agent ?? ''
-  const label = hosts.find(host => host.id === hostId)?.label ?? reply?.agent ?? hostId
+  const resolvedHost = hosts.find(host => host.id === hostId || host.label === hostId)
+  const label = resolvedHost?.label ?? reply?.agent ?? hostId
+  const clientId = resolvedHost?.id ?? (hostId || undefined)
   const working = run ? run.state === 'starting' || run.state === 'running' || run.state === 'stopping' : !!opening && !reply
   const lastAt = run ? events.reduce((latest, event) => Math.max(latest, event.at), run.startedAt) : undefined
   const wasStopped = !reply && run?.state === 'stopped'
@@ -367,7 +389,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
     {/* The raw log is for after the fact; while it works, the stream is the output. */}
     {!working && <button type="button" className="ambio-inbox__turn-link" onClick={() => window.ambio.showInFolder(run.logPath)}>Show output</button>}
   </>
-  return <AgentTurnCard agent={label} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
+  return <AgentTurnCard agent={label} clientId={clientId} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
     answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={details ? <>{footer}{details}</> : footer}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

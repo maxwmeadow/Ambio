@@ -3,7 +3,7 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agen
 import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
-import { AgentRunTurn, AgentTurnCard, chatWorkItems } from './AgentTurn'
+import { AgentRunTurn, AgentTurnCard, TurnLogo, chatWorkItems } from './AgentTurn'
 import { Chevron } from './ui/Chevron'
 import '../styles/teamView.css'
 
@@ -96,6 +96,7 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
   }
   return <section id={`team-task-${task.id}`} className="ambio-team__task" data-state={task.state} aria-label={`${task.roleName} task: ${task.title}`}>
     <header className="ambio-team__task-head">
+      {attempt?.member.client && <TurnLogo clientId={attempt.member.client} className="ambio-team__logo" />}
       <span className="ambio-team__role">{task.roleName}</span>
       <strong title={task.title}>{task.title}</strong>
       <span className="ambio-team__state" data-state={task.state} role="status">{taskStateText(task)}</span>
@@ -160,7 +161,7 @@ function ChatTaskActivity({ conversationId, label, working }: { conversationId: 
   const busy = state === 'working' || state === 'waiting'
   const answer = busy ? '' : chatMessageAnswer(replies.at(-1))
   return <>
-    <AgentTurnCard agent={label} working={busy} items={chatWorkItems(replies.flatMap(reply => reply.parts))} rootPath={snapshot.conversation.rootPath}
+    <AgentTurnCard agent={label} clientId="ambio-chat" working={busy} items={chatWorkItems(replies.flatMap(reply => reply.parts))} rootPath={snapshot.conversation.rootPath}
       startedAt={messages[lastUser]?.createdAt} lastAt={replies.at(-1)?.completedAt ?? replies.at(-1)?.createdAt}
       answer={answer ? { text: answer } : undefined} />
     {(snapshot.approvals.length > 0 || snapshot.questions.length > 0) && <p className="ambio-team__waiting" role="status">Waiting for you. Open the task to answer.</p>}

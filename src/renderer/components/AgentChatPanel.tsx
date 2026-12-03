@@ -201,7 +201,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
         {said && isTeamWake(said.text) ? <TeamWakeRow text={said.text} at={turn.user?.createdAt} />
           : said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
-        {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} working={working} stopped={stopped}
+        {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
         {order && <>
           {!stopped && <div className="ambio-inbox__meta"><span className={`ambio-inbox__status ambio-inbox__status--${order.status}`}>{inboxStatus(order)}</span></div>}
