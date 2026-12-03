@@ -25,6 +25,25 @@ const AGY = JSON.stringify({ event: 'command_result', command: { name: 'usage', 
   { name: 'Claude and GPT models', buckets: [{ id: '3p-weekly', window: 'weekly', remaining_fraction: 1, reset_time: '2026-11-19T05:22:05Z' }] },
 ] } } })
 
+const AGY_USAGE_JSON = JSON.stringify({
+  conversation_id: '',
+  status: 'SUCCESS',
+  command: {
+    name: 'usage',
+    data: {
+      groups: [
+        {
+          name: 'Gemini Models',
+          buckets: [
+            { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.6876, reset_time: '2026-12-08T18:33:14Z' },
+            { id: 'gemini-5h', window: '5h', remaining_fraction: 0.7871, reset_time: '2026-12-03T00:16:26Z' },
+          ],
+        },
+      ],
+    },
+  },
+})
+
 const CODEX = { ordinaryUsageAllowed: true, rateLimits: { limitId: 'codex', primary: { usedPercent: 1, windowDurationMins: 300, resetsAt: 1794476517 }, secondary: { usedPercent: 5, windowDurationMins: 10080, resetsAt: 1795041803 }, planType: 'plus' } }
 
 test("Claude Code's /usage reads as its session and weekly windows; the rest of its report is left out", () => {
@@ -36,7 +55,11 @@ test("Claude Code's /usage reads as its session and weekly windows; the rest of 
   assert.deepEqual(parseClaudeUsage('Not signed in'), [])
 })
 
-test("Antigravity's /usage reads as each model group's weekly and 5-hour windows, used rather than remaining", () => {
+test("Antigravity's usage reads both `agy usage --json` and legacy stream-json as weekly and 5-hour windows", () => {
+  assert.deepEqual(parseAntigravityUsage(`${AGY_USAGE_JSON}\n`), [
+    { label: 'Weekly (Gemini Models)', usedPercent: 31.2, resetsAt: '2026-12-08T18:33:14Z' },
+    { label: '5-hour (Gemini Models)', usedPercent: 21.3, resetsAt: '2026-12-03T00:16:26Z' },
+  ])
   assert.deepEqual(parseAntigravityUsage(`{"event":"init"}\n${AGY}\n`), [
     { label: 'Weekly (Gemini Models)', usedPercent: 7.4, resetsAt: '2026-11-17T17:47:55Z' },
     { label: '5-hour (Gemini Models)', usedPercent: 1.1, resetsAt: '2026-11-12T09:52:50Z' },

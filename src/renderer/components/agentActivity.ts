@@ -196,7 +196,10 @@ export function toolGroupSummary(items: SummaryStep[]): { title: string; detail?
 }
 
 export function isLiveStep(item: SummaryStep): boolean {
-  return item.kind === 'thinking' ? !!item.live : item.kind === 'tool' && statusLabel(item.status ?? '') === 'running'
+  if (item.kind === 'thinking') return !!item.live
+  if (item.kind !== 'tool') return false
+  const status = statusLabel(item.status ?? '')
+  return status === 'running' || status === 'waiting'
 }
 
 /** Formats a tool activity label without displaying its stored field separator. */

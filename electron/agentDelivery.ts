@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverPlan, type TurnMode } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
@@ -61,6 +61,7 @@ export function deliveryLauncherEnvironment(launcher: DeliveryLauncher, base = p
   const node = resolveNodeCommand()
   const pathKey = Object.keys(env).find(name => name.toLowerCase() === 'path') ?? 'PATH'
   env[pathKey] = [dirname(launcher.command), ...(isAbsolute(node) ? [dirname(node)] : []), ...environmentPath(env).split(delimiter)].join(delimiter)
+  if (env.AMBIO_AGENT_HOST === 'antigravity-cli') Object.assign(env, ANTIGRAVITY_CLI_ENV)
   if (launcher.bundledNode) env.ELECTRON_RUN_AS_NODE = '1'
   else delete env.ELECTRON_RUN_AS_NODE
   return env
@@ -741,14 +742,20 @@ export class DeliveryRunner {
         approve: askPermission,
       }) : undefined
       const protocol = codex ?? acp
-      // Text the agent is still writing (DriverOutput.partial) is one activity
-      // item, saved a few times a second as it grows and replaced in place by
-      // the whole message, the same item identity a native protocol uses.
-      let writing = '', writingId = '', writings = 0
+      // Text and thinking the agent is still writing (DriverOutput.partial /
+      // partialThinking) are each one activity item, saved a few times a second
+      // as they grow and replaced in place by the whole message.
+      let writing = '', writingId = '', writings = 0, writingSettled = false
       let writingTimer: ReturnType<typeof setTimeout> | undefined
       const flushWriting = () => {
         clearTimeout(writingTimer); writingTimer = undefined
-        if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing), live: true })
+        if (writing.trim()) { writingSettled = false; report({ id: writingId, kind: 'text', text: prose(writing), live: true }) }
+      }
+      let thinking = '', thinkingId = '', thinkings = 0, thinkingSettled = false
+      let thinkingTimer: ReturnType<typeof setTimeout> | undefined
+      const flushThinking = () => {
+        clearTimeout(thinkingTimer); thinkingTimer = undefined
+        if (thinking.trim()) { thinkingSettled = false; report({ id: thinkingId, kind: 'thinking', text: prose(thinking), live: true }) }
       }
       let sdkFailure = false
       let sdkEnded = false
@@ -760,19 +767,54 @@ export class DeliveryRunner {
         if (read.events.some(event => event.signIn)) signInRequired = true
         if (read.sessionId) session(read.sessionId)
         if (read.usage) { run.usage = read.usage; this.save(run) }
+        if (read.partialThinking && !superseded) {
+          thinkingId ||= `live-think:${++thinkings}`
+          thinking = `${thinking}${read.partialThinking}`.slice(0, PROSE_MAX)
+          thinkingSettled = false
+          thinkingTimer ??= setTimeout(flushThinking, 250)
+        }
         if (read.partial && !superseded) {
+          if (thinkingId && !thinkingSettled) {
+            clearTimeout(thinkingTimer); thinkingTimer = undefined
+            if (thinking.trim()) report({ id: thinkingId, kind: 'thinking', text: prose(thinking) })
+            thinkingSettled = true
+          }
           writingId ||= `live:${++writings}`
           writing = `${writing}${read.partial}`.slice(0, PROSE_MAX)
+          writingSettled = false
           writingTimer ??= setTimeout(flushWriting, 250)
         }
-        // A whole message replaces the text that was arriving piece by piece.
+        // A whole message replaces the text and thinking that arrived piece by piece.
+        // Pending tool starts arrive inside the same streaming message before the whole
+        // message lands, so keep the streaming IDs open until the whole message replaces them.
         let events = read.events
-        if (writingId && (events.length || read.ended)) {
-          clearTimeout(writingTimer); writingTimer = undefined
-          const whole = events.findIndex(event => event.kind === 'text')
-          if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
-          else if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
-          writing = ''; writingId = ''
+        const pendingToolsOnly = !read.ended && events.length > 0 && events.every(event => event.kind === 'tool' && event.status === 'pending')
+        if (pendingToolsOnly) {
+          if (thinkingId && !thinkingSettled) {
+            clearTimeout(thinkingTimer); thinkingTimer = undefined
+            if (thinking.trim()) report({ id: thinkingId, kind: 'thinking', text: prose(thinking) })
+            thinkingSettled = true
+          }
+          if (writingId && !writingSettled) {
+            clearTimeout(writingTimer); writingTimer = undefined
+            if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
+            writingSettled = true
+          }
+        } else {
+          if (thinkingId && (events.length || read.ended)) {
+            clearTimeout(thinkingTimer); thinkingTimer = undefined
+            const whole = events.findIndex(event => event.kind === 'thinking')
+            if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: thinkingId } : event)
+            else if (!thinkingSettled && thinking.trim()) report({ id: thinkingId, kind: 'thinking', text: prose(thinking) })
+            thinking = ''; thinkingId = ''; thinkingSettled = false
+          }
+          if (writingId && (events.length || read.ended)) {
+            clearTimeout(writingTimer); writingTimer = undefined
+            const whole = events.findIndex(event => event.kind === 'text')
+            if (whole >= 0) events = events.map((event, index) => index === whole ? { ...event, id: writingId } : event)
+            else if (!writingSettled && writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
+            writing = ''; writingId = ''; writingSettled = false
+          }
         }
         // A streaming host ends a stopped turn as an error; Stop already says what happened.
         for (const event of events) if (!(read.ended && event.kind === 'error' && attempt.sdk && run.state === 'stopping')) report(event)
@@ -947,8 +989,10 @@ export class DeliveryRunner {
         this.streams.get(key)?.close()
         for (const message of waiting.values()) message.reject(new Error('The agent exited before it took this message in.'))
         waiting.clear()
+        clearTimeout(thinkingTimer)
+        if (!thinkingSettled && thinking.trim()) report({ id: thinkingId, kind: 'thinking', text: prose(thinking) })
         clearTimeout(writingTimer)
-        if (writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
+        if (!writingSettled && writing.trim()) report({ id: writingId, kind: 'text', text: prose(writing) })
         this.codex.delete(key)
         this.live.delete(key)
         if (input.mapping) {

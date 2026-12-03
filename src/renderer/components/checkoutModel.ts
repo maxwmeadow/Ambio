@@ -1,4 +1,4 @@
-import type { BranchCollision, CheckoutStatus, CheckoutsSnapshot, RepositoryStatus } from '../../shared/types'
+import type { BranchCollision, CheckoutRemote, CheckoutStatus, CheckoutsSnapshot, RepositoryStatus } from '../../shared/types'
 import type { BranchListing } from '../canvas/arcdApi'
 
 /**
@@ -32,7 +32,7 @@ export function checkoutName(checkout: Pick<CheckoutStatus, 'branch' | 'headComm
 
 /** The one-line state under a checkout's name, or '' when there is nothing to say. */
 export function checkoutState(checkout: Pick<CheckoutStatus, 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream'>): string {
-  if (checkout.headState === 'none') return 'History still works from Ambio’s own record.'
+  if (checkout.headState === 'none') return 'This folder is not a Git repository.'
   if (checkout.headState === 'unborn') return 'No commits yet: branch comparisons start after your first commit.'
   if (checkout.headState === 'detached') return `Detached at ${shortCommit(checkout.headCommit)}.`
   if (checkout.error) return 'Git could not read this checkout.'
@@ -333,6 +333,8 @@ export interface SyncModel {
   checked: string
   /** Files changed and not committed. */
   uncommitted: number
+  /** Configured remotes for the checkout. */
+  remotes: CheckoutRemote[]
 }
 
 const commits = (count: number) => `${count} commit${count === 1 ? '' : 's'}`
@@ -353,22 +355,29 @@ export function timeAgo(at: number, now = Date.now()): string {
  * (docs/GIT_WORKFLOW.md "The branch popover"): the situation and the action it
  * calls for. Diverged branches get no action: that is a merge, not a pull.
  */
-export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'publishRemote' | 'fetchedAt'> | undefined, now = Date.now()): SyncModel {
-  const blank: SyncModel = { state: 'other', headline: '', ahead: 0, behind: 0, canCheck: false, checked: '', uncommitted: 0 }
+export function buildSync(checkout: Pick<CheckoutStatus, 'branch' | 'headState' | 'headCommit' | 'error' | 'changedFiles' | 'ahead' | 'behind' | 'upstream' | 'publishRemote' | 'remotes' | 'fetchedAt'> | undefined, now = Date.now()): SyncModel {
+  const blank: SyncModel = { state: 'other', headline: '', ahead: 0, behind: 0, canCheck: false, checked: '', uncommitted: 0, remotes: [] }
   if (!checkout) return blank
+  const remotes = [...list(checkout.remotes)]
   const uncommitted = checkout.changedFiles
-  if (checkout.headState !== 'commit' || checkout.error) return { ...blank, headline: checkoutState(checkout), uncommitted }
   const upstream = checkout.upstream
-  const canCheck = !!upstream || !!checkout.publishRemote
+  const hasRemote = !!upstream || !!checkout.publishRemote || remotes.length > 0
+  const canCheck = (checkout.headState === 'commit' || checkout.headState === 'unborn') && !checkout.error && hasRemote
   const checked = !canCheck ? '' : checkout.fetchedAt ? `Checked ${timeAgo(checkout.fetchedAt, now)}` : 'Not checked yet'
+  if (checkout.headState !== 'commit' || checkout.error) {
+    return { ...blank, headline: checkoutState(checkout), canCheck, checked, uncommitted, remotes }
+  }
   const { ahead, behind } = checkout
-  const base = { ahead, behind, canCheck, checked, uncommitted }
+  const base = { ahead, behind, canCheck, checked, uncommitted, remotes }
   if (!upstream) {
-    return checkout.publishRemote
-      ? { ...base, state: 'unpublished', headline: 'Not published yet', remote: checkout.publishRemote,
-          detail: `${checkout.branch} is only on this computer.`,
-          action: { kind: 'publish', label: `Publish to ${checkout.publishRemote}` } }
-      : { ...base, state: 'local', headline: 'No remote', detail: 'This repository has no remote to sync with.' }
+    if (checkout.publishRemote) {
+      return { ...base, state: 'unpublished', headline: 'Not published yet', remote: checkout.publishRemote,
+        detail: `${checkout.branch} is only on this computer.`,
+        action: { kind: 'publish', label: `Publish to ${checkout.publishRemote}` } }
+    }
+    return remotes.length > 1
+      ? { ...base, state: 'local', headline: 'Not published yet', detail: 'Choose a remote below to publish this branch.' }
+      : { ...base, state: 'local', headline: 'No remote', detail: 'Link a remote to push and pull.' }
   }
   if (ahead > 0 && behind > 0) {
     return { ...base, state: 'diverged', headline: 'Diverged from the remote', remote: upstream,
@@ -414,7 +423,7 @@ export function buildBranchRows(
   const rows = listing.branches
     .filter(branch => !wanted || branch.name.toLowerCase().includes(wanted))
     .map((branch): BranchRow => {
-      const current = branch.name === listing.current
+      const current = !branch.remote && branch.name === listing.current
       return {
         name: branch.name, current, rootId: current ? undefined : branch.rootId,
         ...(branch.worktreePath ? { worktreePath: branch.worktreePath } : {}),

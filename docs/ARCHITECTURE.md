@@ -554,6 +554,13 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
+Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
+and dictation before invoking electron-builder. The app archive contains the
+compiled main, preload and renderer bundles plus production dependencies.
+The daemon, MCP bundles, adapters, OpenCode, dictation, branding, notices and
+changelog live under `process.resourcesPath`. The platform-specific OpenCode
+package supplies the binary at build time.
+
 ### Direct ChatGPT plan connection
 
 `electron/chatgptAuth.ts` owns browser OAuth, dynamic client registration,
@@ -930,12 +937,21 @@ to API-key billing or another account. Setup and live-account validation:
   and a 2-minute limit so a missing credential fails rather than hangs.
   `syncRefusal` turns Git's refusals (diverged, local changes in the way,
   rejected push, sign-in, network) into what to do. The snapshot's Floor
-  checkout carries `fetchedAt` (`FETCH_HEAD`'s time) and `publishRemote`;
+  checkout carries `fetchedAt` (`FETCH_HEAD`'s time), `publishRemote`, and
+  `remotes` (`{ name, url }`);
   the popover (`buildSync` in `checkoutModel.ts`) says where the branch
   stands, leads with Pull, Push, Publish or Check for updates, and fetches
   on open unless it fetched in the last minute. A pull is journalled by the
   existing HEAD reconcile as one "Pulled N commits" entry. Ambio does not
-  commit or merge yet (stages 2-3).
+  merge yet (stage 3).
+- **Initializing and linking remotes** (`api/checkout_setup.go`,
+  `gitworktree/manage.go`, `gitworktree/sync.go`): a plain folder (`vcs: "none"`)
+  shows a single plain message without querying Git changes and offers `POST
+  /api/checkouts/init` (`git init -b <branch>`) to initialize Git and attach the
+  metadata watcher right away. `POST /api/checkouts/remotes` (`add`, `set-url`,
+  `remove`) links, edits, and removes Git remotes for the Floor's checkout or
+  a nested repository, and `POST /api/checkouts/sync` accepts an optional
+  `remote` when publishing with multiple remotes.
 - **Repositories inside a project** (stage 6): a root is
   searched (depth 4, the indexer's skip rules, cached 30 s) for repositories
   inside it - several under a parent folder, or submodules

@@ -7,6 +7,17 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Fixed Antigravity CLI usage checks, model refreshes, and agent starts flashing
+  a Windows Terminal window on Windows, and updated Antigravity usage checks to
+  use `agy usage --json`.
+- Clicking a documentation file chip (such as `README.md`) in an agent reply,
+  message attachment, or project search now opens that document directly in
+  Documents (or in Code when Code is already open), and unplaced source files
+  open in Code instead of failing to focus on the map.
+- Before mapping, Ambio explains what the selected agent can read, what may
+  reach its model service, and when Claude Code runs with full access.
+- Installers package the app and its runtime resources without duplicate
+  OpenCode binaries or files from the developer's checkout.
 - Teams: one agent plans and others do the work. In Settings → Teams, choose
   a lead (for example Claude Code on Opus) and the agents it can hand work to
   (an executor on Antigravity, a reviewer on Codex), each with backups. Choose

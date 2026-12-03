@@ -3,7 +3,7 @@
  * Each client is read the way it allows without spending a request
  * (electron/agentUsage.ts); these parsers turn what it prints into windows.
  * Their inputs are the shapes captured from real installs on 2026-11-12
- * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6).
+ * (Claude Code 2.1.322, Codex 0.162.1, agy 1.5.6) and 2026-12-02 (agy 1.5.22).
  */
 
 export interface UsageWindow {
@@ -54,7 +54,7 @@ export function parseClaudeUsage(text: string): UsageWindow[] {
   return windows
 }
 
-/** `agy -p "/usage" --output-format stream-json`: the command_result's groups of weekly and 5-hour buckets. */
+/** `agy usage --json` (or `agy -p "/usage" --output-format stream-json`): the command's groups of weekly and 5-hour buckets. */
 export function parseAntigravityUsage(output: string): UsageWindow[] {
   for (const line of output.split(/\r?\n/)) {
     let event: any

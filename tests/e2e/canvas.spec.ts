@@ -5496,6 +5496,10 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   const mascot = page.getByRole('img', { name: /Field agent/i, includeHidden: true })
   await expect(mascot).toHaveCount(0)
   await expect(sidebar).toContainText('Sign in to this CLI before mapping.')
+  const nextStep = sidebar.getByLabel('Next step')
+  const mapWithClaude = nextStep.getByRole('button', { name: 'Map with Claude Code CLI' })
+  await expect(nextStep.getByText(/may send code and project context/)).toBeVisible()
+  await expect(mapWithClaude).toHaveAccessibleDescription(/runs with full access during mapping/)
   await page.screenshot({ path: 'test-results/setup-choose-agent.png' })
   // The model and its thinking level are chosen right beside the button that
   // starts the run, in the same control as the message box's (without its Client row).
@@ -5514,7 +5518,7 @@ test('setup maps a codebase with an agent Ambio runs and follows it live', async
   await picker.click()
   await expect(picker).toHaveAccessibleName('Model and thinking: Opus (latest), High thinking')
   await page.locator('.ambio-choose__actions').screenshot({ path: 'test-results/setup-model-closed.png' })
-  await sidebar.getByRole('button', { name: 'Map with Claude Code CLI' }).click()
+  await mapWithClaude.click()
   const activity = page.getByRole('region', { name: 'Mapping activity' })
   // The run is the agent's turn card, as in the conversation.
   const card = activity.locator('.ambio-turn')
@@ -5677,6 +5681,51 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
     const panel = document.querySelector('.ambio-inbox')!.getBoundingClientRect()
     return Math.abs(map.right - panel.left) < 2 && Math.abs((card.left + card.right) / 2 - (map.left + map.right) / 2) < 8
   }), { timeout: 5_000 }).toBe(true)
+  await page.unroute(/\/api\/canvas\/history\?/)
+})
+
+test('clicking a document file chip in an agent reply opens it in Documents', async () => {
+  await page.evaluate(() => {
+    const store = (window as any).__ambioGraphStore
+    const state = store.getState()
+    const root = String(state.currentProject.rootPath).replace(/\\/g, '/')
+    store.setState({
+      files: [
+        ...state.files,
+        {
+          id: 'file_infra_readme',
+          rootId: 'root_demo',
+          path: `${root}/infra/README.md`,
+          relPath: 'infra/README.md',
+          language: 'markdown',
+          systemId: null,
+          lineCount: 3,
+        },
+      ],
+    })
+  })
+  const reply = {
+    id: 'doc-1', workspaceId: 'demo', sheetId: null, note: 'Where is infra documented?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
+    status: 'answered', mode: 'ask', threadId: 'doc-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null,
+    reply: { agent: 'antigravity', body: 'See `infra/README.md` for deployment notes.', createdAt: 61 },
+  }
+  await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
+  await page.route(/\/api\/files\/file_infra_readme\/source\?/, route => route.fulfill({
+    json: { relPath: 'infra/README.md', language: 'markdown', content: '# Infrastructure\n\nDeploy from this folder.' },
+  }))
+  await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
+  const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose')
+  const chip = prose.locator('.ambio-inbox__file-link', { hasText: 'infra/README.md' })
+  await expect(chip).toHaveAttribute('title', 'Open infra/README.md')
+  await chip.click()
+
+  const documents = page.getByRole('region', { name: 'Documents' })
+  await expect(documents).toBeVisible()
+  await expect(documents.getByText('infra/README.md')).toBeVisible()
+  await expect(documents.getByRole('heading', { name: 'Infrastructure' })).toBeVisible()
+  await expect(documents.getByText('Deploy from this folder.')).toBeVisible()
+  await documents.getByRole('button', { name: 'Close' }).click()
+  await page.unroute(/\/api\/files\/file_infra_readme\/source\?/)
   await page.unroute(/\/api\/canvas\/history\?/)
 })
 

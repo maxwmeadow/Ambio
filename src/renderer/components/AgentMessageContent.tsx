@@ -1,9 +1,11 @@
 import { memo, useMemo, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import Markdown, { type Components } from 'react-markdown'
-import { useShowOnMap } from '../canvas/useShowOnMap'
+import { isDocumentationFile } from '../../shared/fileKinds'
+import type { DbFile } from '../../shared/types'
+import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
 import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames } from './agentMessageFormat'
-import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from './codeReference'
+import { codeReferenceFromAmbioHref, describeLines, resolveFileChipAction, type CodeReference } from './codeReference'
 import { useSheetStore } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { symbolFromAmbioHref, type FileHints } from './symbolReference'
@@ -25,18 +27,39 @@ function FileChip({ relPath, absolute, lines }: { relPath?: string; absolute: st
 
 /**
  * A project file the agent named, however its client wrote it. With a line it
- * opens the source there; without one it follows the current workspace view.
+ * opens the source there; documents open in the document reader when on the
+ * map; source files follow the current workspace view.
  */
-function CodeChip({ reference, fileId, label, workspaceId, showOnMap }: { reference: CodeReference; fileId?: string; label: string; workspaceId: string; showOnMap: (id: string) => void }) {
+function CodeChip({ reference, fileId, isDocument, label, workspaceId, showOnMap, isFileOnMap }: {
+  reference: CodeReference
+  fileId?: string
+  isDocument?: boolean
+  label: string
+  workspaceId: string
+  showOnMap: (id: string) => void
+  isFileOnMap?: (file: DbFile) => boolean
+}) {
   const lines = describeLines(reference)
   // The label is what the agent wrote, even a shortened name.
   if (!fileId) return <code>{label}</code>
   const open = () => {
     const editor = useSourcePreviewStore.getState()
-    if (!reference.line && !editor.visible) { showOnMap(fileId); return }
-    editor.open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line ?? 1, lineEnd: reference.endLine, wholeFile: !reference.line })
+    const graph = useGraphStore.getState()
+    const file = graph.getFile(fileId)
+    const action = resolveFileChipAction({
+      hasLine: !!reference.line,
+      editorVisible: editor.visible,
+      isDocument: file ? isDocumentationFile(file) : !!isDocument,
+      onMap: !!file && (!isFileOnMap || isFileOnMap(file)),
+    })
+    if (action.kind === 'document') { graph.openDocument(fileId); return }
+    if (action.kind === 'map') { showOnMap(fileId); return }
+    editor.open({ fileId, workspaceId, name: reference.relPath, lineStart: reference.line ?? 1, lineEnd: reference.endLine, wholeFile: action.wholeFile })
   }
-  return <button type="button" className="ambio-inbox__file-link" title={reference.line ? `Open ${reference.relPath} at ${lines}` : `Show ${reference.relPath} on the map`} onClick={open}>{label}</button>
+  const title = reference.line ? `Open ${reference.relPath} at ${lines}`
+    : isDocument ? `Open ${reference.relPath}`
+    : `Show ${reference.relPath} on the map`
+  return <button type="button" className="ambio-inbox__file-link" title={title} onClick={open}>{label}</button>
 }
 
 /**
@@ -77,10 +100,11 @@ export const AgentMessageContent = memo(function AgentMessageContent({ text, map
 
 function CanvasMessageContent({ text }: { text: string }) {
   const showOnMap = useShowOnMap()
-  return <MessageMarkdown text={text} showOnMap={showOnMap} />
+  const isFileOnMap = useIsFileOnMap()
+  return <MessageMarkdown text={text} showOnMap={showOnMap} isFileOnMap={isFileOnMap} />
 }
 
-function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: string) => void }) {
+function MessageMarkdown({ text, showOnMap, isFileOnMap }: { text: string; showOnMap?: (id: string) => void; isFileOnMap?: (file: DbFile) => boolean }) {
   const sheets = useSheetStore(s => s.sheets)
   // Shared indexes that change only when a name or path does: an agent's
   // saves must not re-parse every message (messageReferences).
@@ -88,21 +112,21 @@ function MessageMarkdown({ text, showOnMap }: { text: string; showOnMap?: (id: s
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const references = useMemo(() => [...sheets.map(sheet => ({ id: sheet.id, name: sheet.name, type: 'sheet' as const })), ...systems.map(system => ({ id: system.id, name: system.name, type: 'system' as const }))], [sheets, systems])
   const root = useGraphStore(state => state.currentProject?.rootPath)
-  const { byPath, paths } = useGraphStore(state => filePathIndex(state.files))
+  const { byPath, paths, documents } = useGraphStore(state => filePathIndex(state.files))
   const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
   // The components read the map as it is now through a ref, so they stay the
   // same components however often the index updates. New ones would remount
   // every chip in the reply, which then flashed back to plain code and
   // reflowed the text each time a file was saved.
-  const latest = useRef({ root, byPath, paths, references, workspaceId, showOnMap })
-  latest.current = { root, byPath, paths, references, workspaceId, showOnMap }
+  const latest = useRef({ root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap })
+  latest.current = { root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap }
   const components = useMemo(() => componentsFor(latest), [])
   return <div className="ambio-inbox__prose">
     <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
   </div>
 }
 
-type MessageContext = { root?: string; byPath: Map<string, string>; paths: Set<string>; references: Array<{ id: string; name: string; type: 'sheet' | 'system' }>; workspaceId: string; showOnMap?: (id: string) => void }
+type MessageContext = { root?: string; byPath: Map<string, string>; paths: Set<string>; documents: Set<string>; references: Array<{ id: string; name: string; type: 'sheet' | 'system' }>; workspaceId: string; showOnMap?: (id: string) => void; isFileOnMap?: (file: DbFile) => boolean }
 
 function componentsFor(latest: { current: MessageContext }): Components {
   return {
@@ -113,11 +137,11 @@ function componentsFor(latest: { current: MessageContext }): Components {
     h5: ({ children }) => <h4>{children}</h4>,
     h6: ({ children }) => <h4>{children}</h4>,
     a: ({ href, children }) => {
-      const { root, byPath, paths, references, workspaceId, showOnMap } = latest.current
+      const { root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap } = latest.current
       const code = href ? codeReferenceFromAmbioHref(href) : null
       if (code) {
         const label = textOf(children).trim() || code.relPath
-        return showOnMap ? <CodeChip reference={code} fileId={byPath.get(code.relPath)} label={label} workspaceId={workspaceId} showOnMap={showOnMap} /> : <code>{label}</code>
+        return showOnMap ? <CodeChip reference={code} fileId={byPath.get(code.relPath)} isDocument={documents.has(code.relPath)} label={label} workspaceId={workspaceId} showOnMap={showOnMap} isFileOnMap={isFileOnMap} /> : <code>{label}</code>
       }
       const symbol = href ? symbolFromAmbioHref(href) : null
       if (symbol) return showOnMap ? <SymbolChip text={symbol.text} hints={symbol.hints} relPaths={paths} root={root} workspaceId={workspaceId} /> : <code>{symbol.text}</code>

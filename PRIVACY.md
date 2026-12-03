@@ -26,19 +26,23 @@ context its agent reads to the model service you configure.
   and Ambio's version).
 - **Nothing to draw the interface.** Fonts and every other asset ship with
   the app; Ambio loads nothing from the internet to display itself.
-- **Nothing else, unless you choose to send it.** "Report a bug" opens a
+- **Bug reports you submit.** "Report a bug" opens a
   GitHub issue in your browser with your OS and Ambio version filled in;
   you see and edit everything before submitting. "Copy diagnostics" puts a
-  report on your clipboard, with your home directory replaced by `~`, for
-  you to read and paste wherever you like.
+  report on your clipboard, with your home directory replaced by `~`. Full
+  diagnostics include recent logs and may contain sensitive project details.
+  Review them before sharing.
 
 Ambio does not collect usage analytics.
 
 ## Your coding agents
 
 When you connect an agent (Claude Code, Cursor, Codex, …), the agent talks to
-Ambio over a local connection on your machine. What the agent then sends to
-its own provider is governed by that agent's privacy policy, not Ambio's.
+Ambio over a local connection on your machine. The agent may send source and
+project context to its model provider under that provider's terms, including
+when you map a project. Available commands and file permissions depend on the
+client and platform. Claude Code mapping uses full access without action
+approval prompts.
 
 ## Ambio chat
 
@@ -75,9 +79,10 @@ saved keys and ChatGPT connections. This removes local credentials; to remove
 remote grants, disconnect Ambio in ChatGPT Settings as well. The bundled harness may fetch supporting packages from npm into its
 local cache; automatic conversation sharing and harness updates are disabled.
 
-Ask mode restricts the agent to read-only tools. Build mode can change your
-project and uses work orders and interactive action approvals. Stopping a turn
-does not undo changes already made.
+During setup mapping, Ambio chat can read files and draft the map for review.
+Its mapping tool permissions block source edits and shell commands. Outside
+mapping, coding turns can change your project and use interactive action
+approvals. Changes already made persist when you stop a turn.
 
 ## If this changes
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"ambio.local/archd/internal/gitworktree"
@@ -22,6 +23,7 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 		WorkspaceID string `json:"workspaceId"`
 		Repository  string `json:"repository"`
 		Action      string `json:"action"`
+		Remote      string `json:"remote"`
 	}
 	if !decodeJSON(w, r, &body) {
 		return
@@ -95,9 +97,21 @@ func (s *Server) handleCheckoutSync(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, remotesErr.Error(), http.StatusInternalServerError)
 			return
 		}
-		remote := gitworktree.PublishRemote(remotes)
+		remote := strings.TrimSpace(body.Remote)
+		if remote != "" {
+			if !slices.Contains(remotes, remote) {
+				jsonError(w, fmt.Sprintf("There is no remote named %s.", remote), http.StatusConflict)
+				return
+			}
+		} else {
+			remote = gitworktree.PublishRemote(remotes)
+		}
 		if remote == "" {
-			jsonError(w, "There is no remote to publish to, or several and none is called origin. Add or choose one in a terminal.", http.StatusConflict)
+			if len(remotes) == 0 {
+				jsonError(w, "There is no remote to publish to. Link a remote first.", http.StatusConflict)
+			} else {
+				jsonError(w, "There are several remotes and none is called origin. Choose one to publish to.", http.StatusConflict)
+			}
 			return
 		}
 		err = gitworktree.Publish(ctx, focused.Path, remote, branch)

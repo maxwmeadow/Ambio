@@ -1,3 +1,5 @@
+import { isDocumentationFile } from '../../shared/fileKinds'
+import { openFileCode } from '../canvas/openFileCode'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import { canvasScene } from '../canvas/scene/canonicalScene'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
@@ -674,6 +676,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const lines = referenceLines(ref)
     if (lines && useGraphStore.getState().files.some(file => file.id === target.id)) {
       useSourcePreviewStore.getState().open({ fileId: target.id, workspaceId: graph.workspaceId, name: target.label, lineStart: lines.start, lineEnd: lines.end })
+      return
+    }
+    const file = useGraphStore.getState().getFile(target.id)
+    if (file && isDocumentationFile(file)) {
+      if (useSourcePreviewStore.getState().visible) openFileCode(graph.workspaceId, file)
+      else useGraphStore.getState().openDocument(file.id)
       return
     }
     if (!canvasScene(flowStore)?.byId.has(target.id) && !getNode(target.id)) { setError('This item is no longer visible. Open its original sheet or expand its system.'); return }

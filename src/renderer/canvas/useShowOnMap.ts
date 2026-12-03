@@ -1,5 +1,7 @@
 import { useCallback } from 'react'
 import { useReactFlow, useStoreApi } from '@xyflow/react'
+import { isCanvasSourceFile } from '../../shared/fileKinds'
+import { createLooseFileLookup, floorFilePlacement } from '../../shared/floorPlacement'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore } from '../store/sheetStore'
 import { canvasScene } from './scene/canonicalScene'
@@ -88,4 +90,15 @@ export function useShowOnMap(inspect = false, options: FlightOptions = {}): (nod
       return false
     })
   }, [flowStore, flyToNode, inspect])
+}
+
+/** Whether a project file currently lives on the active canvas or the Floor. */
+export function useIsFileOnMap(): (file: { id: string; language?: string; relPath: string; systemId?: string | null }) => boolean {
+  const flowStore = useStoreApi()
+  return useCallback((file) => {
+    if (!isCanvasSourceFile(file)) return false
+    if (canvasScene(flowStore)?.byId.has(file.id)) return true
+    const graph = useGraphStore.getState()
+    return floorFilePlacement(graph.systems, createLooseFileLookup(graph.floorLayouts)).hasHome(file)
+  }, [flowStore])
 }

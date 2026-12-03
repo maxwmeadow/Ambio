@@ -3,7 +3,7 @@ import fs from 'node:fs'
 import { join } from 'node:path'
 import type { AgentCommand } from '../src/shared/agentCommands.ts'
 import type { ModelOption } from '../src/shared/agentDelivery.ts'
-import type { DriverLauncher } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, type DriverLauncher } from './agentDrivers.ts'
 import { antigravityModels, readAgentOutput, validModel } from './agentModels.ts'
 import { antigravityOptions, inspectAntigravity } from './antigravityTransport.ts'
 
@@ -91,7 +91,7 @@ export class AntigravityCatalog {
     // Let each Windows console shut down before starting the next probe.
     // Both processes can start the vendor's per-user helpers.
     const task = (async () => {
-      const output = await readAgentOutput(probe, ['models'], true)
+      const output = await readAgentOutput(probe, ['models'], true, ANTIGRAVITY_CLI_ENV)
       const print = antigravityModels(output)
       if (!print.length) {
         throw new Error('Could not read Antigravity’s model list. Check that Antigravity CLI is signed in, then try again.')
