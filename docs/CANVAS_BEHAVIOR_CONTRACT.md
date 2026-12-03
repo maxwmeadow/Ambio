@@ -1236,8 +1236,8 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   elongated active indicator, the complete index and Left/Right/Home/End
   navigate the sequence. Opening a case midway starts at
   its latest step rather than replaying its entire backlog.
-- The card fills the available canvas height above the floating bins or replay
-  transport, measured rather than using a fixed height cap. A compact header
+- The card fills the available canvas height above the floating bins,
+  measured rather than using a fixed height cap. A compact header
   combines title, status, elapsed time, step index and a newer-step shortcut.
   One bottom bar combines previous/next, an explicit following toggle and the
   chat/replay action. Header and controls stay reachable; the current card or
@@ -1264,18 +1264,18 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   runtime/delivery bookkeeping does not add story cards, while a finding/fix can
   produce two cards at one event. Runtime-only captures remain browsable as
   recorded activity with expandable details. Empty captures stay empty.
-- Carousel navigation seeks the timeline and rebuilds the map/runtime prefix.
-  Timeline seeks, stepping, playback and restart select the corresponding card.
-  The shared player owns event position, reader position and play/pause.
-  Playback buttons live only in the timeline. The replay card footer is a
-  single centered cluster of nearby chevron arrows and pagination dots, without
-  a duplicate Play button or read-only caption. Live follow/chat remain. Restart returns to the beginning without discarding the full
-  index; each finding and fix gets its own reading time even at one timestamp.
+- Saved replay has no separate timeline or transport bar (Max, 2026-12-03):
+  the case card is the whole player. Carousel navigation rebuilds the
+  map/runtime prefix for the chosen card; the store owns event position, reader
+  position and play/pause. The footer holds the chevron arrows and pagination
+  dots plus one Play/Pause button where live cases have Following/Resume; Play
+  at the last card starts again from the first. The header shows Replay, the
+  recorded branch@commit and an Exit replay ×. Each finding and fix gets its
+  own reading time even at one timestamp.
   Manual navigation pauses playback. Historical cards carry event-time case
   snapshots, so earlier hypotheses cannot display later assessments. Different
   live/saved case IDs remain compatible; live case markers cannot replace a
-  replay. Feedback stays read-only, running commands are labeled recorded and
-  the playback transport remains clear of the card.
+  replay. Feedback stays read-only and running commands are labeled recorded.
 - Reduced-motion mode disables arrival, pulse, chevron and swipe animations;
   outgoing animation layers cannot intercept pointer or keyboard access to
   the step index.

@@ -21,6 +21,7 @@
 .ambio-case__header { display: grid; grid-template-columns: minmax(0, 1fr) 25px; align-items: start; flex: 0 0 auto; gap: 8px 12px; padding: 12px 14px 10px; background: #2d3c37; color: #f4f2e9; }
 .ambio-case__title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 15px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 .ambio-case__metadata { display: flex; grid-column: 1 / -1; align-items: center; gap: 9px; min-width: 0; color: #aec2b6; font: 10px/1.4 var(--font-mono); }
+.ambio-case__revision { overflow: hidden; min-width: 0; color: inherit; font: inherit; text-overflow: ellipsis; white-space: nowrap; }
 .ambio-case__mode { display: inline-flex; align-items: center; gap: 5px; padding: 3px 6px; border: 1px solid #668471; border-radius: 2px; color: #d7e8dd; font: 600 9px/1 var(--font-mono); letter-spacing: .06em; text-transform: uppercase; }
 .ambio-case__mode[data-status='replay'] { color: #f1d59f; border-color: #9c8354; }
 .ambio-case__mode[data-status='closed'] { color: #c7d9c0; }
@@ -76,6 +77,10 @@
 .ambio-case__follow:not(:disabled):hover { background: #c6d9b8; }
 .ambio-case__follow:disabled { opacity: .45; cursor: default; }
 .ambio-case__controls > .ambio-case__action { justify-self: end; }
+/* A replay's Play sits on the pager's row, so its footer stays one line. */
+.ambio-case[data-with-replay] .ambio-case__controls { grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.ambio-case[data-with-replay] .ambio-case__pager { grid-row: 1; grid-column: 2; }
+.ambio-case[data-with-replay] .ambio-case__follow { grid-row: 1; grid-column: 1; }
 .ambio-case__dots { display: flex; align-items: center; gap: 3px; }
 .ambio-case__dots button { display: flex; align-items: center; justify-content: center; width: 24px; height: 27px; padding: 0; border: 0; background: transparent; cursor: pointer; }
 .ambio-case__dots button::after { content: ''; display: block; width: 6px; height: 6px; border-radius: 4px; background: #a6b89a; transition: width 180ms ease, background-color 180ms ease; }

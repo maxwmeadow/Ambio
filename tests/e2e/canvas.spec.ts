@@ -2768,10 +2768,10 @@ test('⌘K finds systems, infrastructure and symbols, and a symbol opens its sou
   await page.keyboard.press('ControlOrMeta+K')
   await searchInput.fill('Checkout timeout')
   await searchDialog.getByRole('option', { name: /Checkout timeout/ }).click()
-  await expect(page.getByRole('region', { name: 'Investigation replay: Checkout timeout' })).toBeVisible()
+  await expect(page.getByRole('complementary', { name: 'Investigation: Checkout timeout' })).toBeVisible()
 })
 
-test('opens saved investigations and controls replay through the workbench transport', async () => {
+test('opens saved investigations and plays them back in the case panel', async () => {
   const openInvestigations = async () => {
     await page.getByRole('menubar').getByRole('menuitem', { name: 'Tools', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Saved Investigations…', exact: true }).click()
@@ -2818,36 +2818,16 @@ test('opens saved investigations and controls replay through the workbench trans
   await capture.click()
   await expect(menu).toHaveCount(0)
 
-  const replay = page.getByRole('region', { name: 'Investigation replay: Checkout timeout' })
-  const timeline = replay.getByRole('slider', { name: 'Investigation timeline' })
+  // A saved investigation plays back in the case panel; there is no separate
+  // timeline or transport bar.
+  const replay = page.getByRole('complementary', { name: 'Investigation: Checkout timeout' })
   await expect(replay).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Investigation timeline' })).toHaveCount(0)
+  await expect(replay.locator('.ambio-case__mode')).toHaveText('Replay')
   await expect(replay).toContainText('fix/checkout@9fc31ab4')
-  await expect(replay).toContainText('1/2')
-  await expect(replay).toContainText('Checkout stalls after authorization')
-  await expect(timeline).toHaveValue('0')
-  await expect.poll(() => replay.evaluate(element => {
-    const style = getComputedStyle(element)
-    return {
-      background: style.backgroundColor,
-      borderRadius: style.borderRadius,
-      width: style.width,
-    }
-  })).toEqual({
-    background: 'rgb(217, 215, 208)',
-    borderRadius: '2px',
-    width: '680px',
-  })
+  await expect(replay.locator('.ambio-case__step')).toContainText('Checkout stalls after authorization')
 
-  await replay.getByRole('button', { name: 'Step' }).click()
-  await expect(replay).toContainText('2/2')
-  await expect(timeline).toHaveValue('1')
-
-  await replay.getByRole('button', { name: 'Restart' }).click()
-  await expect(replay).toContainText('0/2')
-  await expect(timeline).toHaveValue('-1')
-
-  const play = replay.getByRole('button', { name: 'Play', exact: true })
-  await play.click()
+  await replay.getByRole('button', { name: 'Play', exact: true }).click()
   await expect(replay.getByRole('button', { name: 'Pause', exact: true })).toBeVisible()
   await replay.getByRole('button', { name: 'Pause', exact: true }).click()
   await expect(replay.getByRole('button', { name: 'Play', exact: true })).toBeVisible()
@@ -5974,7 +5954,7 @@ test('investigation steering uses chat, preserves failed drafts and cannot spill
 })
 
 
-test('saved investigation cards and timeline navigate the full eight-event recording together', async () => {
+test('saved investigation cards navigate and play the full eight-event recording', async () => {
   await page.clock.install()
   const name='Helios sensor reconnect causes duplicate updates'
   const hypothesis={id:'H1',text:'A startup promise resolves after cleanup and attaches an old sensor listener.',status:'confirmed',verdict:'The interrupted schedule leaves two listeners; the control leaves one.',createdAt:1,anchors:[{fileId:'file_canvas',symbol:'startMotion'}]}
@@ -5998,12 +5978,11 @@ test('saved investigation cards and timeline navigate the full eight-event recor
   const card=page.getByRole('complementary',{name:`Investigation: ${name}`})
   const slide=card.locator('.ambio-case__step')
   await card.getByRole('button',{name:'Watch the replay'}).click()
-  const replay=page.getByRole('region',{name:`Investigation replay: ${name}`})
-  const slider=replay.getByRole('slider',{name:'Investigation timeline'})
-  await expect(replay).toBeVisible()
+  const cursor=()=>page.evaluate(()=>(window as any).__ambioGraphStore.getState().replay?.cursor)
+  await expect(card.locator('.ambio-case__mode')).toHaveText('Replay')
+  await expect(page.getByRole('slider',{name:'Investigation timeline'})).toHaveCount(0)
   await expect(slide).toContainText('A possible cause')
-  await expect(card).toContainText('8 events')
-  await expect(slider).toHaveValue('1')
+  await expect.poll(cursor).toBe(1)
   await expect(card.locator('.ambio-case__step-index')).toHaveAttribute('aria-label','Investigation step 1 of 7, show all steps')
   const dots=card.getByRole('group',{name:'Investigation pagination'})
   await expect(dots.getByRole('button')).toHaveCount(7)
@@ -6014,70 +5993,55 @@ test('saved investigation cards and timeline navigate the full eight-event recor
   await expect(list).toContainText('Suggested fix')
   await page.screenshot({animations:'disabled',path:'test-results/investigation-saved-full-index.png'})
   await list.getByRole('button',{name:/The experiment finished/}).click()
-  await expect(slider).toHaveValue('3')
+  await expect.poll(cursor).toBe(3)
   await slide.locator('.ambio-case__run > summary').click()
   await slide.getByText('Program output',{exact:true}).click()
   await expect(slide.locator('.ambio-case__output pre')).toContainText('RACE listeners=2 packets=2')
-  await expect(card.getByRole('button',{name:'Play replay'})).toHaveCount(0)
   await dots.getByRole('button',{name:'Go to step 1: A possible cause'}).click()
-  await expect(slider).toHaveValue('1')
+  await expect.poll(cursor).toBe(1)
   await expect(slide).toContainText('A possible cause')
   await card.getByRole('button',{name:'Next investigation step'}).click()
-  await expect(slider).toHaveValue('2')
+  await expect.poll(cursor).toBe(2)
   await expect(slide).toContainText('Recorded command')
   await expect(slide).not.toContainText('Running experiment')
-  await slider.focus();await slider.press('End')
-  await expect(slider).toHaveValue('7')
+  await slide.focus();await slide.press('End')
   await expect(slide.getByRole('heading',{name:'Suggested fix'})).toBeVisible()
   await card.getByRole('button',{name:'Previous investigation step'}).click()
-  await expect(slider).toHaveValue('6')
   await expect(slide).toContainText('Late sensor startup attaches an orphaned listener.')
   await card.getByRole('button',{name:'Next investigation step'}).click()
-  await expect(slider).toHaveValue('6') // finding/fix are separate cards from one event
-  await expect(slide).toContainText('No fix verification recorded')
-  await slider.focus();await slider.press('ArrowLeft')
-  await expect(slide).toContainText('The hypothesis is supported')
+  await expect(slide).toContainText('No fix verification recorded') // finding/fix are separate cards from one event
   await dots.getByRole('button',{name:'Go to step 3: The experiment finished'}).click()
-  // Replay playback lives in the timeline; the card only navigates steps.
-  await expect(card.getByRole('button',{name:'Play replay'})).toHaveCount(0)
-  await replay.getByRole('button',{name:'Play',exact:true}).click()
-  await expect(replay.getByRole('button',{name:'Pause',exact:true})).toBeVisible()
+  // Play and Pause live on the card itself.
+  await card.getByRole('button',{name:'Play',exact:true}).click()
+  await expect(card.getByRole('button',{name:'Pause',exact:true})).toBeVisible()
   await page.clock.fastForward(5000)
   await expect(slide).toContainText('The control has one listener')
-  await expect(slider).toHaveValue('4')
+  await expect.poll(cursor).toBe(4)
   await page.clock.fastForward(3000)
   await expect(slide).toContainText('The hypothesis is supported')
-  await replay.getByRole('button',{name:'Pause',exact:true}).click()
+  await card.getByRole('button',{name:'Pause',exact:true}).click()
   await page.clock.fastForward(10000)
-  await expect(slider).toHaveValue('5')
-  await replay.getByRole('button',{name:'Restart',exact:true}).click()
-  await expect(slider).toHaveValue('-1')
-  await expect(slide).toContainText('Beginning of the recording')
+  await expect.poll(cursor).toBe(5)
   await card.locator('.ambio-case__step-index').click()
   await expect(list.getByRole('button')).toHaveCount(7)
   await list.getByRole('button',{name:/What’s causing it/}).click()
-  await expect(slider).toHaveValue('6')
+  await expect.poll(cursor).toBe(6)
   await expect(card.getByRole('button',{name:'Reply in chat'})).toHaveCount(0)
   await expect(card).not.toContainText('Read-only replay')
   const controls=card.locator('.ambio-case__controls')
   expect((await controls.boundingBox())!.height).toBeLessThan(52)
-  await expect(controls.locator('.ambio-case__follow, .ambio-case__read-only')).toHaveCount(0)
   const pagination=(await dots.boundingBox())!
   const previous=(await card.getByRole('button',{name:'Previous investigation step'}).boundingBox())!
   const next=(await card.getByRole('button',{name:'Next investigation step'}).boundingBox())!
   expect(pagination.x-previous.x-previous.width).toBeLessThanOrEqual(12)
   expect(next.x-pagination.x-pagination.width).toBeLessThanOrEqual(12)
 
-  const cardBox=(await card.boundingBox())!,transportBox=(await replay.boundingBox())!
-  expect(cardBox.y+cardBox.height).toBeLessThan(transportBox.y)
   await page.screenshot({animations:'disabled',path:'test-results/investigation-replay-linked.png'})
   const active=dots.locator('[aria-current="step"]')
   await expect.poll(()=>active.evaluate(el=>getComputedStyle(el,'::after').width)).toBe('21px')
   await page.setViewportSize({width:900,height:600})
   const chip=page.locator('.ambio-case-chip')
   if(await chip.count()) await chip.click()
-  const narrowBox=(await card.boundingBox())!,narrowTransport=(await replay.boundingBox())!
-  expect(narrowBox.y+narrowBox.height).toBeLessThan(narrowTransport.y)
   expect((await card.locator('.ambio-case__viewport').boundingBox())!.height).toBeGreaterThan(150)
   await expect(card.getByRole('group',{name:'Investigation pagination'})).toBeVisible()
   await page.screenshot({animations:'disabled',path:'test-results/investigation-replay-linked-narrow.png'})

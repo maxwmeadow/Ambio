@@ -22,7 +22,6 @@ import { ReviewChangesPanel } from './components/ReviewChangesPanel'
 import { useHistoryStore } from './store/historyStore'
 import { HISTORY_REFRESH } from '../shared/changeHistory'
 import { ArchitectureProposalPanel } from './components/ArchitectureProposalPanel'
-import { ReplayBar } from './components/ReplayBar'
 import { CasePanel } from './components/CasePanel'
 import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
@@ -1241,14 +1240,11 @@ export default function App() {
           {/* Agent activity log - everything the agent is doing, live */}
 
           {/* The agent's investigation: hypotheses, runs and their evidence,
-              verdicts, the conclusion, and a way to talk back. Before the
-              replay bar so the transport can move out from under it. */}
+              verdicts, the conclusion, and a way to talk back. It also plays
+              back saved investigations. */}
           <ErrorBoundary>
             <CasePanel />
           </ErrorBoundary>
-
-          {/* Investigation Capture replay controls */}
-          <ReplayBar />
 
           </div>
         </div>

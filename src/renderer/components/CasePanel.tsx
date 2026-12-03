@@ -179,6 +179,45 @@ function StepContent({ step, file, steps, now, navigate }: { step: CaseStep; fil
   </>
 }
 
+const REPLAY_MIN_GAP_MS = 180
+const REPLAY_MAX_GAP_MS = 2400
+
+/**
+ * How long a moment stays on screen before the next one. A replay that plays
+ * at the recorded pace flashes a finding past faster than anyone can read it
+ * (a 21-second case replayed in five), so the moments a person came to see
+ * hold long enough to read; bookkeeping events pass quickly.
+ */
+const REPLAY_DWELL_MS: Record<string, number> = {
+  'investigation:hypothesis': 2600,
+  'investigation:run_started': 1100,
+  'investigation:run': 4200,
+  'investigation:verdict': 2400,
+  'investigation:note': 2600,
+  'investigation:conclusion': 4000,
+  'investigation:message': 2200,
+}
+
+/** Plays a saved recording forward while `replay.playing` is set. */
+function useReplayPlayback(replay: ReplayState | null) {
+  const playing = replay?.playing ?? false
+  const cursor = replay?.cursor ?? -1
+  useEffect(() => {
+    if (!playing || !replay) return
+    const current = replay.events[cursor]
+    const next = replay.events[cursor + 1]
+    // Recorded pace, with long idle stretches compressed, but never less than
+    // the time it takes to read the moment just shown.
+    const recorded = next ? Math.min(REPLAY_MAX_GAP_MS, Math.max(REPLAY_MIN_GAP_MS, next.offsetMs - (current?.offsetMs ?? next.offsetMs))) : REPLAY_MIN_GAP_MS
+    const dwell = current ? REPLAY_DWELL_MS[current.type] ?? 0 : 400
+    const timer = setTimeout(() => {
+      const store = useGraphStore.getState()
+      if (!store.replayNext()) store.setReplayPlaying(false)
+    }, Math.max(recorded, dwell))
+    return () => clearTimeout(timer)
+  }, [playing, cursor, replay?.frameCursor, replay?.events])
+}
+
 /** Only explicit pause or step navigation disables following. Resume advances
  * queued work immediately, then preserves a reading interval between arrivals. */
 function CaseCarousel({ file, now, replay, onDismiss, action, error }: {
@@ -236,6 +275,8 @@ function CaseCarousel({ file, now, replay, onDismiss, action, error }: {
     const timer = setTimeout(() => go(index + 1, true), Math.max(0, dwell - (Date.now() - lastAdvance.current)))
     return () => clearTimeout(timer)
   }, [reading, pending, index, step.id, step.text, steps.length])
+  useReplayPlayback(replay)
+  const replayAtEnd = replay ? replay.cursor >= replay.events.length - 1 && replay.frameCursor >= replay.frames.length - 1 : false
   const navigate = (id: string) => { const target = steps.findIndex(step => step.id === id); if (target >= 0) go(target) }
   const mode = file.status === 'replay' ? 'Replay' : file.status === 'live' ? 'Live' : 'Closed'
   const since = elapsed((file.closedAt ?? now) - file.startedAt)
@@ -249,10 +290,14 @@ function CaseCarousel({ file, now, replay, onDismiss, action, error }: {
     }}>
     <header className="ambio-case__header">
       <strong className="ambio-case__title" title={file.name}>{file.name}</strong>
-      <button type="button" className="ambio-case__close" aria-label={file.status === 'closed' ? 'Dismiss the closed case' : 'Minimize the case'} title={file.status === 'closed' ? 'Dismiss' : 'Minimize'} onClick={onDismiss}>{file.status === 'closed' ? '×' : '–'}</button>
+      {replay
+        ? <button type="button" className="ambio-case__close" aria-label="Exit replay" title="Exit replay" onClick={() => useGraphStore.getState().stopReplay()}>×</button>
+        : <button type="button" className="ambio-case__close" aria-label={file.status === 'closed' ? 'Dismiss the closed case' : 'Minimize the case'} title={file.status === 'closed' ? 'Dismiss' : 'Minimize'} onClick={onDismiss}>{file.status === 'closed' ? '×' : '–'}</button>}
       <div className="ambio-case__metadata">
         <span className="ambio-case__mode" data-status={file.status}>{file.status === 'live' && <span className="ambio-case__live-dot" aria-hidden="true" />}{mode}</span>
-        <span className="ambio-case__elapsed" title={`${file.hypotheses.length} hypotheses, ${file.runs.length} experiments`}>{replay ? `${replay.events.length} events` : since}</span>
+        {replay
+          ? (replay.branch || replay.commit) && <code className="ambio-case__elapsed ambio-case__revision" title={`Recorded on ${[replay.branch, replay.commit].filter(Boolean).join(' at ')}`}>{[replay.branch, (replay.commit ?? '').slice(0, 8)].filter(Boolean).join('@')}</code>
+          : <span className="ambio-case__elapsed" title={`${file.hypotheses.length} hypotheses, ${file.runs.length} experiments`}>{since}</span>}
         <button type="button" className="ambio-case__step-index" aria-label={`Investigation step ${index + 1} of ${steps.length}, show all steps`} aria-expanded={indexOpen} onClick={() => setIndexOpen(value => !value)}>{indexOpen ? 'All steps' : `${String(index + 1).padStart(2, '0')} / ${String(steps.length).padStart(2, '0')}`}<Chevron expanded={indexOpen} /></button>
         {pending > 0 && <button type="button" className="ambio-case__latest" aria-label="Latest step →" title={`${pending} newer ${pending === 1 ? 'step' : 'steps'}, Jump to latest and follow`} onClick={() => go(steps.length - 1, true)}>+{pending}</button>}
       </div>
@@ -274,6 +319,10 @@ function CaseCarousel({ file, now, replay, onDismiss, action, error }: {
         <div className="ambio-case__dots" role="group" aria-label="Investigation pagination">{steps.map((item,n) => n >= dotStart && n < dotStart + 7 && <button key={item.id} type="button" aria-label={`Go to step ${n + 1}: ${item.title}`} title={`Step ${n + 1}: ${item.title}`} aria-current={n === index ? 'step' : undefined} onClick={() => go(n)} />)}</div>
         <button type="button" className="ambio-case__arrow" aria-label="Next investigation step" disabled={pending <= 0} onClick={() => go(index + 1)}><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="m8 5 5 5-5 5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg></button>
       </div>
+      {replay && <button type="button" className="ambio-case__follow" aria-pressed={following} title={following ? 'Pause the replay' : replayAtEnd ? 'Play the replay again from the start' : 'Play the replay from this step'} onClick={() => following ? pause() : replayAtEnd ? go(0, true) : useGraphStore.getState().setReplayPlaying(true)}>
+        <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">{following ? <path d="M5 3v10M11 3v10" fill="none" stroke="currentColor" strokeWidth="2" /> : <path d="m4 2 9 6-9 6z" fill="currentColor" />}</svg>
+        {following ? 'Pause' : 'Play'}
+      </button>}
       {!replay && <button type="button" className="ambio-case__follow" aria-label={following ? 'Pause following' : 'Resume following'} aria-pressed={following} title={following ? 'Following new steps automatically. Click to pause.' : 'Continue with the next queued step and follow new arrivals.'} onClick={() => following ? pause() : go(pending > 0 ? index + 1 : index, true)}>
         <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">{following ? <path d="M5 3v10M11 3v10" fill="none" stroke="currentColor" strokeWidth="2" /> : <path d="m4 2 9 6-9 6z" fill="currentColor" />}</svg>
         {following ? 'Following' : 'Resume'}
@@ -309,7 +358,7 @@ export function CasePanel() {
   useLayoutEffect(() => {
     const parent = anchorRef.current?.parentElement
     if (!parent) return
-    const obstacles = [...parent.querySelectorAll<HTMLElement>('.ambio-canvas-bins-panel, .ambio-replay')]
+    const obstacles = [...parent.querySelectorAll<HTMLElement>('.ambio-canvas-bins-panel')]
     const measure = () => {
       setAvailableWidth(parent.clientWidth)
       const bounds = parent.getBoundingClientRect()

@@ -28,7 +28,7 @@ const WINDOWS = [
   '.ambio-search-backdrop',
   '.ambio-dialog-backdrop',
   '.ambio-guide-backdrop',
-  '.ambio-replay',
+  '.ambio-case[data-status="replay"]',
   '.ambio-investigations-menu',
   '.ambio-checkouts',
   '.ambio-workbench-sidebar:not([hidden]):not([data-closing])',

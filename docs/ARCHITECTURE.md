@@ -1683,15 +1683,14 @@ captures or the tool protocol. Automatic following queues new steps with a
 reading interval; only explicit pause or step browsing disables it. Resume
 advances queued work immediately. Hover, focus and evidence interaction leave
 following enabled. A compact header and single bottom control bar surround the
-full-height body, with available height measured above the bins/replay transport.
+full-height body, with available height measured above the bins panel.
 The step index, previous/next controls and pagination dots share the cursor.
 For saved recordings, `caseReplayFrames` projects the complete immutable deck
 with an event index and event-time case for each card. `ReplayState` owns this
-deck, the selected card, applied event prefix and shared play/pause state;
-`CasePanel` and `ReplayBar` both navigate this controller; playback buttons
-live only in `ReplayBar`, with centered chevrons/dots in the replay card footer.
-Carousel navigation
-seeks/rebuilds the map prefix, while timeline seeking/playback selects its card.
+deck, the selected card, applied event prefix and play/pause state;
+`CasePanel` is the only player: its chevrons, dots and index seek/rebuild the
+map prefix, and its Play/Pause button drives `replayNext` on a reading-time
+schedule (`useReplayPlayback`). There is no separate timeline bar.
 A conclusion can yield finding/fix cards at one event; bookkeeping events keep
 raw counts distinct from reader steps. Recorded case IDs normalize only inside
 replay; live guards remain intact. Runtime-only captures have activity cards,
