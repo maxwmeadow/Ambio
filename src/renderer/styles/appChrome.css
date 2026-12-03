@@ -38,7 +38,8 @@
 @property --workbench-agent-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 @property --workbench-terminal-visible-width { syntax: '<length>'; inherits: true; initial-value: 0px; }
 .ambio-project-workbench {
-  --workbench-sidebar-inset: calc(var(--workbench-agent-visible-width) + var(--workbench-terminal-visible-width));
+  --workbench-agent-layout-width: var(--workbench-agent-visible-width);
+  --workbench-sidebar-inset: calc(var(--workbench-agent-layout-width) + var(--workbench-terminal-visible-width));
 }
 .ambio-project-workbench[data-sidebar-motion='enter'] {
   transition: --workbench-agent-visible-width var(--panel-enter), --workbench-terminal-visible-width var(--panel-enter);
@@ -73,7 +74,7 @@ body[data-detail-panel-state='closing'] {
 .ambio-workbench-sidebar {
   position: relative; isolation: isolate; flex: none; width: var(--sidebar-visible-width);
 }
-.ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-visible-width); }
+.ambio-workbench-sidebar[data-sidebar='agent'] { --sidebar-visible-width: var(--workbench-agent-layout-width); }
 .ambio-workbench-sidebar[data-sidebar='terminal'] { --sidebar-visible-width: var(--workbench-terminal-visible-width); }
 .ambio-workbench-sidebar__body {
   /* Anchor full-sized content to the leading edge. As its slot collapses

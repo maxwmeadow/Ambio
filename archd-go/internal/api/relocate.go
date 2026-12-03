@@ -45,7 +45,9 @@ func (s *Server) handleWorkspaceRelocate(w http.ResponseWriter, r *http.Request)
 		jsonOK(w, map[string]any{"relocated": false})
 		return
 	}
-	sqlDB, err := s.dbFor(req.WorkspaceID)
+	// Open the database without the lazy reconciliation in dbFor. A moved
+	// folder (or an imported map) can still point at a missing path here.
+	sqlDB, err := s.openDB(req.WorkspaceID)
 	if err != nil {
 		jsonError(w, err.Error(), http.StatusInternalServerError)
 		return

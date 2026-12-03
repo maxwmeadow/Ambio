@@ -103,7 +103,32 @@ a project uses the same `App` navigation as File's Open Recent. There is no
 permanent status footer or idle indexing label. The Floor name appears only in
 the left rail. `shared/appMenu.ts` supplies Tools
 commands for recording and saved investigations, Agent → Architecture Draft for
-draft recovery, and Help → Setup Guide for the opt-in legacy tutorial.
+draft recovery, and Help → Getting Started for the tour. The tour runs in the
+tutorial project, Harbor: its source (`resources/tutorial/harbor`) and map
+(`resources/tutorial/harbor.ambiomap`) ship with the app, and
+`electron/tutorialProject.ts` installs them on first use by copying the source
+into the app-data folder, creating a local sample Git repository when Git is
+available, and relocating the imported map before the daemon reconciles its
+files. `npm run build:tutorial` uses a private daemon to index and seed the
+sample, then exports the map with
+machine paths replaced by a placeholder. `shared/tutorial.ts` defines the
+stops. Harbor stays registered for the workbench and daemon, while recent
+project queries and menus exclude its bundled project ID. `TourCard` spotlights surfaces marked `data-tutorial-target`, limits
+pointer and keyboard input to lesson actions, and keeps its guidance visible
+alongside project Search and Code. Search uses its normal index and limits
+navigation to the practice symbol. `tourDemos.ts` opens and cleans up examples
+in sequence. The Code and terminal lesson waits for the terminal sidebar
+layout to settle before switching away. Harbor’s shell ends when its
+sidebar closes so it releases the sample folder before a reset. The Branches
+and Investigations lessons share a card position where the popover fits beside it. The first-run curtain can skip Harbor installation, and the
+tour keeps Exit tour available. The Floor’s native drag and drop limits the
+receipts.ts exercise to the designated file and destination, using ordinary
+placement and meaning edits. `useTutorialChat` feeds a local turn to the
+normal `SendToAgentDialog` composer and `ChatTranscript`. It publishes ordinary
+agent file activity to the map for thoughts, reads, and a simulated edit.
+The live Floor shows the completed Loyalty system while the native Turn
+details shows the sent sheet and comparison. Refunds uses the regular
+sheet approval controls. `tutorialStore` remembers the offer and stop.
 `panelStore` remembers only
 the Sheet Rail and Detail Panel; older saved footer preferences are ignored.
 
@@ -119,7 +144,9 @@ recording, starting, saving or offering the saved capture for replay.
 
 ## Integrated terminals
 
-`TerminalPanel` is lazy-loaded from the toolbar. `useWorkbenchSidebars` owns
+`TerminalPanel` is lazy-loaded from the toolbar. A sidebar error boundary keeps
+load and render failures inside Terminal, where it can still be hidden.
+`useWorkbenchSidebars` owns
 the open state, order, displayed widths and persisted preferences of both
 right sidebars. The separate `ambio:workbench-agent-width` and
 `ambio:workbench-terminal-width` keys carry forward the previous shared width.

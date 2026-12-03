@@ -432,6 +432,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
         type="button"
         ref={anchorRef}
         className="ambio-branch-chip"
+        data-tutorial-target="branch-chip"
         data-plain={chip.plain || undefined}
         data-colliding={chip.collisions > 0 || undefined}
         title={chip.title}

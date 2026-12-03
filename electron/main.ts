@@ -43,6 +43,7 @@ import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
+import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
 import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
 import os from 'os'
@@ -230,8 +231,12 @@ function saveRecentProjects(projects: ProjectConfig[]): void {
   if (app.isReady()) refreshApplicationMenu()
 }
 
+function userProjects(): ProjectConfig[] {
+  return loadRecentProjects().filter(project => project.id !== TUTORIAL_PROJECT_ID)
+}
+
 function recentForMenu(): Array<{ id: string; name: string; rootPath: string }> {
-  return loadRecentProjects()
+  return userProjects()
     .filter(project => !project.hiddenFromRecents)
     .sort((left, right) => (right.openedAt ?? 0) - (left.openedAt ?? 0))
     .slice(0, 10)
@@ -1375,7 +1380,8 @@ function setupIPC(): void {
       throw new Error('Choose or import the project folder first.')
     }
     // Opening a project is the clearest signal it is recent again.
-    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: false })
+    const isTutorial = registered.id === TUTORIAL_PROJECT_ID
+    const currentConfig = refreshProjectDiskState({ ...config, rootPath: registered.rootPath, openedAt: Date.now(), hiddenFromRecents: isTutorial })
     upsertRecentProject(currentConfig)
     fs.mkdirSync(DATA_DIR, { recursive: true })
     fs.writeFileSync(
@@ -1386,7 +1392,9 @@ function setupIPC(): void {
     // daemon does not support the old open:project stdin command.
     activeProject = currentConfig
     // The OS recent list (macOS Recent Items, Windows recent documents).
-    try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    if (!isTutorial) {
+      try { app.addRecentDocument(currentConfig.rootPath) } catch { /* not supported here */ }
+    }
     return currentConfig
   })
 
@@ -1614,9 +1622,9 @@ function setupIPC(): void {
     updateRegistryProject(projectId, project => ({ ...project, hiddenFromRecents: Boolean(hidden) })))
 
   // Get recent projects
-  ipcMain.handle('project:list-recent', () => Promise.all(loadRecentProjects().map(readRecentProjectDiskState)))
+  ipcMain.handle('project:list-recent', () => Promise.all(userProjects().map(readRecentProjectDiskState)))
   ipcMain.handle('project:get-recent', (_event, projectId: string) => {
-    const project = loadRecentProjects().find(candidate => candidate.id === projectId)
+    const project = userProjects().find(candidate => candidate.id === projectId)
     return project ? readRecentProjectDiskState(project) : null
   })
 
@@ -1881,6 +1889,37 @@ function setupIPC(): void {
     if (existing) updateRegistryProject(id, () => next)
     else upsertRecentProject(next)
     return refreshProjectDiskState(next)
+  })
+
+  // The Getting Started tutorial project (electron/tutorialProject.ts): opened,
+  // and installed on first use, from the copy that ships with Ambio.
+  let tutorialInstall: Promise<Awaited<ReturnType<typeof openTutorialProject>>> | undefined
+  ipcMain.handle('tutorial:open', async (_event, fresh?: boolean) => {
+    if (tutorialInstall) return tutorialInstall
+    if (!(await publishedArchdPorts())) throw new Error('Ambio’s local map service is unavailable.')
+    if (tutorialInstall) return tutorialInstall
+    const resources = app.isPackaged ? join(process.resourcesPath, 'tutorial') : join(app.getAppPath(), 'resources', 'tutorial')
+    const existing = loadRecentProjects().find(project => project.id === TUTORIAL_PROJECT_ID)
+    tutorialInstall = openTutorialProject({
+      resources,
+      // Ambio's app-data folder, not ~/.ambio: agents may work on Harbor, and
+      // they are told never to read Ambio's own data.
+      destination: join(app.getPath('userData'), 'Tutorial', 'Harbor'),
+      archd: archdJson,
+      existing,
+      removeMap: async () => {
+        await removeProjectData({ projectId: TUTORIAL_PROJECT_ID, dataDir: DATA_DIR, apiPort: archdPorts.api,
+          request: (input, init) => fetch(input, { ...init, headers: { ...init?.headers, Authorization: `Bearer ${readDaemonToken()}` } }),
+        })
+      },
+      register: config => {
+        if (loadRecentProjects().some(project => project.id === config.id)) updateRegistryProject(config.id, () => config)
+        else upsertRecentProject(config)
+        return refreshProjectDiskState(config)
+      },
+    }, fresh === true)
+    try { return await tutorialInstall }
+    finally { tutorialInstall = undefined }
   })
 
   // Send a mutation intent to archd
@@ -2841,20 +2880,32 @@ function setupIPC(): void {
     return mainWindow?.isMaximized() ?? false
   })
 
-  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
-    if (mainWindow && !mainWindow.isDestroyed() && process.platform === 'win32') {
-      try {
-        // Reserve the bottom 2px for the title bar's underline (highlight + border)
-        // so the native caption overlay does not paint over them on Windows.
-        mainWindow.setTitleBarOverlay({
-          color: '#26332f',
-          symbolColor: '#f2f1eb',
-          height: Math.max(0, height - 2),
-        })
-      } catch {
-        // Ignore if unsupported
-      }
+  // Windows draws the window controls itself, outside the page, so a dimmed
+  // page (the Getting Started tour) has to dim them here to match.
+  let titleBarHeight = 32
+  let titleBarDimmed = false
+  const applyTitleBarOverlay = () => {
+    if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return
+    try {
+      mainWindow.setTitleBarOverlay(titleBarDimmed
+        // #26332f and #f2f1eb under the tour's rgba(14, 19, 17, 0.58).
+        ? { color: '#18201e', symbolColor: '#6e706d', height: titleBarHeight }
+        : { color: '#26332f', symbolColor: '#f2f1eb', height: titleBarHeight })
+    } catch {
+      // Ignore if unsupported
     }
+  }
+
+  ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
+    // Reserve the bottom 2px for the title bar's underline (highlight + border)
+    // so the native caption overlay does not paint over them on Windows.
+    titleBarHeight = Math.max(0, height - 2)
+    applyTitleBarOverlay()
+  })
+
+  ipcMain.handle('window:set-title-bar-dimmed', (_event, dimmed: boolean) => {
+    titleBarDimmed = dimmed === true
+    applyTitleBarOverlay()
   })
 }
 

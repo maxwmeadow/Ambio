@@ -1,0 +1,2 @@
+# Ambio map files are SQLite databases: never convert line endings in them.
+*.ambiomap binary

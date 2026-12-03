@@ -1,6 +1,8 @@
 import { type CSSProperties, type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { PANEL_EXIT_MS, usePresence } from './ui/usePresence'
 
+export const CLOSE_TERMINAL_PANEL = 'ambio:close-terminal-panel'
+
 type Sidebar = 'agent' | 'terminal'
 type Widths = Record<Sidebar, number>
 
@@ -187,7 +189,7 @@ export function WorkbenchSidebar({ sidebar, open, width, children }: {
 }) {
   // Keep the contents through the last rendered frame of the CSS transition.
   const { mounted, closing } = usePresence(open, PANEL_EXIT_MS + 50)
-  return <div className="ambio-workbench-sidebar" data-sidebar={sidebar} data-closing={closing || undefined}
+  return <div className="ambio-workbench-sidebar" data-sidebar={sidebar} data-tutorial-target={sidebar === 'agent' && open ? 'agent-panel' : undefined} data-closing={closing || undefined}
     hidden={!mounted} aria-hidden={closing || undefined}
     ref={element => { if (element) element.inert = !open }}
     style={{ '--sidebar-committed-width': `${width}px` } as CSSProperties}>

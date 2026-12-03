@@ -142,6 +142,8 @@ contextBridge.exposeInMainWorld('ambio', {
   restoreBackup: (projectId: string, name: string): Promise<boolean> => ipcRenderer.invoke('project:restore-backup', projectId, name),
   exportMap: (projectId: string): Promise<string | null> => ipcRenderer.invoke('project:export', projectId),
   importMap: (): Promise<ProjectConfig | null> => ipcRenderer.invoke('project:import'),
+  /** The Getting Started tutorial project, installed on first use; fresh starts it over. */
+  openTutorial: (fresh?: boolean): Promise<{ project: ProjectConfig; installed: boolean }> => ipcRenderer.invoke('tutorial:open', fresh),
 
   setProjectHidden: (projectId: string, hidden: boolean): Promise<ProjectConfig> =>
     ipcRenderer.invoke('project:set-hidden', projectId, hidden),
@@ -258,6 +260,8 @@ contextBridge.exposeInMainWorld('ambio', {
   isMaximized: (): Promise<boolean> => ipcRenderer.invoke('window:is-maximized'),
   setTitleBarHeight: (height: number): Promise<void> =>
     ipcRenderer.invoke('window:set-title-bar-height', height),
+  setTitleBarDimmed: (dimmed: boolean): Promise<void> =>
+    ipcRenderer.invoke('window:set-title-bar-dimmed', dimmed),
   onMaximizedChange: (callback: (maximized: boolean) => void) => {
     const handler = (_event: Electron.IpcRendererEvent, max: boolean) => callback(max)
     ipcRenderer.on('window:maximized-change', handler)
@@ -545,6 +549,7 @@ declare global {
       restoreBackup: (projectId: string, name: string) => Promise<boolean>
       exportMap: (projectId: string) => Promise<string | null>
       importMap: () => Promise<ProjectConfig | null>
+      openTutorial: (fresh?: boolean) => Promise<{ project: ProjectConfig; installed: boolean }>
       setProjectHidden: (projectId: string, hidden: boolean) => Promise<ProjectConfig>
       updateProject: (projectId: string, patch: Partial<Pick<ProjectConfig, 'name' | 'ignoredPaths' | 'sourceBoundariesReviewedAt'>>) => Promise<ProjectConfig>
       getResumeProjectId: () => Promise<string | null>
@@ -599,6 +604,7 @@ declare global {
       close: () => Promise<void>
       isMaximized: () => Promise<boolean>
       setTitleBarHeight: (height: number) => Promise<void>
+      setTitleBarDimmed: (dimmed: boolean) => Promise<void>
       onMaximizedChange: (callback: (maximized: boolean) => void) => () => void
       onArchdStatus: (callback: (status: ArchdStatus) => void) => () => void
       archdPortsSync: () => { api: number; ws: number; runtime: number }

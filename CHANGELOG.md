@@ -324,6 +324,30 @@ in the app as "What's New" after updating, so write it for users.
   blueprint ink. Activity labels shrink to a dot, then an outline, as their
   target gets smaller. Click a label or dot to open the conversation step.
   Disk changes animate where they happen.
+
+- Harbor opens through Getting Started and stays out of project lists.
+- The Getting Started guide stays in place between Branches and
+  Investigations. Going back from Code and terminal closes the terminal
+  sidebar before Investigations opens.
+- If Terminal fails to load, its sidebar shows the error and can be closed so
+  the workspace and Getting Started tour stay available.
+- The Tutorial cursor label uses the Ambio logo during the practice conversation.
+- Getting Started preserves the Floor camera between the first two lessons,
+  supports keyboard panning, and opens centered Search with the guided result
+  available as soon as it appears. The practice turn uses the Agent Inbox and
+  animates thinking, reads, and an edit preview on the map. The Loyalty review
+  shows the built system once, with the original plan in Turn details.
+- Getting Started keeps instructions visible alongside Search and Code, and
+  guides you to one file and one search result. The Floor shows camera
+  controls first, and the file move uses Ambio’s normal drag and drop.
+- Getting Started offers a guided tour of Ambio in Harbor, a sample project.
+  Move a file on the Floor, send a practice message and watch the agent cursor,
+  then approve a proposed system. The tour also shows Code, sheets, Review
+  Changes, Source Control, infrastructure and investigations. Open it again
+  from Help, or choose Start Tutorial Over to reset Harbor. Skip it during
+  setup or use Exit tour at any point, including while a panel or dialog is
+  open. The tour keeps its examples in view on compact windows and makes
+  the highlighted actions easier to read.
 - API Gateway is no longer treated as hosting. It is listed with your services
   as a gateway, never drawn as an empty frame, and mapping places the code
   behind it on what runs it, such as Lambda. A built frontend served by a CDN

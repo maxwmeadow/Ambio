@@ -285,7 +285,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   reveal; a node scrolled into view or remounted later has none. Closing is
   immediate: the contents unmount, the tab title fades out over `120ms` and the
   name returns over `240ms`. Reduced motion skips the node entrance.
-- A node being dragged or directly interacted with is forced fully visible.
+- A node being dragged or directly interacted with is forced fully visible. It
+  is not opened: a container zoomed out to its centred title keeps that title
+  while it is dragged. Navigation to a node (search, links) opens its ancestors.
 - The mapping review canvas has the same semantic zoom as the Floor (changed
   2026-10-27; it used to reveal every system and file at once): systems start
   closed with their name, and open as you zoom in.
@@ -1285,12 +1287,62 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   it never substitutes sample data or calls the baseline a change.
 - Mapping Review shows how many indexed source files the proposal covers.
   Source omitted from the proposal is visible in Review's Unsorted bin.
-- The guide advances from Sheet creation to drawing to dispatch only when each
-  persisted state exists, and completes only when that exact planned node is
-  realized or flattened.
-- The legacy guide opens only from Help → Setup Guide. Project entry and
-  relaunch leave it hidden while preserving its saved progress. Hiding the
-  guide does not mark onboarding complete.
+- The Getting Started tour runs in the tutorial project, Harbor, never in the
+  person's own project. The very first launch (the tour never offered, and no
+  project resumed) goes from the startup splash straight into Harbor: the
+  splash stays up while Harbor is set up and says so, covers the workbench
+  until Harbor's map has drawn, then fades to Harbor with a welcome modal:
+  Take the tour, or Skip, which goes to the launcher. The launcher never
+  shows in between. It is never a lane notice, which was too easy to miss. Help →
+  Getting Started opens Harbor and the tour from anywhere, where it was left
+  or from the start once finished; Start Tutorial Over reinstalls Harbor.
+  Harbor stays out of recent project lists and the project switcher.
+  Finishing or closing the tour leaves Harbor for the launcher, and opening
+  another project ends it. (Max, 2026-11-16.)
+- Each stop spotlights the part of Ambio it teaches. Overlapping spotlights
+  share a single lit area. Pointer and keyboard input follow the lesson’s
+  actions, so a lit canvas can support pointer and keyboard panning and zooming while its bins,
+  infrastructure tab and session rail stay held. Native menu shortcuts
+  follow the same lesson allowlist.
+- From map to source opens Harbor’s pricing.ts in Code. Finding things keeps
+  the instructions beside centered project search, enables the placeOrder symbol
+  in orderService.ts as soon as it appears, and tells the person what they are viewing once Code
+  opens. Both lessons keep the tour card visible and spotlight Map for the
+  return to the Floor. Other lessons may step aside for a surface they ask
+  the person to open, such as investigation replay. A failed Terminal load
+  leaves Code and Exit tour available. The Code and terminal lesson keeps
+  the guide available while the terminal is open, then closes the terminal
+  and settles the layout before the next lesson appears. The practice shell
+  ends when its sidebar closes.
+- The file move, practice message and Refunds approval hold Next until the
+  exercise completes. The native file drag and drop can reassign receipts.ts
+  to Notifications. An invalid drop restores its original placement and asks
+  the person to try again. The practice message uses the Agent Inbox and
+  shows the native cursor thinking, reading, and simulating an edit before
+  the scripted reply. Back and Exit
+  tour remain available, including during transitions and opened surfaces.
+  Skip leaves for the launcher during Harbor setup or the welcome. An agent’s
+  first-use guide waits until the tour closes.
+- A stop opens what it is about from Harbor's own content and puts the app
+  back when the person moves on. These changes run strictly in turn: one
+  stop's panels and sheets are put away before the next stop opens anything,
+  however fast the person pages. The practice conversation runs locally.
+  The saved build opens on the live Floor beside its Turn details, which shows
+  the sent sheet and comparison. It opens without attaching a draft. When Harbor no
+  longer has what a stop shows, the card points to Start Tutorial Over.
+- Moving between the Floor and the source lesson keeps the camera and canvas
+  spotlight in place. The source lesson adds a ring when pricing.ts is visible.
+  For a new surface, the existing spotlight and card stay in place while the
+  app readies the example and holds input. Then the card and spotlight update
+  together. Branches and Investigations keep the same card position when
+  the popover fits beside it. Back closes the popover without moving the map.
+  Exit remains available throughout.
+- The card sits beside its target; for the map, in the first corner at the
+  window's left edge that covers nothing else the stop lights (the proposal
+  stop lights the sheet and To review together). It is dark graphite with a
+  teal outline. The Source Control example uses Harbor’s local Git repository
+  when Git is installed. With no target, the whole app dims. The native
+  window controls dim with it.
 - The launcher Command Deck derives recent-project signals from each durable
   project database: unreviewed claims, unexplained work, drift, active agents,
   open plans, and pending proposals.

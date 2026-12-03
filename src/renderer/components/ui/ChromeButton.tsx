@@ -10,6 +10,8 @@ type ChromeButtonProps = PropsWithChildren<{
   ariaExpanded?: boolean
   ariaPressed?: boolean
   ariaHasPopup?: AriaAttributes['aria-haspopup']
+  /** What the Getting Started tour calls this button when it points at it. */
+  tutorialTarget?: string
 }>
 
 export function ChromeButton({
@@ -22,6 +24,7 @@ export function ChromeButton({
   ariaExpanded,
   ariaPressed,
   ariaHasPopup,
+  tutorialTarget,
   children,
 }: ChromeButtonProps) {
   return (
@@ -35,6 +38,7 @@ export function ChromeButton({
       aria-expanded={ariaExpanded}
       aria-pressed={ariaPressed}
       aria-haspopup={ariaHasPopup}
+      data-tutorial-target={tutorialTarget}
     >
       {children}
       <span className="ambio-chrome-button__label">{visualLabel ?? label}</span>

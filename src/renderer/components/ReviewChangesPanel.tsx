@@ -416,7 +416,7 @@ export function ReviewChangesPanel({ placement }: { placement: 'map' | 'code' })
     if (opening && !inCode) select(entry.id)
   }
 
-  return <aside className={`review-changes ${inCode ? 'review-changes--code' : 'ambio-delta ambio-delta--panel'}`} aria-label="Review Changes">
+  return <aside className={`review-changes ${inCode ? 'review-changes--code' : 'ambio-delta ambio-delta--panel'}`} aria-label="Review Changes" data-tutorial-target="review-changes-panel">
     <header className="ambio-delta__header">
       <h2>Review Changes</h2>
       <button type="button" className="ambio-delta__close" aria-label="Close Review Changes" onClick={close}>×</button>

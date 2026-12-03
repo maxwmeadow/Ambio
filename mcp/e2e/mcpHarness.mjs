@@ -210,6 +210,8 @@ export async function startHarness(options = {}) {
       throw new Error(`fixture never finished indexing.\narchd log:\n${archdLog}`)
     }
 
+    if (options.daemonOnly) return { snapshot, workspaceId, projectDir, apiBase, archdLog: () => archdLog, stop: cleanup }
+
     const activeProjectPath = join(dataDir, 'active_project.json')
     writeFileSync(activeProjectPath, JSON.stringify({
       workspaceId, rootPath: projectDir, name: options.projectName ?? 'harness',

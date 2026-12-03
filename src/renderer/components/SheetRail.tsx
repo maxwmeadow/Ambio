@@ -295,7 +295,7 @@ export function SheetRail({ open }: { open: boolean }) {
 
   const label = open ? 'Collapse Drawings' : 'Expand Drawings'
   return (
-    <aside className="ambio-sheet-rail" aria-label="Drawings">
+    <aside className="ambio-sheet-rail" aria-label="Drawings" data-tutorial-target={open ? 'sheet-rail' : undefined}>
       <header className="ambio-sheet-rail__titlebar">
         Drawings
         <div className="ambio-sheet-rail__toggle-slot">

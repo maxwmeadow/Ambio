@@ -138,7 +138,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
 
   useLayoutEffect(() => {
     if (!open) return
-    menuRef.current?.focus()
+    menuRef.current?.focus({ preventScroll: true })
     updatePosition()
     window.addEventListener('resize', updatePosition)
     window.addEventListener('scroll', updatePosition, true)
@@ -168,7 +168,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
   return (
     <>
       {trigger && (
-        <span ref={anchorRef} className="ambio-investigations-anchor">
+        <span ref={anchorRef} className="ambio-investigations-anchor" data-tutorial-target="investigations">
           <ChromeButtonTrigger open={open} />
         </span>
       )}
@@ -179,6 +179,7 @@ export function InvestigationsMenu({ workspaceId, trigger = false }: { workspace
             ref={menuRef}
             tabIndex={-1}
             className="ambio-investigations-menu"
+            data-tutorial-target="investigations-menu"
             id="ambio-investigations-menu"
             role="dialog"
             aria-label="Saved investigations"

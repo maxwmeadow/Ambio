@@ -22,7 +22,7 @@ const marks: Record<ConnectorMark, string> = { claude, claudeCode, codex, copilo
  */
 export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
-  const isAmbio = clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId.startsWith('chat:')
+  const isAmbio = clientId === 'chat-setup' || clientId === 'ambio-chat' || clientId === 'tutorial' || clientId.startsWith('chat:')
   const src = isAmbio ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
   const mono = onDark && !!mark && MONOCHROME_MARKS.has(mark) || undefined
   return src

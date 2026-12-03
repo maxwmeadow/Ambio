@@ -17,6 +17,8 @@ import { conversations as threadsOf, turnRequest } from './inboxModel'
 import { apiGetInvestigation, apiListInvestigations } from '../canvas/arcdApi'
 import type { InvestigationDoc } from '../store/graphStore'
 import { PROJECT_SEARCH_LABEL } from '../../shared/appMenu'
+import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_SEARCH } from '../../shared/tutorial'
+import { useTutorialStore } from '../store/tutorialStore'
 
 interface SearchBarProps {
   onClose: () => void
@@ -56,6 +58,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
   const systems = useGraphStore(s => s.systems)
   const infraNodes = useGraphStore(s => s.infraNodes)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
+  const guided = useTutorialStore(s => s.open && TOUR_STOPS[s.stop].id === 'find') && workspaceId === TUTORIAL_PROJECT_ID
   const startReplay = useGraphStore(s => s.startReplay)
   const allSheets = useSheetStore(s => s.sheets)
   const floorNotes = useSheetStore(s => s.floorNotes)
@@ -119,6 +122,11 @@ export function SearchBar({ onClose }: SearchBarProps) {
   )
 
   const browsing = !query.trim()
+  const taskMatches = query.trim().toLowerCase() === TUTORIAL_SEARCH.query.toLowerCase()
+  const canOpen = useCallback((result: SearchResult) => !guided || (result.kind === 'symbol'
+    && result.symbol.name === TUTORIAL_SEARCH.query
+    && files.some(file => file.id === result.symbol.fileId && file.relPath === TUTORIAL_SEARCH.file)), [guided, files])
+  const selectedIdx = guided ? results.findIndex(canOpen) : activeIdx
 
   const systemNames = useMemo(
     () => new Map(systems.map(system => [system.id, system.name])),
@@ -135,9 +143,10 @@ export function SearchBar({ onClose }: SearchBarProps) {
 
   useEffect(() => {
     activeResultRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [activeIdx])
+  }, [selectedIdx])
 
   const navigate = useCallback((result: SearchResult) => {
+    if (!canOpen(result)) return
     onClose()
     const editor = useSourcePreviewStore.getState()
     const sheetsNow = useSheetStore.getState()
@@ -179,18 +188,18 @@ export function SearchBar({ onClose }: SearchBarProps) {
       const { fileId, name, kind, lineStart, lineEnd } = result.symbol
       editor.open({ fileId, workspaceId, name, kind, lineStart, lineEnd })
     }
-  }, [showOnMap, isFileOnMap, onClose, workspaceId, startReplay])
+  }, [showOnMap, isFileOnMap, onClose, workspaceId, startReplay, canOpen])
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
     if (event.key === 'ArrowDown') {
       event.preventDefault()
-      if (results.length > 0) setActiveIdx(index => Math.min(index + 1, results.length - 1))
+      if (!guided && results.length > 0) setActiveIdx(index => Math.min(index + 1, results.length - 1))
     } else if (event.key === 'ArrowUp') {
       event.preventDefault()
-      if (results.length > 0) setActiveIdx(index => Math.max(index - 1, 0))
-    } else if (event.key === 'Enter' && results[activeIdx]) {
+      if (!guided && results.length > 0) setActiveIdx(index => Math.max(index - 1, 0))
+    } else if (event.key === 'Enter' && results[selectedIdx]) {
       event.preventDefault()
-      navigate(results[activeIdx])
+      navigate(results[selectedIdx])
     } else if (event.key === 'Escape') {
       onClose()
     }
@@ -200,13 +209,15 @@ export function SearchBar({ onClose }: SearchBarProps) {
     <div
       className="ambio-search-backdrop nodrag nopan nowheel"
       role="presentation"
+      data-tour-practice={guided || undefined}
       onPointerDown={event => {
         event.stopPropagation()
         if (event.target === event.currentTarget) onClose()
       }}
       onWheel={event => event.stopPropagation()}
     >
-      <section className="ambio-search-window" role="dialog" aria-modal="true" aria-label={PROJECT_SEARCH_LABEL}>
+      <section className="ambio-search-window" role="dialog" aria-modal={!guided || undefined}
+        aria-label={PROJECT_SEARCH_LABEL} data-tutorial-target="search-window">
         <header className="ambio-search-header">
           <h2>{PROJECT_SEARCH_LABEL}</h2>
           <button type="button" className="ambio-search-close" onClick={onClose} aria-label="Close search">×</button>
@@ -219,24 +230,25 @@ export function SearchBar({ onClose }: SearchBarProps) {
           </svg>
           <input
             ref={inputRef}
-            aria-activedescendant={results[activeIdx] ? `ambio-search-result-${results[activeIdx].id}` : undefined}
+            aria-activedescendant={results[selectedIdx] ? `ambio-search-result-${results[selectedIdx].id}` : undefined}
             aria-controls="ambio-search-results"
             aria-label={PROJECT_SEARCH_LABEL}
             autoComplete="off"
             value={query}
             onChange={event => setQuery(event.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Search systems, files, functions, sheets, notes, conversations…"
+            placeholder={guided ? `Type ${TUTORIAL_SEARCH.query}` : 'Search systems, files, functions, sheets, notes, conversations…'}
           />
           <kbd>Esc</kbd>
         </div>
 
+        {guided && !browsing && !taskMatches && selectedIdx < 0 && <p className="ambio-search-tour-hint" role="status">Search for {TUTORIAL_SEARCH.query} to continue this exercise.</p>}
         <div className="ambio-search-body">
           {results.length > 0 && (
             <>
               <div className="ambio-search-results" id="ambio-search-results" role="listbox" aria-label="Search results">
                 {results.map((result, index) => {
-                  const active = index === activeIdx
+                  const active = index === selectedIdx
                   const systemName = result.kind === 'file' && result.file.systemId ? systemNames.get(result.file.systemId) : null
                   const badge = searchResultBadge(result)
                   return (
@@ -252,6 +264,7 @@ export function SearchBar({ onClose }: SearchBarProps) {
                         data-kind={result.kind}
                         aria-selected={active}
                         role="option"
+                        disabled={!canOpen(result)}
                         onClick={() => navigate(result)}
                         onMouseEnter={() => setActiveIdx(index)}
                       >

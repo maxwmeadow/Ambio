@@ -30,7 +30,7 @@ export const CHAT_PROVIDERS_CHANGED = 'ambio:chat-providers-changed'
 /** The thread a built-in conversation's Build work orders share. */
 export const chatThreadId = (conversationId: string) => `chat:${conversationId}`
 
-export function useAgentChat(workspaceId: string, activeId: string | null) {
+export function useAgentChat(workspaceId: string, activeId: string | null, enabled = true) {
   const [providers, setProviders] = useState<ChatProvider[]>([])
   const [conversations, setConversations] = useState<ChatConversation[]>([])
   const [snapshot, setSnapshot] = useState<ChatSnapshot | null>(null)
@@ -43,7 +43,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
   const lastStates = useRef(new Map<string, string>())
   const fail = (failure: unknown) => setError(failure instanceof Error ? failure.message : String(failure))
   const reload = useCallback(async () => {
-    if (!workspaceId || !window.ambio?.chatProviders) return
+    if (!enabled || !workspaceId || !window.ambio?.chatProviders) return
     const request = ++generation.current
     try {
       const [services, threads] = await Promise.all([window.ambio.chatProviders(), window.ambio.chatConversations(workspaceId)])
@@ -55,29 +55,31 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
       }
       setProviders(services); setConversations(threads)
     } catch (failure) { fail(failure) }
-  }, [workspaceId])
+  }, [enabled, workspaceId])
   useEffect(() => {
+    if (!enabled) return
     void reload()
     const timer = setInterval(() => { void reload() }, 3000)
     return () => clearInterval(timer)
-  }, [reload])
+  }, [enabled, reload])
   useEffect(() => {
+    if (!enabled) return
     const changed = () => { void reload() }
     window.addEventListener(CHAT_PROVIDERS_CHANGED, changed)
     return () => window.removeEventListener(CHAT_PROVIDERS_CHANGED, changed)
-  }, [reload])
+  }, [enabled, reload])
   useEffect(() => {
     let disposed = false
     setSnapshot(null); setError('')
-    if (!activeId) return
+    if (!enabled || !activeId) return
     // The saved copy is complete for a finished turn, so opening a conversation
     // does not start its agent; the poll below takes over while a turn runs.
     void window.ambio.cachedChat(activeId).then(value => { if (!disposed) setSnapshot(value) }, fail)
     return () => { disposed = true }
-  }, [activeId])
+  }, [enabled, activeId])
   const running = !!snapshot && ['working', 'waiting'].includes(snapshot.conversation.state)
   useEffect(() => {
-    if (!activeId || !running) return
+    if (!enabled || !activeId || !running) return
     let disposed = false; let fetching = false
     const refresh = async () => {
       if (fetching) return; fetching = true
@@ -93,7 +95,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null) {
     }
     void refresh(); const timer = setInterval(() => { void refresh() }, 1000)
     return () => { disposed = true; clearInterval(timer) }
-  }, [activeId, running])
+  }, [enabled, activeId, running])
 
   /** Send one turn; starts the conversation when there is none. Returns its id. */
   const send = async ({ conversationId, providerId, text, mode, selection, sheetId, model, team, teamAccess }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
