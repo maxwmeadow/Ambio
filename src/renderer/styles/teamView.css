@@ -72,12 +72,6 @@
 .ambio-inbox .ambio-team__actions .ambio-team__brief-toggle:hover { background: transparent; color: #2f6a5d; }
 .ambio-inbox .ambio-team__actions .ambio-team__stop:hover:not(:disabled) { border-color: #b0412c; background: #f8ece6; color: #7d3324; }
 
-.ambio-team__wake { margin: 4px 0 10px; }
-.ambio-inbox .ambio-team__wake > button { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 6px; border: 0; border-top: 1px dashed #c3cfc6; border-bottom: 1px dashed #c3cfc6; color: #4f6f61; background: transparent; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); text-align: left; }
-.ambio-inbox .ambio-team__wake > button span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ambio-team__wake time { color: #7a8780; font-size: 11px; }
-.ambio-inbox .ambio-team__wake > button:focus-visible { outline: 2px solid #69a799; outline-offset: 2px; }
-.ambio-team__wake pre { max-height: 320px; margin: 6px 0 0; padding: 8px 10px; overflow: auto; border: 1px solid #d1d8ce; color: #27332f; background: #f3f5ef; font: 11.5px/1.5 var(--font-mono, monospace); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .ambio-team__child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 7px 10px; border: 1px solid #c4cdc0; color: #4f5f58; background: #f3f5ef; font-size: 12px; }
 .ambio-inbox .ambio-team__child button { padding: 2px 9px; border: 1px solid #b9c4b8; color: #2f4c40; background: #fff; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }

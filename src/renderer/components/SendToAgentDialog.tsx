@@ -23,7 +23,7 @@ import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
-import { TeamTaskCard, TeamWakeRow } from './TeamView'
+import { TeamTaskCard } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
@@ -885,7 +885,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           const opening = launching?.message.id === message.id ? launching : undefined
           const events = run ? delivery.events[run.key] : undefined
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
-          {isTeamWake(turnRequest(message).text) ? <TeamWakeRow text={turnRequest(message).text} at={message.createdAt} /> : <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
+          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>}
           {(() => {

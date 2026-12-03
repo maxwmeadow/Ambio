@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
-import { TeamWakeRow } from './TeamView'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
 import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatMode, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
@@ -199,8 +198,8 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       const items = chatWorkItems(turn.replies.flatMap(reply => reply.parts))
       const details = order?.reply && agentTurnDetails({ message: order, workspaceId, currentSheet: useSheetStore.getState().sheets.find(item => item.id === order.sheetId) })
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
-        {said && isTeamWake(said.text) ? <TeamWakeRow text={said.text} at={turn.user?.createdAt} />
-          : said && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
+        {/* Results going back to a team's lead show in their task rows. */}
+        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
         {order && <>

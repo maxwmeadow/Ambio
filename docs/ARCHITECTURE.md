@@ -505,7 +505,7 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
 - **View** (`src/renderer/components/TeamView.tsx`): the lead's conversation
   shows a `TeamTaskCard` after the turn that started each task
   (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
-  `AgentTurnCard`), and `TeamWakeRow` for results going back. Task
+  `AgentTurnCard`); results going back to the lead are not shown again. Task
   conversations leave the conversation list (`childThreads`) and show as dots
   under the lead's square on the strip. Settings → Teams is `AgentTeams.tsx`.
 

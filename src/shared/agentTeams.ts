@@ -205,15 +205,10 @@ export function sessionLedBy(sessions: readonly TeamSession[], threadId: string 
   return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined
 }
 
-/** How a wake message (the lead being given its team's results) starts, so the view shows it as a slim row. */
+/** How a wake message (the lead being given its team's results) starts, so the view leaves it out: its results show in their task rows. */
 export const TEAM_WAKE_OPENERS = ['Results from your team.', 'An update from your team.'] as const
 export const isTeamWake = (text: string | undefined) => !!text && TEAM_WAKE_OPENERS.some(opener => text.trimStart().startsWith(opener))
-/** The task titles a wake message reports. */
-export function wakeTitles(text: string): string[] {
-  return [...text.matchAll(/^### (.+) \([^()]*, task [^()]+\)$/gm)].map(match => match[1])
-}
 
-/** The tasks a lead's turn started: created after it began and before the next turn. */
 /** A task still working or waiting for a reset: pinned below the conversation until it finishes. */
 export const taskPending = (task: TeamTask) => task.state === 'starting' || task.state === 'working' || task.state === 'waiting-reset'
 

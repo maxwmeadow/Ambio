@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, validateTeam, wakeTitles,
+  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, tasksOfTurn, teamIdOf, teamLead, validateTeam,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -45,7 +45,6 @@ test('a wake message is known by how it starts, and names its tasks', () => {
   assert.equal(isTeamWake(text), true)
   assert.equal(isTeamWake('An update from your team.\n\nThe executor is out of usage.'), true)
   assert.equal(isTeamWake('Results from the tests are in'), false)
-  assert.deepEqual(wakeTitles(text), ['Add login', 'Review it'])
 })
 
 test('a task that changed hands says who ran out and who continued', () => {

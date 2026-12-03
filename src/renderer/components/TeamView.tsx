@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react'
 import { AGENT_ACCESS, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../../shared/agentDelivery'
 import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
-import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { handoffWords, taskStateWords, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { AgentRunTurn, AgentTurnCard, chatWorkItems, elapsed } from './AgentTurn'
 import { stepInWords } from './agentActivity'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -44,23 +44,6 @@ function useNow(ticking: boolean) {
     return () => clearInterval(timer)
   }, [ticking])
   return now
-}
-
-/** The lead being given its team's results: a slim row that opens to the message. */
-export function TeamWakeRow({ text, at }: { text: string; at?: number }) {
-  const [open, setOpen] = useState(false)
-  const titles = wakeTitles(text)
-  const summary = titles.length === 0 ? 'An update from the team went to the lead'
-    : titles.length === 1 ? `Results of ${titles[0]} went to the lead`
-    : `Results of ${titles.length} tasks went to the lead`
-  return <div className="ambio-team__wake" data-open={open || undefined}>
-    <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
-      <Chevron expanded={open} />
-      <span>{summary}</span>
-      {at && <time dateTime={new Date(at).toISOString()}>{new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>}
-    </button>
-    {open && <pre>{text}</pre>}
-  </div>
 }
 
 export interface TeamTaskCardProps {

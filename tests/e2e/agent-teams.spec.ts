@@ -149,8 +149,9 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(task.locator('.ambio-inbox__reply-heading')).toHaveCount(0)
     // An agent's reply names its client by its logo.
     await expect(inbox.locator('.ambio-turn .ambio-inbox__reply-heading .ambio-turn__logo').first()).toBeVisible()
-    await expect(inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ })).toBeVisible({ timeout: 30_000 })
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
+    // The results the lead was given are the task row's; they are not shown again as its prompt.
+    await expect(inbox.getByText('Results from your team.')).toHaveCount(0)
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
     // A task's long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
     const history = inbox.getByLabel('Messages')
@@ -164,10 +165,6 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(setup.panel.getByRole('button', { name: /^Model:/ })).toHaveCount(0)
     await setup.close()
     await page.screenshot({ path: 'test-results/team-conversation.png' })
-
-    // The wake row opens to what the lead was given.
-    await inbox.getByRole('button', { name: /Results of Build the widget went to the lead/ }).click()
-    await expect(inbox.locator('.ambio-team__wake pre')).toContainText('Done by Claude Code')
 
     // What happened, in order, in the agents' own words.
     const said = fs.readFileSync(journal, 'utf8')
