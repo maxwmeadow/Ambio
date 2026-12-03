@@ -124,11 +124,17 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     // One conversation shows the task with who did it, the handoff, and the lead's answer, with no team banner above.
     // While it works, the task is a row pinned under the conversation.
     const pinned = inbox.getByRole('group', { name: 'Team tasks in progress' })
-    await expect(pinned.getByRole('region', { name: 'Executor task: Build the widget' })).toBeVisible({ timeout: 30_000 })
+    const working = pinned.getByRole('region', { name: 'Executor task: Build the widget' })
+    await expect(working).toBeVisible({ timeout: 30_000 })
+    // No state label: it says what the agent is doing, and the strip is never squeezed below its rows.
+    await expect(working.locator('.ambio-team__now')).toHaveText('Building the widget.', { timeout: 30_000 })
+    await expect(working.getByRole('status')).not.toContainText(/working/i)
+    expect(await pinned.evaluate(el => el.scrollHeight <= el.clientHeight + 1 && getComputedStyle(el).flexShrink === '0')).toBe(true)
     await page.screenshot({ path: 'test-results/team-task-pinned.png' })
     // Done, it takes its place in the conversation, still one row: logo, role, title and state.
     const task = inbox.getByRole('region', { name: 'Executor task: Build the widget' })
-    await expect(task.getByRole('status').first()).toHaveText('Done', { timeout: 60_000 })
+    await expect(task.getByRole('status').first()).toHaveAccessibleName('Done', { timeout: 60_000 })
+    await expect(task.getByRole('status').first()).not.toContainText('Done')
     await expect(pinned).toHaveCount(0)
     const row = task.getByRole('button', { name: /Executor\s*Build the widget/ })
     await expect(row).toHaveAttribute('aria-expanded', 'false')

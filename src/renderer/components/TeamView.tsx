@@ -3,8 +3,10 @@ import { AGENT_ACCESS, type DeliveryEvent, type DeliveryHost, type DeliveryRun }
 import { chatMessageAnswer, type ChatSnapshot } from '../../shared/agentChat'
 import { resetWords } from '../../shared/agentFailure'
 import { handoffWords, taskStateWords, wakeTitles, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
-import { AgentRunTurn, AgentTurnCard, chatWorkItems } from './AgentTurn'
+import { AgentRunTurn, AgentTurnCard, chatWorkItems, elapsed } from './AgentTurn'
+import { STEP_VERBS, toolRow } from './agentActivity'
 import { ConnectorLogo } from './ConnectorLogo'
+import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
 import '../styles/teamView.css'
 
@@ -24,6 +26,28 @@ export function taskStateText(task: TeamTask): string {
     return until ? `Out of usage until ${until}` : 'Out of usage'
   }
   return taskStateWords[task.state]
+}
+
+/** What an agent is doing now, from its latest step or sentence: "Edit ik.py", "Building the widget." */
+export function nowDoing(events: DeliveryEvent[] = []): string | undefined {
+  const last = events.findLast(event => event.kind === 'tool' || (event.kind === 'text' && event.text.trim()))
+  if (!last) return undefined
+  if (last.kind === 'text') return last.text.trim().split(/\r?\n/)[0].replace(/^#+\s*/, '')
+  const row = toolRow(last.text)
+  const target = row.target.split(' \u00b7 ')[0]?.split(/[\\/]/).pop()
+  const verb = row.badge === 'Tool' || row.badge === 'Ambio' ? row.tool : STEP_VERBS[row.badge]
+  return target ? `${verb} ${target}` : row.tool
+}
+
+/** The time now, every second while `ticking`. */
+function useNow(ticking: boolean) {
+  const [now, setNow] = useState(Date.now)
+  useEffect(() => {
+    if (!ticking) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [ticking])
+  return now
 }
 
 /** The lead being given its team's results: a slim row that opens to the message. */
@@ -76,6 +100,12 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
   const access = attempt && accessNote(attempt.access, session.lead.memberAccess?.[attempt.member.client] ?? session.lead.access)
   const doing = attempt?.member ?? session.team.roles.find(role => role.id === task.role)?.candidates[0]
   const body = `team-task-body-${task.id}`
+  const working = live(task)
+  const clock = useNow(working)
+  const run = ran && runs.filter(item => item.threadId === ran.threadId).sort((a, b) => b.startedAt - a.startedAt)[0]
+  const doingNow = working ? run ? nowDoing(events[run.key]) : undefined : undefined
+  const started = task.attempts[0]?.startedAt ?? task.createdAt
+  const took = task.state === 'done' ? elapsed(taskEnded(task) - started) : undefined
   const act = async (action: () => Promise<unknown>) => {
     setBusy(true); setError('')
     try { await action(); return true } catch (failure) { setError(cleanError(failure)); return false } finally { setBusy(false) }
@@ -86,7 +116,14 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       {doing && <ConnectorLogo clientId={doing.client} className="ambio-team__logo" />}
       <span className="ambio-team__role">{task.roleName}</span>
       <strong>{task.title}</strong>
-      <span className="ambio-team__state" data-state={task.state} role="status"><i aria-hidden="true" />{taskStateText(task)}</span>
+      {/* Working, the row says what the agent is doing and for how long, and its edge moves; done, a tick and the time it took. */}
+      <span className="ambio-team__state" data-state={task.state} role="status" aria-label={taskStateText(task)} title={taskStateText(task)}>
+        {working ? <>
+          <span className="ambio-team__now">{doingNow ?? (task.state === 'starting' ? 'Starting' : '')}</span>
+          <time>{elapsed(clock - started)}</time>
+        </> : task.state === 'done' ? <><InboxIcon name="check" /><time>{took}</time></>
+          : taskStateText(task)}
+      </span>
     </button>
     {task.state === 'failed' && task.result && <p className="ambio-team__failure">{task.result.summary}</p>}
     {ran && requests?.(ran.threadId)}
@@ -124,6 +161,8 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
     </div>}
   </section>
 }
+
+const taskEnded = (task: TeamTask) => task.attempts.at(-1)?.endedAt ?? task.updatedAt
 
 /** Why an agent runs below the level set for it: this route of its client does not offer that level. */
 function accessNote(access: string | undefined, chosen: string | undefined) {
