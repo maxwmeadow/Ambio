@@ -352,7 +352,7 @@ export class CodexAppServer {
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
       update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) })
     }
-    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status, diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
+    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status ?? (done ? 'completed' : 'inProgress'), diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
     if (item.type === 'mcpToolCall') {
       // What it was asked and what it answered, so the step can be opened.
       const answered = Array.isArray(item.result?.content) ? item.result.content.filter((part: any) => part?.type === 'text').map((part: any) => String(part.text ?? '')).join('\n') : ''
@@ -360,12 +360,12 @@ export class CodexAppServer {
       const output = (item.error?.message ? String(item.error.message) : answered).slice(0, 8000)
       update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status ?? (done ? item.error ? 'failed' : 'completed' : 'inProgress'), ...(input ? { input } : {}), ...(output ? { output } : {}) })
     }
-    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status })
+    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status ?? (done ? 'completed' : 'inProgress') })
     if (item.type === 'collabAgentToolCall') {
       const receivers = [...new Set<string>([...(item.receiverThreadIds ?? []), ...Object.keys(item.agentsStates ?? {})])]
       const targets = receivers.map((id: string) => `${this.agents.get(id) ?? id}${item.agentsStates?.[id]?.status ? ` (${item.agentsStates[id].status})` : ''}`).join(', ')
       const source = item.senderThreadId && item.senderThreadId !== this.threadId ? this.agents.get(item.senderThreadId) ?? item.senderThreadId : 'Main agent'
-      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status })
+      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status ?? (done ? 'completed' : 'inProgress') })
     }
     if (item.type === 'subAgentActivity') {
       const name = this.agents.get(item.agentThreadId) ?? item.agentPath ?? item.agentThreadId

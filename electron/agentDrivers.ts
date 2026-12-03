@@ -96,6 +96,8 @@ export interface DriverOutput {
   delivered?: string
   /** More of the text the agent is writing, before its message is complete. */
   partial?: string
+  /** More of the thinking the agent is writing, before its message is complete. */
+  partialThinking?: string
   /** What this turn used, as the host reports it at the end. */
   usage?: DeliveryUsage
   /** The host said why it is stopping (a rate-limit event with its reset), ahead of the error itself. */
@@ -301,6 +303,14 @@ function claudeInput(name: string, input: unknown): string | undefined {
   try { return keep(JSON.stringify(input, null, 2), 4000) } catch { return undefined }
 }
 
+function claudeToolStart(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'> {
+  const name = String(block.name ?? 'tool')
+  const text = [subagent ? 'Subagent' : '', name.replace(/^mcp__ambio__/, 'Ambio · ')].filter(Boolean).join(' · ')
+  if (claudeTools.size > 500) claudeTools.delete(claudeTools.keys().next().value!)
+  claudeTools.set(block.id, { text, name })
+  return { id: `claude:${block.id}`, kind: 'tool', text, status: 'pending' }
+}
+
 function claudeToolUse(block: any, subagent: boolean): Omit<DeliveryEvent, 'at'> {
   const name = String(block.name ?? 'tool')
   const text = [subagent ? 'Subagent' : '', name.replace(/^mcp__ambio__/, 'Ambio · '), toolTarget(block.input)].filter(Boolean).join(' · ')
@@ -380,11 +390,23 @@ export function readClaudeMessage(message: any): DriverOutput {
   if (message.type === 'user' && Array.isArray(message.message?.content)) {
     return { sessionId, events: message.message.content.flatMap((block: any) => block?.type === 'tool_result' ? [claudeToolResult(block, message.tool_use_result)].filter(event => !!event) : []) }
   }
-  // The main agent's text as it is written; the whole message follows as `assistant`.
+  // The main agent's text and thinking as they are written, and tool starts before
+  // their arguments finish streaming; the whole message follows as `assistant`.
   if (message.type === 'stream_event') {
     const event = message.event
-    return !message.parent_tool_use_id && event?.type === 'content_block_delta' && event.delta?.type === 'text_delta' && typeof event.delta.text === 'string'
-      ? { sessionId, partial: event.delta.text, events: [] } : { sessionId, events: [] }
+    if (!message.parent_tool_use_id && event?.type === 'content_block_delta') {
+      if (event.delta?.type === 'text_delta' && typeof event.delta.text === 'string') {
+        return { sessionId, partial: event.delta.text, events: [] }
+      }
+      if (event.delta?.type === 'thinking_delta' && typeof event.delta.thinking === 'string') {
+        return { sessionId, partialThinking: event.delta.thinking, events: [] }
+      }
+    }
+    const block = event?.type === 'content_block_start' ? event.content_block : undefined
+    if (block?.type === 'tool_use' && typeof block.id === 'string' && typeof block.name === 'string') {
+      return { sessionId, events: [claudeToolStart(block, !!message.parent_tool_use_id)] }
+    }
+    return { sessionId, events: [] }
   }
   if (message.type === 'assistant' && Array.isArray(message.message?.content)) {
     const authText = message.message.content.find((block: any) => block?.type === 'text' && claudeNeedsSignIn(block.text))?.text

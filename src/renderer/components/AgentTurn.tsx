@@ -97,15 +97,17 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
   const focus = useContext(FileStepFocusContext)
   const containsFocus = items.some(item => isFocusedStep(item, focus))
   useEffect(() => { if (containsFocus) setOpen(true) }, [focus, containsFocus])
-  const running = working ? items.findLast(isLiveStep) : undefined
+  const running = working
+    ? items.findLast(item => isLiveStep(item) && statusLabel(item.status ?? '') === 'running') ?? items.findLast(isLiveStep)
+    : undefined
   const summary = toolGroupSummary(items)
-  return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined}>
-    <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>
+  return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined} data-live={running ? 'true' : undefined}>
+    <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} data-running={running ? 'true' : undefined} onClick={() => setOpen(!open)}>
       <Chevron size={11} expanded={open} />
-      <span>{summary.title}</span>
+      <span className="ambio-turn__steps-title">{summary.title}</span>
       {running && !open
         ? <span className="ambio-turn__group-counts" data-live="true">{toolActivityLabel(projectPath(running.text, rootPath))}</span>
-        : summary.detail && <span className="ambio-turn__group-counts">{summary.detail}</span>}
+        : summary.detail && <span className="ambio-turn__group-counts" data-live={running ? 'true' : undefined}>{summary.detail}</span>}
     </button>
     {/* Closing eases the run shut instead of dropping everything below it at once. */}
     <div className="ambio-turn__step-reveal" data-open={open ? 'true' : undefined}><div>
@@ -204,19 +206,20 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
   const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
   const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
     : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''
+  const live = state === 'running' || state === 'waiting'
   const more = !!(item.input || item.output || item.diff)
   const line = <>
     <span className="ambio-turn__verb" data-badge={fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase()}>{verb}</span>
     <span className="ambio-turn__what">
       {tool.subagent !== undefined && <span className="ambio-turn__subagent" title="Done by a subagent">{tool.subagent || 'Subagent'}</span>}
-      <span className="ambio-turn__tool-name" data-live={state === 'running' ? 'true' : undefined} title={file ? named[0] : undefined}>{name}</span>
+      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={file ? named[0] : undefined}>{name}</span>
       {about && <span className="ambio-turn__target" title={about}>{about}</span>}
     </span>
     {state && <span className="ambio-turn__state" data-failed={failed || undefined}>{state}</span>}
   </>
-  if (!more) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool"><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
+  if (!more) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
   return <div ref={row} className="ambio-turn__tool-item" data-open={open || undefined}>
-    <button type="button" className="ambio-turn__tool" aria-expanded={open} onClick={() => setOpen(!open)}>
+    <button type="button" className="ambio-turn__tool" data-live={live ? 'true' : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Chevron size={10} expanded={open} />{line}
     </button>
     {open && <div className="ambio-turn__tool-detail">
@@ -300,7 +303,7 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
   const workedFor = startedAt !== undefined && lastAt !== undefined ? elapsed(lastAt - startedAt) : ''
   const quietFor = lastAt ? now - lastAt : 0
   const waitingForUpdate = working && !answer && !stopping && quietFor > 60000 &&
-    !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live || item.kind === 'tool' && statusLabel(item.status ?? '') === 'waiting')
+    !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live)
   const summary = [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
   // The same disclosure stays mounted through the handoff, allowing its
   // live contents to fold closed instead of disappearing on completion.
@@ -314,10 +317,10 @@ export function AgentTurnCard({ agent, working, stopped, stopping, completed, st
       {answer?.onCopy && !working && answerMode !== 'pending' && <button type="button" className="ambio-inbox__copy-reply" aria-label={answer.copied ? 'Reply copied' : 'Copy reply'} onClick={answer.onCopy}><InboxIcon name={answer.copied ? 'check' : 'copy'} size={13} />{answer.copied ? 'Copied' : 'Copy'}</button>}
     </div>
     {showDisclosure ? <details ref={fold} className="ambio-turn__fold">
-      <DisclosureSummary>{working ? 'Working…' : summary}</DisclosureSummary>
+      <DisclosureSummary>{working ? <span className="ambio-turn__working-summary" data-live="true">Working…</span> : summary}</DisclosureSummary>
       <div ref={foldBody} className="ambio-turn__fold-body">
         <AgentWork items={work} rootPath={rootPath} working={working} mapLinks={mapLinks} />
-        {working && !items.length && <p className="ambio-turn__starting">Starting…</p>}
+        {working && !items.length && <p className="ambio-turn__starting" data-live="true">Starting…</p>}
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
     </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}

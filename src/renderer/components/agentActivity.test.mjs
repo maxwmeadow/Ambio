@@ -47,13 +47,15 @@ test('statuses read the same for every agent', () => {
     ['running', 'running', 'waiting', 'done', 'failed', 'declined', 'cancelled'])
 })
 
-test('only streaming reasoning and running tools are marked live', () => {
+test('streaming reasoning, running tools, and pending tools are marked live', () => {
   const thought = { kind: 'thinking', text: 'Checking the project' }
   const command = { kind: 'tool', text: 'Shell · npm test', status: 'in_progress' }
   const read = { kind: 'tool', text: 'Read · app.ts', status: 'running' }
-  assert.equal([thought, { ...command, status: 'pending' }, { ...read, status: 'completed' }].some(isLiveStep), false)
+  const pending = { kind: 'tool', text: 'Edit · app.ts', status: 'pending' }
+  const waiting = { kind: 'tool', text: 'Ambio · get_architecture', status: 'waiting' }
+  assert.equal([thought, { ...read, status: 'completed' }, { ...command, status: 'failed' }].some(isLiveStep), false)
   assert.equal(isLiveStep({ ...thought, live: true }), true)
-  assert.deepEqual([command, read].filter(isLiveStep), [command, read])
+  assert.deepEqual([command, read, pending, waiting].filter(isLiveStep), [command, read, pending, waiting])
 })
 
 test('MCP tools read the same whichever agent named them', async () => {
