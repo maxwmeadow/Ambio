@@ -33,6 +33,8 @@ export interface ProposedSystem {
   parentRefId?: string | null
   /** The hosting infra node (Railway, Docker...) a top-level system runs on. */
   hostRefId?: string | null
+  /** The #rrggbb a top-level system takes when approved; '' for none. */
+  color?: string | null
   depth: number
   decision: Decision
   rejectionReason?: string | null

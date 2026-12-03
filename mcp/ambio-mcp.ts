@@ -53,8 +53,12 @@ let mappingCommitted = false
 const MAPPING_TOOLS = new Set(['get_architecture', 'edit_systems'])
 const MAPPING_OPS = new Set(['begin_session', 'begin', 'add_chunk', 'chunk', 'label_host', 'commit_session', 'commit', 'abort_session', 'abort', 'session_status', 'status', 'propose', 'note'])
 
-const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host']
-const DRAFT_SYSTEM_SHAPE = `Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
+const DRAFT_SYSTEM_KEYS = ['systemKey', 'name', 'description', 'parentKey', 'rootId', 'files', 'host', 'color']
+// The curated swatches (systemColors.ts CURATED_SYSTEM_COLORS, archd
+// RootSystemColors). archd fills in the next unused one for a top-level system
+// the agent leaves uncolored.
+const ROOT_COLOR_HINT = '#3b6ea5 slate blue, #3c7d76 teal, #5a7d4f sage, #a06a34 amber, #b0513c terracotta, #8a5a67 rose, #5b58b0 indigo and #58656b slate'
+const DRAFT_SYSTEM_SHAPE =`Each system takes ${DRAFT_SYSTEM_KEYS.join(', ')} (files are repository-relative paths).`
 
 // The systems of propose and add_chunk. An unknown key is refused by name, not
 // dropped: a system whose files arrived under another key owns nothing, and
@@ -599,6 +603,8 @@ A system is NOT a folder. Folders are for navigation; use them to find your way 
 
 **Shape.** Around a dozen systems at the top - the parts you would list if asked what this application is made of. Then nest. For each: a name of two to four words in the vocabulary of the domain, one sentence saying what it is responsible for, and for leaf systems the files that belong to it. Parents own their children rather than files directly, unless a file genuinely sits at that level. Every source file lands somewhere, or is reported unplaced with a reason.
 
+**Color.** Give every top-level system its own color (\`color\`, #rrggbb), so its area reads apart from its neighbours at a glance; sub-systems take shades of it on their own. Pick from ${ROOT_COLOR_HINT}, a different one per top-level system, and reuse them only after all are taken.
+
 **How to work.** Start from the file tree only to orient yourself. Then READ. Open entry points, the largest files, anything whose name suggests it coordinates others. Do not infer from filenames - a file called utils.ts may be the core of a system. When a boundary is unclear, inspect the imports and calls. Use get_architecture scope unclassified for file IDs and neighbors for a specific file’s links.
 
 **What matters most.** Someone who did NOT write this code - because an agent wrote it for them - should read your tree and understand what this software is and how it is put together.
@@ -873,7 +879,7 @@ const MAPPING_EDIT_SYSTEMS = {
       systems: {
         type: 'array',
         items: { type: 'object' },
-        description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?}, no other keys',
+        description: 'propose: whole tree; add_chunk: one batch. Each: {systemKey, name, description, parentKey?, rootId?, files?[], host?, color?}, no other keys. color: #rrggbb, top-level systems only, a different one each',
       },
       rationale: { type: 'string', description: 'propose: one paragraph on how you read this codebase' },
       host: { type: 'string', description: 'label_host: host id, name its subtitle' },

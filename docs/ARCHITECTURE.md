@@ -385,6 +385,10 @@ infrastructure detection) finishes: `POST /api/mapping-attempts` waits up to
 two minutes for it. A top-level draft or proposed system may name a `host`, a
 platform infra node by id or name, stored as `host_ref_id` (nested systems
 drop it). A host holds what it deploys: what it builds, runs or serves.
+Each top-level system also gets a `color` at commit (`architecture_proposal_systems.color`):
+the agent's #rrggbb, or else the next `db.RootSystemColors` swatch no other
+root in the draft uses. Approval copies it to `systems.color`; nested systems
+store none and inherit shades on the Floor.
 A status read of an open draft lists `unhosted`: each top-level system without
 a host whose files mostly sit in a host's `hosts` folders (the Floor's 60% rule,
 innermost host first), and a resend of a chunk under its chunkId may change

@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Mapping a project now gives each top-level system its own color, shown in
+  Mapping Review and kept when you approve it; sub-systems take shades of it.
 - Saved investigations play back in the investigation card alone: Play/Pause,
   the recorded branch and Exit sit on the card, and the separate timeline bar
   is gone.
