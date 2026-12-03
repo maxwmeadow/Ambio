@@ -63,18 +63,16 @@ export interface TeamTaskCardProps {
 
 /**
  * One task as a row: the agent's logo, its role, the title and the state. It
- * opens to the agent's work, what came back and what can be done; a question
- * the agent asks and a failure show without opening it.
+ * opens to the agent's work and what came back; a question the agent asks
+ * and a failure show without opening it.
  */
 export function TeamTaskCard({ session, task, names, hosts, runs, events, replyOf, requests, onOpen }: TeamTaskCardProps) {
   const attempt = task.attempts.at(-1)
   // The latest attempt that got a conversation: one refused before it ran has none.
   const ran = task.attempts.findLast(item => item.threadId)
   const [open, setOpen] = useState(false)
-  const [message, setMessage] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [briefOpen, setBriefOpen] = useState(false)
   const handoff = handoffWords(task, names)
   const access = attempt && accessNote(attempt.access, session.lead.memberAccess?.[attempt.member.client] ?? session.lead.access)
   const doing = attempt?.member ?? session.team.roles.find(role => role.id === task.role)?.candidates[0]
@@ -90,50 +88,37 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
     try { await action(); return true } catch (failure) { setError(cleanError(failure)); return false } finally { setBusy(false) }
   }
   return <section id={`team-task-${task.id}`} className="ambio-team__task" data-state={task.state} data-open={open || undefined} aria-label={`${task.roleName} task: ${task.title}`}>
-    <button type="button" className="ambio-team__task-head" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={() => setOpen(!open)}>
-      <Chevron expanded={open} size={10} />
-      {doing && <ConnectorLogo clientId={doing.client} className="ambio-team__logo" />}
-      <span className="ambio-team__role">{task.roleName}</span>
-      <strong>{task.title}</strong>
-      {/* Working, the row says what the agent is doing and for how long, and its edge moves; done, a tick and the time it took. */}
-      <span className="ambio-team__state" data-state={task.state} role="status" aria-label={taskStateText(task)} title={taskStateText(task)}>
-        {working ? <>
-          <span className="ambio-team__now">{doingNow ?? (task.state === 'starting' ? 'Starting' : '')}</span>
-          <time>{elapsed(clock - started)}</time>
-        </> : task.state === 'done' ? <><InboxIcon name="check" /><time>{took}</time></>
-          : taskStateText(task)}
-      </span>
-    </button>
+    <div className="ambio-team__task-head">
+      <button type="button" className="ambio-team__task-toggle" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={() => setOpen(!open)}>
+        <Chevron expanded={open} size={10} />
+        {doing && <ConnectorLogo clientId={doing.client} className="ambio-team__logo" />}
+        <span className="ambio-team__role">{task.roleName}</span>
+        <strong>{task.title}</strong>
+        {/* Working, the row says what the agent is doing and for how long, and its edge moves; done, a tick and the time it took. */}
+        <span className="ambio-team__state" data-state={task.state} role="status" aria-label={taskStateText(task)} title={taskStateText(task)}>
+          {working ? <>
+            <span className="ambio-team__now">{doingNow ?? (task.state === 'starting' ? 'Starting' : '')}</span>
+            <time>{elapsed(clock - started)}</time>
+          </> : task.state === 'done' ? <><InboxIcon name="check" /><time>{took}</time></>
+            : taskStateText(task)}
+        </span>
+      </button>
+      {/* Talking to the agent happens in its own conversation; the row only opens it, or stops the task. */}
+      {ran && <button type="button" className="ambio-team__icon" aria-label={`Open the conversation for ${task.title}`} title="Open its conversation" onClick={() => onOpen(ran.threadId)}><InboxIcon name="open" size={13} /></button>}
+      {(working || task.state === 'waiting-reset') && <button type="button" className="ambio-team__icon ambio-team__stop" aria-label={`Stop ${task.title}`} title="Stop" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}><InboxIcon name="stop" size={11} /></button>}
+    </div>
+    {error && <p className="ambio-team__error" role="alert">{error}</p>}
     {task.state === 'failed' && task.result && <p className="ambio-team__failure">{task.result.summary}</p>}
     {ran && requests?.(ran.threadId)}
     {open && <div className="ambio-team__task-body" id={body}>
       {/* Only what the row cannot say: a handoff, or an access level below the one set. */}
       {(handoff || access) && <p className="ambio-team__who">{handoff}{access}</p>}
       {ran ? (ran.threadId.startsWith('chat:')
-        ? <ChatTaskActivity conversationId={ran.threadId.slice('chat:'.length)} working={live(task)} />
-        : <CliTaskActivity threadId={ran.threadId} working={live(task)} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)
-        : live(task) && <p className="ambio-team__quiet">Starting…</p>}
+        ? <ChatTaskActivity conversationId={ran.threadId.slice('chat:'.length)} working={working} />
+        : <CliTaskActivity threadId={ran.threadId} working={working} hosts={hosts} runs={runs} events={events} replyOf={replyOf} />)
+        : working && <p className="ambio-team__quiet">Starting…</p>}
       {/* The agent's own steps already show what it changed; only where the changes wait is news. */}
       {task.result?.worktree && <p className="ambio-team__quiet">Its changes stay in {task.result.worktree.path} until you apply them.</p>}
-      {message !== null && <form className="ambio-team__message" onSubmit={event => {
-        event.preventDefault()
-        const text = message.trim()
-        if (text) void act(() => window.ambio.sendTeamTask(session.id, task.id, text)).then(sent => { if (sent) setMessage(null) })
-      }}>
-        <textarea aria-label={`Message for ${task.title}`} value={message} maxLength={8000} autoFocus placeholder="A follow-up for this agent" onChange={event => setMessage(event.target.value)} />
-        <div><button type="submit" disabled={busy || !message.trim()}>Send</button><button type="button" onClick={() => setMessage(null)}>Cancel</button></div>
-      </form>}
-      {error && <p className="ambio-team__error" role="alert">{error}</p>}
-      {briefOpen && <p className="ambio-team__brief" id={`team-brief-${task.id}`}>{task.brief}</p>}
-      <footer className="ambio-team__actions">
-        <button type="button" className="ambio-team__brief-toggle" aria-expanded={briefOpen} aria-controls={`team-brief-${task.id}`} onClick={() => setBriefOpen(!briefOpen)}>
-          <Chevron expanded={briefOpen} size={10} />Brief
-        </button>
-        <span />
-        {ran && message === null && <button type="button" disabled={busy} onClick={() => setMessage('')}>Message</button>}
-        {ran && <button type="button" onClick={() => onOpen(ran.threadId)}>Open</button>}
-        {(live(task) || task.state === 'waiting-reset') && <button type="button" className="ambio-team__stop" disabled={busy} onClick={() => { void act(() => window.ambio.cancelTeamTask(session.id, task.id)) }}>Stop</button>}
-      </footer>
     </div>}
   </section>
 }

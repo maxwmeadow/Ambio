@@ -147,6 +147,9 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(task).toContainText('continued.')
     await expect(task).toContainText('Built the widget in widget.txt.')
     await expect(task.locator('.ambio-inbox__reply-heading')).toHaveCount(0)
+    // No footer of buttons: the row's own icon opens the agent's conversation.
+    for (const name of ['Brief', 'Message', 'Open']) await expect(task.getByRole('button', { name, exact: true })).toHaveCount(0)
+    await expect(task.getByRole('button', { name: 'Open the conversation for Build the widget' })).toHaveCount(1)
     // An agent's reply names its client by its logo.
     await expect(inbox.locator('.ambio-turn .ambio-inbox__reply-heading .ambio-turn__logo').first()).toBeVisible()
     await expect(inbox.getByText('The widget is built and checked.').first()).toBeVisible({ timeout: 30_000 })
