@@ -951,9 +951,11 @@ to API-key billing or another account. Setup and live-account validation:
   (`GET /api/checkouts/branches`, `gitworktree.LocalBranches`: upstream,
   ahead/behind and last commit per branch from one `for-each-ref`, then
   `gitworktree.RemoteOnlyBranches`: remote-tracking branches no local branch
-  shares a name with, carrying `remote`) opens in place under the popover's
-  header. Switching (`POST /api/checkouts/switch`, with `create` a new branch
-  at HEAD via `git switch -c`, or with `remote` a local branch tracking it via
+  shares a name with, carrying `remote`) scrolls below the popover's header.
+  Search shares the branch row with the up-to-date indicator, and picker
+  errors appear directly below that row. Switching (`POST /api/checkouts/switch`,
+  with `create` a new branch at HEAD via `git switch -c`, or with `remote`
+  a local branch tracking it via
   `git switch --track`) is refused with
   uncommitted changes, and a branch open in another worktree is shown on the
   Floor instead. `POST /api/checkouts/branches/delete` runs `git branch -d`,

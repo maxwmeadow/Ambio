@@ -498,7 +498,7 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
 
   // What is typed finds a branch, or is offered as a new one.
   await switcher.click()
-  await list.getByLabel('Find or create a branch').fill('fix retry')
+  await popover.getByLabel('Find or create a branch').fill('fix retry')
   await expect(list.locator('li')).toHaveCount(0)
   await list.getByRole('button', { name: /Create branch fix-retry from main/ }).click()
   await expect.poll(() => runRequests.at(-1)).toEqual({ path: '/api/checkouts/switch', body: { workspaceId: 'demo', branch: 'fix-retry', create: true } })
@@ -507,6 +507,63 @@ test('an Ambio run is applied or discarded, and the Floor switches branch, from 
   await switcher.click()
   await list.getByRole('button', { name: /codex\/retry-checkout/ }).click()
   await expect.poll(() => focusRequests).toEqual([{ workspaceId: 'demo', rootId: 'root_agent' }])
+})
+
+test('the branch picker keeps a failed switch visible while its results scroll', async () => {
+  const now = Date.now()
+  await launch({
+    workspaceId: 'demo', vcs: 'git', collisions: [],
+    checkouts: [checkout({ changedFiles: 5, upstream: 'origin/main', fetchedAt: now })],
+  })
+  await page.setViewportSize({ width: 1100, height: 560 })
+  await page.route(url => url.pathname === '/api/checkouts/branches', route => route.fulfill({ json: {
+    current: 'main',
+    branches: [
+      { name: 'main', upstream: 'origin/main' },
+      { name: 'dev', remote: 'origin/dev', committedAt: now },
+      ...Array.from({ length: 40 }, (_, index) => ({
+        name: `feature/branch-${index + 1}`, remote: `origin/feature/branch-${index + 1}`, committedAt: now - (index + 1) * 1000,
+      })),
+    ],
+  } }))
+  const refusal = 'main has 5 uncommitted changes. Commit or set them aside before switching.'
+  await page.route(url => url.pathname === '/api/checkouts/switch', route => route.fulfill({ status: 409, json: { error: refusal } }))
+
+  await page.locator('.ambio-branch-chip').click()
+  const popover = page.getByRole('dialog', { name: 'Branches and worktrees' })
+  const header = popover.locator('header')
+  const status = header.getByText('Up to date', { exact: true })
+  const switcher = header.getByRole('button', { name: 'Switch branch…' })
+  await expect(status).toBeVisible()
+  await expect(popover.getByText('Up to date', { exact: true })).toHaveCount(1)
+
+  await switcher.click()
+  const search = header.getByRole('textbox', { name: 'Find or create a branch' })
+  await expect(search).toBeFocused()
+  const [branchBox, searchBox, statusBox] = await Promise.all([switcher.boundingBox(), search.boundingBox(), status.boundingBox()])
+  expect(searchBox!.x).toBeGreaterThan(branchBox!.x + branchBox!.width)
+  expect(searchBox!.x + searchBox!.width).toBeLessThan(statusBox!.x)
+  expect(searchBox!.y).toBeLessThan(branchBox!.y + branchBox!.height)
+  expect(searchBox!.y + searchBox!.height).toBeGreaterThan(branchBox!.y)
+  expect(searchBox!.y).toBeLessThan(statusBox!.y + statusBox!.height)
+  expect(searchBox!.y + searchBox!.height).toBeGreaterThan(statusBox!.y)
+
+  const results = popover.getByRole('group', { name: 'Branches' })
+  const dev = results.getByRole('button', { name: 'dev on origin', exact: false })
+  const alert = header.getByRole('alert')
+  await expect(dev).toBeInViewport({ ratio: 1 })
+  await dev.click()
+  await expect(alert).toHaveText(refusal)
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  await expect(switcher).toHaveText('main')
+  await expect(switcher).toHaveAttribute('aria-expanded', 'true')
+  if (SHOTS) await popover.screenshot({ path: join(SHOTS, 'branch-switch-error.png') })
+
+  await results.getByRole('button', { name: /feature\/branch-40/ }).click()
+  await expect(dev).not.toBeInViewport()
+  await expect(alert).toHaveText(refusal)
+  await expect(alert).toBeInViewport({ ratio: 1 })
+  await expect(search).toBeInViewport({ ratio: 1 })
 })
 
 test('a folder of repositories shows each branch and can locate its frame', async () => {

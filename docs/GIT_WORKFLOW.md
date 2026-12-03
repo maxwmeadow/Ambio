@@ -59,7 +59,8 @@ bar, small-caps section labels with a rule and a count, and rail rows.
    and project explorer.
 2. **The branch is the switcher.** Under the title bar, the branch name with
    a ▾ opens the branch list in place under it (see *Switching branches*);
-   the same button closes it. When other checkouts are open, ON THE FLOOR
+   the same button closes it. The row also shows **Up to date** when the
+   branch matches its upstream. When other checkouts are open, ON THE FLOOR
    identifies the focused one.
 3. **Commit**, when there are changes: a message box grows with typed and
    wrapped text from two lines to six, then scrolls. Ctrl+Enter (⌘Enter on
@@ -69,8 +70,8 @@ bar, small-caps section labels with a rule and a count, and rail rows.
    or secondary under Commit while there are changes):
    **↓ Pull N commits**, **↑ Push N commits** or **Publish to origin**. When
    there is an action, the button is the status; an icon and headline appear
-   only when there is nothing to press or it needs explaining: ✓ Up to date,
-   ⚠ Diverged (needs a merge, so no button), Not published yet, No remote.
+   only when it needs explaining: ⚠ Diverged (needs a merge, so no button),
+   Not published yet, No remote.
 5. **Staged changes** and **Changes:** a row per file with its name, folder,
    and Git's letter (M, A, D, R, U, ! for a conflict). A file's tooltip
    includes its system on the map when available. Clicking an indexed file
@@ -99,8 +100,8 @@ the Floor's own branch, where it would compare the branch with itself.
 The list opens under the header, where the branch name was clicked, and
 replaces the panel until it is closed by the same button, Escape, or a choice.
 
-- **Find or create.** A field at the top narrows the list as you type. A name
-  no branch has is offered as *Create branch `name` from `current`* (spaces
+- **Find or create.** The field beside the branch name narrows the list as
+  you type. A new name offers *Create branch `name` from `current`* (spaces
   become dashes); it is started where the Floor is and the Floor switches to
   it. Enter picks the only match, or creates when nothing matches.
 - **One row per local branch**, the Floor's first and the rest most recently
@@ -115,7 +116,8 @@ replaces the panel until it is closed by the same button, Escape, or a choice.
   for a branch open in another worktree shows that checkout instead (Git keeps
   a branch in one worktree at a time). A branch only on a remote is checked
   out first as a local branch tracking it (`git switch --track`). Switching and creating are refused with
-  uncommitted changes (DECISIONS 2026-10-20).
+  uncommitted changes (DECISIONS 2026-10-20). Errors appear below the search
+  field and stay visible as the results scroll.
 - **Each row's own actions**, quiet until the row is hovered or focused: Copy
   name; for a worktree's branch, Review this branch and Reveal folder; for any
   other local branch, Delete branch…, which asks inline and uses `git branch -d`, so

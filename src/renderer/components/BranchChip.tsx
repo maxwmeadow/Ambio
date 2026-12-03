@@ -99,6 +99,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
   const focused = useMemo(() => focusedCheckout(snapshot), [snapshot])
   const syncTarget = repository ? selectedRepository : focused
   const sync = useMemo(() => buildSync(syncTarget), [syncTarget])
+  const upToDate = sync.state === 'current'
   const floorRow = rows.find(row => row.focused)
   const selectedRow = selectedRepository ? {
     rootId: '',
@@ -488,17 +489,31 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                 </div>}
               </div>
               {mainView && selectedRow ? (
-                <div className="ambio-scm__branch">
-                  {repository && <strong className="ambio-scm__repository-name" title={repository}>{repository}</strong>}
-                  {selectedRow.canSwitch ? (
-                    <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
-                      aria-expanded={picking} data-open={picking || undefined}
-                      disabled={busy === 'branches'} onClick={toggleBranches}>
-                      <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><Chevron direction={picking ? 'up' : 'down'} />
-                    </button>
-                  ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>}
+                <div className="ambio-scm__branch" data-picking={picking || undefined}>
+                  <div className="ambio-scm__branch-identity">
+                    {repository && <strong className="ambio-scm__repository-name" title={repository}>{repository}</strong>}
+                    {selectedRow.canSwitch ? (
+                      <button type="button" className="ambio-checkouts__branch" aria-label="Switch branch…" title={`On ${selectedRow.name}. Switch branch…`}
+                        aria-expanded={picking} data-open={picking || undefined}
+                        disabled={busy === 'branches'} onClick={toggleBranches}>
+                        <GitIcon name="branch" size={14} /><span>{selectedRow.name}</span><Chevron direction={picking ? 'up' : 'down'} />
+                      </button>
+                    ) : <span className="ambio-checkouts__branch"><GitIcon name="branch" size={14} /><span>{selectedRow.name}</span></span>}
+                  </div>
+                  {picking && (
+                    <label className="ambio-branches__find">
+                      <GitIcon name="search" size={13} />
+                      <input autoFocus value={query} placeholder="Find or create" aria-label="Find or create a branch" aria-controls="ambio-branch-results"
+                        onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
+                    </label>
+                  )}
                   {selectedRepository?.submodule && <span className="ambio-checkouts__floor-tag">Pinned by parent repository</span>}
-                  {!repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
+                  {!picking && !repository && others.length > 0 && <span className="ambio-checkouts__floor-tag">on the Floor</span>}
+                  {upToDate && (
+                    <span className="ambio-scm__up-to-date" title={sync.detail}>
+                      <GitIcon name="upToDate" size={14} />{sync.headline}
+                    </span>
+                  )}
                 </div>
               ) : !chip.plain ? (
                 <div className="ambio-scm__view">
@@ -512,14 +527,12 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   {reviewing && <button type="button" className="ambio-checkouts__back" onClick={() => setReviewing(null)}>← Back</button>}
                 </div>
               ) : null}
+              {picking && notice && (
+                <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role={noticeDone ? 'status' : 'alert'}>{notice}</p>
+              )}
             </header>
             {picking && branches ? (
-              <div className="ambio-checkouts__body ambio-branches" role="group" aria-label="Branches">
-                <label className="ambio-branches__find">
-                  <GitIcon name="search" size={15} />
-                  <input autoFocus value={query} placeholder="Find or create a branch" aria-label="Find or create a branch"
-                    onChange={event => { setQuery(event.target.value); setConfirmDelete(null) }} onKeyDown={onFindKey} />
-                </label>
+              <div className="ambio-checkouts__body ambio-branches" id="ambio-branch-results" role="group" aria-label="Branches">
                 {branchList.create && (
                   <button type="button" className="ambio-branches__create" disabled={busy !== null} onClick={() => void createBranch(branchList.create!)}>
                     <GitIcon name="plus" size={15} />
@@ -579,7 +592,6 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                   ))}
                 </ul>
                 {branchList.rows.length === 0 && !branchList.create && <p className="ambio-checkouts__unplaced">No branches yet.</p>}
-                {notice && <p className="ambio-checkouts__notice" data-done={noticeDone || undefined} role="status">{notice}</p>}
               </div>
             ) : reviewing ? (
               <div className="ambio-checkouts__body ambio-checkouts__review">
@@ -652,7 +664,7 @@ export function BranchChip({ workspaceId }: { workspaceId: string }) {
                       {/* With an action, the button is the status; the situation is
                           spelled out only when there is nothing to press or it needs
                           explaining. */}
-                      {(!sync.action || sync.state === 'unpublished') && <div className="ambio-sync__status">
+                      {!upToDate && (!sync.action || sync.state === 'unpublished') && <div className="ambio-sync__status">
                         {STATE_ICON[sync.state] && <GitIcon name={STATE_ICON[sync.state]!} size={15} />}
                         <div>
                           <p className="ambio-sync__headline">{sync.headline}</p>
