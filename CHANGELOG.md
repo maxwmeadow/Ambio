@@ -7,6 +7,7 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Client icons in agent setup load inline and pre-decoded so they appear right away when opening the page.
 - A project no longer shows an agent active after its agent's turn was cut off
   by Ambio closing: the turn ends as soon as Ambio starts again.
 - Grok `/plan` and guided setup mapping stop if the read-only sandbox is

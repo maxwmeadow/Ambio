@@ -1,7 +1,8 @@
 import { defineConfig, externalizeDepsPlugin } from 'electron-vite'
 import react from '@vitejs/plugin-react'
+import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
-import { dirname, resolve } from 'node:path'
+import { dirname, resolve, sep } from 'node:path'
 import { searchForWorkspaceRoot, type Plugin } from 'vite'
 import { brandIcons } from './scripts/brand-icons'
 
@@ -33,6 +34,32 @@ function contentSecurityPolicy(): Plugin {
     apply: 'build',
     transformIndexHtml(html) {
       return html.replace('<head>', `<head>\n  <meta http-equiv="Content-Security-Policy" content="${RENDERER_CSP}" />`)
+    },
+  }
+}
+
+// Inline bundled client and brand mark SVGs as data URLs in both dev and build
+// so navigating to agent setup never triggers per-icon HTTP or file reads.
+function inlineConnectorIcons(): Plugin {
+  const connectorsDir = resolve(rendererRoot, 'assets/connectors')
+  const brandingDir = resolve(rendererRoot, 'assets/branding')
+  const isInlinedMark = (filePath: string) => {
+    const normalized = resolve(filePath)
+    if (!normalized.endsWith('.svg')) return false
+    return normalized.startsWith(`${connectorsDir}${sep}`)
+      || normalized === resolve(brandingDir, 'mark.svg')
+      || normalized === resolve(brandingDir, 'mark-reversed.svg')
+  }
+  return {
+    name: 'ambio-inline-connector-icons',
+    enforce: 'pre',
+    load(id) {
+      if (id.includes('?') || id.startsWith('\0')) return null
+      if (!isInlinedMark(id)) return null
+      this.addWatchFile(id)
+      const svg = readFileSync(id, 'utf8').trim()
+      const dataUri = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`
+      return `export default ${JSON.stringify(dataUri)}`
     },
   }
 }
@@ -71,7 +98,7 @@ export default defineConfig({
       },
     },
     worker: { format: 'es' },
-    plugins: [react(), contentSecurityPolicy(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
+    plugins: [react(), contentSecurityPolicy(), inlineConnectorIcons(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer'),
