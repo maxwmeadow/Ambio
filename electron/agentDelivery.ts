@@ -325,15 +325,18 @@ export class DeliveryRunner {
   private onFileStep?: (step: AgentFileStep) => void
   private onTitle?: (title: ConversationTitle) => void
   private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
+  private onRunUpdate?: (workspaceId: string, key: string) => void
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
-    onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void) {
+    onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void,
+    onRunUpdate?: (workspaceId: string, key: string) => void) {
     this.directory = directory
     this.spawnProcess = spawnProcess
     this.releaseQuestions = releaseQuestions
     this.onFileStep = onFileStep
     this.onTitle = onTitle
     this.onSignInRequired = onSignInRequired
+    this.onRunUpdate = onRunUpdate
   }
 
   private file(key: string): string { return join(this.directory, `${key}.json`) }
@@ -687,6 +690,7 @@ export class DeliveryRunner {
           fs.writeFileSync(this.eventsFile(key), snapshot, { mode: 0o600 })
           eventBytes = Buffer.byteLength(snapshot); compactAt = Math.max(4 * 1024 * 1024, eventBytes * 2)
         }
+        if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
       }
       // What the host records outside its output, followed once the session is known.
       const since = Date.now()
@@ -1023,6 +1027,7 @@ export class DeliveryRunner {
               : startupError ?? acpError ?? (code && !signal ? `The agent exited with code ${code} before submitting the map.` : 'Mapping stopped before submission.')
           } catch { run.state = 'interrupted'; run.detail = 'The agent exited, but its mapping session could not be settled. Reconnect before reviewing.' }
           this.save(run)
+          if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
           return
         }
         if (run.state === 'launch-failed') return
@@ -1100,6 +1105,7 @@ export class DeliveryRunner {
           catch (error) { try { fs.appendFileSync(run.logPath, `\n[Ambio] Could not record this turn's answer: ${error instanceof Error ? error.message : String(error)}\n`) } catch { /* the log is best effort */ } }
         }
         this.save(run)
+        if (input.codex) this.onRunUpdate?.(run.workspaceId, key)
         } finally {
           resolveFinished()
           if (this.finished.get(key) === finished) this.finished.delete(key)

@@ -61,8 +61,9 @@ test('handshake, native thread configuration and streamed activity retain identi
   assert.deepEqual(await outcome, { stopReason: 'completed', resumed: false })
   assert.equal(f.events.find(e => e.id === 'codex:message').text, 'Hello world')
   assert.deepEqual(f.events.findLast(e => e.id === 'codex:thought'), { id: 'codex:thought', kind: 'thinking', text: 'Checking the fixture.' })
-  assert.equal(f.events.find(e => e.id === 'codex:shell').output, 'passed')
-  assert.equal(f.events.find(e => e.id === 'codex:shell').exitCode, 0)
+  assert.equal(f.events.find(e => e.id === 'codex:shell').status, 'inProgress')
+  assert.equal(f.events.findLast(e => e.id === 'codex:shell').output, 'passed')
+  assert.equal(f.events.findLast(e => e.id === 'codex:shell').exitCode, 0)
   assert.match(f.events.find(e => e.id === 'codex:edit').diff, /a.ts\n\+fixed/)
   assert.equal(f.usages[0].totalTokens, 12)
   assert.equal(f.ready.at(-1), false)
@@ -181,7 +182,7 @@ test('Auto selects the native reviewer and requires a confirmed effective sandbo
   f.notify('item/autoApprovalReview/started', { reviewId: 'r', review: { status: 'inProgress' } })
   f.notify('item/autoApprovalReview/completed', { reviewId: 'r', review: { status: 'approved', rationale: 'Safe read' } })
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
-  assert.equal(f.events.find(e => e.id === 'codex:review:r').text, 'Auto review · approved · Safe read')
+  assert.equal(f.events.findLast(e => e.id === 'codex:review:r').text, 'Auto review · approved · Safe read')
   const weakened = fixture(t, { approval: 'on-request' }, m => m.method === 'thread/start' ? { thread: { id: 'thread' }, approvalPolicy: 'never', sandbox: { type: 'dangerFullAccess' } } : undefined)
   await assert.rejects(weakened.client.run(), /did not confirm/)
   assert.ok(!weakened.sent.some(m => m.method === 'turn/start'))
@@ -281,5 +282,44 @@ test('a name Codex gives its thread is passed on; another thread\'s is not', asy
   f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread', threadName: 'Pantry quantity route' } }))
   f.client.receive(JSON.stringify({ method: 'thread/name/updated', params: { threadId: 'thread' } }))
   assert.deepEqual(names, ['Pantry quantity route'])
+  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
+})
+
+test('reasoning summary parts stream separated and consecutive reasoning items coalesce until a tool or message', async t => {
+  const f = fixture(t)
+  const { outcome } = await running(f)
+  f.notify('item/reasoning/summaryPartAdded', { itemId: 'r1', summaryIndex: 0 })
+  f.notify('item/reasoning/summaryTextDelta', { itemId: 'r1', summaryIndex: 0, delta: '**Checking inventory**' })
+  f.notify('item/reasoning/summaryPartAdded', { itemId: 'r1', summaryIndex: 1 })
+  f.notify('item/reasoning/summaryTextDelta', { itemId: 'r1', summaryIndex: 1, delta: '**Grouping systems**' })
+  f.client.flush()
+  assert.deepEqual(f.events.findLast(e => e.id === 'codex:r1'), {
+    id: 'codex:r1', kind: 'thinking', text: 'Checking inventory\n\nGrouping systems', live: true,
+  })
+  f.notify('item/completed', { item: { type: 'reasoning', id: 'r1', summary: ['**Checking inventory**', '**Grouping systems**'] } })
+  f.notify('item/reasoning/summaryPartAdded', { itemId: 'r2', summaryIndex: 0 })
+  f.notify('item/reasoning/summaryTextDelta', { itemId: 'r2', summaryIndex: 0, delta: '**Mapping hierarchy**' })
+  f.client.flush()
+  assert.deepEqual(f.events.findLast(e => e.id === 'codex:r1'), {
+    id: 'codex:r1', kind: 'thinking', text: 'Checking inventory\n\nGrouping systems\n\nMapping hierarchy', live: true,
+  })
+  f.notify('item/completed', { item: { type: 'reasoning', id: 'r2', summary: ['**Mapping hierarchy**'] } })
+  assert.deepEqual(f.events.findLast(e => e.id === 'codex:r1'), {
+    id: 'codex:r1', kind: 'thinking', text: 'Checking inventory\n\nGrouping systems\n\nMapping hierarchy',
+  })
+  // Tool starts flush immediately so short Codex tool calls expose inProgress before completion.
+  f.notify('item/started', { item: { type: 'mcpToolCall', id: 'mcp1', server: 'ambio', tool: 'edit_systems', status: 'inProgress', arguments: { op: 'add_chunk' } } })
+  assert.equal(f.events.findLast(e => e.id === 'codex:mcp1')?.status, 'inProgress')
+  f.notify('item/completed', { item: { type: 'mcpToolCall', id: 'mcp1', server: 'ambio', tool: 'edit_systems', status: 'completed', arguments: { op: 'add_chunk' }, result: { content: [] } } })
+  assert.equal(f.events.findLast(e => e.id === 'codex:mcp1')?.status, 'completed')
+  // Reasoning after a tool starts a new block.
+  f.notify('item/completed', { item: { type: 'reasoning', id: 'r3', summary: ['**Finishing up**'] } })
+  assert.deepEqual(f.events.findLast(e => e.id === 'codex:r3'), {
+    id: 'codex:r3', kind: 'thinking', text: 'Finishing up',
+  })
+  // Active subagent activity maps started -> inProgress immediately.
+  f.notify('thread/started', { thread: { id: 'child', parentThreadId: 'thread', agentNickname: 'Ada', agentRole: 'explorer' } })
+  f.notify('item/started', { item: { id: 'sub1', type: 'subAgentActivity', agentThreadId: 'child', agentPath: '/root/explorer', kind: 'started' } })
+  assert.equal(f.events.findLast(e => e.id === 'codex:sub1')?.status, 'inProgress')
   f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
 })

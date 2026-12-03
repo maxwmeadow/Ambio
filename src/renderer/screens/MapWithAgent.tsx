@@ -232,6 +232,8 @@ export function MappingActivity({
     let active = true
     let finished = false
     let timer: ReturnType<typeof setTimeout>
+    let polling = false
+    let repoll = false
     // Items can be replaced in place, so each poll rereads the visible window.
     let after = 0
     let runKey = ''
@@ -302,12 +304,30 @@ export function MappingActivity({
         }
       } catch (failure) {
         if (active) setDetail(failure instanceof Error ? failure.message : String(failure))
-      } finally {
-        if (active && !finished) timer = setTimeout(() => { void poll() }, 1500)
       }
     }
-    void poll()
-    return () => { active = false; clearTimeout(timer) }
+    const runPoll = async () => {
+      if (!active || finished) return
+      if (polling) { repoll = true; return }
+      polling = true
+      clearTimeout(timer)
+      try {
+        await poll()
+      } finally {
+        polling = false
+        if (active && !finished) {
+          if (repoll) { repoll = false; void runPoll() }
+          else timer = setTimeout(() => { void runPoll() }, 1500)
+        }
+      }
+    }
+    const unlisten = run.kind === 'run' && run.hostId === 'codex'
+      ? window.ambio.onDeliveryUpdated?.(update => {
+          if (update.workspaceId === run.workspaceId && (!runKey || update.key === runKey)) void runPoll()
+        })
+      : undefined
+    void runPoll()
+    return () => { active = false; clearTimeout(timer); unlisten?.() }
   }, [run])
 
   const filesCount = useMemo(() => {

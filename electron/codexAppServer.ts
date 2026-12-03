@@ -118,6 +118,8 @@ export class CodexAppServer {
   private items = new Map<string, Activity>()
   private dirty = new Set<string>()
   private completedItems = new Set<string>()
+  private reasoningSummaries = new Map<string, string[]>()
+  private thinkingGroup?: { eventId: string; parts: Map<string, string> }
   private flushTimer?: ReturnType<typeof setTimeout>
   private reviewText = ''
   private userAgent = ''
@@ -286,6 +288,7 @@ export class CodexAppServer {
       this.accepting = false; this.turn.onReady?.(false)
       for (const id of this.items.keys()) this.completedItems.add(id)
       this.flush(); this.abortApprovals()
+      this.reasoningSummaries.clear(); this.thinkingGroup = undefined
       if (codexAuthError(params.turn?.error)) this.reportAuthError()
       else if (params.turn?.error?.message) this.turn.onEvent({ kind: 'error', text: params.turn.error.message, ...usageOf(params.turn.error) })
       this.completion?.resolve(params.turn?.status ?? 'failed')
@@ -300,25 +303,62 @@ export class CodexAppServer {
       this.update(`diff:${this.turnId}`, { kind: 'tool', text: 'Changes in this turn', diff: String(params.diff ?? '').slice(0, 64000) })
     } else if (message.method === 'item/autoApprovalReview/started' || message.method === 'item/autoApprovalReview/completed') {
       const review = params.review ?? {}
-      this.update(`review:${params.reviewId}`, { kind: 'tool', text: `Auto review · ${review.status ?? (message.method.endsWith('/started') ? 'reviewing' : 'completed')}${review.rationale ? ` · ${review.rationale}` : ''}`, status: review.status }, message.method.endsWith('/completed'))
+      this.update(`review:${params.reviewId}`, { kind: 'tool', text: `Auto review · ${review.status ?? (message.method.endsWith('/started') ? 'reviewing' : 'completed')}${review.rationale ? ` · ${review.rationale}` : ''}`, status: review.status }, message.method.endsWith('/completed'), true)
+    } else if (message.method === 'item/reasoning/summaryPartAdded') {
+      const id = String(params.itemId)
+      const parts = this.reasoningSummaries.get(id) ?? []
+      const index = typeof params.summaryIndex === 'number' && params.summaryIndex >= 0 ? params.summaryIndex : parts.length
+      while (parts.length <= index) parts.push('')
+      this.reasoningSummaries.set(id, parts)
     } else if (message.method === 'item/agentMessage/delta' || message.method === 'item/reasoning/summaryTextDelta' || message.method === 'item/commandExecution/outputDelta') {
       const id = String(params.itemId)
       const old = this.items.get(id)
       const delta = String(params.delta ?? '')
       if (message.method.endsWith('outputDelta')) this.update(id, { kind: 'tool', text: old?.text ?? 'Shell', ...old, output: ((old?.output ?? '') + delta).slice(-16000) })
-      else {
-        const reasoning = message.method === 'item/reasoning/summaryTextDelta'
+      else if (message.method === 'item/reasoning/summaryTextDelta') {
+        const parts = this.reasoningSummaries.get(id) ?? []
+        const index = typeof params.summaryIndex === 'number' && params.summaryIndex >= 0 ? params.summaryIndex : Math.max(0, parts.length - 1)
+        while (parts.length <= index) parts.push('')
+        parts[index] = (parts[index] ?? '') + delta
+        this.reasoningSummaries.set(id, parts)
+        const text = normalizeThinkingText(parts.map(part => part.trim()).filter(Boolean).join('\n\n')).slice(0, 64000)
+        this.updateReasoning(id, text, true)
+      } else {
         const nextText = ((old?.text ?? '') + delta).slice(0, 64000)
-        this.update(id, { kind: reasoning ? 'thinking' : 'text', text: reasoning ? normalizeThinkingText(nextText) : nextText, ...(reasoning ? { live: true } : {}) })
+        this.update(id, { kind: 'text', text: nextText })
       }
     } else if (message.method === 'item/started' || message.method === 'item/completed') this.item(params.item, message.method === 'item/completed')
   }
 
-  private update(id: string, activity: Activity, done = false): void {
+  /**
+   * Coalesce consecutive Codex reasoning items and their summary parts into one
+   * timeline block so summary lines keep uniform paragraph spacing until a tool
+   * or message begins.
+   */
+  private updateReasoning(itemId: string, text: string, live: boolean): void {
+    const clean = text.trim()
+    if (!clean) {
+      if (!live && this.thinkingGroup?.parts.has(itemId)) {
+        this.thinkingGroup.parts.delete(itemId)
+        const joined = [...this.thinkingGroup.parts.values()].filter(Boolean).join('\n\n').slice(0, 64000)
+        if (joined) this.update(this.thinkingGroup.eventId, { kind: 'thinking', text: joined }, true, true)
+        else this.thinkingGroup = undefined
+      }
+      return
+    }
+    this.thinkingGroup ??= { eventId: itemId, parts: new Map() }
+    this.thinkingGroup.parts.set(itemId, clean)
+    const joined = [...this.thinkingGroup.parts.values()].filter(Boolean).join('\n\n').slice(0, 64000)
+    this.update(this.thinkingGroup.eventId, { kind: 'thinking', text: joined, ...(live ? { live: true } : {}) }, !live, !live)
+  }
+
+  private update(id: string, activity: Activity, done = false, immediate = false): void {
+    if (activity.kind !== 'thinking') this.thinkingGroup = undefined
     this.items.set(id, { ...activity, id: `codex:${id}` }); this.dirty.add(id)
     if (done) this.completedItems.add(id)
     else this.completedItems.delete(id)
-    this.flushTimer ??= setTimeout(() => this.flush(), 100)
+    if (immediate) this.flush()
+    else this.flushTimer ??= setTimeout(() => this.flush(), 100)
   }
 
   private flush(): void {
@@ -340,38 +380,45 @@ export class CodexAppServer {
     if (!item?.id) return
     // Child tool evidence belongs in the parent run; its text/thought transcript does not.
     if (actor && ['userMessage', 'agentMessage', 'reasoning', 'plan', 'enteredReviewMode', 'exitedReviewMode'].includes(item.type)) return
-    const update = (id: string, activity: Activity) => this.update(actor ? `${actor.threadId}:${id}` : id, actor && !activity.text.startsWith('Subagent ·') ? { ...activity, text: `Subagent · ${actor.label} · ${activity.text}` } : activity, done)
+    const update = (id: string, activity: Activity, immediate = false) => this.update(actor ? `${actor.threadId}:${id}` : id, actor && !activity.text.startsWith('Subagent ·') ? { ...activity, text: `Subagent · ${actor.label} · ${activity.text}` } : activity, done, immediate)
     const old = this.items.get(actor ? `${actor.threadId}:${item.id}` : item.id)
     if (item.type === 'agentMessage' && (done || !old)) update(item.id, { kind: 'text', text: String(item.text ?? '').slice(0, 64000) })
-    if (item.type === 'reasoning' && done) update(item.id, { kind: 'thinking', text: normalizeThinkingText((item.summary ?? []).join('\n\n')).slice(0, 64000) })
+    if (item.type === 'reasoning' && done) {
+      const summaryParts = Array.isArray(item.summary) ? item.summary.map((part: unknown) => String(part ?? '').trim()).filter(Boolean) : []
+      const streamedParts = (this.reasoningSummaries.get(item.id) ?? []).map(part => part.trim()).filter(Boolean)
+      this.reasoningSummaries.delete(item.id)
+      const text = normalizeThinkingText((summaryParts.length ? summaryParts : streamedParts).join('\n\n')).slice(0, 64000)
+      this.updateReasoning(item.id, text, false)
+    }
     if (item.type === 'commandExecution') {
       const files = commandReadTargets(item.commandActions)
       const status = done && item.exitCode != null && item.exitCode !== 0 ? 'failed' : item.status ?? (done ? undefined : 'inProgress')
-      update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) })
+      update(item.id, { kind: 'tool', text: `Shell · ${item.command ?? ''}`, status, output: String(item.aggregatedOutput ?? old?.output ?? '').slice(-16000), exitCode: item.exitCode, ...(files.length || old?.fileTargets ? { fileTargets: files.length ? files : old?.fileTargets } : {}) }, true)
     }
-    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status ?? (done ? 'completed' : 'inProgress'), diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) })
+    if (item.type === 'fileChange') update(item.id, { kind: 'tool', text: `Edit · ${(item.changes ?? []).map((change: any) => change.path).join(', ')}`, status: item.status ?? (done ? 'completed' : 'inProgress'), diff: (item.changes ?? []).map((change: any) => `${change.path}\n${change.diff ?? ''}`).join('\n').slice(0, 64000), fileTargets: patchFileTargets(item.changes) }, true)
     if (item.type === 'mcpToolCall') {
       // What it was asked and what it answered, so the step can be opened.
       const answered = Array.isArray(item.result?.content) ? item.result.content.filter((part: any) => part?.type === 'text').map((part: any) => String(part.text ?? '')).join('\n') : ''
       const input = item.arguments && typeof item.arguments === 'object' && Object.keys(item.arguments).length ? JSON.stringify(item.arguments, null, 2).slice(0, 4000) : undefined
       const output = (item.error?.message ? String(item.error.message) : answered).slice(0, 8000)
-      update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status ?? (done ? item.error ? 'failed' : 'completed' : 'inProgress'), ...(input ? { input } : {}), ...(output ? { output } : {}) })
+      update(item.id, { kind: 'tool', text: `${item.server === 'ambio' ? 'Ambio' : item.server} · ${item.tool}`, status: item.status ?? (done ? item.error ? 'failed' : 'completed' : 'inProgress'), ...(input ? { input } : {}), ...(output ? { output } : {}) }, true)
     }
-    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status ?? (done ? 'completed' : 'inProgress') })
+    if (item.type === 'dynamicToolCall') update(item.id, { kind: 'tool', text: String(item.tool ?? item.type), status: item.status ?? (done ? 'completed' : 'inProgress') }, true)
     if (item.type === 'collabAgentToolCall') {
       const receivers = [...new Set<string>([...(item.receiverThreadIds ?? []), ...Object.keys(item.agentsStates ?? {})])]
       const targets = receivers.map((id: string) => `${this.agents.get(id) ?? id}${item.agentsStates?.[id]?.status ? ` (${item.agentsStates[id].status})` : ''}`).join(', ')
       const source = item.senderThreadId && item.senderThreadId !== this.threadId ? this.agents.get(item.senderThreadId) ?? item.senderThreadId : 'Main agent'
-      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status ?? (done ? 'completed' : 'inProgress') })
+      update(item.id, { kind: 'tool', text: `Subagent · ${source} · ${item.tool}${targets ? ` → ${targets}` : ''}${item.prompt ? ` · ${String(item.prompt).slice(0, 1000)}` : ''}`, status: item.status ?? (done ? 'completed' : 'inProgress') }, true)
     }
     if (item.type === 'subAgentActivity') {
       const name = this.agents.get(item.agentThreadId) ?? item.agentPath ?? item.agentThreadId
       if (item.agentThreadId) this.agents.set(item.agentThreadId, name)
-      update(item.id, { kind: 'tool', text: `Subagent · ${name} · ${item.kind}${item.model ? ` · ${item.model}` : ''}`, status: item.kind })
+      const status = item.kind === 'started' ? 'inProgress' : item.kind === 'interrupted' ? 'declined' : item.kind
+      update(item.id, { kind: 'tool', text: `Subagent · ${name} · ${item.kind}${item.model ? ` · ${item.model}` : ''}`, status }, true)
     }
-    if (item.type === 'functionCallOutput' && done) update(item.id, { kind: 'tool', text: `Tool · ${item.name}`, output: typeof item.output === 'string' ? item.output.slice(-16000) : JSON.stringify(item.output ?? '').slice(-16000) })
-    if (item.type === 'plan') update(item.id, { kind: 'thinking', text: String(item.text ?? '').slice(0, 64000) })
-    if (item.type === 'enteredReviewMode') update(item.id, { kind: 'tool', text: `Review · ${item.review}` })
+    if (item.type === 'functionCallOutput' && done) update(item.id, { kind: 'tool', text: `Tool · ${item.name}`, output: typeof item.output === 'string' ? item.output.slice(-16000) : JSON.stringify(item.output ?? '').slice(-16000) }, true)
+    if (item.type === 'plan') { this.thinkingGroup = undefined; update(item.id, { kind: 'thinking', text: String(item.text ?? '').slice(0, 64000) }) }
+    if (item.type === 'enteredReviewMode') update(item.id, { kind: 'tool', text: `Review · ${item.review}` }, true)
     if (item.type === 'exitedReviewMode' && done) { this.reviewText = String(item.review ?? '').slice(0, 64000); update(item.id, { kind: 'text', text: this.reviewText }) }
   }
 

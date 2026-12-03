@@ -117,7 +117,7 @@ const LOG_DIR = join(CONFIG_DIR, 'logs')
 // What agents named their conversations; the person's own names live in the renderer.
 const conversationTitles = new ConversationTitles(join(CONFIG_DIR, 'conversation-titles'))
 const deliveryRunner = new DeliveryRunner(join(CONFIG_DIR, 'delivery'), undefined, undefined, sendAgentFileStep, nameConversation,
-  hostId => agentSignIn?.accountRejected(hostId))
+  hostId => agentSignIn?.accountRejected(hostId), sendDeliveryUpdated)
 let agentChat: AgentChat | undefined
 /** Continues conversations by themselves when their usage resets (AGENT_TEAMS_PLAN §6.3). */
 let resumeScheduler: ResumeScheduler | undefined
@@ -183,6 +183,10 @@ let spellingMenu: { id: number; word: string; suggestions: string[] } | undefine
 function sendAgentFileStep(step: import('../src/shared/agentFileActivity').AgentFileStep): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:file-step', step)
+}
+function sendDeliveryUpdated(workspaceId: string, key: string): void {
+  const contents = mainWindow?.webContents
+  if (contents && !contents.isDestroyed()) contents.send('agent:delivery-updated', { workspaceId, key })
 }
 /** Keeps a name an agent gave its conversation, and tells the window when one changes. */
 function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {

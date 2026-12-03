@@ -237,6 +237,11 @@ contextBridge.exposeInMainWorld('ambio', {
   steerDeliveryRun: (workspaceId: string, key: string, text: string): Promise<void> => ipcRenderer.invoke('agent:delivery-steer', workspaceId, key, text),
   continueMapping: (workspaceId: string, key: string): Promise<void> => ipcRenderer.invoke('agent:mapping-continue', workspaceId, key),
   listDeliveryEvents: (workspaceId: string, key: string, after = 0): Promise<DeliveryEvent[]> => ipcRenderer.invoke('agent:delivery-events', workspaceId, key, after),
+  onDeliveryUpdated: (callback: (update: { workspaceId: string; key: string }) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, update: { workspaceId: string; key: string }) => callback(update)
+    ipcRenderer.on('agent:delivery-updated', listener)
+    return () => ipcRenderer.removeListener('agent:delivery-updated', listener)
+  },
 
   // Install Ambio into one agent - server entry and slash command
   installAgent: (hostId: string, projectRoot?: string): Promise<AgentInstallResult> =>
@@ -593,6 +598,7 @@ declare global {
       steerDeliveryRun: (workspaceId: string, key: string, text: string) => Promise<void>
       continueMapping: (workspaceId: string, key: string) => Promise<void>
       listDeliveryEvents: (workspaceId: string, key: string, after?: number) => Promise<DeliveryEvent[]>
+      onDeliveryUpdated: (callback: (update: { workspaceId: string; key: string }) => void) => () => void
       installAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
       installFamily: (familyId: string, projectRoot?: string) => Promise<AgentInstallResult>
       locateAgentHost: (hostId: string) => Promise<AgentOverrideResult>

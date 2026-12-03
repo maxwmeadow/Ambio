@@ -65,8 +65,11 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     }, () => { if (active) setNotice('Agents are unavailable right now. Try again in a moment.') })
     // A run in progress is followed closely; otherwise the list is only kept current.
     let timer: ReturnType<typeof setTimeout> | undefined
+    let refreshing = false
+    let refreshQueued = false
+    let hasLiveRuns = false
     const refresh = async () => {
-      let live = false
+      hasLiveRuns = false
       try {
         if (hostsPending) {
           const hostsNow = await window.ambio.listDeliveryHosts()
@@ -81,7 +84,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
         setRuns(items)
         for (const run of items) {
           const working = run.state === 'starting' || run.state === 'running' || run.state === 'stopping'
-          live ||= working
+          hasLiveRuns ||= working
           // Read a finished run once more, for what it said last.
           const known = seen.current[run.key]
           if (!working && known && (known as DeliveryEvent[] & { settled?: boolean }).settled) continue
@@ -91,10 +94,27 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
           if (!known || JSON.stringify(known) !== JSON.stringify(fresh) || !working) { seen.current = { ...seen.current, [run.key]: next }; setEvents(seen.current) }
         }
       } catch { if (active) setNotice('Agent run status unavailable. Check the host before sending again.') }
-      if (active) timer = setTimeout(() => { void refresh() }, live ? 1000 : 3000)
     }
-    void refresh()
-    return () => { active = false; clearTimeout(timer) }
+    const runRefresh = async () => {
+      if (!active) return
+      if (refreshing) { refreshQueued = true; return }
+      refreshing = true
+      clearTimeout(timer)
+      try {
+        await refresh()
+      } finally {
+        refreshing = false
+        if (active) {
+          if (refreshQueued) { refreshQueued = false; void runRefresh() }
+          else timer = setTimeout(() => { void runRefresh() }, hasLiveRuns ? 1000 : 3000)
+        }
+      }
+    }
+    const unlisten = window.ambio.onDeliveryUpdated?.(update => {
+      if (update.workspaceId === workspaceId) void runRefresh()
+    })
+    void runRefresh()
+    return () => { active = false; clearTimeout(timer); unlisten?.() }
   }, [workspaceId, isOpen, rootPath, enabled])
   // Folded away, the panel still follows its runs for the session strip:
   // only the runs, not what each one said.
