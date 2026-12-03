@@ -82,6 +82,8 @@ npm run build                    # the app bundles
 - Use the shared `Chevron` for expand and collapse controls and
   `DisclosureSummary` for native disclosures.
 - Match the surrounding code's naming, comments and idiom.
+- Never leave uncommitted work on main. Either work directly in main and
+  commit your work, or create a branch or worktree.
 
 <!-- ambio:draw-first:v1 sha256=c873a8b759235ebf034d17ef178cd22e8defd419dcc6741fd2b0a8eb97f6c0ea -->
 This project uses Ambio. When Ambio's MCP tools are available, follow the Ambio server's instructions.
