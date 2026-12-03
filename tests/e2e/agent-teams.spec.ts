@@ -121,10 +121,7 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await box.fill('Build the widget.')
     await box.press('Enter')
 
-    // One conversation shows the team, the task with who did it, the handoff, and the lead's answer.
-    const header = inbox.getByRole('region', { name: 'Team Opus plans' })
-    await expect(header).toBeVisible({ timeout: 30_000 })
-    await expect(header).toContainText('Lead: Claude Code')
+    // One conversation shows the task with who did it, the handoff, and the lead's answer, with no team banner above.
     // While it works, the task is a row pinned under the conversation.
     const pinned = inbox.getByRole('group', { name: 'Team tasks in progress' })
     await expect(pinned.getByRole('region', { name: 'Executor task: Build the widget' })).toBeVisible({ timeout: 30_000 })

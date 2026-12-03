@@ -26,32 +26,6 @@ export function taskStateText(task: TeamTask): string {
   return taskStateWords[task.state]
 }
 
-/** Under the conversation's title: the team, its lead, and a chip per task that jumps to its card. */
-export function TeamHeader({ session, names }: { session: TeamSession; names: (member: TeamMember) => string }) {
-  const previous = session.lead.previous?.at(-1)
-  return <section className="ambio-team__header" aria-label={`Team ${session.team.name}`}>
-    <div className="ambio-team__header-line">
-      <span className="ambio-team__badge">Team</span>
-      <strong>{session.team.name}</strong>
-      <span className="ambio-team__lead">Lead: {names(session.lead.member)}{previous && <small> (took over from {names(previous.member)})</small>}</span>
-    </div>
-    {session.tasks.length > 0 && <ul className="ambio-team__chips" aria-label="Tasks">
-      {session.tasks.map(task => {
-        const attempt = task.attempts.at(-1)
-        return <li key={task.id}>
-          <button type="button" data-state={task.state} title={task.title}
-            onClick={() => document.getElementById(`team-task-${task.id}`)?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })}>
-            <span className="ambio-team__dot" aria-hidden="true" />
-            <span>{task.roleName}</span>
-            {attempt && <span className="ambio-team__chip-who">{names(attempt.member)}</span>}
-            <em>{taskStateText(task)}</em>
-          </button>
-        </li>
-      })}
-    </ul>}
-  </section>
-}
-
 /** The lead being given its team's results: a slim row that opens to the message. */
 export function TeamWakeRow({ text, at }: { text: string; at?: number }) {
   const [open, setOpen] = useState(false)

@@ -503,7 +503,7 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   carry it; `electron/resumeScheduler.ts` (`~/.ambio/resume.json`) continues the
   conversation after the reset, and the turn shows `UsageLimitNotice`.
 - **View** (`src/renderer/components/TeamView.tsx`): the lead's conversation
-  shows `TeamHeader`, a `TeamTaskCard` after the turn that started each task
+  shows a `TeamTaskCard` after the turn that started each task
   (`tasksOfTurn`), with the child's live turn (`AgentRunTurn` or the chat's
   `AgentTurnCard`), and `TeamWakeRow` for results going back. Task
   conversations leave the conversation list (`childThreads`) and show as dots

@@ -23,7 +23,7 @@ import { conversationWorkplace, focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, tasksOfTurn, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
-import { TeamHeader, TeamTaskCard, TeamWakeRow } from './TeamView'
+import { TeamTaskCard, TeamWakeRow } from './TeamView'
 import { chatModels } from '../../shared/agentChat'
 import { useAgentModel } from './AgentModelMenu'
 import { rememberedAccess, useAgentAccess } from './AgentAccess'
@@ -874,7 +874,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           void refreshInbox(graph.workspaceId, sheet.next).finally(() => { olderAnchor.current = null; setLoadingEarlier(false) })
         }}>{loadingEarlier ? 'Loading…' : 'Load earlier messages'}</button>}
         <OutsideAgents groups={outside} hosts={delivery.hosts} goals={sessionGoals} now={clock} />
-        {ledSession && <TeamHeader session={ledSession} names={teamNames} />}
         {taskHere && <div className="ambio-team__child" role="note">
           <span>A {taskHere.task.roleName.toLowerCase()} task for {taskHere.session.team.name}: {taskHere.task.title}</span>
           <button type="button" onClick={() => openTeamThread(taskHere.session.lead.threadId)}>Back to the lead</button>
