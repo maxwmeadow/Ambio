@@ -8,16 +8,17 @@ type Widths = Record<Sidebar, number>
 
 const DEFAULT_WIDTH = 560
 const MIN_WIDTHS: Widths = { agent: 360, terminal: 180 }
-const MIN_WORKSPACE_WIDTH = 260
+export const MIN_WORKSPACE_WIDTH = 260
 const SNAP_POSITIONS = [1 / 2, 2 / 3]
 const widthKeys = { agent: 'ambio:workbench-agent-width', terminal: 'ambio:workbench-terminal-width' }
 const visibleWidthProperties = { agent: '--workbench-agent-visible-width', terminal: '--workbench-terminal-visible-width' }
 
-interface SidebarLayout {
+export interface SidebarLayout {
   order: Sidebar[]
   open: Sidebar[]
   terminalMounted: boolean
   windowWidth: number
+  minWorkspace: number
   widths: Widths
   preferred: Widths
 }
@@ -34,19 +35,22 @@ function readWidth(sidebar: Sidebar) {
 const otherSidebar = (sidebar: Sidebar): Sidebar => sidebar === 'agent' ? 'terminal' : 'agent'
 const clamp = (width: number, min: number, max: number) => Math.round(Math.max(min, Math.min(max, width)))
 
-function widthBudget(windowWidth: number, count: number) {
+export function widthBudget(windowWidth: number, minWorkspace = MIN_WORKSPACE_WIDTH) {
   const singleMax = Math.floor(windowWidth * .85)
-  const stackMax = Math.min(singleMax, Math.floor(windowWidth - Math.min(MIN_WORKSPACE_WIDTH, windowWidth / 2)))
-  const scale = Math.min(1, stackMax / (MIN_WIDTHS.agent + MIN_WIDTHS.terminal))
+  const reserved = minWorkspace > MIN_WORKSPACE_WIDTH
+    ? Math.min(minWorkspace, Math.floor(windowWidth * .6))
+    : Math.min(minWorkspace, Math.floor(windowWidth / 2))
+  const max = Math.min(singleMax, Math.floor(windowWidth - reserved))
+  const scale = Math.min(1, max / (MIN_WIDTHS.agent + MIN_WIDTHS.terminal))
   return {
     min: { agent: Math.floor(MIN_WIDTHS.agent * scale), terminal: Math.floor(MIN_WIDTHS.terminal * scale) },
-    max: count === 2 ? stackMax : singleMax,
+    max,
   }
 }
 
-function openSidebar(layout: SidebarLayout, sidebar: Sidebar): SidebarLayout {
+export function openSidebar(layout: SidebarLayout, sidebar: Sidebar): SidebarLayout {
   const open = [...layout.open, sidebar]
-  const { min, max } = widthBudget(layout.windowWidth, open.length)
+  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace)
   const other = otherSidebar(sidebar)
   const otherWidth = layout.open.includes(other) ? Math.min(layout.widths[other], max - min[sidebar]) : 0
   return {
@@ -59,10 +63,18 @@ function openSidebar(layout: SidebarLayout, sidebar: Sidebar): SidebarLayout {
   }
 }
 
-export function useWorkbenchSidebars() {
+export function fitSidebarLayout(current: SidebarLayout, windowWidth: number, minWorkspace: number): SidebarLayout {
+  if (current.windowWidth === windowWidth && current.minWorkspace === minWorkspace) return current
+  if (!current.open.length) return { ...current, windowWidth, minWorkspace }
+  let next: SidebarLayout = { ...current, windowWidth, minWorkspace, open: [], widths: { ...current.preferred } }
+  for (const sidebar of current.order.filter(item => current.open.includes(item))) next = openSidebar(next, sidebar)
+  return { ...next, order: current.order, open: current.open }
+}
+
+export function useWorkbenchSidebars(minWorkspace = MIN_WORKSPACE_WIDTH) {
   const [layout, setLayout] = useState<SidebarLayout>(() => {
     const preferred = { agent: readWidth('agent'), terminal: readWidth('terminal') }
-    return { order: ['agent', 'terminal'], open: [], terminalMounted: false, windowWidth: window.innerWidth, widths: preferred, preferred }
+    return { order: ['agent', 'terminal'], open: [], terminalMounted: false, windowWidth: window.innerWidth, minWorkspace, widths: preferred, preferred }
   })
   const latestLayout = useRef(layout)
   const stackRef = useRef<HTMLDivElement>(null)
@@ -91,13 +103,11 @@ export function useWorkbenchSidebars() {
     if (!drag) delete workbench.dataset.sidebarResizing
   }, [layout])
 
+  useLayoutEffect(() => {
+    setLayout(current => fitSidebarLayout(current, current.windowWidth, minWorkspace))
+  }, [minWorkspace])
   useEffect(() => {
-    const fit = () => setLayout(current => {
-      if (current.windowWidth === window.innerWidth) return current
-      let next = { ...current, windowWidth: window.innerWidth, open: [] as Sidebar[] }
-      for (const sidebar of current.open) next = openSidebar(next, sidebar)
-      return { ...next, order: current.order, open: current.open }
-    })
+    const fit = () => setLayout(current => fitSidebarLayout(current, window.innerWidth, current.minWorkspace))
     window.addEventListener('resize', fit)
     return () => window.removeEventListener('resize', fit)
   }, [])
@@ -176,7 +186,7 @@ export function useWorkbenchSidebars() {
 }
 
 function resizeBounds(layout: SidebarLayout, sidebar: Sidebar) {
-  const { min, max } = widthBudget(layout.windowWidth, Math.max(1, layout.open.length))
+  const { min, max } = widthBudget(layout.windowWidth, layout.minWorkspace)
   const other = otherSidebar(sidebar)
   return {
     min: min[sidebar],

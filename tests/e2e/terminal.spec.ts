@@ -34,7 +34,8 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await expect(panel.locator('footer')).toHaveCount(0)
     if (process.platform === 'win32') {
       await panel.getByLabel('Shell options', { exact: true }).click()
-      await panel.getByRole('combobox', { name: 'Shell profile' }).selectOption({ label: 'Command Prompt' })
+      await panel.getByRole('combobox', { name: 'Shell profile' }).click()
+      await page.getByRole('option', { name: 'Command Prompt', exact: true }).click()
       await panel.getByRole('button', { name: 'New terminal', exact: true }).click()
       await panel.getByRole('button', { name: 'Close terminal 1', exact: true }).click()
     }
@@ -65,6 +66,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.keyboard.press('Control+Backquote'); await expect(panel).toBeVisible()
     await expect(screen).toContainText('HIDDEN_OUTPUT')
     await expect(screen.locator('.scrollbar.vertical')).toHaveCSS('display', 'none')
+    await expect(screen.locator('.xterm-viewport')).toHaveCSS('background-color', 'rgb(32, 43, 40)')
     await input.focus()
     await page.keyboard.type(`node --no-warnings -e "console.log('SCROLLBACK_' + 'TOP'); for (let i = 0; i < 100; i++) console.log(i); console.log('SCROLLBACK_' + 'BOTTOM')"`)
     await page.keyboard.press('Enter')

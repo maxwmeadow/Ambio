@@ -234,7 +234,9 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
     window.addEventListener('focus', load)
     return () => { current = false; window.clearInterval(timer); window.removeEventListener('focus', load) }
   }, [codeVisible, expandedFiles, rootPath, view, workspaceId])
-  const [visible, setVisible] = useState(true)
+  const visible = useSourcePreviewStore(state => state.explorerOpen)
+  const setVisible = useSourcePreviewStore(state => state.setExplorerOpen)
+  useEffect(() => { setVisible(true) }, [workspaceId, setVisible])
   const explorer = useRef<HTMLElement>(null)
   const dragStart = useRef({ x: 0, width: 0 })
   const [space, setSpace] = useState<number | null>(null)
@@ -466,7 +468,7 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
           : entry.kind === 'note' && entry.sheetName ? `${entry.label} (${entry.sheetName})` : entry.label)
           + (gitName ? `, ${gitName}` : '')
         const document = entry.id === DOCUMENTS || (entry.kind === 'file' && isDocumentationFile(entry.file))
-        const icon = document ? 'sheet' : entryIcons[entry.kind]
+        const icon = document ? 'sheet' : entry.kind === 'system' && open ? 'system-open' : entryIcons[entry.kind]
         return <li key={entry.id}>
           <button type="button" className="source-explorer__row" data-kind={entry.kind} data-revealed={located || undefined}
             data-git={git}
@@ -534,7 +536,7 @@ export function SourceExplorer({ workspaceId, activeId, activeFile, layers, onOp
     <div className="source-explorer__header">
       <button className="source-explorer__toggle" type="button" aria-expanded={visible}
         aria-label={visible ? 'Hide editor explorer' : 'Show editor explorer'}
-        title={visible ? 'Hide explorer' : 'Show explorer'} onClick={() => setVisible(shown => !shown)}>
+        title={visible ? 'Hide explorer' : 'Show explorer'} onClick={() => setVisible(!visible)}>
         <InboxIcon name="canvas" size={15} />
       </button>
       {visible && <div className="source-explorer__tabs" role="tablist" aria-label="Explorer views"

@@ -1,6 +1,6 @@
 import { Chevron } from './ui/Chevron'
 
-type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic'
+type IconName = 'close' | 'attach' | 'send' | 'sheet' | 'canvas' | 'map' | 'chevron' | 'check' | 'open' | 'copy' | 'help' | 'search' | 'agent' | 'system-open' | 'retry' | 'plus' | 'info' | 'stop' | 'code' | 'system' | 'infra' | 'diff' | 'file' | 'symbol' | 'folder' | 'image' | 'text' | 'mic'
 
 const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   close: <path d="m6 6 12 12M18 6 6 18" />,
@@ -16,6 +16,7 @@ const paths: Record<Exclude<IconName, 'chevron'>, React.ReactNode> = {
   help: <><circle cx="12" cy="12" r="9" /><path d="M9.5 9a2.5 2.5 0 0 1 5 0c0 2-2.5 2-2.5 4m0 3v.1" /></>,
   search: <><circle cx="10" cy="10" r="6" /><path d="m15 15 5 5" /></>,
   agent: <><path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5" /></>,
+  'system-open': <><path d="M3 7v10l9 5 9-5V7M12 12v10M3 7l9-5 9 5-9 5zM12 2v5" /><path d="M3 7 1.2 10l9 5L12 12M21 7l1.8 3-9 5L12 12" /></>,
   retry: <><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6" /></>,
   plus: <path d="M12 5v14M5 12h14" />,
   info: <><circle cx="12" cy="12" r="9" /><path d="M12 11v6M12 7.5v.1" /></>,

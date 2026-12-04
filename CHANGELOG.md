@@ -13,6 +13,10 @@ in the app as "What's New" after updating, so write it for users.
   Agent replaces its top-left box icon with the conversation's client icon
   (splitting diagonally across multiple clients when a conversation switches
   agents).
+- Fixed the black strip along the bottom of the terminal, styled the terminal
+  shell profile selector to match the rest of Ambio, and capped sidebar widths
+  in Code view so Review Changes and the Systems/Files explorer are never
+  covered or squished.
 - Mapping a project now gives each top-level system its own color, shown in
   Mapping Review and kept when you approve it; sub-systems take shades of it.
 - Saved investigations play back in the investigation card alone: Play/Pause,

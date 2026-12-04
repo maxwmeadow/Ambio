@@ -71,7 +71,9 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   uses the highlight without the pulse. The panel and workspace edges follow
   the drag, and the other sidebar keeps its width. Releasing saves the width,
   rewraps the conversation transcript, and fits the terminal grid to the final
-  size. Map and Code share this layout.
+  size. Map and Code share this layout, with Code reserving room for Review
+  Changes or the expanded explorer plus the editor so sidebars cannot cover
+  Review Changes or squish Systems and Files.
   Closing content is inert and slides underneath any sidebar to its right.
   The canvas edge follows the stack throughout opening and closing. Reduced
   motion applies the layout immediately.

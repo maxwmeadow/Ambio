@@ -19,9 +19,10 @@ import { SessionStrip, CLOSE_AGENT_PANEL } from './SessionStrip'
 import { BranchMapNotices, BranchMapSync, FloorBranchLabel, MapSwitchVeil } from './BranchMaps'
 import { ProjectSwitcher } from './ProjectSwitcher'
 import { ErrorBoundary } from './ErrorBoundary'
-import { CLOSE_TERMINAL_PANEL, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
+import { CLOSE_TERMINAL_PANEL, MIN_WORKSPACE_WIDTH, useWorkbenchSidebars, WorkbenchSidebar } from './WorkbenchSidebars'
 import { InboxIcon } from './InboxIcon'
 import { PROJECT_SEARCH_LABEL, COMMANDS, formatAccelerator } from '../../shared/appMenu'
+import { STANDALONE_EDITOR } from '../../shared/editorFiles'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
 import { useTutorialStore } from '../store/tutorialStore'
 import { TUTORIAL_PROJECT_ID, TOUR_STOPS } from '../../shared/tutorial'
@@ -47,11 +48,17 @@ export function Toolbar({
   const setPlacingNote = useGraphStore(s => s.setPlacingNote)
   const workspaceId = useGraphStore(s => s.currentProject?.id ?? '')
   const codeOpen = useSourcePreviewStore(s => s.visible && s.workspaceId === workspaceId)
+  const explorerOpen = useSourcePreviewStore(s => s.explorerOpen)
+  const standaloneCode = useSourcePreviewStore(s => s.workspaceId === STANDALONE_EDITOR)
   const tutorialProject = workspaceId === TUTORIAL_PROJECT_ID
   const tutorialStop = useTutorialStore(state => tutorialProject && state.open ? TOUR_STOPS[state.stop] : undefined)
   const tutorialAgent = tutorialStop?.practice === 'agent'
   const projectName = useGraphStore(s => s.currentProject?.name)
-  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars()
+  const minWorkspaceWidth = !codeOpen ? MIN_WORKSPACE_WIDTH
+    : standaloneCode ? 320
+    : reviewingChanges ? 580
+    : explorerOpen ? 530 : 320
+  const { stackRef, agentOpen, terminalOpen, terminalMounted, order, setOpen, reset, panel } = useWorkbenchSidebars(minWorkspaceWidth)
   const closeAgent = useCallback(() => setOpen('agent', false), [setOpen])
   const closeTerminal = useCallback(() => setOpen('terminal', false), [setOpen])
   const requestedConversation = useConversationPreferences(s => s.requested)

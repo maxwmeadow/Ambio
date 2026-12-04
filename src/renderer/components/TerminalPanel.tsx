@@ -1,4 +1,5 @@
 import { DisclosureSummary } from './ui/Chevron'
+import { Select } from './ui/Select'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -65,7 +66,9 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
   useEffect(() => { void refresh() }, [refresh])
   useEffect(() => {
     const dismiss = (event: PointerEvent) => {
-      if (options.current && !options.current.contains(event.target as Node)) options.current.open = false
+      const target = event.target as Element | null
+      if (target?.closest('.ambio-select__list')) return
+      if (options.current && !options.current.contains(target)) options.current.open = false
     }
     document.addEventListener('pointerdown', dismiss)
     return () => document.removeEventListener('pointerdown', dismiss)
@@ -131,15 +134,20 @@ export default function TerminalPanel({ workspaceId, open, visible, resize, onCl
         }}>
           <DisclosureSummary className="ambio-workbench-sidebar__action" aria-label="Shell options" title="Shell options" />
           <div className="ambio-terminal__menu">
-            <label>New terminals use
-              <select aria-label="Shell profile" value={profileId} onChange={event => {
-                setProfileId(event.target.value)
-                try { localStorage.setItem('ambio:terminal-profile', event.target.value) } catch { /* session only */ }
-              }} disabled={loading || !profiles.length}>
-                {!profiles.length && <option value="">{loading ? 'Finding shells…' : 'No shells found'}</option>}
-                {profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.label}</option>)}
-              </select>
-            </label>
+            <div className="ambio-terminal__menu-field">
+              <span>New terminals use</span>
+              <Select
+                label="Shell profile"
+                value={profileId}
+                options={profiles.map(profile => ({ value: profile.id, label: profile.label }))}
+                placeholder={loading ? 'Finding shells…' : 'No shells found'}
+                disabled={loading || !profiles.length}
+                onChange={next => {
+                  setProfileId(next)
+                  try { localStorage.setItem('ambio:terminal-profile', next) } catch { /* session only */ }
+                }}
+              />
+            </div>
             <button type="button" onClick={() => void refresh()} disabled={loading}>Refresh shells</button>
             <button type="button" aria-label="Locate shell executable" onClick={() => {
               void window.ambio.terminal.locateProfile().then(profile => {

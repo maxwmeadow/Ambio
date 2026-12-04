@@ -82,6 +82,8 @@ interface SourcePreviewStore {
    * tabs, and their unsaved edits, stay open for the next file opened.
    */
   visible: boolean
+  /** Whether the Code workspace left explorer rail is expanded. */
+  explorerOpen: boolean
   /** Tab ids, most recently shown last: where focus goes when a tab closes. */
   recent: string[]
   /** Tabs with unsaved changes, as their editors report them. */
@@ -114,6 +116,8 @@ interface SourcePreviewStore {
   cancelClose: () => void
   /** Put the editor away, keeping every tab open. */
   hide: () => void
+  /** Track whether the Code explorer rail is expanded or collapsed to its 36 px strip. */
+  setExplorerOpen: (open: boolean) => void
   /** Close every tab without asking, and forget them. */
   close: () => void
   /** Leave the project, keeping its saved file tabs for when it reopens. */
@@ -213,6 +217,8 @@ const emptyTabs = {
 export const useSourcePreviewStore = create<SourcePreviewStore>(set => ({
   workspaceId: null,
   ...emptyTabs,
+  explorerOpen: true,
+  setExplorerOpen: explorerOpen => set({ explorerOpen }),
   showEditor: workspaceId => set(state => ({
     ...(state.workspaceId === workspaceId ? {} : readSaved(workspaceId)),
     visible: true,

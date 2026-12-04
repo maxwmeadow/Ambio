@@ -167,8 +167,7 @@ shared CSS inset at most once per animation frame. React commits the final
 width and saves it on release. The conversation clips the transcript at its
 starting wrap width during the drag. Terminal holds its rows and columns and
 reveals the selected tab at the final width. Width-only camera moves keep
-viewport and culling updates while skipping semantic zoom work. The stack
-preserves room for the workbench when both are open. Terminal has a 180 px minimum and Message
+viewport and culling updates while skipping semantic zoom work. The stack preserves room for the workbench (`260 px` on Map, or `530 px` / `580 px` in Code when the explorer or Review Changes is open alongside the editor, `320 px` when collapsed) so sidebars cannot cover Review Changes or squish the explorer. Terminal has a 180 px minimum and Message
 Agent has a 360 px minimum when space permits. Each keyed panel keeps its
 React state as it moves when the other panel opens or closes. Registered CSS
 widths animate each slot and sum to `--workbench-sidebar-inset`, which also
@@ -186,11 +185,10 @@ splits diagonally with `/` cuts when multiple clients run in a conversation.
 Terminal tabs scroll
 horizontally within the top bar while the actions stay visible. Long labels
 truncate with their full text on hover. Selecting a tab or resizing the sidebar brings the
-active tab and its close button into view. Shell selection and discovery live
-in the options menu.
+active tab and its close button into view. Shell selection and discovery live in the options menu using the shared `Select` dropdown.
 The shared `view.terminal` command uses Control+backtick on all platforms. Shell
 tabs stay mounted and process output while hidden. Terminal keeps bounded xterm
-scrollback with a hidden vertical scrollbar and a one-pixel fitting gutter.
+scrollback with a hidden vertical scrollbar, matching `#202b28` viewport background, and a one-pixel fitting gutter.
 The terminal mounts inside the screen padding so xterm fits within the visible area.
 The shell picker remembers its preference; discovery covers Windows PowerShell,
 PowerShell Core, cmd, Git Bash, installed WSL distributions, Unix login shells
