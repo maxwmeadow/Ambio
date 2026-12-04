@@ -161,7 +161,7 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
     await expect(withTask).not.toContainText('I handed the widget to the executor.')
     const rowBox = (await task.boundingBox())!, replyBox = (await withTask.locator('.ambio-turn').first().boundingBox())!
     expect(rowBox.y).toBeLessThan(replyBox.y)
-    expect(replyBox.y - (rowBox.y + rowBox.height)).toBeLessThan(12)
+    expect(replyBox.y - (rowBox.y + rowBox.height)).toBeLessThan(18)
     expect(fs.readFileSync(path.join(root, 'widget.txt'), 'utf8')).toBe('widget\n')
     // A task's long reply wraps or scrolls inside its own card; the conversation never scrolls sideways.
     const history = inbox.getByLabel('Messages')

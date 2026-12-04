@@ -1141,7 +1141,9 @@ test('a hidden file\'s card opens only once the cursor has landed, and the next 
   await step(12, 'read', 'read')
   await step(3, 'edit', 'edit')
   await expect(fold).toHaveAttribute('data-open', 'true')
-  // Open means landed: the cursor is still while its card is down.
+  // Open means landed: the cursor is still while its card is down. Measure
+  // once the camera has settled, so only the cursor's own movement counts.
+  await page.waitForFunction(canvasViewportSettled, undefined, { polling: 'raf' })
   const first = (await dot.boundingBox())!
   await page.waitForTimeout(200)
   const second = (await dot.boundingBox())!
@@ -2509,7 +2511,11 @@ test('reviews the proposed system hierarchy in the unified workbench workflow', 
     // it was supposed to pin. Bounding the lag by the current pointer step
     // still catches that; demanding pixel equality every frame only added
     // flake.
-    const westStep = westResizeFrames[index].width - westResizeFrames[index - 1].width
+    // A body one sample behind trails by the previous step, which can be the larger one.
+    const westStep = Math.max(
+      westResizeFrames[index].width - westResizeFrames[index - 1].width,
+      index > 1 ? westResizeFrames[index - 1].width - westResizeFrames[index - 2].width : 0,
+    )
     const westBodyLag = Math.abs(westResizeFrames[index].bodyRight - westResizeFrames[index].right)
     expect(westBodyLag).toBeLessThanOrEqual(westStep + 0.5)
   }

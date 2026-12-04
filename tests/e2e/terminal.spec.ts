@@ -156,6 +156,9 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await input.focus()
     await page.keyboard.press('Escape')
     await expect(agent).toBeVisible()
+    // The shell received that Escape; in bash it is a Meta prefix that would
+    // swallow the next key typed. Cancel it before going on.
+    await page.keyboard.press('Control+c')
     await page.keyboard.press('Control+Backquote')
     await expect(panel).toBeHidden()
     await expect(agent).toBeVisible()
