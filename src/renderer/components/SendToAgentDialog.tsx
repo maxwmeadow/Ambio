@@ -21,7 +21,7 @@ import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
 import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
-import { conversationWorkplace, focusedCheckout } from './checkoutModel'
+import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
 import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
@@ -37,6 +37,7 @@ import { rememberChatConnection, rememberedChatConnection } from '../projectLoca
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { useConversationTitles } from '../store/conversationTitles'
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
+import { ConversationClientIcon, conversationClients } from './ConversationClientIcon'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
 import { UsagePanel } from './UsagePanel'
@@ -133,7 +134,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     const head = focusedCheckout(state.snapshot)?.headState
     return head === 'commit' || head === 'detached'
   })
-  const checkouts = useCheckoutStore(state => state.snapshot?.checkouts)
   const [note, setNote] = useState(() => { try { return localStorage.getItem(draftKey) ?? '' } catch { return '' } })
   const [error, setError] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
@@ -562,7 +562,17 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const stopButton = tutorial ? tutorialChat.running : inProgress && !hasDraft || stopping
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
-  const workplace = conversationWorkplace(shown.map(message => latestRun(message.id)), graph.rootPath, checkouts)
+  const headerClients = conversationClients({
+    tutorial,
+    hasChatTurns: !!chatCurrent,
+    turns: shown,
+    latestRun,
+    launching,
+    agentActions,
+    ledSession,
+    selectedHostId: hostId,
+    hosts: delivery.hosts,
+  })
 
   const changeQueue = (update: (items: QueuedAgentMessage[]) => QueuedAgentMessage[]) => {
     const next = update(queueRef.current)
@@ -850,7 +860,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   return <aside className="ambio-inbox nodrag nowheel" aria-label="Agent inbox" data-tutorial-target={tutorial ? 'practice-agent' : undefined}>
     <SidebarResizeHandle {...resize} label="Resize the agent panel" />
-    <header className="ambio-workbench-sidebar__header ambio-inbox__header"><span className="ambio-inbox__brand"><InboxIcon name="agent" size={18} /></span>
+    <header className="ambio-workbench-sidebar__header ambio-inbox__header">
+      <ConversationClientIcon clients={headerClients} hosts={delivery.hosts} tutorial={tutorial} />
       <ConversationMenu railOf={id => {
         const input = stripSessions.find(session => session.id === id)
         const choice = preferences[conversationKey(graph.workspaceId, id)]
@@ -879,9 +890,11 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           useConversationPreferences.getState().forget(graph.workspaceId, id)
           if (currentThreadId === id) { setThreadId(null); setChatActiveId(null) }
         } finally { setSending(false) }
-      }} entries={tutorial ? [] : entries} currentId={currentThreadId} project={[graph.name ?? '', workplace].filter(Boolean).join(', ')} disabled={tutorial || locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
-      <button type="button" className="ambio-workbench-sidebar__action" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
-      <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} disabled={tutorial} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
+      }} entries={tutorial ? [] : entries} currentId={currentThreadId} disabled={tutorial || locked} onOpen={id => { setCaseTarget(null); setThreadId(id); textarea.current?.focus() }} />
+      <div className="ambio-inbox__actions">
+        <button type="button" className="ambio-workbench-sidebar__action" disabled={locked || currentThreadId === null} onClick={() => { setCaseTarget(null); setThreadId(null); setError(null); textarea.current?.focus() }} aria-label="New conversation" title="Start a new conversation"><InboxIcon name="plus" /></button>
+        <button type="button" className="ambio-workbench-sidebar__action" onClick={onClose} disabled={tutorial} aria-label="Close agent inbox"><InboxIcon name="close" /></button>
+      </div>
     </header>
     {!tutorial && (error || sheet.error || chat.error) && <div role="alert" className="ambio-inbox__error"><span>{error || sheet.error || chat.error}</span><button type="button" onClick={() => { setError(null); chat.setError(''); void refreshInbox(graph.workspaceId) }}>Refresh</button></div>}
     <FileStepFocusContext.Provider value={fileStep?.threadId === currentThreadId ? fileStep : null}>

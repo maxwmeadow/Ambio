@@ -10,8 +10,8 @@ export interface ConversationEntry {
   chat?: boolean; replyAt: number; active: boolean; unread?: boolean
 }
 
-export function ConversationMenu({ entries, currentId, project, disabled, onOpen, onRename, onDelete, railOf, onRail }: {
-  entries: ConversationEntry[]; currentId: string | null; project: string; disabled: boolean
+export function ConversationMenu({ entries, currentId, disabled, onOpen, onRename, onDelete, railOf, onRail }: {
+  entries: ConversationEntry[]; currentId: string | null; disabled: boolean
   onOpen: (id: string) => void; onRename: (id: string, title: string) => void; onDelete: (id: string) => Promise<void>
   /** Where a conversation stands on the session strip, and changing it. */
   railOf?: (id: string) => { pinned: boolean; onStrip: boolean }
@@ -42,7 +42,7 @@ export function ConversationMenu({ entries, currentId, project, disabled, onOpen
     <button type="button" className="ambio-inbox__conversation-button" disabled={disabled || entries.length === 0} aria-haspopup="menu" aria-expanded={open}
       aria-label={`Conversation: ${current?.title ?? 'New conversation'}`} title="Open conversations" onClick={() => { setOpen(!open); setActions(null) }}>
       <h2>{current?.title ?? 'New conversation'}</h2>
-      <span>{project}{unread > 0 ? ` — ${unread} new ${unread === 1 ? 'reply' : 'replies'}` : ''}</span>
+      {unread > 0 && <span className="ambio-inbox__conversation-unread">{unread} new {unread === 1 ? 'reply' : 'replies'}</span>}
       {entries.length > 0 && <InboxIcon name="chevron" size={11} />}
     </button>
     {open && <div className="ambio-inbox__conversation-menu" role="menu" aria-label="Conversations">

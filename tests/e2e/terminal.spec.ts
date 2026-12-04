@@ -119,7 +119,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
       await expect(agent.locator('header').first()).toHaveCSS('height', `${height}px`)
       await expect(panel.locator('header')).toHaveCSS('height', `${height}px`)
     }
-    await expectHeaderHeight(45)
+    await expectHeaderHeight(34)
     await expect(page.getByRole('button', { name: 'Swap sidebars' })).toHaveCount(0)
     const glyph = (button: Locator) => button.locator('svg').evaluate(svg => svg.outerHTML)
     expect(await glyph(panel.getByRole('button', { name: 'New terminal', exact: true })))
@@ -168,7 +168,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.setViewportSize({ width: 900, height: 600 })
     await expect.poll(() => layoutWidth(stack)).toBe(640)
     await expectOrder(agent, panel)
-    await expectHeaderHeight(40)
+    await expectHeaderHeight(34)
     expect(await layoutWidth(panel)).toBe(180)
     await expect.poll(() => screen.locator('.xterm-screen').evaluate(grid => {
       const host = grid.closest('.ambio-terminal__host')!.getBoundingClientRect()

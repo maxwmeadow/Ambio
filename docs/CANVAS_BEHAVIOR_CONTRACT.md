@@ -79,7 +79,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   map point at the center at the current zoom. A camera move already in progress
   finishes before the accumulated width adjustment is applied. The saved Floor
   view follows the same width changes while a sheet is open.
-  Terminal and Message Agent headers have the same height and action icons.
+  Terminal and Message Agent headers share a 34 px height and action icons.
+  Message Agent keeps a single-line conversation title without a project
+  subtitle, and its top-left badge shows the active client icon or splits
+  diagonally across the distinct clients used in the conversation.
   Terminal has a single control bar, no footer and no visible vertical scrollbar.
   Terminal shells and scrollback remain alive while hidden.
   Ctrl+` toggles the terminal on every

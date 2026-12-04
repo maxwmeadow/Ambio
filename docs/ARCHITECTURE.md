@@ -179,7 +179,11 @@ Reduced motion applies the new widths immediately.
 and translates the React Flow viewport by half the width delta. It applies any
 pending shift after an active camera move and keeps the saved Floor viewport in
 sync while a sheet is showing.
-The two headers share height and action styles. Terminal tabs scroll
+The two headers share a 34 px height and action styles: Message Agent keeps
+the conversation switcher on one line and replaces the generic badge with
+`ConversationClientIcon`, which shows the selected or used client logo and
+splits diagonally with `/` cuts when multiple clients run in a conversation.
+Terminal tabs scroll
 horizontally within the top bar while the actions stay visible. Long labels
 truncate with their full text on hover. Selecting a tab or resizing the sidebar brings the
 active tab and its close button into view. Shell selection and discovery live

@@ -95,7 +95,7 @@ body[data-detail-panel-state='closing'] {
   border-left-color: #485752; box-shadow: none;
 }
 .ambio-workbench-sidebar__header {
-  display: flex; flex: none; height: 45px; background: linear-gradient(#394746, #293433);
+  display: flex; flex: none; height: 34px; background: linear-gradient(#394746, #293433);
   border-bottom: 1px solid #17211e; box-shadow: inset 0 1px #53635e; color: #f0f1eb;
 }
 .ambio-workbench-sidebar__header .ambio-workbench-sidebar__action {
@@ -108,9 +108,6 @@ body[data-detail-panel-state='closing'] {
 }
 .ambio-workbench-sidebar__header .ambio-workbench-sidebar__action:focus-visible {
   outline: 2px solid #69a799; outline-offset: -2px;
-}
-@media (max-height: 620px) {
-  .ambio-workbench-sidebar__header { height: 40px; }
 }
 .ambio-workbench-sidebar__resize {
   position: absolute; z-index: 20; inset: 0 auto 0 0; width: 6px; cursor: ew-resize; touch-action: none;

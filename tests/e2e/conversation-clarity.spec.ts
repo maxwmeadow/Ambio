@@ -96,5 +96,28 @@ test('conversation attention, notification targeting, rename and deletion persis
     await expect(disposable).toHaveCount(0)
     await expect(retained.getByText('New reply', { exact: true })).toBeVisible()
     await expect(panel.getByRole('button', { name: 'Conversation: New conversation', exact: true })).toBeVisible()
+
+    // Multi-client conversations split the header badge diagonally across clients used.
+    const common = { workspaceId: 'demo', mode: 'ask', sheetId: null, selection: '[]', changeSummary: '', deliveryMode: 'addressed' }
+    messages = [
+      { ...common, id: 'split-1', threadId: 'split-thread', note: 'First turn', status: 'answered', createdAt: now + 200, reply: { body: 'From Claude.', agent: 'Claude Code CLI', createdAt: now + 201 } },
+      { ...common, id: 'split-2', threadId: 'split-thread', note: 'Second turn', status: 'answered', createdAt: now + 210, reply: { body: 'From Antigravity.', agent: 'Antigravity CLI', createdAt: now + 211 } },
+    ]
+    await page.reload()
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    await expect(panel.locator('.ambio-inbox__brand')).toHaveAttribute('data-split', '2')
+    await expect(panel.locator('.ambio-inbox__brand')).toHaveAttribute('title', 'Clients used: Claude Code CLI, Antigravity CLI')
+    await expect(panel.locator('header').first()).toHaveCSS('height', '34px')
+    await panel.locator('header').first().screenshot({ path: 'test-results/client-split-2.png' })
+
+    messages = [
+      ...messages,
+      { ...common, id: 'split-3', threadId: 'split-thread', note: 'Third turn', status: 'answered', createdAt: now + 220, reply: { body: 'From Codex.', agent: 'Codex', createdAt: now + 221 } },
+    ]
+    await page.reload()
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    await expect(panel.locator('.ambio-inbox__brand')).toHaveAttribute('data-split', '3')
+    await expect(panel.locator('.ambio-inbox__brand')).toHaveAttribute('title', 'Clients used: Claude Code CLI, Antigravity CLI, Codex CLI')
+    await panel.locator('header').first().screenshot({ path: 'test-results/client-split-3.png' })
   } finally { await app.close() }
 })

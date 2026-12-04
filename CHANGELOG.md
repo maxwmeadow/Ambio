@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Message Agent and Terminal now share a compact 34 px top bar, and Message
+  Agent replaces its top-left box icon with the conversation's client icon
+  (splitting diagonally across multiple clients when a conversation switches
+  agents).
 - Mapping a project now gives each top-level system its own color, shown in
   Mapping Review and kept when you approve it; sub-systems take shades of it.
 - Saved investigations play back in the investigation card alone: Play/Pause,
