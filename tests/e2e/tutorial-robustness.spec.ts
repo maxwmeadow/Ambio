@@ -156,6 +156,7 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
     await expect(search).toHaveCount(0)
     const launcher = page.locator('.ambio-launcher')
     await expect(launcher).toBeVisible()
+    await page.getByRole('dialog', { name: 'An early preview' }).getByRole('button', { name: 'Got it' }).click()
 
     // The tour can also be exited while the next example is still loading.
     await page.evaluate(() => window.dispatchEvent(new CustomEvent('ambio:command', { detail: 'help.tour' })))

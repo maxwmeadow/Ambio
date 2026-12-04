@@ -5,6 +5,11 @@ import { create } from 'zustand'
 import { clampStop, type TourPractice } from '../../shared/tutorial.ts'
 
 const KEY = 'ambio:tour'
+const PREVIEW_NOTICE_KEY = 'ambio:preview-notice-seen'
+
+function previewNoticeSeen() {
+  try { return localStorage.getItem(PREVIEW_NOTICE_KEY) === '1' } catch { return false }
+}
 
 interface Stored {
   /** The one-time offer after the first mapping review was made. */
@@ -42,6 +47,11 @@ interface TutorialState extends Stored {
   go: (stop: number) => void
   close: () => void
   markOffered: () => void
+  /** The one-time pre-1.0 notice on the home screen is showing. */
+  previewNotice: boolean
+  /** Show the pre-1.0 notice, unless it has been seen before. */
+  showPreviewNotice: () => void
+  dismissPreviewNotice: () => void
 }
 
 export const useTutorialStore = create<TutorialState>((set, get) => ({
@@ -71,5 +81,14 @@ export const useTutorialStore = create<TutorialState>((set, get) => ({
   markOffered: () => {
     set({ offered: true })
     save({ offered: true, stop: get().stop })
+  },
+  previewNotice: false,
+  showPreviewNotice: () => {
+    if (typeof localStorage === 'undefined' || previewNoticeSeen()) return
+    set({ previewNotice: true })
+  },
+  dismissPreviewNotice: () => {
+    try { localStorage.setItem(PREVIEW_NOTICE_KEY, '1') } catch { /* shown again next launch */ }
+    set({ previewNotice: false })
   },
 }))

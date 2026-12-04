@@ -257,3 +257,10 @@ button.ambio-tour__close--floating[data-dialog] {
 @media (prefers-reduced-motion: reduce) {
   .ambio-welcome-backdrop, .ambio-welcome, .ambio-welcome__planned { animation: none; }
 }
+
+/* The one-time pre-1.0 notice on the home screen (components/PreviewNotice.tsx). */
+.ambio-preview-notice .ambio-welcome__body { margin-bottom: 12px; }
+.ambio-preview-notice .ambio-welcome__body:last-of-type { margin-bottom: 22px; }
+.ambio-preview-notice a { color: #2f5f56; text-decoration: underline; }
+.ambio-preview-notice a:hover { color: #3d7a71; }
+.ambio-preview-notice a:focus-visible { outline: 2px solid #2f5f56; outline-offset: 2px; }

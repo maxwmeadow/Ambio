@@ -25,6 +25,7 @@ import { ArchitectureProposalPanel } from './components/ArchitectureProposalPane
 import { CasePanel } from './components/CasePanel'
 import { TourCard } from './components/TourCard'
 import { TourWelcome } from './components/TourWelcome'
+import { PreviewNotice } from './components/PreviewNotice'
 import { FirstRunCurtain } from './components/FirstRunCurtain'
 import { InterruptionLane } from './components/InterruptionLane'
 import { EmptyIndexNotice } from './components/EmptyIndexNotice'
@@ -792,6 +793,7 @@ export default function App() {
     tour.dismissWelcome()
     finishFirstRun()
     if (useGraphStore.getState().currentProject?.id === TUTORIAL_PROJECT_ID) void closeProject()
+    tour.showPreviewNotice()
   }, [closeProject, finishFirstRun])
   const firstRunDecided = useRef(false)
   useEffect(() => {
@@ -812,7 +814,10 @@ export default function App() {
   // launcher, where the person opens their own code.
   const currentProjectId = currentProject?.id
   useEffect(() => useTutorialStore.subscribe((state, previous) => {
-    if (previous.open && !state.open && currentProjectId === TUTORIAL_PROJECT_ID) void closeProject()
+    if (previous.open && !state.open && currentProjectId === TUTORIAL_PROJECT_ID) {
+      void closeProject()
+      state.showPreviewNotice()
+    }
   }), [currentProjectId, closeProject])
 
   // The tour belongs to the tutorial project: opening another project ends it.
@@ -1096,6 +1101,7 @@ export default function App() {
           }}
         />
         <InterruptionLane />
+        <PreviewNotice />
       </ErrorBoundary>
     )
   }
@@ -1261,7 +1267,7 @@ export default function App() {
 
         {currentProject.id === TUTORIAL_PROJECT_ID && <>
           <TourCard />
-          <TourWelcome covered={firstRun === 'installing'} onSkip={() => { void closeProject() }} />
+          <TourWelcome covered={firstRun === 'installing'} onSkip={() => { void closeProject(); useTutorialStore.getState().showPreviewNotice() }} />
           {firstRun === 'installing' && <FirstRunCurtain onDone={finishFirstRun} onSkip={skipFirstRun} />}
         </>}
       </div>
