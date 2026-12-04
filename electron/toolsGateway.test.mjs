@@ -56,7 +56,8 @@ test('one gateway serves a project’s and the global servers to an agent throug
   const said = await client.callTool({ name: 'echo__say', arguments: { text: 'hi' } })
   assert.deepEqual(said.content, [{ type: 'text', text: 'echo: hi' }])
   const where = JSON.parse((await client.callTool({ name: 'local__where', arguments: {} })).content[0].text)
-  assert.equal(path.resolve(where.cwd), path.resolve(project), 'a project server runs in its project')
+  // macOS temp folders are reached through /var -> /private/var.
+  assert.equal(fs.realpathSync(where.cwd), fs.realpathSync(project), 'a project server runs in its project')
   assert.equal(where.token, 'from-env-expanded')
 
   // Outside the project only the global server applies.

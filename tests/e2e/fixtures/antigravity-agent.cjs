@@ -12,14 +12,20 @@ if (args.includes('models')) {
   console.log('gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture')
   process.exit(0)
 }
-// agy 1.5.6's /usage in print mode: its weekly and 5-hour buckets, no turn.
+// agy's usage: its weekly and 5-hour buckets, no turn. 1.5.22 answers
+// `agy usage --json`; 1.5.6 answered /usage in print mode.
+const usageCommand = { name: 'usage', data: { groups: [
+  { name: 'Gemini Models', buckets: [
+    { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.12, reset_time: '2026-11-17T17:47:55Z' },
+    { id: 'gemini-5h', window: '5h', remaining_fraction: 0.6, reset_time: '2026-11-12T09:52:50Z' },
+  ] },
+] } }
+if (args[0] === 'usage') {
+  console.log(JSON.stringify({ command: usageCommand }))
+  process.exit(0)
+}
 if (args.includes('-p') && args[args.indexOf('-p') + 1] === '/usage') {
-  console.log(JSON.stringify({ event: 'command_result', command: { name: 'usage', data: { groups: [
-    { name: 'Gemini Models', buckets: [
-      { id: 'gemini-weekly', window: 'weekly', remaining_fraction: 0.12, reset_time: '2026-11-17T17:47:55Z' },
-      { id: 'gemini-5h', window: '5h', remaining_fraction: 0.6, reset_time: '2026-11-12T09:52:50Z' },
-    ] },
-  ] } } }))
+  console.log(JSON.stringify({ event: 'command_result', command: usageCommand }))
   process.exit(0)
 }
 if (args.includes('-p')) { capture({ transport: 'print', args }); console.log(JSON.stringify({ event: 'init', init: { conversation_id: 'print-session' } })); process.exit(0) }

@@ -138,7 +138,7 @@ type Summary struct {
 	// InfraNodes are pieces of infrastructure that joined or left the map,
 	// netted like systems: added and removed in the window is no change.
 	InfraNodes []SystemChange `json:"infraNodes"`
-	Claims []Claim       `json:"claims"`
+	Claims     []Claim        `json:"claims"`
 	// Sessions are the agents' own accounts of the work in this window.
 	Sessions []db.WorkSession `json:"sessions"`
 	Counts   Counts           `json:"counts"`

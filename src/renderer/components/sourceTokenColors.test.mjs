@@ -73,6 +73,9 @@ test('C# keeps the richer token roles and bracket colors follow code depth', asy
     '    }',
     '}',
   ].join('\r\n')
+  // Each line has a 100 ms tokenizing budget; on a slow CI runner the cold
+  // grammar's first pass can run out of it, so compile it once first.
+  await tokenizeSourceColors(source, 'csharp')
   const colors = await tokenizeSourceColors(source, 'csharp')
   const at = (word, offset = 0) => styleAt(colors, source.indexOf(word) + offset)
   assert.equal(at('using'), 'color:#C586C0')

@@ -293,6 +293,7 @@ func (s *Server) handleInboxContext(w http.ResponseWriter, r *http.Request) {
 	}
 	jsonOK(w, map[string]any{"text": string(content[body.Offset:end]), "nextOffset": next, "totalCharacters": len(content)})
 }
+
 // handleInboxRelease lets the holder of a claim give it up (db.ReleaseInbox).
 func (s *Server) handleInboxRelease(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {

@@ -308,14 +308,19 @@ fn main() {
 	// Cargo rebuilds when the user's file changes, not the copy: the
 	// dependency file names their sources.
 	// (On Windows the recorded build's files are in a build directory of
-	// their own, and an executable's carry no hash.)
-	deps, _ := filepath.Glob(filepath.Join(dir, "target", "*", "deps", "shop*.d"))
-	more, _ := filepath.Glob(filepath.Join(dir, "target", "*", "debug", "deps", "shop*.d"))
+	// their own, and an executable's carry no hash. Newer Cargo releases
+	// nest intermediate artifacts more deeply, so search the whole tree.)
 	var listed string
-	for _, d := range append(deps, more...) {
-		raw, _ := os.ReadFile(d)
-		listed += string(raw)
-	}
+	_ = filepath.WalkDir(filepath.Join(dir, "target"), func(path string, entry os.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		if name := entry.Name(); strings.HasPrefix(name, "shop") && strings.HasSuffix(name, ".d") {
+			raw, _ := os.ReadFile(path)
+			listed += string(raw)
+		}
+		return nil
+	})
 	if strings.Contains(listed, "ambio-src") || !strings.Contains(slashed(listed), "src/stock.rs") {
 		t.Errorf("dependency files:\n%s", listed)
 	}

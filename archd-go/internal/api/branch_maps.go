@@ -1070,9 +1070,9 @@ type branchMapSummary struct {
 	RootIDs []string `json:"rootIds"`
 	// Systems are the live map's systems this branch's map changes, and
 	// Created the systems it adds; Files counts files it places differently.
-	Systems []string `json:"systems"`
-	Created []string `json:"created"`
-	Files   int      `json:"files"`
+	Systems []string          `json:"systems"`
+	Created []string          `json:"created"`
+	Files   int               `json:"files"`
 	Renamed map[string]string `json:"renamed,omitempty"`
 }
 

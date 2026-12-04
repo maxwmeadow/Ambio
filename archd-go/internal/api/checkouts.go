@@ -81,22 +81,22 @@ type checkoutsSnapshot struct {
 
 type repositoryStatus struct {
 	// Folder is relative to the Floor's checkout.
-	Folder        string           `json:"folder"`
-	FrameID       string           `json:"frameId,omitempty"`
-	Path          string           `json:"path,omitempty"`
-	Branch        string           `json:"branch"`
-	HeadCommit    string           `json:"headCommit"`
-	HeadState     string           `json:"headState"`
-	ChangedFiles  int              `json:"changedFiles"`
-	Upstream      string           `json:"upstream,omitempty"`
-	Ahead         int              `json:"ahead"`
-	Behind        int              `json:"behind"`
+	Folder        string               `json:"folder"`
+	FrameID       string               `json:"frameId,omitempty"`
+	Path          string               `json:"path,omitempty"`
+	Branch        string               `json:"branch"`
+	HeadCommit    string               `json:"headCommit"`
+	HeadState     string               `json:"headState"`
+	ChangedFiles  int                  `json:"changedFiles"`
+	Upstream      string               `json:"upstream,omitempty"`
+	Ahead         int                  `json:"ahead"`
+	Behind        int                  `json:"behind"`
 	FetchedAt     int64                `json:"fetchedAt,omitempty"`
 	PublishRemote string               `json:"publishRemote,omitempty"`
 	Remotes       []gitworktree.Remote `json:"remotes,omitempty"`
 	Submodule     bool                 `json:"submodule,omitempty"`
-	Error         string           `json:"error,omitempty"`
-	Worktrees     []checkoutStatus `json:"worktrees,omitempty"`
+	Error         string               `json:"error,omitempty"`
+	Worktrees     []checkoutStatus     `json:"worktrees,omitempty"`
 }
 
 func repositoryState(folder string) repositoryStatus {

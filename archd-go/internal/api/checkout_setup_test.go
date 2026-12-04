@@ -40,6 +40,9 @@ func TestInitGitAndManageRemotesEndToEnd(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(folder, ".git")); err != nil {
 		t.Fatalf(".git not created: %v", err)
 	}
+	// CI runners have no global Git identity.
+	runWorktreeGit(t, folder, "config", "user.name", "Ambio Test")
+	runWorktreeGit(t, folder, "config", "user.email", "ambio-test@example.com")
 
 	afterInit := getCheckouts(t, server)
 	if afterInit.VCS != "git" || afterInit.Checkouts[0].HeadState != headUnborn || afterInit.Checkouts[0].Branch != "main" {

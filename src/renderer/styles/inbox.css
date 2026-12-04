@@ -513,7 +513,7 @@
 .ambio-inbox__table table { border-collapse: collapse; font-size: 12px; }
 .ambio-inbox__table :is(th, td) { padding: 4px 8px; border: 1px solid #d3dccf; text-align: left; vertical-align: top; }
 .ambio-inbox__table th { background: #e9ede5; font-weight: 600; }
-:is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__file-link { display: inline; padding: 0 4px; border: 1px solid #c4d1c7; background: #eef3ee; color: #2f5d50; font: 11px var(--font-mono, monospace); cursor: pointer; overflow-wrap: anywhere; }
+:is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__file-link { display: inline; padding: 1px 5px; border: 1px solid #c4d1c7; background: #eef3ee; color: #2f5d50; font: 11px var(--font-mono, monospace); cursor: pointer; overflow-wrap: anywhere; }
 :is(.ambio-inbox, .ambio-agent-transcript) .ambio-inbox__file-link:hover { border-color: #6e9183; background: #e2ece4; color: #1f4a40; }
 /* Inside a bold phrase or a heading, a system link or code reads as part of the
    phrase, in its type and weight; the tint and underline still say it opens. */
