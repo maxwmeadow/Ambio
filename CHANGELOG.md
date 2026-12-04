@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Files an agent creates and places in a system now show up in that system
+  right away, instead of waiting in Unsorted until you reload.
+
 ## [0.1.0] - 2026-12-03
 
 The first public preview of Ambio, for early testers.

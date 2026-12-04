@@ -117,3 +117,45 @@ test('repository frames preserve explicit membership and leave other files unass
   withTimersOff(() => useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: file('c.ts', null), change: 'created', animate: true } }))
   assert.equal(useGraphStore.getState().files.find(item => item.id === 'c.ts').systemId, null)
 })
+
+// An agent placed two newly indexed files while archd's watcher was still
+// rebuilding dependencies for them. file:assigned reached the renderer before
+// the file did, was dropped, and the watcher's file:updated then put both in
+// Unsorted until a reload.
+test('an assignment that arrives before its file is kept for the file', () => {
+  const engine = (systemId) => ({ id: 'engine', rootId: 'r', path: '/r/engine.go', relPath: 'engine.go', language: 'go', lineCount: 3, systemId })
+  useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored], files: [], infraNodes: [], dependencies: [], floorLayouts: [] })
+  withTimersOff(() => {
+    const before = useGraphStore.getState().unsortedArrivalKey
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: 'engine', systemId: 'sys-tax' } })
+    assert.equal(useGraphStore.getState().files.length, 0, 'the file itself has not arrived')
+    useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: engine(null), change: 'created', animate: true } })
+    const state = useGraphStore.getState()
+    assert.equal(state.files.find(file => file.id === 'engine').systemId, 'sys-tax', 'the saved assignment wins over the older watcher read')
+    assert.equal(state.unsortedArrivalKey, before, 'nothing went to Unsorted')
+    assert.equal(state.nodeFx.engine.kind, 'enter', 'the file arrives in its system')
+    assert.deepEqual(state.pendingAssignments, {}, 'the held assignment is spent')
+
+    useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: engine(null), change: 'updated', animate: true } })
+    assert.equal(useGraphStore.getState().files.find(file => file.id === 'engine').systemId, null,
+      'once the file is here, later watcher updates apply as before')
+  })
+})
+
+test('an early unassignment is kept too, and a snapshot settles what it holds', () => {
+  const file = (id, systemId) => ({ id, rootId: 'r', path: '/r/' + id, relPath: id, language: 'go', lineCount: 1, systemId })
+  useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored], files: [], infraNodes: [], dependencies: [], floorLayouts: [] })
+  withTimersOff(() => {
+    const before = useGraphStore.getState().unsortedArrivalKey
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: 'a.go', systemId: 'sys-tax' } })
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: 'a.go', systemId: null } })
+    useGraphStore.getState().applyDbPatch({ type: 'file:updated', payload: { file: file('a.go', 'sys-tax'), change: 'created', animate: true } })
+    assert.equal(useGraphStore.getState().files.find(item => item.id === 'a.go').systemId, null, 'the newest assignment is the one kept')
+    assert.equal(useGraphStore.getState().unsortedArrivalKey, before + 1, 'so the file waits in Unsorted')
+
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: 'b.go', systemId: 'sys-tax' } })
+    useGraphStore.getState().applyDbPatch({ type: 'file:assigned', payload: { fileId: 'c.go', systemId: 'sys-tax' } })
+    useGraphStore.getState().applySnapshot({ workspaceId: 'ws', systems: [authored], files: [file('b.go', 'sys-tax')], infraNodes: [], dependencies: [], floorLayouts: [] })
+    assert.deepEqual(useGraphStore.getState().pendingAssignments, { 'c.go': 'sys-tax' }, 'a snapshot settles the files it brings')
+  })
+})

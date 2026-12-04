@@ -823,6 +823,11 @@ to API-key billing or another account. Setup and live-account validation:
   through the same path and refuse them without an actor; geometry (position,
   size, colour) stays presentation and is never journaled.
   The daemon sends `system:upserted` before `file:assigned` patches.
+  A file can be assigned before the renderer has it: the watcher stores a new
+  file, then rebuilds project dependencies before broadcasting it. The watcher
+  re-reads the file's system just before `file:updated`, and the graph store
+  holds a `file:assigned` for an unknown file until that file arrives
+  (`pendingAssignments`), so the live Floor matches a reload.
   Code fit checks files whose ownership changed.
   The renderer clears stale system layouts on a parent mismatch, preserving
   drag layouts that already match and infrastructure hosting on the live Floor.

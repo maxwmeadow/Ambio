@@ -272,6 +272,11 @@ func changedSymbolTouches(fileID string, before, after []db.Symbol, contentChang
 	return result
 }
 
+// duringReindex runs while ReindexFile is between storing a file and
+// broadcasting it, where the project-wide rebuilds can take seconds. Tests use
+// it to stand in for an agent editing the map in that window.
+var duringReindex func(fileID string)
+
 // ReindexFile re-parses a single file and updates its symbols and edges.
 // Called by the watcher on file change events.
 func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error {
@@ -335,6 +340,9 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		return err
 	}
 	newSyms, _ := db.GetSymbolsByFile(sqlDB, file.ID)
+	if duringReindex != nil {
+		duringReindex(file.ID)
+	}
 	move := gitWrote(sqlDB, root, relPath, absPath, false)
 	contentChanged := file.ContentHash != "" && (prev == nil || prev.ContentHash != file.ContentHash)
 	actor := activity.ActorFor(root.WorkspaceID)
@@ -425,6 +433,13 @@ func ReindexFile(sqlDB *sql.DB, h *hub.Hub, root db.Root, absPath string) error 
 		done()
 	}
 
+	// Rebuilding dependencies and the call graph above can take seconds on a
+	// large project, and an agent may place this file in a system meanwhile.
+	// Its assignment is already saved and broadcast, so send the file as it is
+	// stored now rather than as it was read before the rebuild.
+	if current, err := db.GetFileByRelPath(sqlDB, root.ID, relPath); err == nil && current != nil {
+		file = current
+	}
 	h.BroadcastPatch(map[string]any{"workspaceId": root.WorkspaceID,
 		"type": "file:updated",
 		"payload": FileUpdatePatch{

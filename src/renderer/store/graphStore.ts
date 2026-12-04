@@ -234,6 +234,13 @@ interface GraphState {
   // Graph data (matches Go CanvasSnapshot)
   systems: DbSystem[]
   files: DbFile[]
+  /**
+   * Assignments that arrived before the file did. An agent can place a file
+   * archd has indexed while its watcher is still preparing the broadcast, so
+   * `file:assigned` reaches the renderer first. The file takes this system
+   * when it arrives, keyed by file ID.
+   */
+  pendingAssignments: Record<string, string | null>
   infraNodes: DbInfraNode[]
   /** Contract items, requirements and unattributed evidence (GET /api/infra). */
   infraContents: InfraContent[]
@@ -470,6 +477,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
   recentProjects: [],
   systems: [],
   files: [],
+  pendingAssignments: {},
   infraNodes: [],
   infraContents: [],
   infraConfirmation: null,
@@ -890,6 +898,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       currentProject: project,
       systems: [],
       files: [],
+      pendingAssignments: {},
       infraNodes: [],
       infraContents: [],
       infraConfirmation: null,
@@ -920,9 +929,14 @@ export const useGraphStore = create<GraphState>((set, get) => ({
 
   applySnapshot: (snap) => traceSync('snapshot.store', () => {
     const systems = snap.systems ?? []
-    set({
+    const files = snap.files ?? []
+    const fileIds = new Set(files.map(file => file.id))
+    set(state => ({
       systems: systems.filter(isShownSystem),
-      files: snap.files ?? [],
+      files,
+      // Membership in the snapshot is newer than anything held for its files.
+      pendingAssignments: Object.fromEntries(Object.entries(state.pendingAssignments)
+        .filter(([fileId]) => !fileIds.has(fileId))),
       infraNodes: snap.infraNodes ?? [],
       dependencies: snap.dependencies ?? [],
       floorLayouts: snap.floorLayouts ?? [],
@@ -933,7 +947,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
       nodeFx: {},
       relationshipFx: [],
       pendingFileDeletions: {},
-    })
+    }))
   }, (snap.systems?.length ?? 0) + (snap.files?.length ?? 0)),
 
   applyClassification: (snap) => set((state) => {
@@ -943,6 +957,11 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     const pendingDeletionIds = new Set(Object.keys(state.pendingFileDeletions))
     const systems = snap.systems ?? []
     const nextFiles = (snap.files ?? []).filter(file => !pendingDeletionIds.has(file.id))
+    // The snapshot reads membership after every assignment it could be
+    // holding for, so a file it brings needs nothing held.
+    const snapshotFileIds = new Set(nextFiles.map(file => file.id))
+    const pendingAssignments = Object.fromEntries(Object.entries(state.pendingAssignments)
+      .filter(([fileId]) => !snapshotFileIds.has(fileId)))
     const nextDependencies = (snap.dependencies ?? state.dependencies)
       .filter(dependency => !pendingDeletionIds.has(dependency.src) && !pendingDeletionIds.has(dependency.dst))
     const nextFloorLayouts = (snap.floorLayouts ?? state.floorLayouts)
@@ -984,6 +1003,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
     return {
       systems: shownSystems,
       files: nextFiles,
+      pendingAssignments,
       infraNodes: snap.infraNodes ?? state.infraNodes,
       dependencies: nextDependencies,
       floorLayouts: nextFloorLayouts,
@@ -1120,10 +1140,17 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         case 'file:updated': {
           const payload = patch.payload as DbFile | FileUpdatePatch
           const wrapped = 'file' in payload
-          const file = wrapped ? payload.file : payload
+          const sent = wrapped ? payload.file : payload
           // Its symbols may have changed with it; the card fetches them again.
-          if (state.currentProject) forgetFileSymbols(state.currentProject.id, file.id)
-          const exists = state.files.some(f => f.id === file.id)
+          if (state.currentProject) forgetFileSymbols(state.currentProject.id, sent.id)
+          const exists = state.files.some(f => f.id === sent.id)
+          // An assignment saved while the watcher was still preparing this
+          // file is newer than the membership the watcher read.
+          const held = !exists && sent.id in state.pendingAssignments
+          const file = held ? { ...sent, systemId: state.pendingAssignments[sent.id] } : sent
+          const pendingAssignments = held
+            ? Object.fromEntries(Object.entries(state.pendingAssignments).filter(([fileId]) => fileId !== file.id))
+            : state.pendingAssignments
           const files = exists
             ? state.files.map(f => f.id === file.id ? file : f)
             : [...state.files, file]
@@ -1131,7 +1158,7 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // irrelevant: every real edit gets the same visible canvas signal.
           const fxKind = editNodeFxKind(exists, wrapped && payload.animate)
           const traceId = wrapped ? payload.traceId : undefined
-          if (!fxKind) return { files }
+          if (!fxKind) return { files, pendingAssignments }
           const key = nextFxKey()
           const observedFileChanges = !state.replay && wrapped && payload.animate
             ? [{ key, fileId: file.id, path: file.path, operation: payload.change === 'created' ? 'add' as const : 'edit' as const, at: Date.now() }, ...state.observedFileChanges].slice(0, FILE_ACTIVITY_WINDOW)
@@ -1143,11 +1170,12 @@ export const useGraphStore = create<GraphState>((set, get) => ({
           // animation is for: telling you where to look.
           if (fxKind === 'enter' && isCanvasSourceFile(file) && !hasShownSystem(state.systems, file.systemId) &&
               !createLooseFileLookup(state.floorLayouts).has(file.id)) {
-            return { files, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
+            return { files, pendingAssignments, observedFileChanges, unsortedArrivalKey: state.unsortedArrivalKey + 1 }
           }
           scheduleFxExpiry(file.id, key)
           return {
             files,
+            pendingAssignments,
             observedFileChanges,
             nodeFx: {
               ...state.nodeFx,
@@ -1300,7 +1328,8 @@ export const useGraphStore = create<GraphState>((set, get) => ({
         case 'file:assigned': {
           const { fileId, systemId } = patch.payload as { fileId: string; systemId: string | null }
           const previous = state.files.find(file => file.id === fileId)
-          if (!previous) return state
+          // The file is not here yet: hold the assignment for its arrival.
+          if (!previous) return { pendingAssignments: { ...state.pendingAssignments, [fileId]: systemId } }
           const files = state.files.map(file => file.id === fileId ? { ...file, systemId } : file)
           // Match archd: geometry tied to the previous owner is removed,
           // while hosting and an optimistic drop into the new owner stay put.
