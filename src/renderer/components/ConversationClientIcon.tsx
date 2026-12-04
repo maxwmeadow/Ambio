@@ -145,6 +145,7 @@ export function conversationClients({
   launching,
   agentActions = [],
   ledSession,
+  teamClients = [],
   selectedHostId,
   hosts = [],
 }: {
@@ -155,6 +156,8 @@ export function conversationClients({
   launching?: { message: CanvasMessage; hostId: string } | null
   agentActions?: readonly AgentAction[]
   ledSession?: TeamSession
+  /** The team leading (or about to lead) the conversation: its clients join the split. */
+  teamClients?: readonly string[]
   selectedHostId?: string
   hosts?: readonly Pick<DeliveryHost, 'id' | 'label'>[]
 }): string[] {
@@ -178,6 +181,7 @@ export function conversationClients({
       for (const attempt of task.attempts) push(attempt.member.client)
     }
   }
+  for (const client of teamClients) push(client)
   if (used.length > 0) return used
   const selected = normalizeClientIconId(selectedHostId, hosts)
   return selected ? [selected] : []
@@ -210,16 +214,36 @@ export function ConversationClientIcon({
       </span>
     )
   }
-  const slices = diagonalSlices(shown.length)
-  const slashes = diagonalSlashes(shown.length)
   return (
     <span className="ambio-inbox__brand" data-split={shown.length} title={label} aria-label={label}>
+      <SplitClientLogos clients={shown} onDark />
+    </span>
+  )
+}
+
+/**
+ * Logos split diagonally with `/` slashes, filling a positioned square of
+ * `size` px: the conversation badge, and a team's mark in the agent menus.
+ */
+export function SplitClientLogos({ clients, size = BADGE_SIZE, onDark = false }: {
+  clients: readonly string[]
+  size?: number
+  onDark?: boolean
+}) {
+  const shown = clients.length > MAX_VISUAL_SLICES ? clients.slice(-MAX_VISUAL_SLICES) : clients
+  const slices = diagonalSlices(shown.length)
+  const slashes = diagonalSlashes(shown.length)
+  const scale = size / BADGE_SIZE
+  const tone = onDark ? '' : ' ambio-split-logo--light'
+  return (
+    <>
       {shown.map((clientId, index) => {
         const slice = slices[index]
+        const logoSize = Math.max(6, Math.round(slice.sizePx * scale))
         return (
           <span
             key={`${clientId}:${index}`}
-            className={`ambio-inbox__brand-slice${index % 2 === 1 ? ' ambio-inbox__brand-slice--alt' : ''}`}
+            className={`ambio-inbox__brand-slice${index % 2 === 1 ? ' ambio-inbox__brand-slice--alt' : ''}${tone}`}
             style={{ clipPath: slice.clipPath }}
           >
             <span
@@ -227,11 +251,11 @@ export function ConversationClientIcon({
               style={{
                 left: `${slice.xPct}%`,
                 top: `${slice.yPct}%`,
-                width: `${slice.sizePx}px`,
-                height: `${slice.sizePx}px`,
+                width: `${logoSize}px`,
+                height: `${logoSize}px`,
               }}
             >
-              <ConnectorLogo clientId={clientId} className="ambio-inbox__brand-logo" onDark />
+              <ConnectorLogo clientId={clientId} className="ambio-inbox__brand-logo" onDark={onDark} />
             </span>
           </span>
         )
@@ -239,11 +263,11 @@ export function ConversationClientIcon({
       <svg className="ambio-inbox__brand-slashes" viewBox={`0 0 ${BADGE_SIZE} ${BADGE_SIZE}`} aria-hidden="true">
         {slashes.map((line, index) => (
           <g key={index}>
-            <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#161f1c" strokeWidth="2.4" strokeLinecap="square" />
-            <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#6e9183" strokeWidth="1" strokeLinecap="square" />
+            {onDark && <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke="#161f1c" strokeWidth="2.4" strokeLinecap="square" />}
+            <line x1={line.x1} y1={line.y1} x2={line.x2} y2={line.y2} stroke={onDark ? '#6e9183' : '#7d8f86'} strokeWidth={onDark ? 1 : 1.6} strokeLinecap="square" />
           </g>
         ))}
       </svg>
-    </span>
+    </>
   )
 }

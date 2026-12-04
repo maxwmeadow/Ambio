@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Teams in the agent menu, and the Message Agent badge for a team
+  conversation, now show the lead's and the builder's logos split by a slash
+  instead of only the lead's.
+- Transcribing dictation now shows a single spinner on the microphone button
+  instead of three separate indicators.
 - On Windows, opening Investigations, running an investigation or stopping one
   no longer flashes empty terminal windows.
 - Message Agent and Terminal now share a compact 34 px top bar, and Message

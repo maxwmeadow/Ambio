@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { CHAT_DELIVERY, DESTINATION_GUIDE, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
 import { TurnLogo } from './AgentTurn'
+import { SplitClientLogos } from './ConversationClientIcon'
 import { InboxIcon } from './InboxIcon'
 import { Chevron } from './ui/Chevron'
 import { rememberDeliveryHost, rememberedDeliveryHost } from '../projectLocalState'
@@ -193,7 +194,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   /** Set while another client's conversation is open: Ambio chat cannot continue it, so choosing chat starts a new one. */
   onNewConversation?: () => void
   /** The agent an open conversation is bound to, shown instead of the picker; teamId when a team leads it. */
-  fixed?: { label: string; guideId: string; teamId?: string; disabled?: boolean }
+  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; disabled?: boolean }
   /** The level the chosen agent's next turn would run at; its guide asks for one while none is chosen. */
   access?: AgentAccessChoice
   /** The chosen agent's model and thinking level, chosen in the same control. */
@@ -246,7 +247,7 @@ export function AgentDeliveryDestination({ hosts, hostId, onChange, disabled, co
   // One control in the message box's row: the agent, its model and thinking level.
   return <div className="ambio-inbox__agent-picker">
     <AgentSetupMenu value={hostId} groups={groups} disabled={disabled} onChange={choose} onInfo={setReading} connection={connection} onEditTeam={onEditTeam} teamLead={teamLead}
-      fixed={fixed ? { label: fixed.label, guideId: fixed.guideId, teamId: fixed.teamId, disabled: fixed.disabled, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
+      fixed={fixed ? { label: fixed.label, guideId: fixed.guideId, teamId: fixed.teamId, clientIds: fixed.clientIds, disabled: fixed.disabled, onAbout: () => setReading(fixed.guideId) } : undefined} model={model} modelDisabled={modelDisabled} />
     {introduce
       ? <DestinationGuide name={nameOf(hostId)} guideId={guideId} accessHost={accessHostOf(hostId)} signInHost={signInHostOf(hostId)} picker={guidePicker(hostId, choose)}
         intro={{ ready: !access?.needsChoice, onConfirm: () => { setSeen(markGuideSeen(guideId)); setIntroduced(null) } }} />
@@ -266,7 +267,30 @@ export function DeliveryReadiness({ readiness, onFix }: { readiness: DeliveryRea
 }
 
 /** info: the agent has a guide, opened from the row's info button. */
-export interface AgentChoice { value: string; label: string; detail?: string; disabled?: boolean; info?: boolean; clientId?: string }
+export interface AgentChoice { value: string; label: string; detail?: string; disabled?: boolean; info?: boolean; clientId?: string
+  /** A team's clients, lead first: its logo is split between them. */
+  clientIds?: string[] }
+
+/**
+ * One client's logo, or a team's clients split by slashes, in a light agent
+ * menu or control.
+ */
+export function ChoiceLogo({ clientId, clientIds, className, size }: {
+  clientId?: string
+  clientIds?: readonly string[]
+  className: string
+  size: number
+}) {
+  if (clientIds && clientIds.length > 1) {
+    return (
+      <span className="ambio-split-logo" style={{ width: `${size}px`, height: `${size}px` }}>
+        <SplitClientLogos clients={clientIds} size={size} />
+      </span>
+    )
+  }
+  return <TurnLogo clientId={clientIds?.[0] ?? clientId} className={className} />
+}
+
 export interface AgentChoiceGroup { label?: string; items: AgentChoice[] }
 
 /**
@@ -295,7 +319,7 @@ function AgentMenu({ label, value, groups, onChange, onInfo, disabled, variant }
   }}>
     <button type="button" className="ambio-agent-menu__trigger" disabled={disabled} aria-haspopup="menu" aria-expanded={open}
       aria-label={`${label}: ${current?.label ?? 'none'}`} data-value={value} onClick={() => setOpen(!open)}>
-      <TurnLogo clientId={current?.clientId ?? value} className="ambio-agent-menu__logo" />
+      <ChoiceLogo clientId={current?.clientId ?? value} clientIds={current?.clientIds} className="ambio-agent-menu__logo" size={16} />
       <span>{current?.label ?? 'Choose an agent'}</span>
       <InboxIcon name="chevron" size={11} />
     </button>
@@ -315,7 +339,7 @@ function AgentChoiceList({ className, label, value, groups, onPick, onInfo, show
       {group.items.map(item => <div key={item.value || 'manual'} className="ambio-agent-menu__row">
         <button type="button" role="menuitemradio" aria-checked={item.value === value} data-value={item.value}
           disabled={item.disabled} autoFocus={item.value === value} onClick={() => onPick(item.value)}>
-          {showLogos && <span className="ambio-agent-menu__logo-slot" aria-hidden="true"><TurnLogo clientId={item.clientId ?? item.value} className="ambio-agent-menu__logo" /></span>}
+          {showLogos && <span className="ambio-agent-menu__logo-slot" aria-hidden="true"><ChoiceLogo clientId={item.clientId ?? item.value} clientIds={item.clientIds} className="ambio-agent-menu__logo" size={16} /></span>}
           <strong>{item.label}</strong>
           {item.detail && <small>{item.detail}</small>}
           {item.value === value && <InboxIcon name="check" size={13} />}
@@ -339,7 +363,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   onEditTeam?: (teamId: string) => void; teamLead?: string
   onChange: (value: string) => void; onInfo: (value: string) => void
   /** A conversation keeps its client (or team): the client row names it and opens its guide. */
-  fixed?: { label: string; guideId: string; teamId?: string; onAbout: () => void; disabled?: boolean }
+  fixed?: { label: string; guideId: string; teamId?: string; clientIds?: string[]; onAbout: () => void; disabled?: boolean }
   model?: AgentModelChoice; modelDisabled?: boolean
   connection?: ChatConnectionChoice
 }) {
@@ -360,6 +384,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   const selectedItem = groups.flatMap(group => group.items).find(item => item.value === value)
   const agent = fixed?.label ?? selectedItem?.label ?? 'Choose an agent'
   const clientLogoId = fixed ? fixed.guideId : selectedItem?.clientId ?? (value.startsWith('team:') ? teamLead : value)
+  const clientLogoIds = fixed ? fixed.clientIds : selectedItem?.clientIds
   const offersModels = !!model && (model.loading || model.options.length > 0 || !!model.refresh)
   const chosenModel = model && model.value ? modelLabel(model) : undefined
   const thinking = model ? thinkingLabel(model) : undefined
@@ -376,7 +401,7 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
   }}>
     <button ref={trigger} type="button" className="ambio-agent-setup__trigger" disabled={fixed?.disabled || (disabled && !fixed)} aria-haspopup="dialog" aria-expanded={open}
       aria-label={`Client and model: ${summary}`} title={summary} data-value={value} onClick={() => setView(open ? null : 'main')}>
-      <TurnLogo clientId={clientLogoId} className="ambio-agent-setup__logo" />
+      <ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} />
       <span className="ambio-agent-setup__primary">{team ? agent : chosenModel ?? shortAgentName(agent)}</span>
       {thinking && <span className="ambio-agent-setup__secondary">{thinking}</span>}
       <Chevron direction={open ? 'up' : 'down'} size={11} />
@@ -386,12 +411,12 @@ function AgentSetupMenu({ value, groups, disabled, onChange, onInfo, fixed, mode
         {fixed
           ? <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${fixed.label}`} title="How this client works here. Start a new conversation to use another client." onClick={() => { close(); fixed.onAbout() }}>
             <span className="ambio-agent-setup__label">Client</span>
-            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><TurnLogo clientId={clientLogoId} className="ambio-agent-setup__logo" /><strong>{fixed.label}</strong></span><small>{fixed.teamId ? 'Team kept for this conversation' : 'Kept for this conversation'}</small></span>
+            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} /><strong>{fixed.label}</strong></span><small>{fixed.teamId ? 'Team kept for this conversation' : 'Kept for this conversation'}</small></span>
             <InboxIcon name="info" size={13} />
           </button>
           : <button type="button" className="ambio-agent-setup__row" aria-label={`Client: ${agent}`} disabled={disabled} onClick={() => setView('agents')}>
             <span className="ambio-agent-setup__label">Client</span>
-            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><TurnLogo clientId={clientLogoId} className="ambio-agent-setup__logo" /><strong>{agent}</strong></span></span>
+            <span className="ambio-agent-setup__value"><span className="ambio-agent-setup__client"><ChoiceLogo clientId={clientLogoId} clientIds={clientLogoIds} className="ambio-agent-setup__logo" size={14} /><strong>{agent}</strong></span></span>
             <InboxIcon name="chevron" size={12} />
           </button>}
         {connection && (fixed

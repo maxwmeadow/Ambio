@@ -200,6 +200,18 @@ export function teamLead(team: AgentTeam, usable: (member: TeamMember) => boolea
   return team.lead.find(usable)
 }
 
+/**
+ * The clients a team works with, lead first, then each role's first usable
+ * candidate, without repeats: the team's logo is split between them.
+ */
+export function teamClientIds(team: AgentTeam, usable: (member: TeamMember) => boolean = () => true): string[] {
+  const ids: string[] = []
+  const add = (member: TeamMember | undefined) => { if (member?.client && !ids.includes(member.client)) ids.push(member.client) }
+  add(teamLead(team, usable) ?? team.lead[0])
+  for (const role of team.roles) add(role.candidates.find(usable) ?? role.candidates[0])
+  return ids
+}
+
 /** The team session a conversation leads, if any. */
 export function sessionLedBy(sessions: readonly TeamSession[], threadId: string | null | undefined): TeamSession | undefined {
   return threadId ? sessions.find(session => session.lead.threadId === threadId) : undefined

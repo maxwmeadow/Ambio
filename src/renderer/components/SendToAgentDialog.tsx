@@ -23,7 +23,7 @@ import { OutsideAgents, OutsideAgentTurn } from './OutsideAgents'
 import { useCheckoutStore } from '../store/checkoutStore'
 import { focusedCheckout } from './checkoutModel'
 import { CHAT_DELIVERY, deliveryReadiness, type DeliveryReadinessResult } from '../../shared/agentDelivery'
-import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, childThreads, isTeamChoice, isTeamWake, memberWords, teamClientIds, sessionLedBy, taskPending, taskPlaces, teamIdOf, teamLead, type TeamMember, type TeamSession, type TeamTask } from '../../shared/agentTeams'
 import { useTeamClients, useTeamSessions, useTeams } from './AgentTeams'
 import { TeamTaskCard } from './TeamView'
 import { chatModelOptions } from '../../shared/agentChat'
@@ -562,6 +562,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const stopButton = tutorial ? tutorialChat.running : inProgress && !hasDraft || stopping
   const sendLabel = tutorial ? 'Send' : caseTarget ? 'Send to investigation' : inProgress ? 'Queue next message' : deliveryAction(deliveryHost, hostId)
   const startingInThread = !!launching && (launching.message.threadId ?? launching.message.id) === currentThreadId
+  // A team conversation, or a new one about to go to a team, splits the badge between the team's clients.
+  const headerTeam = ledSession?.team ?? (!current && !chatCurrent && isTeamChoice(hostId) ? teams.find(team => team.id === teamIdOf(hostId)) : undefined)
   const headerClients = conversationClients({
     tutorial,
     hasChatTurns: !!chatCurrent,
@@ -570,6 +572,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     launching,
     agentActions,
     ledSession,
+    teamClients: headerTeam ? teamClientIds(headerTeam, teamClients.usable) : undefined,
     selectedHostId: hostId,
     hosts: delivery.hosts,
   })
@@ -1059,10 +1062,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           <button type="button" className="ambio-inbox__icon" aria-label="Dismiss dictation message" title="Dismiss"
             onClick={() => { dictation.dismissError(); textarea.current?.focus() }}><InboxIcon name="close" size={13} /></button>
         </div>}
-        {waitingForTranscript && <div className="ambio-inbox__dictation-transcribing" role="status" aria-live="polite">
-          <span className="ambio-inbox__dictation-spinner" aria-hidden="true" />
-          <span>Transcribing…</span>
-        </div>}
         <div className={`ambio-inbox__compose-tools${caseTarget ? ' ambio-inbox__compose-tools--case' : ''}`} data-dictating={!!dictationPhase || undefined}>
           {dictationPhase ? <>
             <button className="ambio-inbox__dictation-cancel" type="button" aria-label="Cancel dictation" title="Cancel dictation (Esc)" onClick={cancelDictation}>
@@ -1089,7 +1088,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             onFromComputer={fromComputer} />}
         </div><AgentDeliveryDestination hosts={delivery.hosts} hostId={chosenTeam ? pickedValue : hostId} onChange={delivery.setHostId} disabled={locked || !!delivery.busy || inProgress}
           teamLead={chosenTeam ? hostId : undefined} onEditTeam={openTeamSettings}
-          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, clientId: teamLead(team, teamClients.usable)?.client ?? team.lead[0]?.client, disabled: !team.lead.some(teamClients.usable) }))}
+          teams={current || chatCurrent ? [] : teams.map(team => ({ value: `team:${team.id}`, label: team.name, clientId: teamLead(team, teamClients.usable)?.client ?? team.lead[0]?.client, clientIds: teamClientIds(team, teamClients.usable), disabled: !team.lead.some(teamClients.usable) }))}
           connection={toChat && !chosenTeam ? {
             value: selectedConnectionId,
             items: chat.providers.map(provider => ({ value: provider.id, label: provider.auth === 'chatgpt' && chatGPTCount === 1 ? 'ChatGPT' : provider.name })),
@@ -1098,7 +1097,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           } : undefined}
           // A conversation under way keeps its client; Ambio chat is still offered, as a new conversation.
           onNewConversation={current ? () => { setCaseTarget(null); setThreadId(null); setError(null) } : undefined}
-          fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id }
+          fixed={tutorial ? { label: 'Tutorial', guideId: 'tutorial', disabled: true } : ledSession ? { label: ledSession.team.name, guideId: chatCurrent ? CHAT_DELIVERY : (hostId || ledSession.lead.member.client), teamId: ledSession.team.id, clientIds: teamClientIds(ledSession.team) }
             : chatCurrent ? { label: 'Ambio chat', guideId: CHAT_DELIVERY } : undefined}
           access={tutorial ? undefined : agentAccess} model={tutorial ? undefined : agentModel} modelDisabled={locked || inProgress} /><span>{retry.current && !sending ? 'Send unconfirmed, retry' : !startingInThread && (sending || chat.busy) ? 'Sending…' : ''}</span><TurnOptions plan={planNext} onClearPlan={() => { setPlanNext(false); textarea.current?.focus() }} disabled={locked || inProgress && !hasDraft}
           worktree={where === 'worktree'} onClearWorktree={() => { setWorktreeNext(false); textarea.current?.focus() }} /></>}{caseTarget && <span>{sendingCase ? 'Sending…' : 'Investigation feedback'}</span>}</>}

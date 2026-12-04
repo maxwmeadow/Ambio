@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamIdOf, teamLead, validateTeam, wakeTaskIds,
+  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamClientIds, teamIdOf, teamLead, validateTeam, wakeTaskIds,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -67,4 +67,12 @@ test('a task that changed hands says who ran out and who continued', () => {
     { candidate: 1, member: { client: 'codex' }, threadId: 'x', state: 'working', startedAt: 1 },
   ])
   assert.equal(handoffWords(two, name), 'antigravity-cli ran out of usage; codex continued.')
+})
+
+test('a team’s logo is split between its lead and each role’s first usable agent, without repeats', () => {
+  const team = newTeam('t1', 5, { client: 'claude-code', model: 'opus' })
+  assert.deepEqual(teamClientIds(team), ['claude-code'])
+  team.roles[0].candidates = [{ client: 'gemini-cli' }, { client: 'antigravity-cli' }]
+  team.roles.push({ id: 'reviewer', name: 'Reviewer', purpose: '', candidates: [{ client: 'claude-code' }] })
+  assert.deepEqual(teamClientIds(team, member => clients.has(member.client)), ['claude-code', 'antigravity-cli'])
 })

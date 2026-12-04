@@ -84,7 +84,10 @@ typography, silhouettes, reveal thresholds, geometry, or interaction timing.
   Terminal and Message Agent headers share a 34 px height and action icons.
   Message Agent keeps a single-line conversation title without a project
   subtitle, and its top-left badge shows the active client icon or splits
-  diagonally across the distinct clients used in the conversation.
+  diagonally across the distinct clients used in the conversation; a team
+  conversation splits it between the team's lead and role agents, as the
+  Teams entries in the agent menu do. While dictation transcribes, the
+  microphone button's spinner is the only indicator.
   Terminal has a single control bar, no footer and no visible vertical scrollbar.
   Terminal shells and scrollback remain alive while hidden.
   Ctrl+` toggles the terminal on every

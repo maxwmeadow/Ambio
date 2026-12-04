@@ -107,3 +107,18 @@ test('conversationClients tracks distinct clients in order and falls back to sel
     selectedHostId: 'cursor-cli',
   }), ['claude-code', 'antigravity-cli', 'codex'])
 })
+
+test('a team conversation splits the badge between the team’s clients before its tasks run', () => {
+  assert.deepEqual(conversationClients({
+    turns: [{ id: 'm1' }],
+    latestRun: () => ({ hostId: 'claude-code' }),
+    teamClients: ['claude-code', 'antigravity-cli'],
+    selectedHostId: 'claude-code',
+  }), ['claude-code', 'antigravity-cli'])
+  assert.deepEqual(conversationClients({
+    turns: [],
+    latestRun: () => undefined,
+    teamClients: ['claude-code', 'codex'],
+    selectedHostId: 'team:t1',
+  }), ['claude-code', 'codex'])
+})

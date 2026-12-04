@@ -182,6 +182,9 @@ The two headers share a 34 px height and action styles: Message Agent keeps
 the conversation switcher on one line and replaces the generic badge with
 `ConversationClientIcon`, which shows the selected or used client logo and
 splits diagonally with `/` cuts when multiple clients run in a conversation.
+A team conversation (or a new one with a team chosen) splits it between the
+team's lead and role clients (`teamClientIds`) before any task runs, and the
+agent menus draw a team the same way with `SplitClientLogos`.
 Terminal tabs scroll
 horizontally within the top bar while the actions stay visible. Long labels
 truncate with their full text on hover. Selecting a tab or resizing the sidebar brings the
