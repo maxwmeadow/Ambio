@@ -2300,11 +2300,13 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-segmented > .ambio-chrome-button--active { z-index: 1; }
 
 .ambio-command-separator {
-  width: 1px;
+  /* A border, not a 1px fill: borders snap to whole device pixels, so every
+     divider draws the same width at fractional display scales. */
+  width: 0;
   height: 26px;
-  flex: 0 0 1px;
+  flex: 0 0 auto;
   margin: 0 3px;
-  background: #a3aaa6;
+  border-left: 1px solid #a3aaa6;
 }
 
 .ambio-chrome-button {

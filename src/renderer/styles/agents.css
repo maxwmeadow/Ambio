@@ -40,9 +40,9 @@
   /* Matches .ambio-command-separator so every toolbar divider looks the same. */
   top: 3px;
   left: -5px;
-  width: 1px;
+  width: 0;
   height: 26px;
-  background: #a3aaa6;
+  border-left: 1px solid #a3aaa6;
   pointer-events: none;
 }
 
