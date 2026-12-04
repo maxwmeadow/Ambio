@@ -2843,7 +2843,8 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         if (useGraphStore.getState().currentProject?.id !== projectId) return
         // Keep the attempt latched. Clearing it here made every failed request
         // immediately repack and retry, overwhelming the canvas while offline.
-        useGraphStore.setState({ floorLayouts: [] })
+        // Roll back only this write: layouts loaded since then stay.
+        if (useGraphStore.getState().floorLayouts === optimistic) useGraphStore.setState({ floorLayouts: [] })
         raiseFailure(noticeId, 'Could not save the map layout', String(error), [{ label: 'Retry', run: () => {
           if (useGraphStore.getState().currentProject?.id !== projectId) return
           initialFloorPersistRef.current = null
