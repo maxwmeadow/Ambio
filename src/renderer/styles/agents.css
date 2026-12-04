@@ -37,10 +37,11 @@
 .ambio-branch-chip:not(:first-child)::before {
   content: '';
   position: absolute;
-  top: 0;
-  bottom: 0;
+  /* Matches .ambio-command-separator so every toolbar divider looks the same. */
+  top: 3px;
   left: -5px;
   width: 1px;
+  height: 26px;
   background: #a3aaa6;
   pointer-events: none;
 }

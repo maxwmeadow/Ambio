@@ -2301,11 +2301,10 @@ a { color: var(--accent); text-decoration: none; }
 
 .ambio-command-separator {
   width: 1px;
-  height: 27px;
+  height: 26px;
   flex: 0 0 1px;
   margin: 0 3px;
-  background: #9ba19d;
-  box-shadow: 1px 0 #fff;
+  background: #a3aaa6;
 }
 
 .ambio-chrome-button {
