@@ -127,6 +127,7 @@ func probeTool(name string, versionArgs []string) (string, string) {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		cmd := exec.CommandContext(ctx, found, versionArgs...)
 		cmd.Env = env
+		hideConsole(cmd)
 		out, _ := cmd.CombinedOutput()
 		cancel()
 		version = strings.TrimSpace(strings.SplitN(string(out), "\n", 2)[0])

@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On Windows, opening Investigations, running an investigation or stopping one
+  no longer flashes empty terminal windows.
 - Message Agent and Terminal now share a compact 34 px top bar, and Message
   Agent replaces its top-left box icon with the conversation's client icon
   (splitting diagonally across multiple clients when a conversation switches

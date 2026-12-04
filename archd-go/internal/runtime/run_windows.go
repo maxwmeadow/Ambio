@@ -8,12 +8,14 @@ import (
 	"syscall"
 )
 
-// CREATE_NEW_PROCESS_GROUP keeps a run's console signals away from archd.
+// CREATE_NEW_PROCESS_GROUP keeps a run's console signals away from archd, and
+// the run gets no console window: its output is captured.
 func prepareProcessGroup(cmd *exec.Cmd) {
 	if cmd.SysProcAttr == nil {
 		cmd.SysProcAttr = &syscall.SysProcAttr{}
 	}
 	cmd.SysProcAttr.CreationFlags |= syscall.CREATE_NEW_PROCESS_GROUP
+	hideConsole(cmd)
 }
 
 // windowsShell runs line through cmd.exe exactly as written. Go quotes each
@@ -36,7 +38,9 @@ func killProcessGroup(cmd *exec.Cmd, force bool) {
 	if force {
 		args = append([]string{"/F"}, args...)
 	}
-	if exec.Command("taskkill", args...).Run() == nil && !force {
+	taskkill := exec.Command("taskkill", args...)
+	hideConsole(taskkill)
+	if taskkill.Run() == nil && !force {
 		return
 	}
 	// A console process cannot be asked to close, so a gentle taskkill fails.

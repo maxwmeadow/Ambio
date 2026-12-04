@@ -148,6 +148,7 @@ func (s *dapLangSession) startStdio(dbgPath string) error {
 	argv := s.cfg.buildArgv(dbgPath, 0, s.Program, s.args, s.watches)
 	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stderr = os.Stderr
+	hideConsole(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
@@ -182,6 +183,7 @@ func (s *dapLangSession) startTCP(dbgPath string) error {
 	cmd.Dir = dirOf(s.Program)
 	cmd.Stderr = os.Stderr
 	cmd.Stdout = os.Stderr // debugger banner/logs → our stderr, not the DAP stream
+	hideConsole(cmd)
 	// Some adapters try to launch an editor frontend from PATH; withhold it so
 	// tracing never pops open the user's IDE.
 	cmd.Env = envWithoutEditors(os.Environ())
