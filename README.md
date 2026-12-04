@@ -22,11 +22,12 @@
   </p>
 </div>
 
-[![Ambio's Floor showing six colored systems from its own repository](docs/media/ambio-floor.webp)](docs/media/ambio-demo.mp4?raw=true)
+[![Ambio zooming from its colored systems down to files, then sketching a new system on a sheet](docs/media/ambio-hero.webp)](docs/media/ambio-demo.mp4?raw=true)
 
-[**Watch the launch film (1:06)**](docs/media/ambio-demo.mp4?raw=true).
-Follow a real change in Ambio’s own repository from map and proposal to Git diff
-and recorded test run. The proposal and agent activity are staged for the demo.
+[**Watch the launch film (1:14)**](docs/media/ambio-demo.mp4?raw=true).
+Follow a change in Ambio's own repository: the agent maps the code, you sketch a
+new system on a sheet, the agent plans it and builds it, and you review the
+result as architecture and code. The agent activity is staged for the demo.
 
 ## Download
 
@@ -38,8 +39,23 @@ Choose your desktop build on [GitHub Releases](https://github.com/maxwmeadow/Amb
 | **Windows** | EXE installer for x64 |
 | **Linux** | AppImage for x64 |
 
-Ambio bundles its runtime. Early macOS and Windows builds are unsigned.
-See the [platform-specific install steps](docs/GETTING_STARTED.md#install).
+Ambio bundles its runtime.
+
+> [!WARNING]
+> **Ambio is not code-signed yet.** Until signing certificates are paid for,
+> macOS and Windows will treat the app as untrusted and may warn that it is
+> malware or from an unidentified developer. This is expected, and you will
+> need to click through the warning once:
+>
+> - **macOS:** if Gatekeeper blocks the app, open **System Settings → Privacy
+>   & Security** and choose **Open Anyway**, or right-click Ambio in
+>   Applications and choose **Open**.
+> - **Windows:** when SmartScreen says "Windows protected your PC", choose
+>   **More info**, then **Run anyway**. Your browser may also ask you to keep
+>   the download.
+>
+> Only download Ambio from [GitHub Releases](https://github.com/maxwmeadow/Ambio/releases).
+> See the [platform-specific install steps](docs/GETTING_STARTED.md#install).
 
 ## Quick start
 
