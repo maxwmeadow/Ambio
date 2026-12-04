@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- A team's tasks now sit open in the conversation like the rest of Message
+  Agent, with a rule down their edge instead of boxed rows and panels.
 - Teams in the agent menu, and the Message Agent badge for a team
   conversation, now show the lead's and the builder's logos split by a slash
   instead of only the lead's.
