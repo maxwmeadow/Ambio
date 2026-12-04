@@ -96,6 +96,7 @@ func (m *Manager) LaunchTarget(workspaceID string, command []string, cwd, langua
 	cmd := exec.Command(command[0], command[1:]...)
 	cmd.Dir = cwd
 	cmd.Env = env
+	hideConsole(cmd)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

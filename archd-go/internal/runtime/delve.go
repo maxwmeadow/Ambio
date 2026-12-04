@@ -157,6 +157,7 @@ func (s *DelveSession) start(dlvPath string) error {
 		cmd.Dir = filepath.Dir(s.Program)
 	}
 	cmd.Stderr = os.Stderr
+	hideConsole(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("start dlv dap: %w", err)
 	}

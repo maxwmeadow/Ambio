@@ -92,6 +92,7 @@ func (s *DotnetSession) start(dbgPath string) error {
 	// dependable path.
 	cmd := exec.Command(dbgPath, "--interpreter=vscode")
 	cmd.Stderr = os.Stderr
+	hideConsole(cmd)
 	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		return err
