@@ -193,7 +193,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     // Closing a sidebar hands focus back once it has slid away; type after that.
     await settled()
     await input.focus(); await expect(input).toBeFocused()
-    await page.keyboard.type('exit'); await page.keyboard.press('Enter')
+    await page.keyboard.type('exit 0'); await page.keyboard.press('Enter')
     await expect(panel.getByRole('tab')).toContainText('exited 0')
     await panel.getByRole('button', { name: 'Close terminal 1', exact: true }).click()
     await expect(panel.getByRole('tab')).toHaveCount(0)
