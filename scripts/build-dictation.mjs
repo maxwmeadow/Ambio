@@ -43,7 +43,21 @@ async function matches(file, expected) {
   }
 }
 
-async function download(asset) {
+// The model is large and hosts sometimes drop the connection part way; a
+// release build should not fail on one dropped transfer.
+async function download(asset, attempts = 4) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await downloadOnce(asset)
+    } catch (error) {
+      if (attempt >= attempts || /Checksum mismatch/.test(String(error?.message))) throw error
+      console.warn(`Download of ${asset.name} failed (${error?.cause?.message ?? error?.message}); retrying (${attempt + 1}/${attempts}).`)
+      await new Promise(resolve => setTimeout(resolve, 5_000 * attempt))
+    }
+  }
+}
+
+async function downloadOnce(asset) {
   const target = path.join(cache, asset.name)
   if (await matches(target, asset.sha256)) return target
   const partial = target + '.' + process.pid + '.partial'
