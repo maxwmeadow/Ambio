@@ -22,11 +22,11 @@
   </p>
 </div>
 
-[![Ambio's Floor showing the Harbor sample codebase, with source files grouped inside systems](docs/media/ambio-floor.webp)](docs/media/ambio-demo.mp4?raw=true)
+[![Ambio's Floor showing six colored systems from its own repository](docs/media/ambio-floor.webp)](docs/media/ambio-demo.mp4?raw=true)
 
-[**Watch the Harbor demo (0:34)**](docs/media/ambio-demo.mp4?raw=true). The app
-footage follows the bundled sample project through drawing, agent proposals and
-review. It includes a saved example of a completed agent work order.
+[**Watch the launch film (1:06)**](docs/media/ambio-demo.mp4?raw=true).
+Follow a real change in Ambio’s own repository from map and proposal to Git diff
+and recorded test run. The proposal and agent activity are staged for the demo.
 
 ## Download
 
@@ -68,9 +68,9 @@ or Zed through MCP. See [agent setup and supported clients](docs/GETTING_STARTED
   **Review Changes** to see changes to systems and dependencies, with the
   source diff within reach.
 
-| A sheet overlays a proposed system on Harbor's live map. | Review Changes shows the history behind the map. |
+| A sheet proposes a default color policy for mapping. | Review Changes shows the commit that added it. |
 | --- | --- |
-| [![Gift Cards sheet with a new system planned inside Commerce](docs/media/ambio-sheet.webp)](docs/media/ambio-sheet.webp) | [![Review Changes open on Harbor's Floor, listing added systems and files](docs/media/ambio-review.webp)](docs/media/ambio-review.webp) |
+| [![Automatic system colors sheet with the Root color policy proposal open for review](docs/media/ambio-sheet.webp)](docs/media/ambio-sheet.webp) | [![Review Changes on the Floor with the Color root systems when mapping commit listed](docs/media/ambio-review.webp)](docs/media/ambio-review.webp) |
 
 ## Project and community
 

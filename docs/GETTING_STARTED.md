@@ -1,6 +1,6 @@
 # Ambio desktop guide
 
-See the [README](../README.md) for an overview and the Harbor demo.
+See the [README](../README.md) for an overview and the launch film.
 
 - [Install](#install)
 - [Map your first project](#map-your-first-project)
