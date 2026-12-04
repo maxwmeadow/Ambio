@@ -21,6 +21,8 @@ The first public preview of Ambio, for early testers.
   instead of only the lead's.
 - Transcribing dictation now shows a single spinner on the microphone button
   instead of three separate indicators.
+- The GitHub README now includes a launch film, screenshots and a quick
+  start for installing Ambio and mapping your first project.
 - On Windows, opening Investigations, running an investigation or stopping one
   no longer flashes empty terminal windows.
 - Message Agent and Terminal now share a compact 34 px top bar, and Message

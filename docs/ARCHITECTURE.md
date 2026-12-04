@@ -1108,7 +1108,7 @@ CSS, Sass/SCSS and Less are mapped with stylesheet imports and symbols.
 Ruby and C/C++; `parser/imports_text.go` covers the rest and C/C++ project
 headers, resolved by `indexer/imports_other.go`. What a run can see per
 language, and the toolchain each needs: [INVESTIGATION_RUNTIMES.md](INVESTIGATION_RUNTIMES.md).
-The [README language table](../README.md#file-policy) lists supported file
+The [desktop guide language table](GETTING_STARTED.md#file-policy) lists supported file
 extensions and investigation run capabilities.
 
 **Architecture mapping** uses the file, symbol, import and call evidence.
