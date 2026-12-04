@@ -33,6 +33,10 @@
 
 .ambio-window__bar:active { cursor: grabbing; }
 
+.ambio-window__title {
+  flex: none;
+}
+
 .ambio-window__bar strong {
   display: block;
   font-size: 11px;
@@ -40,14 +44,15 @@
   text-transform: uppercase;
 }
 
-.ambio-window__bar span {
+.ambio-window__subtitle {
   display: block;
   font-size: 10px;
   opacity: 0.6;
   margin-top: 1px;
 }
 
-.ambio-window__bar button {
+.ambio-window__close {
+  flex: none;
   background: none;
   border: 1px solid transparent;
   border-radius: 3px;
@@ -59,7 +64,7 @@
   padding: 3px 7px;
 }
 
-.ambio-window__bar button:hover {
+.ambio-window__close:hover {
   opacity: 1;
   border-color: #46554e;
   background: #31423b;
@@ -115,9 +120,10 @@
   background: #e4e0d1;
   border-bottom-color: #c4c0b0;
   color: #23302b;
+  padding: 6px 10px 6px 14px;
 }
 
-.ambio-docs .ambio-window__bar button:hover {
+.ambio-docs .ambio-window__close:hover {
   background: #d5d0be;
   border-color: #b9b5a4;
 }
@@ -200,18 +206,19 @@
   flex-direction: column;
 }
 
-.ambio-docs__readerbar {
-  flex: none;
+.ambio-docs__bar {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 6px 12px;
-  border-bottom: 1px solid #c4c0b0;
-  background: #e8e4d6;
 }
 
 .ambio-docs__browse {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   background: none;
   border: 1px solid #b9b5a4;
   border-radius: 3px;
@@ -219,6 +226,7 @@
   cursor: pointer;
   font: inherit;
   font-size: 10px;
+  line-height: 1.2;
   padding: 3px 8px;
   opacity: 0.85;
 }
@@ -226,8 +234,9 @@
 .ambio-docs__browse:hover { background: #ddd8c8; opacity: 1; }
 
 .ambio-docs__path {
+  min-width: 0;
   font-size: 10px;
-  opacity: 0.5;
+  opacity: 0.55;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

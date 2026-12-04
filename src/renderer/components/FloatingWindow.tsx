@@ -18,6 +18,7 @@ import { createPortal } from 'react-dom'
 interface FloatingWindowProps {
   title: string
   subtitle?: string
+  headerContent?: ReactNode
   onClose: () => void
   children: ReactNode
   footer?: ReactNode
@@ -41,6 +42,7 @@ interface FloatingWindowProps {
 export function FloatingWindow({
   title,
   subtitle,
+  headerContent,
   onClose,
   children,
   footer,
@@ -167,11 +169,19 @@ export function FloatingWindow({
           }
         }}
       >
-        <div>
+        <div className="ambio-window__title">
           <strong>{title}</strong>
-          {subtitle && <span>{subtitle}</span>}
+          {subtitle && <span className="ambio-window__subtitle">{subtitle}</span>}
         </div>
-        <button type="button" onClick={onClose} aria-label={`Close ${title}`}>×</button>
+        {headerContent}
+        <button
+          type="button"
+          className="ambio-window__close"
+          onClick={onClose}
+          aria-label={`Close ${title}`}
+        >
+          ×
+        </button>
       </header>
 
       <div className="ambio-window__body">{children}</div>

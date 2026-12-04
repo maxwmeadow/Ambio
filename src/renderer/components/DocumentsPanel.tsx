@@ -96,7 +96,23 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
     <FloatingWindow
       className="ambio-docs"
       title="Documents"
-      subtitle={`${documents.length} kept off the canvas`}
+      headerContent={(
+        <div className="ambio-docs__bar">
+          <button
+            type="button"
+            className="ambio-docs__browse"
+            onClick={() => setBrowsing(value => !value)}
+            aria-expanded={browsing}
+          >
+            {browsing ? <><Chevron direction="left" /> Hide list</> : '☰ All documents'}
+          </button>
+          {selected && (
+            <span className="ambio-docs__path" title={selected.relPath}>
+              {selected.relPath}
+            </span>
+          )}
+        </div>
+      )}
       onClose={onClose}
       initialWidthRatio={0.48}
       initialHeightRatio={0.72}
@@ -137,18 +153,6 @@ export function DocumentsPanel({ onClose }: { onClose: () => void }) {
         )}
 
         <section className="ambio-docs__reader" aria-live="polite">
-          <div className="ambio-docs__readerbar">
-            <button
-              type="button"
-              className="ambio-docs__browse"
-              onClick={() => setBrowsing(value => !value)}
-              aria-expanded={browsing}
-            >
-              {browsing ? <><Chevron direction="left" /> Hide list</> : '☰ All documents'}
-            </button>
-            {selected && <span className="ambio-docs__path">{selected.relPath}</span>}
-          </div>
-
           <div className="ambio-docs__content">
             {!selected ? (
               <p className="ambio-docs__message">Choose a document to read it.</p>
