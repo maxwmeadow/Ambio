@@ -1,6 +1,6 @@
 # Remote sessions and the Ambio mobile app - plan
 
-Status: proposed, nothing built. Requested by Max on 2026-12-04: "plan out
+Status: Phase A decided (D1, D3, D5, D6, D11-D13 in DECISIONS 2026-12-05), nothing built. Requested by Max on 2026-12-04: "plan out
 everything I would need to build an iOS app so I can have remote agent sessions
 with my computer", then "look into extreme detail on remote sessions, figure out
 what parts of Ambio could move over to a mobile experience", with the business
