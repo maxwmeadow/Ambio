@@ -12,6 +12,12 @@ Codex CLI, at Max's request. Every claim it made about the code was checked
 before being accepted. What changed, what was modified and what was rejected is
 in §16.
 
+Revised a second time, also on 2026-12-04, after reading the source of T3 Code
+(pingdotgg/t3code at 276d1ee5), at Max's request: it drives the same agents
+through the same harness interfaces and ships iOS and Android apps for remote
+sessions. §3.1 describes how it works and what this plan takes from it, adapts or
+rejects; §16 logs what changed.
+
 Decisions this plan needs are listed in §12 and raised in [../WORK.md](../WORK.md)
 as ❓ items. Nothing here reverses a row in [DECISIONS.md](DECISIONS.md); where it
 touches one (privacy, the private collaboration repository, the paid tier) it
@@ -43,6 +49,11 @@ Contents:
 **Phone control of a local coding agent is no longer a differentiator.**
 
 - Anthropic, OpenAI and Grok Build (Cursor, renamed on 2026-11-30) all ship it.
+- **T3 Code** ships it open source (MIT), for the same agents Ambio runs, through the
+  same harness interfaces (Claude Agent SDK, Codex App Server, ACP), with App Store
+  and Google Play apps, web and desktop clients, free tunnelling for three
+  machines, and a large user base. It is the closest comparison and the plan now
+  borrows its proven server design (§3.1).
 - Happy and Happier ship it open source.
 - Happier does it for many agents and is end-to-end encrypted by default.
 
@@ -55,8 +66,13 @@ Ambio's mobile app is worth building for what those cannot do:
   events", carried to a small screen. It is the strongest claim, and the slice in
   §11 proves it first.
 - **One approval desk for the agents Ambio runs.** Eight CLIs, Ambio chat and agent
-  teams. Happier also spans many agents, so this alone is not unique. What is
-  unique is the combination with the map and the work-order record.
+  teams. T3 Code and Happier also span many agents, so this alone is not unique.
+  What is unique is the combination with the map and the work-order record.
+- **End-to-end privacy that includes notifications.** T3 Code's sessions are
+  TLS to Cloudflare's edge, and its notifications carry conversation and project
+  titles through its relay to Apple and Google. Ambio's privacy page promises
+  project names never leave the machine; the plan keeps that true for sessions and
+  for notification text (§8.4).
 - **Approvals that reach you, so safer access levels become practical.** Today an
   unanswered permission is refused after 110 seconds. With approvals on the
   phone, *Ask me* stops meaning "sit at the desk". This works only on routes that
@@ -71,7 +87,9 @@ Ambio's mobile app is worth building for what those cannot do:
    turn, writes the work order, calls `agent:deliver`, follows runs by polling
    plus Codex IPC invalidations, keeps the message queue in `localStorage`, and
    fires the desktop notifications. A phone cannot rely on a renderer that may
-   not be open. Conversation ownership has to move into Electron main.
+   not be open. Conversation ownership has to move out of the renderer, into a
+   host core with no Electron dependency that ends up in its own process, the
+   way T3 Code's desktop app supervises a separate server (§7.2).
 2. **Access levels are not uniformly enforced across clients.** Copilot Build runs
    with `--yolo`, Cursor with `--force`, and Antigravity's print route only at full
    access. A phone's permissions must be decided on what the chosen route will
@@ -81,8 +99,9 @@ Ambio's mobile app is worth building for what those cannot do:
 first phone session. Build a **vertical slice through the real architecture**:
 
 - Windows, one allowlisted project, Claude Code, Tailscale only.
-- A `ConversationService` in main as the only path the phone uses, built from the
-  start for the operations the slice needs.
+- A `ConversationService` in the host core as the only path the phone uses, built
+  from the start for the operations the slice needs, on a transactional event
+  store with command receipts and an outbox (§7.3).
 - Pairing and device authentication.
 - An Expo app that can start, follow and stop a turn, answer an approval in the
   app, and show one turn's architecture claim with its evidence.
@@ -90,11 +109,18 @@ first phone session. Build a **vertical slice through the real architecture**:
 Then widen the service and move the desktop renderer onto it, then add the
 end-to-end relay and push.
 
-**Recommended shape (unchanged in substance):**
+**Recommended shape (revised after T3 Code, §3.1):**
 
-- One `ConversationService` in Electron main, independent of `BrowserWindow`, with
-  two authenticated entry points: IPC for the desktop, and the remote gateway for
-  devices.
+- One `ConversationService` in a **host core** (`host/`, Node, no Electron
+  imports, enforced by a test). In the slice it is loaded by Electron main; in
+  Phase B it moves into its own process, `ambio-host`, that Electron main
+  supervises and that can also run without the window.
+- **One wire boundary.** The desktop renderer and phones speak the same
+  authenticated protocol to the host, as the renderer already does with archd.
+  No IPC side door that a remote client lacks (D12).
+- The host's own SQLite store holds conversation events, projections, command
+  receipts and an outbox, committed in one transaction. Run files become the
+  runner's private launch record (D13).
 - archd stays loopback-only and remains the authority for work orders, the map and
   the CLI permission desk.
 - Pairing by QR code. Tailscale first. Later an outbound-only, content-blind relay
@@ -111,9 +137,13 @@ end-to-end relay and push.
 | Stage | Estimate |
 |---|---|
 | Slice to daily dogfood | 2-3 weeks (re-estimate after real locked-phone and reconnect testing) |
-| Desktop cutover | 2-3 weeks |
+| Desktop cutover, including the host process split | 3-4 weeks |
 | Relay and push | 2-3 weeks |
-| Personal product that works anywhere | about 8-12 weeks |
+| Personal product that works anywhere | about 9-13 weeks |
+
+T3 Code's Claude adapter alone is about 16,600 lines and its app carries twelve
+native modules. Parity with it is not a goal; the estimates are for the narrower
+product this plan describes.
 
 Teams is a separate, later program.
 
@@ -157,6 +187,7 @@ Teams is a separate, later program.
 |---|---|---|---|---|
 | Claude Code Remote Control (Claude app) | Your computer | "All traffic travels through the Anthropic API over TLS"; the transcript and tool activity are stored on Anthropic servers | Claude Code | Pro, Max, Ultra, Team, Enterprise; API keys not supported |
 | Codex remote (ChatGPT app) | Your computer (ChatGPT desktop app on Mac or Windows, QR pairing) | Docs say "a secure relay layer"; the published remote-control transport sends JSON envelopes over WSS with no application-layer encryption, so the relay endpoint can read content (inferred from the code; retention not documented) | Codex | ChatGPT accounts with Codex access |
+| T3 Code (MIT) | Your computer or any server (`t3 up`); the desktop app supervises a separate Node server | Direct (LAN, Tailscale, SSH) or T3 Connect: a Cloudflare Tunnel per machine, so TLS ends at Cloudflare's edge; T3's relay brokers sign-in and is not in the data path. Push and Live Activity text (conversation and project titles, status) passes through T3's relay | Claude, Codex, Grok Build, OpenCode, Antigravity, Kiro, Pi, Muse, fx, any ACP agent | Free; T3 Connect free for 3 machines, more with a paid T3 Chat plan; push needs T3 Connect |
 | Grok Build (formerly Cursor) iOS | "The agent loop runs in Grok Build's cloud", tools on your computer | Not documented as end-to-end | Grok Build | Paid plan to start runs |
 | Happy (MIT) | Your computer (CLI wrapper) | TweetNaCl; relay sees ids, timestamps, push tokens; stores encrypted history until deleted; PostHog analytics without content | Claude Code, Codex, Antigravity, ACP | Free |
 | Happier (MIT) | Your computer (daemon) | End-to-end by default; optional plaintext self-host mode; sees ids, timestamps, turn status, usage | Claude, Codex, OpenCode, Grok Build, Antigravity, Copilot, Devin, any ACP agent | Free; self-hostable |
@@ -170,13 +201,97 @@ What this tells us:
 - **The vendors' relays can read content.** End-to-end encryption by default is a
   real trust advantage for a tool whose privacy page promises code never leaves
   the machine, but only if Ambio describes precisely what it covers (§8.6).
-- **Happier already covers much of the cross-agent remote loop.** Before building
-  the generic parts, use it for a day as a baseline (§11, Phase A). Do not wrap it:
-  it would bring its own session, approval and work-order authorities into
-  conflict with Ambio's.
+- **T3 Code already covers the cross-agent remote loop, well, for free.** Before
+  building the generic parts, use its iOS app against Max's Windows machine for a
+  few days as the baseline (§11, Phase 0). Do not wrap it or Happier: either would
+  bring its own session, approval and work-order authorities into conflict with
+  Ambio's.
 - **Claude Ship shows where team money is:** policy-defined approvals as required
   GitHub checks. Ambio's team offer has to integrate with the pull-request workflow
   too, and win on architecture-level judgment (§10).
+
+### 3.1 T3 Code, read from its source
+
+Read at pingdotgg/t3code 276d1ee5 (2026-12-05 UTC): its internals docs
+(`docs/internals/01`, `04`, `05`, `06`, `09`), `SECURITY.md`, the user docs on
+remote access, notifications, background service and permission modes, and the
+code behind the claims that matter here.
+
+**How it is built.**
+
+| Concern | T3 Code |
+|---|---|
+| Process model | A headless Node server owns providers, terminals, Git, checkpoints and state. The desktop app spawns it as a child process and restarts it with backoff (`apps/desktop/src/backend/DesktopBackendManager.ts`); `t3 up` runs the same server as a background service (Task Scheduler on Windows while signed in, launchd, systemd). Closing the desktop's last window stops its local server; the service is the answer for unattended use |
+| One boundary | "The desktop app bundles a server, but its renderer follows the same boundary." Web, desktop and mobile are all clients of one authenticated WebSocket RPC, with wire types in `packages/contracts` |
+| Orchestration | Commands are serialized; an orchestrator decides events from current state without I/O; events, persisted projections, **command receipts** and **outbox effects** commit in one SQLite transaction; an effect worker runs side effects after commit and feeds results back as commands. An acknowledgement means intent committed. Effects tied to a lost provider process are retired on recovery, never replayed. The event log keeps a bounded replay window; projections are the source of truth |
+| Providers | One adapter per provider behind a declared capability object (`supportsInterrupt`, `supportsActiveSteering`, `pendingRequestsSurviveRestart`, and so on). "Orchestration and clients read capabilities, never provider names" |
+| Approvals | Claude's `canUseTool` and Codex approvals wait with **no host deadline**, until answered, interrupted or the session ends; they do not survive a server restart (`pendingRequestsSurviveRestart: false`) |
+| Streams | Subscriptions resume with `afterSequence`; a gap the server cannot replay answers `snapshot-required`. Each live subscriber has a budget (1,000 items, 8 MiB) |
+| Client runtime | `packages/client-runtime` owns connection supervision, retries, caches and subscriptions for web, desktop and mobile alike. A socket that died while the phone was suspended gives no close event, so on resume the app races a replacement against a probe. Reconnection never replays mutations; idempotency belongs to each operation |
+| Auth | Pairing issues a scoped session; scopes only narrow. Every RPC declares its required scope in one table (`RpcAuthorization.ts`). Tokens are DPoP-bound to an ES256 key the phone keeps in the Keychain; sockets use short-lived tickets so tokens never appear in URLs. Routes are untrusted hints: a client verifies an endpoint answers as the expected environment before sending credentials. `SECURITY.md` states plainly that a full-scope session is a shell |
+| Transport | LAN, Tailscale HTTPS, SSH, or T3 Connect. Several routes per machine, tried in priority order, switching back to direct routes when they return. T3 Connect gives each machine a Cloudflare Tunnel; Clerk is the cloud identity; confidentiality is TLS per hop |
+| Push | The host publishes "agent activity" (conversation title, project title, model, status, deep link) to the relay, which keeps per-account rows with a time-to-live, detects transitions and sends APNs and FCM alerts and Live Activity updates. Push needs T3 Connect; direct and Tailscale connections alone get none |
+| Mobile app | Expo SDK 58, React Native 0.88, `expo-widgets`, `expo-notifications`, `expo-secure-store`, `expo-sqlite`; twelve in-repo native modules including its own WebSocket, terminal, diff viewer and notification modules; development, preview and production builds installable side by side; iOS 18 or later |
+| Business | MIT, free. T3 Connect is free for three machines; a paid T3 Chat plan raises the limit. Team-shaped features (managed policy with mode ceilings, guest links, linked environments) are free |
+
+**What this plan takes from it.**
+
+1. **A separate host process with one wire boundary** (D12, §7.2). This is the
+   alternative the first review raised and this plan underweighted. Ambio's
+   runners (`agentDelivery.ts`, `agentChat.ts`, `claudeAgentSdk.ts`,
+   `codexAppServer.ts`, `acpClient.ts`) import nothing from Electron, so the move
+   is wiring, not a rewrite.
+2. **The transactional orchestrator:** events, projections, command receipts and
+   an outbox in one SQLite transaction (D13, §7.3, §7.4). It replaces this plan's
+   hand-written multi-state command record and its projection over JSONL files.
+3. **No host deadline for approvals on protocol routes** (D7, §7.6). T3 Code runs
+   the same engines this way in production, which answers the "engine
+   qualification" question for the Claude Agent SDK and the Codex App Server.
+4. **Capability objects per route** that clients read instead of names (§7.7).
+5. **Per-operation declared authorization** with a test that no operation lacks
+   one, and a `SECURITY.md`-style list of principals and boundaries (§7.7, §8.1).
+6. **A shared client runtime** for the phone and, from Phase B, the desktop
+   renderer, with its connection rules (§9.2).
+7. **Several routes per machine with identity pinned to the host key** (§7.8).
+8. **Push rules:** alert on transitions only, a missing baseline is a replay not a
+   transition, completion alerts only while fresh, per-device preferences,
+   suppression while the app is in the foreground, grouping (§8.4).
+9. **Development, preview and production builds side by side** (§9.1).
+
+**What it adapts.**
+
+- **Push content.** T3 Code's relay sees titles. Ambio's host computes the
+  transitions itself and sends the relay a category and an encrypted payload that
+  the phone's notification extension decrypts (§8.4). The relay keeps no activity
+  rows.
+- **Background service.** Adopted for unattended use, but after the slice: the
+  slice keeps the desktop app in the tray (§7.10).
+
+**What it rejects, and why.**
+
+- **Cloudflare Tunnel as the remote route.** It is cheaper to build than an
+  end-to-end relay, but Cloudflare's edge terminates TLS and could read every
+  session. That breaks Ambio's privacy promise. Noise end to end over a
+  frame-forwarding relay keeps it (§7.11, §7.12).
+- **Plain HTTP on the LAN.** T3 Code allows it as the user's choice. Ambio's
+  listener stays on Tailscale until Noise makes any route safe to use.
+- **The default full-scope grant.** T3 Code gives every paired device a shell's
+  worth of power by default and says so. Ambio keeps the `edits` ceiling by
+  default (D6): the phone is the device most likely to be lost.
+- **Feature parity.** Terminals, device streaming, remote browsers, linked
+  machines and thread moves on the phone are not goals.
+
+**What it means for the product.** A strong, free, open-source app already
+covers generic remote control of these agents on every surface. Ambio's phone
+app is worth building only for what T3 Code does not do: the architecture claim
+of each turn, review against work orders and map proposals, end-to-end privacy
+that includes notifications, and later team governance. Its free managed policy,
+guest links and linked environments also mean the team offer cannot be mode
+ceilings or thread sharing (§10.3).
+
+T3 Code's source is MIT. Study it rather than vendor it; any code borrowed keeps
+its notice in the third-party licences, and none of its names or branding is
+used.
 
 ---
 
@@ -188,21 +303,21 @@ Read against `origin/main` at 450665f5 (2026-12-04), corrected by the review.
 
 | Capability | Lives in | Remote consequence |
 |---|---|---|
-| Ambio chat runtime | `electron/agentChat.ts` (`AgentChat`), main. Consumes OpenCode's SSE stream for live parts; a 1 s monitor keeps running turns current; snapshots (`ChatSnapshot`) are what the renderer reads | Main-side already; needs an event projection |
+| Ambio chat runtime | `electron/agentChat.ts` (`AgentChat`), main. Consumes OpenCode's SSE stream for live parts; a 1 s monitor keeps running turns current; snapshots (`ChatSnapshot`) are what the renderer reads | Outside the renderer already; its parts are ingested as events (§7.4) |
 | CLI runs (8 clients) | `electron/agentDelivery.ts` (`DeliveryRunner`), main. Per-run `<key>.json` receipt and `<key>.events.jsonl`; `events(after)` folds by item id **then** slices the folded array, so an earlier item updated later is missed by an `after` reader; the file is compacted in place past a size threshold | These files are the only history for print-mode clients; the remote stream needs a real change cursor (§7.4) |
-| Composing a turn | `SendToAgentDialog.tsx`: `saveDelivery` posts `/api/canvas/send`, `launchDelivery` calls `agent:deliver` | Must move to main |
-| Queue and dispatch | `localStorage` + a React effect in `SendToAgentDialog.tsx` | Must move to main |
-| Following runs | `useAgentDelivery` polls (1 s live, 3 s idle with the panel open; 1.5 s / 5 s folded) and refreshes on `agent:delivery-updated` IPC invalidations | Main pushes instead |
+| Composing a turn | `SendToAgentDialog.tsx`: `saveDelivery` posts `/api/canvas/send`, `launchDelivery` calls `agent:deliver` | Moves to the host |
+| Queue and dispatch | `localStorage` + a React effect in `SendToAgentDialog.tsx` | Moves to the host |
+| Following runs | `useAgentDelivery` polls (1 s live, 3 s idle with the panel open; 1.5 s / 5 s folded) and refreshes on `agent:delivery-updated` IPC invalidations | The host pushes instead |
 | Headless turn start | `TeamHost.startTurn` in `main.ts` (canvas/send, then `deliver()`); scheduled resumes have their own path | Proof that main can start turns; these paths join the service |
-| CLI permissions and questions | archd `permissionDesk`, in memory. Default wait **110 s**, maximum **10 min** in archd; the runner's HTTP timeouts are 115 s and 605 s. archd **broadcasts** patches (opened, resolved, expired, cancelled); the renderer hydrates with GET and applies them. Antigravity's ACP route asks the desk from `main.ts`, separately from `DeliveryRunner.askPermission` | The desk is the right authority for CLI decisions. `decide` records **no deciding principal**; longer waits need an archd change |
+| CLI permissions and questions | archd `permissionDesk`, in memory. Default wait **110 s**, maximum **10 min** in archd; the runner's HTTP timeouts are 115 s and 605 s. archd **broadcasts** patches (opened, resolved, expired, cancelled); the renderer hydrates with GET and applies them. Antigravity's ACP route asks the desk from `main.ts`, separately from `DeliveryRunner.askPermission`. For the Claude Agent SDK, Codex App Server and ACP routes these deadlines are Ambio's own (`AbortSignal.timeout` in `DeliveryRunner.askPermission`), not the engine's | The desk is the right authority for decisions. `decide` records **no deciding principal**; longer waits are Ambio's choice to change (§7.6) |
 | Ambio chat approvals | `AgentChat.approve/answer` | A second decision path to unify behind one command |
 | Activity record | `agent:action` (`internal/api/agentlog.go`), best-effort by design | Not an audit log; consequential remote actions need a durable record |
 | Notifications | Renderer only: Ambio chat replies (`AgentChatPanel.tsx`) and work-order notices (`sheetStore.ts` via `workOrderNotice.ts`), both only while the renderer runs and is unfocused | Main-side attention for every client |
 | Review Changes | `history:list/files/versions` (`changeHistory.ts`) resolve the **focused** checkout; working changes read the live checkout | A remote review must name the checkout and revision it shows (§7.9) |
 | Architecture snapshots | Can lag a turn's end while indexing settles (ARCHITECTURE.md) | Review shows "still settling" until settled |
-| Map proposals | archd `/api/architecture-proposals/<id>/systems/<id>/decision`, `/finalize` | Ready, through main |
-| Names and read state | Agent and native names in main (`conversationTitles.ts`); the person's names and read watermarks in renderer `localStorage` | Move to main |
-| Remembered agent, model, thinking, access | Renderer `localStorage` | Move to main |
+| Map proposals | archd `/api/architecture-proposals/<id>/systems/<id>/decision`, `/finalize` | Ready, through the host |
+| Names and read state | Agent and native names in main (`conversationTitles.ts`); the person's names and read watermarks in renderer `localStorage` | Move to the host |
+| Remembered agent, model, thinking, access | Renderer `localStorage` | Move to the host |
 | Terminals | `terminals.ts`, owned by a renderer `webContents` id | Owner abstraction, later |
 | App lifetime | `window-all-closed` quits on Windows and Linux; `before-quit` stops all agents; the updater can quit; a tray exists; no `powerSaveBlocker` | Availability policy (§7.10) |
 | archd exposure | Loopback only, token, non-loopback `Host` refused | **Never expose archd** |
@@ -232,7 +347,9 @@ replay/reconnect gives the same conversation without duplication or a 400-event
 visibility cutoff". The roadmap's "Conversation coordination" facade
 ([AGENT_WORKSPACE_ROADMAP.md](AGENT_WORKSPACE_ROADMAP.md)) and this plan's
 `ConversationService` are the same box. That roadmap also warns against starting
-by duplicating entire transcripts, and §7.4 follows that.
+by duplicating entire transcripts. §7.4 does not duplicate them: it moves the
+conversation's authority into one store and demotes the run files to the runner's
+private launch record, so there is still one copy that clients read.
 
 ### 4.4 What is already good
 
@@ -341,7 +458,7 @@ a native renderer reading archd's saved layout (slow to build, smooth).
 
 | Open, MPL, this repository | Private, `collab-service` |
 |---|---|
-| `ConversationService`, projections, attention (desktop) | Accounts, organizations, roles, SSO/SCIM |
+| `ambio-host`: `ConversationService`, store, attention | Accounts, organizations, roles, SSO/SCIM |
 | Remote protocol and crypto (`src/shared/remote`) | Approval routing, policy (who may approve what, two-person rules) |
 | Gateway, pairing, device grants | Team review queue of architectural changes, comments |
 | The mobile app | Drift and architecture checks as required GitHub/GitLab checks |
@@ -398,8 +515,11 @@ requires:
 
 A native client for Ambio's structured session and review APIs has a plausible
 case for falling outside that category, and the vendor apps above are evidence
-that Apple accepts relay-based workflows. But it is not a guarantee, and a native
-interface or host-started pairing does not satisfy 4.2.7 by itself.
+that Apple accepts relay-based workflows. The strongest evidence is T3 Code's own
+listing ("T3 Code - Remote Claude & more"): an open-source app that pairs with
+any user-run server over a LAN, Tailscale or a tunnel, approved on the App Store.
+But it is not a guarantee, and a native interface or host-started pairing does
+not satisfy 4.2.7 by itself.
 
 Therefore:
 
@@ -432,15 +552,20 @@ Therefore:
 
 1. **The desktop is the source of truth; devices are replicas.** Cached views show
    their age when offline.
-2. **One domain service, separate authenticated entry points.**
-   - The desktop renderer (IPC) and devices (gateway) call the same commands.
-   - Each entry point authenticates its principal.
-   - The service authorizes every command.
-3. **Authorities stay where they are:**
-   - archd: work orders, the map, the CLI permission desk.
-   - `DeliveryRunner` run files and `AgentChat` history: transcripts.
-   - The service coordinates them and keeps **projections**, not copies.
-4. **archd stays loopback.**
+2. **One domain service, one wire boundary.**
+   - The desktop renderer and devices call the same operations over the same
+     protocol. There is no IPC path a remote client lacks, so a feature cannot
+     work on the desktop and be missing on the phone.
+   - Each connection authenticates its principal; every operation declares the
+     grant it needs and is checked centrally.
+3. **One authority per fact:**
+   - archd: work orders, the map, the permission desk.
+   - The host store: conversations (events, projections, command receipts). The
+     runner's run files become its private launch and recovery record, and Ambio
+     chat's OpenCode history stays the engine's; both are ingested, not read by
+     clients.
+4. **archd stays loopback.** The host process is loopback-only too, apart from the
+   gateway listener (§7.8).
 5. **Authorize what will actually happen.** Effective capability of the route,
    not the label (§7.7).
 6. **Every mutation is a durable command,** idempotent and attributed (§7.3).
@@ -450,34 +575,58 @@ Therefore:
 
 ### 7.2 The pieces
 
+The end state after Phase B. In the slice the host core is loaded inside Electron
+main and the renderer is not yet migrated.
+
 ```mermaid
 flowchart LR
   subgraph Computer["Max's computer"]
-    R[Renderer] -- IPC, desktop principal --> CS
-    subgraph Main["Electron main"]
-      CS[ConversationService]
-      CMD[(Command records)]
-      PJ[(Projections + cursors)]
-      AC[AttentionCenter]
-      POL[Policy: effective capability]
+    subgraph Electron["Ambio desktop (Electron)"]
+      EM[Main: windows, tray, notifications, updates, supervises the host]
+      R[Renderer]
+    end
+    subgraph Host["ambio-host (Node, no Electron)"]
+      LP[Loopback protocol listener]
       GW[RemoteGateway]
-      HL[HostLifecycle]
+      CS[ConversationService]
+      ST[(Host store: events, projections, receipts, outbox)]
+      EW[Effect worker]
+      AC[AttentionCenter]
+      POL[Policy: route capabilities, grants]
+      LP -- desktop principal --> CS
       GW -- device principal --> CS
-      CS --> CMD
-      CS --> PJ
+      CS --> ST
       CS --> POL
+      ST --> EW
       CS --> AC
     end
-    CS --> DR[DeliveryRunner + run files]
-    CS --> CH[AgentChat]
-    CS --> TE[TeamEngine / ResumeScheduler]
-    CS -- loopback HTTP --> A[archd: work orders, map, permission desk]
+    R -- same protocol, token --> LP
+    EM -- spawns, restarts, OS services --> Host
+    EW --> DR[DeliveryRunner, AgentChat, TeamEngine, ResumeScheduler]
+    EW -- loopback HTTP --> A[archd: work orders, map, permission desk]
   end
   GW -- Phase A-B: Tailscale --> P[iPhone app]
   GW -- Phase C: outbound WSS, Noise frames --> RL[Relay]
   RL --> P
-  RL -- APNs --> P
+  RL -- APNs, encrypted payload --> P
 ```
+
+**Why a separate process (D12).** It is how T3 Code is built (§3.1), and each
+reason holds for Ambio on its own:
+
+- One boundary for every client, instead of IPC for one and a gateway for the
+  others.
+- A renderer or Electron crash, or a UI update, does not take running agents down.
+- The same host runs without a window: at sign-in as a background task for
+  unattended access (later), and in a container for hosted hosts and teams
+  (§10.5).
+- Electron-only capabilities (notifications, tray, `powerSaveBlocker`,
+  `safeStorage`, the updater) stay in main and reach the host through a small
+  supervisor channel, which keeps the host honest about what it depends on.
+
+The cost is Phase B's process split and a loopback protocol for the renderer.
+Ambio already has the pattern: the renderer talks to archd over loopback with a
+token (`archdApi()`, `archdWs()`).
 
 ### 7.3 `ConversationService` and command records
 
@@ -494,45 +643,59 @@ The service owns coordination for every conversation:
   `TeamHost.startTurn` and the resume scheduler call it too, so there is one way a
   turn starts.
 
-**Command records** (`~/.ambio/conversations/commands.sqlite`, or a table in a
-small local store; not archd, which belongs to projects):
+**The host store** (`~/.ambio/host/host.sqlite`, through `node:sqlite`; not archd,
+whose databases belong to projects). The design follows T3 Code's orchestrator
+(§3.1), which has carried this load in production:
 
-- **The key** is `(principal, requestId)`, holding:
-  - a payload fingerprint (the same id with a different payload is refused);
-  - the stable work-order and turn ids the command creates;
-  - its state (`accepted`, `work-order-saved`, `checkout-ready`, `claimed`,
-    `launching`, `launched`, `done`, `failed`, `unknown`);
-  - the stored result.
-- **A retry returns the stored result.** A lost reply never runs a command twice.
-- **Starts are serialized per conversation.** Edits and decisions carry an expected
-  revision, and the loser gets `conflict`.
-- **Each step is an explicit recovery step across archd and the provider:**
-  - After a crash, the service reconciles from the record, launch receipts and
-    provider history.
-  - If a submission may have succeeded, the outcome is reported as **unknown**,
-    with the evidence. It is never resubmitted automatically. This is the same
-    rule `DeliveryRunner` already follows.
+- **Commands are serialized per conversation.** For each command the service
+  decides, from current state and **without I/O**, the events it produces and the
+  side effects it intends.
+- **One transaction commits** the events, the projections they change, the
+  **command receipt** and the **outbox effects**. Subscribers are told after
+  commit. An acknowledgement means intent committed, not that the agent started.
+- **Receipts** are keyed by `(principal, requestId)` with a payload fingerprint (the
+  same id with a different payload is refused) and the stored result. A retry
+  returns the stored result, so a lost reply never runs a command twice.
+- **The effect worker** runs outbox effects after commit: save the work order in
+  archd, prepare the checkout, launch the engine, call archd's desk. Each effect
+  is idempotent on its own key, and its result comes back as a command, so every
+  step of a turn start is a recorded fact rather than an in-memory state.
+- **Recovery:**
+  - Unfinished effects are resumed after a crash, except those tied to an engine
+    process that is gone: they are retired, never replayed.
+  - If a submission to an engine may have succeeded, the turn is recorded as
+    **unknown**, with the evidence. Inference is never resubmitted
+    automatically, the rule `DeliveryRunner` already follows.
+- **Edits and decisions** carry an expected revision; the loser gets `conflict`.
 - **The queue and preferences:**
-  - The queue moves into these records: a queued send is a command in `accepted`
-    waiting for its root to go idle. **Policy is rechecked when it actually runs.**
+  - A queued send is a command whose launch effect waits for its root to go idle.
+    **Policy is rechecked when it actually runs.**
   - Preferences (remembered agent, model, thinking, access per project; the
-    person's names; read watermarks per principal) move to
-    `~/.ambio/agent-preferences.json`, imported once from `localStorage`.
+    person's names; read watermarks per principal) become host settings, imported
+    once from `localStorage`.
 
-The service has no dependency on `BrowserWindow`, `Notification`, `safeStorage` or
-`powerSaveBlocker`. Those sit behind small interfaces, which keeps a headless host
-possible later (§10.5).
+**The host core imports nothing from Electron** (`BrowserWindow`, `Notification`,
+`safeStorage`, `powerSaveBlocker`, `app`), enforced by a test. Those reach it
+through a supervisor interface that Electron main implements, which is what lets
+the host move into its own process in Phase B and run headless later (§10.5).
 
 ### 7.4 Projections and cursors
 
-The run files and chat history stay authoritative. The service maintains a
-**projection** per conversation that clients read:
+Engines' output is ingested into the host store as events: `DeliveryRunner`'s
+`DeliveryEvent`s and `AgentChat`'s parts become conversation events in the same
+transaction as their projection (D13). The first version of this plan kept the
+run files authoritative and projected over them; T3 Code's design, and the
+fold-then-slice and in-place compaction problems below, argue for one
+transactional store. Once ingestion covers a route, the runner stops writing
+`<key>.events.jsonl` for it and keeps only its `<key>.json` launch receipt, so
+there is one copy. Existing run files are imported lazily when an old
+conversation is opened. Clients read **projections**:
 
 - **A change cursor, not an array index.** Each committed change to the projection
   (item created, item updated, attention opened or closed, turn ended) gets a
   per-conversation `rev`. A reader asking "after rev N" gets every change since,
   including updates to old items. This fixes the `events(after)` fold-then-slice
-  behaviour for remote readers.
+  behaviour for every reader.
 - **Snapshot plus tail, atomically:**
   - `open(conversation, afterRev?)` returns either the tail since `afterRev`, or a
     checkpointed snapshot at `rev N` with the tail after it.
@@ -543,11 +706,18 @@ The run files and chat history stay authoritative. The service maintains a
   ephemeral `append` frames, coalesced to about 250 ms. The committed change is the
   settled item. A reconnecting client gets the item's current text, not every
   delta.
-- **Retention is by size and age:** checkpoints plus a bounded tail; old
-  conversations are projected lazily from their sources when opened.
-- **The promise:** lossless replay of committed changes within retention. Not a
-  second permanent copy of every transcript, tool output and delta.
-- **A per-host feed** (conversation summaries, attention) has its own `rev`.
+- **Retention:** the projection is the conversation; the event log keeps a bounded
+  replay window, as T3 Code's does. A cursor older than the window gets `reset`
+  and a snapshot. Large tool output is stored by reference and fetched on demand.
+- **The promise:** lossless replay of committed changes within the window, and the
+  current state of every conversation always.
+- **Per-subscriber budgets.** A subscriber that falls behind by more than a fixed
+  number of items or bytes is sent `reset` instead of an unbounded buffer.
+- **A per-host feed** (conversation summaries, attention) has its own `rev`. Like
+  T3 Code's shell snapshot it may be partial (older conversations load on
+  demand), so a missing row never means deleted.
+- **Stored events stay decodable across upgrades:** event types are versioned and
+  readers skip unknown ones while still advancing the cursor.
 
 ### 7.5 Decisions, attention and audit
 
@@ -583,19 +753,24 @@ The run files and chat history stay authoritative. The service maintains a
 
 - Push gets attention; it **cannot establish that anyone is there.** APNs
   acceptance guarantees neither display, timing nor order.
-- So the wait is an **explicit host setting**, *Wait for my answer when I'm away*:
-  2 min (today's behaviour), 10 min, 1 hour.
-  - It applies only while at least one device with the `approve` grant for that
-    project is paired.
-  - It is capped by what the engine supports.
-- **The phone shows the host's deadline** on the request.
-- **No answer is still a no.**
+- **Protocol routes wait until answered.** For the Claude Agent SDK, the Codex App
+  Server and ACP, the 110-second and 10-minute limits are Ambio's own (§4.1). T3
+  Code holds these engines' requests with no deadline in production (§3.1). So,
+  while at least one device with the `approve` grant for that project is paired, a
+  request on these routes waits until it is answered, the turn is stopped, or the
+  turn ends. The desktop and the phone both show it as waiting, with how long.
+- **Print-mode routes keep a bound,** because the CLI's own tool-call timeout ends
+  the wait whatever Ambio does. The phone shows that deadline, and no answer is
+  still a no.
+- **With no approving device paired,** today's behaviour stays: no answer within
+  110 seconds is a no.
+- **A host restart ends pending requests** as refused, like T3 Code's
+  `pendingRequestsSurviveRestart: false`, and the turn is shown as interrupted.
 - **Needs work in two places:**
-  - archd's `permissionWaitMax` (10 min) and the runner's HTTP timeouts must move
-    together.
-  - Each engine must be qualified: whether Claude Agent SDK `canUseTool`, Codex App
-    Server approvals and ACP permission requests can be held that long without
-    their own timeout or keep-alive failing.
+  - archd's desk accepts an open-ended wait for protocol routes, cancelled when the
+    turn ends, as it already is for questions.
+  - The wait stops being one HTTP request held open: the host opens the request,
+    then waits on the desk's broadcast for the decision.
 
 ### 7.7 Authorization by effective capability
 
@@ -604,9 +779,12 @@ A device's (later a member's) grant is checked against what the command will
 
 - **Project allowlist.** A device is granted specific projects. No project means no
   access.
-- **Qualified routes.** For each (client, transport) pair, Ambio knows whether
-  access levels are enforced (§4.2) and what the effective capability of each
-  level is: read only, edit files, run commands, network, Git via shell.
+- **Qualified routes.** Each (client, transport) pair declares a **capability
+  object**, as T3 Code's adapters do: whether access levels are enforced (§4.2)
+  and the effective capability of each level (read only, edit files, run
+  commands, network, Git via shell), plus `canSteer`, `canInterrupt`,
+  `approvalsSurviveRestart` and the approval wait bound. Policy and clients read
+  these, never client names.
   - A device may start or continue a turn only on a route whose effective
     capability is within the device's ceiling.
   - Routes that cannot enforce a lower level (Copilot, Grok Build CLI, Devin,
@@ -630,6 +808,12 @@ A device's (later a member's) grant is checked against what the command will
   - `ceiling: edits`, so a phone can by default start only turns that ask before
     running commands;
   - raising the ceiling is a desktop choice.
+- **Every operation declares its grant** in one table, checked before the handler
+  runs, with a test that fails when an operation has none (T3 Code's
+  `RpcAuthorization.ts`). Authenticating a connection grants nothing by itself.
+- **Said plainly, as T3 Code's `SECURITY.md` does:** a device with `converse` and
+  a `full` ceiling can do whatever the computer's user can. The ceiling is the real
+  boundary, which is why it defaults to `edits`.
 - **User presence:**
   - The slice uses an app-level Face ID check.
   - Before the relay ships, consequential commands (approve, start above `edits`,
@@ -644,6 +828,14 @@ A device's (later a member's) grant is checked against what the command will
     (100.64.0.0/10, and the tailnet IPv6 range). No plain LAN listener; LAN users
     run Tailscale too.
   - Phase C adds one outbound connection to the relay.
+  - The gateway lives in the host core, so it moves with it in Phase B.
+- **Routes are hints, the host key is the identity.** A device keeps every route
+  to a machine (Tailscale address, relay, later LAN) in priority order, prefers
+  direct routes and falls back to the relay, and switches back when a direct route
+  returns, as T3 Code does. Whatever the route, it talks only to the host key it
+  pinned at pairing, so no route is trusted for identity.
+- **Unused devices expire.** A device not seen for 30 days must pair again (T3
+  Code's rule for paired sessions).
 - **Device authentication:**
   - Phases A-B: Tailscale's WireGuard already encrypts and authenticates the
     machines, but not which app or person is talking. The gateway authenticates
@@ -684,6 +876,15 @@ Architecture claims are marked settling until indexing for the turn finishes.
     sleep on AC power, so the phone can **start** work. Off by default.
 - **Updates:** never auto-restart for an update while agents run or devices are
   connected. Defer, and say so in the tray.
+- **After the process split (Phase B):** an Electron update restarts the window
+  without stopping the host when the host's version is unchanged. A host update
+  still waits for agents to finish. Clients and hosts negotiate capabilities at
+  hello rather than assume the same version, because a phone and a computer
+  update at different times.
+- **Unattended host (after Phase C, optional):** the host and archd as a sign-in
+  task without the window, as T3 Code's `t3 service` does on Windows through Task
+  Scheduler ("lock the screen instead of signing out"). Until then, the desktop
+  app in the tray is the host.
 - **Honest limits:** a sleeping or rebooted computer is offline. Interrupted work
   after a restart is shown as interrupted, as the runner does today.
 - **The test matrix** for Phase A on Windows: locked, idle, display off, rebooted,
@@ -700,6 +901,15 @@ Architecture claims are marked settling until indexing for the turn finishes.
 WebRTC is not planned: signaling, ICE and a TURN relay for chat-sized traffic
 gain nothing over the relay.
 
+**A tunnel per machine, T3 Connect's design, was considered and rejected.** It
+needs no protocol work: each host runs `cloudflared` and clients use HTTPS to a
+per-machine hostname. But Cloudflare's edge terminates TLS, so every session
+would be readable there, and Ambio's privacy page promises that code, file names,
+paths and project names never leave the machine. It also costs a managed tunnel
+and hostname per machine. The Noise relay costs protocol work once and keeps the
+promise. A plain LAN listener, which T3 Code allows over HTTP, waits until Noise
+makes any route safe.
+
 ### 7.12 The relay (Phase C)
 
 - **Core:** a TypeScript package (`relay/`) with adapters for Cloudflare Workers +
@@ -709,7 +919,10 @@ gain nothing over the relay.
     (a key list signed by the host);
   - forwards opaque frames;
   - tracks online state and last seen;
-  - stores no content and no history.
+  - forwards push requests the host composes (§8.4) to APNs;
+  - stores no content, no history and no per-conversation activity rows. T3
+    Code's relay keeps activity rows with titles to decide alerts; Ambio's host
+    decides alerts itself.
 - **Push, and what self-hosting can do.** APNs pushes for Ambio's App Store app can
   only be signed with Ambio's own APNs key. The three self-host modes, documented:
   1. Live sessions only, no push.
@@ -742,6 +955,12 @@ gain nothing over the relay.
 | Push or Live Activity content | Encrypted alert payloads; Live Activity fields minimal and disclosed (§8.5) |
 | Weak host key storage | Refuse to enable remote access where `safeStorage` falls back to a weak backend (as ChatGPT credentials already are) |
 | Compromised computer | Out of scope: it runs the agents |
+
+Before the relay ships, this table becomes a `SECURITY.md` section in the shape
+T3 Code uses: each principal (desktop, device, relay, agent, scheduler, later
+member), how it gets in, what it may do, the boundaries a real finding crosses,
+and what is intended rather than a vulnerability (for example, a `full` ceiling
+is a shell).
 
 ### 8.2 Keys and sessions
 
@@ -787,15 +1006,28 @@ gain nothing over the relay.
 
 ### 8.4 Push
 
-- **First version:** generic alerts ("Ambio needs you", "A turn finished") that open
-  the request in the app, where the exact request, scope and deadline are shown and
-  answered.
-- **Rich previews later:**
-  - encrypted payloads with `mutable-content`, decrypted by the Notification Service
-    Extension with the notification key;
-  - only after real-device testing of key access from the extension (locked,
-    after reboot, after updates);
-  - the extension's time budget is for modifying the notification, nothing more.
+- **Push needs the relay.** As in T3 Code, Tailscale alone delivers nothing to a
+  backgrounded app, so Phase A has no push.
+- **The host decides what alerts.** It has the state, so the relay does not need
+  it. Rules taken from T3 Code's `agentActivityAlerts.ts`:
+  - alert on transitions into *needs approval*, *needs an answer*, *finished* and
+    *failed*;
+  - a missing previous state is a replay, not a transition, so reconnects never
+    buzz the phone;
+  - *finished* and *failed* alert only while fresh (2 minutes);
+  - several at once become one alert ("3 agents need you");
+  - per-device preferences for each kind;
+  - muted while the app is in the foreground on that phone.
+- **Text that only the phone can read (Phase C, not later).** The host sends the
+  relay an alert kind, a collapse id and an encrypted payload with
+  `mutable-content`. The Notification Service Extension decrypts the conversation
+  title, project and state with the notification key. If it cannot (no key yet,
+  first unlock after a reboot), the generic text stands: "Ambio needs you", "A
+  turn finished". This is what makes Ambio's notifications as useful as T3 Code's
+  without giving its relay or Apple the titles. Real-device testing of key access
+  from the extension (locked, after reboot, after updates) is part of Phase C's
+  "Done when"; the extension's time budget is for modifying the notification,
+  nothing more.
 - **Lock-screen Approve/Deny later:**
   - `authenticationRequired` means the device unlocks;
   - the action still needs the exact request, its current deadline, a presence
@@ -826,9 +1058,9 @@ phone-to-computer connection:
 > Sessions are end-to-end encrypted with keys created on your devices: the relay
 > cannot read your code, file names, paths, project names or conversations, and
 > stores no content or history. It does see which of your devices talk to which
-> computer, when, and how much, kept for [N] days. Notifications show no content
-> unless you turn previews on; their content is encrypted so that only your phone
-> can read it. Live Activities are different: anything they show passes through
+> computer, when, and how much, and what kind of notification it is forwarding
+> (for example "needs approval"), kept for [N] days. The text of a notification
+> is encrypted so that only your phone can read it. Live Activities are different: anything they show passes through
 > the relay and Apple in a form they can read, so by default they show only which
 > agent is working and its state. You can host the relay yourself. Your coding
 > agents still send content to their own model providers, as described above.
@@ -852,7 +1084,9 @@ opt-in. This needs a DECISIONS row (D2).
 | Crypto | The chosen Noise implementation; libsodium where needed | Phase C |
 | QR, biometrics | expo-camera, expo-local-authentication | |
 | Push | expo-notifications; a Notification Service Extension target later | |
-| Live Activities, widgets | `expo-widgets` (documents iOS Live Activities; needs a development build; its runtime cannot use app state or async work) | Phase E |
+| Live Activities, widgets | `expo-widgets` (documents iOS Live Activities; needs a development build; its runtime cannot use app state or async work). T3 Code ships its Live Activities and widgets on it | Phase E |
+| WebSocket | React Native's built-in first; T3 Code wrote its own native module, so test suspend, resume and network switches on the device in Phase A before relying on it | |
+| Builds | Development, preview and production variants installable side by side, as T3 Code does; iOS 18 minimum (T3 Code's) unless a needed API demands more | |
 | Markdown, diffs | A renderer sharing rules with `AgentMessageContent`; a virtualized diff list | |
 
 **Phase A starts by signing and installing a minimal development build on Max's
@@ -868,6 +1102,19 @@ entitlement problems early.
   Electron imports.
 - `src/shared/remote/` holds protocol types, validators and the projection reducer.
   The desktop and the phone fold the same changes with the same code.
+- `src/shared/remote/client/` is the **client runtime**, modelled on T3 Code's
+  `packages/client-runtime`: the phone uses it from Phase A and the desktop
+  renderer from Phase B, so reconnect behaviour cannot diverge. Its rules:
+  - one owner of retries per host, jittered capped backoff, reset only after the
+    connection stays up;
+  - on foreground or a network change, probe the existing connection; on iOS
+    resume, race a replacement against the probe, because a socket that died
+    while suspended gives no close event;
+  - transport health and data freshness are separate states; a cached projection
+    is readable offline but never shown as live;
+  - commit a cached state and its cursor together, only after an update applies;
+  - reconnection never replays a mutation; idempotency belongs to each operation
+    (§7.3).
 
 ### 9.3 Screens
 
@@ -952,6 +1199,11 @@ request workflow they already use:
 - **A team review queue** of agents' architectural claims, with comments and
   accept or revise.
 - **Exportable evidence** for audits.
+
+**What teams will not pay for,** because T3 Code gives it away: mode ceilings set
+by an administrator (its managed policy), read links to a conversation (guest
+links), and agents working across machines (linked environments). Ambio's
+versions of these can be free too; the paid line is architecture governance.
 - **Later:** shared visibility of sessions on machines owners choose to share,
   handoff, hosted hosts.
 
@@ -968,9 +1220,11 @@ org's control, in a separate teams privacy policy.
 
 ### 10.5 Hosted hosts
 
-Because the service has no Electron dependency in its core (§7.3), a headless Ambio
-host (archd + service + gateway, no window) can later run in a container: for "my
-laptop is asleep", team runners and CI. Nothing is built for it now.
+After Phase B the host is already its own process (§7.2), so a headless Ambio host
+(archd + `ambio-host`, no window) can run in a container: for "my laptop is
+asleep", team runners and CI. T3 Code's `t3 up` on any server is the precedent,
+and it is central to how its users work remotely. Nothing beyond the process
+split is built for it now.
 
 ---
 
@@ -983,11 +1237,13 @@ working with agents and will be revised after Phase A. Items that edit
 
 ### Phase 0: decisions and accounts (days)
 
-- Decide D1-D7, D11 (§12). Record DECISIONS rows.
+- Decide D1-D7, D11-D13 (§12). Record DECISIONS rows.
 - 👤 Apple Developer Program (`apple-developer`), an Expo account, Tailscale on the
   computer and phone.
-- Use Happier for a day on the same machine, as a baseline for the generic
-  remote loop. Note what it does better and worse; feed the notes into Phase A.
+- Use **T3 Code's iOS app** against the same Windows machine and a real project
+  for a few days, over Tailscale, as the baseline for the generic remote loop
+  (Happier for an hour if time allows). Note what it does better and worse, and
+  what Max misses that only Ambio could show; feed the notes into Phase A.
 
 ### Phase A: the vertical slice (2-3 weeks; dogfood)
 
@@ -1000,11 +1256,15 @@ Scope:
 - Tailscale only.
 - No relay, no push, no Live Activities.
 
-1. `remote-slice-service`: a `ConversationService` in main with command records,
-   for `send` (new and follow-up), `stop` and `decide`/`answer`, and the
-   conversation projection with `rev` cursors for Claude Code runs.
-   - The desktop renderer is not migrated yet; it keeps working as today, and the
-     service reads the same run files.
+1. `remote-slice-service`: the host core (`host/`, no Electron imports, enforced
+   by a test), loaded by Electron main for now, with the host store (events,
+   projections, receipts, outbox in one transaction), for `send` (new and
+   follow-up), `stop` and `decide`/`answer` on Claude Code, with `rev` cursors.
+   - The desktop renderer is not migrated yet. Claude Code runs started from the
+     phone are ingested into the store; the desktop keeps reading run files, which
+     the runner still writes for every route until Phase B.
+   - Claude Code approvals wait until answered while an approving device is
+     paired (§7.6).
    - The desk gains `decidedBy`.
    - Durable remote audit.
 2. `remote-slice-gateway`: the Tailscale-bound listener, QR pairing in Settings →
@@ -1025,59 +1285,70 @@ the app and reads each turn's architecture claim. The CI journey proves no
 duplicate sends, no lost events, ceiling refusals and revocation. Then
 re-estimate everything after this phase.
 
-### Phase B: one service for every client and the desktop (2-3 weeks)
+### Phase B: one host for every client and the desktop (3-4 weeks)
 
 5. `conversation-service` (absorbs `agent-run-event-contract`):
-   - every client and Ambio chat on the service and projection;
+   - every client and Ambio chat ingested into the store and on the service;
+     run files reduced to launch receipts;
    - teams and resumes call it;
-   - effective-capability profiles for every route (§4.2, §7.7).
-6. `agent-preferences-in-main` and `message-queue-in-main`: preferences and the
-   queue as command records; policy rechecked at dispatch.
-7. `renderer-on-conversation-service`: the desktop panel subscribes to projections
-   and sends commands; no renderer code composes turns.
-8. `attention-center`: notifications from main for every client; the badge.
+   - capability objects for every route (§4.2, §7.7).
+6. `agent-preferences-in-host` and `message-queue-in-host`: preferences as host
+   settings and the queue as commands; policy rechecked at dispatch.
+7. `host-process`: the host core moves into `ambio-host`, a Node process that
+   Electron main spawns, restarts with backoff and serves Electron-only
+   capabilities to (§7.2); a loopback protocol listener with a token.
+8. `renderer-on-host-protocol`: the desktop panel uses the shared client runtime
+   over the loopback protocol, exactly as the phone does; no renderer code
+   composes turns, and the `agent:*` IPC handlers are deleted.
+9. `attention-center`: attention in the host, desktop notifications through main,
+   the badge.
 
 **Done when:**
 
-- The desktop runs entirely on the service with the existing journeys passing.
+- The desktop runs entirely on the host with the existing journeys passing.
+- Killing the renderer, or Electron main, leaves running turns running; the
+  desktop reattaches when it restarts.
 - A queued message dispatches with the panel closed.
 - A background CLI run that finishes or asks permission notifies.
 - The phone can use every qualified route its ceiling allows.
 
 ### Phase C: relay, end-to-end sessions, push (2-3 weeks)
 
-9. `remote-noise`: the Noise spike and implementation, test vectors, and the
-   independent review booked.
-10. `remote-relay`: the relay core, Cloudflare and Node adapters, quotas, a metered
-    pilot, published metadata retention, self-host modes.
-11. `remote-push`: generic alerts through the relay; the away-wait setting with
-    archd and engine qualification (§7.6); presence signatures for consequential
-    commands.
-12. An external TestFlight beta review.
+10. `remote-noise`: the Noise spike and implementation, test vectors, and the
+    independent review booked.
+11. `remote-relay`: the relay core, Cloudflare and Node adapters, quotas, a metered
+    pilot, published metadata retention, self-host modes; devices keep several
+    routes per machine and fall back to the relay (§7.8).
+12. `remote-push`: alerts decided by the host with T3 Code's transition rules,
+    text encrypted for the Notification Service Extension with a generic fallback
+    (§8.4); the open-ended wait for protocol routes (§7.6); presence signatures
+    for consequential commands.
+13. An external TestFlight beta review.
 
 **Done when:**
 
 - Without Tailscale, on cellular, the app reaches the computer through the relay.
-- A finished or waiting turn produces a notification that opens the request.
-- Inspecting the relay's storage shows no content.
+- A finished or waiting turn produces a notification, showing its conversation
+  title on Max's locked phone, that opens the request.
+- Inspecting the relay's storage and logs shows no content and no titles.
 - The metered pilot gives a real cost per active user.
 
 ### Phase D: judging the work (2 weeks)
 
-13. `mobile-review`: Tier 2 (§5.3) with turn-bound evidence and revision checks.
+14. `mobile-review`: Tier 2 (§5.3) with turn-bound evidence and revision checks.
 
 **Done when:** a proposal is approved and a worktree run reviewed and finished
 entirely from the phone.
 
 ### Phase E: ambient iOS, iPad, Android (2-3 weeks)
 
-14. `mobile-ambient`: rich notification previews, lock-screen Approve/Deny (§8.4),
-    Live Activities (§8.5), widgets, App Intents, the share extension.
-15. `mobile-ipad-android`.
+15. `mobile-ambient`: lock-screen Approve/Deny (§8.4), Live Activities (§8.5),
+    widgets, App Intents, the share extension.
+16. `mobile-ipad-android`.
 
 ### Phase F: public release (1 week plus review)
 
-16. `mobile-app-store-launch`: privacy labels, export compliance, the demo host for
+17. `mobile-app-store-launch`: privacy labels, export compliance, the demo host for
     App Review, 4.2.7 notes, the support page, PRIVACY.md live.
 
 ### Later: teams (private repository)
@@ -1097,11 +1368,13 @@ routed approvals, review queue and PR checks, audit, billing, hosted hosts.
 | D4 | Hosted relay access | Free capped beta for personal use, no account; quotas; reassess after the metered pilot |
 | D5 | Where the app lives, and its licence | `mobile/` here, MPL |
 | D6 | Phone permissions | Project allowlist; `read + converse + approve`; ceiling `edits` by default, raised only on the desktop; unqualified routes count as full; presence signatures for consequential commands |
-| D7 | Waiting when away | Host setting 2 min / 10 min / 1 h, only with an approving device paired, capped by the engine; no answer is a no; deadline shown on the phone |
+| D7 | Waiting when away | With an approving device paired, protocol routes (Claude Agent SDK, Codex App Server, ACP) wait until answered, stopped or the turn ends, as T3 Code does; print-mode routes keep their CLI's bound with the deadline shown; with no approving device, today's 110 s; a host restart refuses pending requests |
 | D8 | Teams encryption | Hybrid (§10.4), when teams starts |
 | D9 | Map viewer on the phone | Not before Phase E; measure the two options on Kohler |
 | D10 | Live Activity content | Agent and state only; names opt-in with disclosure |
 | D11 | The slice's engine | Claude Code (four enforced levels, questions through the desk). Native Codex is the alternative (Ask me and Full access only) |
+| D12 | Where conversations are hosted | A host core with no Electron imports from the slice on, moved in Phase B into `ambio-host`, a Node process Electron main supervises; the renderer and phones use one protocol, no IPC side door (T3 Code's shape). Alternative: keep it inside Electron main for good, which is less work but keeps two entry points and ties agents to the window process |
+| D13 | Who owns the transcript | The host store (events, projections, receipts, outbox in one SQLite transaction), with run files reduced to launch receipts. Alternative: the first version's projection over run files, which keeps two places that describe a conversation |
 
 ---
 
@@ -1111,8 +1384,10 @@ routed approvals, review queue and PR checks, audit, billing, hosted hosts.
 |---|---|---|---|
 | A phone starts or approves more than its holder should | Medium | High | Effective-capability ceilings, qualified routes, policy rechecked at dispatch, presence signatures |
 | Duplicate or lost commands on flaky networks | High | High | Command records, fingerprints, serialization, unknown-outcome reporting |
-| Engines time out long approval waits | Medium | Medium | Qualify per engine; show the host deadline |
-| App Review classifies the app under 4.2.7 | Low-Medium | High | Early external TestFlight review, native structured API, demo host, review notes |
+| Engines time out long approval waits | Low (protocol routes, given T3 Code's production use); Medium (print-mode) | Medium | Open-ended waits only on protocol routes; print-mode deadlines shown |
+| T3 Code makes Ambio's phone app look like a lesser copy | High | High | Do not compete on breadth; lead with the architecture claim, review against work orders, and notifications whose text only the phone can read; use T3 Code as the Phase 0 baseline |
+| The host process split (Phase B) destabilizes the desktop | Medium | High | The host core has no Electron imports from day one, so the split is wiring; move it with the journeys green; supervisor restarts with backoff |
+| App Review classifies the app under 4.2.7 | Low (T3 Code's app is approved) | High | Early external TestFlight review, native structured API, demo host, review notes |
 | Phase B cutover breaks desktop journeys | Medium | High | Slice first proves the service; migrate one responsibility at a time with the journeys green |
 | Native pieces (Secure Enclave signing, notification extension) awkward without a Mac | Medium | Medium | Signed build in week one; small native modules; borrow a Mac or a cloud Mac for a hard day |
 | Crypto mistakes | Low | Very high | Maintained Noise implementation, vectors, independent review before the public relay |
@@ -1197,17 +1472,27 @@ export interface Attention {
 export interface ReviewRef { checkout: string; fromRevision: string; toRevision: string; historyId: string; architectureChangeIds: string[]; settling: boolean }
 ```
 
-### 14.3 Command record
+### 14.3 Command receipt and outbox
 
 ```ts
-export interface CommandRecord {
+// host/store: written in the same transaction as the events the command produced
+export interface CommandReceipt {
   principal: Principal; requestId: string; fingerprint: string
   op: Op; workspaceId: string; conversationId?: string
-  state: 'accepted' | 'work-order-saved' | 'checkout-ready' | 'claimed' | 'launching' | 'launched' | 'done' | 'failed' | 'unknown'
-  workOrderId?: string; turnId?: string; runKey?: string
+  outcome: 'accepted' | 'rejected' | 'conflict'        // intent committed, not side effects finished
   result?: unknown; error?: { code: ErrorCode; message: string }
-  createdAt: number; updatedAt: number
+  createdAt: number
 }
+
+export interface OutboxEffect {
+  id: string; lane: string                            // e.g. the conversation; effects on a lane run in order
+  kind: 'save-work-order' | 'prepare-checkout' | 'launch' | 'steer' | 'stop' | 'open-desk-request' | 'decide' | 'push'
+  input: unknown; idempotencyKey: string
+  state: 'pending' | 'running' | 'done' | 'failed' | 'retired'   // retired: tied to an engine process that is gone
+  attempts: number; createdAt: number; updatedAt: number
+}
+// The effect worker reports each result as a command (for example `launch.started`, `launch.unknown`),
+// so every step of a turn start is an event, and recovery reads state, not memory.
 ```
 
 ### 14.4 Device record, QR and principal
@@ -1222,8 +1507,9 @@ export interface DeviceRecord {
   pairedAt: number; lastSeenAt?: number; revokedAt?: number
 }
 
-// QR payload, never logged; secret consumed on first use:
-// ambio://pair?v=1&h=<hostId>&ik=<host Ed25519 pub>&nk=<host X25519 pub>&s=<32-byte one-time secret>&e=<expiry>&n=<host name>[&r=<relay url>]
+// QR payload, never logged; secret consumed on first use. The secret rides in the
+// fragment, as in T3 Code's hosted pairing links, so it never reaches a server if the link is opened on the web:
+// ambio://pair?v=1&h=<hostId>&ik=<host Ed25519 pub>&nk=<host X25519 pub>&e=<expiry>&n=<host name>[&r=<relay url>]#s=<32-byte one-time secret>
 
 export type Principal =
   | { kind: 'desktop' }
@@ -1237,15 +1523,22 @@ export type Principal =
 
 | Path | What |
 |---|---|
-| `electron/conversations/conversationService.ts` | Commands, routing to engines, queue |
-| `electron/conversations/commands.ts` | Command records and recovery |
-| `electron/conversations/projection.ts` | Projections, `rev` cursors, checkpoints |
-| `electron/conversations/policy.ts` | Effective-capability profiles and checks |
-| `electron/conversations/attention.ts` | Attention center, notifications |
-| `electron/remote/gateway.ts`, `pairing.ts`, `devices.ts`, `audit.ts`, `relayLink.ts` | Gateway |
+| `host/conversations/conversationService.ts` | Commands, deciding events without I/O, queue |
+| `host/store/` | SQLite store: events, projections, receipts, outbox, replay window, migrations |
+| `host/effects/` | Effect worker and one effect per kind (work order, checkout, launch, desk, push) |
+| `host/conversations/ingest.ts` | Engine output to events (`DeliveryRunner`, `AgentChat`) |
+| `host/policy/` | Route capability objects, grants, the per-operation authorization table |
+| `host/attention.ts` | Attention center and push decisions |
+| `host/remote/gateway.ts`, `pairing.ts`, `devices.ts`, `audit.ts`, `relayLink.ts` | Gateway |
+| `host/protocol/loopback.ts` | The desktop's listener (Phase B) |
+| `host/main.ts` | The `ambio-host` entry (Phase B); in Phase A, main imports the core directly |
+| `host/supervisor.ts` | The interface Electron-only capabilities come through |
+| `electron/hostSupervisor.ts` | Spawns and restarts `ambio-host`; implements notifications, keep-awake, `safeStorage` (Phase B) |
 | `electron/hostLifecycle.ts` | Tray, keep awake, update deferral |
+| `DeliveryRunner`, `AgentChat`, engines | Move from `electron/` to `host/engines/` in Phase B; they already import nothing from Electron |
 | `archd-go/internal/api/agent_permission.go` | `decidedBy`, request hash, configurable maximum wait |
 | `src/shared/remote/*` | Protocol, changes, reducer, validators, later Noise |
+| `src/shared/remote/client/*` | The client runtime the phone and (Phase B) the renderer share (§9.2) |
 | `src/renderer/screens/Devices.tsx` | Settings → Devices |
 | `relay/` | Relay core and adapters |
 | `mobile/` | The Expo app |
@@ -1265,6 +1558,15 @@ before App Review.
 - Grok Build (formerly Cursor): [rename announcement](https://forum.cursor.com/t/cursor-is-now-grok-build/179623/1),
   [iOS docs](https://docs.grok.com/build/agents-window/cloud-agent/mobile)
 - Claude Ship: [code.claude.com/docs/en/claude-ship](https://code.claude.com/docs/en/claude-ship)
+- T3 Code, source read at commit 276d1ee5: [github.com/pingdotgg/t3code](https://github.com/pingdotgg/t3code)
+  (`docs/internals/01_architecture.md`, `04_environment-auth.md`, `05_remote.md`,
+  `06_t3-connect.md`, `09_connection-runtime.md`; `SECURITY.md`;
+  `docs/user/remote-access.md`, `mobile-notifications.md`, `background-service.md`,
+  `permission-modes.md`, `faq.md`; `apps/desktop/src/backend/DesktopBackendManager.ts`;
+  `apps/server/src/orchestration-v2/Adapters/ClaudeAdapterV2.ts`, `LiveStreamBudget.ts`;
+  `infra/relay/src/agentActivity/agentActivityAlerts.ts`, `agentActivityPayloads.ts`;
+  `apps/mobile/package.json`, `apps/mobile/src/features/cloud/dpop.ts`),
+  [App Store listing](https://apps.apple.com/us/app/t3-code-remote-claude-more/id6787819824)
 - Happy: [github.com/slopus/happy](https://github.com/slopus/happy)
 - Happier: [github.com/happier-dev/happier](https://github.com/happier-dev/happier),
   [encryption](https://docs.happier.dev/security/encryption)
@@ -1353,3 +1655,50 @@ made it.
 - No finding was rejected outright. Where the reviewer's recommendation conflicted
   with the plan's principles (no throwaway work, one authority per fact), the
   recommendation was reshaped as above rather than taken as given.
+
+### 16.1 Second revision: T3 Code
+
+Max asked for the plan to weigh how T3 Code handles remote sessions, since it
+runs the same agents and has an iOS app. Its source was read at 276d1ee5 (§3.1,
+§15). Its design was taken as evidence from a system in production, not as
+instructions; where it conflicts with Ambio's privacy promise or product rules,
+Ambio's rules win.
+
+**Changed because of it:**
+
+- **Host process (D12).** The first version put the service in Electron main with
+  IPC for the desktop and a gateway for devices, and called a headless host
+  "later". T3 Code shows the stronger shape: a separate server the desktop
+  supervises, with one boundary for every client. The slice now builds an
+  Electron-free host core; Phase B moves it into `ambio-host` and puts the
+  renderer on the same protocol. Phase B grows by about a week.
+- **Transcript authority (D13).** The first revision kept run files
+  authoritative, partly at the first reviewer's urging not to copy history. T3
+  Code ingests provider output into one transactional store, and Ambio's own run
+  files have fold-then-slice and in-place compaction problems. The host store is
+  now the authority; run files shrink to launch receipts. There is still one copy.
+- **Command records** became T3 Code's receipt and outbox pattern, replacing a
+  hand-written nine-state machine (§7.3, §14.3).
+- **Approval waits (D7).** The "qualify each engine" question is answered: T3
+  Code waits on the Claude Agent SDK and Codex App Server with no deadline. The
+  110 s and 10 min limits on those routes are Ambio's own. Protocol routes now
+  wait until answered while an approving device is paired.
+- **Push** moved from "generic first, rich later" to text the phone decrypts in
+  Phase C, using T3 Code's transition rules but deciding alerts on the host, so
+  the relay never sees titles (§8.4).
+- **Smaller adoptions:** capability objects per route, a per-operation
+  authorization table, a shared client runtime with T3 Code's reconnect rules,
+  several routes per machine, 30-day device expiry, the pairing secret in the URL
+  fragment, side-by-side build variants, a `SECURITY.md` in its shape.
+- **Product:** T3 Code joins the landscape as the closest competitor and replaces
+  Happier as the Phase 0 baseline. Teams will not pay for what it gives away
+  (mode ceilings, guest links, linked machines). App Store risk is lower given
+  its approved listing.
+
+**Not taken from it:**
+
+- Cloudflare Tunnel as the remote route, plain HTTP on the LAN, and titles in
+  push or relay storage: each would break PRIVACY.md's promise.
+- A default full-scope grant: the phone keeps the `edits` ceiling.
+- Its breadth on the phone (terminals, device and browser streaming, linked
+  machines, thread moves).
