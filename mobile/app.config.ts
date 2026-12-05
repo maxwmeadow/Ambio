@@ -39,7 +39,11 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   },
   web: { favicon: './assets/favicon.png' },
   plugins: [
+    'expo-router',
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
+    // The camera reads the pairing QR code; nothing is recorded.
+    ['expo-camera', { cameraPermission: 'Ambio uses the camera to read the pairing code your computer shows.', microphonePermission: false, recordAudioAndroid: false }],
+    'expo-secure-store',
   ],
   extra: { eas: { projectId: EAS_PROJECT_ID } },
 })

@@ -1,6 +1,9 @@
 # Ambio mobile
 
-The Expo app for remote agent sessions with Ambio on your computer. See
+The Expo app for remote agent sessions with Ambio on your computer: pair
+with the computer by QR code, start and follow Claude Code conversations,
+answer an agent's permission requests and questions, and stop a turn. It
+reaches the computer over Tailscale, so both need to be on your tailnet. See
 [AGENTS.md](AGENTS.md) for how it is put together and
 [../docs/REMOTE_AND_MOBILE_PLAN.md](../docs/REMOTE_AND_MOBILE_PLAN.md) for the plan.
 

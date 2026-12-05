@@ -1,0 +1,123 @@
+/**
+ * The phone's one connection to its paired computer, shared by every screen.
+ * What pairing returned (the pinned host, this device's id, the routes) is kept
+ * in the Keychain; the RemoteClient reconnects by itself and resubscribes from
+ * its cursors (src/shared/remote/client/remoteClient.ts).
+ */
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { AppState } from 'react-native'
+import * as SecureStore from 'expo-secure-store'
+import Constants from 'expo-constants'
+import {
+  RemoteClient, pairWithHost,
+  type ClientPlatform, type ConnectionStatus, type ConversationView, type FeedView, type PairedHost,
+} from '@shared/remote/client/remoteClient.ts'
+import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
+import { createPlatform } from './platform'
+
+const PAIRED_ITEM = 'ambio.paired-host'
+const keychain: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
+
+interface Paired extends PairedHost { grants: DeviceGrantsView }
+
+interface Connection {
+  /** Still reading the Keychain. */
+  loading: boolean
+  paired?: Paired
+  status: ConnectionStatus
+  client?: RemoteClient
+  pair(link: PairingLink): Promise<void>
+  forget(): Promise<void>
+}
+
+const ConnectionContext = createContext<Connection | undefined>(undefined)
+
+export function ConnectionProvider({ children }: { children: ReactNode }) {
+  const [platform, setPlatform] = useState<ClientPlatform>()
+  const [paired, setPaired] = useState<Paired>()
+  const [loading, setLoading] = useState(true)
+  const [client, setClient] = useState<RemoteClient>()
+  const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
+
+  useEffect(() => {
+    void (async () => {
+      const next = await createPlatform()
+      setPlatform(next)
+      const stored = await SecureStore.getItemAsync(PAIRED_ITEM, keychain)
+      if (stored) { try { setPaired(JSON.parse(stored) as Paired) } catch { /* pair again */ } }
+      setLoading(false)
+    })()
+  }, [])
+
+  useEffect(() => {
+    if (!platform || !paired) return
+    const next = new RemoteClient(platform, paired)
+    const off = next.onStatus(current => {
+      setStatus(current)
+      if (current.kind === 'online') setPaired(previous => previous ? { ...previous, grants: current.grants } : previous)
+    })
+    next.connect()
+    setClient(next)
+    // Back in the foreground: check the connection now rather than at the next heartbeat.
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
+    return () => { foreground.remove(); off(); next.close(); setClient(undefined) }
+  }, [platform, paired?.deviceId, paired?.host.id])
+
+  const pair = useCallback(async (link: PairingLink) => {
+    if (!platform) throw new Error('The app is still starting.')
+    const name = Constants.deviceName ?? 'iPhone'
+    const result = await pairWithHost(platform, link, name)
+    await SecureStore.setItemAsync(PAIRED_ITEM, JSON.stringify(result), keychain)
+    setPaired(result)
+  }, [platform])
+
+  const forget = useCallback(async () => {
+    await SecureStore.deleteItemAsync(PAIRED_ITEM, keychain)
+    setPaired(undefined)
+    setStatus({ kind: 'offline' })
+  }, [])
+
+  const value = useMemo(() => ({ loading, paired, status, client, pair, forget }), [loading, paired, status, client, pair, forget])
+  return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
+}
+
+export function useConnection(): Connection {
+  const value = useContext(ConnectionContext)
+  if (!value) throw new Error('useConnection outside ConnectionProvider')
+  return value
+}
+
+export function useFeed(): FeedView {
+  const { client } = useConnection()
+  const [view, setView] = useState<FeedView>({ conversations: [], stale: true })
+  useEffect(() => client?.followFeed(setView), [client])
+  return view
+}
+
+export function useConversation(workspaceId: string, conversationId: string): ConversationView {
+  const { client } = useConnection()
+  const [view, setView] = useState<ConversationView>({ stale: true })
+  useEffect(() => client?.followConversation(workspaceId, conversationId, setView), [client, workspaceId, conversationId])
+  return view
+}
+
+/** A request whose result or error the screen shows. A new request id each time: the user asked again. */
+export function useRequest() {
+  const { client } = useConnection()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const run = useCallback(async <T,>(op: string, args: unknown): Promise<T | undefined> => {
+    if (!client) { setError('Not connected to your computer.'); return undefined }
+    setBusy(true)
+    setError('')
+    try {
+      return await client.request(op, args) as T
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : String(failure))
+      return undefined
+    } finally {
+      setBusy(false)
+    }
+  }, [client])
+  return { run, busy, error, clearError: () => setError('') }
+}
