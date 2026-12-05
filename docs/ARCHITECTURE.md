@@ -603,6 +603,29 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
+The **host core** (`host/`) will own conversations for every client
+(docs/REMOTE_AND_MOBILE_PLAN.md §7.3). It imports nothing from Electron,
+directly or indirectly (`host/boundary.test.mjs`), so it can move into its own
+process later. `HostStore` (`host/store/`) is one SQLite database through
+`node:sqlite`. It holds each conversation's committed changes, numbered by a
+per-conversation `rev`, in a bounded replay window. It also holds the
+conversation's current state in tables (summary, turns, items, open
+attention), command receipts keyed by principal and request id, and the
+outbox. `ConversationService` passes every command, engine report and effect
+result to the pure deciders in `host/conversations/decide.ts`, then commits
+what they return in one transaction, with the receipt and any new effects.
+Because the deciders do no I/O and the store is synchronous, commands never
+interleave. `EffectWorker` (`host/effects/`) runs effects one at a time per
+conversation and reports each result back through the service. On startup it
+retires effects that touch an agent and were cut off: a launch that may have
+reached the agent ends its turn as `unknown`, and is never sent again. It
+reruns other cut-off effects under their idempotency keys, and ends turns
+whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
+which returns the changes since a cursor, or a snapshot when the cursor is
+outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
+the same state as the store's snapshot, and a test checks it. Nothing loads
+the host yet: Electron 31 has no `node:sqlite` (`release-electron-upgrade`).
+
 The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
 in the cloud; it is not part of the desktop package. It bundles code from
 `src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that

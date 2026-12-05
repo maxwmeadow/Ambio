@@ -644,7 +644,9 @@ The service owns coordination for every conversation:
   turn starts.
 
 **The host store** (`~/.ambio/host/host.sqlite`, through `node:sqlite`; not archd,
-whose databases belong to projects). The design follows T3 Code's orchestrator
+whose databases belong to projects). Electron 31's Node has no `node:sqlite`, so
+loading the host in Electron main waits on the Electron upgrade (WORK.md
+`release-electron-upgrade`); Electron 45 has it. The design follows T3 Code's orchestrator
 (§3.1), which has carried this load in production:
 
 - **Commands are serialized per conversation.** For each command the service

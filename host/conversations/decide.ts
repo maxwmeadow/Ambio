@@ -1,0 +1,237 @@
+/**
+ * What each command and report does to a conversation, decided from current
+ * state without I/O (docs/REMOTE_AND_MOBILE_PLAN.md §7.3). The service commits
+ * the result in one transaction; the effect worker carries out the effects and
+ * reports back, and those reports come through here too, so every step of a
+ * turn is a recorded change.
+ */
+import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
+import type { AgentFailure } from '../../src/shared/agentFailure.ts'
+import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
+import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnMode, TurnOutcome } from '../../src/shared/remote/changes.ts'
+import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
+
+/** What a principal can ask for. */
+export type HostCommand =
+  | {
+    op: 'send'; workspaceId: string
+    /** Absent: start a new conversation. */
+    conversationId?: string
+    text: string; mode: TurnMode; client: string
+    model?: string; thinking?: string; access?: AgentAccess
+    /** What the route will actually be able to do; the gateway checks it against the principal's ceiling. */
+    effective: EffectiveCapability
+    where?: 'here' | 'worktree'
+  }
+  | { op: 'stop'; conversationId: string }
+  | { op: 'decide'; conversationId: string; attentionId: string; allow: boolean; requestHash?: string }
+  | { op: 'answer'; conversationId: string; attentionId: string; answers: Record<string, string> }
+
+/** What an engine reports about a turn it is running. Ingest turns engine output into these. */
+export type EngineReport =
+  | { kind: 'engine.started'; conversationId: string; turnId: string }
+  | { kind: 'engine.item'; conversationId: string; turnId: string; item: TurnItem }
+  | { kind: 'engine.attention'; conversationId: string; attention: Attention }
+  | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
+  | {
+    kind: 'engine.ended'; conversationId: string; turnId: string; outcome: TurnOutcome
+    answer?: string; failure?: AgentFailure; usage?: DeliveryUsage; detail?: string
+  }
+
+/** How an effect went. `unknown`: it may have happened (an engine may have received the request). */
+export type EffectOutcome =
+  | { status: 'done'; result?: unknown }
+  | { status: 'failed'; error: string }
+  | { status: 'unknown'; detail: string }
+
+/** What a conversation looks like to the decider. */
+export interface DecisionState {
+  summary: ConversationSummary
+  attention: Attention[]
+}
+
+export interface EffectIntent {
+  kind: EffectKind
+  input: EffectInput
+  /** Unique for the effect's purpose, so committing the same intent twice queues it once. */
+  idempotencyKey: string
+}
+
+/** Every effect knows its conversation and turn. */
+export interface EffectInput {
+  workspaceId: string
+  conversationId: string
+  turnId?: string
+  [key: string]: unknown
+}
+
+export interface Decision {
+  /** Set when a command opens a new conversation. */
+  conversationId?: string
+  changes: ConversationChange[]
+  effects: EffectIntent[]
+  result?: unknown
+  error?: { code: ErrorCode; message: string; outcome: 'rejected' | 'conflict' }
+}
+
+export interface DecideContext {
+  now: number
+  newId: (prefix: string) => string
+  by: Principal
+  /** The command's own id, recorded on the turn it starts. */
+  commandId: string
+}
+
+const refuse = (code: ErrorCode, message: string, outcome: 'rejected' | 'conflict' = 'rejected'): Decision =>
+  ({ changes: [], effects: [], error: { code, message, outcome } })
+
+const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial<Extract<ConversationChange, { kind: 'turn.ended' }>> = {}, attention: Attention[] = []): ConversationChange[] => [
+  ...attention.map(item => ({ kind: 'attention.closed' as const, id: item.id, outcome: 'cancelled' as const, delivered: true })),
+  { kind: 'turn.ended', turnId, at: now, outcome, ...extra },
+  { kind: 'conversation.updated', patch: { status: 'idle', activeTurnId: null, lastOutcome: outcome } },
+]
+
+export function decideCommand(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {
+  switch (command.op) {
+    case 'send': {
+      if (!command.text.trim()) return refuse('invalid', 'The message is empty')
+      if (command.conversationId && !state) return refuse('not-found', 'No such conversation')
+      if (state && state.summary.workspaceId !== command.workspaceId) return refuse('invalid', 'The conversation belongs to another project')
+      if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
+      if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
+      const conversationId = state?.summary.id ?? ctx.newId('conv')
+      const turnId = ctx.newId('turn')
+      const changes: ConversationChange[] = []
+      if (!state) {
+        changes.push({
+          kind: 'conversation.created',
+          summary: { id: conversationId, workspaceId: command.workspaceId, client: command.client, status: 'idle', activeTurnId: null, createdAt: ctx.now, updatedAt: ctx.now },
+        })
+      }
+      changes.push(
+        {
+          kind: 'turn.started', turnId, at: ctx.now, by: ctx.by, commandId: ctx.commandId,
+          request: { text: command.text, mode: command.mode }, route: { client: command.client },
+          ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
+          ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),
+        },
+        { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId } },
+      )
+      const input: EffectInput = {
+        workspaceId: command.workspaceId, conversationId, turnId, text: command.text, mode: command.mode, client: command.client,
+        model: command.model, thinking: command.thinking, access: command.access, where: command.where,
+      }
+      return {
+        conversationId, changes,
+        effects: [{ kind: 'save-work-order', input, idempotencyKey: `${turnId}:save-work-order` }],
+        result: { conversationId, turnId },
+      }
+    }
+    case 'stop': {
+      if (!state) return refuse('not-found', 'No such conversation')
+      const turnId = state.summary.activeTurnId
+      if (!turnId || state.summary.status === 'idle') return refuse('conflict', 'Nothing is running in this conversation', 'conflict')
+      if (state.summary.status === 'stopping') return { changes: [], effects: [], result: { turnId } }
+      return {
+        changes: [{ kind: 'conversation.updated', patch: { status: 'stopping' } }],
+        effects: [{ kind: 'stop', input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId }, idempotencyKey: `${turnId}:stop` }],
+        result: { turnId },
+      }
+    }
+    case 'decide':
+    case 'answer': {
+      if (!state) return refuse('not-found', 'No such conversation')
+      const attention = state.attention.find(item => item.id === command.attentionId)
+      // The first answer wins; a later one, or one for a request already ended, is a conflict.
+      if (!attention) return refuse('conflict', 'That request has already been answered or has ended', 'conflict')
+      const isQuestion = attention.kind === 'question'
+      if (attention.kind !== 'permission' && !isQuestion) return refuse('invalid', 'That item takes no decision')
+      if (command.op === 'decide' && isQuestion) return refuse('invalid', 'A question takes an answer, not a decision')
+      if (command.op === 'answer' && !isQuestion) return refuse('invalid', 'A permission request takes a decision, not an answer')
+      if (command.op === 'decide' && attention.requestHash && command.requestHash !== attention.requestHash) {
+        return refuse('conflict', 'The request changed since it was shown', 'conflict')
+      }
+      const outcome = command.op === 'answer' ? 'answered' as const : command.allow ? 'allowed' as const : 'denied' as const
+      const decision = command.op === 'answer' ? { answers: command.answers } : { allow: command.allow }
+      return {
+        // Recorded here; `delivered` stays false until the engine has it (the effect's result).
+        changes: [{ kind: 'attention.closed', id: attention.id, outcome, by: ctx.by, delivered: false }],
+        effects: [{
+          kind: 'decide',
+          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, ...decision },
+          idempotencyKey: `${attention.id}:decide`,
+        }],
+        result: { outcome },
+      }
+    }
+  }
+}
+
+export function decideReport(state: DecisionState | undefined, report: EngineReport, now: number): Decision {
+  if (!state) return refuse('not-found', 'No such conversation')
+  const { summary } = state
+  const current = (turnId: string) => summary.activeTurnId === turnId && summary.status !== 'idle'
+  switch (report.kind) {
+    case 'engine.started':
+      return { changes: current(report.turnId) && summary.status === 'starting' ? [{ kind: 'conversation.updated', patch: { status: 'running' } }] : [], effects: [] }
+    case 'engine.item':
+      // Late output from a turn that already ended is still the turn's output.
+      return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
+    case 'engine.attention':
+      if (!summary.activeTurnId || summary.status === 'idle') return { changes: [], effects: [] }
+      return { changes: [{ kind: 'attention.opened', attention: report.attention }], effects: [] }
+    case 'engine.attention-closed':
+      if (!state.attention.some(item => item.id === report.attentionId)) return { changes: [], effects: [] }
+      return { changes: [{ kind: 'attention.closed', id: report.attentionId, outcome: report.outcome, delivered: true }], effects: [] }
+    case 'engine.ended': {
+      if (!current(report.turnId)) return { changes: [], effects: [] }
+      const { kind: _kind, conversationId: _conversationId, turnId, outcome, ...extra } = report
+      return { changes: ended(turnId, now, outcome, extra, state.attention), effects: [] }
+    }
+  }
+}
+
+/** What follows when an effect finishes, fails, or is retired after a restart. */
+export function decideEffect(state: DecisionState | undefined, effect: OutboxEffect, outcome: EffectOutcome | { status: 'retired' }, now: number): Decision {
+  if (!state) return { changes: [], effects: [] }
+  const { summary } = state
+  const input = effect.input as EffectInput
+  const turnId = input.turnId
+  const active = !!turnId && summary.activeTurnId === turnId && summary.status !== 'idle'
+  const fail = (result: TurnOutcome, detail: string) => (active ? ended(turnId!, now, result, { detail }, state.attention) : [])
+  switch (effect.kind) {
+    case 'save-work-order':
+    case 'prepare-checkout': {
+      if (!active) return { changes: [], effects: [] }
+      if (outcome.status === 'retired') return { changes: [], effects: [] }
+      if (outcome.status !== 'done') return { changes: fail('launch-failed', outcome.status === 'failed' ? outcome.error : outcome.detail), effects: [] }
+      // Stopped before the agent was started: it never starts.
+      if (summary.status === 'stopping') return { changes: fail('stopped', 'Stopped before the agent started'), effects: [] }
+      return {
+        changes: [],
+        effects: [{ kind: 'launch', input: { ...input, prepared: outcome.result }, idempotencyKey: `${turnId}:launch` }],
+      }
+    }
+    case 'launch': {
+      if (!active) return { changes: [], effects: [] }
+      if (outcome.status === 'done') {
+        return { changes: summary.status === 'starting' ? [{ kind: 'conversation.updated', patch: { status: 'running' } }] : [], effects: [] }
+      }
+      if (outcome.status === 'failed') return { changes: fail('launch-failed', outcome.error), effects: [] }
+      // The agent may have received the request. Never send it again (plan §7.3).
+      const detail = outcome.status === 'unknown' ? outcome.detail : 'Ambio restarted while starting the agent. It may have received the request; check before sending it again.'
+      return { changes: fail('unknown', detail), effects: [] }
+    }
+    case 'stop': {
+      // The engine reports the turn's end. If there was nothing to stop, the stop ends it here.
+      if (active && outcome.status === 'done' && (outcome.result as { ended?: boolean } | undefined)?.ended) return { changes: fail('stopped', 'Stopped'), effects: [] }
+      if (active && outcome.status === 'failed' && summary.status === 'stopping') {
+        return { changes: [{ kind: 'conversation.updated', patch: { status: 'running' } }], effects: [] }
+      }
+      return { changes: [], effects: [] }
+    }
+    default:
+      return { changes: [], effects: [] }
+  }
+}
