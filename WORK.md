@@ -547,6 +547,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-05 `shared-agent-model-catalog` Teams and Message Agent use the same CLI model catalogs, including refreshes from either picker. Teams can refresh a CLI in its model list. (`codex/custom-team-roles`)
 - 2026-12-05 `custom-team-roles` Settings → Teams adds custom roles and edits preset roles. Role messages go to the lead, worker and backups. Lead messages also go to backup leads. (`codex/custom-team-roles`)
 - 2026-12-04 `live-new-file-assignment-race` A file an agent places in a system while archd's watcher is still indexing it now appears there live instead of in Unsorted: the watcher broadcasts the file's membership as stored at broadcast time, and the graph store holds an assignment that arrives before its file. Verified with the medium watcher reproduction. (`claude/live-assignment-race-fix`)
 - 2026-12-03 `readme-screenshots`, `hero-video` Added a download-first README with a hero loop, an unsigned-build warning, a quick start and a 1:14 launch film shot in Ambio on its own repository, from mapping and a sheet sketch to a staged agent build and Review Changes. (`codex/release-readme`)

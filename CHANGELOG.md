@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Teams and the Message Agent sidebar share the same model lists. Refresh
+  models from either picker after updating a CLI or gaining access to models.
 - Settings → Teams lets you create custom roles and edit preset roles. Each
   role's message guides the lead, its assigned agent and its backups. The
   lead and backup leads can also have their own message.

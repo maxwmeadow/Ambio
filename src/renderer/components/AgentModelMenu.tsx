@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ModelOption } from '../../shared/agentDelivery'
+import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
 import { InboxIcon } from './InboxIcon'
 
 /**
@@ -14,18 +15,6 @@ import { InboxIcon } from './InboxIcon'
 const remembered = (key: string): string | null => { try { return localStorage.getItem(`ambio:model:${key}`) } catch { return null } }
 const remember = (key: string, model: string) => { try { localStorage.setItem(`ambio:model:${key}`, model) } catch { /* kept for this session */ } }
 
-const lists = new Map<string, Promise<ModelOption[]>>()
-function hostModels(hostId: string): Promise<ModelOption[]> {
-  if (hostId === 'antigravity-cli' && window.ambio?.agentModels) return window.ambio.agentModels(hostId)
-  let list = lists.get(hostId)
-  if (!list) {
-    list = window.ambio?.agentModels ? window.ambio.agentModels(hostId).catch(() => []) : Promise.resolve([])
-    lists.set(hostId, list)
-    void list.then(found => { if (!found.length) lists.delete(hostId) })
-  }
-  return list
-}
-
 export interface AgentModelChoice {
   options: ModelOption[]
   /** '' is the agent's own default, for an agent Ambio runs. */
@@ -37,17 +26,13 @@ export interface AgentModelChoice {
   refresh?: () => void
   refreshing?: boolean
   refreshError?: string
+  refreshed?: boolean
   set: (model: string) => void
   thinking?: string
   thinkingLevels?: Array<{ id: string; label: string }>
   /** The model's own level; without one the agent keeps its setting until a level is chosen. */
   defaultThinking?: string
   setThinking?: (level: string) => void
-}
-
-function catalogError(error: unknown): string {
-  const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
-  return message || 'Could not refresh Antigravity models.'
 }
 
 export function useAgentModel({ key, hostId, chatOptions, current, context = '', currentThinking, catalogActive = true }: {
@@ -64,43 +49,16 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   /** Only check Antigravity's catalog while this picker is in use. */
   catalogActive?: boolean
 }): AgentModelChoice {
-  const [found, setFound] = useState<ModelOption[]>([])
-  const [loading, setLoading] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [refreshError, setRefreshError] = useState('')
   const [, setVersion] = useState(0)
   const [choice, setChoice] = useState<{ context: string; value: string }>()
   const [thought, setThought] = useState<{ context: string; value: string }>()
   const identity = `${key}:${context}`
   const antigravity = hostId === 'antigravity-cli'
   const shouldLoad = !!hostId && (!antigravity || catalogActive)
-  useEffect(() => {
-    setFound([])
-    setLoading(shouldLoad)
-    setRefreshError('')
-    if (!hostId || !shouldLoad) return
-    let active = true
-    let requested = 0
-    const load = () => {
-      const request = ++requested
-      void hostModels(hostId).then(list => {
-        if (active && request === requested) { setFound(list); setLoading(false); setRefreshError('') }
-      }, error => {
-        if (active && request === requested) { setLoading(false); setRefreshError(catalogError(error)) }
-      })
-    }
-    const unsubscribe = antigravity ? window.ambio?.onAntigravityCatalogChanged?.(load) : undefined
-    load()
-    return () => { active = false; unsubscribe?.() }
-  }, [hostId, antigravity, shouldLoad])
-  const refresh = async () => {
-    setRefreshing(true)
-    setRefreshError('')
-    try { await window.ambio.refreshAntigravityModels() }
-    catch (error) { setRefreshError(catalogError(error)) }
-    finally { setRefreshing(false) }
-  }
-  const options = chatOptions ?? found
+  const catalogs = useAgentModelCatalogs(hostId ? [hostId] : [], shouldLoad)
+  const catalog = hostId ? catalogs[hostId] : undefined
+  const loading = shouldLoad && typeof window.ambio?.agentModels === 'function' && (!catalog || !!catalog.loading)
+  const options = chatOptions ?? catalog?.options ?? []
   const saved = key ? remembered(key) : null
   const normalize = (id: string | null | undefined) => options.find(option => option.id === id || option.aliases?.includes(id ?? ''))?.id
   const explicit = choice?.context === identity ? choice.value : undefined
@@ -114,7 +72,12 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? remembered(`${key}:thinking:${value}`) ?? aliasThinking ?? selected?.defaultThinking
   return {
     options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
-    ...(antigravity ? { refresh, refreshing, refreshError } : {}),
+    ...(hostId && typeof window.ambio?.refreshAgentModels === 'function' ? {
+      refresh: () => void refreshAgentModelCatalog(hostId),
+      refreshing: catalog?.refreshing,
+      refreshError: catalog?.error,
+      refreshed: catalog?.refreshed,
+    } : {}),
     set: model => { if (key) { remember(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
     thinking: selected?.thinkingLevels?.some(level => level.id === thinking) ? thinking : selected?.defaultThinking,
     thinkingLevels: selected?.thinkingLevels,
@@ -196,6 +159,7 @@ export function ModelList({ model, disabled }: { model: AgentModelChoice; disabl
       {model.refreshing ? 'Refreshing models…' : 'Refresh models'}
     </button>}
     {model.refreshError && <p className="ambio-agent-setup__error" role="alert">{model.refreshError}</p>}
+    {model.refreshed && !model.refreshing && !model.refreshError && <p className="ambio-agent-setup__refreshed" role="status">This is the list the agent offers right now.</p>}
   </>
 }
 

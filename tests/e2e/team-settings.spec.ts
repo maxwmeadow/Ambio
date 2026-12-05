@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { agentMenu, agentSetup, skipAgentGuides } from './agentGuides'
 
 /**
  * Settings → Teams: making a team is one row per role, one menu per agent,
@@ -188,6 +189,89 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await page.getByRole('button', { name: 'Delete team', exact: true }).click()
     await expect(settings.getByRole('heading', { name: 'Put your agents on one team' })).toBeVisible()
     expect(JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams).toEqual([])
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('refreshing Antigravity models in Message Agent or Teams updates both pickers', async () => {
+  test.setTimeout(90_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-team-models-'))
+  const root = path.join(home, 'project')
+  const config = path.join(home, '.ambio')
+  const modelFile = path.join(home, 'models.txt')
+  fs.mkdirSync(root); fs.mkdirSync(config)
+  fs.writeFileSync(modelFile, '')
+  fs.writeFileSync(path.join(config, 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Model fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
+  fs.writeFileSync(path.join(config, 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs') }))
+  // Make the same CLI ready in Message Agent without a first-use setup detour.
+  const geminiConfig = path.join(home, '.gemini', 'config')
+  fs.mkdirSync(geminiConfig, { recursive: true })
+  fs.writeFileSync(path.join(geminiConfig, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile,
+      AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_FIXTURE_MODEL_LIST: modelFile },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForURL(/e2e=1/)
+    await page.setViewportSize({ width: 1300, height: 960 })
+    await skipAgentGuides(page)
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const openTeams = async () => {
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+      await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Teams', exact: true }).click()
+    }
+    await openTeams()
+    await settings.getByRole('button', { name: 'New team', exact: true }).click()
+    const leadClient = settings.getByRole('combobox', { name: 'Client for Lead' })
+    await leadClient.click()
+    await page.getByRole('listbox', { name: 'Client for Lead' }).getByRole('option', { name: 'Antigravity CLI' }).click()
+    const lead = settings.getByRole('combobox', { name: 'Model for Lead' })
+    const leadModels = page.getByRole('listbox', { name: 'Model for Lead' })
+    await lead.click()
+    await expect(leadModels.getByRole('option')).toHaveText(['Default model'])
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not read Antigravity' })).toBeVisible({ timeout: 20_000 })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
+
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+    await agentMenu(panel).choose('antigravity-cli')
+    const setup = agentSetup(panel)
+    await setup.openModels()
+    fs.writeFileSync(modelFile, 'first-update\tFirst Update\n')
+    await setup.panel.getByRole('button', { name: 'Refresh models', exact: true }).click()
+    await expect(setup.models.getByRole('menuitemradio', { name: 'First Update' })).toBeVisible({ timeout: 20_000 })
+    await setup.close()
+
+    await openTeams()
+    await lead.click()
+    await leadModels.getByRole('option', { name: 'First Update' }).click()
+    await lead.click()
+    const refresh = page.getByRole('button', { name: 'Refresh models', exact: true })
+    await lead.press('Tab')
+    await expect(refresh).toBeFocused()
+    fs.writeFileSync(modelFile, '')
+    await refresh.press('Enter')
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not read Antigravity' })).toBeVisible({ timeout: 20_000 })
+    await expect(leadModels.getByRole('option', { name: 'First Update' })).toHaveAttribute('aria-selected', 'true')
+    fs.writeFileSync(modelFile, 'first-update\tFirst Update\nsecond-update\tSecond Update\n')
+    await refresh.press('Enter')
+    await expect(leadModels.getByRole('option', { name: 'Second Update' })).toBeVisible({ timeout: 20_000 })
+    await expect(leadModels.getByRole('option', { name: 'First Update' })).toHaveAttribute('aria-selected', 'true')
+    await refresh.press('Escape')
+    await expect(lead).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
+    await setup.openModels()
+    await expect(setup.models.getByRole('menuitemradio', { name: 'Second Update' })).toBeVisible()
   } finally {
     await app.close()
     fs.rmSync(home, { recursive: true, force: true })

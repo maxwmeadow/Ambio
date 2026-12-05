@@ -9,7 +9,8 @@ if (args.includes('--version')) { console.log('Antigravity CLI 1.5.0'); process.
 if (args.includes('models')) {
   capture({ catalog: 'print' })
   if (process.env.AMBIO_AGY_FIXTURE_PRINT_FAILURE === '1') process.exit(1)
-  console.log('gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture')
+  const modelList = process.env.AMBIO_AGY_FIXTURE_MODEL_LIST
+  console.log(modelList ? fs.readFileSync(modelList, 'utf8') : 'gemini-fixture-high\tGemini Fixture High\ngemini-fixture-low\tGemini Fixture Low\nclaude-fixture\tClaude Fixture')
   process.exit(0)
 }
 // agy's usage: its weekly and 5-hour buckets, no turn. 1.5.22 answers

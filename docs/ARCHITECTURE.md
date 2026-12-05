@@ -1423,6 +1423,13 @@ Mapping turns also send `MAPPING_PROGRESS` after the contract, asking the agent
 for a one-line progress message before each major step. Ambio chat keeps OpenCode's
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
 
+**CLI model lists** (`electron/agentModels.ts`, renderer `store/agentModelCatalog.ts`):
+Main owns model discovery and cache expiry. Setup, Message Agent and Teams
+read the same renderer catalog by client ID. Refresh models asks main to run
+discovery again. Main publishes a change to every window, while the windows
+keep their last list visible during discovery. Ambio chat reads models from
+the selected connection.
+
 **Antigravity connections** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
 Selecting the CLI or reopening the agent panel reads its saved catalog for the
 local profile. Ambio loads a missing catalog from the CLI and refreshes a
