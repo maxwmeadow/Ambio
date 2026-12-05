@@ -1,10 +1,29 @@
-import { _electron as electron, expect, test } from '@playwright/test'
+import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
 import { canvasComponentCounts } from './canvasComponentCounts'
 import { appWindow } from './appWindow'
+
+/**
+ * Applies a snapshot too large for one page.evaluate: on Electron 45 a call
+ * carrying tens of megabytes never returns, so it goes over in pieces.
+ */
+async function applyLargeSnapshot(page: Page, snapshot: unknown) {
+  const text = JSON.stringify(snapshot)
+  const size = 4 * 1024 * 1024
+  await page.evaluate(() => { (window as any).__snapshotParts = [] })
+  for (let at = 0; at < text.length; at += size) {
+    await page.evaluate(part => { (window as any).__snapshotParts.push(part) }, text.slice(at, at + size))
+  }
+  await page.evaluate(() => {
+    const w = window as any
+    const parsed = JSON.parse(w.__snapshotParts.join(''))
+    w.__snapshotParts = undefined
+    w.__ambioGraphStore.getState().applySnapshot(parsed)
+  })
+}
 
 async function launchScene() {
   const home = mkdtempSync(join(tmpdir(), 'ambio-scene-test-'))
@@ -58,8 +77,7 @@ test('a superseded preparation cannot overwrite a newer workspace or adopt the c
   test.setTimeout(90_000)
   const fixture = await launchScene(), { page } = fixture
   try {
-    const first = canvasScaleFixture({ entities: 100000, saved: true })
-    await page.evaluate(snapshot => (window as any).__ambioGraphStore.getState().applySnapshot(snapshot), first)
+    await applyLargeSnapshot(page, canvasScaleFixture({ entities: 100000, saved: true }))
     await page.waitForFunction(() => Boolean((window as any).__heldPreparation))
     const latest = canvasScaleFixture({ entities: 1200, saved: true })
     latest.systems[0].name = 'Latest workspace boundary'

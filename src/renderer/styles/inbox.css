@@ -738,7 +738,9 @@
 @keyframes ambioSheetReviewRise { from { opacity: 0; transform: translateY(14px); clip-path: inset(100% 0 0); } to { opacity: 1; transform: translateY(0); clip-path: inset(0); } }
 @supports (interpolate-size: allow-keywords) {
   .ambio-sheet-rail__review { interpolate-size: allow-keywords; animation-name: ambioSheetReviewExpand; }
-  @keyframes ambioSheetReviewExpand { from { height: 0; opacity: 0; transform: translateY(10px); } to { height: auto; opacity: 1; transform: translateY(0); } }
+  /* No scrollbar while it grows: one would narrow the rows, and `auto` would
+     then be the taller wrapped height, so it would rise past its end and settle back. */
+  @keyframes ambioSheetReviewExpand { from { height: 0; opacity: 0; transform: translateY(10px); overflow-y: hidden; } to { height: auto; opacity: 1; transform: translateY(0); overflow-y: hidden; } }
 }
 @media (prefers-reduced-motion: reduce) {
   .ambio-sheet-disclosure, .ambio-sheet-entry::after { transition: none; }
