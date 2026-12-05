@@ -27,14 +27,6 @@ npm install
 npx eas-cli@latest login
 ```
 
-If `app.config.ts` has no `EAS_PROJECT_ID` yet, link the Expo project; with a
-dynamic config EAS prints the id to paste into `EAS_PROJECT_ID` instead of
-writing it:
-
-```bash
-npx eas-cli@latest init
-```
-
 Register the iPhone for internal builds; it gives a link to open on the phone,
 which installs a profile:
 
