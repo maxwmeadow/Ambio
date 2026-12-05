@@ -1,0 +1,147 @@
+/**
+ * The entry point for remote principals (docs/REMOTE_AND_MOBILE_PLAN.md §7.7):
+ * each operation is authorized against the device's grants and the effective
+ * capability of the turn it touches, then run, then recorded in the audit log.
+ * The effective capability of a new turn is computed here from its route,
+ * never taken from the client.
+ */
+import type { CommittedChange, ConversationSummary, Principal } from '../../src/shared/remote/changes.ts'
+import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import type { ConversationService } from '../conversations/conversationService.ts'
+import type { HostCommand } from '../conversations/decide.ts'
+import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
+import { effectiveCapability, ROUTES } from '../policy/routes.ts'
+import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
+import type { AuditLog } from './audit.ts'
+
+export type RemoteResult =
+  | { ok: true; result: unknown }
+  | { ok: false; error: { code: ErrorCode; message: string } }
+
+/** What a client sends for `send`: the host decides `effective`. */
+export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective'>
+
+export class RemoteCommands {
+  private readonly service: ConversationService
+  private readonly audit: AuditLog
+  private readonly grantsFor: (principal: Principal) => DeviceGrants | undefined
+
+  constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined) {
+    this.service = service
+    this.audit = audit
+    this.grantsFor = grantsFor
+  }
+
+  /** Runs one operation for a principal. `requestId` is the idempotency key for commands. */
+  run(principal: Principal, requestId: string, op: string, args: unknown): RemoteResult {
+    if (!(op in OPERATIONS)) return { ok: false, error: { code: 'invalid', message: `Unknown operation ${op}` } }
+    const operation = op as Operation
+    const input = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
+    try {
+      switch (operation) {
+        case 'routes.list':
+          return this.read(principal, operation, undefined, () => ROUTES)
+        case 'conversations.list': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          return this.read(principal, operation, workspaceId, () => this.service.store.listConversations(workspaceId))
+        }
+        case 'conversation.open': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const afterRev = input.afterRev === undefined ? undefined : Number(input.afterRev)
+          return this.read(principal, operation, summary.workspaceId, () => this.service.open(conversationId, Number.isFinite(afterRev) ? afterRev : undefined) as OpenResult)
+        }
+        case 'send': {
+          const send = input as unknown as SendArgs
+          const command: HostCommand = {
+            op: 'send', workspaceId: text(send.workspaceId, 'workspaceId'), text: text(send.text, 'text', 100_000),
+            mode: oneOf(send.mode, ['propose', 'build', 'ask'] as const, 'mode'), client: text(send.client, 'client'),
+            ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
+            ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
+            ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
+            ...(send.access !== undefined ? { access: oneOf(send.access, ['ask', 'edits', 'auto', 'full'] as const, 'access') } : {}),
+            ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
+            effective: effectiveCapability(text(send.client, 'client'), send.access),
+          }
+          return this.command(principal, requestId, command, command.workspaceId, command.effective)
+        }
+        case 'stop':
+        case 'decide':
+        case 'answer': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const command: HostCommand = operation === 'stop'
+            ? { op: 'stop', conversationId }
+            : operation === 'decide'
+              ? { op: 'decide', conversationId, attentionId: text(input.attentionId, 'attentionId'), allow: input.allow === true, ...(input.requestHash !== undefined ? { requestHash: text(input.requestHash, 'requestHash') } : {}) }
+              : { op: 'answer', conversationId, attentionId: text(input.attentionId, 'attentionId'), answers: answers(input.answers) }
+          return this.command(principal, requestId, command, summary.workspaceId, this.turnCapability(summary))
+        }
+      }
+    } catch (error) {
+      if (error instanceof InvalidInput) return refused('invalid', error.message)
+      throw error
+    }
+  }
+
+  /** Hears committed changes, for subscriptions. */
+  subscribe(listener: (changes: CommittedChange[]) => void) {
+    return this.service.subscribe(listener)
+  }
+
+  private turnCapability(summary: ConversationSummary) {
+    const turnId = summary.activeTurnId
+    return turnId ? this.service.store.turn(summary.id, turnId)?.effective : undefined
+  }
+
+  private read(principal: Principal, op: Operation, workspaceId: string | undefined, load: () => unknown): RemoteResult {
+    const allowed = authorize(principal, this.grantsFor(principal), op, workspaceId)
+    if (!allowed.ok) return refused(allowed.code, allowed.message)
+    return { ok: true, result: load() }
+  }
+
+  private command(principal: Principal, requestId: string, command: HostCommand, workspaceId: string, capability: ReturnType<typeof effectiveCapability> | undefined): RemoteResult {
+    const allowed = authorize(principal, this.grantsFor(principal), command.op, workspaceId, capability)
+    const conversationId = 'conversationId' in command ? command.conversationId : undefined
+    const target = command.op === 'decide' || command.op === 'answer' ? command.attentionId : undefined
+    if (!allowed.ok) {
+      this.record(principal, command.op, workspaceId, conversationId, target, 'refused', allowed.message)
+      return refused(allowed.code, allowed.message)
+    }
+    const receipt: CommandReceipt = this.service.execute(principal, requestId, command)
+    this.record(principal, command.op, workspaceId, receipt.conversationId ?? conversationId, target, receipt.outcome, receipt.error?.message)
+    return receipt.outcome === 'accepted' ? { ok: true, result: receipt.result } : { ok: false, error: receipt.error! }
+  }
+
+  private record(principal: Principal, op: string, workspaceId: string, conversationId: string | undefined, target: string | undefined, outcome: 'accepted' | 'rejected' | 'conflict' | 'refused', detail?: string) {
+    // The desktop's own actions are not remote; only remote principals are audited.
+    if (principal.kind === 'desktop') return
+    this.audit.append({
+      at: Date.now(), principal: principal.kind, ...(principal.kind === 'device' ? { device: `${principal.name} (${principal.deviceId})` } : {}),
+      op, workspaceId, ...(conversationId ? { conversationId } : {}), ...(target ? { target } : {}), outcome, ...(detail ? { detail } : {}),
+    })
+  }
+}
+
+class InvalidInput extends Error {}
+
+const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false, error: { code, message } })
+
+function text(value: unknown, name: string, max = 512): string {
+  if (typeof value !== 'string' || !value || value.length > max) throw new InvalidInput(`${name} must be a string of 1 to ${max} characters`)
+  return value
+}
+
+function oneOf<T extends string>(value: unknown, options: readonly T[], name: string): T {
+  if (typeof value !== 'string' || !options.includes(value as T)) throw new InvalidInput(`${name} must be one of ${options.join(', ')}`)
+  return value as T
+}
+
+function answers(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidInput('answers must map each question to an answer')
+  const entries = Object.entries(value as Record<string, unknown>)
+  if (!entries.length || entries.some(([key, item]) => typeof item !== 'string' || key.length > 2000 || item.length > 10_000)) throw new InvalidInput('answers must map each question to an answer')
+  return Object.fromEntries(entries) as Record<string, string>
+}

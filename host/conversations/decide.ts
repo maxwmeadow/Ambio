@@ -28,6 +28,11 @@ export type HostCommand =
   | { op: 'decide'; conversationId: string; attentionId: string; allow: boolean; requestHash?: string }
   | { op: 'answer'; conversationId: string; attentionId: string; answers: Record<string, string> }
 
+/** Every command op, checked against HostCommand at compile time; the authorization table must cover each. */
+export const COMMAND_OPS = ['send', 'stop', 'decide', 'answer'] as const satisfies readonly HostCommand['op'][]
+type MissingOp = Exclude<HostCommand['op'], (typeof COMMAND_OPS)[number]>
+export const commandOpsComplete: MissingOp extends never ? true : never = true
+
 /** What an engine reports about a turn it is running. Ingest turns engine output into these. */
 export type EngineReport =
   | { kind: 'engine.started'; conversationId: string; turnId: string }

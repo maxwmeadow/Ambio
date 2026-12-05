@@ -38,7 +38,7 @@ export class EffectWorker {
   constructor(service: ConversationService, handlers: Partial<Record<EffectKind, EffectHandler>>) {
     this.service = service
     this.handlers = handlers
-    this.unsubscribe = service.onWork(() => { void this.drain() })
+    this.unsubscribe = service.onWork(() => { this.drain().catch(error => console.error('Effect worker failed', error)) })
   }
 
   /** Settles what a previous run left unfinished. Call once at startup, before `drain`. */
@@ -66,7 +66,10 @@ export class EffectWorker {
       this.again = true
       return this.draining
     }
-    this.draining = (async () => {
+    // The loop starts after `draining` is set: with nothing to run it would
+    // otherwise finish, and clear `draining`, before the assignment, leaving a
+    // settled promise that every later call returned without running anything.
+    const draining = Promise.resolve().then(async () => {
       try {
         do {
           this.again = false
@@ -74,10 +77,11 @@ export class EffectWorker {
           while (this.running.size) await Promise.race(this.running.values())
         } while (this.again && !this.stopped)
       } finally {
-        this.draining = undefined
+        if (this.draining === draining) this.draining = undefined
       }
-    })()
-    return this.draining
+    })
+    this.draining = draining
+    return draining
   }
 
   /** Stops taking new effects. Effects already running finish. */

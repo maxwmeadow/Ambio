@@ -288,3 +288,12 @@ test('refusals: unknown conversations, other projects, other agents, empty messa
   assert.equal(service.execute(desktop, 'x5', send({ conversationId, client: 'codex' })).error.code, 'invalid')
   assert.equal(service.execute(desktop, 'x6', { op: 'stop', conversationId }).outcome, 'conflict')
 })
+
+test('effects committed after an idle drain still run without another explicit drain', async t => {
+  const { service, worker, calls } = setup(t)
+  // Nothing to run: this drain settles at once and must not stick.
+  await worker.drain()
+  const { turnId } = service.execute(desktop, 'r1', send()).result
+  for (let i = 0; i < 100 && calls.length < 2; i++) await new Promise(resolve => setTimeout(resolve, 5))
+  assert.deepEqual(calls, [['save', turnId], ['launch', turnId]])
+})

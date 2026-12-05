@@ -1,0 +1,62 @@
+/**
+ * Who may do what (docs/REMOTE_AND_MOBILE_PLAN.md §7.7). Every operation
+ * declares the grant it needs in OPERATIONS, checked before it runs; a test
+ * fails when an operation has none. Authenticating a connection grants
+ * nothing by itself.
+ */
+import type { EffectiveCapability, Principal } from '../../src/shared/remote/changes.ts'
+import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import { within } from './routes.ts'
+
+export type Grant = 'read' | 'converse' | 'approve' | 'git'
+
+/** What a paired device may do: the projects it may use and, on them, its grants. */
+export interface DeviceGrants {
+  projects: string[]
+  read: true
+  converse: boolean
+  approve: boolean
+  git: boolean
+  /** The most a turn it starts or answers may be able to do. */
+  ceiling: EffectiveCapability
+}
+
+/** The defaults at pairing: read, converse and approve, up to edits. Raising the ceiling is a desktop choice. */
+export const DEFAULT_GRANTS: Omit<DeviceGrants, 'projects'> = { read: true, converse: true, approve: true, git: false, ceiling: 'edits' }
+
+/** Every operation a remote principal can call, and the grant it needs. */
+export const OPERATIONS = {
+  'conversations.list': { grant: 'read' },
+  'conversation.open': { grant: 'read' },
+  'routes.list': { grant: 'read' },
+  send: { grant: 'converse', checksCeiling: true },
+  stop: { grant: 'converse', checksCeiling: true },
+  decide: { grant: 'approve', checksCeiling: true },
+  answer: { grant: 'approve', checksCeiling: true },
+} as const satisfies Record<string, { grant: Grant; checksCeiling?: boolean }>
+
+export type Operation = keyof typeof OPERATIONS
+
+export type Authorization = { ok: true } | { ok: false; code: ErrorCode; message: string }
+
+/**
+ * Checks one operation on one project. `capability` is the effective
+ * capability of the turn the operation starts or acts on: a device may stop,
+ * steer or answer a turn only if it could have started it.
+ */
+export function authorize(principal: Principal, grants: DeviceGrants | undefined, op: string, workspaceId: string | undefined, capability?: EffectiveCapability): Authorization {
+  const rule = (OPERATIONS as Record<string, { grant: Grant; checksCeiling?: boolean }>)[op]
+  if (!rule) return { ok: false, code: 'forbidden', message: `Unknown operation ${op}` }
+  // The person at the computer can do anything the computer's user can.
+  if (principal.kind === 'desktop') return { ok: true }
+  if (principal.kind !== 'device' || !grants) return { ok: false, code: 'forbidden', message: 'This device is not paired' }
+  if (workspaceId !== undefined && !grants.projects.includes(workspaceId)) return { ok: false, code: 'forbidden', message: 'This device may not use that project' }
+  if (!grants[rule.grant]) return { ok: false, code: 'forbidden', message: `This device may not ${rule.grant === 'converse' ? 'work with agents' : rule.grant === 'approve' ? 'answer agents' : rule.grant}` }
+  if (rule.checksCeiling) {
+    if (!capability) return { ok: false, code: 'ceiling', message: 'What this would let the agent do is not known, so it is refused' }
+    if (!within(capability, grants.ceiling)) {
+      return { ok: false, code: 'ceiling', message: `This would let the agent do more than this device allows (${capability}; the limit is ${grants.ceiling}). Raise the limit on the computer to allow it.` }
+    }
+  }
+  return { ok: true }
+}

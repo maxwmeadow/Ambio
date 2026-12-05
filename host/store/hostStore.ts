@@ -16,7 +16,7 @@ import type { Attention, CommittedChange, ConversationChange, ConversationSummar
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationState, TurnState } from '../../src/shared/remote/projection.ts'
 
-export const HOST_SCHEMA_VERSION = 1
+export const HOST_SCHEMA_VERSION = 2
 
 export type EffectKind = 'save-work-order' | 'prepare-checkout' | 'launch' | 'steer' | 'stop' | 'open-desk-request' | 'decide' | 'push'
 export type EffectState = 'pending' | 'running' | 'done' | 'failed' | 'retired'
@@ -54,7 +54,10 @@ export type OpenResult =
   | { kind: 'tail'; rev: number; changes: CommittedChange[] }
   | { kind: 'snapshot'; rev: number; state: ConversationState }
 
-const SCHEMA = `
+/** Each migration takes the store from the previous version to its own. */
+const MIGRATIONS: Record<number, string> = {}
+
+MIGRATIONS[1] = `
 CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE conversations (
   id TEXT PRIMARY KEY,
@@ -118,6 +121,15 @@ CREATE TABLE outbox (
 CREATE INDEX outbox_open ON outbox (state, lane, seq);
 `
 
+// Paired devices (plan §14.4).
+MIGRATIONS[2] = `
+CREATE TABLE devices (
+  id TEXT PRIMARY KEY,
+  record TEXT NOT NULL,
+  paired_at INTEGER NOT NULL
+);
+`
+
 const parse = <T>(text: string | null | undefined): T | undefined => (text == null ? undefined : (JSON.parse(text) as T))
 type Row = Record<string, unknown>
 
@@ -145,8 +157,8 @@ export class HostStore {
     if (version > HOST_SCHEMA_VERSION) throw new Error(`The host store is schema ${version}, newer than this Ambio (${HOST_SCHEMA_VERSION})`)
     if (version === HOST_SCHEMA_VERSION) return
     this.transaction(() => {
-      this.db.exec(SCHEMA)
-      this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema', ?)").run(String(HOST_SCHEMA_VERSION))
+      for (let next = version + 1; next <= HOST_SCHEMA_VERSION; next++) this.db.exec(MIGRATIONS[next])
+      this.db.prepare("INSERT INTO meta (key, value) VALUES ('schema', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(String(HOST_SCHEMA_VERSION))
     })
   }
 
@@ -322,6 +334,36 @@ export class HostStore {
   saveReceipt(receipt: CommandReceipt) {
     this.db.prepare('INSERT INTO receipts (principal, request_id, receipt, created_at) VALUES (?, ?, ?, ?)')
       .run(receipt.principal, receipt.requestId, JSON.stringify(receipt), receipt.createdAt)
+  }
+
+  // Meta: small host-wide values
+
+  meta(key: string): string | undefined {
+    const row = this.db.prepare('SELECT value FROM meta WHERE key = ?').get(key) as Row | undefined
+    return row?.value as string | undefined
+  }
+
+  setMeta(key: string, value: string) {
+    this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
+  }
+
+  // Devices
+
+  devices<T>(): T[] {
+    return (this.db.prepare('SELECT record FROM devices ORDER BY paired_at').all() as Row[]).map(row => JSON.parse(row.record as string) as T)
+  }
+
+  device<T>(id: string): T | undefined {
+    const row = this.db.prepare('SELECT record FROM devices WHERE id = ?').get(id) as Row | undefined
+    return parse<T>(row?.record as string)
+  }
+
+  saveDevice(id: string, record: unknown, pairedAt: number) {
+    this.db.prepare('INSERT INTO devices (id, record, paired_at) VALUES (?, ?, ?) ON CONFLICT (id) DO UPDATE SET record = excluded.record').run(id, JSON.stringify(record), pairedAt)
+  }
+
+  deleteDevice(id: string) {
+    this.db.prepare('DELETE FROM devices WHERE id = ?').run(id)
   }
 
   // Outbox

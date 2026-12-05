@@ -1,0 +1,423 @@
+/**
+ * The client runtime for a remote host (docs/REMOTE_AND_MOBILE_PLAN.md §9.2):
+ * the phone uses it now, the desktop renderer from Phase B, so connection and
+ * reconnect behaviour cannot diverge. It runs anywhere a WebSocket does; the
+ * crypto, ids and socket are passed in.
+ *
+ * Its rules:
+ * - one owner of retries per host, jittered capped backoff, reset only after
+ *   the connection has stayed up;
+ * - on foreground or a network change, `probe()` the connection; a socket
+ *   that died while the phone was suspended gives no close event, so a probe
+ *   that gets no answer replaces it;
+ * - connection health and data freshness are separate: a followed stream
+ *   keeps its last state and cursor while offline and is marked stale;
+ * - reconnecting never resends a command. A command interrupted by a lost
+ *   connection fails with `unavailable` and its request id; sending it again
+ *   with the same id is safe (the host keeps a receipt per id).
+ */
+import { applyChange, type ConversationState } from '../projection.ts'
+import type { CommittedChange, ConversationSummary } from '../changes.ts'
+import {
+  PROTOCOL_VERSION, authTranscript, challengeTranscript, pairingTranscript,
+  type ClientFrame, type DeviceGrantsView, type ErrorCode, type FeedChange, type FeedState, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
+} from '../protocol.ts'
+
+/** What the client needs from the platform. */
+export interface ClientPlatform {
+  /** A WebSocket constructor: the global one in Node 22+, browsers and React Native. */
+  WebSocket: new (url: string) => WebSocketLike
+  /** The device's Ed25519 pairing key. */
+  devicePublicKey: string
+  sign(message: string): Promise<string>
+  verify(publicKey: string, message: string, signature: string): Promise<boolean>
+  hmacSha256(key: string, message: string): Promise<string>
+  newId(): string
+  now?: () => number
+  setTimeout?: (fn: () => void, ms: number) => unknown
+  clearTimeout?: (handle: unknown) => void
+  random?: () => number
+}
+
+export interface WebSocketLike {
+  readyState: number
+  send(data: string): void
+  close(code?: number, reason?: string): void
+  onopen: ((event: unknown) => void) | null
+  onclose: ((event: { code?: number; reason?: string }) => void) | null
+  onerror: ((event: unknown) => void) | null
+  onmessage: ((event: { data: unknown }) => void) | null
+}
+
+/** A host this device is paired with: what it pinned and how to reach it. */
+export interface PairedHost {
+  host: HostInfo
+  deviceId: string
+  routes: string[]
+}
+
+export type ConnectionStatus =
+  | { kind: 'connecting'; attempt: number }
+  | { kind: 'online'; route: string; grants: DeviceGrantsView }
+  | { kind: 'offline'; retryAt?: number; error?: { code: ErrorCode; message: string } }
+  /** The host refused this device: it must pair again. No retries. */
+  | { kind: 'unpaired'; message: string }
+
+export class RemoteError extends Error {
+  readonly code: ErrorCode
+  readonly requestId?: string
+  constructor(code: ErrorCode, message: string, requestId?: string) {
+    super(message)
+    this.code = code
+    this.requestId = requestId
+  }
+}
+
+export interface ConversationView { state?: ConversationState; stale: boolean }
+export interface FeedView { conversations: ConversationSummary[]; stale: boolean }
+
+interface Follower<T> { stream: StreamRef; view: T; listeners: Set<(view: T) => void> }
+
+const OPEN = 1
+const BACKOFF_MIN_MS = 500
+const BACKOFF_MAX_MS = 30_000
+const STABLE_MS = 30_000
+const PROBE_MS = 3_000
+const REQUEST_TIMEOUT_MS = 30_000
+
+/**
+ * Pairs with a host from its QR link. Resolves with what to keep (in the
+ * Keychain): the pinned host and this device's id.
+ */
+export async function pairWithHost(platform: ClientPlatform, link: PairingLink, deviceName: string): Promise<PairedHost & { grants: DeviceGrantsView }> {
+  if (link.version !== PROTOCOL_VERSION) throw new RemoteError('version', 'This pairing code is for another version of Ambio. Update the older side.')
+  if ((platform.now ?? Date.now)() > link.expiresAt) throw new RemoteError('unauthenticated', 'This pairing code has expired. Show a new one on the computer.')
+  let lastError: unknown
+  for (const route of link.routes) {
+    try {
+      return await new Promise((resolve, reject) => {
+        const socket = new platform.WebSocket(route)
+        let grants: DeviceGrantsView | undefined
+        const done = (error?: Error) => { socket.onmessage = null; socket.onclose = null; if (error) { reject(error); try { socket.close() } catch { /* closed */ } } }
+        socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] } satisfies ClientFrame))
+        socket.onerror = () => done(new RemoteError('unavailable', `Could not reach ${route}`))
+        socket.onclose = event => done(new RemoteError('unavailable', event.reason || `Could not reach ${route}`))
+        socket.onmessage = async event => {
+          const frame = parse(event.data)
+          if (!frame) return done(new RemoteError('invalid', 'The computer sent something unreadable'))
+          if (frame.t === 'error') return done(new RemoteError(frame.error.code, frame.error.message))
+          if (frame.t === 'challenge') {
+            // The host must be the one in the QR code, whatever route reached it.
+            if (frame.host.key !== link.hostKey || frame.host.id !== link.hostId || !(await platform.verify(link.hostKey, challengeTranscript(frame.nonce, frame.host.id, frame.v), frame.signature))) {
+              return done(new RemoteError('unauthenticated', 'This is not the computer in the pairing code.'))
+            }
+            const transcript = pairingTranscript(frame.nonce, link.hostKey, platform.devicePublicKey, PROTOCOL_VERSION)
+            const [proof, signature] = await Promise.all([platform.hmacSha256(link.secret, transcript), platform.sign(transcript)])
+            socket.send(JSON.stringify({ t: 'pair', deviceKey: platform.devicePublicKey, name: deviceName, proof, signature } satisfies ClientFrame))
+            return
+          }
+          if (frame.t === 'paired') { grants = frame.grants; return }
+          if (frame.t === 'welcome') {
+            done()
+            socket.close(1000, 'Paired')
+            resolve({ host: frame.host, deviceId: frame.deviceId, routes: link.routes, grants: grants ?? frame.grants })
+          }
+        }
+      })
+    } catch (error) {
+      lastError = error
+      if (error instanceof RemoteError && error.code !== 'unavailable') throw error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new RemoteError('unavailable', 'Could not reach the computer')
+}
+
+/** A live, self-healing connection to one paired host. */
+export class RemoteClient {
+  private readonly platform: ClientPlatform
+  private readonly paired: PairedHost
+  private socket?: WebSocketLike
+  private status: ConnectionStatus = { kind: 'offline' }
+  private readonly statusListeners = new Set<(status: ConnectionStatus) => void>()
+  private readonly pending = new Map<string, { resolve: (value: unknown) => void; reject: (error: Error) => void; timer: unknown }>()
+  private readonly conversations = new Map<string, Follower<ConversationView>>()
+  private feed?: Follower<FeedView>
+  private attempt = 0
+  private retryTimer?: unknown
+  private stableTimer?: unknown
+  private probeTimer?: unknown
+  private routeIndex = 0
+  private closed = true
+  private readonly now: () => number
+  private readonly setTimer: (fn: () => void, ms: number) => unknown
+  private readonly clearTimer: (handle: unknown) => void
+
+  constructor(platform: ClientPlatform, paired: PairedHost) {
+    this.platform = platform
+    this.paired = paired
+    this.now = platform.now ?? Date.now
+    this.setTimer = platform.setTimeout ?? ((fn, ms) => setTimeout(fn, ms))
+    this.clearTimer = platform.clearTimeout ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>))
+  }
+
+  get connection(): ConnectionStatus { return this.status }
+
+  onStatus(listener: (status: ConnectionStatus) => void): () => void {
+    this.statusListeners.add(listener)
+    listener(this.status)
+    return () => this.statusListeners.delete(listener)
+  }
+
+  connect() {
+    if (!this.closed) return
+    this.closed = false
+    this.open()
+  }
+
+  close() {
+    this.closed = true
+    for (const timer of [this.retryTimer, this.stableTimer, this.probeTimer]) if (timer) this.clearTimer(timer)
+    this.socket?.close(1000, 'Closed')
+    this.socket = undefined
+    this.failPending('The connection was closed')
+    this.markStale()
+    this.setStatus({ kind: 'offline' })
+  }
+
+  /**
+   * Checks the connection is really alive, for when the app returns to the
+   * foreground or the network changes. Without an answer it reconnects.
+   */
+  probe() {
+    if (this.closed) return
+    if (!this.socket || this.socket.readyState !== OPEN || this.status.kind !== 'online') {
+      this.reconnectNow()
+      return
+    }
+    const sent = this.now()
+    this.sendFrame({ t: 'ping', at: sent })
+    if (this.probeTimer) this.clearTimer(this.probeTimer)
+    this.probeTimer = this.setTimer(() => this.reconnectNow(), PROBE_MS)
+  }
+
+  /** Runs an operation on the host. Pass the same `id` to retry a command safely. */
+  request<T = unknown>(op: string, args: unknown, id = this.platform.newId()): Promise<T> {
+    if (this.status.kind !== 'online') return Promise.reject(new RemoteError('unavailable', 'Not connected to the computer', id))
+    return new Promise<T>((resolve, reject) => {
+      const timer = this.setTimer(() => {
+        this.pending.delete(id)
+        reject(new RemoteError('unavailable', 'The computer did not answer in time', id))
+      }, REQUEST_TIMEOUT_MS)
+      this.pending.set(id, { resolve: value => resolve(value as T), reject, timer })
+      this.sendFrame({ t: 'req', id, op, args })
+    })
+  }
+
+  /** Follows a conversation; the listener gets its folded state on every change. */
+  followConversation(workspaceId: string, conversationId: string, listener: (view: ConversationView) => void): () => void {
+    let follower = this.conversations.get(conversationId)
+    if (!follower) {
+      follower = { stream: { kind: 'conversation', workspaceId, conversationId }, view: { stale: true }, listeners: new Set() }
+      this.conversations.set(conversationId, follower)
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: follower.stream })
+    }
+    follower.listeners.add(listener)
+    listener(follower.view)
+    const current = follower
+    return () => {
+      current.listeners.delete(listener)
+      if (current.listeners.size) return
+      this.conversations.delete(conversationId)
+      if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: current.stream })
+    }
+  }
+
+  /** Follows the list of conversations this device may see. */
+  followFeed(listener: (view: FeedView) => void): () => void {
+    if (!this.feed) {
+      this.feed = { stream: { kind: 'feed' }, view: { conversations: [], stale: true }, listeners: new Set() }
+      if (this.status.kind === 'online') this.sendFrame({ t: 'sub', stream: this.feed.stream })
+    }
+    const feed = this.feed
+    feed.listeners.add(listener)
+    listener(feed.view)
+    return () => {
+      feed.listeners.delete(listener)
+      if (feed.listeners.size) return
+      this.feed = undefined
+      if (this.status.kind === 'online') this.sendFrame({ t: 'unsub', stream: feed.stream })
+    }
+  }
+
+  private open() {
+    if (this.closed) return
+    const routes = this.paired.routes
+    const route = routes[this.routeIndex % routes.length]
+    this.attempt++
+    this.setStatus({ kind: 'connecting', attempt: this.attempt })
+    let socket: WebSocketLike
+    try { socket = new this.platform.WebSocket(route) } catch { return this.scheduleRetry() }
+    this.socket = socket
+    socket.onopen = () => this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
+    socket.onerror = () => { /* the close event follows */ }
+    socket.onclose = event => {
+      if (this.socket !== socket) return
+      this.socket = undefined
+      this.lost(event.code, event.reason)
+    }
+    socket.onmessage = event => { if (this.socket === socket) void this.receive(route, event.data) }
+  }
+
+  private async receive(route: string, data: unknown) {
+    const frame = parse(data)
+    if (!frame) return
+    switch (frame.t) {
+      case 'challenge': {
+        // Whatever route answered, it must be the host this device pinned.
+        const pinned = this.paired.host
+        if (frame.host.key !== pinned.key || frame.host.id !== pinned.id || !(await this.platform.verify(pinned.key, challengeTranscript(frame.nonce, frame.host.id, frame.v), frame.signature))) {
+          this.socket?.close(4003, 'Unexpected host')
+          return
+        }
+        const signature = await this.platform.sign(authTranscript(frame.nonce, pinned.id, this.paired.deviceId, PROTOCOL_VERSION))
+        this.sendFrame({ t: 'auth', deviceId: this.paired.deviceId, signature })
+        return
+      }
+      case 'welcome':
+        this.setStatus({ kind: 'online', route, grants: frame.grants })
+        this.stableTimer = this.setTimer(() => { this.attempt = 0 }, STABLE_MS)
+        // Resume every followed stream from its cursor.
+        if (this.feed) this.sendFrame({ t: 'sub', stream: this.feed.stream })
+        for (const follower of this.conversations.values()) this.sendFrame({ t: 'sub', stream: follower.stream, ...(follower.view.state ? { afterRev: follower.view.state.rev } : {}) })
+        return
+      case 'res': {
+        const pending = this.pending.get(frame.id)
+        if (!pending) return
+        this.pending.delete(frame.id)
+        this.clearTimer(pending.timer)
+        if (frame.ok) pending.resolve(frame.result)
+        else pending.reject(new RemoteError(frame.error.code, frame.error.message, frame.id))
+        return
+      }
+      case 'snapshot':
+      case 'change':
+      case 'reset':
+        return this.streamFrame(frame)
+      case 'pong':
+        if (this.probeTimer) this.clearTimer(this.probeTimer)
+        this.probeTimer = undefined
+        return
+      case 'error':
+        if (frame.error.code === 'unauthenticated') {
+          this.closed = true
+          this.setStatus({ kind: 'unpaired', message: frame.error.message })
+        } else if (this.status.kind === 'online') {
+          // A refused subscription; the stream stays stale.
+        } else {
+          this.setStatus({ kind: 'offline', error: frame.error })
+        }
+        return
+      default:
+        return
+    }
+  }
+
+  private streamFrame(frame: Extract<HostFrame, { t: 'snapshot' | 'change' | 'reset' }>) {
+    if (frame.stream.kind === 'feed') {
+      const feed = this.feed
+      if (!feed) return
+      if (frame.t === 'snapshot') feed.view = { conversations: (frame.state as FeedState).conversations, stale: false }
+      else if (frame.t === 'change') {
+        const { summary } = frame.change as FeedChange
+        feed.view = { conversations: [summary, ...feed.view.conversations.filter(item => item.id !== summary.id)], stale: false }
+      } else return
+      for (const listener of feed.listeners) listener(feed.view)
+      return
+    }
+    const follower = this.conversations.get(frame.stream.conversationId)
+    if (!follower) return
+    if (frame.t === 'reset') {
+      // The host could not continue from the cursor; a snapshot follows.
+      follower.view = { ...follower.view, stale: true }
+    } else if (frame.t === 'snapshot') {
+      follower.view = { state: frame.state as ConversationState, stale: false }
+    } else {
+      try {
+        follower.view = { state: applyChange(follower.view.state, frame.change as CommittedChange), stale: false }
+      } catch {
+        // A gap: ask again from what we have.
+        follower.view = { ...follower.view, stale: true }
+        this.sendFrame({ t: 'sub', stream: follower.stream, ...(follower.view.state ? { afterRev: follower.view.state.rev } : {}) })
+      }
+    }
+    for (const listener of follower.listeners) listener(follower.view)
+  }
+
+  private lost(code?: number, reason?: string) {
+    if (this.stableTimer) this.clearTimer(this.stableTimer)
+    if (this.probeTimer) this.clearTimer(this.probeTimer)
+    this.failPending('The connection to the computer was lost')
+    this.markStale()
+    if (code === 4001 || code === 4003) {
+      this.closed = true
+      this.setStatus({ kind: 'unpaired', message: reason || 'This device is no longer paired. Pair it again.' })
+      return
+    }
+    this.routeIndex++
+    this.scheduleRetry()
+  }
+
+  private reconnectNow() {
+    const socket = this.socket
+    this.socket = undefined
+    if (socket) { socket.onclose = null; try { socket.close(4000, 'Probe failed') } catch { /* already gone */ } }
+    if (this.retryTimer) this.clearTimer(this.retryTimer)
+    this.failPending('The connection to the computer was lost')
+    this.markStale()
+    this.open()
+  }
+
+  private scheduleRetry() {
+    if (this.closed) return
+    const ceiling = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
+    const delay = Math.round(ceiling / 2 + (this.platform.random ?? Math.random)() * (ceiling / 2))
+    const retryAt = this.now() + delay
+    this.setStatus({ kind: 'offline', retryAt })
+    this.retryTimer = this.setTimer(() => this.open(), delay)
+  }
+
+  private failPending(message: string) {
+    for (const [id, pending] of this.pending) {
+      this.clearTimer(pending.timer)
+      pending.reject(new RemoteError('unavailable', message, id))
+    }
+    this.pending.clear()
+  }
+
+  private markStale() {
+    if (this.feed && !this.feed.view.stale) { this.feed.view = { ...this.feed.view, stale: true }; for (const listener of this.feed.listeners) listener(this.feed.view) }
+    for (const follower of this.conversations.values()) {
+      if (follower.view.stale) continue
+      follower.view = { ...follower.view, stale: true }
+      for (const listener of follower.listeners) listener(follower.view)
+    }
+  }
+
+  private sendFrame(frame: ClientFrame) {
+    if (this.socket?.readyState === OPEN) this.socket.send(JSON.stringify(frame))
+  }
+
+  private setStatus(status: ConnectionStatus) {
+    this.status = status
+    for (const listener of this.statusListeners) listener(status)
+  }
+}
+
+function parse(data: unknown): HostFrame | undefined {
+  try {
+    const frame = JSON.parse(typeof data === 'string' ? data : String(data))
+    return frame && typeof frame.t === 'string' ? frame : undefined
+  } catch {
+    return undefined
+  }
+}
