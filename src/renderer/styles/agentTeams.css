@@ -126,12 +126,15 @@
 
 .ambio-teams__role-label,
 .ambio-teams__name span,
+.ambio-teams__role-field span,
 .ambio-teams__then {
   color: #5f6b66;
   font: 700 10px/1.6 var(--font-mono);
   letter-spacing: 0.07em;
   text-transform: uppercase;
 }
+
+.ambio-teams__role-label { overflow-wrap: anywhere; }
 
 .ambio-teams__who { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .ambio-teams__who > div { display: flex; min-width: 0; flex-direction: column; }
@@ -158,30 +161,52 @@
 /* The editor: a name, then one row per role. */
 .ambio-teams__name { display: flex; flex-direction: column; gap: 6px; padding: 14px 0; border-bottom: 1px solid #dcd9ce; }
 
-.ambio-teams__name input {
+.ambio-teams__name input,
+.ambio-teams__role-field input,
+.ambio-teams__role-field textarea {
   box-sizing: border-box;
   width: 100%;
-  max-width: 420px;
-  height: 32px;
-  padding: 0 10px;
   border: 1px solid #8a948f;
   background: #f7f6f1;
   color: #1f2a26;
   font: 13px var(--font-ui);
 }
 
-.ambio-teams__name input::placeholder { color: #7d8681; }
-.ambio-teams__name input:hover { border-color: #2f5f56; }
-.ambio-teams__name input:focus-visible { border-color: #2f5f56; outline: 2px solid #69a799; outline-offset: 1px; }
+.ambio-teams__name input,
+.ambio-teams__role-field input { max-width: 420px; height: 32px; padding: 0 10px; }
+.ambio-teams__role-field textarea { max-width: 540px; padding: 7px 10px; resize: vertical; }
+
+.ambio-teams__name input::placeholder,
+.ambio-teams__role-field textarea::placeholder { color: #7d8681; }
+
+.ambio-teams__name input:hover,
+.ambio-teams__role-field :is(input, textarea):hover { border-color: #2f5f56; }
+
+.ambio-teams__name input:focus-visible,
+.ambio-teams__role-field :is(input, textarea):focus-visible { border-color: #2f5f56; outline: 2px solid #69a799; outline-offset: 1px; }
 
 .ambio-teams__lineup { margin: 0; padding: 0; list-style: none; }
 
 /* A role: its name and what it is for, then its agents on the full width. */
 .ambio-teams__role { display: flex; flex-direction: column; gap: 10px; padding: 14px 0; border-bottom: 1px solid #dcd9ce; }
 .ambio-teams__role-name { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
-.ambio-teams__role-name strong { flex: none; color: #1f2a26; font-size: 13.5px; }
-.ambio-teams__role-name small { flex: 1; min-width: 0; color: #5f6b66; font-size: 12px; line-height: 1.45; }
+.ambio-teams__role-name strong { min-width: 0; color: #1f2a26; font-size: 13.5px; overflow-wrap: anywhere; }
+.ambio-teams__role-name small {
+  display: -webkit-box;
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: #5f6b66;
+  font-size: 12px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
 .ambio-teams__role-name .ambio-teams__icon { align-self: center; }
+
+.ambio-teams__role-details > summary { width: fit-content; color: #2f5f56; font-size: 12px; }
+.ambio-teams__role-field { display: flex; flex-direction: column; gap: 5px; margin-top: 8px; }
 
 .ambio-teams__agents { display: flex; min-width: 0; flex-direction: column; align-items: stretch; gap: 6px; }
 

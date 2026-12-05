@@ -91,6 +91,7 @@ export class TeamEngine {
     const team: AgentTeam = { ...structuredClone(input), id: existing?.id ?? (input.id || `team-${randomUUID()}`), createdAt: existing?.createdAt ?? now, updatedAt: now, name: input.name.trim() }
     const problem = validateTeam(team, this.clients())
     if (problem) throw new Error(problem)
+    for (const role of team.roles) role.name = role.name.trim()
     this.teams = existing ? this.teams.map(item => item.id === team.id ? team : item) : [...this.teams, team]
     this.persistTeams()
     return structuredClone(team)
@@ -183,7 +184,11 @@ export class TeamEngine {
 
   /** The team brief: once per lead session, again after the lead changes (§7.4). */
   leadBrief(session: TeamSession, options: { sessionArgument?: boolean } = {}): string {
-    const roles = session.team.roles.map(role => `- ${role.id} (${role.name}): ${role.purpose}`).join('\n')
+    const roles = session.team.roles.map(role => {
+      const purpose = role.purpose.trim().replace(/\r?\n/g, '\n  ')
+      return `- ${role.id} (${role.name})${purpose ? `: ${purpose}` : ''}`
+    }).join('\n')
+    const instructions = session.team.leadInstructions?.trim()
     return [
       `You lead an Ambio team ("${session.team.name}"). You think, plan and check; your team's agents do the work you hand them.`,
       `Roles, by the id you pass to Ambio's \`team\` tool:\n${roles}`,
@@ -193,6 +198,7 @@ export class TeamEngine {
       'Do not poll. A finished task comes back to you as a message with its result. When you are only waiting for tasks, end your turn.',
       'Check what comes back (read the changes, run the checks) before you answer the person. Use `team` op `send` for a follow-up to a task, and `cancel` to stop one.',
       'You cannot choose models: each role already has its agents, with backups when one runs out of usage.',
+      ...(instructions ? [`Lead message:\n${instructions}`] : []),
       ...(options.sessionArgument ? [`Pass session "${session.id}" with every \`team\` call.`] : []),
     ].join('\n\n')
   }
@@ -348,7 +354,14 @@ export class TeamEngine {
     const previous = task.attempts.at(-1)
     // A CLI backup continues the same conversation (and so its checkout); Ambio chat has its own.
     const sameThread = previous && (previous.member.client === AMBIO_CHAT_CLIENT) === (member.client === AMBIO_CHAT_CLIENT) ? previous.threadId : undefined
-    const text = previous ? this.continuationBrief(task, previous) : `${this.taskNote(session, task)}\n\n${task.brief}${task.sheetId ? `\n\nThe plan is on Ambio sheet ${task.sheetId}; read its current revision with Ambio's tools.` : ''}`
+    const purpose = role.purpose.trim()
+    const roleMessage = purpose ? `Role message:\n${purpose}` : ''
+    const text = previous ? this.continuationBrief(task, previous, roleMessage) : [
+      this.taskNote(session, task),
+      roleMessage,
+      task.brief,
+      task.sheetId ? `The plan is on Ambio sheet ${task.sheetId}; read its current revision with Ambio's tools.` : '',
+    ].filter(Boolean).join('\n\n')
     const attempt: TeamAttempt = { candidate: choice.index, member: structuredClone(member), threadId: sameThread ?? '', state: 'working', startedAt: this.now() }
     task.attempts.push(attempt)
     task.state = 'working'; delete task.waitingUntil; task.updatedAt = this.now()
@@ -390,16 +403,17 @@ export class TeamEngine {
   }
 
   /** What a backup is given: the task, how far the last attempt got, and where it stopped (§7.6). */
-  private continuationBrief(task: TeamTask, previous: TeamAttempt): string {
+  private continuationBrief(task: TeamTask, previous: TeamAttempt, roleMessage: string): string {
     const name = this.host.name(previous.member)
     const why = previous.state === 'out-of-usage' ? 'it ran out of usage' : previous.failure?.message ? `it stopped (${previous.failure.message})` : 'it stopped'
     return [
       `You are continuing a task another agent started for the lead of an Ambio team, as its ${task.roleName}. ${name} worked on it first; ${why}.`,
       'Its changes are already in the checkout. Read what it did, continue from there, and finish the task yourself.',
+      roleMessage,
       `The task:\n${task.brief}`,
       ...(task.sheetId ? [`The plan is on Ambio sheet ${task.sheetId}.`] : []),
       'When you are done, end with a short report: what you did, the files changed (including the earlier attempt\'s), the checks you ran and their results, and anything left.',
-    ].join('\n\n')
+    ].filter(Boolean).join('\n\n')
   }
 
   // ─── Turns ending ──────────────────────────────────────────────────────────

@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { CLI_CLIENTS, type DeliveryHost, type ModelOption } from '../../shared/agentDelivery'
 import { chatModelOptions, type ChatProvider } from '../../shared/agentChat'
 import {
   AMBIO_CHAT_CLIENT, DEFAULT_ROLES, TEAM_LIMITS, newTeam,
-  type AgentTeam, type TeamMember, type TeamSession,
+  type AgentTeam, type TeamMember, type TeamRole, type TeamSession,
 } from '../../shared/agentTeams'
 import { CHAT_PROVIDERS_CHANGED } from './AgentChatPanel'
 import { ConnectorLogo } from './ConnectorLogo'
@@ -184,7 +184,8 @@ const ROLE_VERBS: Record<string, string> = { executor: 'builds', reviewer: 'revi
 /** "Opus plans, Gemini builds": a name from the lead and the first role, offered until the person types their own. */
 function suggestedName(team: AgentTeam, who: (member: TeamMember) => string): string {
   const role = team.roles[0]
-  const helper = role?.candidates[0] ? `, ${who(role.candidates[0])} ${ROLE_VERBS[role.id] ?? 'helps'}` : ''
+  const preset = DEFAULT_ROLES.find(item => item.id === role?.id && item.name === role.name)
+  const helper = role?.candidates[0] ? `, ${who(role.candidates[0])} ${preset ? ROLE_VERBS[preset.id] : 'helps'}` : ''
   return `${who(team.lead[0])} plans${helper}`
 }
 
@@ -196,9 +197,24 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [newRoleId, setNewRoleId] = useState<string>()
   const models = useAllModels(clients)
   const update = (patch: Partial<AgentTeam>) => { setTeam(current => ({ ...current, ...patch })); setError('') }
-  const setRole = (index: number, candidates: TeamMember[]) => update({ roles: team.roles.map((role, at) => at === index ? { ...role, candidates } : role) })
+  const setRole = (id: string, patch: Partial<Pick<TeamRole, 'name' | 'purpose' | 'candidates'>>) => {
+    update({ roles: team.roles.map(role => role.id === id ? { ...role, ...patch } : role) })
+  }
+  const addRole = (preset?: typeof DEFAULT_ROLES[number]) => {
+    const candidates = [{ ...(team.roles[0]?.candidates[0] ?? team.lead[0]) }]
+    if (preset) {
+      update({ roles: [...team.roles, { ...preset, candidates }] })
+      return
+    }
+    let number = 1
+    while (team.roles.some(role => role.id === `custom-${number}`)) number++
+    const id = `custom-${number}`
+    update({ roles: [...team.roles, { id, name: '', purpose: '', candidates }] })
+    setNewRoleId(id)
+  }
   const who = (member: TeamMember) => {
     const model = member.model && models(member).find(item => item.id === member.model)
     return model ? model.label : member.client === AMBIO_CHAT_CLIENT ? clients.connectionName(member.connection ?? '') : clients.clientName(member.client)
@@ -218,16 +234,34 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
 
     <ol className="ambio-teams__lineup" aria-label="Who does what">
       <RoleRow name="Lead" purpose="Plans with you and hands out the work." members={team.lead} clients={clients} models={models} onSetUp={onSetUp}
-        onChange={lead => update({ lead })} />
-      {team.roles.map((role, index) => <RoleRow key={role.id} name={role.name} purpose={role.purpose} members={role.candidates} clients={clients} models={models} onSetUp={onSetUp}
-        onChange={candidates => setRole(index, candidates)}
-        onRemove={team.roles.length > 1 ? () => update({ roles: team.roles.filter((_, at) => at !== index) }) : undefined} />)}
+        onChange={lead => update({ lead })}>
+        <details className="ambio-teams__role-details">
+          <DisclosureSummary>Edit lead message</DisclosureSummary>
+          <TeamMessage label="Lead message" value={team.leadInstructions ?? ''} placeholder="How should the lead plan, delegate, and check work?"
+            onChange={leadInstructions => update({ leadInstructions })} />
+        </details>
+      </RoleRow>
+      {team.roles.map(role => <RoleRow key={role.id} name={role.name.trim() || 'Custom role'} purpose={role.purpose} members={role.candidates} clients={clients} models={models} onSetUp={onSetUp}
+        onChange={candidates => setRole(role.id, { candidates })}
+        onRemove={team.roles.length > 1 ? () => update({ roles: team.roles.filter(item => item.id !== role.id) }) : undefined}>
+        <details className="ambio-teams__role-details" open={newRoleId === role.id || undefined}>
+          <DisclosureSummary>Edit role</DisclosureSummary>
+          <label className="ambio-teams__role-field">
+            <span>Role name</span>
+            <input value={role.name} maxLength={TEAM_LIMITS.roleName} autoFocus={newRoleId === role.id}
+              onChange={event => setRole(role.id, { name: event.target.value })} />
+          </label>
+          <TeamMessage label="Role message" value={role.purpose} placeholder="When should the lead use this role, and what should its agents do?"
+            onChange={purpose => setRole(role.id, { purpose })} />
+        </details>
+      </RoleRow>)}
     </ol>
-    {unused.length > 0 && team.roles.length < TEAM_LIMITS.roles && <div className="ambio-teams__add-roles">
+    {team.roles.length < TEAM_LIMITS.roles && <div className="ambio-teams__add-roles">
       {unused.map(role => <button key={role.id} type="button" title={role.purpose}
-        onClick={() => update({ roles: [...team.roles, { ...role, candidates: [{ ...(team.roles[0]?.candidates[0] ?? team.lead[0]) }] }] })}>
+        onClick={() => addRole(role)}>
         + {role.name}
       </button>)}
+      <button type="button" onClick={() => addRole()}>+ Custom role</button>
     </div>}
 
     <details className="ambio-teams__options">
@@ -259,9 +293,9 @@ function TeamEditor({ team: initial, clients, onDone, onChange, onSetUp }: {
 }
 
 /** One role: what it is for, the agent that does it, and the backups that take over in order. */
-function RoleRow({ name, purpose, members, clients, models, onChange, onRemove, onSetUp }: {
+function RoleRow({ name, purpose, members, clients, models, onChange, onRemove, onSetUp, children }: {
   name: string; purpose: string; members: TeamMember[]; clients: TeamClients; onSetUp?: (client: string) => void
-  models: (member: TeamMember) => ModelOption[]; onChange: (members: TeamMember[]) => void; onRemove?: () => void
+  models: (member: TeamMember) => ModelOption[]; onChange: (members: TeamMember[]) => void; onRemove?: () => void; children: ReactNode
 }) {
   const set = (index: number, member: TeamMember) => onChange(members.map((item, at) => at === index ? member : item))
   return <li className="ambio-teams__role">
@@ -270,6 +304,7 @@ function RoleRow({ name, purpose, members, clients, models, onChange, onRemove, 
       <small>{purpose}</small>
       {onRemove && <button type="button" className="ambio-teams__icon" aria-label={`Remove ${name}`} title={`Remove ${name}`} onClick={onRemove}>×</button>}
     </div>
+    {children}
     <div className="ambio-teams__agents">
       {members.map((member, index) => <div key={index} className="ambio-teams__agent">
         <span className="ambio-teams__then">{index > 0 ? 'then' : ''}</span>
@@ -283,6 +318,16 @@ function RoleRow({ name, purpose, members, clients, models, onChange, onRemove, 
       </button>}
     </div>
   </li>
+}
+
+function TeamMessage({ label, value, placeholder, onChange }: {
+  label: string; value: string; placeholder: string; onChange: (value: string) => void
+}) {
+  return <label className="ambio-teams__role-field">
+    <span>{label}</span>
+    <textarea rows={3} value={value} maxLength={TEAM_LIMITS.message} placeholder={placeholder}
+      onChange={event => onChange(event.target.value)} />
+  </label>
 }
 
 const modelCache = new Map<string, Promise<ModelOption[]>>()

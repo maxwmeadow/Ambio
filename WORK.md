@@ -543,9 +543,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `grok-build-cli-unification` Qualify the unified CLI on the existing `grok` driver and group Desktop and CLI under Grok Build. **Done when** unified binaries are distinguished from legacy Cursor binaries even when both answer to `cursor-agent`, and existing conversations and both MCP config formats survive cutover. Confirm signed-in MCP, model discovery, an ordinary turn, resume and Stop through `grok-muse-live-validation`. **Start** `electron/agentDelivery.ts`, `electron/agentInstallers.ts`. (2026-12-03, upstream rebrand)
 
 - ⬜ `turn-details-presentation` Rework the expanded Turn details panel. Finished turns can still stack the sent-sheet revision, work sessions, and two structure comparisons under Work. Decide which evidence belongs in the main review flow and which belongs behind a disclosure. (2026-12-03, launch film review)
+- ⬜ `agent-authored-teams` Let an agent draft team presets, including custom roles and messages, for the person to review in Settings. Keep the person's choice of clients and backups explicit. (2026-12-05, custom team roles)
 
 ## Done log
 
+- 2026-12-05 `custom-team-roles` Settings → Teams adds custom roles and edits preset roles. Role messages go to the lead, worker and backups. Lead messages also go to backup leads. (`codex/custom-team-roles`)
 - 2026-12-04 `live-new-file-assignment-race` A file an agent places in a system while archd's watcher is still indexing it now appears there live instead of in Unsorted: the watcher broadcasts the file's membership as stored at broadcast time, and the graph store holds an assignment that arrives before its file. Verified with the medium watcher reproduction. (`claude/live-assignment-race-fix`)
 - 2026-12-03 `readme-screenshots`, `hero-video` Added a download-first README with a hero loop, an unsigned-build warning, a quick start and a 1:14 launch film shot in Ambio on its own repository, from mapping and a sheet sketch to a staged agent build and Review Changes. (`codex/release-readme`)
 - 2026-12-03 `hidden-tool-windows` Investigation toolchain probes, runs, taskkill and debugger adapters start with CREATE_NO_WINDOW on Windows, so a daemon an agent started (no console of its own) no longer flashes terminals. (`fix/hidden-tool-windows`)

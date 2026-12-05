@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Settings → Teams lets you create custom roles and edit preset roles. Each
+  role's message guides the lead, its assigned agent and its backups. The
+  lead and backup leads can also have their own message.
 - Files an agent creates and places in a system now show up in that system
   right away, instead of waiting in Unsorted until you reload.
 - After the tour, Ambio says once that this is a pre-1.0 preview, with links

@@ -129,6 +129,24 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await expect(settings.getByRole('combobox', { name: 'Client for Reviewer' })).toContainText('Claude Code CLI')
     await expect(settings.getByRole('combobox', { name: 'Client for Executor backup 1' })).toContainText('Ambio chat')
 
+    const reviewer = lineup.getByRole('listitem').filter({ has: page.getByText('Reviewer', { exact: true }) })
+    await reviewer.getByText('Edit role', { exact: true }).click()
+    await reviewer.getByRole('textbox', { name: 'Role name' }).fill('Architecture Reviewer')
+    await lineup.getByRole('listitem').filter({ has: page.getByText('Architecture Reviewer', { exact: true }) }).getByText('Edit role', { exact: true }).click()
+    const leadMessage = 'Review the plan before delegating.'
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    await lineup.getByRole('textbox', { name: 'Lead message' }).fill(leadMessage)
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    const customName = 'Migration Reviewer (SQL)'
+    const customMessage = 'Check rolling deployment risks.\nReport findings without editing.'
+    await settings.getByRole('button', { name: '+ Custom role' }).click()
+    await expect(lineup.getByRole('textbox', { name: 'Role name' })).toBeFocused()
+    await lineup.getByRole('textbox', { name: 'Role name' }).fill(customName)
+    await lineup.getByRole('textbox', { name: 'Role message' }).fill(customMessage)
+    const custom = lineup.getByRole('listitem').filter({ has: page.getByText(customName, { exact: true }) })
+    await custom.getByRole('button', { name: '+ Backup' }).click()
+    await expect(custom.getByRole('combobox', { name: `Client for ${customName} backup 1` })).toContainText('Claude Code CLI')
+
     // The options most teams never change are folded away, and are plain buttons.
     await expect(settings.getByRole('radiogroup', { name: 'Where tasks work' })).toBeHidden()
     await settings.getByText('Options', { exact: true }).click()
@@ -142,7 +160,8 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     // A saved team reads as a lineup: the lead, then each role, each with its mark and model.
     const saved = settings.getByRole('list', { name: 'Saved teams' }).getByRole('listitem').first()
     await expect(saved).toContainText(chosen)
-    await expect(saved).toContainText('Reviewer')
+    await expect(saved).toContainText('Architecture Reviewer')
+    await expect(saved).toContainText(customName)
     await expect(saved).toContainText('Out of usage?')
     await expect(saved).toContainText('model-a')
     await expect(saved.locator('img').first()).toBeVisible()
@@ -150,14 +169,21 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     const stored = JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams[0]
     expect(stored.name).toMatch(/plans, .* builds$/)
     expect(stored.lead[0].model).toBeTruthy()
-    expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer'])
+    expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer', 'custom-1'])
+    expect(stored.roles[1].name).toBe('Architecture Reviewer')
+    expect(stored.roles[2]).toMatchObject({ name: customName, purpose: customMessage })
+    expect(stored.roles[2].candidates).toHaveLength(2)
     expect(stored.roles[0].candidates).toHaveLength(2)
     expect(stored.roles[0].candidates[1]).toMatchObject({ client: 'ambio-chat' })
     expect(stored.roles[0].candidates[1].connection).toBeTruthy()
-    expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree' })
+    expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree', leadInstructions: leadMessage })
 
     // Deleting asks in Ambio's own dialog.
     await saved.getByRole('button', { name: /^Edit / }).click()
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    await expect(lineup.getByRole('textbox', { name: 'Lead message' })).toHaveValue(leadMessage)
+    await custom.getByText('Edit role', { exact: true }).click()
+    await expect(custom.getByRole('textbox', { name: 'Role message' })).toHaveValue(customMessage)
     await settings.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('button', { name: 'Delete team', exact: true }).click()
     await expect(settings.getByRole('heading', { name: 'Put your agents on one team' })).toBeVisible()

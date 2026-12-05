@@ -27,7 +27,7 @@ export interface TeamRole {
   id: string
   /** Shown to the lead and the person. */
   name: string
-  /** One line telling the lead when to use this role. */
+  /** Guidance for the lead when delegating and for every agent that runs the task. */
   purpose: string
   /** In order; the first that is available runs, the next takes over when it runs out. */
   candidates: TeamMember[]
@@ -38,6 +38,8 @@ export interface AgentTeam {
   name: string
   /** The lead and its backups, in order. */
   lead: TeamMember[]
+  /** Optional guidance for the lead and its backups. */
+  leadInstructions?: string
   roles: TeamRole[]
   /** Tasks running at once in one conversation. */
   maxChildren: number
@@ -47,7 +49,7 @@ export interface AgentTeam {
   updatedAt: number
 }
 
-export const TEAM_LIMITS = { name: 60, roles: 6, candidates: 5, purpose: 240, minChildren: 1, maxChildren: 6 }
+export const TEAM_LIMITS = { name: 60, roleName: 60, roles: 6, candidates: 5, message: 1000, minChildren: 1, maxChildren: 6 }
 
 /** Roles a new team starts with; the person can rename, remove or add. */
 export const DEFAULT_ROLES: Array<Pick<TeamRole, 'id' | 'name' | 'purpose'>> = [
@@ -64,6 +66,9 @@ export function roleSlug(name: string): string {
 export function validateTeam(team: AgentTeam, clients: ReadonlySet<string>): string | undefined {
   if (!team.name.trim()) return 'Give the team a name.'
   if (team.name.length > TEAM_LIMITS.name) return `Keep the name under ${TEAM_LIMITS.name} characters.`
+  if (team.leadInstructions !== undefined && (typeof team.leadInstructions !== 'string' || team.leadInstructions.length > TEAM_LIMITS.message)) {
+    return `Enter a lead message of up to ${TEAM_LIMITS.message} characters.`
+  }
   const member = (item: TeamMember, where: string) => {
     if (!item || typeof item.client !== 'string' || !clients.has(item.client)) return `${where} needs an agent Ambio can run.`
     if (item.client === AMBIO_CHAT_CLIENT && !item.connection) return `${where} uses Ambio chat; choose its connection.`
@@ -78,12 +83,17 @@ export function validateTeam(team: AgentTeam, clients: ReadonlySet<string>): str
   if (!team.roles?.length) return 'Add at least one role, such as Executor.'
   if (team.roles.length > TEAM_LIMITS.roles) return `A team has at most ${TEAM_LIMITS.roles} roles.`
   const ids = new Set<string>()
+  const names = new Set<string>()
   for (const role of team.roles) {
-    if (!role.name.trim()) return 'Name every role.'
+    const name = role.name.trim()
+    if (!name) return 'Name every role.'
+    if (name.length > TEAM_LIMITS.roleName || /[\r\n]/.test(name)) return `Use a single line of up to ${TEAM_LIMITS.roleName} characters for each role name.`
+    if (names.has(name.toLowerCase())) return `Two roles are called ${name}. Give each role a different name.`
+    names.add(name.toLowerCase())
     if (!/^[a-z0-9][a-z0-9-]{0,31}$/.test(role.id)) return `The role ${role.name} needs a simple id.`
-    if (ids.has(role.id)) return `Two roles are called ${role.name}.`
+    if (ids.has(role.id)) return `The role ${role.name} needs a unique id.`
     ids.add(role.id)
-    if (role.purpose.length > TEAM_LIMITS.purpose) return `Keep ${role.name}'s purpose under ${TEAM_LIMITS.purpose} characters.`
+    if (typeof role.purpose !== 'string' || role.purpose.length > TEAM_LIMITS.message) return `Enter a message of up to ${TEAM_LIMITS.message} characters for ${name}.`
     if (!role.candidates?.length) return `Choose who does ${role.name}.`
     if (role.candidates.length > TEAM_LIMITS.candidates) return `${role.name} has at most ${TEAM_LIMITS.candidates - 1} backups.`
     for (const [index, item] of role.candidates.entries()) {
@@ -229,7 +239,7 @@ export const taskFinishedAt = (task: TeamTask) => task.attempts.at(-1)?.endedAt 
 
 /** The tasks a wake message reports, by id: "### Add login (Executor, task t1)". */
 export function wakeTaskIds(text: string): string[] {
-  return [...text.matchAll(/^### .+ \([^()]*, task ([^()]+)\)$/gm)].map(match => match[1])
+  return [...text.matchAll(/^### .+ \(.*, task ([^()\s]+)\)$/gm)].map(match => match[1])
 }
 
 /**

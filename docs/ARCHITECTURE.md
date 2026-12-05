@@ -533,6 +533,11 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   turn (`wakeText`) or a steer, and fails the lead over to a backup. It names
   no client: main implements `TeamHost` (start a turn, steer, stop, working,
   available, usage), so a new client in `CLI_CLIENTS` joins teams as is.
+- **Role messages**: Settings → Teams can add a custom role or edit a preset
+  role's name and message. The stored `purpose` appears in the lead's brief
+  and `team roles` result, and in each worker's initial or continuation
+  prompt. The optional `leadInstructions` goes in the brief for the lead and
+  backup leads. Both come from the conversation's saved team snapshot.
 - **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
   lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
   gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by
