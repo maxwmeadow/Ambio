@@ -548,6 +548,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-05 `live-cli-tool-readiness` Message Agent rechecks the selected CLI’s registration directly. This keeps the setup warning current when registration changes outside the renderer or its change event is missed. (`codex/custom-team-roles`)
 - 2026-12-05 `required-cli-setup-action` The Message Agent warning opens the selected CLI’s card in Settings. Antigravity and Cursor show their shared Ambio registration and can add or repair it there. Open conversations reread configuration after it changes. (`codex/custom-team-roles`)
 - 2026-12-05 `shared-agent-model-catalog` Teams and Message Agent use the same CLI model catalogs, including refreshes from either picker. Teams can refresh a CLI in its model list. (`codex/custom-team-roles`)
 - 2026-12-05 `custom-team-roles` Settings → Teams adds custom roles and edits preset roles. Role messages go to the lead, worker and backups. Lead messages also go to backup leads. (`codex/custom-team-roles`)

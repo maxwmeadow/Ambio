@@ -5,7 +5,7 @@ import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
-import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
@@ -194,6 +194,8 @@ contextBridge.exposeInMainWorld('ambio', {
   // Which agents are on this machine
   listAgentHosts: (projectRoot?: string): Promise<AgentHostInfo[]> =>
     ipcRenderer.invoke('agent:hosts', projectRoot),
+  requiredAgentToolSetup: (hostId: string, projectRoot?: string): Promise<AgentToolSetup | undefined> =>
+    ipcRenderer.invoke('agent:required-tool-setup', hostId, projectRoot),
 
   listDeliveryHosts: (): Promise<DeliveryHost[]> => ipcRenderer.invoke('agent:delivery-hosts'),
   locateAgentExecutable: (hostId: string): Promise<AgentOverrideResult> => ipcRenderer.invoke('agent:locate-executable', hostId),
@@ -582,6 +584,7 @@ declare global {
       getAppInfo: () => Promise<{ version: string; dataDir: string; platform: string; mcpPath: string; archdApiUrl: string; archdWsUrl: string; isPackaged: boolean }>
       getAgentConnection: () => Promise<AgentConnection>
       listAgentHosts: (projectRoot?: string) => Promise<AgentHostInfo[]>
+      requiredAgentToolSetup: (hostId: string, projectRoot?: string) => Promise<AgentToolSetup | undefined>
       listDeliveryHosts: () => Promise<DeliveryHost[]>
       locateAgentExecutable: (hostId: string) => Promise<AgentOverrideResult>
       clearAgentExecutableOverride: (hostId: string) => Promise<AgentOverrideResult>

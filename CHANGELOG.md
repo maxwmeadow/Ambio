@@ -8,7 +8,8 @@ in the app as "What's New" after updating, so write it for users.
 ## [Unreleased]
 
 - Set up Ambio’s tools for Antigravity and Cursor directly from their CLI
-  cards in Settings. The conversation warning opens the right card.
+  cards in Settings. The conversation warning opens the right card and
+  clears as soon as Message Agent sees the registration.
 - Teams and the Message Agent sidebar share the same model lists. Refresh
   models from either picker after updating a CLI or gaining access to models.
 - Settings → Teams lets you create custom roles and edit preset roles. Each

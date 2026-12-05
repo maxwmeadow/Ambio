@@ -15,7 +15,7 @@ import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { agentTurnDetails } from './AgentTurnDetails'
-import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery } from './AgentDelivery'
+import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery, useAgentToolSetup } from './AgentDelivery'
 import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
@@ -418,6 +418,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
   const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
+  const toolSetup = useAgentToolSetup(runHost?.available ? runHost.id : undefined, graph.rootPath, isOpen && !tutorial)
   const readiness: DeliveryReadinessResult = toChat && !chatProvider
     ? chatCurrent
       ? { tone: 'blocked', text: 'This conversation’s connection is unavailable.', fix: 'connections' }
@@ -425,7 +426,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
         : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
     : deliveryReadiness({
-      hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
+      hostId, hosts: delivery.hosts, toolSetup,
       chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
     })
   const manageChatConnections = () => openModelServices(chatProvider?.auth)

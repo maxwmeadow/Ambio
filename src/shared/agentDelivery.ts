@@ -377,6 +377,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
 
 export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
 export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections'; fixLabel?: string }
+export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
 
 /**
  * Whether the chosen agent can take a message right now, in that agent's own
@@ -396,11 +397,8 @@ export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string;
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
 }
 
-export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds = installedIds, chat }: {
-  /** Apps whose settings name Ambio's server. A CLI that reads its tools from
-   * one needs only that, not the app's skills or this project's rule files,
-   * which is what starting the run checks too (electron/main.ts). */
-  hostId: string; hosts: DeliveryHost[]; installedIds: string[]; configuredIds?: string[]
+export function deliveryReadiness({ hostId, hosts, toolSetup, chat }: {
+  hostId: string; hosts: DeliveryHost[]; toolSetup?: AgentToolSetup
   chat?: { service: string; keyMissing: boolean; auth?: 'chatgpt' }
 }): DeliveryReadinessResult {
   if (chat) return chat.keyMissing
@@ -409,8 +407,10 @@ export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds =
   const host = hosts.find(item => item.id === hostId && item.route === 'run')
   if (!host) return { tone: 'blocked', text: 'Choose an agent.', fix: 'agents' }
   const needs = RUN_NEEDS_INSTALL[host.id]
-  if (host.route === 'run' && host.available && needs && !configuredIds.includes(needs.installer)) {
-    return { tone: 'blocked', text: `Add Ambio to ${needs.app} to enable Ambio’s tools for this conversation.`, fix: 'agents', fixLabel: `Set up ${needs.app}` }
+  if (host.available && needs) {
+    if (toolSetup === 'missing') return { tone: 'blocked', text: `Add Ambio to ${needs.app} to enable Ambio’s tools for this conversation.`, fix: 'agents', fixLabel: `Set up ${needs.app}` }
+    if (toolSetup === 'unavailable') return { tone: 'attention', text: `Could not check Ambio’s tool setup for ${needs.app}.`, fix: 'agents', fixLabel: 'Check setup' }
+    if (!toolSetup) return { tone: 'neutral', text: `Checking Ambio’s tool setup for ${needs.app}…` }
   }
   return host.available
     ? { tone: 'ready', text: `Ambio starts ${host.label} in this project when you send. Nothing else needs to be open.` }

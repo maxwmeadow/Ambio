@@ -1,7 +1,7 @@
 import { AgentSignIn } from './AgentSignIn'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { CHAT_DELIVERY, DESTINATION_GUIDE, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
+import { CHAT_DELIVERY, DESTINATION_GUIDE, RUN_NEEDS_INSTALL, type DeliveryReadinessResult, chooseDeliveryHost, type AgentAccess, type AgentToolSetup, type DeliveryEvent, type DeliveryHost, type DeliveryRequest, type DeliveryRun } from '../../shared/agentDelivery'
 import { archdApi } from '../archdEndpoint.ts'
 import { TurnLogo } from './AgentTurn'
 import { SplitClientLogos } from './ConversationClientIcon'
@@ -12,13 +12,53 @@ import { AgentAccessChoices, type AgentAccessChoice } from './AgentAccess'
 import { ModelList, ModelRow, SetupBack, ThinkingRow, modelLabel, thinkingLabel, type AgentModelChoice } from './AgentModelMenu'
 import { useTutorialStore } from '../store/tutorialStore'
 
+/** Follow the selected CLI's tool registration, including changes written outside this window. */
+export function useAgentToolSetup(hostId: string | undefined, projectRoot: string | undefined, enabled: boolean) {
+  const installerId = hostId ? RUN_NEEDS_INSTALL[hostId]?.installer : undefined
+  const [checked, setChecked] = useState<{ hostId: string; projectRoot?: string; status: AgentToolSetup }>()
+  useEffect(() => {
+    if (!enabled || !hostId || !installerId) return
+    let active = true
+    let reading = false
+    let timer: ReturnType<typeof setTimeout> | undefined
+    let direct = typeof window.ambio.requiredAgentToolSetup === 'function'
+    const read = async (): Promise<AgentToolSetup> => {
+      if (direct) {
+        const status = await window.ambio.requiredAgentToolSetup(hostId, projectRoot).catch(() => undefined)
+        if (status) return status
+        direct = false
+      }
+      // Development can hot-reload the renderer or preload before main restarts.
+      const host = (await window.ambio.listAgentHosts(projectRoot)).find(item => item.id === installerId)
+      return host?.configured ? 'configured' : !host || host.unreadablePaths?.length ? 'unavailable' : 'missing'
+    }
+    const refresh = async () => {
+      if (!active || reading) return
+      clearTimeout(timer)
+      reading = true
+      const status = await read().catch((): AgentToolSetup => 'unavailable')
+      reading = false
+      if (!active) return
+      setChecked(current => current?.hostId === hostId && current.projectRoot === projectRoot && current.status === status
+        ? current : { hostId, projectRoot, status })
+      timer = setTimeout(refresh, direct ? 2000 : 5000)
+    }
+    const unsubscribe = window.ambio.onAgentConfigurationChanged?.(refresh)
+    window.addEventListener('focus', refresh)
+    void refresh()
+    return () => {
+      active = false
+      clearTimeout(timer)
+      window.removeEventListener('focus', refresh)
+      unsubscribe?.()
+    }
+  }, [enabled, hostId, installerId, projectRoot])
+  return enabled && checked?.hostId === hostId && checked?.projectRoot === projectRoot ? checked?.status : undefined
+}
+
 export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?: string, enabled = true) {
   const [hosts, setHosts] = useState<DeliveryHost[]>([])
   const [hostId, setHostIdState] = useState('')
-  const [installedIds, setInstalledIds] = useState<string[]>([])
-  // Apps whose settings name Ambio's server, whatever else is set up there:
-  // all a CLI that reads its tools from that app needs (RUN_NEEDS_INSTALL).
-  const [configuredIds, setConfiguredIds] = useState<string[]>([])
   // Once the user picks a destination in this panel, a refresh must not move it.
   const chosen = useRef(false)
   const setHostId = (value: string) => {
@@ -40,41 +80,26 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
   workspace.current = workspaceId
   // Another project's agents are not this one's: until this project's are read,
   // there are none, so no agent's introduction shows for a choice not yet made.
-  useEffect(() => { chosen.current = false; setHosts([]); setHostIdState(''); setInstalledIds([]); setConfiguredIds([]); setRuns([]); setEvents({}); seen.current = {}; setNotice('') }, [workspaceId])
+  useEffect(() => { chosen.current = false; setHosts([]); setHostIdState(''); setRuns([]); setEvents({}); seen.current = {}; setNotice('') }, [workspaceId])
   useEffect(() => {
     if (!enabled || !isOpen) return
     let active = true
     // Start on an agent that can receive the request: the one used last here,
     // else one connected now, else one Ambio is installed in.
-    const readConfiguration = () => Promise.resolve().then(() => window.ambio.listAgentHosts(rootPath)).then(items => ({
-      installed: items.filter(item => item.configured && item.workflowInstalled).map(item => item.id),
-      configured: items.filter(item => item.configured).map(item => item.id),
-    }))
-    const initialConfiguration = readConfiguration().catch(() => ({ installed: [], configured: [] }))
+    const installed = Promise.resolve().then(() => window.ambio.listAgentHosts(rootPath))
+      .then(items => items.filter(item => item.configured && item.workflowInstalled).map(item => item.id), () => [] as string[])
     const live = fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       .then(response => response.ok ? response.json() as Promise<{ connections?: Array<{ hostId: string }> }> : {})
       .then(body => (body as { connections?: Array<{ hostId: string }> }).connections?.map(item => item.hostId) ?? [], () => [] as string[])
-    const showConfiguration = ({ installed, configured }: Awaited<ReturnType<typeof readConfiguration>>, liveIds: string[]) => {
-      setInstalledIds([...new Set([...liveIds, ...installed])])
-      setConfiguredIds(configured)
-    }
-    let configurationRevision = 0
-    const unlistenConfiguration = window.ambio.onAgentConfigurationChanged?.(() => {
-      const revision = ++configurationRevision
-      void Promise.all([readConfiguration(), live]).then(([configuration, liveIds]) => {
-        if (active && revision === configurationRevision) showConfiguration(configuration, liveIds)
-      }, () => {})
-    })
     // Codex's levels can arrive after the first read; until then the list is
     // read again with each poll (each read looks for every agent's CLI).
     let hostsPending = true
     void window.ambio.listDeliveryHosts().then(async items => {
       hostsPending = items.some(item => item.accessPending)
-      const [configuration, liveNow] = await Promise.all([initialConfiguration, live])
+      const [installedNow, liveNow] = await Promise.all([installed, live])
       if (!active) return
       setHosts(items)
-      if (configurationRevision === 0) showConfiguration(configuration, liveNow)
-      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: configuration.installed }))
+      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: installedNow }))
     }, () => { if (active) setNotice('Agents are unavailable right now. Try again in a moment.') })
     // A run in progress is followed closely; otherwise the list is only kept current.
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -127,7 +152,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       if (update.workspaceId === workspaceId) void runRefresh()
     })
     void runRefresh()
-    return () => { active = false; clearTimeout(timer); unlisten?.(); unlistenConfiguration?.() }
+    return () => { active = false; clearTimeout(timer); unlisten?.() }
   }, [workspaceId, isOpen, rootPath, enabled])
   // Folded away, the panel still follows its runs for the session strip:
   // only the runs, not what each one said.
@@ -178,7 +203,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       return true
     } catch (error) { if (workspace.current === workspaceId) setNotice(String(error)); return false }
   }
-  return { hosts, hostId, setHostId, installedIds, configuredIds, runs, events, notice, setNotice, busy, deliver, stop }
+  return { hosts, hostId, setHostId, runs, events, notice, setNotice, busy, deliver, stop }
 }
 
 export function deliveryAction(host?: DeliveryHost, hostId = ''): string {

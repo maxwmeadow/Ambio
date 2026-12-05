@@ -18,7 +18,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   fs.writeFileSync(path.join(home, '.ambio', 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': fixture }))
   const config = path.join(home, '.gemini', 'config')
   const mcpConfig = path.join(config, 'mcp_config.json')
-  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { existing: { command: 'fixture' } } }))
+  const existing = { command: 'fixture' }
+  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { existing } }))
   const cliConfig = path.join(home, '.gemini', 'antigravity-cli')
   fs.mkdirSync(cliConfig, { recursive: true })
   fs.writeFileSync(path.join(cliConfig, 'settings.json'), JSON.stringify({ permissions: { allow: ['mcp(existing/*)'] } }))
@@ -69,7 +70,18 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const setup = agentSetup(panel)
     await setup.close()
     const readiness = panel.getByRole('region', { name: 'Agent readiness' })
-    await readiness.getByRole('button', { name: 'Set up Antigravity' }).click()
+    const setUpAntigravity = readiness.getByRole('button', { name: 'Set up Antigravity' })
+    await expect(setUpAntigravity).toBeVisible()
+    // A registration written by another process has no same-window IPC event.
+    const projectConfig = path.join(root, '.agents', 'mcp_config.json')
+    fs.mkdirSync(path.dirname(projectConfig), { recursive: true })
+    fs.writeFileSync(projectConfig, JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
+    await expect(setUpAntigravity).toBeHidden()
+    fs.writeFileSync(projectConfig, '{"mcpServers":{}}')
+    await expect(setUpAntigravity).toBeVisible()
+    // A hot-reloaded preload may expose the new read before main has picked it up.
+    await app.evaluate(({ ipcMain }) => { ipcMain.removeHandler('agent:required-tool-setup') })
+    await setUpAntigravity.click()
     const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     const client = settings.getByRole('button', { name: /^Antigravity CLI.*Ambio not added/ })
     await expect(client).toHaveAttribute('aria-pressed', 'true')
@@ -78,12 +90,12 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect(settings.getByRole('button', { name: 'Repair Ambio', exact: true })).toBeVisible()
     const servers = JSON.parse(fs.readFileSync(mcpConfig, 'utf8')).mcpServers
     expect(servers.ambio?.command).toBeTruthy()
-    expect(servers.existing).toEqual({ command: 'fixture' })
+    expect(servers.existing).toEqual(existing)
     const cliSettings = JSON.parse(fs.readFileSync(path.join(cliConfig, 'settings.json'), 'utf8'))
     expect(cliSettings.permissions.allow).toEqual(['mcp(existing/*)', 'mcp(ambio/*)'])
     await settings.getByRole('button', { name: 'Close', exact: true }).click()
     await expect(settings).toBeHidden()
-    await expect(readiness.getByRole('button', { name: 'Set up Antigravity' })).toBeHidden()
+    await expect(setUpAntigravity).toBeHidden()
     // Selecting the client should load the cold catalog without a manual refresh.
     // Cold means starting the ACP route too, which can take longer than 8s after other journeys.
     await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort(), { timeout: 20000 }).toEqual(['acp', 'print'])

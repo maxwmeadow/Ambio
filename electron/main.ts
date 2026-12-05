@@ -53,7 +53,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -2043,6 +2043,18 @@ function setupIPC(): void {
     }
   })
 
+  const requiredToolSetup = (hostId: string, projectRoot?: string): AgentToolSetup | undefined => {
+    const needs = RUN_NEEDS_INSTALL[hostId]
+    if (!needs) return
+    const installer = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)).find(host => host.id === needs.installer)
+    if (!installer) return 'unavailable'
+    const configuration = inspectHostConfiguration(installer, projectRoot)
+    return configuration.configured ? 'configured' : configuration.unreadablePaths.length ? 'unavailable' : 'missing'
+  }
+  // Read only the selected CLI's prerequisite. This avoids a discovery scan
+  // or a daemon request while a conversation is open.
+  ipcMain.handle('agent:required-tool-setup', (_event, hostId: string, projectRoot?: string) => requiredToolSetup(hostId, projectRoot))
+
   // Which agents are on this machine, and what each install would touch.
   ipcMain.handle('agent:hosts', (_event, projectRoot?: string) => {
     const overrides = readOverrides(CONFIG_DIR)
@@ -2292,10 +2304,11 @@ function setupIPC(): void {
       // An agent that only reads Ambio's server from its app's settings must not
       // start without it: it would work blind and go around Ambio.
       const needs = RUN_NEEDS_INSTALL[target.id]
-      const installHost = needs ? buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
-        .find(host => host.id === needs.installer) : undefined
-      if (needs && installHost && !inspectHostConfiguration(installHost, project.rootPath).configured) {
-        throw new Error(`Ambio has not been added to ${needs.app} yet, and ${target.label} can only use Ambio\u2019s tools through ${needs.app}\u2019s settings. Add Ambio in Settings \u2192 Agents, then send again.`)
+      const tools = requiredToolSetup(target.id, project.rootPath)
+      if (needs && tools !== 'configured') {
+        throw new Error(tools === 'missing'
+          ? `Add Ambio to ${needs.app} in Settings → Agents → ${target.label}, then send again.`
+          : `Could not read Ambio’s tool setup for ${needs.app}. Check the configuration in Settings → Agents → ${target.label}.`)
       }
       // Where the run works: a conversation keeps the worktree it started in;
       // a new one asked for its own worktree gets one from archd.
