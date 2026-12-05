@@ -7,6 +7,12 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Message Agent shows slash commands for the current client and connection,
+  with live updates and a refresh action. Standalone commands run once.
+  **Send next** queues a command without interrupting the active turn.
+- Codex runs `/review` directly and offers `/compact` in ongoing App Server
+  conversations. Browse Codex skills with `$`. Muse also offers native
+  `/compact`, and Ambio chat can run direct commands from its bundled agent.
 - Set up Ambio’s tools for Antigravity and Cursor directly from their CLI
   cards in Settings. The conversation warning opens the right card and
   clears as soon as Message Agent sees the registration.

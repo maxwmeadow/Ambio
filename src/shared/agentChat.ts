@@ -107,7 +107,7 @@ export interface ChatSnapshot {
  * conversation's. thinking is one of that model's levels; unset keeps the
  * conversation's level while the model has it, else the model's default.
  */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; thinking?: string; requestId?: string
+export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; thinking?: string; requestId?: string; command?: string
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
   /** Each team member's own access level, by client, as the person set it for that agent. */

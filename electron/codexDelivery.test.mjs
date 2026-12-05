@@ -61,13 +61,13 @@ test('native failure with exit zero stays failed and never runs a fallback', asy
   assert.ok(f.runner.events('ws', run.key).some(e => e.text === 'Fixture quota error'))
 })
 
-test('native reviewer output is handed back through a normal Ambio turn', async t => {
+test('native reviewer output is the completed Ambio turn', async t => {
   const f = fixture(t)
   const run = await f.runner.start({ ...f.input, mode: 'ask', codex: { review: true } })
   await wait(f.runner, run.key, run => run.state === 'completed')
   assert.equal(f.captured().review.target.type, 'uncommittedChanges')
-  assert.match(f.captured().prompt, /Fixture native review found no issues/)
-  assert.ok(f.runner.events('ws', run.key).some(e => e.output === 'check passed'))
+  assert.equal(f.captured().prompt, undefined)
+  assert.ok(f.runner.events('ws', run.key).some(e => e.text === 'Fixture native review found no issues.'))
 })
 
 test('legacy receipts pin their conversation to exec', async t => {

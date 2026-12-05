@@ -113,6 +113,11 @@ lines.on('line', line => {
   }
   if (method === 'session/setModel') { assert.deepEqual(params.model,{modelId:'muse-model'}); return send({id,result:{status:'accepted'}}) }
   if (method === 'session/setApprovalMode') { assert.equal(params.mode,process.env.POLICY_PROBE ? 'denyUnmatched' : 'allowAll'); return send({id,result:{status:'accepted'}}) }
+  if (method === 'session/compact') {
+    assert.equal(params.sessionId, sessionId)
+    send({id,result:{status:'accepted',commandId:params.commandId}})
+    return setTimeout(() => send({method:'item/completed',params:{sessionId,item:{itemId:'compact',kind:'compaction',status:'completed',outcome:'compacted'}}}), 50)
+  }
   if (method === 'turn/interrupt') return send({id,result:{status:'accepted'}})
   assert.equal(method,'turn/start')
   assert.equal(params.input[0].type,'text')
@@ -159,6 +164,19 @@ for (const resume of [undefined, 'known', 'gone']) {
     else assert.ok(requests.some(request => request.method === 'session/setModel'))
   })
 }
+test('Muse waits for its compaction result without a model handoff', async t => {
+  const root = fixture(t)
+  const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
+  const input = museTurn(root, 'known')
+  const command = { name: 'compact', args: '', standalone: true, hostId: 'muse' }
+  const run = await settled(runner, (await runner.start({ ...input, command, muse: { ...input.muse, command } })).key)
+  assert.equal(run.state, 'completed', run.detail)
+  assert.deepEqual(run.command, command)
+  const methods = fs.readFileSync(path.join(root, 'requests.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line).method)
+  assert.equal(methods.filter(method => method === 'session/compact').length, 1)
+  assert.ok(!methods.includes('turn/start'))
+  assert.ok(runner.events('ws', run.key).some(event => event.text === 'Conversation context compacted.'))
+})
 for (const [setting, value, expected] of [['PENDING','1',/interactive request pending/], ['WRONG_ROOT','1',/different project/], ['EARLY_EXIT','1',/exited/], ['INTERACTIVE','1',/interactive approval/], ['TERMINAL','failed',/stopped early/]]) {
   test(`Muse ${setting} cannot be mistaken for a successful turn`, async t => {
     const root = fixture(t)

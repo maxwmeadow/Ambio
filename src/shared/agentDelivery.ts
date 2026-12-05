@@ -111,6 +111,7 @@ export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAcc
 
 export interface DeliveryRun {
   codexTransport?: CodexTransport
+  command?: import('./agentCommands').CommandCall
   /** The approval policy a native Codex turn ran with, derived from its access level. */
   codexApproval?: 'never' | 'on-request'
   serverVersion?: string
@@ -193,8 +194,8 @@ export interface DeliveryRequest {
   where?: 'here' | 'worktree'
   /** How much the agent may do without asking, for an agent that offers levels (DeliveryHost.access). */
   access?: AgentAccess
-  /** One of the agent's own commands the message starts with; the agent runs it before the request (src/shared/agentCommands.ts). */
-  command?: { name: string; args: string; path?: string }
+  /** Native operation selected for this turn (src/shared/agentCommands.ts). */
+  command?: import('./agentCommands').CommandCall
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
   /** Each team member's own access level, by client, as the person set it for that agent. */

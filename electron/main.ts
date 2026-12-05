@@ -57,7 +57,7 @@ import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, insta
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
-import { validCommandCall } from '../src/shared/agentCommands'
+import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
 import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstall'
@@ -1369,6 +1369,7 @@ function setupIPC(): void {
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
   ipcMain.handle('chat:cached', (_event, id: string) => agentChat!.cached(id))
+  ipcMain.handle('chat:commands', (_event, workspaceId: string) => { ensureChatReady(); return agentChat!.commands(workspaceId) })
   ipcMain.handle('chat:send', (_event, input: ChatSendInput) => {
     ensureChatReady(); resumeScheduler?.cancelThread(`chat:${input?.conversationId}`)
     // A conversation started with a team leads it from its first message.
@@ -2149,13 +2150,41 @@ function setupIPC(): void {
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
-  // The chosen agent's own slash commands in a project (electron/agentCommands.ts).
-  ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string) => {
+  const liveCommands = new Map<string, { root: string; session?: string; commands: AgentCommand[] }>()
+  const commandsKey = (workspaceId: string, threadId: string | undefined, hostId: string) => JSON.stringify([workspaceId, threadId, hostId])
+  const checkoutForThread = (root: string, runs: DeliveryRun[]) => {
+    const canonical = fs.realpathSync(root)
+    return runs.filter(run => run.rootPath !== canonical && fs.existsSync(run.rootPath))
+      .sort((a, b) => b.startedAt - a.startedAt)[0]?.rootPath ?? root
+  }
+  ipcMain.handle('agent:commands', async (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => {
     const project = loadRecentProjects().find(item => item.id === workspaceId)
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     if (!project || !target?.launcher) return []
-    return hostId === 'antigravity-cli' ? antigravityCatalog.read(target.launcher).commands
-      : listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir())
+    const threadId = typeof scope?.threadId === 'string' ? scope.threadId : undefined
+    const runs = threadId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId) : []
+    const last = runs.filter(run => run.hostId === hostId).sort((a, b) => b.startedAt - a.startedAt)[0]
+    const connection = commandConnection(hostId, {
+      codexTransport: hostId === 'codex' && threadId ? deliveryRunner.codexTransport(workspaceId, threadId) ?? scope.codexTransport : scope.codexTransport,
+      transport: hostId === 'antigravity-cli' && threadId ? deliveryRunner.conversationTransport(workspaceId, threadId, hostId) ?? scope.transport : last?.transport ?? scope.transport,
+    })
+    if (!connection) return []
+    const root = checkoutForThread(project.rootPath, runs)
+    const key = commandsKey(workspaceId, threadId, hostId)
+    const live = liveCommands.get(key)
+    const session = deliveryRunner.session(workspaceId, threadId, hostId)
+    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return live.commands
+    if (scope.refresh) liveCommands.delete(key)
+    if (connection === 'muse') return nativeMaintenance(connection, !!session)
+    const consoleLauncher = hostId === 'antigravity-cli' && process.platform === 'win32' ? archdBinaryPath() : undefined
+    const launcher = consoleLauncher
+      ? { ...target.launcher, command: consoleLauncher, args: ['agent-catalog', target.launcher.command, ...target.launcher.args] }
+      : target.launcher
+    const commands = await listAgentCommands(hostId, launcher, root, os.homedir(), {
+      refresh: !!scope.refresh,
+      initial: hostId === 'antigravity-cli' && root === project.rootPath ? antigravityCatalog.read(target.launcher).commands : undefined,
+    })
+    return [...nativeMaintenance(connection, !!session), ...commands]
   })
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
@@ -2337,9 +2366,8 @@ function setupIPC(): void {
       // Another agent's effort level is honoured only when its chosen model lists it.
       const effortModels = !antigravity && validModel(request.model) && validModel(request.thinking) ? await listModels(request.hostId, target.launcher, os.homedir()) : []
       const effort = effortModels.find(model => model.id === request.model)?.thinkingLevels?.some(level => level.id === request.thinking) ? request.thinking : undefined
-      const earlier = deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.rootPath !== fs.realpathSync(project.rootPath) && fs.existsSync(run.rootPath))
-      let workPath = earlier.length ? earlier[earlier.length - 1].rootPath : project.rootPath
-      if (!earlier.length && request.where === 'worktree') {
+      let workPath = checkoutForThread(project.rootPath, deliveryRunner.list(project.id).filter(run => run.threadId === conversation))
+      if (workPath === project.rootPath && request.where === 'worktree') {
         const made = await archdJson('/api/checkouts/worktree', {
           method: 'POST', body: JSON.stringify({ workspaceId: project.id, name: typeof body.note === 'string' ? body.note.slice(0, 60) : 'run' }),
           signal: AbortSignal.timeout(20000),
@@ -2361,8 +2389,6 @@ function setupIPC(): void {
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
       // A lead's fresh session is told it leads a team; a continued one already knows (AGENT_TEAMS_PLAN §7.4).
       const leadBrief = leadSession ? `${teamEngine!.leadBrief(leadSession)}\n\n` : ''
-      const freshPrompt = held ? `${leadBrief}${directTurnPrompt(held.request, { withConversation: true, title: true })}` : prompt
-      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false, title: true }) : freshPrompt
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
@@ -2374,15 +2400,40 @@ function setupIPC(): void {
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
       // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
-      // One of the agent's own commands the message starts with runs before the request.
-      const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
       const codexTransport = request.hostId === 'codex' ? pinnedCodex ?? request.codexTransport ?? 'app-server' : undefined
       const nativeCodex = codexTransport === 'app-server'
-      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
+      const supplied = mapping ? undefined : validCommandCall(request.command)
+      if (request.command && !supplied) throw new Error('Invalid agent command.')
+      if (supplied?.hostId && supplied.hostId !== request.hostId) throw new Error('This command belongs to the original agent. Switch to that agent to run it.')
+      const parsed = supplied && held ? commandInput(held.request.note) : null
+      const command = supplied && parsed && held ? commandCall(held.request.note, [{ name: supplied.name, description: '', path: request.hostId === 'codex' ? supplied.path : undefined }], request.hostId) : undefined
+      if (supplied && (!command || command.args !== supplied.args)) throw new Error('The queued command no longer matches this message. Check the command and send again.')
+      if ((command || request.codexReview) && leadSession && leadSession.lead.member.client !== request.hostId) {
+        throw new Error('The team changed leads while this command was waiting. Run it in a conversation with its original agent.')
+      }
+      const connection = commandConnection(request.hostId, { codexTransport, transport: chosen?.transport })
+      const review = request.codexReview || (connection === 'codex' && command?.name === 'review' && !command.path)
+      const compact = (connection === 'codex' || connection === 'muse') && command?.name === 'compact' && !command.path
+      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path || connection === 'muse' && !compact)) {
+        throw new Error(`/${command.name} is unavailable on this connection. Open the command picker on a supported connection.`)
+      }
+      if (review && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('/review needs Codex over its App Server connection, in Ask mode.')
+      if (compact && !resume) throw new Error(`/compact needs an existing ${target.label} conversation.`)
+      if ((review || compact) && (command?.args || parsed?.remainder || held?.request.sheetId || held?.request.context || attachments.length)) {
+        throw new Error('Send this command on its own. Send any instructions or attachments in a separate message.')
+      }
+      if (command?.standalone && !command.path && (held?.request.sheetId || held?.request.context || attachments.length)) {
+        throw new Error('Add instructions on a new line to send attachments after this command.')
+      }
+      const workRequest = held && (parsed ? { ...held.request, note: parsed.remainder } : held.request)
+      const omitRequest = review || compact || command?.standalone && !command.path
+      const title = !command?.standalone
+      const freshPrompt = workRequest ? (omitRequest ? '' : `${leadBrief}${directTurnPrompt(workRequest, { withConversation: true, title })}`) : prompt
+      if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
+      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
@@ -2432,16 +2483,24 @@ function setupIPC(): void {
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         team: teamLink,
-        codexTransport,
-        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
-        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
+        codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
+        ...(!mapping && (connection === 'acp' || connection === 'claude') ? { onCommands: (commands: AgentCommand[]) => {
+          const key = commandsKey(project.id, threadId, request.hostId)
+          if (liveCommands.size >= 100 && !liveCommands.has(key)) liveCommands.delete(liveCommands.keys().next().value!)
+          liveCommands.set(key, { root: fs.realpathSync(workPath), session: deliveryRunner.session(project.id, threadId, request.hostId) ?? resume, commands })
+          const contents = mainWindow?.webContents
+          if (contents && !contents.isDestroyed()) contents.send('agent:commands-updated', { workspaceId: project.id, threadId, hostId: request.hostId })
+        } } : {}),
+        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
+        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
-        ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        ...(command || review || antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
-          const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          const answer = ended.state === 'completed' ? turnAnswer(events) || (command?.standalone ? `/${command.name} finished.` : '') : undefined
           // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.
           const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, {
             state: ended.state === 'interrupted' ? 'interrupted' : ended.state === 'launch-failed' ? 'launch-failed' : ended.state === 'completed' ? 'completed' : ended.state === 'stopped' ? 'stopped' : 'failed',
+            ...(command || review ? { nativeCommand: true } : {}),
             ...(ended.failure ? { failure: ended.failure } : {}), answer: answer ?? turnAnswer(events),
             filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
             rootPath: workPath,
@@ -2451,7 +2510,7 @@ function setupIPC(): void {
               resumeScheduler?.schedule({ workspaceId: project.id, kind: 'team-lead', threadId, client: request.hostId, clientLabel: target.label, ...(turn.model ? { model: turn.model } : {}), ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
             }
           })
-          if (!teamLink && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
+          if (!teamLink && !command && !review && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
             resumeScheduler?.schedule({ workspaceId: project.id, kind: 'cli', threadId, client: request.hostId, clientLabel: target.label,
               ...(turn.model ? { model: turn.model } : {}), ...(ended.thinking ? { thinking: ended.thinking } : {}),
               ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })

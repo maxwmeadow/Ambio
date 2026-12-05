@@ -24,6 +24,7 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const m = JSON.parse(line)
   const reply = result => send({ id: m.id, result })
   if (m.method === 'initialize') return reply({ userAgent: `codex/${version}` })
+  if (m.method === 'skills/list') return reply({ data: [] })
   if (m.method === 'model/list') return reply({ data: [{ model: 'fixture', displayName: 'Fixture model', defaultReasoningEffort: 'medium', supportedReasoningEfforts: [{ reasoningEffort: 'low' }, { reasoningEffort: 'medium' }, { reasoningEffort: 'high' }] }], nextCursor: null })
   if (m.method === 'thread/start' || m.method === 'thread/resume') {
     captured = { args: process.argv.slice(2), cwd: process.cwd(), workspace: process.env.AMBIO_WORKSPACE_ID, setup: m.params, resumed: m.method === 'thread/resume', corrections: [] }
@@ -34,6 +35,11 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
     reply({ turn: { id: turn } }); notify('turn/started', { turn: { id: turn } })
     notify('item/completed', { item: { id: 'review-result', type: 'exitedReviewMode', review: 'Fixture native review found no issues.' } })
     return notify('turn/completed', { turn: { id: turn, status: 'completed' } })
+  }
+  if (m.method === 'thread/compact/start') {
+    turn = `compact-${++nextTurn}`; captured.compact = m.params; capture()
+    reply({}); notify('turn/started', { turn: { id: turn } })
+    return setTimeout(() => notify('turn/completed', { turn: { id: turn, status: 'completed' } }), 150)
   }
   if (m.method === 'turn/start') {
     turn = `turn-${++nextTurn}`

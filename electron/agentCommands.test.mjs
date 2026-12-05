@@ -57,7 +57,7 @@ test('Codex gets a called skill named in its text and sent beside it', async t =
   assert.equal(input[0].text, '$ambio-build the cache\n\nClaim Ambio request')
   assert.deepEqual(input[1], { type: 'skill', name: 'ambio-build', path: 'C:/skills/ambio-build/SKILL.md' })
   assert.deepEqual(await client.skills('C:/project'), [{ name: 'ambio-build', description: 'Plan structure', path: 'C:/skills/ambio-build/SKILL.md' }])
-  assert.deepEqual(sent.find(message => message.method === 'skills/list').params, { cwds: ['C:/project'] })
+  assert.deepEqual(sent.filter(message => message.method === 'skills/list').map(message => message.params), [{ cwds: [process.cwd()] }, { cwds: ['C:/project'] }])
 })
 
 test('an ACP prompt carries only text when nothing is attached', () => {

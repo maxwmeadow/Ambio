@@ -30,13 +30,21 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await app.evaluate(() => {
       const runtime = globalThis as any
       runtime.codexOrders = {}
+      runtime.codexReplies = {}
       runtime.fetch = async (input: string, init?: RequestInit) => {
         const url = new URL(String(input))
         // Ambio holds the turn for the agent and records its answer (DECISIONS 2026-11-16).
         const held = url.pathname === '/api/canvas/claim' ? runtime.codexOrders[JSON.parse(String(init?.body)).messageId] : undefined
         if (url.pathname === '/api/canvas/claim') return new Response(JSON.stringify(held ? { messages: [{ ...held, leaseToken: 'held' }] } : { error: 'not found' }), { status: held ? 200 : 409 })
         if (url.pathname === '/api/canvas/context') return new Response(JSON.stringify({ text: '', nextOffset: -1 }))
-        if (url.pathname === '/api/canvas/reply' || url.pathname === '/api/canvas/release') return new Response('{}')
+        if (url.pathname === '/api/canvas/reply') {
+          const reply = JSON.parse(String(init?.body))
+          if (reply.body === 'Fixture native review found no issues.' || reply.body === 'Conversation context compacted.') {
+            runtime.codexReplies[reply.msgId] = { body: reply.body, agent: 'codex', createdAt: Date.now() }
+          }
+          return new Response('{}')
+        }
+        if (url.pathname === '/api/canvas/release') return new Response('{}')
         if (url.pathname === '/api/agent/permission' && init?.method === 'POST') {
           runtime.codexPermission = JSON.parse(String(init.body))
           return new Promise(resolve => { runtime.codexDecide = (answer: object) => resolve(new Response(JSON.stringify(answer))) })
@@ -57,7 +65,10 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
         await app.evaluate((_, order) => { (globalThis as any).codexOrders[order.id] = order }, body)
       }
       if (url.pathname === '/api/canvas/cancel') { const order = orders.find(item => item.id === route.request().postDataJSON().msgId); if (order) order.status = 'cancelled' }
-      if (url.pathname === '/api/canvas/history') body = { messages: [...orders].reverse(), nextCursor: '', availableCount: orders.length }
+      if (url.pathname === '/api/canvas/history') {
+        const replies = await app.evaluate(() => (globalThis as any).codexReplies)
+        body = { messages: [...orders].reverse().map(order => replies[order.id] ? { ...order, status: 'answered', reply: replies[order.id] } : order), nextCursor: '', availableCount: orders.length }
+      }
       if (url.pathname === '/api/agent/presence') body = { connections: [] }
       if (url.pathname === '/api/agent/permission/decide') await app.evaluate((_, answer) => { (globalThis as any).codexDecide(answer) }, route.request().postDataJSON())
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) })
@@ -184,6 +195,10 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await queue.getByRole('button', { name: 'Edit', exact: true }).click()
     await queue.getByRole('textbox', { name: 'Edit queued message' }).fill('Run the queued fixture')
     await queue.getByRole('button', { name: 'Save' }).click()
+    await composer.fill('/compact ')
+    await inbox.getByRole('button', { name: 'Queue next message' }).click()
+    await queue.getByRole('listitem').filter({ hasText: '/compact' }).getByRole('button', { name: 'Send next' }).click()
+    await expect(queue.getByRole('listitem').first()).toContainText('/compact')
     await composer.fill('Discard this queued draft')
     await inbox.getByRole('button', { name: 'Queue next message' }).click()
     await queue.getByRole('listitem').filter({ hasText: 'Discard this queued draft' }).getByRole('button', { name: 'Remove queued message' }).click()
@@ -191,7 +206,8 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     setMode('complete')
     await card.getByRole('button', { name: 'Allow', exact: true }).click()
     await inbox.getByRole('button', { name: 'Close agent inbox' }).click()
-    await expect.poll(() => orders.length).toBe(orderCount + 1)
+    await expect.poll(() => orders.length).toBe(orderCount + 2)
+    expect(orders[orderCount].note).toBe('/compact')
     expect(orders.at(-1).note).toBe('Run the queued fixture')
     expect(orders.at(-1).threadId).toBe(orders[0].id)
     await page.getByRole('button', { name: /^Message agent/ }).click()
@@ -203,9 +219,8 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     // /review runs Codex's native reviewer on the current changes.
     await composer.fill('/review'); await send.click()
     await expect.poll(() => captured().review?.target.type).toBe('uncommittedChanges')
-    // Read while the stand-in rewrites its capture file, the prompt can be briefly absent; keep polling.
-    await expect.poll(() => captured().prompt ?? '').toContain('Fixture native review found no issues')
-    await expect(inbox.locator('.ambio-turn').last()).toContainText('finished without replying')
+    await expect(inbox.locator('.ambio-turn').last()).toContainText('Fixture native review found no issues')
+    expect(captured().prompt).toBeUndefined()
     await page.screenshot({ path: 'test-results/codex-native-review.png' })
     // Auto uses the native reviewer, retaining a /plan turn's read-only sandbox.
     await setAgentAccess(inbox, 'Codex CLI', 'Auto')

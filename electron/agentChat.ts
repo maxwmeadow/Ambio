@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import { classifyFailure } from '../src/shared/agentFailure.ts'
+import { commandInput, type AgentCommand } from '../src/shared/agentCommands.ts'
 import { join } from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import { randomBytes, createHash } from 'node:crypto'
@@ -331,10 +332,10 @@ export class AgentChat {
     const canonical = fs.realpathSync(root)
     for (const workspaceId of new Set(this.conversations.filter(item => item.rootPath === canonical).map(item => item.workspaceId))) if (!this.runtimes.has(workspaceId) && this.receipt(workspaceId)) throw new Error('A previous integrated agent may still be working. Use Stop previous run before starting another agent here.')
   }
-  private async call(runtime: Runtime, path: string, body?: unknown): Promise<any> {
+  private async call(runtime: Runtime, path: string, body?: unknown, signal = AbortSignal.timeout(15000)): Promise<any> {
     // A restarted harness may reuse its old port. Do not reuse pooled sockets
     // from that prior process (which can reset the first recovery request).
-    const response = await fetch(`${runtime.url}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: runtime.authorization, 'content-type': 'application/json', Connection: 'close' }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15000) })
+    const response = await fetch(`${runtime.url}${path}`, { method: body === undefined ? 'GET' : 'POST', headers: { Authorization: runtime.authorization, 'content-type': 'application/json', Connection: 'close' }, body: body === undefined ? undefined : JSON.stringify(body), signal })
     if (!response.ok) throw new Error(`Agent request failed (HTTP ${response.status}). Reopen the conversation or check provider settings.`)
     if (response.status === 204) return undefined
     return response.json()
@@ -627,6 +628,19 @@ export class AgentChat {
     return { conversation: { ...conversation }, messages: safe, approvals, questions: pendingQuestions }
   }
   cached(id: string): ChatSnapshot { const conversation = this.get(id); return { conversation: { ...conversation }, messages: this.history.get(id) ?? [], approvals: [], questions: [] } }
+  private async runtimeCommands(runtime: Runtime): Promise<AgentCommand[]> {
+    const rows: unknown = await this.call(runtime, '/command')
+    if (!Array.isArray(rows)) return []
+    // OpenCode expands templates before applying agent permissions, including
+    // shell and file substitutions. Only direct, plain templates inherit Ambio's access.
+    return rows.flatMap(row => row?.source === 'command' && !row.agent && !row.model && !row.subtask
+      && typeof row.name === 'string' && /^[\w:.-]{1,120}$/.test(row.name)
+      && typeof row.template === 'string' && !/[!@]/.test(row.template)
+      ? [{ name: row.name, description: typeof row.description === 'string' ? row.description : '' }] : [])
+  }
+
+  async commands(workspaceId: string) { return this.runtimeCommands(await this.runtime(workspaceId)) }
+
   async send(input: ChatSendInput) {
     if (!input || typeof input.text !== 'string' || !input.text.trim() || input.text.length > 32000 || !CHAT_MODES.includes(input.mode)) throw new Error('Enter a message of up to 32,000 characters.')
     const conversation = this.get(input.conversationId)
@@ -655,6 +669,13 @@ export class AgentChat {
     // do everywhere else: each one handles the files it shares.
     this.assertNoStrayRuntime(conversation.rootPath)
     const runtime = await this.runtime(conversation.workspaceId, conversation.mappingAttemptId)
+    const command = input.command === undefined ? null : commandInput(input.text)
+    const commandArgs = command ? [command.args, command.remainder].filter(Boolean).join('\n') : ''
+    if (input.command !== undefined && (!command || command.prefix !== '/' || command.name !== input.command
+      || conversation.mappingAttemptId || input.mode !== 'build' || this.options.teamLead?.(conversation)
+      || /[!@]/.test(commandArgs) || !(await this.runtimeCommands(runtime)).some(item => item.name === input.command))) {
+      throw new Error('This Ambio chat command or its arguments are unavailable. Type / to see commands for this conversation.')
+    }
     if (alreadySent()) return
     if (this.stopping.has(conversation.id) || ['working', 'waiting'].includes(conversation.state)) throw new Error('A turn is already running.')
     conversation.model = model
@@ -679,6 +700,23 @@ export class AgentChat {
       submitted = true
       // A team's lead may hand out work; its brief goes with every turn (OpenCode keeps no system text between turns).
       const teamBrief = conversation.mappingAttemptId || input.mode !== 'build' ? undefined : this.options.teamLead?.(conversation)
+      if (command) {
+        // The synchronous OpenCode endpoint replies after inference. Poll progress
+        // immediately and use the message receipt to prevent a duplicate submission.
+        const startedAt = conversation.updatedAt
+        void this.call(runtime, `/session/${conversation.id}/command`, {
+          agent: 'ambio-build', model: `ambio-${provider.id}/${model}`, command: command.name, arguments: commandArgs,
+          ...(thinking ? { variant: thinking } : {}),
+        }, runtime.events.signal).then(() => {
+          if (requestId && conversation.sendReceipts) conversation.sendReceipts[requestId] = 'acknowledged'
+          this.persist()
+        }, () => {
+          if (conversation.updatedAt !== startedAt || !['working', 'waiting'].includes(conversation.state) || this.stopping.has(conversation.id)) return
+          conversation.error = 'The command response was lost. Check the conversation before trying again.'
+          this.persist()
+        })
+        return
+      }
       await this.call(runtime, `/session/${conversation.id}/prompt_async`, {
         agent: conversation.mappingAttemptId ? 'ambio-map' : teamBrief ? 'ambio-team' : `ambio-${input.mode}`,
         model: { providerID: `ambio-${provider.id}`, modelID: model },

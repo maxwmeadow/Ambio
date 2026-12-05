@@ -67,7 +67,11 @@ reader.on('line', async line => {
     }
     send({ id, result: { sessionId, configOptions, models: { availableModels: [{ modelId: 'gemini-fixture-high', name: 'Gemini Fixture High' }, { modelId: 'gemini-fixture-low', name: 'Gemini Fixture Low' }] }, modes: { currentModeId: 'default', availableModes: [{ id: 'default', name: 'Default' }, { id: 'plan', name: 'Plan' }] } } })
     // agy sends its commands as soon as a session opens.
-    update({ sessionUpdate: 'available_commands_update', availableCommands: [{ name: 'plan', description: 'Plan carefully before executing a task.' }, { name: 'goal', description: 'Run until the specified goal is completely finished.' }] })
+    update({ sessionUpdate: 'available_commands_update', availableCommands: [
+      { name: 'plan', description: 'Plan carefully before executing a task.' },
+      { name: 'goal', description: 'Run until the specified goal is completely finished.' },
+      ...(params.mcpServers.length ? [{ name: 'project-context', description: 'Show this session’s project context', input: { hint: '<scope>' } }] : []),
+    ] })
     return
   }
   if (method === 'session/close') return send({ id, result: {} })
@@ -79,7 +83,12 @@ reader.on('line', async line => {
   if (method === 'session/set_mode') return send({ id, result: {} })
   if (method === 'session/prompt') {
     // A command the person called arrives first, on its own; it just finishes.
-    if (params.prompt[0].text.startsWith('/')) { capture({ command: params.prompt[0].text }); send({ id, result: { stopReason: 'end_turn', usage } }); return }
+    if (params.prompt[0].text.startsWith('/')) {
+      capture({ command: params.prompt[0].text })
+      if (params.prompt[0].text.startsWith('/project-context')) update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Project context from the native command.' } })
+      send({ id, result: { stopReason: 'end_turn', usage } })
+      return
+    }
     if (mapping && promptId) {
       update({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: `Continued in ${params.sessionId}: ${params.prompt[0].text}` } })
       return send({ id, result: { stopReason: 'end_turn', usage } })

@@ -202,6 +202,49 @@ test('a host that cannot hold an ACP session runs the same turn in print mode', 
   assert.equal(run.state, 'completed', run.detail)
   assert.deepEqual(runner.events('ws', run.key).map(event => event.text), ['Answered in print mode.'])
   assert.match(fs.readFileSync(run.logPath, 'utf8'), /running this turn in print mode/)
+  const command = { name: 'context', args: '', standalone: true, hostId: 'copilot-cli' }
+  const rejected = await settled(runner, 'ws', (await runner.start({
+    ...base, messageId: 'native-command', command, acp: { ...base.acp, command }, fresh: () => assert.fail('A native command cannot fall back to print'),
+  })).key)
+  assert.equal(rejected.state, 'failed')
+})
+
+test('ACP confirms the session inventory and only follows successful commands with an explicit request', async () => {
+  for (const [stopReason, standalone, advertised, expected] of [
+    ['end_turn', true, true, ['/context']],
+    ['end_turn', false, true, ['/context', 'Follow-up without the slash line']],
+    ['refusal', false, true, ['/context']],
+    ['cancelled', false, true, ['/context']],
+    ['max_tokens', false, true, ['/context']],
+    ['end_turn', true, false, []],
+  ]) {
+    const prompts = [], inventories = []
+    const client = new AcpClient({
+      cwd: process.cwd(), prompt: 'Follow-up without the slash line', mode: 'ask', mcpServers: [],
+      command: { name: 'context', args: '', standalone }, onSession: () => {}, onEvent: () => {},
+      onCommands: commands => inventories.push(commands),
+      send: line => {
+        const message = JSON.parse(line)
+        queueMicrotask(() => {
+          const reply = result => client.receive(JSON.stringify({ id: message.id, result }))
+          if (message.method === 'initialize') reply({ protocolVersion: 1 })
+          if (message.method === 'session/new') {
+            client.receive(JSON.stringify({ method: 'session/update', params: { sessionId: 'fixture', update: {
+              sessionUpdate: 'available_commands_update', availableCommands: advertised ? [{ name: 'context', description: 'Context', input: { hint: 'scope' } }] : [],
+            } } }))
+            reply({ sessionId: 'fixture' })
+          }
+          if (message.method === 'session/prompt') { prompts.push(message.params.prompt[0].text); reply({ stopReason }) }
+        })
+      },
+    })
+    try {
+      if (advertised) assert.deepEqual(await client.run(), { stopReason, resumed: false })
+      else await assert.rejects(client.run(), /did not offer \/context/)
+      assert.deepEqual(prompts, expected)
+      assert.deepEqual(inventories, [advertised ? [{ name: 'context', description: 'Context', inputHint: 'scope' }] : []])
+    } finally { client.close() }
+  }
 })
 
 test('supported ACP agents remain listed independently of editor discovery and report their CLI availability', t => {

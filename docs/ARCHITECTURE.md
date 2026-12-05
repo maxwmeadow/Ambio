@@ -1284,7 +1284,36 @@ order after the preceding turn settles. It runs while the project is open,
 including when its panel is hidden, and reloads the queue when the project reopens.
 Edits and removals are available until dispatch starts. CLI work-order and
 launch receipts and integrated chat's persisted request IDs prevent replay
-after a lost acknowledgement. Activity events may carry a stable `id`; a later event
+after a lost acknowledgement.
+
+Message Agent builds the slash picker for the selected client and connection.
+It derives the checkout and session from delivery receipts. ACP and Claude
+SDK session updates replace startup discovery for the same checkout and
+session, including an empty inventory. Antigravity can start with its model
+catalog's command list and refresh commands in the conversation's checkout.
+Codex discovers enabled skills through App Server and verifies the chosen
+skill path in that server before sending it. Type `$` to browse Codex skills.
+Ambio keeps `/plan` and its other composer actions under their own names.
+The picker uses `/agent:plan` when the CLI also advertises `/plan`.
+
+A command's first line contains its arguments. On ACP and Claude, text on
+subsequent lines becomes a follow-up after the native command succeeds.
+A standalone command sends only its native invocation. Codex review and
+Codex or Muse compaction run as native operations and complete before the
+queue advances. Queue entries save the command and its original client.
+**Send next** moves the entry ahead of later work without interrupting the
+active turn. An unavailable command keeps its draft or failed queue entry.
+Native operations never fall back to print, replay during team failover, or
+resume automatically after a usage limit. Cursor, Antigravity print and
+legacy Codex exec keep the Ambio composer actions.
+
+Integrated Ambio chat gets the bundled OpenCode inventory from `GET /command`
+and runs direct templates through the session command endpoint. The bridge
+keeps project OpenCode config isolated and filters templates and arguments
+that would invoke implicit shell or file substitution. This route uses the
+configured Ambio build agent and is offered in ordinary Build conversations.
+
+Activity events may carry a stable `id`. A later event
 with the same id replaces the earlier one when read. Codex uses it for its
 provider items, and text a driver reads as `partial` becomes one `live:N` item,
 saved at most every 250 ms as it grows and replaced in place by the whole

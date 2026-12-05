@@ -1,9 +1,9 @@
-import { execFile, type ChildProcessWithoutNullStreams } from 'node:child_process'
+import { execFile, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { promisify } from 'node:util'
 import type { CanUseTool, Options, SDKMessage, SDKUserMessage, SpawnOptions } from '@anthropic-ai/claude-agent-sdk'
 import type { AgentAccess } from '../src/shared/agentDelivery.ts'
-import { commandLine, type CommandCall } from '../src/shared/agentCommands.ts'
+import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { attachedImagesNote, inlineImage } from './attachments.ts'
 
@@ -149,6 +149,28 @@ class ClaudeInput {
 
 let sdk: Promise<typeof import('@anthropic-ai/claude-agent-sdk')> | undefined
 
+const agentCommands = (list: { name: string; description: string; argumentHint: string }[]): AgentCommand[] =>
+  list.map(({ name, description, argumentHint }) => ({ name, description, ...(argumentHint ? { inputHint: argumentHint } : {}) }))
+
+/** Ask the same executable and SDK for its inventory without sending a user message. */
+export async function claudeSdkCommands(launcher: { command: string; args: string[] }, cwd: string, env: NodeJS.ProcessEnv): Promise<AgentCommand[]> {
+  const { query } = await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))
+  const prompt = new ClaudeInput()
+  const abortController = new AbortController()
+  const timer = setTimeout(() => abortController.abort(), 8000)
+  const session = query({
+    prompt,
+    options: {
+      ...claudeSdkOptions({ mode: 'ask', access: 'ask' }, undefined, {}),
+      cwd, env, abortController, persistSession: false, strictMcpConfig: true, tools: [],
+      pathToClaudeCodeExecutable: launcher.command,
+      spawnClaudeCodeProcess: ({ args, env }) => spawn(launcher.command, [...launcher.args, ...args], { cwd, env, windowsHide: true, stdio: 'pipe' }),
+    },
+  })
+  try { return agentCommands(await session.supportedCommands()) }
+  finally { clearTimeout(timer); prompt.close(); session.close() }
+}
+
 export interface ClaudeSdkStream {
   send(id: MessageId, text: string): void
   interrupt(): void
@@ -164,6 +186,7 @@ export async function startClaudeSdk(config: {
   ask?: AskPermission
   spawn(options: SpawnOptions): ChildProcessWithoutNullStreams
   onMessage(message: SDKMessage): { ended?: boolean; failed?: boolean }
+  onCommands?(commands: AgentCommand[]): void
   onClosed(): void
   onError(error: unknown): void
   onStream(stream: ClaudeSdkStream): void
@@ -172,8 +195,8 @@ export async function startClaudeSdk(config: {
   const { query } = await (sdk ??= import('@anthropic-ai/claude-agent-sdk'))
   const input = new ClaudeInput()
   const opening = claudeOpening(config.plan.prompt, config.plan.attachments)
-  let followUp = config.plan.command ? opening : undefined
-  input.send(config.plan.command ? userMessage(commandLine(config.plan.command)) : opening)
+  let followUp = config.plan.command && !config.plan.command.standalone ? opening : undefined
+  if (!config.plan.command) input.send(opening)
   const session = query({
     prompt: input,
     options: {
@@ -183,6 +206,7 @@ export async function startClaudeSdk(config: {
       ...(config.ask ? { canUseTool: claudeCanUseTool(config.ask) } : {}),
     },
   })
+  let currentCommands: AgentCommand[] | undefined
   let open = true
   const close = () => {
     if (!open) return
@@ -199,6 +223,10 @@ export async function startClaudeSdk(config: {
   const done = (async () => {
     try {
       for await (const message of session) {
+        if (message.type === 'system' && message.subtype === 'commands_changed') {
+          currentCommands = agentCommands(message.commands)
+          config.onCommands?.(currentCommands)
+        }
         const outcome = config.onMessage(message)
         if (!outcome.ended) continue
         if (followUp && !outcome.failed) {
@@ -214,5 +242,20 @@ export async function startClaudeSdk(config: {
     interrupt,
     close,
     done,
+  })
+  const command = config.plan.command
+  if (config.onCommands || command) void session.supportedCommands().then(list => {
+    if (!open) return
+    if (!currentCommands) {
+      currentCommands = agentCommands(list)
+      config.onCommands?.(currentCommands)
+    }
+    if (!command) return
+    if (!currentCommands.some(item => item.name === command.name)) throw new Error(`Claude Code did not offer /${command.name} in this session. Refresh commands and try again.`)
+    input.send(userMessage(commandLine(command)))
+  }).catch(error => {
+    if (!command || !open) return
+    config.onError(error)
+    close()
   })
 }

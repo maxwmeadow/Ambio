@@ -59,6 +59,7 @@ export interface EndedTurn {
   answer?: string
   filesChanged?: string[]
   rootPath?: string
+  nativeCommand?: boolean
 }
 
 export class TeamEngine {
@@ -422,6 +423,10 @@ export class TeamEngine {
   async turnEnded(workspaceId: string, threadId: string, ended: EndedTurn): Promise<boolean> {
     const found = this.ofThread(workspaceId, threadId)
     if (!found) return false
+    if (ended.nativeCommand) {
+      if (!found.task) this.scheduleWake(found.session)
+      return true
+    }
     if (found.task) { await this.taskTurnEnded(found.session, found.task, threadId, ended); return true }
     return this.leadTurnEnded(found.session, ended)
   }

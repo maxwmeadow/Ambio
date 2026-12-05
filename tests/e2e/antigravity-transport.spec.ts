@@ -119,9 +119,14 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await textbox.fill('/')
     const commands = panel.getByRole('listbox', { name: 'Commands' })
     await expect(commands.locator('.ambio-inbox__picker-label')).toHaveText(['Ambio', 'Antigravity CLI'])
-    // Antigravity also offers /plan; Ambio's /plan uses that plan mode, so it is listed once.
+    // Ambio's /plan and Antigravity's own command have distinct names.
     await expect(commands.getByRole('option', { name: /^\/plan/ })).toHaveCount(1)
+    await expect(commands.getByRole('option', { name: /^\/agent:plan/ })).toHaveCount(1)
+    await expect(commands.getByRole('button', { name: 'Refresh commands' })).toBeEnabled()
     expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
+    await commands.getByRole('button', { name: 'Refresh commands' }).click()
+    await expect.poll(() => captured().filter(item => item.catalog === 'acp').length).toBe(2)
+    await expect(commands.getByRole('option', { name: /^\/goal/ })).toBeVisible()
     await page.screenshot({ path: 'test-results/slash-commands.png' })
     // Ambio's commands act at once and are not sent.
     await expect(commands.getByRole('option', { name: /^\/(ask|propose|build)\b/ })).toHaveCount(0)
@@ -164,6 +169,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await textbox.press('Enter')
     await expect(textbox).toHaveValue('/goal ')
     await textbox.pressSequentially('Fix the fixture')
+    await textbox.press('Shift+Enter')
+    await textbox.pressSequentially('Check the attached image first.')
     await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
     await expect.poll(() => captured().some(item => item.transport === 'acp')).toBe(true)
     await expect.poll(() => captured().find(item => item.blocks)?.blocks).toEqual(['text', 'image'])
@@ -191,6 +198,8 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     // The command ran first, then Ambio's request in the same session.
     const order = captured().filter(item => item.command || item.blocks).map(item => item.command ?? 'request')
     expect(order).toEqual(['/goal Fix the fixture', 'request'])
+    expect(captured().find(item => item.blocks)?.prompt).toContain('Check the attached image first.')
+    expect(captured().find(item => item.blocks)?.prompt).not.toContain('/goal')
     await expect.poll(() => app.evaluate(() => !!(globalThis as any).agyPermission)).toBe(true)
     const liveRows = activeTurn.locator('.ambio-turn__work > li')
     await expect.poll(() => liveRows.evaluateAll(rows => rows.map(row => row.getAttribute('data-kind')))).toEqual(['thinking', 'tool', 'thinking', 'steps'])
@@ -205,7 +214,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await page.reload()
     await page.getByRole('button', { name: /^Message agent/ }).click()
     await panel.getByRole('group', { name: 'Permission request: Edit fixture.txt' }).getByRole('button', { name: 'Allow', exact: true }).click()
-    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'print'])
+    expect(captured().flatMap(item => item.catalog ?? []).sort()).toEqual(['acp', 'acp', 'print'])
     await expect.poll(() => fs.existsSync(path.join(root, 'fixture.txt'))).toBe(true)
     // The tool call's update replaced it in place, with its change behind one expandable diff.
     const activity = panel.getByRole('list', { name: 'What the agent is doing' })
@@ -330,6 +339,22 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await expect.poll(() => captured().filter(item => item.permission?.optionId === 'yes').length).toBe(2)
     expect(await app.evaluate(() => (globalThis as any).agyPermission)).toBe(null)
     await expect.poll(async () => (await page.evaluate(() => window.ambio.listDeliveryRuns('demo'))).filter(run => run.transport === 'acp').every(run => run.state === 'completed')).toBe(true)
+    await textbox.fill('/project-con')
+    const liveCommand = commands.getByRole('option', { name: /\/project-context/ })
+    await expect(liveCommand).toContainText('<scope>')
+    await liveCommand.click()
+    const promptCount = captured().filter(item => item.blocks).length
+    await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
+    await expect.poll(() => captured().filter(item => item.command === '/project-context').length).toBe(1)
+    await expect.poll(() => app.evaluate(() => (globalThis as any).agyReply)).toBe('Project context from the native command.')
+    expect(captured().filter(item => item.blocks)).toHaveLength(promptCount)
+    const orderCount = orders.length
+    await panel.getByRole('button', { name: 'New conversation', exact: true }).click()
+    await setup.chooseModel('Claude Fixture')
+    await textbox.fill('/goal should stay in the draft')
+    await panel.getByRole('button', { name: 'Start Antigravity CLI', exact: true }).click()
+    await expect(panel.getByRole('alert')).toContainText('/goal is unavailable on this connection')
+    expect(orders).toHaveLength(orderCount)
     await page.screenshot({ path: 'test-results/antigravity-transport.png' })
   } finally { await app.close(); fs.rmSync(home, { recursive: true, force: true }) }
 })

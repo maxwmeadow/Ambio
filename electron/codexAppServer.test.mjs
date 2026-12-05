@@ -120,17 +120,27 @@ test('steer targets the active turn; Stop sends interrupt and blocks further inp
   assert.equal((await outcome).stopReason, 'interrupted')
 })
 
-test('native review finishes before the Ambio handoff, on the same thread', async t => {
+test('native review returns its findings without starting a second turn', async t => {
   const f = fixture(t, { review: true })
   const { outcome } = await running(f)
   assert.ok(!f.sent.some(m => m.method === 'turn/start'))
   f.notify('item/completed', { turnId: 'review', item: { id: 'review-item', type: 'exitedReviewMode', review: 'One actionable finding' } })
   f.notify('turn/completed', { turnId: 'review', turn: { id: 'review', status: 'completed' } })
-  await tick()
-  const handoff = f.sent.find(m => m.method === 'turn/start')
-  assert.equal(handoff.params.threadId, 'thread')
-  assert.match(handoff.params.input[0].text, /Claim Ambio request[\s\S]*One actionable finding/)
-  f.notify('turn/completed', { turn: { id: 'turn', status: 'completed' } }); await outcome
+  assert.equal((await outcome).stopReason, 'completed')
+  assert.equal(f.sent.find(m => m.method === 'review/start').params.threadId, 'thread')
+  assert.equal(f.sent.some(m => m.method === 'turn/start'), false)
+  assert.ok(f.events.some(event => event.text === 'One actionable finding'))
+})
+
+test('native compaction waits for its turn event after an empty admission response', async t => {
+  const f = fixture(t, { compact: true, resume: 'thread' }, message => message.method === 'thread/compact/start' ? {} : undefined)
+  const { outcome } = await running(f)
+  assert.equal(f.sent.find(m => m.method === 'thread/compact/start').params.threadId, 'thread')
+  f.notify('turn/started', { turnId: 'compact', turn: { id: 'compact' } })
+  f.notify('turn/completed', { turnId: 'compact', turn: { id: 'compact', status: 'completed' } })
+  assert.deepEqual(await outcome, { stopReason: 'completed', resumed: true })
+  assert.ok(f.events.some(event => event.text === 'Conversation context compacted.'))
+  assert.equal(f.sent.some(m => m.method === 'turn/start'), false)
 })
 
 test('discovery paginates the server model list without opening a thread', async t => {

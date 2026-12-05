@@ -5,6 +5,7 @@ export interface ChatTurnDraft {
   conversationId: string | null
   providerId: string
   text: string
+  command?: string
   mode: ChatMode
   selection: string[]
   sheetId: string | null

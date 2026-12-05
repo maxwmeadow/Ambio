@@ -1,11 +1,54 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { checkClaudeVersion, claudeCanUseTool, MINIMUM_CLAUDE_VERSION, startClaudeSdk } from './claudeAgentSdk.ts'
+import { spawn } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
+import { checkClaudeVersion, claudeCanUseTool, claudeSdkCommands, MINIMUM_CLAUDE_VERSION, startClaudeSdk } from './claudeAgentSdk.ts'
 
 const question = {
   questions: [{ question: 'Which format?', header: 'Format', options: [{ label: 'Short' }, { label: 'Long' }] }],
 }
 const context = signal => ({ signal, toolUseID: 'tool-1' })
+
+test('the Claude SDK discovers initial and live commands and executes the native line once', { timeout: 12000 }, async () => {
+  const launcher = { command: process.execPath, args: [fileURLToPath(new URL('../tests/e2e/fixtures/claude-agent-sdk.cjs', import.meta.url))] }
+  const env = { ...process.env, AMBIO_FIXTURE_COMMANDS: '1' }
+  delete env.NODE_TEST_CONTEXT
+  const initial = [{ name: 'context', description: 'Show context', inputHint: '<scope>' }]
+  assert.deepEqual(await claudeSdkCommands(launcher, process.cwd(), env), initial)
+  for (const [args, standalone, expected] of [
+    ['', true, ['/context']],
+    ['', false, ['/context', 'Explicit follow-up']],
+    ['refused', false, ['/context refused']],
+  ]) {
+    const sent = [], errors = [], catalogs = []
+    let stream
+    await startClaudeSdk({
+      plan: { options: {}, prompt: 'Explicit follow-up', command: { name: 'context', args, standalone } },
+      executable: process.execPath, cwd: process.cwd(), env,
+      spawn: options => {
+        const child = spawn(launcher.command, [...launcher.args, ...options.args], { env: options.env, stdio: 'pipe' })
+        const write = child.stdin.write.bind(child.stdin)
+        child.stdin.write = (chunk, ...options) => {
+          for (const line of String(chunk).trim().split('\n')) {
+            const message = JSON.parse(line)
+            if (message.type === 'user') sent.push(message.message.content)
+          }
+          return write(chunk, ...options)
+        }
+        return child
+      },
+      onStream: value => { stream = value },
+      onCommands: value => catalogs.push(value),
+      onMessage: message => message.type === 'result' ? { ended: true, failed: message.is_error } : {},
+      onError: error => errors.push(error), onClosed: () => {},
+    })
+    await stream.done
+    assert.deepEqual(errors, [])
+    assert.deepEqual(sent, expected)
+    assert.deepEqual(catalogs[0], initial)
+    if (!args) assert.equal(catalogs.at(-1)[0].name, 'updated')
+  }
+})
 
 test('Claude maps tool decisions and answers through the SDK callback', async () => {
   const seen = []

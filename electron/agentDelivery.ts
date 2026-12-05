@@ -253,8 +253,10 @@ export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspa
 }
 
 export interface RunInput {
-  codex?: Pick<CodexAppServerTurn, 'resume' | 'model' | 'effort' | 'approval' | 'reviewer' | 'review' | 'images' | 'skill'>
+  codex?: Pick<CodexAppServerTurn, 'resume' | 'model' | 'effort' | 'approval' | 'reviewer' | 'review' | 'compact' | 'images' | 'skill'>
   codexTransport?: DeliveryRun['codexTransport']
+  command?: CommandCall
+  onCommands?: AcpTurn['onCommands']
   workspaceId: string; messageId: string; hostId: string; rootPath: string; revision: string; launcher: DeliveryLauncher; args: string[]; prompt: string
   /** The conversation and kind of turn, when the request carries them. */
   threadId?: string; mode?: TurnMode
@@ -272,7 +274,7 @@ export interface RunInput {
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
-  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
+  muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode' | 'command'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
   team?: DeliveryRun['team']
@@ -528,6 +530,7 @@ export class DeliveryRunner {
     }
     const run: DeliveryRun = {
       ...(input.codexTransport ? { codexTransport: input.codexTransport } : {}),
+      ...(input.command ? { command: input.command } : {}),
       ...(input.codex ? { codexApproval: input.codex.approval ?? 'never', canSteer: false } : {}),
       key, workspaceId: input.workspaceId, messageId: input.messageId, revision: input.revision, hostId: input.hostId, rootPath, state: 'starting', detail: 'Starting agent…', logPath: join(this.directory, `${key}.log`), startedAt: Date.now(),
       ...(input.threadId ? { threadId: input.threadId } : {}), ...(input.mode ? { mode: input.mode } : {}),
@@ -536,7 +539,7 @@ export class DeliveryRunner {
       ...(input.transport ? { transport: input.transport } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.thinking ? { thinking: input.thinking } : {}),
-      ...(input.acp?.steering ? { canSteer: true } : {}),
+      ...(input.acp?.steering ? { canSteer: false } : {}),
       ...(input.team ? { team: input.team } : {}),
     }
     // Exclusive receipt also protects a second Electron process.
@@ -717,12 +720,17 @@ export class DeliveryRunner {
           if (startupError) return
           try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
         },
-        onSession: session, onEvent: report,
+        onSession: session, onEvent: report, onCommands: input.onCommands,
       }
       const acp = input.muse ? new MuseClient({ ...protocolTurn, ...input.muse }) : !(attempt.acp && input.acp) ? undefined : new AcpClient({
         ...protocolTurn, ...input.acp, authentication: input.driver?.acpAuthentication,
         mapping: !!input.mapping,
         onUsage: usage => { run.usage = usage; this.save(run) },
+        onSteering: ready => {
+          if (!input.acp?.steering) return
+          run.canSteer = ready && run.state === 'running'
+          this.save(run)
+        },
       })
       let released = false
       const releaseQuestions = () => { if (!released) { released = true; void this.releaseQuestions(run).catch(() => {}) } }
@@ -970,7 +978,7 @@ export class DeliveryRunner {
         } else if (attempt.sdk) {
           if (sdkStream) {
             const stream = sdkStream
-            run.canSteer = true
+            run.canSteer = !attempt.sdk.command
             this.save(run)
             this.streams.set(key, {
               send: (id, text) => new Promise<void>((resolve, reject) => {
@@ -1040,7 +1048,7 @@ export class DeliveryRunner {
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
-        } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh) {
+        } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh && !input.command && !input.sdk?.command && !input.acp?.command) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
           // the same turn fresh: Ambio still hands it the conversation.
@@ -1053,12 +1061,12 @@ export class DeliveryRunner {
           fs.appendFileSync(run.logPath, '\n[Ambio] The earlier session could not be continued; starting this turn fresh.\n')
           this.launch(input, run, { ...fresh, resumed: false }, settle, fail)
           return
-        } else if (acp && acpStopReason === undefined && !spoke && input.fresh) {
+        } else if (acp && acpStopReason === undefined && !spoke && input.fresh && !input.command && !input.acp?.command) {
           // The agent could not hold an ACP session at all (an older version,
           // a preview turned off). Its print mode still can run the turn.
           const fresh = input.fresh()
           superseded = true
-          run.resumed = false; run.sessionId = fresh.sessionId; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
+          run.resumed = false; run.sessionId = fresh.sessionId; run.transport = 'print'; run.state = 'starting'; run.detail = 'Starting the agent in print mode…'
           this.save(run)
           fs.writeFileSync(this.eventsFile(key), '', { mode: 0o600 })
           fs.appendFileSync(run.logPath, `\n[Ambio] The agent session could not start${acpError ? ` (${acpError})` : ''}; running this turn in print mode.\n`)
@@ -1132,6 +1140,7 @@ export class DeliveryRunner {
           return child
         },
         onMessage: message => sdkOutput(message),
+        onCommands: input.onCommands,
         onError: error => sdkError(error),
         onClosed: () => sdkClosed(),
         onStream: stream => { sdkStream = stream },
