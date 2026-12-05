@@ -1059,14 +1059,18 @@ phone-to-computer connection:
 > cannot read your code, file names, paths, project names or conversations, and
 > stores no content or history. It does see which of your devices talk to which
 > computer, when, and how much, and what kind of notification it is forwarding
-> (for example "needs approval"), kept for [N] days. The text of a notification
-> is encrypted so that only your phone can read it. Live Activities are different: anything they show passes through
-> the relay and Apple in a form they can read, so by default they show only which
-> agent is working and its state. You can host the relay yourself. Your coding
-> agents still send content to their own model providers, as described above.
+> (for example "needs approval"), kept for [N] days to prevent abuse. It keeps
+> one number beyond that: how many computers connected each day, which Ambio
+> publish. It is not linked to you, and there is no account. The text of a
+> notification is encrypted so that only your phone can read it. Live
+> Activities are different: anything they show passes through the relay and
+> Apple in a form they can read, so by default they show only which agent is
+> working and its state. You can host the relay yourself. Your coding agents
+> still send content to their own model providers, as described above.
 
 The app keeps the desktop's rule of **no usage analytics**; crash reports are
-opt-in. This needs a DECISIONS row (D2).
+opt-in and off by default (§10.4.1). The relay itself still needs a DECISIONS row
+(D2).
 
 ---
 
@@ -1199,13 +1203,13 @@ request workflow they already use:
 - **A team review queue** of agents' architectural claims, with comments and
   accept or revise.
 - **Exportable evidence** for audits.
+- **Later:** shared visibility of sessions on machines owners choose to share,
+  handoff, hosted hosts.
 
 **What teams will not pay for,** because T3 Code gives it away: mode ceilings set
 by an administrator (its managed policy), read links to a conversation (guest
 links), and agents working across machines (linked environments). Ambio's
 versions of these can be free too; the paid line is architecture governance.
-- **Later:** shared visibility of sessions on machines owners choose to share,
-  handoff, hosted hosts.
 
 The seat prices in `paid-tier-definition` are market references, not a price.
 **Test the offer with a few teams before building billing.**
@@ -1217,6 +1221,65 @@ CI drift checks, content audit) cannot read end-to-end content. Recommendation:
 **hybrid.** Live sessions end-to-end; artifacts an org explicitly shares (review
 records, comments, maps, audit) stored server-side, encrypted at rest under the
 org's control, in a separate teams privacy policy.
+
+### 10.4.1 Measuring the business (decided by Max, 2026-12-05)
+
+**The principle:** count what the service must keep anyway, at the coarsest level
+that answers the business question, and say exactly what it is. A metric that
+would be embarrassing to list is not collected.
+
+**Where numbers come from.** Only two sources, both on the server:
+
+1. **Billing records:** paying organizations, seats, revenue, churn and trial
+   conversion, from the payment provider's records.
+2. **The service's own database:** counts of what it stores anyway
+   (organizations, connected machines, reviews, routed approvals), read with
+   queries.
+
+**Never:**
+
+- analytics SDKs or events sent from any Ambio app (desktop, phone, web),
+  paying customers included;
+- histories of what a person did (sessions, actions, screens), session replay or
+  behaviour models;
+- advertising pixels, or selling or sharing data;
+- anything derived from code, prompts, file contents, file names or project
+  names.
+
+**Per person: one "last active" date per member,** overwritten each time and
+visible to the organization's admins. It serves seat billing (no one should pay
+for seats nobody uses) and shows when a team is drifting away. There is no
+second field per person; adding one would reopen this decision.
+
+**Per organization: milestone dates,** such as first machine connected and first
+review finished, stored on the organization's record. They answer "did the trial
+deliver value?" without an event stream.
+
+**Disclosure.** The teams privacy policy lists every metric by name: what is
+counted, at what level (organization or member), how long it is kept and why;
+the outside companies involved (payment processor, hosting); and the
+organization's rights to export and delete its data. It is published before the
+service takes its first customer.
+
+**The free product reports nothing.** The desktop app, the phone app and the
+optional relay send no analytics. The 2026-09-29 telemetry decision stands as it
+is: update checks, crash reports opt-in and off by default, no usage analytics.
+Paying never changes what the free app sends; team features are a separate
+connection an organization turns on.
+
+**The free relay keeps one number:** the count of distinct computers that
+connected each day. The identifiers behind it are discarded at the end of the
+day, and connection records are kept only for the short abuse-prevention window.
+Nothing is linked to an account, because the free relay has none. The daily count
+is published openly. With GitHub stars and release downloads, it is the free
+product's whole growth signal.
+
+**The marketing website has no analytics at launch.** GitHub's referrer, traffic
+and download numbers show whether it works. If page-level numbers are ever
+needed, the tool must be cookieless, store no visitor identifiers and need no
+consent banner, and the site footer says so. Never Google Analytics or
+advertising pixels. Someone inspecting the site's network requests should find
+what they find in the app: nothing that tracks them.
 
 ### 10.5 Hosted hosts
 

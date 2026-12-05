@@ -280,7 +280,7 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Business and collaboration (later)
 
-- ⬜ `paid-tier-definition` **Define the paid tier.** Research: teams pay for governance and review (drift checks, PR checks, audit, SSO), shared workspaces and comments; seat norms $6-15 team, $25-45 business. Recommendation: sell reviewing and governing agent output across a team, not viewing a map. The remote plan's §10.3 lists what teams would pay for on phones and desktops (approval routing and policy, team inbox, review queue, handoff, audit, hosted agents); App Store purchase rules are in its §6.4.
+- ⬜ `paid-tier-definition` **Define the paid tier.** What it may measure is decided (DECISIONS 2026-12-05, plan §10.4.1). Research: teams pay for governance and review (drift checks, PR checks, audit, SSO), shared workspaces and comments; seat norms $6-15 team, $25-45 business. Recommendation: sell reviewing and governing agent output across a team, not viewing a map. The remote plan's §10.3 lists what teams would pay for on phones and desktops (approval routing and policy, team inbox, review queue, handoff, audit, hosted agents); App Store purchase rules are in its §6.4.
 - ⏸ `collab-service` The separate private collaboration service (presence, comments, review workflows, cross-repo maps, hosted agents, org history). Not before launch. When it starts, build it on the remote protocol, grants and principals in [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) §10, and decide its encryption model (D8, recommend hybrid).
 
 ## Later / maybe
