@@ -603,6 +603,14 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
+The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
+in the cloud; it is not part of the desktop package. It bundles code from
+`src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that
+code's packages from `mobile/node_modules`), and
+`src/shared/remote/portable.test.mjs` keeps every shared module it imports free
+of Node, DOM, Electron and package imports. Until pairing lands it is a
+placeholder screen; the plan is [REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md).
+
 Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
 and dictation before invoking electron-builder. The app archive contains the
 compiled main, preload and renderer bundles plus production dependencies.
@@ -2122,7 +2130,8 @@ CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
 Windows. Linux runs the Go tests with the race detector and the live debuggers.
 macOS and Windows each exercise the native terminal and clipboard. Linux builds
-the app and daemon once for MCP, chat and the four Playwright shards.
+the app and daemon once for MCP, chat and the four Playwright shards, and
+typechecks and bundles the mobile app for iOS.
 
 Every push to `main` and manual run checks everything. A renderer-only or
 Playwright-only PR still runs the app suites with a real daemon build and skips

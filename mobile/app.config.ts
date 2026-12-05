@@ -1,0 +1,45 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config'
+
+// Development, preview and production builds install side by side, each with
+// its own bundle identifier and name (plan §9.1). eas.json sets APP_VARIANT.
+const variant = process.env.APP_VARIANT ?? 'development'
+const suffix = variant === 'production' ? '' : `.${variant === 'preview' ? 'preview' : 'dev'}`
+const label = variant === 'production' ? 'Ambio' : variant === 'preview' ? 'Ambio Preview' : 'Ambio Dev'
+
+// The bundle identifier is permanent once the app is on the App Store.
+const bundleId = `com.maxwmeadow.ambio${suffix}`
+
+// The Expo project (expo.dev/@maxwmeadow/ambio). `eas init --id <id>` cannot
+// write to a dynamic config, so the id lives here.
+const EAS_PROJECT_ID: string | undefined = undefined
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: label,
+  slug: 'ambio',
+  owner: 'maxwmeadow',
+  scheme: `ambio${suffix.replace('.', '-')}`,
+  version: '0.1.0',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'automatic',
+  ios: {
+    bundleIdentifier: bundleId,
+    supportsTablet: true,
+  },
+  android: {
+    package: bundleId,
+    adaptiveIcon: {
+      backgroundColor: '#244b45',
+      foregroundImage: './assets/android-icon-foreground.png',
+      backgroundImage: './assets/android-icon-background.png',
+      monochromeImage: './assets/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+  },
+  web: { favicon: './assets/favicon.png' },
+  plugins: [
+    ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
+  ],
+  extra: { eas: { projectId: EAS_PROJECT_ID } },
+})

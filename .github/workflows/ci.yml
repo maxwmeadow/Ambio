@@ -54,6 +54,26 @@ jobs:
       - run: npm run typecheck
       - run: node scripts/third-party-notices.mjs --check
 
+  mobile:
+    name: Mobile app typecheck and bundle
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      # Bundles the JavaScript the way an EAS build does, including src/shared.
+      - run: npx expo export --platform ios --output-dir "$RUNNER_TEMP/mobile-export"
+
   daemon:
     name: archd (${{ matrix.os }})
     needs: scope
