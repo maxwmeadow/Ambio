@@ -623,16 +623,50 @@ reruns other cut-off effects under their idempotency keys, and ends turns
 whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
 which returns the changes since a cursor, or a snapshot when the cursor is
 outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
-the same state as the store's snapshot, and a test checks it. Nothing loads
-the host yet: Electron 31 has no `node:sqlite` (`release-electron-upgrade`).
+the same state as the store's snapshot, and a test checks it.
+
+Electron main opens the host at startup (`electron/remoteHost.ts`, store in
+`~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
+`DeliveryEngine` (`host/engines/`) carries out a host turn as an ordinary
+Ambio turn: it saves the request to archd with `canvas/send` (the message id
+is the turn id, the thread id the conversation id, so a new conversation's
+first turn shares its id) and starts it with main's `deliver`, so the desktop
+inbox shows it like any other. The delivery runner tells the engine when a
+run changes (`DeliveryRunner.changed`); the engine reports new or changed
+events as items and the run's end as the turn's end. While a host turn runs,
+the engine reads archd's permission desk each second: a request for that turn
+opens attention, and the desk's `resolved` list says how one answered at the
+desktop ended. A decision from a device reaches the desk with `decidedBy`.
+While a device that may approve is paired, an agent's permission request
+waits ten minutes (archd's maximum) instead of 110 seconds.
+
+Remote access (Settings, Devices) starts `RemoteGateway`
+(`host/remote/gateway.ts`), a WebSocket server on the computer's Tailscale
+addresses only (port 7750 when free). The host's Ed25519 key is sealed with
+the system keychain (`safeStorage`'s async calls) and pinned by the phone at
+pairing; a one-time QR secret (five minutes) and the device's own signature
+pair it, and the device signs a fresh challenge on every connection. Each
+request goes through `RemoteCommands` (`host/remote/commands.ts`), which
+checks the device's grants (projects, converse, approve, and a ceiling on
+what an agent it starts may do, `host/policy/`) against the route's effective
+capability, runs it, and appends it to the audit log
+(`~/.ambio/remote/audit-YYYY-MM-DD.jsonl`, kept 90 days). Removing a device
+closes its connections at once. The phone uses the shared client runtime
+(`src/shared/remote/client/`), which reconnects with backoff, resubscribes
+from its cursors and never resends a command by itself.
 
 The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
 in the cloud; it is not part of the desktop package. It bundles code from
 `src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that
 code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
-of Node, DOM, Electron and package imports. Until pairing lands it is a
-placeholder screen; the plan is [REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md).
+of Node, DOM, Electron and package imports. It uses Expo Router
+(`mobile/src/app/`): pairing by QR (`pair.tsx`), the conversations on the
+computer (`index.tsx`), a new conversation (`new.tsx`), and one conversation
+live with its approvals, questions, Stop and replies. The device key and the
+pinned host stay in the Keychain; Ed25519 and HMAC are pure JavaScript
+(`@noble`, `mobile/src/remote/platform.ts`). The plan is
+[REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md).
 
 Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
 and dictation before invoking electron-builder. The app archive contains the

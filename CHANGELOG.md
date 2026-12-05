@@ -7,6 +7,13 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio now runs on a current Electron (45, with Node 24), which brings
+  Chromium's security and rendering fixes.
+- Pressing Redo (or Undo) twice quickly no longer repeats the same map change.
+- Escape on a help popover closes only the popover, not the panel behind it.
+- Settings, Devices prepares for the Ambio phone app: turn on remote access
+  (over Tailscale only), pair a phone by QR code, and choose which projects it
+  may use and the most an agent it starts may do.
 - Files an agent creates and places in a system now show up in that system
   right away, instead of waiting in Unsorted until you reload.
 - After the tour, Ambio says once that this is a pre-1.0 preview, with links
