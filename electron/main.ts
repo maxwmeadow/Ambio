@@ -2617,6 +2617,11 @@ function setupIPC(): void {
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
     window: () => mainWindow ?? undefined,
+    // Tests pair over loopback with an unsealed key: CI has no Tailscale, and Linux CI no keychain.
+    ...(IS_E2E && process.env.AMBIO_E2E_REMOTE_LOOPBACK === '1' ? {
+      addresses: () => ['127.0.0.1'], port: 0,
+      vault: { seal: async (plain: string) => plain, open: async (sealed: string) => sealed },
+    } : {}),
   }).then(runtime => { hostRuntime = runtime }, error => console.error('[host] could not start', error))
 
   // Install Ambio into one agent modality.

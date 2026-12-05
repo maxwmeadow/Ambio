@@ -30,6 +30,8 @@ const isProjects = (value: unknown, known: (id: string) => boolean): value is st
   Array.isArray(value) && value.length > 0 && value.length <= 100 && value.every(id => typeof id === 'string' && known(id))
 
 export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 'auditDirectory' | 'vault' | 'onChange'> & {
+  /** Default: the system keychain. */
+  vault?: KeyVault
   /** ~/.ambio */
   configDir: string
   window: () => BrowserWindow | undefined
@@ -40,7 +42,7 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     ...options,
     directory: join(home, 'host'),
     auditDirectory: join(home, 'remote'),
-    vault: keychainVault,
+    vault: options.vault ?? keychainVault,
     onChange: () => {
       const contents = options.window()?.webContents
       if (contents && !contents.isDestroyed()) contents.send('remote:changed')
