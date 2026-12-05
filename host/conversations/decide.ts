@@ -106,7 +106,8 @@ export function decideCommand(state: DecisionState | undefined, command: HostCom
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
       if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
-      const turnId = ctx.newId('turn')
+      // A conversation is named by its first turn, as archd names a thread by its first message.
+      const turnId = state ? ctx.newId('turn') : conversationId
       const changes: ConversationChange[] = []
       if (!state) {
         changes.push({
@@ -164,7 +165,7 @@ export function decideCommand(state: DecisionState | undefined, command: HostCom
         changes: [{ kind: 'attention.closed', id: attention.id, outcome, by: ctx.by, delivered: false }],
         effects: [{
           kind: 'decide',
-          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, ...decision },
+          input: { workspaceId: state.summary.workspaceId, conversationId: state.summary.id, turnId: state.summary.activeTurnId ?? undefined, attentionId: attention.id, by: ctx.by, ...decision },
           idempotencyKey: `${attention.id}:decide`,
         }],
         result: { outcome },

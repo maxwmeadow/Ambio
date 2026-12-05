@@ -326,6 +326,11 @@ export class DeliveryRunner {
   private onTitle?: (title: ConversationTitle) => void
   private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   private onRunUpdate?: (workspaceId: string, key: string) => void
+  /** Whether someone away from this computer can answer permission requests (a paired phone). */
+  approvalAway: () => boolean = () => false
+  /** Told whenever a run's receipt or events change (the host core follows its own turns this way). */
+  changed: (workspaceId: string, key: string) => void = () => {}
+
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
     onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void,
@@ -440,6 +445,7 @@ export class DeliveryRunner {
   private save(run: DeliveryRun): void {
     fs.writeFileSync(`${this.file(run.key)}.tmp`, JSON.stringify(run), { mode: 0o600 })
     fs.renameSync(`${this.file(run.key)}.tmp`, this.file(run.key))
+    this.changed(run.workspaceId, run.key)
   }
   private savedRuns(): DeliveryRun[] {
     if (!fs.existsSync(this.directory)) return []
@@ -670,6 +676,7 @@ export class DeliveryRunner {
         const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
         const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        this.changed(run.workspaceId, key)
         if (event.kind === 'thinking' && event.text) thought(event.text, at, !!event.live)
         else if (event.kind === 'tool' && !targets.length && event.text && phase === 'running') thought(event.text, at)
         if (itemId && phase) {
@@ -732,9 +739,12 @@ export class DeliveryRunner {
         if (input.mapping || run.state !== 'running' || signal.aborted) return false
         try {
           const asking = !!question.questions?.length
+          // A question waits ten minutes; a permission request waits archd's default,
+          // or as long as a question while someone can answer it from a phone.
+          const longer = asking || this.approvalAway()
           const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
-            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(longer ? 605000 : 115000)]),
+            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(longer ? { waitMs: 600000 } : {}) }),
           })
           if (!response.ok) return false
           const result = await response.json()

@@ -1,0 +1,74 @@
+.ambio-devices h3 {
+  margin: 20px 0 0;
+  font-size: 13.5px;
+}
+
+.ambio-devices__pair {
+  margin: 14px 0 0;
+  padding: 12px 14px;
+  border: 1px solid #dcd9ce;
+  border-radius: 6px;
+}
+
+.ambio-devices__pair legend {
+  padding: 0 4px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ambio-devices__projects {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  font-size: 13px;
+}
+
+.ambio-devices__projects label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ambio-devices__pairing {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin: 14px 0 0;
+}
+
+.ambio-devices__pairing > div:last-child {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.ambio-devices__qr {
+  width: 200px;
+  height: 200px;
+  flex: none;
+  background: #fff;
+}
+
+.ambio-devices__qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ambio-devices__online {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 8px;
+  background: #dfeadf;
+  color: #2f5a35;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.ambio-devices__error {
+  margin: 10px 0 0;
+  color: #824139;
+  font-size: 13px;
+}

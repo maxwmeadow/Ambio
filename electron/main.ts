@@ -43,6 +43,8 @@ import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
+import { startRemoteHost } from './remoteHost'
+import type { HostRuntime } from '../host/hostRuntime'
 import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
 import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
@@ -128,6 +130,10 @@ let teamEndpointUrl = ''
 /** Set by the team engine: resumes a team's lead or task its own way; undefined leaves it to the conversation. */
 let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
+/** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
+let hostRuntime: HostRuntime | undefined
+deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
+deliveryRunner.approvalAway = () => !!hostRuntime?.approverPaired
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'
@@ -2601,6 +2607,17 @@ function setupIPC(): void {
     mappingLaunches.set(id, pending)
     return pending
   })
+  // The host core runs host turns through the same `deliver` as the desktop.
+  // A host that cannot open leaves the rest of Ambio working.
+  void startRemoteHost({
+    configDir: CONFIG_DIR,
+    archd: archdJson,
+    deliver: request => deliver(request),
+    runs: deliveryRunner,
+    projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
+    knownProject: id => loadRecentProjects().some(project => project.id === id),
+    window: () => mainWindow ?? undefined,
+  }).then(runtime => { hostRuntime = runtime }, error => console.error('[host] could not start', error))
 
   // Install Ambio into one agent modality.
   ipcMain.handle('agent:install', (_event, hostId: string, projectRoot?: string) => {
@@ -3199,7 +3216,7 @@ app.on('before-quit', event => {
   if (!chatShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { chatShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -3213,7 +3230,7 @@ const shutdownOnSignal = () => {
   dictation.reset()
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll()]).then(() => { stopArchd(); process.exit(0) })
+  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

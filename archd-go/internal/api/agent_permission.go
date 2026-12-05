@@ -77,6 +77,22 @@ type pendingPermission struct {
 type permissionDesk struct {
 	mu      sync.Mutex
 	pending map[string]*pendingPermission
+	// resolved remembers how recent requests ended, newest last, so a client
+	// that polls (Ambio's remote host) learns the outcome of a request it saw
+	// waiting, and who decided it.
+	resolved []AgentPermissionResolution
+}
+
+// AgentPermissionResolution is how one request ended: allow, deny, answer,
+// expired or cancelled, and, for a decision, who made it when the decider
+// said (a paired device's name, say).
+type AgentPermissionResolution struct {
+	ID          string `json:"id"`
+	WorkspaceID string `json:"workspaceId"`
+	MessageID   string `json:"messageId,omitempty"`
+	Decision    string `json:"decision"`
+	DecidedBy   string `json:"decidedBy,omitempty"`
+	At          int64  `json:"at"`
 }
 
 const (
@@ -85,6 +101,8 @@ const (
 	maxQuestions          = 8
 	maxQuestionOptions    = 12
 	maxAnswerLength       = 4000
+	maxResolved           = 200
+	maxDecidedBy          = 200
 )
 
 func (d *permissionDesk) add(entry *pendingPermission) {
@@ -125,6 +143,30 @@ func (d *permissionDesk) takeTurn(workspaceID, messageID string) []*pendingPermi
 	for id, entry := range d.pending {
 		if entry.request.WorkspaceID == workspaceID && entry.request.MessageID == messageID {
 			delete(d.pending, id)
+			out = append(out, entry)
+		}
+	}
+	return out
+}
+
+// resolve records how a request ended.
+func (d *permissionDesk) resolve(request AgentPermissionRequest, decision, decidedBy string) AgentPermissionResolution {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	entry := AgentPermissionResolution{ID: request.ID, WorkspaceID: request.WorkspaceID, MessageID: request.MessageID, Decision: decision, DecidedBy: decidedBy, At: time.Now().UnixMilli()}
+	d.resolved = append(d.resolved, entry)
+	if len(d.resolved) > maxResolved {
+		d.resolved = append([]AgentPermissionResolution(nil), d.resolved[len(d.resolved)-maxResolved:]...)
+	}
+	return entry
+}
+
+func (d *permissionDesk) resolutions(workspaceID string) []AgentPermissionResolution {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	out := []AgentPermissionResolution{}
+	for _, entry := range d.resolved {
+		if entry.WorkspaceID == workspaceID {
 			out = append(out, entry)
 		}
 	}
@@ -183,7 +225,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
-		jsonOK(w, map[string]any{"requests": s.permissions.list(workspaceID)})
+		jsonOK(w, map[string]any{"requests": s.permissions.list(workspaceID), "resolved": s.permissions.resolutions(workspaceID)})
 
 	case http.MethodPost:
 		var body struct {
@@ -250,8 +292,8 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			// The agent went away; its question goes with it.
 		}
-		if !received {
-			s.permissions.take(body.WorkspaceID, entry.request.ID)
+		if !received && s.permissions.take(body.WorkspaceID, entry.request.ID) != nil {
+			s.permissions.resolve(entry.request, "expired", "")
 			s.broadcastPatch("agent:permission-resolved", map[string]any{"workspaceId": body.WorkspaceID, "id": entry.request.ID, "decision": "expired"}, body.WorkspaceID)
 		}
 		out := map[string]any{"id": entry.request.ID, "decision": got.decision, "answered": received && !got.cancelled}
@@ -281,11 +323,19 @@ func (s *Server) handleAgentPermissionDecide(w http.ResponseWriter, r *http.Requ
 		ID          string            `json:"id"`
 		Decision    string            `json:"decision"`
 		Answers     map[string]string `json:"answers"`
+		// DecidedBy names who decided when it was not the person at this
+		// computer: a paired device, for one.
+		DecidedBy string `json:"decidedBy"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.WorkspaceID == "" || body.ID == "" ||
 		(body.Decision != "allow" && body.Decision != "deny" && body.Decision != "answer") {
 		jsonError(w, "workspaceId, id and a decision of allow, answer or deny are required", http.StatusBadRequest)
+		return
+	}
+	body.DecidedBy = strings.TrimSpace(body.DecidedBy)
+	if len(body.DecidedBy) > maxDecidedBy {
+		jsonError(w, "decidedBy is too long", http.StatusBadRequest)
 		return
 	}
 	waiting := s.permissions.get(body.WorkspaceID, body.ID)
@@ -320,7 +370,12 @@ func (s *Server) handleAgentPermissionDecide(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	entry.answer <- answer
-	s.broadcastPatch("agent:permission-resolved", map[string]any{"workspaceId": body.WorkspaceID, "id": body.ID, "decision": body.Decision}, body.WorkspaceID)
+	s.permissions.resolve(entry.request, body.Decision, body.DecidedBy)
+	resolved := map[string]any{"workspaceId": body.WorkspaceID, "id": body.ID, "decision": body.Decision}
+	if body.DecidedBy != "" {
+		resolved["decidedBy"] = body.DecidedBy
+	}
+	s.broadcastPatch("agent:permission-resolved", resolved, body.WorkspaceID)
 	jsonOK(w, map[string]any{"id": body.ID, "decision": body.Decision})
 }
 
@@ -343,6 +398,7 @@ func (s *Server) handleAgentPermissionCancel(w http.ResponseWriter, r *http.Requ
 	released := s.permissions.takeTurn(body.WorkspaceID, body.MessageID)
 	for _, entry := range released {
 		entry.answer <- permissionAnswer{decision: "deny", cancelled: true}
+		s.permissions.resolve(entry.request, "cancelled", "")
 		s.broadcastPatch("agent:permission-resolved", map[string]any{"workspaceId": body.WorkspaceID, "id": entry.request.ID, "decision": "cancelled"}, body.WorkspaceID)
 	}
 	jsonOK(w, map[string]any{"cancelled": len(released)})

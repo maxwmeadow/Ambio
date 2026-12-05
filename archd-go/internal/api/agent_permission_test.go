@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,11 +60,28 @@ func TestAgentPermissionWaitsForTheUserAndRefusesWithoutAnAnswer(t *testing.T) {
 	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending[0].ID, "decision": "maybe"}); r.Code != http.StatusBadRequest {
 		t.Fatalf("accepted an answer that is neither allow nor deny: %d", r.Code)
 	}
-	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending[0].ID, "decision": "allow"}); r.Code != 200 {
+	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending[0].ID, "decision": "allow", "decidedBy": "Max's iPhone"}); r.Code != 200 {
 		t.Fatal(r.Code, r.Body.String())
 	}
 	if got := <-asked; got.Decision != "allow" || !got.Answered {
 		t.Fatalf("answer = %#v", got)
+	}
+	// How it ended, and who decided, stays readable for a client that polls.
+	resolutions := func() []AgentPermissionResolution {
+		t.Helper()
+		var listed struct {
+			Resolved []AgentPermissionResolution `json:"resolved"`
+		}
+		if err := json.Unmarshal(inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=ws", nil).Body.Bytes(), &listed); err != nil {
+			t.Fatal(err)
+		}
+		return listed.Resolved
+	}
+	if got := resolutions(); len(got) != 1 || got[0].ID != pending[0].ID || got[0].Decision != "allow" || got[0].DecidedBy != "Max's iPhone" || got[0].MessageID != "turn-1" {
+		t.Fatalf("resolved = %#v", got)
+	}
+	if r := inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=other", nil); !json.Valid(r.Body.Bytes()) || len(r.Body.String()) == 0 || containsID(r.Body.String(), pending[0].ID) {
+		t.Fatalf("another workspace sees the resolution: %s", r.Body.String())
 	}
 	// Answering twice is refused: the agent has already gone on.
 	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending[0].ID, "decision": "deny"}); r.Code != http.StatusConflict {
@@ -74,9 +92,21 @@ func TestAgentPermissionWaitsForTheUserAndRefusesWithoutAnAnswer(t *testing.T) {
 	if got := <-ask(map[string]any{"workspaceId": "ws", "hostId": "codex", "title": "Delete the build folder", "waitMs": 30}); got.Decision != "deny" || got.Answered {
 		t.Fatalf("unanswered request = %#v", got)
 	}
-	r := inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=ws", nil)
-	if r.Body.String() != `{"requests":[]}`+"\n" && r.Body.String() != `{"requests":[]}` {
-		t.Fatalf("an expired question is still listed: %s", r.Body.String())
+	var listed struct {
+		Requests []AgentPermissionRequest `json:"requests"`
+	}
+	if err := json.Unmarshal(inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=ws", nil).Body.Bytes(), &listed); err != nil || len(listed.Requests) != 0 {
+		t.Fatalf("an expired question is still listed: %#v %v", listed, err)
+	}
+	if got := resolutions(); len(got) != 2 || got[1].Decision != "expired" || got[1].DecidedBy != "" {
+		t.Fatalf("resolved = %#v", got)
+	}
+	long := make([]byte, maxDecidedBy+1)
+	for i := range long {
+		long[i] = 'x'
+	}
+	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": "any", "decision": "allow", "decidedBy": string(long)}); r.Code != http.StatusBadRequest {
+		t.Fatalf("accepted an over-long decidedBy: %d", r.Code)
 	}
 
 	for _, bad := range []map[string]any{
@@ -224,4 +254,8 @@ func TestOpenTurnForOneHostIsNotClaimedByAnother(t *testing.T) {
 	if got := claim("codex"); len(got) != 1 || got[0].ID != "for-anyone" {
 		t.Fatalf("an untargeted open turn was not claimable: %#v", got)
 	}
+}
+
+func containsID(body, id string) bool {
+	return id != "" && strings.Contains(body, id)
 }

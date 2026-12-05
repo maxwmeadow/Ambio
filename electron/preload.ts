@@ -7,6 +7,8 @@ import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/a
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
 import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
+import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
+import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
@@ -209,6 +211,18 @@ contextBridge.exposeInMainWorld('ambio', {
   deliverWorkOrder: (request: DeliveryRequest): Promise<DeliveryResult> => ipcRenderer.invoke('agent:deliver', request),
   listDeliveryRuns: (workspaceId: string): Promise<DeliveryRun[]> => ipcRenderer.invoke('agent:delivery-runs', workspaceId),
   resumeState: (workspaceId?: string): Promise<ResumeState> => ipcRenderer.invoke('resume:state', workspaceId),
+  remote: {
+    status: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:status'),
+    setEnabled: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-enabled', enabled),
+    pair: (projects: string[], ceiling: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
+    revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
+    setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
+    onChanged: (callback: () => void) => {
+      const listener = () => callback()
+      ipcRenderer.on('remote:changed', listener)
+      return () => ipcRenderer.removeListener('remote:changed', listener)
+    },
+  },
   setResumeEnabled: (enabled: boolean): Promise<void> => ipcRenderer.invoke('resume:set-enabled', enabled),
   resumeNow: (id: string): Promise<void> => ipcRenderer.invoke('resume:now', id),
   cancelResume: (id: string): Promise<void> => ipcRenderer.invoke('resume:cancel', id),
@@ -582,6 +596,14 @@ declare global {
       deliverWorkOrder: (request: DeliveryRequest) => Promise<DeliveryResult>
       listDeliveryRuns: (workspaceId: string) => Promise<DeliveryRun[]>
       resumeState: (workspaceId?: string) => Promise<ResumeState>
+      remote: {
+        status: () => Promise<RemoteStatus>
+        setEnabled: (enabled: boolean) => Promise<RemoteStatus>
+        pair: (projects: string[], ceiling: EffectiveCapability) => Promise<RemotePairing>
+        revoke: (deviceId: string) => Promise<RemoteStatus>
+        setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>
+        onChanged: (callback: () => void) => () => void
+      }
       setResumeEnabled: (enabled: boolean) => Promise<void>
       resumeNow: (id: string) => Promise<void>
       cancelResume: (id: string) => Promise<void>
