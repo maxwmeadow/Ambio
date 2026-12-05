@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { startHarness, harnessFetch } from '../../mcp/e2e/mcpHarness.mjs'
 import { canvasComponentCounts } from './canvasComponentCounts'
 import { execFileSync } from 'node:child_process'
+import { appWindow } from './appWindow'
 
 test('real indexing, snapshot load and watched edits reach a bounded interactive canvas', async () => {
   test.skip(process.env.AMBIO_LIVE_SCALE !== '1', 'Set AMBIO_LIVE_SCALE=1 for isolated real-daemon acceptance')
@@ -51,7 +52,7 @@ test('real indexing, snapshot load and watched edits reach a bounded interactive
     const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     page.on('pageerror', error => console.log('LIVE_PAGE_ERROR', error.message))
     await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1400, height: 900 })
     // Use real HTTP and WebSocket listeners with only this isolated harness's

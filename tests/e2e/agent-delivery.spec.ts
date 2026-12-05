@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { APP_CLIENTS, CLI_CLIENTS } from '../../src/shared/agentDelivery'
+import { appWindow } from './appWindow'
 
 test('Send launches the selected CLI after saving, preserves failures, and supports editor handoff', async () => {
   test.setTimeout(90000)
@@ -46,7 +47,7 @@ test('Send launches the selected CLI after saving, preserves failures, and suppo
     env: { ...env, HOME: home, USERPROFILE: home, GROK_HOME: path.join(home, '.grok'), XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_TEST_CLAUDE_ACCOUNT: claudeAccount, AMBIO_API_TOKEN: 'ambio-isolated-ui-delivery-test-token-12345' },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     expect(await page.evaluate(() => window.ambio.listDeliveryHosts())).toHaveLength(APP_CLIENTS.length + CLI_CLIENTS.length)
     await page.setViewportSize({ width: 1280, height: 1000 })
     const orders: any[] = []

@@ -7,6 +7,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { appWindow } from './appWindow'
 
 async function expectCentered(dialog: Locator) {
   await expect(dialog).toBeVisible()
@@ -57,7 +58,7 @@ test('opens a folder and clones a remote from Open Codebase', async () => {
 
     app = await electron.launch({ args: ['.'], env: { ...gitEnv, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.route(/\/api\/workspace$/, route => route.fulfill({ json: { ok: true } }))
     await page.route(/\/api\/workspace-scope\//, route => route.fulfill({ json: { indexed: false } }))

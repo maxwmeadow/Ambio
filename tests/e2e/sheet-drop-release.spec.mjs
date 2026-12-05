@@ -1,6 +1,7 @@
 import { _electron as electron, expect, test } from '@playwright/test'
 import { canvasViewportSettled } from './canvasComponentCounts'
 import { startHarness, harnessFetch } from '../../mcp/e2e/mcpHarness.mjs'
+import { appWindow } from './appWindow'
 
 // Sheet geometry is projected by the scene worker. Until that projection lands
 // the prepared nodes still hold the layout from before the gesture; releasing
@@ -22,7 +23,7 @@ async function withPlannedNode(run) {
     const sheet = await response.json()
     const readSheet = async () => (await harnessFetch(`${harness.apiBase}/api/sheets/${sheet.id}?workspace=demo`)).json()
     app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
       const url = new URL(route.request().url())

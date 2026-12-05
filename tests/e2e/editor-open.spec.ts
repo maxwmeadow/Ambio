@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { appWindow } from './appWindow'
 
 let app: ElectronApplication | undefined
 let fixture: string
@@ -29,7 +30,7 @@ test.afterEach(async () => {
 
 async function launch(...paths: string[]) {
   app = await electron.launch({ executablePath, args: [...appArgs, ...paths], env })
-  return app.firstWindow()
+  return appWindow(app)
 }
 
 test('opens an unmapped folder in setup, and opens a file in a registered unmapped project in Code with edits kept through Map Project', async () => {

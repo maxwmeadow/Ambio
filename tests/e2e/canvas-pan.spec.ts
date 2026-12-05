@@ -5,6 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { cpus, platform, tmpdir } from 'node:os'
 import { createHash } from 'node:crypto'
 import { basename, dirname, join, resolve } from 'node:path'
+import { appWindow } from './appWindow'
 
 for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', 'wasd'] as const) {
   test(`${mode} ${input} camera pan preserves scene geometry`, async ({}, info) => {
@@ -17,7 +18,7 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
     try {
       app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
         APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-      const page = await app.firstWindow()
+      const page = await appWindow(app)
       const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));;;
       await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1400, height: 900 })
       await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))

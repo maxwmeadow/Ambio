@@ -1088,10 +1088,10 @@ function createWindow(): void {
   }
 
   // Renderer warnings and errors are kept; routine console chatter is not.
-  mainWindow.webContents.on('console-message', (_event, level, message, line, sourceId) => {
-    if (level < 2) return
-    const source = sourceId ? ` (${sourceId.split('/').pop()}:${line})` : ''
-    logs.renderer.write(timestamped(level === 2 ? 'warn' : 'error', `${message}${source}`))
+  mainWindow.webContents.on('console-message', ({ level, message, lineNumber, sourceId }) => {
+    if (level !== 'warning' && level !== 'error') return
+    const source = sourceId ? ` (${sourceId.split('/').pop()}:${lineNumber})` : ''
+    logs.renderer.write(timestamped(level === 'warning' ? 'warn' : 'error', `${message}${source}`))
   })
 
   mainWindow.webContents.on('did-finish-load', () => {
@@ -2744,19 +2744,19 @@ function setupIPC(): void {
 
   // Diagnostics are always user-initiated: copied to the clipboard for the
   // user to read and paste, never sent anywhere by Ambio.
-  ipcMain.handle('diagnostics:copy', () => {
+  ipcMain.handle('diagnostics:copy', async () => {
     const text = buildDiagnostics(200)
-    clipboard.writeText(text)
+    await clipboard.writeText(text)
     return text
   })
-  ipcMain.handle('clipboard:write', (_event, text: string) => { clipboard.writeText(String(text ?? '')) })
+  ipcMain.handle('clipboard:write', async (_event, text: string) => { await clipboard.writeText(String(text ?? '')) })
   ipcMain.handle('clipboard:paste', event => { event.sender.paste() })
   ipcMain.handle('diagnostics:open-logs', () => shell.openPath(LOG_DIR))
   ipcMain.handle('diagnostics:report-bug', async () => {
     // The issue carries the environment summary only; logs are too long for
     // a URL, so they go on the clipboard for the user to paste if they wish.
     const summary = buildDiagnostics(0)
-    clipboard.writeText(buildDiagnostics(200))
+    await clipboard.writeText(buildDiagnostics(200))
     const body = [
       '**What happened?**', '', '', '**What did you expect?**', '', '', '**Steps to reproduce**', '1. ', '',
       summary, '',

@@ -8,6 +8,7 @@ import { dictationWav } from '../../electron/dictation'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
+import { appWindow } from './appWindow'
 
 let app: ElectronApplication
 let page: Page
@@ -115,7 +116,7 @@ test.beforeEach(async ({}, testInfo) => {
     args,
     env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
-  page = await app.firstWindow()
+  page = await appWindow(app)
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {

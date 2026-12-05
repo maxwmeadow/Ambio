@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS, TUTORIAL_PROJECT_ID, TUTORIAL_QUESTION } from '../../src/shared/tutorial'
+import { appWindow } from './appWindow'
 
 // The first time anyone opens Ambio: no projects, no agent, a real archd.
 // Ambio installs Harbor, the tutorial project, and offers the tour. Every
@@ -23,7 +24,7 @@ test('a first launch opens Harbor and walks the tour through real, usable parts 
       args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: join(home, '.config') },
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     const compact = process.env.AMBIO_TUTORIAL_COMPACT === '1'
     await page.setViewportSize(compact ? { width: 1024, height: 720 } : { width: 1400, height: 900 })
     const capture = (name: string) => page.screenshot({ path: testInfo.outputPath(`${name}.png`) })

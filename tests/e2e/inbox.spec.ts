@@ -4,12 +4,13 @@ import { START_STAND_IN, standInAgentEnv } from './standInAgent'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 test('canvas inbox attaches selection, retries a lost response, and restores the reply after reload', async () => {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', ...standInAgentEnv() } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const messages: any[] = []
@@ -118,7 +119,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const now = Date.now()
@@ -177,7 +178,7 @@ test('the attach picker adds systems and files as context, and the Unsorted wind
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1' } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
@@ -240,7 +241,7 @@ test('long pasted text, a pasted screenshot and files from this computer attach 
   try {
     // Kept files go to a scratch folder, not the real app data.
     await app.evaluate(({ app }, folder) => app.setPath('userData', folder), appData)
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
     const sends: any[] = []

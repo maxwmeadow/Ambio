@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { APP_CLIENTS, CLI_CLIENTS } from '../../src/shared/agentDelivery'
 import { hasConnectorLogo } from '../../src/renderer/components/connectorMarks'
+import { appWindow } from './appWindow'
 
 test('setup keeps every client visible and locates, persists, rechecks and clears a CLI independently of its extension', async () => {
   test.setTimeout(90000)
@@ -28,7 +29,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
   let app: ElectronApplication | undefined
   try {
     app = await launch()
-    let page = await app.firstWindow()
+    let page = await appWindow(app)
     const openSetup = async () => {
       const url = new URL(page.url()); url.searchParams.set('connect', '1')
       await page.goto(url.toString())
@@ -166,7 +167,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     await page.screenshot({ path: 'test-results/agent-discovery-located.png' })
 
     await app.close()
-    app = await launch(); page = await app.firstWindow()
+    app = await launch(); page = await appWindow(app)
     await openSetup()
     await codex().click()
     await expect(codex()).toContainText('On this computer')

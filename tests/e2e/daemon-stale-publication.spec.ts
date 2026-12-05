@@ -3,6 +3,7 @@ import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 /**
  * A daemon an agent started holds the data folder, but daemon.json names one
@@ -37,7 +38,7 @@ test('the app attaches to a running daemon whose daemon.json went stale', async 
     })
     let output = ''
     app.process().stdout?.on('data', chunk => { output += String(chunk) })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     const ports = await page.evaluate(() => window.ambio.waitForArchdPorts())
     expect(ports?.api).toBe(published.apiPort)
     expect(output).toContain(`archd pid ${daemon.pid} already owns the data folder; attaching`)

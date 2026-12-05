@@ -3,6 +3,7 @@ import { skipAgentGuides } from './agentGuides'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 test('conversation attention, notification targeting, rename and deletion persist without changing a sheet', async () => {
   test.setTimeout(60000)
@@ -12,7 +13,7 @@ test('conversation attention, notification targeting, rename and deletion persis
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, ...profile, AMBIO_E2E: '1' } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1440, height: 940 })
     const now = Date.now()

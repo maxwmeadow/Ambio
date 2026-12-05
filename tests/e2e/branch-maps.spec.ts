@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 // A map per branch and many live sessions (DECISIONS 2026-11-24): the session
 // strip beside the map, switching the Floor to a session's branch map, and
@@ -99,7 +100,7 @@ async function launch(start: Partial<Fixture> = {}) {
     args: ['.'],
     env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') },
   })
-  page = await app.firstWindow()
+  page = await appWindow(app)
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {

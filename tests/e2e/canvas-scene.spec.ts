@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { canvasScaleFixture } from '../fixtures/canvasScale'
 import { canvasComponentCounts } from './canvasComponentCounts'
+import { appWindow } from './appWindow'
 
 async function launchScene() {
   const home = mkdtempSync(join(tmpdir(), 'ambio-scene-test-'))
@@ -12,7 +13,7 @@ async function launchScene() {
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
     APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1' } })
-  const page = await app.firstWindow()
+  const page = await appWindow(app)
   await page.waitForURL(/e2e=1/)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))

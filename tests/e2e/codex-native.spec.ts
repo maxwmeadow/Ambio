@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 test('native Codex streams, accepts corrections, stops, resumes, asks permission and runs review', async () => {
   test.setTimeout(90000)
@@ -22,7 +23,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
   const setMode = (mode: string) => fs.writeFileSync(path.join(root, 'codex-fixture-mode.json'), JSON.stringify({ mode }))
   const captured = () => { try { return JSON.parse(fs.readFileSync(path.join(root, 'captured-codex.json'), 'utf8')) } catch { return {} } }
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1280, height: 1000 }); await skipAgentGuides(page)
     const orders: any[] = []
     let releaseFirstSave!: () => void

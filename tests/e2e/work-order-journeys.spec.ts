@@ -1,13 +1,14 @@
 import { _electron as electron, expect, test, type Page } from '@playwright/test'
 import { agentMenu, skipAgentGuides } from './agentGuides'
 import { START_STAND_IN, standInAgentEnv } from './standInAgent'
+import { appWindow } from './appWindow'
 
 type Order = Record<string, any>
 
 async function openMockProject(fixture: 'commerce' | 'service' | 'operations', height = 900) {
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_FIXTURE: fixture, ...standInAgentEnv() } })
-  const page = await app.firstWindow()
+  const page = await appWindow(app)
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1280, height })
   const orders: Order[] = []

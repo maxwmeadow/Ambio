@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
+import { appWindow } from './appWindow'
 
 test('settings keeps its frame across sections, loading and expanded content', async () => {
   test.setTimeout(90_000)
@@ -18,7 +19,7 @@ test('settings keeps its frame across sections, loading and expanded content', a
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData,
         AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     // Deterministic agent rows without reading or changing installed agents.
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('agent:hosts')

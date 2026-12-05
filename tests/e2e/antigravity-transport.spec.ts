@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 // /usage-all must only reach the fixture, including on machines with real agents on PATH.
 const fixtureEnv = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
@@ -23,7 +24,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_ACTIVITY_GATE: activityGate, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
   const captured = () => fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1400, height: 1000 }); await skipAgentGuides(page)
     const orders: any[] = []
     await app.evaluate(() => {
@@ -316,7 +317,7 @@ test('Antigravity reopens without an introduction and setup replaces a partial c
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-reopen-ui-token-1234567' } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1400, height: 1000 })
     // Every guide read except the handoff's, and Antigravity chosen here before.
     await skipAgentGuides(page)

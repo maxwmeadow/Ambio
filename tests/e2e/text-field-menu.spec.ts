@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
 import { skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 test('Ambio text menus keep the composer and inline rename focused', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-text-menu-'))
@@ -11,7 +12,7 @@ test('Ambio text menus keep the composer and inline rename focused', async () =>
     args: [`--user-data-dir=${home}`, '.'], env: { ...env, AMBIO_E2E: '1', HOME: home, USERPROFILE: home },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1400, height: 900 })
 

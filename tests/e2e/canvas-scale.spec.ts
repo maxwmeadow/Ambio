@@ -6,6 +6,7 @@ import { canvasScaleFixture } from '../fixtures/canvasScale'
 import { createHash } from 'node:crypto'
 import { canvasComponentCounts, installCanvasCameraTrace } from './canvasComponentCounts'
 import { isCanvasSourceFile } from '../../src/shared/fileKinds'
+import { appWindow } from './appWindow'
 
 // Large tiers are explicit opt-in. Failed tiers remain failures with artifacts.
 const enabled = process.env.AMBIO_SCALE === '1'
@@ -58,7 +59,7 @@ for (const entities of sizes) test(`scale ${shape} ${entities} entities`, async 
   try {
     app=await electron.launch({args:['.','--js-flags=--max-old-space-size=1536'],
       env:{...env,HOME:home,USERPROFILE:home,APPDATA:appData,LOCALAPPDATA:localData,AMBIO_E2E:'1',AMBIO_E2E_HOME:'1'}})
-    const page=await app.firstWindow()
+    const page=await appWindow(app)
     page.setDefaultTimeout(8000)
     page.on('pageerror',error=>{report.pageErrors??=[];if(report.pageErrors.length<10)report.pageErrors.push(error.message)})
     page.on('console',message=>{
@@ -328,7 +329,7 @@ for (const entities of sizes) test(`scale ${shape} ${entities} entities`, async 
   }catch(error){
     report.status='failed';report.failureStage??=report.events.at(-1);report.sampledPeakPrivateKiB=peakPrivateKiB||null;report.error=String(error)
     if(app)try{
-      const page=await deadline(app.firstWindow(),1000,'window unavailable')
+      const page=await deadline(appWindow(app),1000,'window unavailable')
       report.failureDiagnostics=await deadline(page.evaluate(()=>({
         nodes:document.querySelectorAll('.react-flow__node').length,
         transform:document.querySelector('.react-flow__viewport')?.getAttribute('style'),
