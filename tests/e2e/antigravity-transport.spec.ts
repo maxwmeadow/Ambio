@@ -17,10 +17,14 @@ test('Antigravity uses its reported model route, asks permission and finishes st
   fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Antigravity fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
   fs.writeFileSync(path.join(home, '.ambio', 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': fixture }))
   const config = path.join(home, '.gemini', 'config')
-  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(path.join(config, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
+  const mcpConfig = path.join(config, 'mcp_config.json')
+  fs.mkdirSync(config, { recursive: true }); fs.writeFileSync(mcpConfig, JSON.stringify({ mcpServers: { existing: { command: 'fixture' } } }))
+  const cliConfig = path.join(home, '.gemini', 'antigravity-cli')
+  fs.mkdirSync(cliConfig, { recursive: true })
+  fs.writeFileSync(path.join(cliConfig, 'settings.json'), JSON.stringify({ permissions: { allow: ['mcp(existing/*)'] } }))
   const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
   for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
-  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_ACTIVITY_GATE: activityGate, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
+  const app = await electron.launch({ args: ['.'], env: { ...fixtureEnv, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, AMBIO_E2E_AGENTS: '1', AMBIO_AGY_CAPTURE: capture, AMBIO_AGY_ACTIVITY_GATE: activityGate, AMBIO_AGY_FIXTURE_SCOPED_MODELS: '1', AMBIO_API_TOKEN: 'ambio-antigravity-isolated-ui-token-123456' } })
   const captured = () => fs.existsSync(capture) ? fs.readFileSync(capture, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   try {
     const page = await app.firstWindow()
@@ -63,6 +67,23 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     const panel = page.getByRole('complementary', { name: 'Agent inbox' })
     await agentMenu(panel).choose('antigravity-cli')
     const setup = agentSetup(panel)
+    await setup.close()
+    const readiness = panel.getByRole('region', { name: 'Agent readiness' })
+    await readiness.getByRole('button', { name: 'Set up Antigravity' }).click()
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const client = settings.getByRole('button', { name: /^Antigravity CLI.*Ambio not added/ })
+    await expect(client).toHaveAttribute('aria-pressed', 'true')
+    await expect(client).toHaveAttribute('data-tone', 'attention')
+    await settings.getByRole('button', { name: 'Add Ambio', exact: true }).click()
+    await expect(settings.getByRole('button', { name: 'Repair Ambio', exact: true })).toBeVisible()
+    const servers = JSON.parse(fs.readFileSync(mcpConfig, 'utf8')).mcpServers
+    expect(servers.ambio?.command).toBeTruthy()
+    expect(servers.existing).toEqual({ command: 'fixture' })
+    const cliSettings = JSON.parse(fs.readFileSync(path.join(cliConfig, 'settings.json'), 'utf8'))
+    expect(cliSettings.permissions.allow).toEqual(['mcp(existing/*)', 'mcp(ambio/*)'])
+    await settings.getByRole('button', { name: 'Close', exact: true }).click()
+    await expect(settings).toBeHidden()
+    await expect(readiness.getByRole('button', { name: 'Set up Antigravity' })).toBeHidden()
     // Selecting the client should load the cold catalog without a manual refresh.
     // Cold means starting the ACP route too, which can take longer than 8s after other journeys.
     await expect.poll(() => captured().flatMap(item => item.catalog ?? []).sort(), { timeout: 20000 }).toEqual(['acp', 'print'])
@@ -103,7 +124,6 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     // /mcp opens Settings at the MCP servers every agent gets.
     await textbox.fill('/mcp')
     await textbox.press('Enter')
-    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
     await expect(settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'MCP servers', exact: true })).toHaveAttribute('aria-current', 'page')
     await expect(settings.getByText('Add a server', { exact: true })).toBeVisible()
     await expect(textbox).toHaveValue('')

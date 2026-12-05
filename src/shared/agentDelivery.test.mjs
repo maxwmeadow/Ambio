@@ -44,7 +44,8 @@ test('an agent that only reaches Ambio through its app is blocked until Ambio is
   const readiness = installedIds => deliveryReadiness({ hostId: 'antigravity-cli', hosts, installedIds })
   assert.equal(RUN_NEEDS_INSTALL['antigravity-cli'].installer, 'antigravity')
   assert.equal(readiness([]).tone, 'blocked')
-  assert.match(readiness([]).text, /once Ambio is added to Antigravity/)
+  assert.match(readiness([]).text, /Add Ambio to Antigravity/)
+  assert.equal(readiness([]).fixLabel, 'Set up Antigravity')
   assert.equal(readiness(['antigravity']).tone, 'ready')
   // Ambio in Antigravity's settings is enough, before this project has its
   // rule file or the app its skills (a new project, 2026-11-10).

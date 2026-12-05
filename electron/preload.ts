@@ -285,6 +285,11 @@ contextBridge.exposeInMainWorld('ambio', {
 
   uninstallAgent: (hostId: string, projectRoot?: string): Promise<AgentInstallResult> =>
     ipcRenderer.invoke('agent:uninstall', hostId, projectRoot),
+  onAgentConfigurationChanged: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('agent:configuration-changed', handler)
+    return () => { ipcRenderer.removeListener('agent:configuration-changed', handler) }
+  },
   uninstallAllAgents: (projectRoot?: string): Promise<AgentInstallResult> =>
     ipcRenderer.invoke('agent:uninstall-all', projectRoot),
 
@@ -624,6 +629,7 @@ declare global {
       onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => () => void
       restartArchd: () => Promise<void>
       uninstallAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
+      onAgentConfigurationChanged: (callback: () => void) => () => void
       uninstallAllAgents: (projectRoot?: string) => Promise<AgentInstallResult>
       getUpdateStatus: () => Promise<UpdateStatus>
       installUpdate: () => Promise<void>

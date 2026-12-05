@@ -2292,7 +2292,8 @@ function setupIPC(): void {
       // An agent that only reads Ambio's server from its app's settings must not
       // start without it: it would work blind and go around Ambio.
       const needs = RUN_NEEDS_INSTALL[target.id]
-      const installHost = needs ? buildHosts().find(host => host.id === needs.installer) : undefined
+      const installHost = needs ? buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
+        .find(host => host.id === needs.installer) : undefined
       if (needs && installHost && !inspectHostConfiguration(installHost, project.rootPath).configured) {
         throw new Error(`Ambio has not been added to ${needs.app} yet, and ${target.label} can only use Ambio\u2019s tools through ${needs.app}\u2019s settings. Add Ambio in Settings \u2192 Agents, then send again.`)
       }
@@ -2613,6 +2614,11 @@ function setupIPC(): void {
     return pending
   })
 
+  const publishAgentConfiguration = <T extends { ok: boolean }>(result: T): T => {
+    if (result.ok) for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:configuration-changed')
+    return result
+  }
+
   // Install Ambio into one agent modality.
   ipcMain.handle('agent:install', (_event, hostId: string, projectRoot?: string) => {
     hostId = installerHostId(hostId)
@@ -2629,7 +2635,7 @@ function setupIPC(): void {
       // An agent set up before the rename would otherwise list two servers.
       if (result.ok) removeLegacyServer(host, projectRoot)
       if (result.ok) installAmbioTools([host], projectRoot)
-      return result
+      return publishAgentConfiguration(result)
     } catch (error) {
       return {
         ok: false,
@@ -2654,7 +2660,7 @@ function setupIPC(): void {
         }
         installAmbioTools(buildHosts().filter(candidate => candidate.familyId === familyId), projectRoot)
       }
-      return result
+      return publishAgentConfiguration(result)
     } catch (error) {
       return {
         ok: false,
@@ -2688,7 +2694,7 @@ function setupIPC(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return { ok: false, detail: 'Cancelled.' }
     }
-    return setOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    return publishAgentConfiguration(setOverride(CONFIG_DIR, hostId, result.filePaths[0]))
   })
 
   // Undo the installers: remove Ambio's MCP entry and workflow files from one
@@ -2698,12 +2704,13 @@ function setupIPC(): void {
     const hosts = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
     const host = hosts.find(candidate => candidate.id === hostId)
     if (!host) return { ok: false, detail: `Unknown agent "${hostId}".`, paths: [] }
-    return uninstallHost(host, projectRoot, hosts)
+    return publishAgentConfiguration(uninstallHost(host, projectRoot, hosts))
   })
   ipcMain.handle('agent:uninstall-all', (_event, projectRoot?: string) =>
-    uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot))
+    publishAgentConfiguration(uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot)))
 
-  ipcMain.handle('agent:clear-override', (_event, hostId: string) => clearOverride(CONFIG_DIR, installerHostId(hostId)))
+  ipcMain.handle('agent:clear-override', (_event, hostId: string) =>
+    publishAgentConfiguration(clearOverride(CONFIG_DIR, installerHostId(hostId))))
 
   // Check everything an agent depends on to reach Ambio: its configuration,
   // the workflow files, and that the tool server it would launch starts.

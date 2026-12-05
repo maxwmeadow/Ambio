@@ -32,7 +32,7 @@ import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
-import { openModelServices, openTeamSettings } from '../modelServiceNavigation'
+import { openAgentSettings, openModelServices, openTeamSettings } from '../modelServiceNavigation'
 import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { useConversationTitles } from '../store/conversationTitles'
@@ -429,6 +429,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
     })
   const manageChatConnections = () => openModelServices(chatProvider?.auth)
+  const fixReadiness = readiness.fix === 'connections' ? manageChatConnections
+    : runHost ? () => openAgentSettings(runHost.id) : onManageConnections
   const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
   const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
@@ -1001,7 +1003,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
       {!tutorial && !caseTarget && readiness.tone !== 'ready' && readiness.tone !== 'neutral' &&
-        <DeliveryReadiness onFix={readiness.fix === 'connections' ? manageChatConnections : onManageConnections} readiness={readiness} />}
+        <DeliveryReadiness onFix={fixReadiness} readiness={readiness} />}
       {!tutorial && !caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
       <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
         if (event.key !== 'Escape' || !dictationPhase) return

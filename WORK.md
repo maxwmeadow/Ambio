@@ -544,9 +544,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `turn-details-presentation` Rework the expanded Turn details panel. Finished turns can still stack the sent-sheet revision, work sessions, and two structure comparisons under Work. Decide which evidence belongs in the main review flow and which belongs behind a disclosure. (2026-12-03, launch film review)
 - ⬜ `agent-authored-teams` Let an agent draft team presets, including custom roles and messages, for the person to review in Settings. Keep the person's choice of clients and backups explicit. (2026-12-05, custom team roles)
+- ⬜ `team-member-setup-readiness` Surface missing Ambio tool registration for Antigravity or Cursor workers when editing a team. Candidate availability checks the CLI, then delivery checks registration when a task starts. (2026-12-05, required CLI setup)
 
 ## Done log
 
+- 2026-12-05 `required-cli-setup-action` The Message Agent warning opens the selected CLI’s card in Settings. Antigravity and Cursor show their shared Ambio registration and can add or repair it there. Open conversations reread configuration after it changes. (`codex/custom-team-roles`)
 - 2026-12-05 `shared-agent-model-catalog` Teams and Message Agent use the same CLI model catalogs, including refreshes from either picker. Teams can refresh a CLI in its model list. (`codex/custom-team-roles`)
 - 2026-12-05 `custom-team-roles` Settings → Teams adds custom roles and edits preset roles. Role messages go to the lead, worker and backups. Lead messages also go to backup leads. (`codex/custom-team-roles`)
 - 2026-12-04 `live-new-file-assignment-race` A file an agent places in a system while archd's watcher is still indexing it now appears there live instead of in Unsorted: the watcher broadcasts the file's membership as stored at broadcast time, and the graph store holds an assignment that arrives before its file. Verified with the medium watcher reproduction. (`claude/live-assignment-race-fix`)

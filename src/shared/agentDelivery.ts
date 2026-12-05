@@ -376,7 +376,7 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
 }
 
 export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
-export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections' }
+export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections'; fixLabel?: string }
 
 /**
  * Whether the chosen agent can take a message right now, in that agent's own
@@ -392,7 +392,7 @@ export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fi
  * server on their command line and need nothing installed.
  */
 export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string; alsoChanges?: string }> = {
-  'antigravity-cli': { installer: 'antigravity', app: 'Antigravity', alsoChanges: 'and allows only Ambio\u2019s tools (mcp(ambio/*)) in Antigravity CLI\u2019s settings' },
+  'antigravity-cli': { installer: 'antigravity', app: 'Antigravity', alsoChanges: 'and adds an allow rule for Ambio\u2019s tools (mcp(ambio/*)) in Antigravity CLI\u2019s settings' },
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
 }
 
@@ -410,7 +410,7 @@ export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds =
   if (!host) return { tone: 'blocked', text: 'Choose an agent.', fix: 'agents' }
   const needs = RUN_NEEDS_INSTALL[host.id]
   if (host.route === 'run' && host.available && needs && !configuredIds.includes(needs.installer)) {
-    return { tone: 'blocked', text: `${host.label} can only use Ambio\u2019s tools once Ambio is added to ${needs.app}. Add it in Settings \u2192 Agents, then send.`, fix: 'agents' }
+    return { tone: 'blocked', text: `Add Ambio to ${needs.app} to enable Ambio’s tools for this conversation.`, fix: 'agents', fixLabel: `Set up ${needs.app}` }
   }
   return host.available
     ? { tone: 'ready', text: `Ambio starts ${host.label} in this project when you send. Nothing else needs to be open.` }

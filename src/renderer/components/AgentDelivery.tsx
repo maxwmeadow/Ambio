@@ -46,23 +46,35 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
     let active = true
     // Start on an agent that can receive the request: the one used last here,
     // else one connected now, else one Ambio is installed in.
-    const agentHosts = Promise.resolve().then(() => window.ambio.listAgentHosts(rootPath)).catch(() => [])
-    const installed = agentHosts.then(items => items.filter(item => item.configured && item.workflowInstalled).map(item => item.id))
-    const configured = agentHosts.then(items => items.filter(item => item.configured).map(item => item.id))
+    const readConfiguration = () => Promise.resolve().then(() => window.ambio.listAgentHosts(rootPath)).then(items => ({
+      installed: items.filter(item => item.configured && item.workflowInstalled).map(item => item.id),
+      configured: items.filter(item => item.configured).map(item => item.id),
+    }))
+    const initialConfiguration = readConfiguration().catch(() => ({ installed: [], configured: [] }))
     const live = fetch(`${archdApi()}/api/agent/presence?workspace=${encodeURIComponent(workspaceId)}`)
       .then(response => response.ok ? response.json() as Promise<{ connections?: Array<{ hostId: string }> }> : {})
       .then(body => (body as { connections?: Array<{ hostId: string }> }).connections?.map(item => item.hostId) ?? [], () => [] as string[])
+    const showConfiguration = ({ installed, configured }: Awaited<ReturnType<typeof readConfiguration>>, liveIds: string[]) => {
+      setInstalledIds([...new Set([...liveIds, ...installed])])
+      setConfiguredIds(configured)
+    }
+    let configurationRevision = 0
+    const unlistenConfiguration = window.ambio.onAgentConfigurationChanged?.(() => {
+      const revision = ++configurationRevision
+      void Promise.all([readConfiguration(), live]).then(([configuration, liveIds]) => {
+        if (active && revision === configurationRevision) showConfiguration(configuration, liveIds)
+      }, () => {})
+    })
     // Codex's levels can arrive after the first read; until then the list is
     // read again with each poll (each read looks for every agent's CLI).
     let hostsPending = true
     void window.ambio.listDeliveryHosts().then(async items => {
       hostsPending = items.some(item => item.accessPending)
-      const [installedNow, configuredNow, liveNow] = await Promise.all([installed, configured, live])
+      const [configuration, liveNow] = await Promise.all([initialConfiguration, live])
       if (!active) return
       setHosts(items)
-      setInstalledIds([...new Set([...liveNow, ...installedNow])])
-      setConfiguredIds(configuredNow)
-      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: installedNow }))
+      if (configurationRevision === 0) showConfiguration(configuration, liveNow)
+      if (!chosen.current) setHostIdState(chooseDeliveryHost({ hosts: items, remembered: rememberedDeliveryHost(workspaceId), liveIds: liveNow, installedIds: configuration.installed }))
     }, () => { if (active) setNotice('Agents are unavailable right now. Try again in a moment.') })
     // A run in progress is followed closely; otherwise the list is only kept current.
     let timer: ReturnType<typeof setTimeout> | undefined
@@ -115,7 +127,7 @@ export function useAgentDelivery(workspaceId: string, isOpen: boolean, rootPath?
       if (update.workspaceId === workspaceId) void runRefresh()
     })
     void runRefresh()
-    return () => { active = false; clearTimeout(timer); unlisten?.() }
+    return () => { active = false; clearTimeout(timer); unlisten?.(); unlistenConfiguration?.() }
   }, [workspaceId, isOpen, rootPath, enabled])
   // Folded away, the panel still follows its runs for the session strip:
   // only the runs, not what each one said.
@@ -261,7 +273,7 @@ export function DeliveryReadiness({ readiness, onFix }: { readiness: DeliveryRea
   return <section className="ambio-inbox__handoff" aria-label="Agent readiness">
     <div className="ambio-inbox__handoff-status"><span className={`ambio-inbox__signal ambio-inbox__signal--${readiness.tone}`} />
       <span title={readiness.text}>{readiness.text}</span>
-      {readiness.fix && onFix && <button type="button" onClick={onFix}>{readiness.fix === 'connections' ? 'Connections' : 'Agents'}</button>}
+      {readiness.fix && onFix && <button type="button" onClick={onFix}>{readiness.fixLabel ?? (readiness.fix === 'connections' ? 'Connections' : 'Agents')}</button>}
     </div>
   </section>
 }

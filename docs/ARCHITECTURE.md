@@ -1423,6 +1423,13 @@ Mapping turns also send `MAPPING_PROGRESS` after the contract, asking the agent
 for a one-line progress message before each major step. Ambio chat keeps OpenCode's
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
 
+**Required CLI setup** (`RUN_NEEDS_INSTALL`): Antigravity and Cursor read
+Ambio’s registration from their app’s MCP settings. Their CLI cards show
+the shared registration separately from sign-in and call the same installer
+as guided mapping. A blocked conversation links to the CLI card and rereads
+the project’s configuration after installation, removal or a config override.
+The launch guard uses the same project and overrides as the settings scan.
+
 **CLI model lists** (`electron/agentModels.ts`, renderer `store/agentModelCatalog.ts`):
 Main owns model discovery and cache expiry. Setup, Message Agent and Teams
 read the same renderer catalog by client ID. Refresh models asks main to run
