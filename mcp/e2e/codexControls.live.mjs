@@ -103,7 +103,7 @@ test('installed Codex questions wait on the real permission desk and are release
         await new Promise(resolve => setTimeout(resolve, 100))
       }
       assert.ok(question?.questions?.length, JSON.stringify(runner.events(h.workspaceId, run.key)))
-      assert.equal(question.expiresAt - question.askedAt, 600000)
+      assert.equal(question.expiresAt, undefined, 'no deadline (DECISIONS 2026-12-06)')
       assert.equal((await harnessFetch(`${h.apiBase}/api/agent/permission/decide`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: h.workspaceId, id: question.id, decision, ...(decision === 'answer' ? { answers: Object.fromEntries(question.questions.map(q => [q.question, 'ORCHID'])) } : {}) }) })).status, 200)
       let final
       for (let i = 0; i < 900; i++) {

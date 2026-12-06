@@ -42,7 +42,7 @@ export interface DeliveryEngineOptions {
 interface DeskRequest {
   id: string; workspaceId: string; messageId?: string; hostId: string
   title: string; detail?: string; kind?: string; questions?: AgentQuestion[]
-  askedAt: number; expiresAt: number
+  askedAt: number; expiresAt?: number
 }
 
 interface DeskResolution { id: string; workspaceId: string; messageId?: string; decision: string; decidedBy?: string; at: number }
@@ -236,7 +236,7 @@ export class DeliveryEngine {
       id: request.id, kind: question ? 'question' : 'permission', workspaceId: request.workspaceId, conversationId,
       title: request.title, ...(request.detail ? { detail: request.detail } : {}),
       requestHash: deskRequestHash(request), ...(question ? { questions: request.questions } : {}),
-      askedAt: request.askedAt, deadline: request.expiresAt,
+      askedAt: request.askedAt, ...(request.expiresAt ? { deadline: request.expiresAt } : {}),
     }
   }
 

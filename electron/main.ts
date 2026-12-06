@@ -133,7 +133,6 @@ let agentSignIn: AgentSignIn | undefined
 /** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
 let hostRuntime: HostRuntime | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
-deliveryRunner.approvalAway = () => !!hostRuntime?.approverPaired
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
 const ISSUES_URL = 'https://github.com/maxwmeadow/Ambio/issues/new'

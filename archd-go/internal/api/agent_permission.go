@@ -43,7 +43,10 @@ type AgentPermissionRequest struct {
 	// for permission (Kind "question").
 	Questions []AgentQuestion `json:"questions,omitempty"`
 	AskedAt   int64           `json:"askedAt"`
-	ExpiresAt int64           `json:"expiresAt"`
+	// ExpiresAt is set only when the asker gave a bound (waitMs). Without
+	// one the request waits until it is answered, cancelled or the asker
+	// goes away (DECISIONS 2026-12-06, D7).
+	ExpiresAt int64 `json:"expiresAt,omitempty"`
 }
 
 // AgentQuestion is one thing an agent asks the user, with the choices it
@@ -95,14 +98,19 @@ type AgentPermissionResolution struct {
 	At          int64  `json:"at"`
 }
 
+// permissionHeartbeat is how often a waiting response sends a space, so
+// clients with idle timeouts (Node's fetch gives up after five minutes
+// without bytes) keep waiting. JSON allows leading whitespace.
+var permissionHeartbeat = 30 * time.Second
+
 const (
-	permissionWaitDefault = 110 * time.Second
-	permissionWaitMax     = 10 * time.Minute
-	maxQuestions          = 8
-	maxQuestionOptions    = 12
-	maxAnswerLength       = 4000
-	maxResolved           = 200
-	maxDecidedBy          = 200
+	// permissionWaitMax bounds an asker's own waitMs; with none there is no deadline.
+	permissionWaitMax  = 7 * 24 * time.Hour
+	maxQuestions       = 8
+	maxQuestionOptions = 12
+	maxAnswerLength    = 4000
+	maxResolved        = 200
+	maxDecidedBy       = 200
 )
 
 func (d *permissionDesk) add(entry *pendingPermission) {
@@ -260,12 +268,9 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 			jsonError(w, err.Error(), http.StatusNotFound)
 			return
 		}
-		wait := permissionWaitDefault
+		var wait time.Duration
 		if body.WaitMs > 0 {
-			wait = time.Duration(body.WaitMs) * time.Millisecond
-			if wait > permissionWaitMax {
-				wait = permissionWaitMax
-			}
+			wait = min(time.Duration(body.WaitMs)*time.Millisecond, permissionWaitMax)
 		}
 		if body.HostID == "" {
 			body.HostID = "unknown"
@@ -275,22 +280,52 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 			request: AgentPermissionRequest{
 				ID: uuid.NewString(), WorkspaceID: body.WorkspaceID, MessageID: body.MessageID, HostID: body.HostID,
 				Title: body.Title, Detail: body.Detail, Kind: body.Kind, Questions: body.Questions,
-				AskedAt: now.UnixMilli(), ExpiresAt: now.Add(wait).UnixMilli(),
+				AskedAt: now.UnixMilli(),
 			},
 			answer: make(chan permissionAnswer, 1),
+		}
+		if wait > 0 {
+			entry.request.ExpiresAt = now.Add(wait).UnixMilli()
 		}
 		s.permissions.add(entry)
 		s.broadcastPatch("agent:permission", entry.request, body.WorkspaceID)
 
+		// The status is sent now and the decision later, with a space every
+		// so often until then.
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		flusher, _ := w.(http.Flusher)
+		if flusher != nil {
+			flusher.Flush()
+		}
+		var deadline <-chan time.Time
+		if wait > 0 {
+			timer := time.NewTimer(wait)
+			defer timer.Stop()
+			deadline = timer.C
+		}
+		heartbeat := time.NewTicker(permissionHeartbeat)
+		defer heartbeat.Stop()
 		got, received := permissionAnswer{decision: "deny"}, false
-		timer := time.NewTimer(wait)
-		defer timer.Stop()
-		select {
-		case got = <-entry.answer:
-			received = true
-		case <-timer.C:
-		case <-r.Context().Done():
-			// The agent went away; its question goes with it.
+	waiting:
+		for {
+			select {
+			case got = <-entry.answer:
+				received = true
+				break waiting
+			case <-deadline:
+				break waiting
+			case <-r.Context().Done():
+				// The agent went away; its question goes with it.
+				break waiting
+			case <-heartbeat.C:
+				if _, err := w.Write([]byte(" ")); err != nil {
+					break waiting
+				}
+				if flusher != nil {
+					flusher.Flush()
+				}
+			}
 		}
 		if !received && s.permissions.take(body.WorkspaceID, entry.request.ID) != nil {
 			s.permissions.resolve(entry.request, "expired", "")
@@ -303,7 +338,7 @@ func (s *Server) handleAgentPermission(w http.ResponseWriter, r *http.Request) {
 		if got.answers != nil {
 			out["answers"] = got.answers
 		}
-		jsonOK(w, out)
+		_ = json.NewEncoder(w).Encode(out)
 
 	default:
 		http.NotFound(w, r)

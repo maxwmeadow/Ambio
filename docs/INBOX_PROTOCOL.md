@@ -168,7 +168,10 @@ Claude runs through the Claude Agent SDK with `allowedTools: ['mcp__ambio']`
 at every level but a mapping turn's: below full access each permission prompt
 reaches the SDK's `canUseTool` callback, which posts it to the permission desk
 (`POST /api/agent/permission`), shown as the turn's permission card and
-answered allow or deny; no answer within the desk's wait (110 s) is a deny.
+answered allow or deny. It waits until it is answered, the turn is stopped or
+the turn ends (DECISIONS 2026-12-06): the desk sends the status at once and a
+space every 30 seconds until the decision, and sets `expiresAt` only when the
+asker passed `waitMs`, after which no answer is a deny.
 AskUserQuestion reaches the same callback at every level, so its questions
 still reach the user. Ask and
 Propose keep their `--disallowedTools` at every level. The other agents'
@@ -181,7 +184,7 @@ where the user picks a choice, several where the question allows, or writes
 their own answer, and is decided `answer` with `answers` (each question's
 text to the answer, choices joined with ", ") or `deny`; allow is refused
 for a question and answer for a permission. Ambio's MCP server turns Claude's
-AskUserQuestion into one, waits up to the desk's ten minutes, and returns the
+AskUserQuestion into one, waits until it is answered, and returns the
 answers to Claude as `updatedInput.answers`, which Claude reads as the user's
 reply. Codex structured forms (`item/tool/requestUserInput`) can use the same
 request.

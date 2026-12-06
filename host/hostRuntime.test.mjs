@@ -35,7 +35,6 @@ test('remote access turns on and off, and stays as it was left across restarts',
   const { url, expiresAt } = runtime.pair(['ws1'], 'edits')
   assert.match(url, /#s=/)
   assert.ok(expiresAt > Date.now())
-  assert.equal(runtime.approverPaired, false)
 
   await runtime.close()
   runtime = await HostRuntime.open(options(directory))

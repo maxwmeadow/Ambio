@@ -235,7 +235,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await composer.fill('Ask me which color to use'); await send.click()
     await expect.poll(async () => app.evaluate(() => (globalThis as any).codexPermission?.kind)).toBe('question')
     const question = await app.evaluate(() => (globalThis as any).codexPermission)
-    expect(question.waitMs).toBe(600000)
+    expect(question.waitMs).toBeUndefined()
     expect(question.messageId).toBe(orders.at(-1).id)
     await page.evaluate(request => { (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'agent:permission', payload: { ...request, id: 'native-question', askedAt: Date.now(), expiresAt: Date.now() + 600000 } }) }, question)
     const questionCard = inbox.getByRole('form', { name: 'Question: Which color should the fixture use?' })

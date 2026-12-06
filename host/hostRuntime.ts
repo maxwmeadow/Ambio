@@ -75,11 +75,6 @@ export class HostRuntime {
 
   get enabled() { return this.store.meta(ENABLED_KEY) === 'true' }
 
-  /** Whether a paired, active device may approve: then an agent's request waits longer for an answer. */
-  get approverPaired(): boolean {
-    return this.enabled && this.devices.list().some(device => !!this.devices.active(device.id)?.grants.approve)
-  }
-
   status(): RemoteStatus {
     const connected = new Set(this.gateway?.connected() ?? [])
     return {

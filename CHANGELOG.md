@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- An agent that asks for permission or asks you a question now waits until you
+  answer, instead of taking no answer as a no after two minutes. Stopping the
+  turn still ends the wait.
 - Ambio now runs on a current Electron (45, with Node 24), which brings
   Chromium's security and rendering fixes.
 - Pressing Redo (or Undo) twice quickly no longer repeats the same map change.

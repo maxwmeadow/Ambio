@@ -326,8 +326,6 @@ export class DeliveryRunner {
   private onTitle?: (title: ConversationTitle) => void
   private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   private onRunUpdate?: (workspaceId: string, key: string) => void
-  /** Whether someone away from this computer can answer permission requests (a paired phone). */
-  approvalAway: () => boolean = () => false
   /** Told whenever a run's receipt or events change (the host core follows its own turns this way). */
   changed: (workspaceId: string, key: string) => void = () => {}
 
@@ -739,12 +737,10 @@ export class DeliveryRunner {
         if (input.mapping || run.state !== 'running' || signal.aborted) return false
         try {
           const asking = !!question.questions?.length
-          // A question waits ten minutes; a permission request waits archd's default,
-          // or as long as a question while someone can answer it from a phone.
-          const longer = asking || this.approvalAway()
+          // No deadline: it waits until someone answers, the turn is stopped or the turn ends (DECISIONS 2026-12-06).
           const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(longer ? 605000 : 115000)]),
-            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(longer ? { waitMs: 600000 } : {}) }),
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question }),
           })
           if (!response.ok) return false
           const result = await response.json()

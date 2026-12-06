@@ -637,8 +637,10 @@ events as items and the run's end as the turn's end. While a host turn runs,
 the engine reads archd's permission desk each second: a request for that turn
 opens attention, and the desk's `resolved` list says how one answered at the
 desktop ended. A decision from a device reaches the desk with `decidedBy`.
-While a device that may approve is paired, an agent's permission request
-waits ten minutes (archd's maximum) instead of 110 seconds.
+A request has no deadline (DECISIONS 2026-12-06, D7): archd sends the
+response's status at once and a space every 30 seconds until someone answers,
+the turn is stopped or the turn ends, so no client's idle timeout ends the
+wait. Only an asker that passes `waitMs` gets a deadline (`expiresAt`).
 
 Remote access (Settings, Devices) starts `RemoteGateway`
 (`host/remote/gateway.ts`), a WebSocket server on the computer's Tailscale
@@ -1353,7 +1355,7 @@ holds both kinds of waiting request: permission (allow or deny) and the
 agent's own questions (answered with choices or the user's words; Claude's
 AskUserQuestion through the SDK's `canUseTool` callback, answered in
 `updatedInput.answers` at every access level, and Codex's `item/tool/requestUserInput` through its runner callback).
-Codex questions wait ten minutes, map text-keyed desk answers back to provider
+Codex questions wait until answered, map text-keyed desk answers back to provider
 question IDs, and refuse unanswered or cancelled requests with a request error
 rather than a fabricated answer. The runner releases a turn's waiting requests when that turn
 closes (`/api/agent/permission/cancel`), so no card outlives its turn on any

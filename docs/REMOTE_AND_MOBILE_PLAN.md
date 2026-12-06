@@ -756,24 +756,19 @@ conversation is opened. Clients read **projections**:
 
 - Push gets attention; it **cannot establish that anyone is there.** APNs
   acceptance guarantees neither display, timing nor order.
-- **Protocol routes wait until answered.** For the Claude Agent SDK, the Codex App
-  Server and ACP, the 110-second and 10-minute limits are Ambio's own (§4.1). T3
-  Code holds these engines' requests with no deadline in production (§3.1). So,
-  while at least one device with the `approve` grant for that project is paired, a
-  request on these routes waits until it is answered, the turn is stopped, or the
-  turn ends. The desktop and the phone both show it as waiting, with how long.
-- **Print-mode routes keep a bound,** because the CLI's own tool-call timeout ends
-  the wait whatever Ambio does. The phone shows that deadline, and no answer is
-  still a no.
-- **With no approving device paired,** today's behaviour stays: no answer within
-  110 seconds is a no.
+- **Decided (D7, 2026-12-06): no deadline anywhere,** on the desktop and the
+  phone, whether or not a device is paired. A request waits until it is
+  answered, the turn is stopped, or the turn ends. Built: archd's desk sends the
+  status at once and a space every 30 seconds until the decision, so no
+  client's idle timeout ends the wait; `expiresAt` is set only when an asker
+  passes its own `waitMs`. The desktop and the phone show how long it has
+  waited.
+- **A client with its own bound** (a print-mode CLI's tool-call timeout) keeps
+  it; Ambio raises it where the client allows and otherwise shows the deadline.
+  Every route that asks today goes through the desk without one.
 - **A host restart ends pending requests** as refused, like T3 Code's
   `pendingRequestsSurviveRestart: false`, and the turn is shown as interrupted.
-- **Needs work in two places:**
-  - archd's desk accepts an open-ended wait for protocol routes, cancelled when the
-    turn ends, as it already is for questions.
-  - The wait stops being one HTTP request held open: the host opens the request,
-    then waits on the desk's broadcast for the decision.
+  Nothing is ever approved by waiting.
 
 ### 7.7 Authorization by effective capability
 

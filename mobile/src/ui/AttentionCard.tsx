@@ -4,21 +4,27 @@ import type { Attention } from '@shared/remote/changes.ts'
 import { Button } from './Button'
 import { usePalette } from './theme'
 
-function useRemaining(deadline?: number) {
+function useNow(every: number) {
   const [now, setNow] = useState(Date.now())
   useEffect(() => {
-    if (!deadline) return
-    const timer = setInterval(() => setNow(Date.now()), 1000)
+    const timer = setInterval(() => setNow(Date.now()), every)
     return () => clearInterval(timer)
-  }, [deadline])
-  if (!deadline) return undefined
-  const left = Math.max(0, deadline - now)
-  return `${Math.floor(left / 60_000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`
+  }, [every])
+  return now
+}
+
+function waited(milliseconds: number) {
+  const minutes = Math.floor(milliseconds / 60_000)
+  if (minutes < 1) return 'less than a minute'
+  if (minutes < 60) return `${minutes} min`
+  const hours = Math.floor(minutes / 60)
+  return hours < 24 ? `${hours} h ${minutes % 60} min` : `${Math.floor(hours / 24)} d ${hours % 24} h`
 }
 
 /**
- * A permission request or a question the agent is waiting on. The deadline
- * is the host's: an unanswered request is refused when it runs out.
+ * A permission request or a question the agent is waiting on. It waits until
+ * someone answers, the turn is stopped or the turn ends (DECISIONS 2026-12-06);
+ * only a client with its own bound gives it a deadline.
  */
 export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }: {
   attention: Attention
@@ -28,7 +34,7 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }
   onAnswer: (answers: Record<string, string>) => void
 }) {
   const palette = usePalette()
-  const remaining = useRemaining(attention.deadline)
+  const now = useNow(attention.deadline ? 1000 : 30_000)
   const [answers, setAnswers] = useState<Record<string, string>>({})
   const questions = attention.questions ?? []
   const complete = questions.every(question => answers[question.question]?.trim())
@@ -61,7 +67,11 @@ export function AttentionCard({ attention, canAnswer, busy, onDecide, onAnswer }
           <Button label={attention.kind === 'question' ? 'Decline' : 'Deny'} kind="danger" disabled={busy} onPress={() => onDecide(false)} />
         </View>
       ) : <Text style={{ color: palette.muted }}>This phone may not answer requests. Answer it on your computer.</Text>}
-      {remaining && <Text style={{ color: palette.muted }}>Refused automatically in {remaining} if nobody answers.</Text>}
+      <Text style={{ color: palette.muted }}>
+        {attention.deadline
+          ? `Refused automatically in ${(left => `${Math.floor(left / 60_000)}:${String(Math.floor(left / 1000) % 60).padStart(2, '0')}`)(Math.max(0, attention.deadline - now))} if nobody answers.`
+          : `Waiting for an answer for ${waited(now - attention.askedAt)}.`}
+      </Text>
     </View>
   )
 }

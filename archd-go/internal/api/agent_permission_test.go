@@ -2,7 +2,9 @@ package api
 
 import (
 	"encoding/json"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -258,4 +260,66 @@ func TestOpenTurnForOneHostIsNotClaimedByAnother(t *testing.T) {
 
 func containsID(body, id string) bool {
 	return id != "" && strings.Contains(body, id)
+}
+
+// Without a bound from the asker a request has no deadline: it keeps
+// waiting, with a space now and then so idle timeouts do not end it, until
+// someone answers (DECISIONS 2026-12-06, D7).
+func TestAgentPermissionWithoutABoundWaitsUntilAnswered(t *testing.T) {
+	_, mux, _ := inboxServer(t)
+	previous := permissionHeartbeat
+	permissionHeartbeat = 10 * time.Millisecond
+	t.Cleanup(func() { permissionHeartbeat = previous })
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+
+	type reply struct {
+		raw []byte
+		err error
+	}
+	asked := make(chan reply, 1)
+	go func() {
+		response, err := http.Post(server.URL+"/api/agent/permission", "application/json",
+			strings.NewReader(`{"workspaceId":"ws","hostId":"claude-code","title":"Run the migration"}`))
+		if err != nil {
+			asked <- reply{err: err}
+			return
+		}
+		defer response.Body.Close()
+		raw, err := io.ReadAll(response.Body)
+		asked <- reply{raw, err}
+	}()
+	var pending AgentPermissionRequest
+	for attempt := 0; attempt < 200 && pending.ID == ""; attempt++ {
+		var listed struct {
+			Requests []AgentPermissionRequest `json:"requests"`
+		}
+		_ = json.Unmarshal(inboxHTTP(t, mux, "GET", "/api/agent/permission?workspace=ws", nil).Body.Bytes(), &listed)
+		if len(listed.Requests) > 0 {
+			pending = listed.Requests[0]
+		} else {
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	if pending.ID == "" || pending.ExpiresAt != 0 {
+		t.Fatalf("pending = %#v, want a request with no deadline", pending)
+	}
+	time.Sleep(60 * time.Millisecond) // several heartbeats
+	if r := inboxHTTP(t, mux, "POST", "/api/agent/permission/decide", map[string]string{"workspaceId": "ws", "id": pending.ID, "decision": "allow"}); r.Code != 200 {
+		t.Fatal(r.Code, r.Body.String())
+	}
+	got := <-asked
+	if got.err != nil {
+		t.Fatal(got.err)
+	}
+	if !strings.HasPrefix(string(got.raw), "  ") {
+		t.Fatalf("no heartbeat before the answer: %q", got.raw)
+	}
+	var answer struct {
+		Decision string `json:"decision"`
+		Answered bool   `json:"answered"`
+	}
+	if err := json.Unmarshal(got.raw, &answer); err != nil || answer.Decision != "allow" || !answer.Answered {
+		t.Fatalf("answer = %#v %v", answer, err)
+	}
 }
