@@ -498,9 +498,10 @@ That is not the whole operating cost. Not counted:
 - reconnect storms;
 - abuse.
 
-So: meter a real pilot before promising anything, ship the hosted relay as a
-**capped free beta** (per-host frame, connection and push quotas), and stream only
-while a device is subscribed.
+So: meter a real pilot before promising anything, ship the hosted relay behind an
+**account with a one-time free data allowance, then a subscription** (D4: quotas
+per account, a global daily spending limit, App Attest and DeviceCheck), and
+stream only while a device is subscribed.
 
 ### 6.4 App Store rules
 
@@ -1063,7 +1064,11 @@ phone-to-computer connection:
 > computer, when, and how much, and what kind of notification it is forwarding
 > (for example "needs approval"), kept for [N] days to prevent abuse. It keeps
 > one number beyond that: how many computers connected each day, which Ambio
-> publish. It is not linked to you, and there is no account. The text of a
+> publish. Ambio's hosted relay needs an account, made with Sign in with Apple:
+> the relay knows that account's id and how much it has used, for the free
+> trial, limits and billing, and not your name or email unless you choose to
+> share it with Apple's sign-in. Tailscale and a relay you host yourself need no
+> account. The text of a
 > notification is encrypted so that only your phone can read it. Live
 > Activities are different: anything they show passes through the relay and
 > Apple in a form they can read, so by default they show only which agent is
@@ -1381,12 +1386,13 @@ re-estimate everything after this phase.
 
 10. `remote-noise`: the Noise spike and implementation, test vectors, and the
     independent review booked.
-11. `remote-relay`: the relay core, Cloudflare and Node adapters, quotas, a metered
-    pilot, published metadata retention, self-host modes; devices keep several
+11. `remote-relay`: the relay core, Cloudflare and Node adapters, Sign in with
+    Apple accounts joined by pairing, quotas per account, the free allowance and
+    in-app subscription, a global spending limit, a metered pilot, published metadata retention, self-host modes; devices keep several
     routes per machine and fall back to the relay (§7.8).
 12. `remote-push`: alerts decided by the host with T3 Code's transition rules,
     text encrypted for the Notification Service Extension with a generic fallback
-    (§8.4); the open-ended wait for protocol routes (§7.6); presence signatures
+    (§8.4); presence signatures
     for consequential commands.
 13. An external TestFlight beta review.
 
@@ -1430,7 +1436,7 @@ routed approvals, review queue and PR checks, audit, billing, hosted hosts.
 | D1 | Transport | Tailscale first (Phases A-B); add the end-to-end relay in Phase C |
 | D2 | Ambio's first hosted service, and the privacy wording | **Decided 2026-12-06:** opt-in, off by default, content-blind relay, wording in §8.6, metadata kept 7 days, no analytics |
 | D3 | App stack | Expo + React Native + TypeScript with small native targets |
-| D4 | Hosted relay access | Free capped beta for personal use, no account; quotas; reassess after the metered pilot |
+| D4 | Hosted relay access | **Decided 2026-12-06:** an account (Sign in with Apple on the phone, the computer joins by pairing) for the hosted relay; a one-time free data allowance, then an in-app subscription; quotas per account and a global spending limit; Tailscale and self-hosted relays need no account |
 | D5 | Where the app lives, and its licence | `mobile/` here, MPL |
 | D6 | Phone permissions | Project allowlist; `read + converse + approve`; ceiling `edits` by default, raised only on the desktop; unqualified routes count as full; presence signatures for consequential commands |
 | D7 | Waiting when away | **Decided 2026-12-06:** no time limit anywhere, desktop included; waits until answered, stopped or the turn ends; print-mode clients' own timeouts raised where configurable, else shown; a host restart refuses pending requests |
