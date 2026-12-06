@@ -9,15 +9,16 @@ const label = variant === 'production' ? 'Ambio' : variant === 'preview' ? 'Ambi
 // The bundle identifier is permanent once the app is on the App Store.
 const bundleId = `com.maxwmeadow.ambio${suffix}`
 
-// The Expo project (expo.dev/@maxwmeadow/ambio). `eas init --id <id>` cannot
-// write to a dynamic config, so the id lives here.
+// The Expo project (expo.dev/@maxwmeadows-team/ambio), owned by the team
+// account rather than the personal one. `eas init --id <id>` cannot write to a
+// dynamic config, so the id lives here.
 const EAS_PROJECT_ID = '680570be-9d16-4462-99d6-da7471a83aa8'
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: label,
   slug: 'ambio',
-  owner: 'maxwmeadow',
+  owner: 'maxwmeadows-team',
   scheme: `ambio${suffix.replace('.', '-')}`,
   version: '0.1.0',
   orientation: 'portrait',
