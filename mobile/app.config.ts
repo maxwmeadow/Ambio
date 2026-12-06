@@ -27,6 +27,9 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
   ios: {
     bundleIdentifier: bundleId,
     supportsTablet: true,
+    // Only standard algorithms (Ed25519, HMAC, TLS; later Noise with standard
+    // ciphers), so the export-compliance question is answered here, not per build.
+    config: { usesNonExemptEncryption: false },
   },
   android: {
     package: bundleId,
