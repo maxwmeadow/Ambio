@@ -1428,12 +1428,12 @@ routed approvals, review queue and PR checks, audit, billing, hosted hosts.
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Transport | Tailscale first (Phases A-B); add the end-to-end relay in Phase C |
-| D2 | Ambio's first hosted service, and the privacy wording | Opt-in, off by default, content-blind relay, wording in §8.6, no analytics |
+| D2 | Ambio's first hosted service, and the privacy wording | **Decided 2026-12-06:** opt-in, off by default, content-blind relay, wording in §8.6, metadata kept 7 days, no analytics |
 | D3 | App stack | Expo + React Native + TypeScript with small native targets |
 | D4 | Hosted relay access | Free capped beta for personal use, no account; quotas; reassess after the metered pilot |
 | D5 | Where the app lives, and its licence | `mobile/` here, MPL |
 | D6 | Phone permissions | Project allowlist; `read + converse + approve`; ceiling `edits` by default, raised only on the desktop; unqualified routes count as full; presence signatures for consequential commands |
-| D7 | Waiting when away | With an approving device paired, protocol routes (Claude Agent SDK, Codex App Server, ACP) wait until answered, stopped or the turn ends, as T3 Code does; print-mode routes keep their CLI's bound with the deadline shown; with no approving device, today's 110 s; a host restart refuses pending requests |
+| D7 | Waiting when away | **Decided 2026-12-06:** no time limit anywhere, desktop included; waits until answered, stopped or the turn ends; print-mode clients' own timeouts raised where configurable, else shown; a host restart refuses pending requests |
 | D8 | Teams encryption | Hybrid (§10.4), when teams starts |
 | D9 | Map viewer on the phone | Not before Phase E; measure the two options on Kohler |
 | D10 | Live Activity content | Agent and state only; names opt-in with disclosure |
