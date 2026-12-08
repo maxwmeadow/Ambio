@@ -1,0 +1,61 @@
+/* Shared dark workbench roles. Components pair their light paint with these
+   roles via light-dark(), so body portals use the same palette as the shell.
+   Graphite carries the surfaces. Teal is for interaction and the other hues
+   are reserved for map ink, stock and status. */
+:root {
+  --dark-surface-inset: #121214;
+  --dark-surface: #1c1c1f;
+  --dark-surface-raised: #242428;
+  --dark-surface-overlay: #222225;
+  --dark-surface-hover: #2c2c31;
+  --dark-surface-selected: #323635;
+  --dark-surface-blue: #262c30;
+  --dark-surface-gold: #302a22;
+  --dark-surface-green: #243229;
+  --dark-surface-red: #352728;
+  --dark-surface-purple: #302838;
+
+  --dark-ink: #ebebee;
+  --dark-ink-muted: #b9bac3;
+  --dark-rule: #3d3e44;
+  --dark-stroke: #7e8190;
+  --dark-dock-surface: #252629;
+  --dark-dock-heading: #37393e;
+  --dark-dock-border: #92969f;
+  --dark-focus: #aecdc3;
+  --dark-accent: #a0bdb3;
+  --dark-blue: #a9bcc8;
+  --dark-gold: #e4c787;
+  --dark-green: #a6d3a7;
+  --dark-red: #f0aaa7;
+  --dark-purple: #cfb6ed;
+
+  --dark-action: #374943;
+  --dark-action-hover: #43574f;
+  --dark-action-blue: #3b4a51;
+  --dark-action-gold: #594732;
+  --dark-action-red: #623c3f;
+  --dark-action-purple: #4d3f61;
+  --dark-shadow: rgb(0 0 0 / 55%);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ambio-settings__zoom input { accent-color: var(--dark-accent); }
+  ::selection { background: #3e5550; color: #f4f6f5; }
+}
+
+/* Preserve shape and focus cues when the desktop supplies its own colors. */
+@media (forced-colors: active) {
+  :where(button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  :root .react-flow__background { background-color: Canvas !important; background-image: none !important; }
+  .react-flow__node.selected :is(.ambio-shape-backdrop-path, .ambio-system-backdrop > path:first-child) {
+    stroke: Highlight;
+    stroke-width: 2px;
+  }
+  .react-flow__edge .react-flow__edge-path { stroke: CanvasText !important; }
+  .react-flow__edge.selected .react-flow__edge-path { stroke: Highlight !important; }
+}

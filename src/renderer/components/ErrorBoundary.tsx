@@ -44,13 +44,13 @@ export class ErrorBoundary extends React.Component<Props, State> {
     if (this.props.fallback !== undefined) return this.props.fallback
 
     const button: React.CSSProperties = {
-      background: 'transparent', border: '1px solid #52615c', borderRadius: 0,
+      background: 'transparent', border: '1px solid light-dark(#52615c, var(--dark-stroke))', borderRadius: 0,
       color: '#e6e3d8', padding: '8px 14px', fontSize: 13, cursor: 'pointer',
     }
     return (
       <div role="alert" style={{
         position: 'fixed', inset: 0,
-        background: '#1b2421',
+        background: 'light-dark(#1b2421, var(--dark-surface-inset))',
         color: '#e6e3d8',
         padding: 40,
         fontFamily: 'system-ui, sans-serif',
@@ -73,7 +73,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
           <div style={{ display: 'flex', gap: 8, marginBottom: 28 }}>
             <button
               onClick={() => this.setState({ error: null, componentStack: null })}
-              style={{ ...button, background: '#2f5f56', borderColor: '#4f8279' }}
+              style={{ ...button, background: 'light-dark(#2f5f56, var(--dark-action))', borderColor: 'light-dark(#4f8279, var(--dark-focus))' }}
             >
               Try again
             </button>

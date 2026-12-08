@@ -1,7 +1,11 @@
 // User preferences. Stored in ~/.ambio/settings.json beside other app state
 // (the resume marker lives there too), so unknown keys are always preserved.
 
+export type ThemePreference = 'system' | 'light' | 'dark'
+
 export interface AppSettings {
+  /** Global desktop appearance. */
+  theme: ThemePreference
   /** Open the project you last had open when Ambio starts. */
   reopenLastProject: boolean
   /** Look for new versions on GitHub Releases in the background. */
@@ -19,6 +23,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'system',
   reopenLastProject: true,
   checkForUpdates: true,
   uiZoom: 1,
@@ -43,6 +48,7 @@ export function normalizeSettings(raw: unknown): AppSettings {
   const bool = (key: keyof AppSettings) =>
     typeof source[key] === 'boolean' ? source[key] as boolean : DEFAULT_SETTINGS[key] as boolean
   return {
+    theme: source.theme === 'light' || source.theme === 'dark' ? source.theme : DEFAULT_SETTINGS.theme,
     reopenLastProject: bool('reopenLastProject'),
     checkForUpdates: bool('checkForUpdates'),
     uiZoom: typeof source.uiZoom === 'number' ? clampZoom(source.uiZoom) : DEFAULT_SETTINGS.uiZoom,

@@ -12,7 +12,7 @@
   justify-content: space-between;
   gap: 6px;
   padding: 10px 12px;
-  border-bottom: 1px solid #afb5b1;
+  border-bottom: 1px solid light-dark(#afb5b1, var(--dark-rule));
   color: var(--inspector-muted);
   font-size: 10px;
 }
@@ -26,10 +26,10 @@
   align-items: center;
   gap: 7px;
   padding: 0 6px 0 10px;
-  border-top: 1px solid #f5f5f1;
-  border-bottom: 1px solid #9ca39f;
-  background: #cdd0cc;
-  color: #35403d;
+  border-top: 1px solid light-dark(#f5f5f1, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#9ca39f, var(--dark-rule));
+  background: light-dark(#cdd0cc, var(--dark-surface-raised));
+  color: light-dark(#35403d, var(--dark-ink));
 }
 
 .ambio-infra-bar h3 {
@@ -44,7 +44,7 @@
 }
 
 .ambio-infra-bar__count {
-  color: #59645f;
+  color: light-dark(#59645f, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 8px;
   font-weight: 700;
@@ -53,10 +53,10 @@
 .ambio-infra-bar__add {
   height: 19px;
   padding: 0 7px;
-  border: 1px solid #7e8984;
-  background: linear-gradient(#f8f6ef, #dddcd5);
-  box-shadow: inset 1px 1px #fff, inset -1px -1px #babeb9;
-  color: #315e58;
+  border: 1px solid light-dark(#7e8984, var(--dark-stroke));
+  background: linear-gradient(light-dark(#f8f6ef, var(--dark-surface)), light-dark(#dddcd5, var(--dark-surface)));
+  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule)), inset -1px -1px light-dark(#babeb9, var(--dark-rule));
+  color: light-dark(#315e58, var(--dark-accent));
   font-family: var(--font-mono);
   font-size: 8px;
   font-weight: 700;
@@ -67,8 +67,8 @@
 
 .ambio-infra-bar__add:hover {
   border-color: var(--inspector-accent-dark);
-  background: #edf2ec;
-  color: #204f48;
+  background: light-dark(#edf2ec, var(--dark-surface-hover));
+  color: light-dark(#204f48, var(--dark-accent));
 }
 
 .ambio-infra-bar__add:focus-visible,
@@ -95,13 +95,13 @@
   min-width: 0;
   margin: 0;
   padding: 0;
-  border: 1px solid #b1b7b3;
-  background: #efede6;
+  border: 1px solid light-dark(#b1b7b3, var(--dark-rule));
+  background: light-dark(#efede6, var(--dark-surface));
   list-style: none;
 }
 
 .ambio-infra-items > li { min-width: 0; }
-.ambio-infra-items > li + li { border-top: 1px solid #c8cbc7; }
+.ambio-infra-items > li + li { border-top: 1px solid light-dark(#c8cbc7, var(--dark-rule)); }
 
 .ambio-infra-item > summary,
 .ambio-infra-item__static {
@@ -117,13 +117,13 @@
 
 .ambio-infra-item > summary .ambio-chevron {
   margin-top: 2px;
-  color: #606b67;
+  color: light-dark(#606b67, var(--dark-ink-muted));
 }
 
 .ambio-infra-item__static { padding-left: 23px; }
 
 .ambio-infra-item > summary:hover,
-.ambio-infra-item[open] > summary { background: #e3e2dc; }
+.ambio-infra-item[open] > summary { background: light-dark(#e3e2dc, var(--dark-surface-hover)); }
 
 .ambio-infra-item__summary {
   display: grid;
@@ -144,7 +144,7 @@
 .ambio-infra-item__identity { justify-content: space-between; }
 
 .ambio-infra-item__identity > code {
-  color: #25332f;
+  color: light-dark(#25332f, var(--dark-ink));
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
@@ -153,13 +153,13 @@
 
 .ambio-infra-item__usage,
 .ambio-infra-item__preview {
-  color: #606b67;
+  color: light-dark(#606b67, var(--dark-ink-muted));
   font-size: 9px;
   line-height: 1.4;
 }
 
 .ambio-infra-item__preview > code {
-  color: #25332f;
+  color: light-dark(#25332f, var(--dark-ink));
   font-family: var(--font-mono);
   font-size: 9px;
   overflow-wrap: anywhere;
@@ -171,22 +171,22 @@
   display: grid;
   gap: 8px;
   padding: 8px;
-  border-top: 1px solid #c8cbc7;
-  background: #f5f2e9;
+  border-top: 1px solid light-dark(#c8cbc7, var(--dark-rule));
+  background: light-dark(#f5f2e9, var(--dark-surface));
 }
 
 /* A property table whose values may wrap: .ambio-inspector-property, relaxed. */
 .ambio-infra-facts {
   margin: 0;
-  border: 1px solid #b1b7b3;
-  background: #efede6;
+  border: 1px solid light-dark(#b1b7b3, var(--dark-rule));
+  background: light-dark(#efede6, var(--dark-surface));
 }
 
 .ambio-infra-facts > div {
   min-height: 27px;
   display: grid;
   grid-template-columns: 88px minmax(0, 1fr);
-  border-bottom: 1px solid #c8cbc7;
+  border-bottom: 1px solid light-dark(#c8cbc7, var(--dark-rule));
   font-size: 9px;
 }
 
@@ -194,9 +194,9 @@
 
 .ambio-infra-facts dt {
   padding: 6px 7px;
-  border-right: 1px solid #c2c6c2;
-  background: #e3e2dc;
-  color: #606b67;
+  border-right: 1px solid light-dark(#c2c6c2, var(--dark-rule));
+  background: light-dark(#e3e2dc, var(--dark-surface));
+  color: light-dark(#606b67, var(--dark-ink-muted));
   overflow-wrap: anywhere;
 }
 
@@ -204,7 +204,7 @@
   min-width: 0;
   margin: 0;
   padding: 6px 8px;
-  color: #25332f;
+  color: light-dark(#25332f, var(--dark-ink));
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 600;
@@ -226,7 +226,7 @@
   justify-content: space-between;
   gap: 2px 8px;
   margin-top: 3px;
-  color: #6b736e;
+  color: light-dark(#6b736e, var(--dark-ink-muted));
   font-family: var(--font-ui);
   font-size: 8.5px;
   font-weight: 400;
@@ -246,7 +246,7 @@
 .ambio-infra-item__links h4,
 .ambio-infra-missing > summary {
   margin: 0;
-  color: #4f5b57;
+  color: light-dark(#4f5b57, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 8px;
   font-weight: 700;
@@ -264,8 +264,8 @@
 /* Adding and editing: the inspector's fields, in a bordered well. */
 .ambio-infra-form {
   padding: 10px 10px 0;
-  border: 1px solid #b1b7b3;
-  background: #efede6;
+  border: 1px solid light-dark(#b1b7b3, var(--dark-rule));
+  background: light-dark(#efede6, var(--dark-surface));
 }
 
 .ambio-infra-form .ambio-inspector-field { margin-bottom: 10px; }
@@ -283,7 +283,7 @@
   gap: 5px;
 }
 
-.ambio-infra-missing > summary .ambio-chevron { color: #606b67; }
+.ambio-infra-missing > summary .ambio-chevron { color: light-dark(#606b67, var(--dark-ink-muted)); }
 
 .ambio-infra-missing > div {
   display: flex;
@@ -295,9 +295,9 @@
 .ambio-infra-missing button {
   min-height: 19px;
   padding: 2px 6px;
-  border: 1px solid #9da49f;
-  background: #e3e2dc;
-  color: #33403c;
+  border: 1px solid light-dark(#9da49f, var(--dark-rule));
+  background: light-dark(#e3e2dc, var(--dark-surface));
+  color: light-dark(#33403c, var(--dark-ink));
   font-size: 9px;
   text-align: left;
   cursor: pointer;
@@ -305,46 +305,46 @@
 
 .ambio-infra-missing button::before {
   content: '+ ';
-  color: #315e58;
+  color: light-dark(#315e58, var(--dark-accent));
   font-weight: 700;
 }
 
 .ambio-infra-missing button:hover {
   border-color: var(--inspector-accent-dark);
-  background: #edf2ec;
+  background: light-dark(#edf2ec, var(--dark-surface-hover));
 }
 
 /* Supporting detail folds away under one table of disclosures. */
 .ambio-infra-more {
-  border: 1px solid #b1b7b3;
-  background: #efede6;
+  border: 1px solid light-dark(#b1b7b3, var(--dark-rule));
+  background: light-dark(#efede6, var(--dark-surface));
 }
 
-.ambio-infra-more > details + details { border-top: 1px solid #c8cbc7; }
+.ambio-infra-more > details + details { border-top: 1px solid light-dark(#c8cbc7, var(--dark-rule)); }
 
 .ambio-infra-more > details > summary {
   min-height: 29px;
   padding: 0 8px;
-  color: #33403c;
+  color: light-dark(#33403c, var(--dark-ink));
   font-size: 10px;
 }
 
 .ambio-infra-more > details > summary:hover,
-.ambio-infra-more > details[open] > summary { background: #e3e2dc; }
+.ambio-infra-more > details[open] > summary { background: light-dark(#e3e2dc, var(--dark-surface-hover)); }
 
-.ambio-infra-more > details > summary .ambio-chevron { color: #606b67; }
+.ambio-infra-more > details > summary .ambio-chevron { color: light-dark(#606b67, var(--dark-ink-muted)); }
 
 .ambio-infra-more__body {
   display: grid;
   gap: 8px;
   padding: 8px;
-  border-top: 1px solid #c8cbc7;
-  background: #f5f2e9;
+  border-top: 1px solid light-dark(#c8cbc7, var(--dark-rule));
+  background: light-dark(#f5f2e9, var(--dark-surface));
 }
 
 .ambio-infra-more__body h4 {
   margin: 0 0 3px;
-  color: #4f5b57;
+  color: light-dark(#4f5b57, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 8px;
   font-weight: 700;

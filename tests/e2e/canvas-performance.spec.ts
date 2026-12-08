@@ -24,6 +24,7 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
       })
       const page = await appWindow(app)
+      await page.emulateMedia({ colorScheme: process.env.AMBIO_E2E_THEME === 'dark' ? 'dark' : 'light' })
       page.on('pageerror', error => console.log('CANVAS_PAGE_ERROR', error.message))
       await page.waitForURL(/e2e=1/)
       if (scenario === 'fallback') await page.addInitScript(() => {

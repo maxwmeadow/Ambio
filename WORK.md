@@ -581,6 +581,8 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `turn-details-presentation` Rework the expanded Turn details panel. Finished turns can still stack the sent-sheet revision, work sessions, and two structure comparisons under Work. Decide which evidence belongs in the main review flow and which belongs behind a disclosure. (2026-12-03, launch film review)
 
+- ⬜ `canvas-scale-windows-cold-input-recheck` Recheck the existing 50 ms input target in `canvas-scale-acceptance`. In one controlled saved 100k run per build, the Windows base revision and both desktop themes missed the input target while matching at 4.3 ms warm-frame p95. (2026-12-08, desktop appearance verification)
+
 ## Done log
 
 - 2026-12-08 `mobile-chat-redesign` The phone's chats work like other agent apps: New conversation opens a chat (no form), the composer is a pill that grows into a box with agent and model, access and Plan inside, the agent switcher lists every agent the computer offers, a files-changed card replaces the per-turn review button, the header menu holds Review, and Home groups conversations by project. Access, model and effort are remembered in the host and shared with the desktop both ways; the phone asks for a level the first time. Tests and the iOS bundle pass; not yet run on a device. (`claude/confident-cray-7fstv3`)

@@ -3,7 +3,7 @@
 // (index.html's .ambio-boot), drawn over the workbench until Harbor's map has
 // drawn, then faded away to show it with the welcome already up.
 import { useEffect, useRef, useState } from 'react'
-import wordmark from '../assets/branding/wordmark.svg'
+import { AmbioWordmark } from './ui/AmbioBrand'
 
 /** How long to wait for the map before showing the workbench anyway. */
 const MAP_WAIT_MS = 8000
@@ -55,7 +55,7 @@ export function FirstRunCurtain({ waiting = false, onDone, onSkip }: {
     <div className="ambio-boot ambio-firstrun-curtain" data-leaving={leaving || undefined} aria-label="Setting up Ambio">
       <div className="ambio-boot__bar" />
       <div className="ambio-boot__body">
-        <img src={wordmark} alt="Ambio" />
+        <AmbioWordmark />
         <div className="ambio-boot__track" />
         <div className="ambio-boot__welcome" role="status">
           <strong>Getting your first look ready</strong>

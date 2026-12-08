@@ -42,7 +42,7 @@
   height: 12px;
   border: 1.5px solid var(--bg-surface);
   background: var(--agent-ink);
-  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.38);
+  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.38), var(--dark-shadow));
   transform: rotate(45deg);
   transition: opacity 0.2s ease;
 }
@@ -67,7 +67,7 @@
   fill: var(--agent-ink);
   stroke: var(--bg-surface);
   stroke-width: 1.2;
-  filter: drop-shadow(2px 2px 0 rgba(29, 35, 32, 0.38));
+  filter: drop-shadow(2px 2px 0 light-dark(rgba(29, 35, 32, 0.38), var(--dark-shadow)));
   transform: rotate(var(--edge-angle, 0rad));
 }
 .ambio-agent-cursor[data-edge='true'] .ambio-agent-cursor__arrow { display: block; }
@@ -100,7 +100,7 @@
   line-height: 1.4;
   white-space: nowrap;
   row-gap: 3px;
-  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.3);
+  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.3), var(--dark-shadow));
   pointer-events: auto;
   cursor: pointer;
   transition: translate 0.12s ease, box-shadow 0.12s ease;
@@ -146,8 +146,8 @@
   font-style: italic;
   text-overflow: ellipsis;
 }
-.ambio-agent-cursor__tag:hover { translate: -1px -1px; box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.34); }
-.ambio-agent-cursor__tag:active { translate: 1px 1px; box-shadow: 1px 1px 0 rgba(29, 35, 32, 0.3); }
+.ambio-agent-cursor__tag:hover { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.34), var(--dark-shadow)); }
+.ambio-agent-cursor__tag:active { translate: 1px 1px; box-shadow: 1px 1px 0 light-dark(rgba(29, 35, 32, 0.3), var(--dark-shadow)); }
 .ambio-agent-cursor__tag:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 /* Going home: the dot flies into its square; the tag is not left under the strip. */
 .ambio-agent-cursor[data-homing='true'] .ambio-agent-cursor__tag {
@@ -261,7 +261,7 @@
   display: block;
   height: 5px;
   border-radius: 1px;
-  background: #cfcabb;
+  background: light-dark(#cfcabb, var(--dark-surface-raised));
 }
 /* Reading: a band sweeps down the lines. */
 .ambio-agent-peek__scan {
@@ -305,15 +305,15 @@
 
 /* Edited: one line goes, one changes, one is new. */
 .ambio-agent-peek__lines[data-change='edit'] i:nth-child(2),
-.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(2) { background: #b6534b; opacity: 0.8; }
+.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(2) { background: light-dark(#b6534b, var(--dark-action-red)); opacity: 0.8; }
 .ambio-agent-peek__lines[data-change='edit'] i:nth-child(3),
-.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(3) { background: #2fa35d; opacity: 0.85; }
+.ambio-agent-peek__lines[data-change='surface-update'] i:nth-child(3) { background: light-dark(#2fa35d, var(--dark-action)); opacity: 0.85; }
 /* Added: every line is new. */
-.ambio-agent-peek__lines:is([data-change='enter'], [data-change='surface-add'], [data-change='flow-add']) i { background: #2fa35d; opacity: 0.8; }
+.ambio-agent-peek__lines:is([data-change='enter'], [data-change='surface-add'], [data-change='flow-add']) i { background: light-dark(#2fa35d, var(--dark-action)); opacity: 0.8; }
 /* Removed: every line goes. */
-.ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { background: #b6534b; opacity: 0.55; }
+.ambio-agent-peek__lines:is([data-change='exit'], [data-change='surface-remove'], [data-change='flow-remove']) i { background: light-dark(#b6534b, var(--dark-action-red)); opacity: 0.55; }
 /* Moved or touched by a change elsewhere: the lines stay, lit in the ink. */
-.ambio-agent-peek__lines:is([data-change='classify'], [data-change='flow-update']) i { background: color-mix(in srgb, var(--agent-ink) 45%, #cfcabb); }
+.ambio-agent-peek__lines:is([data-change='classify'], [data-change='flow-update']) i { background: color-mix(in srgb, var(--agent-ink) 45%, light-dark(#cfcabb, var(--dark-surface-raised))); }
 
 @media (prefers-reduced-motion: no-preference) {
   .ambio-agent-peek__lines[data-change] i { transform-origin: left center; animation: ambioAgentPeekDiff 0.5s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
@@ -329,7 +329,7 @@
   from { opacity: 0; transform: scaleX(0.15); }
 }
 @keyframes ambioAgentPeekStrike {
-  from { opacity: 1; transform: scaleX(1); background: #cfcabb; }
+  from { opacity: 1; transform: scaleX(1); background: light-dark(#cfcabb, var(--dark-surface-raised)); }
   to { transform: scaleX(0.4); }
 }
 
@@ -338,7 +338,7 @@
 .ambio-agent-cursor[data-emphasis='true'] { z-index: 2; }
 .ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__tag {
   translate: -1px -1px;
-  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.36), 0 0 0 2px color-mix(in srgb, var(--agent-ink) 35%, transparent);
+  box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.36), var(--dark-shadow)), 0 0 0 2px color-mix(in srgb, var(--agent-ink) 35%, transparent);
 }
 .ambio-agent-cursor[data-emphasis='true'] .ambio-agent-cursor__dot::after { animation: ambioAgentCursorFind 0.9s ease-out infinite; }
 @keyframes ambioAgentCursorFind {

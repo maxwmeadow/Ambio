@@ -18,7 +18,7 @@
 }
 .review-changes__day > ol { margin: 0; padding: 0; list-style: none; }
 
-.review-changes__entry { border-bottom: 1px solid #dadcd3; }
+.review-changes__entry { border-bottom: 1px solid light-dark(#dadcd3, var(--dark-rule)); }
 .review-changes__entry[data-selected] { box-shadow: inset 3px 0 var(--delta-accent); }
 .review-changes__entry-head {
   display: flex;
@@ -30,7 +30,7 @@
   text-align: left;
 }
 .review-changes__entry-head > svg { flex: none; margin-top: 3px; }
-.review-changes__entry-head:hover { background: #3c7d760d; }
+.review-changes__entry-head:hover { background: light-dark(#3c7d760d, color-mix(in srgb, var(--dark-accent) 5.1%, transparent)); }
 .review-changes__entry-text { display: grid; gap: 2px; min-width: 0; }
 .review-changes__entry-title { font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
 .review-changes__entry[data-kind='working'] .review-changes__entry-title { font-style: italic; }
@@ -38,9 +38,9 @@
 /* A commit is Git's record, not a conversation Ambio ran: a quieter row on a
    tinted ground, a commit mark where a conversation has its chevron, its
    short hash first, and no map. */
-.review-changes__commit { background: #e9e8de; }
+.review-changes__commit { background: light-dark(#e9e8de, var(--dark-surface)); }
 .review-changes__commit .review-changes__entry-head { padding-top: 6px; padding-bottom: 6px; }
-.review-changes__commit .review-changes__entry-head:hover { background: #3c7d7614; }
+.review-changes__commit .review-changes__entry-head:hover { background: light-dark(#3c7d7614, color-mix(in srgb, var(--dark-accent) 7.8%, transparent)); }
 .review-changes__commit .review-changes__entry-title { font-size: 12.5px; font-weight: 550; }
 .review-changes__commit-mark { color: var(--delta-muted); margin-top: 2px !important; }
 .review-changes__hash { color: var(--delta-accent); font: 600 11px/1.4 var(--font-mono); }
@@ -52,10 +52,10 @@
   color: var(--delta-muted);
   font-size: 11px;
 }
-.review-changes__entry-meta [data-outcome] { color: #8a5a20; }
-.review-changes__entry-meta [data-outcome='failed'] { color: #8b3c32; }
-.review-changes [data-sign='add'] { color: #2d7a3e; }
-.review-changes [data-sign='remove'] { color: #a4433a; }
+.review-changes__entry-meta [data-outcome] { color: light-dark(#8a5a20, var(--dark-gold)); }
+.review-changes__entry-meta [data-outcome='failed'] { color: light-dark(#8b3c32, var(--dark-red)); }
+.review-changes [data-sign='add'] { color: light-dark(#2d7a3e, var(--dark-green)); }
+.review-changes [data-sign='remove'] { color: light-dark(#a4433a, var(--dark-red)); }
 
 .review-changes__entry-title { font-size: 13.5px; }
 .review-changes__quiet { margin: 0; padding: 2px 12px; color: var(--delta-muted); font-size: 12px; }
@@ -78,7 +78,7 @@
   color: inherit;
   text-align: left;
 }
-.review-changes__choice:hover:not(:disabled) { background: #3c7d7614; }
+.review-changes__choice:hover:not(:disabled) { background: light-dark(#3c7d7614, color-mix(in srgb, var(--dark-accent) 7.8%, transparent)); }
 .review-changes__choice:disabled { cursor: default; }
 .review-changes__choice:disabled .review-changes__choice-name { color: var(--delta-muted); font-weight: 500; }
 .review-changes__choice:disabled > svg { visibility: hidden; }
@@ -106,7 +106,7 @@
   border-radius: 4px;
   color: var(--delta-muted);
 }
-.review-changes__copy:hover { background: #3c7d7614; color: var(--delta-ink); }
+.review-changes__copy:hover { background: light-dark(#3c7d7614, color-mix(in srgb, var(--dark-accent) 7.8%, transparent)); color: var(--delta-ink); }
 .review-changes__detail-head {
   display: grid;
   gap: 2px;
@@ -114,7 +114,7 @@
   border-bottom: 1px solid var(--delta-rule);
   margin-bottom: 2px;
 }
-.review-changes__file[aria-current] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
+.review-changes__file[aria-current] { background: light-dark(#3c7d7617, color-mix(in srgb, var(--dark-accent) 9%, transparent)); box-shadow: inset 2px 0 var(--delta-accent); }
 
 /* Canvas changes under Systems, Files and Infrastructure, each a sentence:
    a coloured verb, then the thing and where it went, with a short second
@@ -128,7 +128,7 @@
 }
 .review-changes__canvas-group ul { margin: 0; padding: 0; list-style: none; }
 .review-changes__canvas { display: flex; align-items: flex-start; flex-wrap: wrap; column-gap: 8px; padding-right: 10px; }
-.review-changes__canvas[data-active] { background: #3c7d7617; box-shadow: inset 2px 0 var(--delta-accent); }
+.review-changes__canvas[data-active] { background: light-dark(#3c7d7617, color-mix(in srgb, var(--dark-accent) 9%, transparent)); box-shadow: inset 2px 0 var(--delta-accent); }
 .review-changes__canvas-head {
   display: flex;
   flex: 1;
@@ -139,11 +139,11 @@
   color: inherit;
   text-align: left;
 }
-.review-changes__canvas:hover { background: #3c7d760f; }
+.review-changes__canvas:hover { background: light-dark(#3c7d760f, color-mix(in srgb, var(--dark-accent) 5.9%, transparent)); }
 .review-changes__verb { flex: none; width: 56px; font-size: 12px; font-weight: 500; line-height: 18px; }
-.review-changes__verb[data-change='added'] { color: #2d7a3e; }
-.review-changes__verb[data-change='changed'] { color: #2a6f93; }
-.review-changes__verb[data-change='removed'] { color: #a4433a; }
+.review-changes__verb[data-change='added'] { color: light-dark(#2d7a3e, var(--dark-green)); }
+.review-changes__verb[data-change='changed'] { color: light-dark(#2a6f93, var(--dark-blue)); }
+.review-changes__verb[data-change='removed'] { color: light-dark(#a4433a, var(--dark-red)); }
 .review-changes__canvas-text { display: grid; flex: 1; min-width: 0; gap: 1px; }
 .review-changes__canvas-line { font-size: 12.5px; line-height: 18px; overflow-wrap: anywhere; }
 .review-changes__canvas-line b { font-weight: 600; }
@@ -152,7 +152,7 @@
 .review-changes__canvas:hover .review-changes__undo, .review-changes__undo:focus-visible { opacity: 1; }
 .review-changes__undo:hover { color: var(--delta-ink); text-decoration: underline; }
 .review-changes__undone { flex: none; color: var(--delta-muted); font-size: 11.5px; }
-.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 78px; color: #a4433a; font-size: 11.5px; }
+.review-changes__undo-error { flex-basis: 100%; padding: 0 12px 4px 78px; color: light-dark(#a4433a, var(--dark-red)); font-size: 11.5px; }
 
 .review-changes__files { margin: 0; padding: 0; list-style: none; }
 .review-changes__file {
@@ -166,16 +166,16 @@
   font-size: 12px;
   text-align: left;
 }
-.review-changes__file:hover { background: #3c7d7614; }
+.review-changes__file:hover { background: light-dark(#3c7d7614, color-mix(in srgb, var(--dark-accent) 7.8%, transparent)); }
 .review-changes__status {
   flex: none;
   width: 11px;
   font: 700 11px/1 var(--font-mono);
 }
-.review-changes__status[data-status='added'] { color: #2d7a3e; }
-.review-changes__status[data-status='modified'] { color: #2a6f93; }
-.review-changes__status[data-status='deleted'] { color: #a4433a; }
-.review-changes__status[data-status='renamed'] { color: #7b5aa6; }
+.review-changes__status[data-status='added'] { color: light-dark(#2d7a3e, var(--dark-green)); }
+.review-changes__status[data-status='modified'] { color: light-dark(#2a6f93, var(--dark-blue)); }
+.review-changes__status[data-status='deleted'] { color: light-dark(#a4433a, var(--dark-red)); }
+.review-changes__status[data-status='renamed'] { color: light-dark(#7b5aa6, var(--dark-purple)); }
 .review-changes__file-name { flex: none; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-changes__file-folder { flex: 1; min-width: 0; overflow: hidden; color: var(--delta-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; direction: rtl; text-align: left; }
 .review-changes__lines { display: flex; flex: none; gap: 5px; margin-left: auto; font: 11px/1 var(--font-mono); }
@@ -186,29 +186,28 @@
 
 /* In the Code workspace: the explorer's place, size and colours. */
 .review-changes--code {
-  --delta-paper: #232d29;
-  --delta-ink: #d6dfd8;
-  --delta-muted: #a1aea7;
-  --delta-rule: #394741;
-  --delta-accent: #84bbaa;
+  --delta-paper: light-dark(#232d29, var(--dark-surface));
+  --delta-ink: light-dark(#d6dfd8, var(--dark-ink));
+  --delta-muted: light-dark(#a1aea7, var(--dark-ink-muted));
+  --delta-rule: light-dark(#394741, var(--dark-rule));
+  --delta-accent: light-dark(#84bbaa, var(--dark-accent));
   display: flex;
   position: relative;
   flex: 0 0 300px;
   min-width: 0;
   flex-direction: column;
-  border-right: 1px solid #485752;
+  border-right: 1px solid light-dark(#485752, var(--dark-rule));
   background: var(--delta-paper);
   color: var(--delta-ink);
-  color-scheme: dark;
   font: 13px/1.4 var(--font-ui);
 }
-.review-changes--code .ambio-delta__header { min-height: 33px; padding: 0 6px 0 12px; background: #1c2522; box-shadow: inset 0 -1px #394741; }
+.review-changes--code .ambio-delta__header { min-height: 33px; padding: 0 6px 0 12px; background: light-dark(#1c2522, var(--dark-surface-inset)); box-shadow: inset 0 -1px light-dark(#394741, var(--dark-rule)); }
 .review-changes--code .ambio-delta__header h2 { font-size: 12px; }
 .review-changes--code .ambio-delta__body { min-height: 0; overflow-y: auto; }
-.review-changes--code .review-changes__day h3 { background: #1f2825; }
-.review-changes--code .review-changes__entry { border-bottom-color: #33403b; }
-.review-changes--code .review-changes__commit { background: #1f2825; }
-.review-changes--code :is(.review-changes__entry-head, .review-changes__file, .review-changes__choice:not(:disabled), .review-changes__canvas, .review-changes__copy):hover { background: #303e38; }
+.review-changes--code .review-changes__day h3 { background: light-dark(#1f2825, var(--dark-surface-inset)); }
+.review-changes--code .review-changes__entry { border-bottom-color: light-dark(#33403b, var(--dark-rule)); }
+.review-changes--code .review-changes__commit { background: light-dark(#1f2825, var(--dark-surface-inset)); }
+.review-changes--code :is(.review-changes__entry-head, .review-changes__file, .review-changes__choice:not(:disabled), .review-changes__canvas, .review-changes__copy):hover { background: light-dark(#303e38, var(--dark-surface-hover)); }
 .review-changes--code .review-changes__file[aria-current] { background: #84bbaa1f; }
 .review-changes--code [data-sign='add'],
 .review-changes--code .review-changes__status[data-status='added'] { color: #6cc57f; }
@@ -217,14 +216,14 @@
 .review-changes--code .review-changes__status[data-status='modified'] { color: #6fb4dc; }
 .review-changes--code .review-changes__status[data-status='renamed'] { color: #c3a2ea; }
 .review-changes--code .review-changes__entry-meta [data-outcome] { color: #dfc787; }
-.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo) { border-color: #4d5955; background: #263134; color: #e6e1d6; }
-.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo):hover { border-color: #84bbaa; }
+.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo) { border-color: light-dark(#4d5955, var(--dark-rule)); background: #263134; color: #e6e1d6; }
+.review-changes--code :is(.ambio-delta__button, .ambio-delta__undo):hover { border-color: light-dark(#84bbaa, var(--dark-stroke)); }
 .review-changes--code .ambio-delta__code-fit { color: #dfc787; }
 .review-changes--code :is(.ambio-delta__evidence-detail, .ambio-delta__session-meta) { color: var(--delta-muted); }
 
 /* The diff tab has no header; Open file sits quietly in its status line. */
-.history-diff-open { margin-right: 12px; padding: 0; border: 0; background: none; color: #84bbaa; font: inherit; cursor: pointer; }
-.history-diff-open:hover { color: #b4dccf; text-decoration: underline; }
+.history-diff-open { margin-right: 12px; padding: 0; border: 0; background: none; color: light-dark(#84bbaa, var(--dark-accent)); font: inherit; cursor: pointer; }
+.history-diff-open:hover { color: light-dark(#b4dccf, var(--dark-accent)); text-decoration: underline; }
 .review-changes--code .review-changes__canvas[data-active] { background: #84bbaa1f; }
 .review-changes--code .review-changes__verb[data-change='added'] { color: #6cc57f; }
 .review-changes--code .review-changes__verb[data-change='changed'] { color: #6fb4dc; }

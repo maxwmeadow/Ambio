@@ -1012,8 +1012,14 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   sheet headers stayed Floor-grey while every other part of sheet mode worked.
 - Tokens the canvas does not redeclare (`--sheet-presence`, `--sheet-ink`)
   belong on the container, with the chrome that reads them.
-- The exit target for any token that changes with the mode must equal its Floor
-  value, or leaving fades to a colour the Floor never uses.
+- The exit target uses the same Floor stock as the live canvas.
+- Both desktop themes use the original parchment Floor, photographed blueprint
+  sheets, and planned stock. System colors, file and symbol ink, and relationship
+  colors are identical across themes. The bin drag preview uses Floor stock
+  through its body portal. Theme changes keep scene geometry, selection, and
+  camera state. The Drawings and Infrastructure rails, agent sessions, Depth
+  ruler, and Fit button follow the workbench theme. The ruler and Fit button
+  each have an opaque surface so they read over the Floor and over sheets.
 
 ### Sheet mode enters and leaves symmetrically
 

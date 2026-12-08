@@ -19,6 +19,7 @@ for (const mode of ['floor', 'review'] as const) for (const input of ['mouse', '
       app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
         APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
       const page = await appWindow(app)
+      await page.emulateMedia({ colorScheme: process.env.AMBIO_E2E_THEME === 'dark' ? 'dark' : 'light' })
       const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));;;
       await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1400, height: 900 })
       await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
