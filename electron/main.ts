@@ -73,7 +73,7 @@ import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
 import { agentDriver, mcpEnvironment, toolsServer } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
-import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
+import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding, ModelOption } from '../src/shared/agentDelivery'
 import {
   createProjectId,
   exportManifest,
@@ -2092,6 +2092,12 @@ function setupIPC(): void {
     process.platform === 'win32' ? archdBinaryPath() : undefined,
     () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
   const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
+  /** The models an agent's menu offers, for the window and for remote devices alike. */
+  const modelsFor = async (hostId: string): Promise<ModelOption[]> => {
+    const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+    if (hostId === 'antigravity-cli') return target?.launcher ? (await antigravityCatalog.load(target.launcher)).models : []
+    return target ? listModels(hostId, target.launcher, os.homedir()) : []
+  }
   let antigravitySignInPhase: AgentSignInPhase | undefined
   const signIn = new AgentSignIn({
     codex: codexSignIn({
@@ -2150,11 +2156,7 @@ function setupIPC(): void {
   ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
     .map(host => clientUsage(host.id, host.label, host.launcher))))
-  ipcMain.handle('agent:models', async (_event, hostId: string) => {
-    const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
-    if (hostId === 'antigravity-cli') return target?.launcher ? (await antigravityCatalog.load(target.launcher)).models : []
-    return target ? listModels(hostId, target.launcher, os.homedir()) : []
-  })
+  ipcMain.handle('agent:models', (_event, hostId: string) => modelsFor(hostId))
   ipcMain.handle('agent:refresh-antigravity-models', async () => {
     const launcher = antigravityLauncher()
     if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
@@ -2615,6 +2617,7 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
+    models: modelsFor,
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),

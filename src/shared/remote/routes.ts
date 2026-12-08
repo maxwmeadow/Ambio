@@ -4,7 +4,7 @@
  * A route not listed here is unqualified: it counts as full access, and a
  * device may start or answer it only with the full ceiling.
  */
-import type { AgentAccess } from '../agentDelivery.ts'
+import type { AgentAccess, ModelOption } from '../agentDelivery.ts'
 import type { EffectiveCapability } from './changes.ts'
 
 export interface RouteCapabilities {
@@ -51,6 +51,17 @@ export const ROUTES: readonly RouteCapabilities[] = [
     approvalWait: 'open',
   },
 ]
+
+/** An agent a device may start, as `routes.list` gives it: what the composer offers for it. */
+export interface AgentRouteView {
+  client: string
+  label: string
+  /** The models the desktop's model menu offers, each with its thinking levels. */
+  models: ModelOption[]
+  /** The access levels this device may choose, within its limit, with what each lets the agent do. */
+  access: Array<{ id: AgentAccess; label: string; effective: EffectiveCapability }>
+  canSteer: boolean
+}
 
 export function route(client: string): RouteCapabilities | undefined {
   return ROUTES.find(item => item.client === client)

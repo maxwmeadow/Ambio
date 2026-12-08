@@ -10,14 +10,24 @@ import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
-import { effectiveCapability, ROUTES } from '../../src/shared/remote/routes.ts'
-import { AGENT_ACCESS } from '../../src/shared/agentDelivery.ts'
+import { effectiveCapability, ROUTES, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
+import { AGENT_ACCESS, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
   | { ok: false; error: { code: ErrorCode; message: string } }
+
+/**
+ * What the host reads from the computer for remote clients. These may take a
+ * moment, so the operations that use them answer with a promise; commands
+ * never wait on them and stay serialized (conversationService.ts).
+ */
+export interface ComputerReads {
+  /** The models the desktop's model menu offers for an agent. */
+  models?: (client: string) => Promise<ModelOption[]>
+}
 
 /** What a client sends for `send`: the host decides `effective`. */
 export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective'>
@@ -26,33 +36,37 @@ export class RemoteCommands {
   private readonly service: ConversationService
   private readonly audit: AuditLog
   private readonly grantsFor: (principal: Principal) => DeviceGrants | undefined
+  private readonly computer: ComputerReads
 
-  constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined) {
+  constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}) {
     this.service = service
     this.audit = audit
     this.grantsFor = grantsFor
+    this.computer = computer
   }
 
-  /** Runs one operation for a principal. `requestId` is the idempotency key for commands. */
-  run(principal: Principal, requestId: string, op: string, args: unknown): RemoteResult {
+  /**
+   * Runs one operation for a principal. `requestId` is the idempotency key for
+   * commands. Commands and stored reads answer at once; reads that ask the
+   * computer answer with a promise.
+   */
+  run(principal: Principal, requestId: string, op: string, args: unknown): RemoteResult | Promise<RemoteResult> {
     if (!(op in OPERATIONS)) return { ok: false, error: { code: 'invalid', message: `Unknown operation ${op}` } }
     const operation = op as Operation
     const input = (args && typeof args === 'object' ? args : {}) as Record<string, unknown>
     try {
       switch (operation) {
-        case 'routes.list':
-          return this.read(principal, operation, undefined, () => ROUTES)
+        case 'routes.list': {
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          return this.agentRoutes(this.grantsFor(principal)?.ceiling).then(result => ({ ok: true as const, result }))
+        }
         case 'conversations.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
           return this.read(principal, operation, workspaceId, () => this.service.store.listConversations(workspaceId))
         }
-        case 'conversation.open': {
-          const conversationId = text(input.conversationId, 'conversationId')
-          const summary = this.service.store.summary(conversationId)
-          if (!summary) return refused('not-found', 'No such conversation')
-          const afterRev = input.afterRev === undefined ? undefined : Number(input.afterRev)
-          return this.read(principal, operation, summary.workspaceId, () => this.service.open(conversationId, Number.isFinite(afterRev) ? afterRev : undefined) as OpenResult)
-        }
+        case 'conversation.open':
+          return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
         case 'send': {
           const send = input as unknown as SendArgs
           const command: HostCommand = {
@@ -86,6 +100,26 @@ export class RemoteCommands {
       if (error instanceof InvalidInput) return refused('invalid', error.message)
       throw error
     }
+  }
+
+  /** A conversation's snapshot, or its changes after a cursor: read from the store, so it answers at once. */
+  open(principal: Principal, conversationId: string, afterRev?: number): RemoteResult {
+    const summary = this.service.store.summary(conversationId)
+    if (!summary) return refused('not-found', 'No such conversation')
+    return this.read(principal, 'conversation.open', summary.workspaceId, () => this.service.open(conversationId, afterRev !== undefined && Number.isFinite(afterRev) ? afterRev : undefined) as OpenResult)
+  }
+
+  /** The agents a principal may start, with what the composer offers for each: only levels within its limit. */
+  private async agentRoutes(ceiling: DeviceGrants['ceiling'] | undefined): Promise<AgentRouteView[]> {
+    const views = await Promise.all(ROUTES.map(async (route): Promise<AgentRouteView> => {
+      const access = AGENT_ACCESS
+        .map(level => ({ id: level.id, label: level.label, effective: effectiveCapability(route.client, level.id) }))
+        .filter(level => route.levels[level.id] && (!ceiling || within(level.effective, ceiling)))
+      let models: ModelOption[] = []
+      try { models = await this.computer.models?.(route.client) ?? [] } catch { /* the agent's default model */ }
+      return { client: route.client, label: clientLabel(route.client), models, access, canSteer: route.canSteer }
+    }))
+    return views.filter(view => view.access.length > 0)
   }
 
   /** Hears committed changes, for subscriptions. */

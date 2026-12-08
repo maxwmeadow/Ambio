@@ -17,7 +17,7 @@ import {
 import { DEFAULT_GRANTS, type DeviceGrants } from '../policy/authorization.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { OpenResult } from '../store/hostStore.ts'
-import type { RemoteCommands } from './commands.ts'
+import type { RemoteCommands, RemoteResult } from './commands.ts'
 import type { DeviceRecord, DeviceRegistry } from './devices.ts'
 import { base64url, ed25519PublicKey, keyId, verifyEd25519, type HostIdentity } from './identity.ts'
 import { wsRoute } from './tailscale.ts'
@@ -272,8 +272,12 @@ export class RemoteGateway {
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
     if (!this.take(connection)) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
-    const result = this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)
-    this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
+    const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
+    // Reads that ask the computer answer later; a closed connection just drops the answer.
+    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(answer, error => {
+      console.error('[host] a remote request failed', error)
+      answer({ ok: false, error: { code: 'unavailable', message: 'The computer could not answer that. Try again.' } })
+    })
   }
 
   private subscribe(connection: Connection, device: DeviceRecord, stream: StreamRef, afterRev?: number) {
@@ -283,7 +287,7 @@ export class RemoteGateway {
       connection.subscriptions.set('feed', { stream, feedRev: 0 })
       return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
     }
-    const opened = this.options.commands.run(connection.principal!, `open:${stream.conversationId}`, 'conversation.open', { conversationId: stream.conversationId, afterRev })
+    const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
     if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
     const result = opened.result as OpenResult
     connection.subscriptions.set(streamKey(stream), { stream, feedRev: 0 })

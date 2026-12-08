@@ -13,14 +13,14 @@ import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import { AuditLog } from './remote/audit.ts'
-import { RemoteCommands } from './remote/commands.ts'
+import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
 import { RemoteGateway } from './remote/gateway.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, ComputerReads {
   /** Holds host.sqlite. */
   directory: string
   /** Holds the audit log. */
@@ -59,7 +59,7 @@ export class HostRuntime {
     this.worker = new EffectWorker(this.service, this.engine.handlers())
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models })
   }
 
   /** Opens the host and settles what the last run left unfinished. */

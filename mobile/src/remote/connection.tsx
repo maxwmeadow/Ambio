@@ -13,6 +13,7 @@ import {
   type ClientPlatform, type ConnectionStatus, type ConversationView, type FeedView, type PairedHost,
 } from '@shared/remote/client/remoteClient.ts'
 import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
+import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { createPlatform } from './platform'
 
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -26,6 +27,8 @@ interface Connection {
   paired?: Paired
   status: ConnectionStatus
   client?: RemoteClient
+  /** The agents this phone may start, with their models and the levels within its limit, as the computer last said. */
+  agents: AgentRouteView[]
   pair(link: PairingLink): Promise<void>
   forget(): Promise<void>
 }
@@ -38,6 +41,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [client, setClient] = useState<RemoteClient>()
   const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
+  const [agents, setAgents] = useState<AgentRouteView[]>([])
 
   useEffect(() => {
     void (async () => {
@@ -63,6 +67,16 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     return () => { foreground.remove(); off(); next.close(); setClient(undefined) }
   }, [platform, paired?.deviceId, paired?.host.id])
 
+  // Asked again on every connection: the computer's agents, models and this phone's limit can change while away.
+  const online = status.kind === 'online'
+  const ceiling = status.kind === 'online' ? status.grants.ceiling : undefined
+  useEffect(() => {
+    if (!client || !online) return
+    let current = true
+    client.request('routes.list', {}).then(result => { if (current) setAgents(result as AgentRouteView[]) }, () => { /* kept from the last answer */ })
+    return () => { current = false }
+  }, [client, online, ceiling])
+
   const pair = useCallback(async (link: PairingLink) => {
     if (!platform) throw new Error('The app is still starting.')
     const name = Constants.deviceName ?? 'iPhone'
@@ -74,10 +88,11 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const forget = useCallback(async () => {
     await SecureStore.deleteItemAsync(PAIRED_ITEM, keychain)
     setPaired(undefined)
+    setAgents([])
     setStatus({ kind: 'offline' })
   }, [])
 
-  const value = useMemo(() => ({ loading, paired, status, client, pair, forget }), [loading, paired, status, client, pair, forget])
+  const value = useMemo(() => ({ loading, paired, status, client, agents, pair, forget }), [loading, paired, status, client, agents, pair, forget])
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
 }
 

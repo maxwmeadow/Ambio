@@ -1,24 +1,35 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Stack, useLocalSearchParams } from 'expo-router'
-import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native'
+import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import { standing } from '@shared/remote/inbox.ts'
 import { useConnection, useConversation, useRequest } from '../../../remote/connection'
 import { AttentionCard } from '../../../ui/AttentionCard'
 import { Button } from '../../../ui/Button'
+import { Composer, defaultChoice, type TurnChoice } from '../../../ui/Composer'
 import { ConnectionBanner } from '../../../ui/ConnectionBanner'
+import { toneColour } from '../../../ui/ConversationRow'
 import { TurnView } from '../../../ui/TurnView'
 import { usePalette } from '../../../ui/theme'
 
 /** One conversation, live: its turns, what the agent waits on, Stop, and the next message. */
 export default function Conversation() {
   const { workspaceId, conversationId } = useLocalSearchParams<{ workspaceId: string; conversationId: string }>()
-  const { paired, status } = useConnection()
+  const { paired, status, agents } = useConnection()
   const { state, stale } = useConversation(workspaceId, conversationId)
   const { run, busy, error } = useRequest()
   const palette = usePalette()
+  const insets = useSafeAreaInsets()
   const [text, setText] = useState('')
+  const [choice, setChoice] = useState<TurnChoice>()
   const scroll = useRef<ScrollViewInstance>(null)
   const turns = state?.turns ?? []
   const last = turns.at(-1)
+  const agent = agents.find(item => item.client === state?.summary.client)
+  // A follow-up starts from what the last turn was sent with; Plan first is chosen each time.
+  useEffect(() => {
+    if (!choice && agent) setChoice(defaultChoice(agent, last ? { model: last.model, thinking: last.thinking, access: last.access } : undefined))
+  }, [agent, last, choice])
 
   if (!state) {
     return <View style={styles.center}><ConnectionBanner status={status} stale={stale} />{status.kind === 'online' && <ActivityIndicator />}</View>
@@ -27,20 +38,27 @@ export default function Conversation() {
   const online = status.kind === 'online'
   const canConverse = !!paired?.grants.converse
   const canApprove = !!paired?.grants.approve
+  const project = paired?.grants.projects.find(item => item.id === workspaceId)?.name
+  const now = standing(state.summary)
 
   const followUp = async () => {
+    if (!choice) return
+    const { model, thinking, access, plan } = choice
     const result = await run('send', {
-      workspaceId, conversationId, text: text.trim(), client: state.summary.client,
-      ...(last?.access ? { access: last.access } : {}),
+      workspaceId, conversationId, text: text.trim(), client: state.summary.client, plan,
+      ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}),
     })
-    if (result) setText('')
+    if (result) { setText(''); setChoice(current => current && { ...current, plan: false }) }
   }
 
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === 'ios' ? 'padding' : undefined} keyboardVerticalOffset={90}>
-      <Stack.Screen options={{ title: state.summary.title ?? 'Conversation' }} />
+      <Stack.Screen options={{ title: state.summary.title ?? 'New conversation' }} />
       <ConnectionBanner status={status} stale={stale} />
       <ScrollView ref={scroll} contentContainerStyle={styles.content} onContentSizeChange={() => scroll.current?.scrollToEnd({ animated: false })}>
+        <Text style={{ color: palette.muted, fontSize: 13 }}>
+          {[project, agent?.label].filter(Boolean).join('  ')}{now.label ? '  ' : ''}<Text style={{ color: toneColour(now.tone, palette), fontWeight: '600' }}>{now.label}</Text>
+        </Text>
         {turns.map(turn => <TurnView key={turn.id} turn={turn} />)}
         {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
           <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={canApprove && online}
@@ -49,17 +67,14 @@ export default function Conversation() {
         ))}
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
       </ScrollView>
-      <View style={[styles.composer, { borderColor: palette.line }]}>
+      <View style={[styles.footer, { borderColor: palette.line, backgroundColor: palette.background, paddingBottom: insets.bottom + 8 }]}>
         {working ? (
           <Button label={state.summary.status === 'stopping' ? 'Stopping…' : 'Stop'} kind="danger" disabled={!online || !canConverse || busy || state.summary.status === 'stopping'}
             onPress={() => { void run('stop', { conversationId }) }} />
-        ) : canConverse ? <>
-          <View style={styles.row}>
-            <TextInput multiline placeholder="Reply" placeholderTextColor={palette.muted} value={text} onChangeText={setText}
-              style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.surface }]} />
-            <Button label="Send" disabled={!online || busy || !text.trim()} onPress={() => { void followUp() }} />
-          </View>
-        </> : <Text style={{ color: palette.muted }}>This phone may follow conversations but not send to them.</Text>}
+        ) : canConverse ? (
+          <Composer agents={agent ? [agent] : []} choice={choice} onChoice={setChoice} text={text} onText={setText} onSend={() => { void followUp() }}
+            sendLabel="Send" busy={busy} disabled={!online || !agent} placeholder="Reply" isNew={false} />
+        ) : <Text style={{ color: palette.muted }}>This phone may follow conversations but not send to them.</Text>}
       </View>
     </KeyboardAvoidingView>
   )
@@ -68,8 +83,6 @@ export default function Conversation() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 },
-  content: { padding: 16, gap: 18 },
-  composer: { borderTopWidth: StyleSheet.hairlineWidth, padding: 12, gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'flex-end', gap: 8 },
-  input: { flex: 1, maxHeight: 140, minHeight: 44, borderWidth: 1, borderRadius: 10, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+  content: { padding: 16, gap: 20 },
+  footer: { borderTopWidth: StyleSheet.hairlineWidth, paddingHorizontal: 12, paddingTop: 10 },
 })

@@ -18,14 +18,14 @@ const tempDir = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio
 const phone = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
 const desktop = { kind: 'desktop' }
 
-function setup(t, grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }) {
+function setup(t, grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }, computer = {}) {
   const store = new HostStore(':memory:')
   t.after(() => store.close())
   let n = 0
   const service = new ConversationService(store, { newId: prefix => `${prefix}${++n}` })
   const audit = new AuditLog(tempDir())
   const current = { grants }
-  const remote = new RemoteCommands(service, audit, principal => (principal.kind === 'device' && principal.deviceId === 'dev1' ? current.grants : undefined))
+  const remote = new RemoteCommands(service, audit, principal => (principal.kind === 'device' && principal.deviceId === 'dev1' ? current.grants : undefined), computer)
   return { store, service, audit, remote, current }
 }
 
@@ -44,6 +44,23 @@ test('effective capability comes from the route, and unqualified routes count as
   assert.equal(effectiveCapability('claude-code'), 'full')
   assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
   assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
+})
+
+test('the agents a phone may start come with the desktop models and only the levels within its limit', async t => {
+  const models = [{ id: 'opus', label: 'Opus', thinkingLevels: [{ id: 'high', label: 'High' }] }]
+  const { remote, current } = setup(t, undefined, { models: async client => (client === 'claude-code' ? models : []) })
+  const listed = await remote.run(phone, 'r1', 'routes.list', {})
+  assert.equal(listed.ok, true)
+  const [claude] = listed.result
+  assert.equal(claude.label, 'Claude Code CLI')
+  assert.deepEqual(claude.models, models)
+  assert.deepEqual(claude.access.map(level => level.id), ['confirm', 'edits'])
+  current.grants = { ...current.grants, ceiling: 'full' }
+  assert.deepEqual((await remote.run(phone, 'r2', 'routes.list', {})).result[0].access.map(level => level.id), ['confirm', 'edits', 'auto', 'full'])
+  // A model lookup that fails leaves the agent's default.
+  const failing = setup(t, undefined, { models: async () => { throw new Error('no CLI') } })
+  assert.deepEqual((await failing.remote.run(phone, 'r3', 'routes.list', {})).result[0].models, [])
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'r4', 'routes.list', {})).error.code, 'forbidden')
 })
 
 test('a phone with the default grants can start an edits turn but not one that runs commands', t => {
