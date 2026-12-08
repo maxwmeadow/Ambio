@@ -12,7 +12,7 @@ export interface AgentPreferences {
   access: Record<string, AgentAccess>
   /** The model each agent runs with, by client id (or `chat:<provider>`); absent: the agent's own default. */
   models: Record<string, string>
-  /** The effort for an agent and model, by `<agent>:<model>`. */
+  /** The effort for an agent and model, by `thinkingKey(agent, model)`. */
   thinking: Record<string, string>
   /** The agent a conversation was last started with. */
   lastClient?: string
@@ -28,9 +28,14 @@ export interface PreferencesPatch {
 
 export const EMPTY_PREFERENCES: AgentPreferences = { access: {}, models: {}, thinking: {} }
 
-export const thinkingKey = (agent: string, model: string) => `${agent}:${model}`
+/** Agents may have colons in their names (`chat:openai`), so a separator they never use. */
+export const thinkingKey = (agent: string, model: string) => `${agent}#${model}`
+export const splitThinkingKey = (key: string): [agent: string, model: string] | undefined => {
+  const at = key.indexOf('#')
+  return at > 0 && at < key.length - 1 ? [key.slice(0, at), key.slice(at + 1)] : undefined
+}
 
-const KEY = /^[\w:.@/-]{1,120}$/
+const KEY = /^[\w:.@/#-]{1,200}$/
 const VALUE = /^[\w:.@/\[\]-]{1,120}$/
 
 function entries<T>(value: unknown, valid: (item: unknown) => item is T): Record<string, T | null> | undefined {

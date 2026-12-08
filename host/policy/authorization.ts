@@ -31,6 +31,8 @@ export const OPERATIONS = {
   'routes.list': { grant: 'read' },
   'review.open': { grant: 'read' },
   'review.file': { grant: 'read' },
+  'preferences.get': { grant: 'read' },
+  'preferences.set': { grant: 'converse' },
   send: { grant: 'converse', checksCeiling: true },
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },

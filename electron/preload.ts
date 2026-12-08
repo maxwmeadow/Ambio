@@ -9,6 +9,7 @@ import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, Deli
 import type { ResumeState } from '../src/shared/agentResume'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
+import type { AgentPreferences, PreferencesPatch } from '../src/shared/remote/preferences'
 import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
@@ -202,6 +203,15 @@ contextBridge.exposeInMainWorld('ambio', {
   clearAgentExecutableOverride: (hostId: string): Promise<AgentOverrideResult> => ipcRenderer.invoke('agent:clear-executable', hostId),
   mappingBrief: (): Promise<string> => ipcRenderer.invoke('agent:mapping-brief'),
   agentModels: (hostId: string): Promise<ModelOption[]> => ipcRenderer.invoke('agent:models', hostId),
+  agentPreferences: {
+    get: (): Promise<AgentPreferences | null> => ipcRenderer.invoke('agent:preferences'),
+    set: (patch: PreferencesPatch): Promise<AgentPreferences | null> => ipcRenderer.invoke('agent:set-preferences', patch),
+    onChanged: (callback: (preferences: AgentPreferences) => void) => {
+      const handler = (_event: unknown, preferences: AgentPreferences) => callback(preferences)
+      ipcRenderer.on('agent:preferences-changed', handler)
+      return () => { ipcRenderer.removeListener('agent:preferences-changed', handler) }
+    },
+  },
   refreshAntigravityModels: (): Promise<ModelOption[]> => ipcRenderer.invoke('agent:refresh-antigravity-models'),
   onAntigravityCatalogChanged: (callback: () => void) => {
     const handler = () => callback()
@@ -591,6 +601,11 @@ declare global {
       clearAgentExecutableOverride: (hostId: string) => Promise<AgentOverrideResult>
       mappingBrief: () => Promise<string>
       agentModels: (hostId: string) => Promise<ModelOption[]>
+      agentPreferences: {
+        get: () => Promise<AgentPreferences | null>
+        set: (patch: PreferencesPatch) => Promise<AgentPreferences | null>
+        onChanged: (callback: (preferences: AgentPreferences) => void) => () => void
+      }
       refreshAntigravityModels: () => Promise<ModelOption[]>
       onAntigravityCatalogChanged: (callback: () => void) => () => void
       deliverWorkOrder: (request: DeliveryRequest) => Promise<DeliveryResult>

@@ -19,6 +19,7 @@ import { RemoteGateway } from './remote/gateway.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
+import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
 
 export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd'> {
   /** Holds host.sqlite. */
@@ -45,6 +46,7 @@ export class HostRuntime {
   readonly devices: DeviceRegistry
   readonly audit: AuditLog
   readonly commands: RemoteCommands
+  readonly preferences: AgentPreferenceStore
   private readonly options: HostRuntimeOptions
   private gateway: RemoteGateway | undefined
   private identity: HostIdentity | undefined
@@ -59,7 +61,8 @@ export class HostRuntime {
     this.worker = new EffectWorker(this.service, this.engine.handlers())
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd })
+    this.preferences = new AgentPreferenceStore(this.store)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd }, this.preferences)
   }
 
   /** Opens the host and settles what the last run left unfinished. */

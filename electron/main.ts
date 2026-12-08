@@ -45,6 +45,7 @@ import { createLogs, formatDiagnostics, timestamped } from './logging'
 import { readDaemonToken, mappingAttemptState } from './daemonAuth'
 import { startRemoteHost } from './remoteHost'
 import type { HostRuntime } from '../host/hostRuntime'
+import { parsePreferencesPatch, type AgentPreferences } from '../src/shared/remote/preferences'
 import { openTutorialProject, TUTORIAL_PROJECT_ID } from './tutorialProject'
 import { dirname, isAbsolute, join, relative } from 'path'
 import { spawn, ChildProcess } from 'child_process'
@@ -2632,7 +2633,19 @@ function setupIPC(): void {
       addresses: () => ['127.0.0.1'], port: 0,
       vault: { seal: async (plain: string) => plain, open: async (sealed: string) => sealed },
     } : {}),
-  }).then(runtime => { hostRuntime = runtime }, error => console.error('[host] could not start', error))
+  }).then(runtime => {
+    hostRuntime = runtime
+    // Every window mirrors the person's agent choices, whoever changed them (the phone included).
+    const broadcast = (preferences: AgentPreferences) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:preferences-changed', preferences) }
+    runtime.preferences.subscribe(broadcast)
+    broadcast(runtime.preferences.get())
+  }, error => console.error('[host] could not start', error))
+  // Until the host opens, windows keep their own copy and send nothing.
+  ipcMain.handle('agent:preferences', () => hostRuntime?.preferences.get() ?? null)
+  ipcMain.handle('agent:set-preferences', (_event, patch: unknown) => {
+    if (!hostRuntime) return null
+    return hostRuntime.preferences.set(parsePreferencesPatch(patch))
+  })
 
   // Install Ambio into one agent modality.
   ipcMain.handle('agent:install', (_event, hostId: string, projectRoot?: string) => {

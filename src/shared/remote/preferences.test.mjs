@@ -10,7 +10,7 @@ test('a patch sets and forgets, and one that changes nothing keeps the same pref
 })
 
 test('only names and values Ambio can use get in', () => {
-  assert.deepEqual(parsePreferencesPatch({ access: { codex: 'full' }, thinking: { 'claude-code:opus': 'high' } }), { access: { codex: 'full' }, thinking: { 'claude-code:opus': 'high' } })
+  assert.deepEqual(parsePreferencesPatch({ access: { codex: 'full' }, thinking: { 'claude-code#opus': 'high' } }), { access: { codex: 'full' }, thinking: { 'claude-code#opus': 'high' } })
   assert.throws(() => parsePreferencesPatch({ access: { codex: 'root' } }))
   assert.throws(() => parsePreferencesPatch({ models: { 'a b': 'x' } }))
   assert.throws(() => parsePreferencesPatch([]))

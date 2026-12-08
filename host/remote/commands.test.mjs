@@ -10,6 +10,7 @@ import { OPERATIONS, DEFAULT_GRANTS, authorize } from '../policy/authorization.t
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { AuditLog, AUDIT_RETENTION_DAYS } from './audit.ts'
 import { RemoteCommands } from './commands.ts'
+import { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 
 const dirs = []
 after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) })
@@ -128,4 +129,26 @@ test('the audit log keeps 90 days', () => {
   audit.append({ at: now, principal: 'device', op: 'decide', outcome: 'accepted' })
   assert.deepEqual(audit.read().map(entry => entry.op), ['decide', 'stop'])
   assert.equal(fs.readdirSync(dir).length, 2)
+})
+
+test('a phone reads and changes the agent choices the desktop made, only up to its limit', t => {
+  const store = new HostStore(':memory:')
+  t.after(() => store.close())
+  const service = new ConversationService(store)
+  const audit = new AuditLog(tempDir())
+  const preferences = new AgentPreferenceStore(store)
+  const heard = []
+  preferences.subscribe(next => heard.push(next))
+  const remote = new RemoteCommands(service, audit, principal => (principal.kind === 'device' ? { ...DEFAULT_GRANTS, projects: ['ws1'] } : undefined), {}, preferences)
+  remote.run(desktop, 'd1', 'preferences.set', { patch: { access: { 'claude-code': 'full' }, models: { codex: 'gpt-5' } } })
+  assert.deepEqual(remote.run(phone, 'p1', 'preferences.get', {}).result.access, { 'claude-code': 'full' })
+  const raised = remote.run(phone, 'p2', 'preferences.set', { patch: { access: { codex: 'full' } } })
+  assert.equal(raised.ok, false)
+  assert.equal(raised.error.code, 'ceiling')
+  const chosen = remote.run(phone, 'p3', 'preferences.set', { patch: { access: { 'claude-code': 'edits' }, lastClient: 'claude-code' } })
+  assert.deepEqual(chosen.result.access, { 'claude-code': 'edits' })
+  assert.equal(remote.run(phone, 'p4', 'preferences.set', { patch: { access: { codex: 'root' } } }).error.code, 'invalid')
+  assert.equal(heard.length, 2)
+  // Kept across a restart of the host.
+  assert.equal(new AgentPreferenceStore(store).get().lastClient, 'claude-code')
 })

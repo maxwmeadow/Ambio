@@ -16,6 +16,8 @@ import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 import type { ArchdCall } from '../engines/deliveryEngine.ts'
 import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
+import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
+import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -43,12 +45,14 @@ export class RemoteCommands {
   private readonly audit: AuditLog
   private readonly grantsFor: (principal: Principal) => DeviceGrants | undefined
   private readonly computer: ComputerReads
+  private readonly preferences: AgentPreferenceStore | undefined
 
-  constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}) {
+  constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}, preferences?: AgentPreferenceStore) {
     this.service = service
     this.audit = audit
     this.grantsFor = grantsFor
     this.computer = computer
+    this.preferences = preferences
   }
 
   /**
@@ -66,6 +70,31 @@ export class RemoteCommands {
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
           if (!allowed.ok) return refused(allowed.code, allowed.message)
           return this.agentRoutes(this.grantsFor(principal)?.ceiling).then(result => ({ ok: true as const, result }))
+        }
+        case 'preferences.get':
+          if (!this.preferences) return refused('unavailable', 'This computer keeps no agent choices')
+          return this.read(principal, operation, undefined, () => this.preferences!.get())
+        case 'preferences.set': {
+          const preferences = this.preferences
+          if (!preferences) return refused('unavailable', 'This computer keeps no agent choices')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          let patch
+          try { patch = parsePreferencesPatch(input.patch) } catch (error) { return refused('invalid', error instanceof Error ? error.message : 'Those choices cannot be read') }
+          // A device may remember only a level it could start a turn at: the same limit as send.
+          const ceiling = this.grantsFor(principal)?.ceiling
+          if (principal.kind !== 'desktop' && ceiling) {
+            for (const [client, level] of Object.entries(patch.access ?? {})) {
+              if (level && !within(effectiveCapability(client, level), ceiling)) {
+                const message = `This device may not choose ${level} for ${clientLabel(client)}; its limit is ${ceiling}. Raise the limit on the computer to allow it.`
+                this.record(principal, operation, undefined, undefined, client, 'refused', message)
+                return refused('ceiling', message)
+              }
+            }
+          }
+          const result = preferences.set(patch)
+          this.record(principal, operation, undefined, undefined, undefined, 'accepted', Object.keys(patch).join(', '))
+          return { ok: true, result }
         }
         case 'conversations.list': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
@@ -175,12 +204,12 @@ export class RemoteCommands {
     return receipt.outcome === 'accepted' ? { ok: true, result: receipt.result } : { ok: false, error: receipt.error! }
   }
 
-  private record(principal: Principal, op: string, workspaceId: string, conversationId: string | undefined, target: string | undefined, outcome: 'accepted' | 'rejected' | 'conflict' | 'refused', detail?: string) {
+  private record(principal: Principal, op: string, workspaceId: string | undefined, conversationId: string | undefined, target: string | undefined, outcome: 'accepted' | 'rejected' | 'conflict' | 'refused', detail?: string) {
     // The desktop's own actions are not remote; only remote principals are audited.
     if (principal.kind === 'desktop') return
     this.audit.append({
       at: Date.now(), principal: principal.kind, ...(principal.kind === 'device' ? { device: `${principal.name} (${principal.deviceId})` } : {}),
-      op, workspaceId, ...(conversationId ? { conversationId } : {}), ...(target ? { target } : {}), outcome, ...(detail ? { detail } : {}),
+      op, ...(workspaceId ? { workspaceId } : {}), ...(conversationId ? { conversationId } : {}), ...(target ? { target } : {}), outcome, ...(detail ? { detail } : {}),
     })
   }
 }
