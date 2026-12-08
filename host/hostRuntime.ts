@@ -52,6 +52,7 @@ function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, ch
 }
 
 const ENABLED_KEY = 'remote-enabled'
+const KEEP_AWAKE_KEY = 'remote-keep-awake-while-plugged-in'
 
 export class HostRuntime {
   readonly store: HostStore
@@ -106,6 +107,7 @@ export class HostRuntime {
     const connected = new Set(this.gateway?.connected() ?? [])
     return {
       enabled: this.enabled,
+      keepAwakeWhilePluggedIn: this.store.meta(KEEP_AWAKE_KEY) === 'true',
       listening: !!this.gateway?.port,
       routes: this.gateway?.routes ?? [],
       ...(this.problem ? { problem: this.problem } : {}),
@@ -120,6 +122,12 @@ export class HostRuntime {
     this.store.transaction(() => this.store.setMeta(ENABLED_KEY, enabled ? 'true' : 'false'))
     if (enabled) await this.startGateway()
     else await this.stopGateway()
+    this.options.onChange?.()
+    return this.status()
+  }
+
+  setKeepAwakeWhilePluggedIn(enabled: boolean): RemoteStatus {
+    this.store.transaction(() => this.store.setMeta(KEEP_AWAKE_KEY, String(enabled)))
     this.options.onChange?.()
     return this.status()
   }

@@ -227,6 +227,7 @@ contextBridge.exposeInMainWorld('ambio', {
   remote: {
     status: (): Promise<RemoteStatus> => ipcRenderer.invoke('remote:status'),
     setEnabled: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-enabled', enabled),
+    setKeepAwakeWhilePluggedIn: (enabled: boolean): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-keep-awake', enabled),
     pair: (projects: string[], ceiling: EffectiveCapability): Promise<RemotePairing> => ipcRenderer.invoke('remote:pair', projects, ceiling),
     revoke: (deviceId: string): Promise<RemoteStatus> => ipcRenderer.invoke('remote:revoke', deviceId),
     setGrants: (deviceId: string, change: RemoteGrantChange): Promise<RemoteStatus> => ipcRenderer.invoke('remote:set-grants', deviceId, change),
@@ -629,6 +630,7 @@ declare global {
       remote: {
         status: () => Promise<RemoteStatus>
         setEnabled: (enabled: boolean) => Promise<RemoteStatus>
+        setKeepAwakeWhilePluggedIn: (enabled: boolean) => Promise<RemoteStatus>
         pair: (projects: string[], ceiling: EffectiveCapability) => Promise<RemotePairing>
         revoke: (deviceId: string) => Promise<RemoteStatus>
         setGrants: (deviceId: string, change: RemoteGrantChange) => Promise<RemoteStatus>

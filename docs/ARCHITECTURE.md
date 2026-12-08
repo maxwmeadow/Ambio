@@ -744,6 +744,13 @@ closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
 
+On Windows and macOS, Settings → Devices also offers *Keep this computer
+awake*, off by default and saved in the host store. Electron main holds a
+`prevent-app-suspension` blocker while the option is on, the gateway is
+listening, and the machine has AC power. The display can still turn off.
+Electron updates the blocker when the remote settings or power source change
+and releases it on quit.
+
 The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
 in the cloud; it is not part of the desktop package. It bundles code from
 `src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that

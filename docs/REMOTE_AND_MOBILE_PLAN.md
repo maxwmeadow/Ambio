@@ -870,8 +870,9 @@ Architecture claims are marked settling until indexing for the turn finishes.
 - **Keep awake:**
   - While a turn runs or a device is connected:
     `powerSaveBlocker('prevent-app-suspension')`.
-  - An explicit *Stay available while plugged in* setting also prevents idle system
-    sleep on AC power, so the phone can **start** work. Off by default.
+  - The *Keep this computer awake* setting in Settings → Devices prevents idle
+    system sleep on AC power while the remote gateway is listening, so the phone
+    can **start** work. Off by default. Implemented on Windows and macOS.
 - **Updates:** never auto-restart for an update while agents run or devices are
   connected. Defer, and say so in the tray.
 - **After the process split (Phase B):** an Electron update restarts the window

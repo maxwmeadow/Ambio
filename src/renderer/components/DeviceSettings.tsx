@@ -131,6 +131,21 @@ export function DeviceSettings() {
           onChange={event => { const enabled = event.target.checked; setPairing(undefined); void act(() => window.ambio.remote.setEnabled(enabled)) }} />
       </label>
 
+      {(window.ambio.platform === 'win32' || window.ambio.platform === 'darwin') && (
+        <label className="ambio-settings__row ambio-settings__toggle">
+          <div>
+            <strong id="remote-keep-awake-label">Keep this computer awake</strong>
+            <small id="remote-keep-awake-description">Prevents idle sleep while this computer is plugged in and available for remote access. The display can still turn off.</small>
+          </div>
+          <input type="checkbox" role="switch" aria-labelledby="remote-keep-awake-label" aria-describedby="remote-keep-awake-description"
+            disabled={!status?.enabled || busy} checked={!!status?.keepAwakeWhilePluggedIn}
+            onChange={event => {
+              const enabled = event.target.checked
+              void act(() => window.ambio.remote.setKeepAwakeWhilePluggedIn(enabled))
+            }} />
+        </label>
+      )}
+
       {status?.listening && !pairing && (
         <fieldset className="ambio-devices__pair" disabled={busy}>
           <legend>Pair a device</legend>

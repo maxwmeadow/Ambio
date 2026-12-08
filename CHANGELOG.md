@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- On Windows and macOS, Settings > Devices can keep this computer awake while
+  it is plugged in and available for remote access. The display can still turn off.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
   System follows Windows or macOS. Dark is near-black and grey with Ambio's
   teal for what you can act on, and the map goes dark with it: systems keep

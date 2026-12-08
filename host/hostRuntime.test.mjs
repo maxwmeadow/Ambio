@@ -27,6 +27,7 @@ test('remote access turns on and off, and stays as it was left across restarts',
   let runtime = await HostRuntime.open(options(directory))
   t.after(() => runtime.close())
   assert.equal(runtime.status().enabled, false)
+  assert.equal(runtime.status().keepAwakeWhilePluggedIn, false)
   assert.throws(() => runtime.pair(['ws1'], 'edits'), /Turn remote access on/)
 
   const on = await runtime.setEnabled(true)
@@ -35,12 +36,15 @@ test('remote access turns on and off, and stays as it was left across restarts',
   const { url, expiresAt } = runtime.pair(['ws1'], 'edits')
   assert.match(url, /#s=/)
   assert.ok(expiresAt > Date.now())
+  assert.equal(runtime.setKeepAwakeWhilePluggedIn(true).keepAwakeWhilePluggedIn, true)
 
   await runtime.close()
   runtime = await HostRuntime.open(options(directory))
   assert.equal(runtime.status().listening, true, 'reopened with remote access on')
+  assert.equal(runtime.status().keepAwakeWhilePluggedIn, true, 'restored the keep-awake preference')
   const off = await runtime.setEnabled(false)
   assert.equal(off.listening, false)
+  assert.equal(off.keepAwakeWhilePluggedIn, true, 'turning off remote access keeps the preference')
   assert.deepEqual(off.routes, [])
 })
 

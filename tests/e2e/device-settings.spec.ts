@@ -38,11 +38,46 @@ test('a phone is paired from Settings, Devices, listed with its limits and remov
     await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Devices', exact: true }).click()
 
     const remote = settings.getByRole('switch', { name: /Remote access/ })
+    const supportsKeepAwake = process.platform === 'win32' || process.platform === 'darwin'
+    const keepAwake = settings.getByRole('switch', { name: 'Keep this computer awake' })
+    const simulatePower = (onBattery: boolean) => app.evaluate(({ powerMonitor }, battery) => {
+      powerMonitor.isOnBatteryPower = () => battery
+      powerMonitor.emit(battery ? 'on-battery' : 'on-ac')
+    }, onBattery)
+    const activeBlockers = () => app.evaluate(({ powerSaveBlocker }) => {
+      const blocker = powerSaveBlocker as typeof powerSaveBlocker & { remoteTestIds: number[] }
+      return blocker.remoteTestIds.filter(id => blocker.isStarted(id)).length
+    })
+    if (supportsKeepAwake) {
+      await app.evaluate(({ powerSaveBlocker }) => {
+        const blocker = powerSaveBlocker as typeof powerSaveBlocker & { remoteTestIds: number[] }
+        const start = blocker.start.bind(blocker)
+        blocker.remoteTestIds = []
+        blocker.start = type => {
+          const id = start(type)
+          if (type === 'prevent-app-suspension') blocker.remoteTestIds.push(id)
+          return id
+        }
+      })
+      await simulatePower(false)
+      await expect(keepAwake).toBeDisabled()
+      await expect(keepAwake).not.toBeChecked()
+    }
     await expect(remote).not.toBeChecked()
     await expect(settings).toContainText('Off. Paired devices cannot connect.')
     await remote.click()
     await expect(remote).toBeChecked()
     await expect(settings).toContainText(/On\. Listening on Tailscale at 127\.0\.0\.1:\d+/)
+    if (supportsKeepAwake) {
+      expect(await activeBlockers()).toBe(0)
+      await keepAwake.click()
+      await expect(keepAwake).toBeChecked()
+      expect(await activeBlockers()).toBe(1)
+      await simulatePower(true)
+      expect(await activeBlockers()).toBe(0)
+      await simulatePower(false)
+      expect(await activeBlockers()).toBe(1)
+    }
 
     // Choose the projects and the limit, then show the code.
     const pairing = settings.getByRole('group', { name: 'Pair a device' })
@@ -83,6 +118,11 @@ test('a phone is paired from Settings, Devices, listed with its limits and remov
 
     await remote.click()
     await expect(remote).not.toBeChecked()
+    if (supportsKeepAwake) {
+      await expect(keepAwake).toBeDisabled()
+      await expect(keepAwake).toBeChecked()
+      expect(await activeBlockers()).toBe(0)
+    }
     await expect(settings.getByRole('group', { name: 'Pair a device' })).toHaveCount(0)
   } finally {
     await app.close()

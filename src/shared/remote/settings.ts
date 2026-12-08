@@ -16,6 +16,7 @@ export interface RemoteDeviceView {
 
 export interface RemoteStatus {
   enabled: boolean
+  keepAwakeWhilePluggedIn: boolean
   listening: boolean
   routes: string[]
   /** Why remote access is not listening while it is on. */
