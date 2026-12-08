@@ -14,6 +14,7 @@ import {
 } from '@shared/remote/client/remoteClient.ts'
 import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
 import { parseAgentRoutes, type AgentRouteView } from '@shared/remote/routes.ts'
+import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type PreferencesPatch } from '@shared/remote/preferences.ts'
 import { createPlatform } from './platform'
 
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -31,6 +32,12 @@ interface Connection {
   agents: AgentRouteView[]
   /** Why the phone cannot offer agents, when the computer's answer could not be used. */
   agentsProblem?: string
+  /** The person's agent choices, kept by the computer and shared with the desktop. */
+  preferences: AgentPreferences
+  /** Remembers a choice on the computer; the desktop shows it too. */
+  savePreferences(patch: PreferencesPatch): Promise<void>
+  /** Reads the choices again: the desktop may have changed them. */
+  refreshPreferences(): void
   pair(link: PairingLink): Promise<void>
   forget(): Promise<void>
 }
@@ -45,6 +52,8 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
   const [agents, setAgents] = useState<AgentRouteView[]>([])
   const [agentsProblem, setAgentsProblem] = useState<string>()
+  const [preferences, setPreferences] = useState<AgentPreferences>(EMPTY_PREFERENCES)
+  const [preferencesRound, setPreferencesRound] = useState(0)
 
   useEffect(() => {
     void (async () => {
@@ -85,6 +94,28 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     return () => { current = false }
   }, [client, online, ceiling])
 
+  useEffect(() => {
+    if (!client || !online) return
+    let current = true
+    // An older computer has no preferences.get; the phone then remembers nothing between conversations.
+    client.request('preferences.get', {}).then(result => { if (current) setPreferences(readPreferences(result)) }, () => {})
+    return () => { current = false }
+  }, [client, online, preferencesRound])
+  const refreshPreferences = useCallback(() => setPreferencesRound(round => round + 1), [])
+
+  const savePreferences = useCallback(async (patch: PreferencesPatch) => {
+    if (!client) throw new Error('Not connected to your computer.')
+    setPreferences(previous => ({
+      ...previous,
+      access: { ...previous.access, ...Object.fromEntries(Object.entries(patch.access ?? {}).filter(([, value]) => value)) } as AgentPreferences['access'],
+      models: { ...previous.models, ...Object.fromEntries(Object.entries(patch.models ?? {}).filter(([, value]) => value)) } as AgentPreferences['models'],
+      thinking: { ...previous.thinking, ...Object.fromEntries(Object.entries(patch.thinking ?? {}).filter(([, value]) => value)) } as AgentPreferences['thinking'],
+      ...(patch.lastClient ? { lastClient: patch.lastClient } : {}),
+    }))
+    const saved = await client.request('preferences.set', { patch })
+    setPreferences(readPreferences(saved))
+  }, [client])
+
   const pair = useCallback(async (link: PairingLink) => {
     if (!platform) throw new Error('The app is still starting.')
     const name = Constants.deviceName ?? 'iPhone'
@@ -98,10 +129,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     setPaired(undefined)
     setAgents([])
     setAgentsProblem(undefined)
+    setPreferences(EMPTY_PREFERENCES)
     setStatus({ kind: 'offline' })
   }, [])
 
-  const value = useMemo(() => ({ loading, paired, status, client, agents, agentsProblem, pair, forget }), [loading, paired, status, client, agents, agentsProblem, pair, forget])
+  const value = useMemo(() => ({ loading, paired, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget }),
+    [loading, paired, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget])
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
 }
 
@@ -121,7 +154,8 @@ export function useFeed(): FeedView {
 export function useConversation(workspaceId: string, conversationId: string): ConversationView {
   const { client } = useConnection()
   const [view, setView] = useState<ConversationView>({ stale: true })
-  useEffect(() => client?.followConversation(workspaceId, conversationId, setView), [client, workspaceId, conversationId])
+  // A new conversation has no id until its first message: nothing to follow yet.
+  useEffect(() => (conversationId ? client?.followConversation(workspaceId, conversationId, setView) : undefined), [client, workspaceId, conversationId])
   return view
 }
 
@@ -151,7 +185,7 @@ export function useRequest() {
  * online, again when `key` changes or on `reload`. The last answer stays on
  * screen while a new one is on its way.
  */
-export function useRead<T>(op: string, args: unknown, key: string) {
+export function useRead<T>(op: string, args: unknown, key: string, enabled = true) {
   const { client, status } = useConnection()
   const online = status.kind === 'online'
   const [data, setData] = useState<T>()
@@ -159,7 +193,7 @@ export function useRead<T>(op: string, args: unknown, key: string) {
   const [loading, setLoading] = useState(false)
   const [round, setRound] = useState(0)
   useEffect(() => {
-    if (!client || !online) return
+    if (!client || !online || !enabled) return
     let current = true
     setLoading(true)
     client.request<T>(op, args).then(
@@ -168,7 +202,7 @@ export function useRead<T>(op: string, args: unknown, key: string) {
     ).finally(() => { if (current) setLoading(false) })
     return () => { current = false }
     // args is described by key.
-  }, [client, online, op, key, round])
+  }, [client, online, enabled, op, key, round])
   const reload = useCallback(() => setRound(value => value + 1), [])
   return { data, error, loading, reload }
 }

@@ -681,13 +681,28 @@ code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
 of Node, DOM, Electron and package imports. It uses Expo Router
 (`mobile/src/app/`): pairing by QR (`pair.tsx`); home (`index.tsx`: the
-computer's status, then Needs you, Working and Recent, filtered by project);
-the computer (`machine.tsx`: projects, agents, what the phone may do, forget);
-a new conversation (`new.tsx`); one conversation live with its approvals,
-questions, Stop and replies; and a review (`review/`: architecture claims, the
-agents' notes, files, each file's diff). New conversations and replies share
-`ui/Composer.tsx` (agent, model, effort, access, Plan first, own worktree, as
-`routes.list` offers them). Agent replies render as Markdown
+computer's status, then what needs you from any project, then each project
+with its conversations and a button to start one there, and a message box that
+opens a new chat); the computer (`machine.tsx`: projects, agents, what the phone
+may do, forget); and one screen for a chat, new or open (`ui/ChatScreen.tsx`,
+behind `new.tsx` and `conversation/`): a new conversation is a chat with no turns
+whose first message creates it, an open one shows its turns, approvals,
+questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
+from `review.open`), with Review and New conversation in the native header
+menu. The review (`review/`) shows architecture claims, the agents' notes, files
+and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
+a box with the agent and model, the access level, Plan first and a worktree of
+its own inside it; it offers every agent `routes.list` returns, and choosing
+another agent in an open conversation starts a new one, since a conversation
+continues with its agent. The choices start from the person's **agent
+preferences** (`src/shared/remote/preferences.ts`, `turnChoice.ts`), which the
+host keeps (`host/preferences/agentPreferences.ts`, one meta value) and serves
+through `preferences.get` and `preferences.set`: a device may not remember a
+level above its limit. The desktop mirrors them into localStorage, where its
+access and model menus read them (`src/renderer/agentPreferences.ts`, the
+`agent:preferences` IPC), importing what it remembered the first time the host
+has none; no level is preselected anywhere, and with none remembered the phone
+asks before sending. Agent replies render as Markdown
 (`ui/Markdown.tsx`): micromark and GFM parse, and the rules are the desktop's
 own (`src/shared/agentMessageFormat.ts`, `codeReference.ts`,
 `symbolReference.ts`). The device key and the

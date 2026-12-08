@@ -4,17 +4,17 @@ import { ago, inboxSections, standing } from './inbox.ts'
 
 const summary = (id, extra = {}) => ({ id, workspaceId: 'ws1', client: 'claude-code', status: 'idle', createdAt: 0, updatedAt: 0, ...extra })
 
-test('what waits on the person comes first, then what is working, then the rest, newest first', () => {
+test('what waits on the person comes first, then each project, newest first, an empty project included', () => {
   const sections = inboxSections([
     summary('old', { updatedAt: 1, lastOutcome: 'completed' }),
-    summary('asking', { status: 'running', waiting: 1, updatedAt: 2 }),
+    summary('asking', { status: 'running', waiting: 1, updatedAt: 2, workspaceId: 'ws2' }),
     summary('busy', { status: 'running', updatedAt: 3 }),
-    summary('new', { updatedAt: 4, lastOutcome: 'failed' }),
-  ])
+    summary('elsewhere', { workspaceId: 'gone' }),
+  ], [{ id: 'ws1', name: 'Ambio' }, { id: 'ws2', name: 'Radial' }])
   assert.deepEqual(sections.map(section => [section.title, section.conversations.map(item => item.id)]), [
-    ['Needs you', ['asking']], ['Working', ['busy']], ['Recent', ['new', 'old']],
+    ['Needs you', ['asking']], ['Ambio', ['busy', 'old']], ['Radial', []],
   ])
-  assert.deepEqual(inboxSections([]), [])
+  assert.deepEqual(inboxSections([], []), [])
 })
 
 test('a conversation says how it stands in a word or two', () => {

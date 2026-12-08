@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The phone app now feels like a chat app: New conversation opens a chat, the
+  message box holds the agent, model, access and Plan choices, you can switch
+  to any agent your computer offers, and each conversation shows what it
+  changed. The access level, model and effort you choose are remembered on your
+  computer, so the desktop and the phone start from the same ones.
 - The Ambio phone app grew into a full companion. Home shows what needs you,
   what is working and what finished; you can start a conversation with the same
   model, effort, access, plan and worktree choices as on the computer; replies

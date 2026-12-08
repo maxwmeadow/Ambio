@@ -60,6 +60,8 @@ export interface AgentRouteView {
   models: ModelOption[]
   /** The access levels this device may choose, within its limit, with what each lets the agent do. */
   access: Array<{ id: AgentAccess; label: string; effective: EffectiveCapability }>
+  /** For an agent that offers no levels: what it does, which is what every turn on it may do. */
+  unset?: EffectiveCapability
   canSteer: boolean
 }
 
@@ -87,9 +89,11 @@ export function parseAgentRoutes(value: unknown): AgentRouteView[] | undefined {
         ...(words(model.defaultThinking) && thinkingLevels.some(level => level.id === model.defaultThinking) ? { defaultThinking: model.defaultThinking } : {}),
       }
     })
-    views.push({ client: item.client, label: item.label, models, access, canSteer: item.canSteer === true })
+    const unset = CAPABILITY_ORDER.includes(item.unset as EffectiveCapability) ? item.unset as EffectiveCapability : undefined
+    views.push({ client: item.client, label: item.label, models, access, ...(unset ? { unset } : {}), canSteer: item.canSteer === true })
   }
-  return views.filter(view => view.access.length > 0)
+  // An agent with no level this device may choose is usable only when it says what it does without one.
+  return views.filter(view => view.access.length > 0 || view.unset)
 }
 
 export function route(client: string): RouteCapabilities | undefined {

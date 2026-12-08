@@ -26,3 +26,9 @@ test('what a client cannot read is left out, and an agent with no level it may c
   assert.deepEqual(view.access.map(level => level.id), ['confirm', 'edits'])
   assert.deepEqual(parseAgentRoutes([{ ...claude, access: [] }]), [])
 })
+
+test('an agent that offers no levels is kept when it says what it does without one', () => {
+  const copilot = { client: 'copilot-cli', label: 'Copilot', models: [], access: [], unset: 'full', canSteer: false }
+  assert.deepEqual(parseAgentRoutes([copilot]), [copilot])
+  assert.deepEqual(parseAgentRoutes([{ ...copilot, unset: 'everything' }]), [])
+})

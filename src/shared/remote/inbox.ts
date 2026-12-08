@@ -30,23 +30,27 @@ export function standing(summary: ConversationSummary): Standing {
 }
 
 export interface InboxSection {
-  key: 'needs-you' | 'working' | 'recent'
+  /** 'needs-you', or the project's id. */
+  key: string
   title: string
+  /** The project, for a project's section: new conversations start there. */
+  workspaceId?: string
   conversations: ConversationSummary[]
 }
 
-/** The sections, newest first within each; empty sections are left out. */
-export function inboxSections(conversations: readonly ConversationSummary[]): InboxSection[] {
+/**
+ * Home's sections, as coding agents' apps group them: what waits on the
+ * person first, from any project, then each project the device may use (even
+ * with nothing in it yet, so a conversation can start there), newest first.
+ */
+export function inboxSections(conversations: readonly ConversationSummary[], projects: readonly { id: string; name: string }[]): InboxSection[] {
   const newest = (a: ConversationSummary, b: ConversationSummary) => b.updatedAt - a.updatedAt
   const needs = conversations.filter(item => (item.waiting ?? 0) > 0).sort(newest)
-  const working = conversations.filter(item => !(item.waiting ?? 0) && item.status !== 'idle').sort(newest)
-  const recent = conversations.filter(item => !(item.waiting ?? 0) && item.status === 'idle').sort(newest)
-  const sections: InboxSection[] = [
-    { key: 'needs-you', title: 'Needs you', conversations: needs },
-    { key: 'working', title: 'Working', conversations: working },
-    { key: 'recent', title: 'Recent', conversations: recent },
+  const rest = conversations.filter(item => !(item.waiting ?? 0))
+  return [
+    ...(needs.length ? [{ key: 'needs-you', title: 'Needs you', conversations: needs }] : []),
+    ...projects.map(project => ({ key: project.id, title: project.name, workspaceId: project.id, conversations: rest.filter(item => item.workspaceId === project.id).sort(newest) })),
   ]
-  return sections.filter(section => section.conversations.length > 0)
 }
 
 /** When something happened, as a person says it: "just now", "5 min ago", "Yesterday", "Mon", "Nov 12". */

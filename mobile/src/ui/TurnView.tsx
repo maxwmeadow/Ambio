@@ -98,9 +98,9 @@ export function TurnView({ turn }: { turn: TurnState }) {
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <View style={styles.turn}>
-      <View style={[styles.request, { backgroundColor: palette.accent }]}>
-        <Text selectable style={{ color: palette.onAccent, fontSize: 16 }}>{turn.request.text}</Text>
-        <Text style={{ color: palette.onAccent, opacity: 0.7, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan' : ''].filter(Boolean).join(', ')}</Text>
+      <View style={[styles.request, { backgroundColor: palette.raised }]}>
+        <Text selectable style={{ color: palette.ink, fontSize: 16, lineHeight: 22 }}>{turn.request.text}</Text>
+        {(!!by || turn.request.plan) && <Text style={{ color: palette.muted, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
       </View>
       {working
         ? <>
@@ -126,7 +126,7 @@ export function TurnView({ turn }: { turn: TurnState }) {
 
 const styles = StyleSheet.create({
   turn: { gap: 10 },
-  request: { alignSelf: 'flex-end', maxWidth: '88%', borderRadius: 14, padding: 12, gap: 4 },
+  request: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
   work: { gap: 8 },
   group: { gap: 6 },
   groupToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
