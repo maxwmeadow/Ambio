@@ -85,12 +85,12 @@ test('readiness is said in each kind of agent’s own terms', async () => {
     { id: 'codex', label: 'Codex', route: 'run', available: false, detail: '' },
     { id: 'copilot', label: 'VS Code', route: 'open', available: true, detail: '' },
   ]
-  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, installedIds: [], ...extra })
+  const ready = (hostId, extra = {}) => deliveryReadiness({ hostId, hosts, ...extra })
   // A started agent needs nothing open, and no MCP connection, to be ready.
   assert.equal(ready('claude-code').tone, 'ready')
   assert.deepEqual([ready('codex').tone, ready('codex').fix], ['blocked', 'agents'])
   // An agent in another app is asked in that app; nothing here sends to it.
-  assert.equal(ready('copilot', { installedIds: ['copilot'] }).tone, 'blocked')
+  assert.equal(ready('copilot', { toolSetup: 'configured' }).tone, 'blocked')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: false } }).tone, 'ready')
   assert.equal(ready('', { chat: { service: 'OpenAI', keyMissing: true } }).fix, 'connections')
   for (const result of [ready('claude-code'), ready('copilot'), ready('', { chat: { service: 'OpenAI', keyMissing: false } })]) assert.doesNotMatch(result.text, /MCP/)

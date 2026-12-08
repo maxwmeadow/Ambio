@@ -41,18 +41,20 @@ test('an agent that only reaches Ambio through its app is blocked until Ambio is
     { id: 'antigravity-cli', label: 'Antigravity CLI', route: 'run', available: true },
     { id: 'claude-code', label: 'Claude Code CLI', route: 'run', available: true },
   ]
-  const readiness = installedIds => deliveryReadiness({ hostId: 'antigravity-cli', hosts, installedIds })
+  const readiness = toolSetup => deliveryReadiness({ hostId: 'antigravity-cli', hosts, toolSetup })
   assert.equal(RUN_NEEDS_INSTALL['antigravity-cli'].installer, 'antigravity')
-  assert.equal(readiness([]).tone, 'blocked')
-  assert.match(readiness([]).text, /once Ambio is added to Antigravity/)
-  assert.equal(readiness(['antigravity']).tone, 'ready')
+  assert.equal(readiness(undefined).tone, 'neutral')
+  assert.equal(readiness('unavailable').fixLabel, 'Check setup')
+  assert.equal(readiness('missing').tone, 'blocked')
+  assert.match(readiness('missing').text, /Add Ambio to Antigravity/)
+  assert.equal(readiness('missing').fixLabel, 'Set up Antigravity')
   // Ambio in Antigravity's settings is enough, before this project has its
   // rule file or the app its skills (a new project, 2026-11-10).
-  assert.equal(deliveryReadiness({ hostId: 'antigravity-cli', hosts, installedIds: [], configuredIds: ['antigravity'] }).tone, 'ready')
+  assert.equal(readiness('configured').tone, 'ready')
   // Claude Code is handed Ambio's server on its command line: nothing to install.
-  assert.equal(deliveryReadiness({ hostId: 'claude-code', hosts, installedIds: [] }).tone, 'ready')
+  assert.equal(deliveryReadiness({ hostId: 'claude-code', hosts }).tone, 'ready')
   // No agent chosen: nothing can be sent until one is.
-  assert.equal(deliveryReadiness({ hostId: '', hosts, installedIds: [] }).tone, 'blocked')
+  assert.equal(deliveryReadiness({ hostId: '', hosts }).tone, 'blocked')
 })
 test('setup and Settings classify launch support without depending on successful CLI discovery', () => {
   for (const { id } of CLI_CLIENTS) assert.ok(agentDriver(id), `shared launch capability lacks a driver: ${id}`)

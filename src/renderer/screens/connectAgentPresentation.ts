@@ -1,4 +1,5 @@
 import type { AgentHostInfo, AgentInstallResult } from '../../../electron/preload'
+import { RUN_NEEDS_INSTALL } from '../../shared/agentDelivery.ts'
 
 export type AgentHostState = 'missing' | 'available' | 'repair' | 'installed' | 'live'
 
@@ -168,6 +169,41 @@ export function commandKind(
   if (command.startsWith('/')) return 'slash command'
   if (command.startsWith('$')) return 'skill command'
   return 'instruction'
+}
+
+export type AgentPillTone = 'ready' | 'attention' | 'off'
+
+/**
+ * One color rule for every agent pill, whatever row it sits in: grey when the
+ * agent is not on this computer, yellow when it is but Ambio is not added or
+ * needs repair, green when Ambio is in place.
+ */
+export function agentPillTone(state: AgentHostState): AgentPillTone {
+  return state === 'live' || state === 'installed' ? 'ready' : state === 'missing' ? 'off' : 'attention'
+}
+
+/**
+ * The state of a CLI Ambio runs, in the same terms as an app: whether the CLI
+ * is here, then whether what Ambio installs for it (into the CLI itself, or
+ * into the app it reads Ambio from) is in place. `integration` is that host's
+ * state; leave it out for a CLI that has nothing to install, which is ready as
+ * soon as it is found. A CLI found while its app is not counts as Ambio not
+ * added yet, not as missing: the CLI is here, and adding Ambio is the next step.
+ */
+export function runAgentState(found: boolean, integration?: AgentHostState): AgentHostState {
+  if (!found) return 'missing'
+  if (!integration) return 'installed'
+  return integration === 'missing' ? 'available' : integration
+}
+
+/**
+ * Where Ambio installs itself for a CLI it runs: the app the CLI reads Ambio
+ * from when it can only reach Ambio that way, else the CLI's own settings.
+ * Undefined for a CLI with neither, which has nothing to install.
+ */
+export function runIntegrationHost<T extends { id: string; modality?: string }>(runHostId: string, hosts: readonly T[]): T | undefined {
+  const needs = RUN_NEEDS_INSTALL[runHostId]
+  return needs ? hosts.find(host => host.id === needs.installer) : hosts.find(host => host.id === runHostId && host.modality === 'cli')
 }
 
 /** The same few words for a state everywhere an agent is listed. */

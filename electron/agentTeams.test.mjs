@@ -55,7 +55,7 @@ test('a team is checked before it is saved, and kept across restarts', async t =
   assert.equal(again.list()[0].name, 'Opus lead')
 })
 
-test('the lead hands a task to its role; the task starts with the brief and only the brief', async t => {
+test('the lead hands a task to its role; the task starts with the role message and the brief', async t => {
   const f = fixture(t)
   const team = f.engine.save(teamInput())
   const session = f.engine.bindLead('ws', 'lead-thread', team.id, { access: 'confirm' })
@@ -68,8 +68,29 @@ test('the lead hands a task to its role; the task starts with the brief and only
   assert.equal(f.turns[0].member.client, 'antigravity-cli')
   assert.equal(f.turns[0].access, 'confirm')
   assert.match(f.turns[0].text, /one task for the lead/)
+  assert.match(f.turns[0].text, /Role message:\nDoes the work\./)
   assert.match(f.turns[0].text, /Add retries to the HTTP client/)
   await assert.rejects(f.engine.delegate(session.id, { role: 'designer', task: 'x' }), /Unknown role/)
+})
+
+test('a saved custom role gives its message to the lead and every attempt from the same session snapshot', async t => {
+  const f = fixture(t)
+  const purpose = 'Check rolling deployments.\nReport rollback risks without editing.'
+  const role = { ...teamInput().roles[0], id: 'migration-reviewer', name: 'Migration Reviewer', purpose }
+  const team = f.engine.save(teamInput({ roles: [role] }))
+  const reopened = new TeamEngine(f.dir, {}, () => CLIENTS)
+  assert.deepEqual(reopened.list()[0].roles, [role])
+
+  const session = f.engine.bindLead('ws', 'lead', team.id)
+  assert.match(f.engine.leadBrief(session), /migration-reviewer \(Migration Reviewer\): Check rolling deployments\.\n  Report rollback risks/)
+  assert.deepEqual(f.engine.roles(session.id).roles, [{ id: role.id, name: role.name, purpose }])
+  await f.engine.delegate(session.id, { role: 'Migration Reviewer', task: 'Review the users migration.' })
+  assert.ok(f.turns[0].text.includes(`Role message:\n${purpose}\n\nReview the users migration.`))
+
+  f.engine.save({ ...team, roles: [{ ...role, purpose: 'Use for a new conversation.' }] })
+  await f.end(f.turns[0].threadId, { state: 'failed', failure: usage })
+  assert.equal(f.turns[1].member.client, 'codex')
+  assert.ok(f.turns[1].text.includes(`Role message:\n${purpose}\n\nThe task:\nReview the users migration.`))
 })
 
 test('a lead cannot name a model, and runs at most the team\'s tasks at once', async t => {
@@ -176,16 +197,18 @@ test('a busy lead whose client cannot take messages gets the result when its tur
 
 test('a lead that runs out hands the conversation to its backup lead', async t => {
   const f = fixture(t)
-  const team = f.engine.save(teamInput())
+  const leadInstructions = 'Review the migration plan before assigning changes.'
+  const team = f.engine.save(teamInput({ leadInstructions }))
   const session = f.engine.bindLead('ws', 'lead', team.id)
+  assert.ok(f.engine.leadBrief(session).includes(`Lead message:\n${leadInstructions}`))
   const handled = await f.end('lead', { state: 'failed', failure: usage })
   assert.equal(handled, true)
   const takeover = f.turns.at(-1)
   assert.equal(takeover.member.client, 'codex')
   assert.equal(takeover.threadId, 'lead')
   assert.match(takeover.text, /claude-code opus led this conversation until it ran out of usage/)
+  assert.ok(takeover.text.includes(`Lead message:\n${leadInstructions}`))
   assert.equal(f.engine.snapshot('ws')[0].lead.member.client, 'codex')
-  void session
 })
 
 test('stopping the lead stops its running tasks', async t => {

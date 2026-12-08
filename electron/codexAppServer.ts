@@ -81,6 +81,7 @@ export interface CodexAppServerTurn {
   approval?: 'never' | 'on-request'
   reviewer?: 'user' | 'auto_review'
   review?: boolean
+  compact?: boolean
   /** Attached images, sent with the turn as local image paths. */
   images?: string[]
   /** A skill the person called ("/name args"), sent with the turn so Codex loads it. */
@@ -121,7 +122,6 @@ export class CodexAppServer {
   private reasoningSummaries = new Map<string, string[]>()
   private thinkingGroup?: { eventId: string; parts: Map<string, string> }
   private flushTimer?: ReturnType<typeof setTimeout>
-  private reviewText = ''
   private userAgent = ''
   private agents = new Map<string, string>()
 
@@ -161,8 +161,11 @@ export class CodexAppServer {
   async skills(cwd: string): Promise<AgentCommand[]> {
     await this.initialize()
     const result = await this.request('skills/list', { cwds: [cwd] })
-    return (result.data ?? []).flatMap((entry: any) => entry.skills ?? []).flatMap((skill: any) => skill?.enabled === false || typeof skill?.name !== 'string' || typeof skill?.path !== 'string' ? []
-      : [{ name: skill.name, description: typeof skill.description === 'string' ? skill.description : '', path: skill.path }])
+    const commands: AgentCommand[] = (result.data ?? []).flatMap((entry: any) => entry.skills ?? [])
+      .flatMap((skill: any) => skill?.enabled === false || typeof skill?.name !== 'string' || !/^[\w:.-]{1,120}$/.test(skill.name) || typeof skill?.path !== 'string' ? []
+        : [{ name: skill.name, description: typeof skill.description === 'string' ? skill.description : '', path: skill.path }])
+    const prior = new Set<string>()
+    return commands.filter(command => { if (prior.has(command.name)) return false; prior.add(command.name); return true })
   }
 
   async models(): Promise<ModelOption[]> {
@@ -195,13 +198,24 @@ export class CodexAppServer {
     if (this.cancelled) throw new Error('Codex was stopped before starting its turn.')
     if (this.turn.review) {
       const status = await this.startTurn('review/start', { threadId: this.threadId, delivery: 'inline', target: { type: 'uncommittedChanges' } })
-      if (status !== 'completed') return { stopReason: status, resumed: !!this.turn.resume }
+      return { stopReason: status, resumed: !!this.turn.resume }
     }
-    const text = this.turn.prompt + (this.turn.review ? `\n\nCodex's native review has finished. Use the following review as evidence and give the findings as your answer. Do not change files.\n\n${this.reviewText || 'The reviewer returned no written findings.'}` : '')
+    if (this.turn.compact) {
+      const status = await this.startTurn('thread/compact/start', { threadId: this.threadId })
+      if (status === 'completed') this.turn.onEvent({ kind: 'text', text: 'Conversation context compacted.' })
+      return { stopReason: status, resumed: !!this.turn.resume }
+    }
+    const text = this.turn.prompt
     const images = this.turn.images ?? []
     // A called skill is named in the text ($name) and sent beside it, as Codex documents.
-    const skill = this.turn.skill?.path ? this.turn.skill : undefined
-    const opening = (skill ? `$${skill.name}${skill.args ? ` ${skill.args}` : ''}\n\n` : '') + (images.length ? text + attachedImagesNote(images.length) : text)
+    let skill: CommandCall | undefined
+    if (this.turn.skill) {
+      const requested = this.turn.skill
+      const offered = (await this.skills(this.turn.cwd)).find(item => item.name === requested.name && item.path === requested.path)
+      if (!offered?.path) throw new Error(`The $${requested.name} skill is no longer available in this checkout. Refresh commands and try again.`)
+      skill = { ...requested, path: offered.path }
+    }
+    const opening = (skill ? `$${skill.name}${skill.args ? ` ${skill.args}` : ''}${text || images.length ? '\n\n' : ''}` : '') + (images.length ? text + attachedImagesNote(images.length) : text)
     const input = [{ type: 'text', text: opening }, ...(skill ? [{ type: 'skill', name: skill.name, path: skill.path }] : []), ...images.map(path => ({ type: 'localImage', path }))]
     const status = await this.startTurn('turn/start', { threadId: this.threadId, input, summary: 'auto', ...(this.turn.effort ? { effort: this.turn.effort } : {}) })
     return { stopReason: status, resumed: !!this.turn.resume }
@@ -215,9 +229,10 @@ export class CodexAppServer {
     void completed.catch(() => {})
     try {
       const result = await this.request(method, params, 120000)
-      if (!result.turn?.id) throw new Error(`Codex returned no turn for ${method}.`)
-      this.turnId = result.turn.id
-      this.turn.onReady?.(this.accepting && !this.cancelled)
+      const compact = method === 'thread/compact/start'
+      if (!compact && !result.turn?.id) throw new Error(`Codex returned no turn for ${method}.`)
+      if (result.turn?.id) this.turnId = result.turn.id
+      this.turn.onReady?.(!compact && method === 'turn/start' && this.accepting && !this.cancelled)
       return await completed
     } finally { this.accepting = false; this.turn.onReady?.(false); this.flush(); this.completion = undefined; this.abortApprovals() }
   }
@@ -419,7 +434,7 @@ export class CodexAppServer {
     if (item.type === 'functionCallOutput' && done) update(item.id, { kind: 'tool', text: `Tool · ${item.name}`, output: typeof item.output === 'string' ? item.output.slice(-16000) : JSON.stringify(item.output ?? '').slice(-16000) }, true)
     if (item.type === 'plan') { this.thinkingGroup = undefined; update(item.id, { kind: 'thinking', text: String(item.text ?? '').slice(0, 64000) }) }
     if (item.type === 'enteredReviewMode') update(item.id, { kind: 'tool', text: `Review · ${item.review}` }, true)
-    if (item.type === 'exitedReviewMode' && done) { this.reviewText = String(item.review ?? '').slice(0, 64000); update(item.id, { kind: 'text', text: this.reviewText }) }
+    if (item.type === 'exitedReviewMode' && done) update(item.id, { kind: 'text', text: String(item.review ?? '').slice(0, 64000) })
   }
 
   private async serverRequest(id: string | number, method: string, params: any): Promise<void> {

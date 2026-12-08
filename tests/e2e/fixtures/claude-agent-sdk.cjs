@@ -42,7 +42,8 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   const message = JSON.parse(line)
   if (message.type === 'control_request') {
     const response = message.request.subtype === 'initialize'
-      ? { commands: [], agents: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] } : {}
+      ? { commands: process.env.AMBIO_FIXTURE_COMMANDS ? [{ name: 'context', description: 'Show context', argumentHint: '<scope>' }]
+        : [{ name: 'deploy', description: 'Run the fixture deployment', argumentHint: '<environment>' }], agents: [], models: [], account: {}, output_style: 'default', available_output_styles: ['default'] } : {}
     out({ type: 'control_response', response: { subtype: 'success', request_id: message.request_id, response } })
     if (message.request.subtype === 'initialize') out({ type: 'system', subtype: 'init', session_id: streaming ? 'stream-session' : session })
     if (message.request.subtype === 'interrupt') result(true)
@@ -51,6 +52,13 @@ readline.createInterface({ input: process.stdin }).on('line', line => {
   if (message.type !== 'user') return
   const prompt = message.message.content
   out({ type: 'user', isReplay: true, uuid: message.uuid, message: message.message })
+  if (process.env.AMBIO_FIXTURE_COMMANDS) {
+    if (prompt === '/context') {
+      out({ type: 'system', subtype: 'commands_changed', commands: [{ name: 'updated', description: 'Changed inventory', argumentHint: '' }], session_id: 'fixture' })
+    }
+    result(prompt === '/context refused')
+    return
+  }
   if (!signedIn || (streaming && prompt === 'signed-out')) {
     const text = 'Not logged in. Please run /login'
     out({ type: 'assistant', error: 'authentication_failed', message: { content: [{ type: 'text', text }] } })

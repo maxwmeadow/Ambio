@@ -35,6 +35,7 @@ export class MuseClient {
   private earlyNotifications: string[] = []
   private completed?: { resolve: (value: AcpOutcome) => void; reject: (error: Error) => void }
   private resumed = false
+  private compacting?: (item: { status?: string; outcome?: string; reason?: string }) => void
   private items = new Map<string, { kind: string; text: string; fileTargets?: AgentFileTarget[] }>()
   private turn: MuseTurn
   constructor(turn: MuseTurn) { this.turn = turn }
@@ -96,6 +97,10 @@ export class MuseClient {
       this.cancel()
     }
     const item = params?.item
+    if (this.compacting && message.method === 'item/completed' && item?.kind === 'compaction') {
+      this.compacting(item)
+      return
+    }
     if (item?.turnId && item.turnId !== this.turnId) return
     if (message.method === 'item/started' && item) {
       const files = item.kind === 'toolCall' ? museFileTargets(item) : []
@@ -140,7 +145,10 @@ export class MuseClient {
       try {
         result = await this.request('session/resume', { commandId: museCommandId(), sessionId: this.turn.resume, excludeItems: true, config })
         this.resumed = true
-      } catch { /* missing/older session: Ambio still supplies the conversation */ }
+      } catch (error) {
+        if (this.turn.command) throw error
+        // For a regular request Ambio can supply the conversation to a fresh session.
+      }
     }
     if (!this.resumed) result = await this.request('session/start', {
       commandId: museCommandId(), workspaceRoot: this.turn.cwd, config, approvalMode,
@@ -154,6 +162,7 @@ export class MuseClient {
     this.turn.onSession(this.sessionId)
     if (result.pendingRequests?.length) throw new Error('Muse has an interactive request pending. Resolve it in a Muse terminal session, then send again.')
     if (session.activeTurnId) throw new Error('Muse is already running a turn in this session. Stop it in Muse before sending again.')
+    if (this.turn.command?.name === 'compact') return this.compact()
     if (this.resumed) {
       await this.request('session/setApprovalMode', { commandId: museCommandId(), sessionId: this.sessionId, mode: approvalMode })
       if (this.turn.model) await this.request('session/setModel', { commandId: museCommandId(), sessionId: this.sessionId, model: { modelId: this.turn.model } })
@@ -172,6 +181,33 @@ export class MuseClient {
     })
     const [outcome] = await Promise.all([completion, acknowledged])
     return outcome
+  }
+
+  private async compact(): Promise<AcpOutcome> {
+    if (!this.resumed) throw new Error('/compact needs an existing Muse conversation.')
+    const commandId = museCommandId()
+    const finished = new Promise<{ status?: string; outcome?: string; reason?: string }>((resolve, reject) => {
+      this.compacting = resolve
+      this.completed = { resolve: () => {}, reject }
+    })
+    void finished.catch(() => {})
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      const admission = await this.request('session/compact', { commandId, sessionId: this.sessionId })
+      if (admission.commandId !== commandId) throw new Error('Muse did not confirm the compaction request.')
+      if (admission.status === 'noop') {
+        this.turn.onEvent({ kind: 'text', text: 'Muse has no context to compact.' })
+      } else {
+        if (admission.status !== 'accepted') throw new Error('Muse did not accept the compaction request.')
+        const item = await Promise.race([finished, new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('Muse did not report the compaction result. Check its session before retrying.')), 120_000)
+        })])
+        if (item.status === 'cancelled') return { stopReason: 'cancelled', resumed: true }
+        if (item.status !== 'completed' || item.outcome && item.outcome !== 'compacted') throw new Error(`Muse could not compact the conversation${item.reason ? ` (${item.reason})` : ''}.`)
+        this.turn.onEvent({ kind: 'text', text: 'Conversation context compacted.' })
+      }
+      return { stopReason: 'end_turn', resumed: true }
+    } finally { clearTimeout(timer); this.compacting = undefined; this.completed = undefined }
   }
 
   cancel(): void {

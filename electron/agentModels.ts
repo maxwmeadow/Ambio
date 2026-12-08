@@ -113,7 +113,7 @@ export function readAgentOutput(launcher: DriverLauncher, args: string[], requir
   })
 }
 
-const cache = new Map<string, { lookup: Promise<ModelOption[]>; expires: number }>()
+const cache = new Map<string, { lookup: Promise<ModelOption[]>; expires: number; refreshing: boolean }>()
 
 /** Discovery does not create a thread or send a model prompt. */
 const CODEX_RETRY_MS = 60000
@@ -173,11 +173,18 @@ export function codexAvailableAccess(launcher: DriverLauncher) {
   return codexAccessLevels('')
 }
 
-/** Bounded catalog caching, separated by the actual executable selection. */
-export function listModels(hostId: string, launcher: DriverLauncher | undefined, home: string): Promise<ModelOption[]> {
+/**
+ * Bounded catalog caching, separated by the actual executable selection.
+ * `fresh` asks the agent again now (the user's Refresh models): an update
+ * installed in place keeps the same executable, so nothing else would notice
+ * it before the cache expires. Codex's own server lookup is asked again too.
+ */
+export function listModels(hostId: string, launcher: DriverLauncher | undefined, home: string, { fresh = false } = {}): Promise<ModelOption[]> {
   const key = JSON.stringify([hostId, launcher?.command, launcher?.args, home])
   const known = cache.get(key)
-  if (known && known.expires > Date.now()) return known.lookup
+  // Refreshes asked for together share one fresh lookup.
+  if (known && (fresh ? known.refreshing : known.expires > Date.now())) return known.lookup
+  if (fresh && hostId === 'codex' && launcher) codexCatalogs.delete(JSON.stringify(launcher))
   const lookup = (async (): Promise<ModelOption[]> => {
     if (hostId === 'claude-code') return CLAUDE_ALIASES
     if (hostId === 'codex') {
@@ -191,8 +198,13 @@ export function listModels(hostId: string, launcher: DriverLauncher | undefined,
     if (hostId === 'copilot-cli') return copilotModels(await readAgentOutput(launcher, ['help', 'config']))
     return []
   })()
-  cache.set(key, { lookup, expires: Date.now() + 300000 })
+  const entry = { lookup, expires: Date.now() + 300000, refreshing: fresh }
+  cache.set(key, entry)
   // A lookup that found nothing is tried again next time.
-  void lookup.then(models => { if (!models.length && cache.get(key)?.lookup === lookup) cache.delete(key) }, () => { if (cache.get(key)?.lookup === lookup) cache.delete(key) })
+  const discard = () => { if (cache.get(key) === entry) cache.delete(key) }
+  void lookup.then(models => {
+    entry.refreshing = false
+    if (!models.length) discard()
+  }, discard)
   return lookup
 }

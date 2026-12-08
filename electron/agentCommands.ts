@@ -6,15 +6,12 @@ import { StringDecoder } from 'node:string_decoder'
 import type { AgentCommand } from '../src/shared/agentCommands.ts'
 import type { DriverLauncher } from './agentDrivers.ts'
 import { AcpClient } from './acpClient.ts'
+import { ANTIGRAVITY_CLI_ENV } from './agentDrivers.ts'
 import { CodexAppServer } from './codexAppServer.ts'
+import { claudeSdkCommands } from './claudeAgentSdk.ts'
+import { deliveryLauncherEnvironment } from './agentDelivery.ts'
 
-/**
- * The chosen agent's own slash commands, for the message box's / menu
- * (src/shared/agentCommands.ts). Checked against the agents on a real machine
- * (2026-11-11): Claude Code lists them only once it is sent a message, so they
- * are read from where it keeps them; Codex lists its skills over App Server
- * (skills/list); Antigravity's commands come from its saved catalog.
- */
+/** Initial inventory for Message Agent. Live sessions can replace this discovery snapshot. */
 
 /** A markdown file's frontmatter field, or undefined. */
 function frontmatter(text: string, field: string): string | undefined {
@@ -46,7 +43,8 @@ export function claudeCommands(root: string, home: string): AgentCommand[] {
       if (found.has(name)) continue
       let text = ''
       try { text = fs.readFileSync(file, 'utf8') } catch { continue }
-      found.set(name, { name, description: frontmatter(text, 'description') ?? firstLine(text) })
+      const inputHint = frontmatter(text, 'argument-hint')
+      found.set(name, { name, description: frontmatter(text, 'description') ?? firstLine(text), ...(inputHint ? { inputHint } : {}) })
     }
     let skills: fs.Dirent[] = []
     try { skills = fs.readdirSync(join(base, 'skills'), { withFileTypes: true }) } catch { /* none */ }
@@ -98,26 +96,27 @@ export function codexSkills(launcher: DriverLauncher & { bundledNode?: boolean }
   })
 }
 
-/** An ACP agent's advertised commands, from an empty session in a scratch folder (no prompt, no tools). */
-export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }, args: string[], authentication?: 'grok'): Promise<AgentCommand[]> {
+/** An ACP agent's advertised commands, from an empty session without a prompt or Ambio MCP tools. */
+export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }, args: string[], authentication?: 'grok', root?: string, env?: Readonly<Record<string, string>>): Promise<AgentCommand[]> {
   return new Promise(resolve => {
-    const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-agent-commands-'))
-    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    let finished = false, commands: AgentCommand[] = []
+    const cwd = root ?? fs.mkdtempSync(join(tmpdir(), 'ambio-agent-commands-'))
+    const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: { ...childEnv(launcher), ...env }, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
+    let finished = false
+    let commands: AgentCommand[] | undefined
     const client = new AcpClient({ cwd, prompt: '', readOnly: true, mcpServers: [], ...(authentication ? { authentication } : {}), send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list } })
     const finish = () => {
       if (finished) return
-      finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(commands)
+      finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(commands ?? [])
     }
     const timer = setTimeout(finish, 20000)
     child.stdin?.on('error', () => {})
     child.on('error', finish)
-    child.on('close', () => { finish(); fs.rm(cwd, { recursive: true, force: true }, () => {}) })
+    child.on('close', () => { finish(); if (!root) fs.rm(cwd, { recursive: true, force: true }, () => {}) })
     feed(child, line => client.receive(line), finish)
     child.once('spawn', () => {
       void client.open().then(async () => {
         // The list follows session/new; give it a moment if it has not come yet.
-        for (let waited = 0; !commands.length && waited < 3000; waited += 100) await new Promise(done => setTimeout(done, 100))
+        for (let waited = 0; !finished && commands === undefined && waited < 3000; waited += 100) await new Promise(done => setTimeout(done, 100))
         // Close the scratch session, but do not hold the list for an agent slow to confirm it.
         await Promise.race([client.disposeSession().catch(() => {}), new Promise(done => setTimeout(done, 1000))])
         finish()
@@ -140,18 +139,32 @@ const CACHE_MS = 10 * 60_000
 const ACP_COMMANDS: Record<string, { args: string[]; authentication?: 'grok' }> = {
   'copilot-cli': { args: ['--acp'] },
   'devin-cli': { args: ['acp'] },
-  grok: { args: ['--sandbox', 'read-only', 'agent', '--no-leader', 'stdio'], authentication: 'grok' },
+  'antigravity-cli': { args: ['acp'] },
+  // There is no prompt or shell capability during discovery. Grok's work
+  // sandbox applies to actual turns, and is unavailable on Windows for Ask.
+  grok: { args: ['--sandbox', 'off', 'agent', '--no-leader', 'stdio'], authentication: 'grok' },
 }
 
-export function listAgentCommands(hostId: string, launcher: (DriverLauncher & { bundledNode?: boolean }) | undefined, root: string, home: string): Promise<AgentCommand[]> {
-  if (hostId === 'claude-code') return Promise.resolve(claudeCommands(root, home))
-  if (!launcher || (hostId !== 'codex' && !ACP_COMMANDS[hostId])) return Promise.resolve([])
+export function listAgentCommands(hostId: string, launcher: (DriverLauncher & { bundledNode?: boolean }) | undefined, root: string, home: string,
+  { refresh = false, initial }: { refresh?: boolean; initial?: AgentCommand[] } = {}): Promise<AgentCommand[]> {
+  if (!launcher || (hostId !== 'claude-code' && hostId !== 'codex' && !ACP_COMMANDS[hostId])) return Promise.resolve([])
   const key = JSON.stringify([hostId, root, launcher.command, launcher.args])
   const known = cache.get(key)
-  if (known && known.expires > Date.now()) return known.lookup
-  const lookup = hostId === 'codex' ? codexSkills(launcher, root) : acpCommands(launcher, ACP_COMMANDS[hostId].args, ACP_COMMANDS[hostId].authentication)
-  cache.set(key, { expires: Date.now() + CACHE_MS, lookup })
+  if (known && (!refresh || known.expires === Infinity) && known.expires > Date.now()) return known.lookup
+  if (!refresh && initial) return Promise.resolve(initial)
+  const lookup = hostId === 'claude-code'
+    ? claudeSdkCommands(launcher, root, deliveryLauncherEnvironment(launcher)).catch(() => claudeCommands(root, home))
+    : hostId === 'codex' ? codexSkills(launcher, root)
+      : acpCommands(launcher, ACP_COMMANDS[hostId].args, ACP_COMMANDS[hostId].authentication, root, hostId === 'antigravity-cli' ? ANTIGRAVITY_CLI_ENV : undefined)
+  cache.set(key, { expires: Infinity, lookup })
+  if (cache.size > 100) {
+    const expired = [...cache].find(([, entry]) => entry.expires !== Infinity)
+    if (expired) cache.delete(expired[0])
+  }
   // An agent that would not answer is asked again soon, not kept as having none.
-  void lookup.then(list => { if (!list.length) { const entry = cache.get(key); if (entry?.lookup === lookup) entry.expires = Date.now() + 30_000 } })
+  void lookup.then(list => {
+    const entry = cache.get(key)
+    if (entry?.lookup === lookup) entry.expires = Date.now() + (list.length ? CACHE_MS : 30_000)
+  }, () => { if (cache.get(key)?.lookup === lookup) cache.delete(key) })
   return lookup
 }

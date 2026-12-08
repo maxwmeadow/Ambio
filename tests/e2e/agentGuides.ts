@@ -8,9 +8,18 @@ import { CHAT_DELIVERY, CLI_CLIENTS, DESTINATION_GUIDE } from '../../src/shared/
  */
 export async function skipAgentGuides(page: Page): Promise<void> {
   const ids = [...new Set([CHAT_DELIVERY, ...Object.keys(DESTINATION_GUIDE)])]
-  await page.evaluate(({ seen, runs }) => {
+  await page.evaluate(async ({ seen, runs }) => {
     localStorage.setItem('ambio:destination-guides-seen', JSON.stringify(seen))
     for (const id of runs) localStorage.setItem(`ambio:access:${id}`, 'full')
+    // The host keeps access levels and every window follows it (agentPreferences.ts),
+    // so they are saved there, as a person's choice is; else the next change the
+    // host announces would clear them. The host opens shortly after the window.
+    const preferences = (window as unknown as { ambio?: { agentPreferences?: { set: (patch: object) => Promise<unknown> } } }).ambio?.agentPreferences
+    const access = Object.fromEntries(runs.map(id => [id, 'full']))
+    for (let tries = 0; preferences && tries < 100; tries++) {
+      if (await preferences.set({ access })) return
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
   }, { seen: ids, runs: CLI_CLIENTS.map(client => client.id) })
 }
 

@@ -17,7 +17,7 @@ import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
 import { Select } from '../components/ui/Select'
 import { ToolServerSettings } from '../components/ToolServerSettings'
 import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
-import { OPEN_MODEL_SERVICES, OPEN_TEAM_SETTINGS, type ModelServiceSetupRequest } from '../modelServiceNavigation'
+import { OPEN_AGENT_SETTINGS, OPEN_MODEL_SERVICES, OPEN_TEAM_SETTINGS, type ModelServiceSetupRequest } from '../modelServiceNavigation'
 import type { ChatProvider } from '../../shared/agentChat'
 
 type Dialog = 'palette' | 'settings' | 'shortcuts' | 'about' | 'acknowledgements' | 'whatsNew' | null
@@ -39,6 +39,7 @@ export function GlobalCommands() {
   const [modelServiceSetup, setModelServiceSetup] = useState<ModelServiceSetupRequest>()
   // A team whose page Settings opens on, from the message box.
   const [teamToEdit, setTeamToEdit] = useState<{ id: string; at: number }>()
+  const [agentToSetUp, setAgentToSetUp] = useState<{ id: string; at: number }>()
   const [toast, setToast] = useState<string | null>(null)
   const [whatsNew, setWhatsNew] = useState<{ version: string; notes: string } | null>(null)
 
@@ -95,24 +96,36 @@ export function GlobalCommands() {
   // Connection links carry their destination through Settings to the actual form.
   useEffect(() => {
     const open = (event: Event) => {
+      setAgentToSetUp(undefined)
       setModelServiceSetup({ ...(event as CustomEvent<ModelServiceSetupRequest>).detail })
       setSettingsSection('connections'); setDialog('settings')
     }
     window.addEventListener(OPEN_MODEL_SERVICES, open)
     const openTeam = (event: Event) => {
       setModelServiceSetup(undefined)
+      setAgentToSetUp(undefined)
       setTeamToEdit({ id: (event as CustomEvent<{ teamId: string }>).detail.teamId, at: Date.now() })
       setSettingsSection('teams'); setDialog('settings')
     }
     window.addEventListener(OPEN_TEAM_SETTINGS, openTeam)
-    return () => { window.removeEventListener(OPEN_MODEL_SERVICES, open); window.removeEventListener(OPEN_TEAM_SETTINGS, openTeam) }
+    const openAgent = (event: Event) => {
+      setModelServiceSetup(undefined)
+      setAgentToSetUp({ id: (event as CustomEvent<{ clientId: string }>).detail.clientId, at: Date.now() })
+      setSettingsSection('agents'); setDialog('settings')
+    }
+    window.addEventListener(OPEN_AGENT_SETTINGS, openAgent)
+    return () => {
+      window.removeEventListener(OPEN_MODEL_SERVICES, open)
+      window.removeEventListener(OPEN_TEAM_SETTINGS, openTeam)
+      window.removeEventListener(OPEN_AGENT_SETTINGS, openAgent)
+    }
   }, [])
 
   useCommandHandlers({
     'view.commandPalette': () => setDialog(current => (current === 'palette' ? null : 'palette')),
     'app.settings': () => { setModelServiceSetup(undefined); setSettingsSection('general'); setDialog('settings') },
     // Agent connections are a section of Settings, with or without a project.
-    'agent.connect': () => { setModelServiceSetup(undefined); setSettingsSection('agents'); setDialog('settings') },
+    'agent.connect': () => { setModelServiceSetup(undefined); setAgentToSetUp(undefined); setSettingsSection('agents'); setDialog('settings') },
     // The MCP servers every agent gets (Ambio tools); also /mcp in the message box.
     'agent.mcpServers': () => { setModelServiceSetup(undefined); setSettingsSection('mcp'); setDialog('settings') },
     'help.shortcuts': () => setDialog(current => (current === 'shortcuts' ? null : 'shortcuts')),
@@ -153,7 +166,9 @@ export function GlobalCommands() {
   return (
     <>
       {dialog === 'palette' && <CommandPalette projectOpen={projectOpen} platform={platform} onClose={() => setDialog(null)} />}
-      {dialog === 'settings' && <SettingsDialog key={`${settingsSection}:${teamToEdit?.at ?? ''}`} initialSection={settingsSection} modelServiceSetup={modelServiceSetup} editTeam={teamToEdit?.id} onClose={() => { setDialog(null); setTeamToEdit(undefined) }} />}
+      {dialog === 'settings' && <SettingsDialog key={`${settingsSection}:${teamToEdit?.at ?? ''}:${agentToSetUp?.at ?? ''}`}
+        initialSection={settingsSection} modelServiceSetup={modelServiceSetup} editTeam={teamToEdit?.id} initialAgent={agentToSetUp?.id}
+        onClose={() => { setDialog(null); setTeamToEdit(undefined); setAgentToSetUp(undefined) }} />}
       {dialog === 'shortcuts' && <ShortcutsDialog platform={platform} onClose={() => setDialog(null)} />}
       {dialog === 'about' && <AboutDialog onClose={() => setDialog(null)} />}
       {dialog === 'acknowledgements' && <AcknowledgementsDialog onClose={() => setDialog(null)} />}
@@ -383,10 +398,11 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'advanced', label: 'Advanced' },
 ]
 
-function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup, editTeam }: { onClose: () => void; initialSection?: SettingsSection; modelServiceSetup?: ModelServiceSetupRequest; editTeam?: string }) {
+function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup, editTeam, initialAgent }: {
+  onClose: () => void; initialSection?: SettingsSection; modelServiceSetup?: ModelServiceSetupRequest; editTeam?: string; initialAgent?: string
+}) {
   const [section, setSection] = useState<SettingsSection>(initialSection)
-  // The client Teams sent someone to set up.
-  const [setUpClient, setSetUpClient] = useState<string>()
+  const [setUpClient, setSetUpClient] = useState(initialAgent)
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS)
   const [loaded, setLoaded] = useState(false)
   const [initialMotion, setInitialMotion] = useState<AppSettings['reduceMotion'] | null>(null)

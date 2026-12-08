@@ -1,3 +1,5 @@
+; Open With: Ambio as a candidate editor for source and text files.
+; Included by installer.nsh, which owns the installer hooks.
 ; Register as a candidate. The extension's default and UserChoice are owned
 ; by Windows and the user. Keep the ProgID stable across releases.
 !define AMBIO_PROGID "Ambio.SourceFile"
@@ -57,7 +59,7 @@
   DeleteRegKey /ifempty SHELL_CONTEXT "Software\Classes\${ext}\OpenWithProgids"
 !macroend
 
-!macro customInstall
+!macro ambioOpenWithInstall
   WriteRegStr SHELL_CONTEXT "${AMBIO_APPLICATION}" "FriendlyAppName" "Ambio"
   WriteRegStr SHELL_CONTEXT "${AMBIO_APPLICATION}\shell\open\command" "" '"$INSTDIR\${APP_EXECUTABLE_FILENAME}" "%1"'
   WriteRegStr SHELL_CONTEXT "Software\Classes\${AMBIO_PROGID}" "" "Source or text file"
@@ -69,7 +71,7 @@
   System::Call 'shell32::SHChangeNotify(i, i, i, i) v (0x08000000, 0, 0, 0)'
 !macroend
 
-!macro customUnInstall
+!macro ambioOpenWithUninstall
   ${ifNot} ${isUpdated}
     !insertmacro ambioEditorTypes ambioUnregisterEditorType
     DeleteRegKey SHELL_CONTEXT "${AMBIO_APPLICATION}"

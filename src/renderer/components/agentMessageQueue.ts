@@ -6,6 +6,8 @@ export interface ChatTurnDraft {
   text: string
   /** Sent with /plan. */
   plan: boolean
+  /** One of Ambio chat's own commands the message starts with. */
+  command?: string
   selection: string[]
   sheetId: string | null
   codeFitFileIds: string[]

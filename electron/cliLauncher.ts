@@ -1,5 +1,6 @@
+import { spawnSync } from 'child_process'
 import fs from 'fs'
-import { delimiter, join } from 'path'
+import { delimiter, dirname, join } from 'path'
 
 // The `ambio` terminal command: `ambio .` opens the current folder, like
 // `code .`. It is a tiny script that launches the installed app with the
@@ -38,33 +39,60 @@ export function writableDirOnPath(env: NodeJS.ProcessEnv, home: string, platform
   return null
 }
 
+/**
+ * Add or remove one folder in the user's PATH with the script the installer
+ * also runs (resources/windows/ambio-path.ps1), so both keep PATH the same
+ * way. `key` is for tests: a scratch registry key instead of the real one.
+ */
+export function runPathScript(script: string, action: 'add' | 'remove' | 'check', folder: string, key?: string): boolean {
+  const powershell = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+  const result = spawnSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', script,
+    '-Action', action, '-Folder', folder, ...(key ? ['-Key', key] : [])], { windowsHide: true, timeout: 30000 })
+  return result.status === 0
+}
+
 export function installCliLauncher(options: {
   executable: string
   configDir: string
   env?: NodeJS.ProcessEnv
   home: string
   platform?: NodeJS.Platform
+  /** Windows: the PATH script shipped with the app. */
+  pathScript?: string
+  /** Windows tests: a scratch registry key in place of the user's environment. */
+  pathKey?: string
 }): CliInstallResult {
   const platform = options.platform ?? process.platform
   const env = options.env ?? process.env
   const script = launcherScript(options.executable, platform)
   const name = platform === 'win32' ? 'ambio.cmd' : 'ambio'
+  const binDir = join(options.configDir, 'bin')
+
+  if (platform === 'win32') {
+    // The installer puts the command beside the app (resources/windows/command-line.nsh);
+    // a copy unpacked from the zip writes its own into Ambio's folder.
+    const installerBin = join(dirname(options.executable), 'bin')
+    const folder = fs.existsSync(join(installerBin, name)) ? installerBin : binDir
+    if (folder === binDir) {
+      fs.mkdirSync(binDir, { recursive: true })
+      fs.writeFileSync(join(binDir, name), script)
+      // Git Bash runs the extensionless one; PowerShell and cmd the .cmd.
+      fs.writeFileSync(join(binDir, 'ambio'), launcherScript(options.executable, 'linux'))
+    }
+    const own = join(folder, name)
+    if (options.pathScript && runPathScript(options.pathScript, 'add', folder, options.pathKey)) {
+      return { ok: true, path: own, detail: 'The ambio command is on your PATH. Open a new terminal and run: ambio .' }
+    }
+    return {
+      ok: false, path: own, manual: folder,
+      detail: `Add ${folder} to your PATH (Settings → System → About → Advanced system settings → Environment Variables), then open a new terminal and run: ambio .`,
+    }
+  }
 
   // Always keep a copy in Ambio's own folder; it is what manual steps point at.
-  const binDir = join(options.configDir, 'bin')
   fs.mkdirSync(binDir, { recursive: true })
   const own = join(binDir, name)
   fs.writeFileSync(own, script, { mode: 0o755 })
-
-  if (platform === 'win32') {
-    const onPath = (env.PATH ?? env.Path ?? '').toLowerCase().split(delimiter).includes(binDir.toLowerCase())
-    return onPath
-      ? { ok: true, path: own, detail: 'The ambio command is ready. Open a new terminal and run: ambio .' }
-      : {
-        ok: false, path: own, manual: binDir,
-        detail: `Add ${binDir} to your PATH (Settings → System → About → Advanced system settings → Environment Variables), then open a new terminal and run: ambio .`,
-      }
-  }
 
   const target = writableDirOnPath(env, options.home, platform)
   if (!target) {

@@ -56,11 +56,11 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess } from '../src/shared/agentDelivery'
+import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
-import { validCommandCall } from '../src/shared/agentCommands'
+import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
 import { removeLegacyServer, uninstallAll, uninstallHost } from './agentUninstall'
@@ -1376,6 +1376,7 @@ function setupIPC(): void {
   ipcMain.handle('chat:create', (_event, workspaceId: string, providerId: string, model?: string, mappingAttemptId?: string) => { ensureChatReady(); return agentChat!.create(workspaceId, providerId, model, mappingAttemptId) })
   ipcMain.handle('chat:snapshot', (_event, id: string) => agentChat!.snapshot(id))
   ipcMain.handle('chat:cached', (_event, id: string) => agentChat!.cached(id))
+  ipcMain.handle('chat:commands', (_event, workspaceId: string) => { ensureChatReady(); return agentChat!.commands(workspaceId) })
   ipcMain.handle('chat:send', (_event, input: ChatSendInput) => {
     ensureChatReady(); resumeScheduler?.cancelThread(`chat:${input?.conversationId}`)
     // A conversation started with a team leads it from its first message.
@@ -1583,6 +1584,7 @@ function setupIPC(): void {
         executable: process.env.APPIMAGE ?? process.execPath,
         configDir: CONFIG_DIR,
         home: os.homedir(),
+        pathScript: join(process.resourcesPath, 'windows', 'ambio-path.ps1'),
       })
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) }
@@ -2050,6 +2052,18 @@ function setupIPC(): void {
     }
   })
 
+  const requiredToolSetup = (hostId: string, projectRoot?: string): AgentToolSetup | undefined => {
+    const needs = RUN_NEEDS_INSTALL[hostId]
+    if (!needs) return
+    const installer = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)).find(host => host.id === needs.installer)
+    if (!installer) return 'unavailable'
+    const configuration = inspectHostConfiguration(installer, projectRoot)
+    return configuration.configured ? 'configured' : configuration.unreadablePaths.length ? 'unavailable' : 'missing'
+  }
+  // Read only the selected CLI's prerequisite. This avoids a discovery scan
+  // or a daemon request while a conversation is open.
+  ipcMain.handle('agent:required-tool-setup', (_event, hostId: string, projectRoot?: string) => requiredToolSetup(hostId, projectRoot))
+
   // Which agents are on this machine, and what each install would touch.
   ipcMain.handle('agent:hosts', (_event, projectRoot?: string) => {
     const overrides = readOverrides(CONFIG_DIR)
@@ -2090,9 +2104,11 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  // Every open model picker for that agent reads its list again.
+  const agentModelsChanged = (hostId: string) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:models-changed', hostId) }
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
-    () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
+    () => agentModelsChanged('antigravity-cli'))
   const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
   /** The models an agent's menu offers, for the window and for remote devices alike. */
   const modelsFor = async (hostId: string): Promise<ModelOption[]> => {
@@ -2145,13 +2161,41 @@ function setupIPC(): void {
   // What an agent Ambio runs is asked to do to map a project: the same brief the installed workflow carries.
   ipcMain.handle('agent:mapping-brief', () => NAME_ARCHITECTURE_COMMAND)
   // The models an agent Ambio runs can be asked to use; empty when it publishes none.
-  // The chosen agent's own slash commands in a project (electron/agentCommands.ts).
-  ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string) => {
+  const liveCommands = new Map<string, { root: string; session?: string; commands: AgentCommand[] }>()
+  const commandsKey = (workspaceId: string, threadId: string | undefined, hostId: string) => JSON.stringify([workspaceId, threadId, hostId])
+  const checkoutForThread = (root: string, runs: DeliveryRun[]) => {
+    const canonical = fs.realpathSync(root)
+    return runs.filter(run => run.rootPath !== canonical && fs.existsSync(run.rootPath))
+      .sort((a, b) => b.startedAt - a.startedAt)[0]?.rootPath ?? root
+  }
+  ipcMain.handle('agent:commands', async (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => {
     const project = loadRecentProjects().find(item => item.id === workspaceId)
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     if (!project || !target?.launcher) return []
-    return hostId === 'antigravity-cli' ? antigravityCatalog.read(target.launcher).commands
-      : listAgentCommands(hostId, target.launcher, project.rootPath, os.homedir())
+    const threadId = typeof scope?.threadId === 'string' ? scope.threadId : undefined
+    const runs = threadId ? deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId) : []
+    const last = runs.filter(run => run.hostId === hostId).sort((a, b) => b.startedAt - a.startedAt)[0]
+    const connection = commandConnection(hostId, {
+      codexTransport: hostId === 'codex' && threadId ? deliveryRunner.codexTransport(workspaceId, threadId) ?? scope.codexTransport : scope.codexTransport,
+      transport: hostId === 'antigravity-cli' && threadId ? deliveryRunner.conversationTransport(workspaceId, threadId, hostId) ?? scope.transport : last?.transport ?? scope.transport,
+    })
+    if (!connection) return []
+    const root = checkoutForThread(project.rootPath, runs)
+    const key = commandsKey(workspaceId, threadId, hostId)
+    const live = liveCommands.get(key)
+    const session = deliveryRunner.session(workspaceId, threadId, hostId)
+    if (!scope.refresh && live?.root === fs.realpathSync(root) && live.session === session) return live.commands
+    if (scope.refresh) liveCommands.delete(key)
+    if (connection === 'muse') return nativeMaintenance(connection, !!session)
+    const consoleLauncher = hostId === 'antigravity-cli' && process.platform === 'win32' ? archdBinaryPath() : undefined
+    const launcher = consoleLauncher
+      ? { ...target.launcher, command: consoleLauncher, args: ['agent-catalog', target.launcher.command, ...target.launcher.args] }
+      : target.launcher
+    const commands = await listAgentCommands(hostId, launcher, root, os.homedir(), {
+      refresh: !!scope.refresh,
+      initial: hostId === 'antigravity-cli' && root === project.rootPath ? antigravityCatalog.read(target.launcher).commands : undefined,
+    })
+    return [...nativeMaintenance(connection, !!session), ...commands]
   })
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
@@ -2159,10 +2203,16 @@ function setupIPC(): void {
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
     .map(host => clientUsage(host.id, host.label, host.launcher))))
   ipcMain.handle('agent:models', (_event, hostId: string) => modelsFor(hostId))
-  ipcMain.handle('agent:refresh-antigravity-models', async () => {
-    const launcher = antigravityLauncher()
-    if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
-    return (await antigravityCatalog.refresh(launcher)).models
+  // The user's Refresh models: ask the agent itself now, past every cache, so
+  // an updated CLI's list shows at once (or plainly comes from the CLI).
+  ipcMain.handle('agent:refresh-models', async (_event, hostId: string) => {
+    const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+    if (!target?.launcher) throw new Error(`Locate ${CLI_CLIENTS.find(client => client.id === hostId)?.label ?? 'this agent'} before refreshing its models.`)
+    // Antigravity's catalog announces its own change.
+    if (hostId === 'antigravity-cli') return (await antigravityCatalog.refresh(target.launcher)).models
+    const models = await listModels(hostId, target.launcher, os.homedir(), { fresh: true })
+    agentModelsChanged(hostId)
+    return models
   })
   // Each agent says which access levels it honours and whether it takes messages while it works.
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
@@ -2290,9 +2340,11 @@ function setupIPC(): void {
       // An agent that only reads Ambio's server from its app's settings must not
       // start without it: it would work blind and go around Ambio.
       const needs = RUN_NEEDS_INSTALL[target.id]
-      const installHost = needs ? buildHosts().find(host => host.id === needs.installer) : undefined
-      if (needs && installHost && !inspectHostConfiguration(installHost, project.rootPath).configured) {
-        throw new Error(`Ambio has not been added to ${needs.app} yet, and ${target.label} can only use Ambio\u2019s tools through ${needs.app}\u2019s settings. Add Ambio in Settings \u2192 Agents, then send again.`)
+      const tools = requiredToolSetup(target.id, project.rootPath)
+      if (needs && tools !== 'configured') {
+        throw new Error(tools === 'missing'
+          ? `Add Ambio to ${needs.app} in Settings → Agents → ${target.label}, then send again.`
+          : `Could not read Ambio’s tool setup for ${needs.app}. Check the configuration in Settings → Agents → ${target.label}.`)
       }
       // Where the run works: a conversation keeps the worktree it started in;
       // a new one asked for its own worktree gets one from archd.
@@ -2321,9 +2373,8 @@ function setupIPC(): void {
       // Another agent's effort level is honoured only when its chosen model lists it.
       const effortModels = !antigravity && validModel(request.model) && validModel(request.thinking) ? await listModels(request.hostId, target.launcher, os.homedir()) : []
       const effort = effortModels.find(model => model.id === request.model)?.thinkingLevels?.some(level => level.id === request.thinking) ? request.thinking : undefined
-      const earlier = deliveryRunner.list(project.id).filter(run => run.threadId === conversation && run.rootPath !== fs.realpathSync(project.rootPath) && fs.existsSync(run.rootPath))
-      let workPath = earlier.length ? earlier[earlier.length - 1].rootPath : project.rootPath
-      if (!earlier.length && request.where === 'worktree') {
+      let workPath = checkoutForThread(project.rootPath, deliveryRunner.list(project.id).filter(run => run.threadId === conversation))
+      if (workPath === project.rootPath && request.where === 'worktree') {
         const made = await archdJson('/api/checkouts/worktree', {
           method: 'POST', body: JSON.stringify({ workspaceId: project.id, name: typeof body.note === 'string' ? body.note.slice(0, 60) : 'run' }),
           signal: AbortSignal.timeout(20000),
@@ -2334,9 +2385,8 @@ function setupIPC(): void {
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
       const driver = agentDriver(request.hostId, chosen?.transport)
-      // A /plan turn, and Codex's /review, may not change files.
+      // A /plan turn may not change files; nor may Codex's /review (below).
       const planTurn = body.plan === true
-      const readOnly = planTurn || !!request.codexReview
       const threadId = conversation
       const resume = !mapping && driver?.resumable ? deliveryRunner.session(project.id, threadId, request.hostId) : undefined
       // The turn itself: Ambio takes the request for the agent and gives it
@@ -2347,8 +2397,6 @@ function setupIPC(): void {
       const opened = held ? await turnSessions.open({ workspaceId: project.id, cwd: workPath, agent: target.label, goal: held.request.note || (typeof body.note === 'string' ? body.note : '') }) : { id: undefined }
       // A lead's fresh session is told it leads a team; a continued one already knows (AGENT_TEAMS_PLAN §7.4).
       const leadBrief = leadSession ? `${teamEngine!.leadBrief(leadSession)}\n\n` : ''
-      const freshPrompt = held ? `${leadBrief}${directTurnPrompt(held.request, { withConversation: true, title: true })}` : prompt
-      if (held) prompt = resume ? directTurnPrompt(held.request, { withConversation: false, title: true }) : freshPrompt
       let historyId: string | undefined
       try {
       // A level the agent does not offer is refused, never widened to full access.
@@ -2360,15 +2408,42 @@ function setupIPC(): void {
       if (request.access !== undefined && (!isAgentAccess(request.access) || !honoured?.includes(request.access))) throw new Error(`${target.label} cannot be run at this access level.`)
       // Attached images go with the turn natively where the agent takes them; the prompt lists every attachment by path.
       const attachments = mapping ? [] : messageAttachments(body.selection)
-      // One of the agent's own commands the message starts with runs before the request.
-      const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { readOnly, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
       const codexTransport = request.hostId === 'codex' ? pinnedCodex ?? request.codexTransport ?? 'app-server' : undefined
       const nativeCodex = codexTransport === 'app-server'
-      if (request.codexReview && (!nativeCodex || mapping || planTurn)) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
+      const supplied = mapping ? undefined : validCommandCall(request.command)
+      if (request.command && !supplied) throw new Error('Invalid agent command.')
+      if (supplied?.hostId && supplied.hostId !== request.hostId) throw new Error('This command belongs to the original agent. Switch to that agent to run it.')
+      const parsed = supplied && held ? commandInput(held.request.note) : null
+      const command = supplied && parsed && held ? commandCall(held.request.note, [{ name: supplied.name, description: '', path: request.hostId === 'codex' ? supplied.path : undefined }], request.hostId) : undefined
+      if (supplied && (!command || command.args !== supplied.args)) throw new Error('The queued command no longer matches this message. Check the command and send again.')
+      if ((command || request.codexReview) && leadSession && leadSession.lead.member.client !== request.hostId) {
+        throw new Error('The team changed leads while this command was waiting. Run it in a conversation with its original agent.')
+      }
+      const connection = commandConnection(request.hostId, { codexTransport, transport: chosen?.transport })
+      const review = request.codexReview || (connection === 'codex' && command?.name === 'review' && !command.path)
+      const compact = (connection === 'codex' || connection === 'muse') && command?.name === 'compact' && !command.path
+      if (command && (!connection || connection === 'codex' && !review && !compact && !command.path || connection === 'muse' && !compact)) {
+        throw new Error(`/${command.name} is unavailable on this connection. Open the command picker on a supported connection.`)
+      }
+      if (review && (!nativeCodex || mapping || planTurn)) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
+      if (compact && !resume) throw new Error(`/compact needs an existing ${target.label} conversation.`)
+      if ((review || compact) && (command?.args || parsed?.remainder || held?.request.sheetId || held?.request.context || attachments.length)) {
+        throw new Error('Send this command on its own. Send any instructions or attachments in a separate message.')
+      }
+      if (command?.standalone && !command.path && (held?.request.sheetId || held?.request.context || attachments.length)) {
+        throw new Error('Add instructions on a new line to send attachments after this command.')
+      }
+      const workRequest = held && (parsed ? { ...held.request, note: parsed.remainder } : held.request)
+      const omitRequest = review || compact || command?.standalone && !command.path
+      const title = !command?.standalone
+      const freshPrompt = workRequest ? (omitRequest ? '' : `${leadBrief}${directTurnPrompt(workRequest, { withConversation: true, title })}`) : prompt
+      if (workRequest) prompt = resume && freshPrompt ? directTurnPrompt(workRequest, { withConversation: false, title }) : freshPrompt
+      // A /plan turn, and Codex's /review, may not change files.
+      const readOnly = planTurn || review
+      const turn = { readOnly, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
@@ -2418,16 +2493,24 @@ function setupIPC(): void {
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
         args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         team: teamLink,
-        codexTransport,
-        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
-        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
+        codexTransport, command: command ?? (review ? { name: 'review', args: '', standalone: true, hostId: request.hostId } : undefined),
+        ...(!mapping && (connection === 'acp' || connection === 'claude') ? { onCommands: (commands: AgentCommand[]) => {
+          const key = commandsKey(project.id, threadId, request.hostId)
+          if (liveCommands.size >= 100 && !liveCommands.has(key)) liveCommands.delete(liveCommands.keys().next().value!)
+          liveCommands.set(key, { root: fs.realpathSync(workPath), session: deliveryRunner.session(project.id, threadId, request.hostId) ?? resume, commands })
+          const contents = mainWindow?.webContents
+          if (contents && !contents.isDestroyed()) contents.send('agent:commands-updated', { workspaceId: project.id, threadId, hostId: request.hostId })
+        } } : {}),
+        ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : driver?.acp || driver?.acpArgs ? { transport: 'acp' as const, thinking: effort } : effort ? { thinking: effort } : {}),
+        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review, compact } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
-        ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
+        ...(command || review || antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
-          const answer = ended.state === 'completed' ? turnAnswer(events) : undefined
+          const answer = ended.state === 'completed' ? turnAnswer(events) || (command?.standalone ? `/${command.name} finished.` : '') : undefined
           // A team's turn: the engine moves the task on, wakes the lead, or hands the lead to a backup.
           const teamEnded = teamLink ? teamEngine?.turnEnded(project.id, threadId, {
             state: ended.state === 'interrupted' ? 'interrupted' : ended.state === 'launch-failed' ? 'launch-failed' : ended.state === 'completed' ? 'completed' : ended.state === 'stopped' ? 'stopped' : 'failed',
+            ...(command || review ? { nativeCommand: true } : {}),
             ...(ended.failure ? { failure: ended.failure } : {}), answer: answer ?? turnAnswer(events),
             filesChanged: [...new Set(events.flatMap(event => (event.fileTargets ?? []).filter(target => target.operation !== 'read').map(target => target.path)))],
             rootPath: workPath,
@@ -2437,7 +2520,7 @@ function setupIPC(): void {
               resumeScheduler?.schedule({ workspaceId: project.id, kind: 'team-lead', threadId, client: request.hostId, clientLabel: target.label, ...(turn.model ? { model: turn.model } : {}), ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
             }
           })
-          if (!teamLink && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
+          if (!teamLink && !command && !review && ended.state === 'failed' && ended.failure?.class === 'usage_limit' && !mapping) {
             resumeScheduler?.schedule({ workspaceId: project.id, kind: 'cli', threadId, client: request.hostId, clientLabel: target.label,
               ...(turn.model ? { model: turn.model } : {}), ...(ended.thinking ? { thinking: ended.thinking } : {}),
               ...(request.access ? { access: request.access } : {}), failure: ended.failure, failedTurn: request.messageId })
@@ -2652,6 +2735,11 @@ function setupIPC(): void {
     return hostRuntime.preferences.set(parsePreferencesPatch(patch))
   })
 
+  const publishAgentConfiguration = <T extends { ok: boolean }>(result: T): T => {
+    if (result.ok) for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:configuration-changed')
+    return result
+  }
+
   // Install Ambio into one agent modality.
   ipcMain.handle('agent:install', (_event, hostId: string, projectRoot?: string) => {
     hostId = installerHostId(hostId)
@@ -2668,7 +2756,7 @@ function setupIPC(): void {
       // An agent set up before the rename would otherwise list two servers.
       if (result.ok) removeLegacyServer(host, projectRoot)
       if (result.ok) installAmbioTools([host], projectRoot)
-      return result
+      return publishAgentConfiguration(result)
     } catch (error) {
       return {
         ok: false,
@@ -2693,7 +2781,7 @@ function setupIPC(): void {
         }
         installAmbioTools(buildHosts().filter(candidate => candidate.familyId === familyId), projectRoot)
       }
-      return result
+      return publishAgentConfiguration(result)
     } catch (error) {
       return {
         ok: false,
@@ -2727,7 +2815,7 @@ function setupIPC(): void {
     if (result.canceled || result.filePaths.length === 0) {
       return { ok: false, detail: 'Cancelled.' }
     }
-    return setOverride(CONFIG_DIR, hostId, result.filePaths[0])
+    return publishAgentConfiguration(setOverride(CONFIG_DIR, hostId, result.filePaths[0]))
   })
 
   // Undo the installers: remove Ambio's MCP entry and workflow files from one
@@ -2737,12 +2825,13 @@ function setupIPC(): void {
     const hosts = buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR))
     const host = hosts.find(candidate => candidate.id === hostId)
     if (!host) return { ok: false, detail: `Unknown agent "${hostId}".`, paths: [] }
-    return uninstallHost(host, projectRoot, hosts)
+    return publishAgentConfiguration(uninstallHost(host, projectRoot, hosts))
   })
   ipcMain.handle('agent:uninstall-all', (_event, projectRoot?: string) =>
-    uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot))
+    publishAgentConfiguration(uninstallAll(buildHosts(undefined, undefined, process.platform, readOverrides(CONFIG_DIR)), projectRoot)))
 
-  ipcMain.handle('agent:clear-override', (_event, hostId: string) => clearOverride(CONFIG_DIR, installerHostId(hostId)))
+  ipcMain.handle('agent:clear-override', (_event, hostId: string) =>
+    publishAgentConfiguration(clearOverride(CONFIG_DIR, installerHostId(hostId))))
 
   // Check everything an agent depends on to reach Ambio: its configuration,
   // the workflow files, and that the tool server it would launch starts.
