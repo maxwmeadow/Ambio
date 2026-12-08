@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The phone now shows every conversation on your computer, not only the ones
+  it started: conversations started on the desktop, Ambio chat, and replies
+  you send from the desktop into a conversation the phone began, with their
+  titles, what they are doing and what they are waiting on. You can stop them
+  and answer their questions from the phone.
 - The Ambio phone app grew into a full companion. Home shows what needs you,
   what is working and what finished; you can start a conversation with the same
   model, effort, access, plan and worktree choices as on the computer; replies

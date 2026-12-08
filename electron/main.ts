@@ -1255,6 +1255,7 @@ function setupIPC(): void {
     providers: chatProviders, proxy: chatProxy, project: chatProject, mcp: mcpLaunchSpec, tools: ambioToolsLaunch,
     onFileStep: sendAgentFileStep,
     titled: (conversation, title) => nameConversation({ workspaceId: conversation.workspaceId, threadId: conversation.id, title, source: 'agent' }),
+    snapshotted: snapshot => hostRuntime?.chat?.snapshotted(snapshot),
     turnStarted: async (conversation, request, model) => {
       const [historyId, session] = await Promise.all([
         changeHistory.begin({ workspaceId: conversation.workspaceId, rootPath: conversation.rootPath, conversationId: conversation.id, title: request, agent: 'Ambio chat', model }),
@@ -2624,6 +2625,10 @@ function setupIPC(): void {
       versions: (workspaceId, conversationId, path, previousPath) => changeHistory.versions(workspaceId, '', { kind: 'conversation', id: conversationId }, path, previousPath),
     },
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
+    // Every conversation in the desktop's projects is ingested, not only the phone's.
+    workspaces: () => loadRecentProjects().map(project => project.id),
+    available: client => availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
+    chat: agentChat!,
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
     window: () => mainWindow ?? undefined,

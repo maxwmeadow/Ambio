@@ -11,7 +11,11 @@ import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
+import { ChatEngine, type ChatSource } from './engines/chatEngine.ts'
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
+import type { EffectHandler } from './effects/effectWorker.ts'
+import type { EffectKind } from './store/hostStore.ts'
+import { isChatConversation } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
@@ -33,6 +37,17 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   port?: number
   /** Something about remote access changed (a device paired, the gateway started). */
   onChange?: () => void
+  /** Ambio chat, whose conversations are ingested like every other. */
+  chat?: ChatSource
+}
+
+/** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
+function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, chat: Partial<Record<EffectKind, EffectHandler>>): Partial<Record<EffectKind, EffectHandler>> {
+  const kinds = new Set([...Object.keys(delivery), ...Object.keys(chat)] as EffectKind[])
+  return Object.fromEntries([...kinds].map(kind => [kind, (effect: Parameters<EffectHandler>[0]) => {
+    const handler = (isChatConversation(effect.lane) ? chat : delivery)[kind]
+    return handler ? handler(effect) : Promise.resolve({ status: 'failed' as const, error: `This conversation's agent cannot carry out ${kind}` })
+  }]))
 }
 
 const ENABLED_KEY = 'remote-enabled'
@@ -41,6 +56,7 @@ export class HostRuntime {
   readonly store: HostStore
   readonly service: ConversationService
   readonly engine: DeliveryEngine
+  readonly chat: ChatEngine | undefined
   readonly worker: EffectWorker
   readonly devices: DeviceRegistry
   readonly audit: AuditLog
@@ -56,17 +72,25 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.worker = new EffectWorker(this.service, this.engine.handlers())
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
+    this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd })
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}) })
   }
 
   /** Opens the host and settles what the last run left unfinished. */
   static async open(options: HostRuntimeOptions): Promise<HostRuntime> {
     const runtime = new HostRuntime(options)
-    runtime.worker.recover({ engineAlive: (conversationId, turnId) => runtime.engine.engineAlive(conversationId, turnId) })
+    // Turns whose agent ended while the host was away end with their real outcome first;
+    // recovery then calls what is left interrupted.
+    runtime.engine.settle()
+    runtime.chat?.settle()
+    runtime.worker.recover({
+      engineAlive: (conversationId, turnId) => isChatConversation(conversationId) ? !!runtime.chat?.engineAlive(conversationId) : runtime.engine.engineAlive(conversationId, turnId),
+    })
     runtime.engine.start()
+    runtime.chat?.start()
     void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
     try { runtime.audit.prune() } catch { /* pruned next start */ }
     if (runtime.store.meta(ENABLED_KEY) === 'true') await runtime.startGateway()
@@ -124,6 +148,7 @@ export class HostRuntime {
 
   async close() {
     this.engine.close()
+    this.chat?.close()
     this.worker.close()
     await this.stopGateway()
     this.store.close()
