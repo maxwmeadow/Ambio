@@ -220,6 +220,8 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## App, launcher and settings
 
+- 🚧 `desktop-dark-mode` **Desktop appearance.** System, Light and Dark in Settings, with first-paint and native chrome support and full workbench, canvas, review and editor coverage. **Done when** both appearances work without losing session or map state and the desktop regression matrix passes. (🚧 Codex, codex/desktop-dark-mode, 2026-12-08)
+
 - ⬜ `crash-opt-in` **First-run crash-report choice** (nothing pre-selected), and upload once there is a destination (Sentry/GlitchTip). PRIVACY.md updated first.
 - ⬜ `settings-specifics` **Settings from the design notes:** global exclude patterns, max file size, languages, docs indexing; canvas edge style, snap to grid; beta update channel; keep running in background.
 - ⬜ `rebind-shortcuts` **Rebindable shortcuts** (the command model already centralises them).
