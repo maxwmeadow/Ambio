@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, resolve } from 'node:path'
 import { canvasComponentCounts, canvasViewportSettled, installCanvasCameraTrace } from './canvasComponentCounts'
+import { appWindow } from './appWindow'
 
 // Structural performance regressions are deterministic across machines. Frame
 // timings belong in profiling runs, rather than machine-dependent CI limits.
@@ -22,7 +23,7 @@ for (const scenario of ['floor', 'sheet', 'proposal', 'navigation', 'fallback'] 
         args: ['.'],
         env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
       })
-      const page = await app.firstWindow()
+      const page = await appWindow(app)
       page.on('pageerror', error => console.log('CANVAS_PAGE_ERROR', error.message))
       await page.waitForURL(/e2e=1/)
       if (scenario === 'fallback') await page.addInitScript(() => {

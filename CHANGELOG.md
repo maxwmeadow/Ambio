@@ -7,6 +7,38 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The phone app now feels like a chat app: New conversation opens a chat, the
+  message box holds the agent, model, access and Plan choices, you can switch
+  to any agent your computer offers, and each conversation shows what it
+  changed. The access level, model and effort you choose are remembered on your
+  computer, so the desktop and the phone start from the same ones.
+- The phone now shows every conversation on your computer, not only the ones
+  it started: conversations started on the desktop, Ambio chat, and replies
+  you send from the desktop into a conversation the phone began, with their
+  titles, what they are doing and what they are waiting on. You can stop them
+  and answer their questions from the phone.
+- The Ambio phone app grew into a full companion. Home shows what needs you,
+  what is working and what finished; you can start a conversation with the same
+  model, effort, access, plan and worktree choices as on the computer; replies
+  read as formatted text; and you can review what a conversation changed, the
+  architecture first, then each file's diff.
+- When an agent cannot start or stops with an error, the conversation now says
+  why, for example that Claude Code needs updating, instead of only that it
+  stopped without an answer. An error the agent printed twice is shown once.
+- A turn sent with /plan is now recorded as a plan turn everywhere, the
+  desktop, the phone and the agents' history, instead of through the old
+  Ask, Propose and Build modes. Turns saved before this update are not
+  shown as plans.
+- An agent that asks for permission or asks you a question now waits until you
+  answer, instead of taking no answer as a no after two minutes. Stopping the
+  turn still ends the wait.
+- Ambio now runs on a current Electron (45, with Node 24), which brings
+  Chromium's security and rendering fixes.
+- Pressing Redo (or Undo) twice quickly no longer repeats the same map change.
+- Escape on a help popover closes only the popover, not the panel behind it.
+- Settings, Devices prepares for the Ambio phone app: turn on remote access
+  (over Tailscale only), pair a phone by QR code, and choose which projects it
+  may use and the most an agent it starts may do.
 - Files an agent creates and places in a system now show up in that system
   right away, instead of waiting in Unsorted until you reload.
 - After the tour, Ambio says once that this is a pre-1.0 preview, with links

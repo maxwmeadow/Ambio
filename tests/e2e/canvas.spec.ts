@@ -8,6 +8,7 @@ import { dictationWav } from '../../electron/dictation'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Locator, type Page, type Route } from '@playwright/test'
+import { appWindow } from './appWindow'
 
 let app: ElectronApplication
 let page: Page
@@ -115,7 +116,7 @@ test.beforeEach(async ({}, testInfo) => {
     args,
     env: { ...env, ...(SENDS_A_MESSAGE.has(testInfo.title) ? standInAgentEnv() : {}), AMBIO_E2E: '1', AMBIO_E2E_ROOT: isolated.root, HOME: isolated.home, USERPROFILE: isolated.home, APPDATA: join(isolated.home, 'AppData', 'Roaming'), LOCALAPPDATA: join(isolated.home, 'AppData', 'Local') },
   })
-  page = await app.firstWindow()
+  page = await appWindow(app)
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
@@ -1279,7 +1280,9 @@ test('clipped dashed routes preserve browser rasterization at ordinary and extre
         let maximum = 0, changed = 0
         for (let i = 0; i < a.length; i++) {
           const difference = Math.abs(a[i] - b[i])
-          maximum = Math.max(maximum, difference); changed += Number(difference > 1)
+          // Chromium 140's Skia anti-aliases where a split path's dashes meet up to
+          // 2 levels apart (of 255): not visible, and not a change in the route.
+          maximum = Math.max(maximum, difference); changed += Number(difference > 2)
         }
         return { maximum, changed }
       }, { original: original.toString('base64'), clipped: clipped.toString('base64') })
@@ -5084,9 +5087,9 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
     sheetContext: '', buildSpec: '', status, createdAt: 5, deliveredTo: null, answerAnnotationId: null, ...extra,
   })
   const messages = [
-    turn('old', 'Add 2 and 3', 'answered', { mode: 'build', reply: { agent: 'Codex', body: 'The sum is 5.', createdAt: 6, result: { checks: [{ command: 'Add 2 and 3', outcome: '5' }] } } }),
-    turn('q1', 'Where is retry handled?', 'answered', { threadId: 'q1', mode: 'ask', createdAt: 10, reply: { agent: 'Codex', body: 'In the queue worker.', createdAt: 11 } }),
-    turn('q2', 'Add a retry queue', 'queued', { threadId: 'q1', mode: 'build', createdAt: 12 }),
+    turn('old', 'Add 2 and 3', 'answered', { reply: { agent: 'Codex', body: 'The sum is 5.', createdAt: 6, result: { checks: [{ command: 'Add 2 and 3', outcome: '5' }] } } }),
+    turn('q1', 'Where is retry handled?', 'answered', { threadId: 'q1', createdAt: 10, reply: { agent: 'Codex', body: 'In the queue worker.', createdAt: 11 } }),
+    turn('q2', 'Add a retry queue', 'queued', { threadId: 'q1', createdAt: 12 }),
   ]
   let cancelled = ''
   await page.route(/\/api\/canvas\/cancel$/, async route => {
@@ -5094,7 +5097,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
     messages[2] = { ...messages[2], status: 'cancelled' }
     await route.fulfill({ json: {} })
   })
-  let sent: { threadId?: string; mode?: string; note?: string } | undefined
+  let sent: { threadId?: string; plan?: boolean; note?: string } | undefined
   await page.route(/\/api\/canvas\/send$/, async route => {
     sent = route.request().postDataJSON()
     await route.fulfill({ json: { ...sent, workspaceId: 'demo', status: 'queued', createdAt: 20 } })
@@ -5106,7 +5109,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
   // The most recent conversation is open, with both of its turns. Only a /plan turn is labelled, so these are not.
   await expect(inbox.getByRole('button', { name: 'Conversation: Where is retry handled?' })).toBeVisible()
   await expect(inbox.locator('.ambio-inbox__message')).toHaveCount(2)
-  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveCount(0)
+  await expect(inbox.locator('.ambio-inbox__turn-plan')).toHaveCount(0)
   await expect(inbox).not.toContainText('Add 2 and 3')
 
   // A turn no agent took does not hold the message box; the follow-up withdraws it and continues the conversation.
@@ -5167,7 +5170,7 @@ test('the inbox is a conversation: follow-ups stay together and other conversati
 test('an agent\'s question appears on the turn it is working on and is answered in one press', async () => {
   const turn = { id: 'build-1', workspaceId: 'demo', sheetId: null, note: 'Add the retry queue', selection: '[]', changeSummary: '',
     sheetContext: '', buildSpec: '', status: 'delivered', leaseExpiresAt: Date.now() + 600_000, agent: 'claude-code', createdAt: 5,
-    deliveredTo: 'conn', answerAnnotationId: null, threadId: 'build-1', mode: 'build' }
+    deliveredTo: 'conn', answerAnnotationId: null, threadId: 'build-1' }
   const question = { id: 'perm-1', workspaceId: 'demo', messageId: 'build-1', hostId: 'claude-code', title: 'Use Bash', detail: 'npm install bullmq',
     kind: 'execute', askedAt: Date.now(), expiresAt: Date.now() + 100_000 }
   let pending = [question]
@@ -5191,7 +5194,7 @@ test('an agent\'s question appears on the turn it is working on and is answered 
 test('an agent\'s own questions are answered with its choices or in the user\'s words', async () => {
   const turn = { id: 'build-2', workspaceId: 'demo', sheetId: null, note: 'Add the retry queue', selection: '[]', changeSummary: '',
     sheetContext: '', buildSpec: '', status: 'delivered', leaseExpiresAt: Date.now() + 600_000, agent: 'claude-code', createdAt: 5,
-    deliveredTo: 'conn', answerAnnotationId: null, threadId: 'build-2', mode: 'build' }
+    deliveredTo: 'conn', answerAnnotationId: null, threadId: 'build-2' }
   const question = { id: 'ask-1', workspaceId: 'demo', messageId: 'build-2', hostId: 'claude-code', title: 'Queue', kind: 'question',
     questions: [
       { question: 'Which queue library?', header: 'Queue', options: [{ label: 'BullMQ', description: 'Redis-backed' }, { label: 'pg-boss' }] },
@@ -5226,7 +5229,7 @@ test('an agent\'s own questions are answered with its choices or in the user\'s 
 })
 
 test('a message goes as written; /plan asks for a plan first, for that message only', async () => {
-  const sent: Array<{ note?: string; mode?: string }> = []
+  const sent: Array<{ note?: string; plan?: boolean }> = []
   await page.route(/\/api\/canvas\/send$/, async route => {
     const body = route.request().postDataJSON()
     sent.push(body)
@@ -5243,15 +5246,16 @@ test('a message goes as written; /plan asks for a plan first, for that message o
   await box.fill('Split checkout into its own system')
   await box.press('Enter')
   await expect.poll(() => sent.length).toBe(1)
-  expect(sent[0]).toMatchObject({ note: 'Split checkout into its own system', mode: 'propose' })
+  expect(sent[0]).toMatchObject({ note: 'Split checkout into its own system', plan: true })
   await expect(inbox.getByRole('button', { name: 'Plan first. Remove' })).toHaveCount(0)
-  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+  await expect(inbox.locator('.ambio-inbox__turn-plan')).toHaveText(['Plan'])
   // The next message is ordinary again: sent exactly as typed, and not labelled.
   await box.fill('Go ahead with that')
   await box.press('Enter')
   await expect.poll(() => sent.length).toBe(2)
-  expect(sent[1]).toMatchObject({ note: 'Go ahead with that', mode: 'build' })
-  await expect(inbox.locator('.ambio-inbox__turn-mode')).toHaveText(['Plan'])
+  expect(sent[1]).toMatchObject({ note: 'Go ahead with that' })
+  expect(sent[1].plan).toBeUndefined()
+  await expect(inbox.locator('.ambio-inbox__turn-plan')).toHaveText(['Plan'])
 })
 
 test(DICTATION_TEST, async () => {
@@ -5637,7 +5641,7 @@ test('an agent reply reads as formatted Markdown, with project files as chips', 
     `**The \`${file}\` entry point**`,
   ].join('\n')
   const reply = { id: 'md-1', workspaceId: 'demo', sheetId: null, note: 'What depends on this?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'md-1', createdAt: 50, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'antigravity', body, createdAt: 51 } }
+    status: 'answered', threadId: 'md-1', createdAt: 50, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'antigravity', body, createdAt: 51 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose')
@@ -5736,7 +5740,7 @@ test('clicking a document file chip in an agent reply opens it in Documents', as
   })
   const reply = {
     id: 'doc-1', workspaceId: 'demo', sheetId: null, note: 'Where is infra documented?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'doc-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null,
+    status: 'answered', threadId: 'doc-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null,
     reply: { agent: 'antigravity', body: 'See `infra/README.md` for deployment notes.', createdAt: 61 },
   }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
@@ -5903,7 +5907,7 @@ test('a growing investigation carousel keeps evidence and navigation in one boun
 })
 
 test('investigation steering uses chat, preserves failed drafts and cannot spill into another case', async () => {
-  const turn={id:'sensor_turn',workspaceId:'demo',sheetId:null,note:'Diagnose sensor reconnect',selection:'[]',changeSummary:'',sheetContext:'',buildSpec:'',status:'delivered',leaseExpiresAt:Date.now()+600_000,agent:'antigravity-cli',createdAt:5,deliveredTo:'client',answerAnnotationId:null,threadId:'sensor_turn',mode:'ask'}
+  const turn={id:'sensor_turn',workspaceId:'demo',sheetId:null,note:'Diagnose sensor reconnect',selection:'[]',changeSummary:'',sheetContext:'',buildSpec:'',status:'delivered',leaseExpiresAt:Date.now()+600_000,agent:'antigravity-cli',createdAt:5,deliveredTo:'client',answerAnnotationId:null,threadId:'sensor_turn'}
   await page.route(/\/api\/canvas\/history\?/,route=>route.fulfill({json:{nextCursor:'',availableCount:0,messages:[turn]}}))
   let fail=true
   const requests: Record<string,unknown>[]=[]
@@ -6068,7 +6072,7 @@ test('a function an agent names opens at its definition; an ambiguous name stays
   await page.route(/\/api\/files\/[^/]+\/source\?/, route => route.fulfill({ json: { fileId, relPath: file, language: 'plaintext', lineCount: 12, content: Array.from({ length: 12 }, (_, i) => `line ${i + 1}`).join('\n') } }))
   const body = 'The knob is dead: `evaluate_scene()` hardcodes `0.1`, and `update` is called twice.'
   const reply = { id: 'sym-1', workspaceId: 'demo', sheetId: null, note: 'Why?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'sym-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'claude-code', body, createdAt: 61 } }
+    status: 'answered', threadId: 'sym-1', createdAt: 60, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'claude-code', body, createdAt: 61 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'The knob is dead' })
@@ -6096,7 +6100,7 @@ test('the editor marks what changed since the commit, whose change it is, and ca
     authors: [{ actor: 'agent', agent: 'codex', goal: 'Fix threshold', lastAt: Date.now() - 4 * 60_000, saves: 2 }],
   } }))
   const reply = { id: 'marks-1', workspaceId: 'demo', sheetId: null, note: 'What changed?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'marks-1', createdAt: 80, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: `Codex changed \`${file}:2\`.`, createdAt: 81 } }
+    status: 'answered', threadId: 'marks-1', createdAt: 80, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: `Codex changed \`${file}:2\`.`, createdAt: 81 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Codex changed' })
@@ -6524,7 +6528,7 @@ test('the editor shows where you are, follows definitions, reloads disk changes 
     return route.fulfill({ json: { symbols: name === 'Canvas' ? [{ id: 'sym_canvas', fileId: 'file_docs', name: 'Canvas', kind: 'class', lineStart: 2, lineEnd: 3, relPath: 'docs/ARCHITECTURE.md' }] : [] } })
   })
   const reply = { id: 'nav-1', workspaceId, sheetId: null, note: 'Where?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'nav-1', createdAt: 90, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: 'See `src/renderer/canvas/AmbioCanvas.tsx:5`.', createdAt: 91 } }
+    status: 'answered', threadId: 'nav-1', createdAt: 90, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: 'See `src/renderer/canvas/AmbioCanvas.tsx:5`.', createdAt: 91 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'See' })
@@ -6604,7 +6608,7 @@ test('unsaved edits survive the editor closing unexpectedly and are offered back
   await page.route(/\/api\/files\/file_canvas\/source\?/, route => route.fulfill({ json: { fileId: 'file_canvas', relPath: 'src/renderer/canvas/AmbioCanvas.tsx', language: 'tsx', lineCount: 1, content: 'const a = 1\n', hash: 'h1', editable: true } }))
   await page.route(/\/api\/files\/[^/]+\/committed\?/, route => route.fulfill({ json: { repository: false, tracked: false, content: '', authors: [] } }))
   const reply = { id: 'draft-1', workspaceId, sheetId: null, note: 'Draft', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'draft-1', createdAt: 95, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: 'Open `src/renderer/canvas/AmbioCanvas.tsx:1`.', createdAt: 96 } }
+    status: 'answered', threadId: 'draft-1', createdAt: 95, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: 'Open `src/renderer/canvas/AmbioCanvas.tsx:1`.', createdAt: 96 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const chip = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'Open' })
@@ -6655,7 +6659,7 @@ test('source opened from a reply can be edited, saved, and never overwrites a ne
     return route.fulfill({ json: source(body.content, `hash-${saves.length + 1}`) })
   })
   const reply = { id: 'edit-1', workspaceId: 'demo', sheetId: null, note: 'Fix it', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-    status: 'answered', mode: 'ask', threadId: 'edit-1', createdAt: 70, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: `The threshold is hardcoded at \`${file}:2\`.`, createdAt: 71 } }
+    status: 'answered', threadId: 'edit-1', createdAt: 70, deliveredTo: null, answerAnnotationId: null, reply: { agent: 'codex', body: `The threshold is hardcoded at \`${file}:2\`.`, createdAt: 71 } }
   await page.route(/\/api\/canvas\/history\?/, route => route.fulfill({ json: { nextCursor: '', availableCount: 1, messages: [reply] } }))
   await page.evaluate(() => window.dispatchEvent(new Event('ambio:open-agent-dispatch')))
   const prose = page.getByRole('complementary', { name: 'Agent inbox' }).locator('.ambio-inbox__reply .ambio-inbox__prose').filter({ hasText: 'The threshold is hardcoded' })

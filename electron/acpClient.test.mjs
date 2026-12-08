@@ -83,36 +83,34 @@ function turn(root, overrides = {}) {
   if (!fs.existsSync(script)) fs.writeFileSync(script, AGENT)
   return {
     workspaceId: 'ws', messageId: 'turn', hostId: 'devin-cli', rootPath: root, revision: 'initial', prompt: 'Claim work order x',
-    launcher: { command: process.execPath, args: [] }, args: [script], threadId: 'thread', mode: 'build',
+    launcher: { command: process.execPath, args: [] }, args: [script], threadId: 'thread', readOnly: false,
     driver: agentDriver('devin-cli'),
     acp: { mcpServers: [{ name: 'ambio', command: 'archd', args: ['mcp-run'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }] },
     ...overrides,
   }
 }
 
-test('a turn\'s mode decides what an ACP agent may do and which of its own modes it runs in', () => {
+test('a read-only turn decides what an ACP agent may do and which of its own modes it runs in', () => {
   const options = [{ optionId: 'yes', kind: 'allow_once' }, { optionId: 'always', kind: 'allow_always' }, { optionId: 'no', kind: 'reject_once' }]
-  // Changing the project's files is a build's alone.
+  // Changing the project's files is refused on a read-only turn.
   for (const kind of ['edit', 'delete', 'move']) {
-    assert.equal(acpPermission('build', kind, options), 'yes')
-    assert.equal(acpPermission('ask', kind, options), 'no')
-    assert.equal(acpPermission('propose', kind, options), 'no')
+    assert.equal(acpPermission(false, kind, options), 'yes')
+    assert.equal(acpPermission(true, kind, options), 'no')
   }
-  // Running commands, looking, and talking to Ambio are allowed in every mode.
+  // Running commands, looking, and talking to Ambio are allowed on every turn.
   for (const kind of ['execute', 'read', 'search', 'fetch', 'think', 'other', undefined]) {
-    assert.equal(acpPermission('ask', kind, options), 'yes')
-    assert.equal(acpPermission('build', kind, options), 'yes')
+    assert.equal(acpPermission(true, kind, options), 'yes')
+    assert.equal(acpPermission(false, kind, options), 'yes')
   }
   // With no fitting answer offered, the request is cancelled, never guessed.
-  assert.equal(acpPermission('ask', 'edit', [{ optionId: 'yes', kind: 'allow_once' }]), undefined)
-  assert.equal(acpPermission('build', 'edit', [{ optionId: 'always', kind: 'allow_always' }]), 'always')
+  assert.equal(acpPermission(true, 'edit', [{ optionId: 'yes', kind: 'allow_once' }]), undefined)
+  assert.equal(acpPermission(false, 'edit', [{ optionId: 'always', kind: 'allow_always' }]), 'always')
 
   const modes = [{ id: 'agent', name: 'Agent' }, { id: 'plan', name: 'Plan' }, { id: 'ask', name: 'Ask' }]
-  assert.equal(acpModeFor('ask', modes), 'ask')
-  assert.equal(acpModeFor('propose', modes), 'plan')
-  assert.equal(acpModeFor('build', modes), 'agent')
-  assert.equal(acpModeFor('propose', [{ id: 'architect', name: 'Architect' }, { id: 'code', name: 'Code' }]), 'architect')
-  assert.equal(acpModeFor('ask', [{ id: 'code', name: 'Code' }]), undefined)
+  assert.equal(acpModeFor(true, modes), 'plan')
+  assert.equal(acpModeFor(false, modes), 'agent')
+  assert.equal(acpModeFor(true, [{ id: 'architect', name: 'Architect' }, { id: 'code', name: 'Code' }]), 'architect')
+  assert.equal(acpModeFor(true, [{ id: 'code', name: 'Code' }]), undefined)
 })
 
 test('an ACP turn hands the agent Ambio\'s tools, records what it does and remembers its session', async t => {
@@ -133,14 +131,14 @@ test('an ACP turn hands the agent Ambio\'s tools, records what it does and remem
   ])
 })
 
-test('a question in an ACP agent runs in its ask mode and is refused when it tries to edit', async t => {
+test('a read-only turn in an ACP agent runs in its plan mode and is refused when it tries to edit', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
-  const started = await runner.start(turn(root, { mode: 'ask' }))
+  const started = await runner.start(turn(root, { readOnly: true }))
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed', run.detail)
   const events = runner.events('ws', run.key).filter(event => event.kind !== 'thinking').map(event => event.text)
-  assert.equal(events[0], 'Mode ask. Tools from ambio@ws.')
+  assert.equal(events[0], 'Mode plan. Tools from ambio@ws.')
   assert.ok(events.some(text => /^Refused · Edit worker\.ts/.test(text)), events.join(' | '))
   assert.equal(events.at(-1), 'Permission no for: Claim work order x')
 })
@@ -179,15 +177,15 @@ test('an ACP agent that cannot start or stops early is a failed run that says wh
   assert.match(early.detail, /stopped early \(max_tokens\)/)
 })
 
-test('an ACP agent is allowed to run commands without anyone being asked, in a build and in a question', async t => {
+test('an ACP agent is allowed to run commands without anyone being asked, on any turn and a read-only one', async t => {
   const root = fixture(t)
   const shell = (command, args, options) => testSpawn(command, args, { ...options, env: { ...options.env, TOOL_KIND: 'execute', TOOL_TITLE: 'Run npm install' } })
-  for (const mode of ['build', 'ask']) {
-    const runner = new DeliveryRunner(path.join(root, `runs-${mode}`), shell)
-    const run = await settled(runner, 'ws', (await runner.start(turn(root, { mode }))).key)
+  for (const readOnly of [false, true]) {
+    const runner = new DeliveryRunner(path.join(root, `runs-${readOnly}`), shell)
+    const run = await settled(runner, 'ws', (await runner.start(turn(root, { readOnly }))).key)
     assert.equal(run.state, 'completed', run.detail)
     const events = runner.events('ws', run.key).map(event => event.text)
-    assert.equal(events.at(-1), 'Permission yes for: Claim work order x', mode)
+    assert.equal(events.at(-1), 'Permission yes for: Claim work order x', String(readOnly))
     assert.ok(!events.some(text => /^Refused|^Not allowed/.test(text)), events.join(' | '))
   }
 })
@@ -233,7 +231,7 @@ function scriptedClient(script, extra = {}) {
   let client
   const reply = (id, result) => setImmediate(() => client.receive(JSON.stringify({ jsonrpc: '2.0', id, result })))
   client = new AcpClient({
-    cwd: '/project', prompt: 'Go', mode: 'build', mcpServers: [], onSession: () => {},
+    cwd: '/project', prompt: 'Go', readOnly: false, mcpServers: [], onSession: () => {},
     onEvent: event => events.push(event), onUsage: usage => usages.push(usage), ...extra,
     send: line => {
       const message = JSON.parse(line)
@@ -310,7 +308,7 @@ test('a unified diff names a new file and keeps three lines of context', () => {
 })
 
 test('Antigravity\'s ACP connection offers Ask me and Full access, its print route none', () => {
-  assert.deepEqual(agentDriver('antigravity-cli', 'acp').access, ['ask', 'full'])
+  assert.deepEqual(agentDriver('antigravity-cli', 'acp').access, ['confirm', 'full'])
   assert.equal(agentDriver('antigravity-cli').access, undefined)
   assert.equal(agentDriver('antigravity-cli', 'print').access, undefined)
 })

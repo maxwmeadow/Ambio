@@ -8,7 +8,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore } from '../store/graphStore'
 import { useSheetStore, refreshInbox, cancelInboxMessage, deleteInboxConversation, type CanvasMessage } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderMode, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
+import { canvasReference, referenceLines, referenceTarget, messageReferences, inboxStatus, WORK_ORDER_STAGES, turnLabel, type WorkOrderStage, conversations, conversationStageCounts, requestText, turnRequest } from './inboxModel'
 import { SheetComparison } from './SheetComparison'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
@@ -152,7 +152,6 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // Every turn is just the request; /plan asks for a plan first, for the next message only (DECISIONS 2026-11-23).
   const [planNext, setPlanNext] = useState(false)
   const [worktreeNext, setWorktreeNext] = useState(false)
-  const mode: WorkOrderMode = planNext ? 'propose' : 'build'
   const [pickerOpen, setPickerOpen] = useState(false)
   // The / menu: the highlighted row, and whether Escape put it away for this command.
   const [commandIndex, setCommandIndex] = useState(0)
@@ -463,7 +462,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
-  const worktreeOffered = !!runHost && canWorktree && !currentThreadId && mode === 'build' && !locked
+  const worktreeOffered = !!runHost && canWorktree && !currentThreadId && !planNext && !locked
   const where = worktreeOffered && worktreeNext ? 'worktree' : 'here'
   useLayoutEffect(() => { setWorktreeNext(false) }, [graph.workspaceId, currentThreadId])
   const snapshot = transcript.snapshot
@@ -593,35 +592,35 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const teamAccess = () => Object.fromEntries([...new Set([...(chosenTeam?.lead ?? []), ...(chosenTeam?.roles.flatMap(role => role.candidates) ?? [])].map(member => member.client))]
     .flatMap(client => { const level = rememberedAccess(client); return level ? [[client, level] as const] : [] }))
   const chatDraft = (): ChatTurnDraft => ({
-    conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), mode,
+    conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), plan: planNext,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
     thinking: (chosenTeam && !chatCurrent ? teamLeader?.thinking : agentModel.thinking) || undefined,
     ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
   })
-  const deliveryText = (text: string, requestMode: WorkOrderMode, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
+  const deliveryText = (text: string, plan: boolean, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
+    // Codex's /review reads and reports; it is never a /plan turn, and Codex runs it read-only.
     const codexReview = codexTransport === 'app-server' && text === '/review'
-    const mode = codexReview ? 'ask' : requestMode
     const note = codexReview ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : text
-    return { note, mode, codexReview, command: codexReview ? undefined : commandCall(text, agentCommands) ?? undefined }
+    return { note, plan: plan && !codexReview, codexReview, command: codexReview ? undefined : commandCall(text, agentCommands) ?? undefined }
   }
   const deliveryDraft = (text: string, active = false): DeliveryTurnDraft => {
     const id = crypto.randomUUID()
     const hostId = active ? openRun?.hostId : runHost?.id
     const transport = hostId === 'codex' ? active ? openRun?.codexTransport ?? 'exec' : selectedCodexTransport : undefined
-    return { id, ...deliveryText(text, mode, transport), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
+    return { id, ...deliveryText(text, planNext, transport), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
       model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam && !current ? teamLeader?.model : agentModel.value) || undefined,
       thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam && !current ? teamLeader?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
       codexTransport: transport, ...(chosenTeam && !active && !current ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}) }
   }
-  const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, mode: draft.mode })
+  const saveDelivery = (draft: DeliveryTurnDraft) => sheet.send(graph.workspaceId, draft.note, draft.selection, draft.sheetId, draft.id, draft.codeFitFileIds, { threadId: draft.threadId, plan: !!draft.plan })
   const launchDelivery = (draft: DeliveryTurnDraft, reportFailure = false) => delivery.deliver(draft.id, draft.hostId, draft.model, draft.where,
     { thinking: draft.thinking, access: draft.access, codexTransport: draft.codexTransport, codexReview: draft.codexReview, command: draft.command, ...(draft.team ? { team: draft.team, ...(draft.teamAccess ? { teamAccess: draft.teamAccess } : {}) } : {}) }, reportFailure)
   const showStarting = (draft: DeliveryTurnDraft) => {
     if (!draft.hostId) return
     delivery.setNotice('')
     setLaunching({ hostId: draft.hostId, message: { id: draft.id, workspaceId: graph.workspaceId, threadId: draft.threadId,
-      note: draft.note, mode: draft.mode, selection: JSON.stringify(draft.selection), sheetId: draft.sheetId,
+      note: draft.note, plan: !!draft.plan, selection: JSON.stringify(draft.selection), sheetId: draft.sheetId,
       deliveryMode: 'addressed', status: 'queued', createdAt: Date.now(), changeSummary: '', sheetContext: '', buildSpec: '',
       deliveredTo: null, answerAnnotationId: null } })
   }
@@ -819,7 +818,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     if (inProgress && currentThreadId) {
       const draft = !toChat && openRun ? deliveryDraft(note.trim(), true) : undefined
       const item: QueuedAgentMessage = draft && openRun
-        ? { kind: 'delivery', id: draft.id, threadId: currentThreadId, afterRun: openRun.key, draft, mode }
+        ? { kind: 'delivery', id: draft.id, threadId: currentThreadId, afterRun: openRun.key, draft, plan: planNext }
         : { kind: 'chat', id: crypto.randomUUID(), threadId: currentThreadId, draft: chatDraft() }
       if (changeQueue(items => [...items, item])) { clearDraft(); setError(null); setPickerOpen(false) }
       return
@@ -921,7 +920,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           return <article key={`${graph.workspaceId}:${message.id}`} className="ambio-inbox__message">
           {/* Results going back to the lead show in their task rows, not again as the lead's prompt. */}
           {shownRows[index]?.before}
-          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).mode) && <span className="ambio-inbox__turn-mode" data-mode={turnRequest(message).mode}>{turnLabel(turnRequest(message).mode)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
+          {!isTeamWake(turnRequest(message).text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(turnRequest(message).plan) && <span className="ambio-inbox__turn-plan">{turnLabel(turnRequest(message).plan)}</span>}{message.status === 'answered' && message.review?.decision === 'accepted' && <span className="ambio-inbox__turn-state" data-state="accepted">Accepted</span>}<time title={new Date(message.createdAt).toLocaleString()} dateTime={new Date(message.createdAt).toISOString()}>{new Date(message.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time></span><p>{turnRequest(message).text}</p>{chips(messageReferences(message.selection))}
             {message.sheetId && <button type="button" className="ambio-inbox__message-sheet" disabled={locked} onClick={() => attachSheet(message.sheetId)} title="Attach the current sheet to a new message"><InboxIcon name="sheet" size={14} /><span>{message.sentSheetName || sheet.sheets.find(item => item.id === message.sheetId)?.name || 'Attached sheet'}{message.sentSheetRevision ? `, sent r${message.sentSheetRevision}` : ''}</span><InboxIcon name="chevron" size={12} /></button>}
           </div>}
           {(() => {
@@ -964,7 +963,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
                 if (!next || !changeQueue(items => items.map(queued => {
                   if (queued.id !== item.id) return queued
                   if (queued.kind === 'chat') return { ...queued, draft: { ...queued.draft, text: next } }
-                  return { ...queued, draft: { ...queued.draft, ...deliveryText(next, queued.mode, queued.draft.codexTransport) } }
+                  return { ...queued, draft: { ...queued.draft, ...deliveryText(next, queued.plan, queued.draft.codexTransport) } }
                 }))) return
                 setEditingQueued(null)
               }}>

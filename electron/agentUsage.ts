@@ -77,7 +77,7 @@ async function antigravityUsage(launcher: Launcher): Promise<Omit<ClientUsage, '
 function codexUsage(launcher: Launcher): Promise<Omit<ClientUsage, 'hostId' | 'label'>> {
   return new Promise(resolve => {
     const child = spawn(launcher.command, [...launcher.args, 'app-server'], { cwd: tmpdir(), env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', mode: 'ask', send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
+    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', readOnly: true, send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
     let done = false, buffer = ''
     const decoder = new StringDecoder('utf8')
     const finish = (usage: Omit<ClientUsage, 'hostId' | 'label'>) => { if (done) return; done = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(usage) }
@@ -106,7 +106,7 @@ function acpUsage(launcher: Launcher, args: string[], name: string): Promise<Omi
     const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
     let done = false, buffer = '', commands: string[] = []
     const decoder = new StringDecoder('utf8')
-    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list.map(command => command.name) } })
+    const client = new AcpClient({ cwd, prompt: '', readOnly: true, mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list.map(command => command.name) } })
     const elsewhere = USAGE_ELSEWHERE[name] ?? 'This client gives no usage numbers here.'
     const finish = (usage: Omit<ClientUsage, 'hostId' | 'label'>) => { if (done) return; done = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(usage) }
     const failed = () => finish({ state: 'none', windows: [], note: elsewhere })

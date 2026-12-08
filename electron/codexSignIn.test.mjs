@@ -189,7 +189,7 @@ test('signs out saved accounts and refuses sign-out during a turn or for an envi
 test('marks native structured auth failures and the terminal Exec failure', async () => {
   const events = []
   const client = new CodexAppServer({
-    cwd: tmpdir(), mode: 'build', prompt: 'Reply OK.', onSession() {}, onEvent: event => events.push(event),
+    cwd: tmpdir(), readOnly: false, prompt: 'Reply OK.', onSession() {}, onEvent: event => events.push(event),
     send(line) {
       const request = JSON.parse(line)
       const reply = result => client.receive(JSON.stringify({ id: request.id, result }))

@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { appWindow } from './appWindow'
 
 // A long Recently opened list in a small window: the launcher scrolls, a
 // bottom row's menu stays on screen, and opening it never moves the page.
@@ -25,7 +26,7 @@ test('keeps the recent project list and its menus inside a small window', async 
   try {
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
     await app.evaluate(({ BrowserWindow, ipcMain }) => {
@@ -115,7 +116,7 @@ test('does not shift the launcher card horizontally when search results change o
   try {
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
     await app.evaluate(({ BrowserWindow, ipcMain }) => {

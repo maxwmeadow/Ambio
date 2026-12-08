@@ -1,18 +1,32 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ModelOption } from '../../shared/agentDelivery'
 import { InboxIcon } from './InboxIcon'
+import { modelStorageKey, PREFERENCES_CHANGED, savePreferences, thinkingStorageKey } from '../agentPreferences'
+import { thinkingKey } from '../../shared/remote/preferences'
 
 /**
  * Which model an agent runs with, chosen where the message is written.
  *
  * An agent Ambio runs offers the models it publishes (electron/agentModels.ts)
  * plus its own default; Ambio chat offers its service's models. The choice is
- * remembered per agent. Agents in other apps pick their model in their app,
+ * remembered per agent, in the host, so the phone starts from it too
+ * (agentPreferences.ts). Agents in other apps pick their model in their app,
  * so nothing is offered for them.
  */
 
-const remembered = (key: string): string | null => { try { return localStorage.getItem(`ambio:model:${key}`) } catch { return null } }
-const remember = (key: string, model: string) => { try { localStorage.setItem(`ambio:model:${key}`, model) } catch { /* kept for this session */ } }
+const read = (storageKey: string): string | null => { try { return localStorage.getItem(storageKey) } catch { return null } }
+const write = (storageKey: string, value: string) => { try { localStorage.setItem(storageKey, value) } catch { /* kept for this session */ } }
+const rememberedModel = (agent: string) => read(modelStorageKey(agent))
+const rememberedThinking = (agent: string, model: string) => read(thinkingStorageKey(agent, model))
+/** '' is the agent's own default, which the host keeps as no choice. */
+function rememberModel(agent: string, model: string) {
+  write(modelStorageKey(agent), model)
+  savePreferences({ models: { [agent]: model || null } })
+}
+function rememberThinking(agent: string, model: string, level: string) {
+  write(thinkingStorageKey(agent, model), level)
+  if (model) savePreferences({ thinking: { [thinkingKey(agent, model)]: level } })
+}
 
 const lists = new Map<string, Promise<ModelOption[]>>()
 function hostModels(hostId: string): Promise<ModelOption[]> {
@@ -69,6 +83,12 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState('')
   const [, setVersion] = useState(0)
+  // A choice made in another window or on the phone shows here at once.
+  useEffect(() => {
+    const changed = () => setVersion(version => version + 1)
+    window.addEventListener(PREFERENCES_CHANGED, changed)
+    return () => window.removeEventListener(PREFERENCES_CHANGED, changed)
+  }, [])
   const [choice, setChoice] = useState<{ context: string; value: string }>()
   const [thought, setThought] = useState<{ context: string; value: string }>()
   const identity = `${key}:${context}`
@@ -101,7 +121,7 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
     finally { setRefreshing(false) }
   }
   const options = chatOptions ?? found
-  const saved = key ? remembered(key) : null
+  const saved = key ? rememberedModel(key) : null
   const normalize = (id: string | null | undefined) => options.find(option => option.id === id || option.aliases?.includes(id ?? ''))?.id
   const explicit = choice?.context === identity ? choice.value : undefined
   const chosen = chatOptions || (antigravity && explicit) ? normalize(explicit) : explicit
@@ -111,15 +131,15 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const selected = options.find(option => option.id === value)
   const thoughtIdentity = `${identity}:${value}`
   const aliasThinking = selected?.thinkingLevels?.find(level => [current, saved].includes(`${selected.id}-${level.id}`))?.id
-  const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? remembered(`${key}:thinking:${value}`) ?? aliasThinking ?? selected?.defaultThinking
+  const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? rememberedThinking(key, value) ?? aliasThinking ?? selected?.defaultThinking
   return {
     options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
     ...(antigravity ? { refresh, refreshing, refreshError } : {}),
-    set: model => { if (key) { remember(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
+    set: model => { if (key) { rememberModel(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
     thinking: selected?.thinkingLevels?.some(level => level.id === thinking) ? thinking : selected?.defaultThinking,
     thinkingLevels: selected?.thinkingLevels,
     defaultThinking: selected?.defaultThinking,
-    setThinking: level => { remember(`${key}:thinking:${value}`, level); setThought({ context: thoughtIdentity, value: level }) },
+    setThinking: level => { rememberThinking(key, value, level); setThought({ context: thoughtIdentity, value: level }) },
   }
 }
 

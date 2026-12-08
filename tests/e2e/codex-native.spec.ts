@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, setAgentAccess, skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 test('native Codex streams, accepts corrections, stops, resumes, asks permission and runs review', async () => {
   test.setTimeout(90000)
@@ -22,7 +23,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
   const setMode = (mode: string) => fs.writeFileSync(path.join(root, 'codex-fixture-mode.json'), JSON.stringify({ mode }))
   const captured = () => { try { return JSON.parse(fs.readFileSync(path.join(root, 'captured-codex.json'), 'utf8')) } catch { return {} } }
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1280, height: 1000 }); await skipAgentGuides(page)
     const orders: any[] = []
     let releaseFirstSave!: () => void
@@ -168,7 +169,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     // The message box offers no Codex-only options.
     await expect(inbox.locator('.ambio-inbox__codex-options')).toHaveCount(0)
     // The qualified fixture version adds Auto to the shared access levels.
-    expect(await setAgentAccess(inbox, 'Codex CLI', 'Ask me')).toEqual(['ask', 'auto', 'full'])
+    expect(await setAgentAccess(inbox, 'Codex CLI', 'Ask me')).toEqual(['confirm', 'auto', 'full'])
     await composer.fill('Run the check'); await send.click()
     await expect.poll(() => captured().resumed).toBe(true)
     await expect.poll(async () => app.evaluate(() => !!(globalThis as any).codexPermission)).toBe(true)
@@ -234,7 +235,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await composer.fill('Ask me which color to use'); await send.click()
     await expect.poll(async () => app.evaluate(() => (globalThis as any).codexPermission?.kind)).toBe('question')
     const question = await app.evaluate(() => (globalThis as any).codexPermission)
-    expect(question.waitMs).toBe(600000)
+    expect(question.waitMs).toBeUndefined()
     expect(question.messageId).toBe(orders.at(-1).id)
     await page.evaluate(request => { (window as any).__ambioGraphStore.getState().applyDbPatch({ type: 'agent:permission', payload: { ...request, id: 'native-question', askedAt: Date.now(), expiresAt: Date.now() + 600000 } }) }, question)
     const questionCard = inbox.getByRole('form', { name: 'Question: Which color should the fixture use?' })
@@ -258,7 +259,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await inbox.getByRole('button', { name: 'New conversation', exact: true }).click()
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('agent:delivery-hosts')
-      ipcMain.handle('agent:delivery-hosts', () => [{ id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', access: ['ask', 'full'] }])
+      ipcMain.handle('agent:delivery-hosts', () => [{ id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', access: ['confirm', 'full'] }])
     })
     // Reload models the app reopening after its installed CLI was replaced.
     await page.reload()

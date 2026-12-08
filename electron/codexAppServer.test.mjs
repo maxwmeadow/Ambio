@@ -7,7 +7,7 @@ const tick = () => new Promise(resolve => setImmediate(resolve))
 function fixture(t, overrides = {}, handle = () => undefined) {
   const sent = [], events = [], usages = [], sessions = [], ready = []
   const client = new CodexAppServer({
-    cwd: process.cwd(), prompt: 'Claim Ambio request', mode: 'build',
+    cwd: process.cwd(), prompt: 'Claim Ambio request', readOnly: false,
     onEvent: e => events.push(e), onUsage: u => usages.push(u), onSession: id => sessions.push(id), onReady: value => ready.push(value),
     send: line => {
       const message = JSON.parse(line); sent.push(message)
@@ -28,7 +28,7 @@ function fixture(t, overrides = {}, handle = () => undefined) {
 async function running(f) { const outcome = f.client.run(); await tick(); return { outcome } }
 
 test('native launch preserves MCP, model, mapping credential and host identity without exec flags', () => {
-  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', mode: 'build', mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
+  const args = agentDriver('codex').appServerArgs({ hostId: 'codex', readOnly: false, mcp: { command: 'node', args: ['mcp.js'] }, workspaceId: 'workspace', prompt: 'secret prompt', messageId: 'request', model: 'chosen', mapping: { attempt: { id: 'attempt' }, token: 'scoped-token' } })
   assert.equal(args[0], 'app-server')
   assert.ok(args.some(arg => arg.startsWith('mcp_servers={') && arg.includes('"AMBIO_API_TOKEN"="scoped-token"')))
   assert.ok(!args.some(arg => arg.includes('AMBIO_RUN_MESSAGE_ID')))
@@ -40,7 +40,7 @@ test('handshake, native thread configuration and streamed activity retain identi
   const f = fixture(t, { model: 'chosen', approval: 'on-request' })
   const { outcome } = await running(f)
   assert.deepEqual(f.sent.slice(0, 3).map(m => m.method), ['initialize', 'initialized', 'thread/start'])
-  assert.deepEqual(f.sent[2].params, { cwd: process.cwd(), ...codexAppServerPolicy('build', 'on-request', process.platform, 'user', 'codex/0.162.1'), model: 'chosen' })
+  assert.deepEqual(f.sent[2].params, { cwd: process.cwd(), ...codexAppServerPolicy(false, 'on-request', process.platform, 'user', 'codex/0.162.1'), model: 'chosen' })
   assert.deepEqual(f.sessions, ['thread'])
   f.notify('item/agentMessage/delta', { itemId: 'message', delta: 'Hello ' })
   f.notify('item/agentMessage/delta', { itemId: 'message', delta: 'world' })
@@ -80,9 +80,9 @@ test('resume is exact and failure never creates a replacement thread or starts a
 
 test('a /plan turn preserves the platform sandbox and refuses file approval; scoped command approvals expire', async t => {
   let signal, answer
-  const f = fixture(t, { mode: 'propose', approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
+  const f = fixture(t, { readOnly: true, approve: async (_question, abort) => { signal = abort; return new Promise(resolve => { answer = resolve }) } })
   const { outcome } = await running(f)
-  assert.equal(f.sent.find(m => m.method === 'thread/start').params.sandbox, codexSandbox('ask'))
+  assert.equal(f.sent.find(m => m.method === 'thread/start').params.sandbox, codexSandbox(true))
   f.request('item/fileChange/requestApproval')
   assert.equal(f.sent.at(-1).result.decision, 'decline')
   f.request('item/commandExecution/requestApproval', { command: 'ls' }, 'command')
@@ -159,19 +159,19 @@ test('each model offers the reasoning efforts it advertises, with its own defaul
 })
 
 test('Ask me and Auto retain sandbox boundaries; unknown versions never gain Auto or Windows fallback access', () => {
-  assert.deepEqual(codexAppServerPolicy('build', 'on-request', 'win32', 'user', 'codex/0.162.1'), { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', config: { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true }, windows: { sandbox: 'unelevated' } } })
-  assert.deepEqual(codexAppServerPolicy('build', 'on-request', 'linux'), { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', config: { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true } } })
-  assert.deepEqual(codexAppServerPolicy('ask', 'never', 'darwin'), { sandbox: 'read-only', approvalPolicy: 'never' })
-  assert.deepEqual(codexAppServerPolicy('ask', 'on-request', 'win32', 'auto_review', 'codex/0.162.1').sandbox, 'read-only')
+  assert.deepEqual(codexAppServerPolicy(false, 'on-request', 'win32', 'user', 'codex/0.162.1'), { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', config: { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true }, windows: { sandbox: 'unelevated' } } })
+  assert.deepEqual(codexAppServerPolicy(false, 'on-request', 'linux'), { sandbox: 'workspace-write', approvalPolicy: 'on-request', approvalsReviewer: 'user', config: { sandbox_workspace_write: { network_access: false, exclude_tmpdir_env_var: true, exclude_slash_tmp: true } } })
+  assert.deepEqual(codexAppServerPolicy(true, 'never', 'darwin'), { sandbox: 'read-only', approvalPolicy: 'never' })
+  assert.deepEqual(codexAppServerPolicy(true, 'on-request', 'win32', 'auto_review', 'codex/0.162.1').sandbox, 'read-only')
   for (const version of ['codex/0.162.0', 'codex/0.99.999', 'codex/0.162.1-beta', 'unknown', 'codex/0.162', 'codex/00.162.1', 'codex/0.162.2-alpha-foo.01', 'codex/0.162.1oops']) {
-    assert.deepEqual(codexAccessLevels(version), ['ask', 'full'])
-    assert.throws(() => codexAppServerPolicy('build', 'on-request', 'win32', 'user', version), /not been qualified/)
+    assert.deepEqual(codexAccessLevels(version), ['confirm', 'full'])
+    assert.throws(() => codexAppServerPolicy(false, 'on-request', 'win32', 'user', version), /not been qualified/)
   }
   assert.equal(codexServerVersion('Codex Desktop/0.162.1 (Windows; ambio)'), '0.162.1')
-  assert.deepEqual(codexAccessLevels('codex/0.162.1'), ['ask', 'auto', 'full'])
+  assert.deepEqual(codexAccessLevels('codex/0.162.1'), ['confirm', 'auto', 'full'])
   for (const version of ['0.162.1+build.2', '0.162.2', '0.162.10', '0.163.0', '0.163.0-beta.1', '0.200.0', '1.0.0', '99.0.0']) {
-    assert.deepEqual(codexAccessLevels(`codex/${version}`), ['ask', 'auto', 'full'])
-    assert.equal(codexAppServerPolicy('build', 'on-request', 'win32', 'auto_review', `codex/${version}`).sandbox, 'workspace-write')
+    assert.deepEqual(codexAccessLevels(`codex/${version}`), ['confirm', 'auto', 'full'])
+    assert.equal(codexAppServerPolicy(false, 'on-request', 'win32', 'auto_review', `codex/${version}`).sandbox, 'workspace-write')
   }
 })
 

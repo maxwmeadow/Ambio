@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { appWindow } from './appWindow'
 
 test('packaged snapshot reader preserves complete data and cancels failed large reads', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-snapshot-'))
@@ -12,7 +13,7 @@ test('packaged snapshot reader preserves complete data and cancels failed large 
   try {
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json: [] }))
     const url = new URL(page.url()); url.searchParams.delete('home'); await page.goto(url.toString())

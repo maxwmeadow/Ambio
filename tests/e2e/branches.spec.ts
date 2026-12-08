@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { skipAgentGuides } from './agentGuides'
 import { canvasViewportSettled } from './canvasComponentCounts'
+import { appWindow } from './appWindow'
 
 // The branch chip, its Checkouts popover and collision marks on systems
 // (docs/GIT_AND_PROJECT_SHAPES.md "The experience"), against the fixture
@@ -112,7 +113,7 @@ async function launch(checkouts: unknown) {
     args: ['.'],
     env: { ...env, AMBIO_E2E: '1', AMBIO_E2E_ROOT: root, HOME: e2eHome, USERPROFILE: e2eHome, APPDATA: join(e2eHome, 'AppData', 'Roaming'), LOCALAPPDATA: join(e2eHome, 'AppData', 'Local') },
   })
-  page = await app.firstWindow()
+  page = await appWindow(app)
   await skipAgentGuides(page)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {

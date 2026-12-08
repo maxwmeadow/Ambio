@@ -603,6 +603,146 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
+The **host core** (`host/`) owns conversations for every client
+(docs/REMOTE_AND_MOBILE_PLAN.md §7.3). It imports nothing from Electron,
+directly or indirectly (`host/boundary.test.mjs`), so it can move into its own
+process later. `HostStore` (`host/store/`) is one SQLite database through
+`node:sqlite`. It holds each conversation's committed changes, numbered by a
+per-conversation `rev`, in a bounded replay window. It also holds the
+conversation's current state in tables (summary, turns, items, open
+attention), command receipts keyed by principal and request id, and the
+outbox. `ConversationService` passes every command, engine report and effect
+result to the pure deciders in `host/conversations/decide.ts`, then commits
+what they return in one transaction, with the receipt and any new effects.
+Because the deciders do no I/O and the store is synchronous, commands never
+interleave. `EffectWorker` (`host/effects/`) runs effects one at a time per
+conversation and reports each result back through the service. On startup it
+retires effects that touch an agent and were cut off: a launch that may have
+reached the agent ends its turn as `unknown`, and is never sent again. It
+reruns other cut-off effects under their idempotency keys, and ends turns
+whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
+which returns the changes since a cursor, or a snapshot when the cursor is
+outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
+the same state as the store's snapshot, and a test checks it. A turn that did
+not start ends with its reason as `failure`, like a run's own; `detail` is only
+what the host inferred (`unknown`, stopped before starting). Once the agent
+starts, `turn.launched` records the folder it works in (`TurnState.rootPath`),
+so the phone shortens the project's paths as the desktop does.
+
+Electron main opens the host at startup (`electron/remoteHost.ts`, store in
+`~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
+`DeliveryEngine` (`host/engines/`) carries out a host turn as an ordinary
+Ambio turn: it saves the request to archd with `canvas/send` (the message id
+is the turn id, the thread id the conversation id, so a new conversation's
+first turn shares its id) and starts it with main's `deliver`, so the desktop
+inbox shows it like any other. The delivery runner tells the engine when a
+run changes (`DeliveryRunner.changed`); the engine reports new or changed
+events as items and the run's end as the turn's end. While a host turn runs,
+the engine reads archd's permission desk each second: a request for that turn
+opens attention, and the desk's `resolved` list says how one answered at the
+desktop ended. A decision from a device reaches the desk with `decidedBy`.
+A request has no deadline (DECISIONS 2026-12-06, D7): archd sends the
+response's status at once and a space every 30 seconds until someone answers,
+the turn is stopped or the turn ends, so no client's idle timeout ends the
+wait. Only an asker that passes `waitMs` gets a deadline (`expiresAt`).
+
+Every conversation is ingested, not only those a device started. A run whose
+turn the host does not have (the desktop's composer, a team, a resume, or a
+desktop reply into a phone conversation) is *observed*: the engine reads the
+request from archd (`/api/canvas/message`) and reports `engine.observed`,
+which starts the turn, and creates its conversation when the host has none,
+with the access level the run recorded and the route's effective capability.
+Setup mapping and runs whose message archd no longer has are skipped. Ingest is
+idempotent: a known turn is not observed again and an unchanged item commits
+nothing, and a run's reports commit in one transaction
+(`ConversationService.reportAll`). On startup `HostRuntime` calls `settle()`
+before the effect worker's recovery, so a turn whose run ended while the host
+was away ends with its real outcome rather than as interrupted, then reads the
+runs of recent days: the last 14 days the first time, afterwards from a day
+before the previous read (`ingest.delivery.since` in `meta`). The end of a turn
+that is no longer current (a later turn started beside it) is recorded without
+changing the conversation's standing.
+
+`ChatEngine` (`host/engines/chatEngine.ts`) does the same for Ambio chat from
+AgentChat's snapshots (`ChatManagerOptions.snapshotted`, called whenever the
+renderer or AgentChat's monitor takes one, and after a stop). The conversation
+is `chat:<id>`, each message the person sent is a turn with that message's id,
+and the agent's parts after it are items; text is an item once its message is
+complete. A live snapshot's approvals and questions open attention, and stop,
+decide and answer on a chat conversation go to AgentChat
+(`HostRuntime` routes effects by conversation). A device cannot send into a
+chat conversation yet; the decider refuses it (`unavailable`).
+
+Each route declares what each access level really lets an agent do
+(`ROUTES` in `src/shared/remote/routes.ts`, plan §4.2). Routes that cannot hold
+an agent to a lower level (Copilot, Cursor, Grok, Devin, Muse, Antigravity
+print) count as full access; `routes.list` offers them to a device only with
+the full ceiling, and only agents this computer can run.
+
+Remote access (Settings, Devices) starts `RemoteGateway`
+(`host/remote/gateway.ts`), a WebSocket server on the computer's Tailscale
+addresses only (port 7750 when free). The host's Ed25519 key is sealed with
+the system keychain (`safeStorage`'s async calls) and pinned by the phone at
+pairing; a one-time QR secret (five minutes) and the device's own signature
+pair it, and the device signs a fresh challenge on every connection. Each
+request goes through `RemoteCommands` (`host/remote/commands.ts`), which
+checks the device's grants (projects, converse, approve, and a ceiling on
+what an agent it starts may do, `host/policy/`) against the route's effective
+capability, runs it, and appends it to the audit log
+(`~/.ambio/remote/audit-YYYY-MM-DD.jsonl`, kept 90 days). Commands and stored
+reads answer at once; reads that ask the computer (`ComputerReads`: an agent's
+models for `routes.list`, and `review.open` and `review.file`) answer with a
+promise the gateway awaits. `routes.list` gives each agent a device may start
+with the desktop's models and only the access levels within its limit.
+`review.open` (`host/remote/review.ts`) reads a conversation's net change
+from `ChangeHistory.conversation` and the map's claims and the agents' notes
+for the same span from archd's `/api/history/map`; `review.file` sends one
+file's diff as hunks (`src/shared/lineDiff.ts`), never both versions. A
+conversation's summary carries `waiting` (open permission requests and
+questions, committed as a patch with every attention change) and the title the
+desktop keeps for it (`ConversationTitles`, read by the delivery engine), so
+lists need not open conversations; `src/shared/remote/inbox.ts` sorts and words
+them for every client. Removing a device
+closes its connections at once. The phone uses the shared client runtime
+(`src/shared/remote/client/`), which reconnects with backoff, resubscribes
+from its cursors and never resends a command by itself.
+
+The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
+in the cloud; it is not part of the desktop package. It bundles code from
+`src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that
+code's packages from `mobile/node_modules`), and
+`src/shared/remote/portable.test.mjs` keeps every shared module it imports free
+of Node, DOM, Electron and package imports. It uses Expo Router
+(`mobile/src/app/`): pairing by QR (`pair.tsx`); home (`index.tsx`: the
+computer's status, then what needs you from any project, then each project
+with its conversations and a button to start one there, and a message box that
+opens a new chat); the computer (`machine.tsx`: projects, agents, what the phone
+may do, forget); and one screen for a chat, new or open (`ui/ChatScreen.tsx`,
+behind `new.tsx` and `conversation/`): a new conversation is a chat with no turns
+whose first message creates it, an open one shows its turns, approvals,
+questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
+from `review.open`), with Review and New conversation in the native header
+menu. The review (`review/`) shows architecture claims, the agents' notes, files
+and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
+a box with the agent and model, the access level, Plan first and a worktree of
+its own inside it; it offers every agent `routes.list` returns, and choosing
+another agent in an open conversation starts a new one, since a conversation
+continues with its agent. The choices start from the person's **agent
+preferences** (`src/shared/remote/preferences.ts`, `turnChoice.ts`), which the
+host keeps (`host/preferences/agentPreferences.ts`, one meta value) and serves
+through `preferences.get` and `preferences.set`: a device may not remember a
+level above its limit. The desktop mirrors them into localStorage, where its
+access and model menus read them (`src/renderer/agentPreferences.ts`, the
+`agent:preferences` IPC), importing what it remembered the first time the host
+has none; no level is preselected anywhere, and with none remembered the phone
+asks before sending. Agent replies render as Markdown
+(`ui/Markdown.tsx`): micromark and GFM parse, and the rules are the desktop's
+own (`src/shared/agentMessageFormat.ts`, `codeReference.ts`,
+`symbolReference.ts`). The device key and the
+pinned host stay in the Keychain; Ed25519 and HMAC are pure JavaScript
+(`@noble`, `mobile/src/remote/platform.ts`). The plan is
+[REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md).
+
 Packaging builds the daemon, both MCP bundles, the runtime adapters, OpenCode
 and dictation before invoking electron-builder. The app archive contains the
 compiled main, preload and renderer bundles plus production dependencies.
@@ -1226,7 +1366,13 @@ and model-service sources; bounded requests and generation guards retain the
 catalog and expose errors without letting late results overwrite newer scans.
 
 **Conversations** (`db/inbox.go`, `SendToAgentDialog.tsx`, `inboxModel.ts`):
-a request is a turn in a thread (`canvas_outbox.thread_id`, `mode`).
+a request is a turn in a thread (`canvas_outbox.thread_id`); `canvas_outbox.plan`
+marks one sent with /plan (schema 23 replaced the old `mode` column). Below
+archd nothing keeps a turn kind: drivers get `DriverTurn.readOnly`, true for a
+/plan turn, Codex's /review and Ambio's own probes, and Ambio chat picks
+`ambio-plan` or `ambio-build` from the same flag. The lowest access level is
+`confirm` (shown as Ask me); the routes table in `src/shared/remote/routes.ts`
+maps each client and level to what it can actually do, for the host and the phone.
 Built-in conversations used `chat:<native session ID>` for the work orders of
 their older Build turns; `db.EnqueueCanvasMessage` allows an addressed one to
 start that reserved thread. Chat turns now go to the chat directly
@@ -1288,7 +1434,7 @@ holds both kinds of waiting request: permission (allow or deny) and the
 agent's own questions (answered with choices or the user's words; Claude's
 AskUserQuestion through the SDK's `canUseTool` callback, answered in
 `updatedInput.answers` at every access level, and Codex's `item/tool/requestUserInput` through its runner callback).
-Codex questions wait ten minutes, map text-keyed desk answers back to provider
+Codex questions wait until answered, map text-keyed desk answers back to provider
 question IDs, and refuse unanswered or cancelled requests with a request error
 rather than a fabricated answer. The runner releases a turn's waiting requests when that turn
 closes (`/api/agent/permission/cancel`), so no card outlives its turn on any
@@ -1375,8 +1521,14 @@ its header only when the newest activity is over a minute old and no step is
 running, waiting, or streaming. Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
-renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambio chat parts become
-`WorkItem`s that stream into the reply card while the agent works, then fold into a "Worked for …"
+renders through `AgentTurn.tsx` (DECISIONS 2026-11-06), and on the phone through `mobile/src/ui/TurnView.tsx`.
+Both take every word from `src/shared/turnPresentation.ts` (with `src/shared/agentActivity.ts`), so a turn
+reads the same in both places: delivery events, Ambio chat parts and host turn items become the same
+`WorkItem`s; `stepView` words each step; `turnWork` drops the streamed answer, a printed-then-reported
+error and the error the ending already says; `turnEnding` gives the one sentence under a turn that ended
+without an answer. Its reason is the run's `failure` (`AgentFailure`), which the runner now records for
+every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
+status note and is not shown as a reason. Work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
 opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active
@@ -2122,7 +2274,8 @@ CI (`.github/workflows/ci.yml`) runs type and license checks on Linux, and
 daemon vet/tests, JS units, app builds and chat integration on Linux, macOS and
 Windows. Linux runs the Go tests with the race detector and the live debuggers.
 macOS and Windows each exercise the native terminal and clipboard. Linux builds
-the app and daemon once for MCP, chat and the four Playwright shards.
+the app and daemon once for MCP, chat and the four Playwright shards, and
+typechecks and bundles the mobile app for iOS.
 
 Every push to `main` and manual run checks everything. A renderer-only or
 Playwright-only PR still runs the app suites with a real daemon build and skips

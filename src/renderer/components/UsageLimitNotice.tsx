@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { resetWords, type AgentFailure } from '../../shared/agentFailure'
+import type { AgentFailure } from '../../shared/agentFailure'
+import { usageLimitWords } from '../../shared/turnPresentation'
 import type { ResumeEntry, ResumeState } from '../../shared/agentResume'
 
 // One subscription for every turn on screen: many turns, one IPC listener.
@@ -29,17 +30,6 @@ export function useResumeEnabled(): [boolean, (enabled: boolean) => Promise<void
   const [state, setState] = useState(shared)
   useEffect(() => subscribe(setState), [])
   return [state.enabled, enabled => window.ambio.setResumeEnabled(enabled)]
-}
-
-/** What a turn that ran out of usage says, and what will happen next. */
-export function usageLimitWords(agent: string, failure: AgentFailure, entry: ResumeEntry | undefined): string {
-  const when = resetWords(entry?.resetAt ?? failure.resetAt)
-  if (entry?.state === 'scheduled') {
-    return when ? `${agent} is out of usage. It resets at ${when}; Ambio will continue then.`
-      : `${agent} is out of usage. Ambio will continue once it resets.`
-  }
-  if (entry?.state === 'gave-up') return `${agent} is out of usage, and it has not reset in a day.`
-  return when ? `${agent} is out of usage. It resets at ${when}.` : `${agent} is out of usage.`
 }
 
 /**

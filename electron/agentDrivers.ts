@@ -28,8 +28,6 @@ import { commandReadTargets, nativeFileTargets, patchFileTargets } from './agent
  * own working memory.
  */
 
-export type TurnMode = 'ask' | 'propose' | 'build'
-
 export interface DriverLauncher { command: string; args: string[]; bundledNode?: boolean }
 
 /**
@@ -47,7 +45,8 @@ export interface DriverTurn {
   threadId?: string
   /** The project folder the run starts in. */
   cwd?: string
-  mode: TurnMode
+  /** The agent may not change files: a /plan turn, Codex's /review, or a probe that only asks the agent what it offers. */
+  readOnly: boolean
   mcp: DriverLauncher
   /**
    * Ambio tools (the MCP servers the person added in Ambio), when they have
@@ -131,12 +130,12 @@ export interface AgentDriver {
   /** The access levels this host can be run at (DriverTurn.access); unset is full access only. */
   access?: AgentAccess[]
   /** Check local prerequisites before spawning, without widening permissions. */
-  preflight?(mode: TurnMode, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void
+  preflight?(readOnly: boolean, env: NodeJS.ProcessEnv, platform: NodeJS.Platform): void
   plan(turn: DriverTurn): DriverPlan
   read(line: string): DriverOutput
   readMessage?: typeof readClaudeMessage
   /** What a line of the host's error output means, for hosts that explain a failed turn there. */
-  readError?(line: string, mode: TurnMode): DriverOutput
+  readError?(line: string, readOnly: boolean): DriverOutput
   /**
    * Follows what the host records of a session outside its output, for hosts
    * whose output leaves work out. Started once the session is known; returns
@@ -262,8 +261,8 @@ function toolTarget(input: unknown): string {
 // their keyboard to approve a step, and a refused step ends the turn. A turn
 // is not told what kind of work it is (DECISIONS 2026-11-23): the agent works
 // out from the request whether to answer, plan or change code, at the access
-// level the person chose where the agent offers levels. A /plan turn (mode
-// 'propose') may run any command (searching, listing, tests) but has its
+// level the person chose where the agent offers levels. A read-only turn (/plan,
+// Codex's /review) may run any command (searching, listing, tests) but has its
 // file-editing tools switched off where the agent can do that, and is told to
 // plan without changing anything. Each destination's guide says what this
 // means for it.
@@ -366,7 +365,7 @@ const claudeCode: AgentDriver = {
   startProtocol: startClaudeSdk,
   readMessage: readClaudeMessage,
   sessionTitle: (sessionId, env) => claudeSessionTitle(sessionId, env),
-  access: ['ask', 'edits', 'auto', 'full'],
+  access: ['confirm', 'edits', 'auto', 'full'],
   plan(turn) {
     // Name a new session before launch so an early Stop retains its ID.
     const sessionId = turn.resume ? undefined : randomUUID()
@@ -494,7 +493,7 @@ const codex: AgentDriver = {
   resumable: true,
   // Native App Server only; exec conversations keep full access (main.ts refuses the rest).
   // Candidates; main filters Auto using the initialized server's qualified version.
-  access: ['ask', 'auto', 'full'],
+  access: ['confirm', 'auto', 'full'],
   appServerArgs(turn) {
     // Reuse the exact MCP binding/configuration of exec, without its one-shot flags.
     const args = codex.plan(turn).args
@@ -534,8 +533,8 @@ const codex: AgentDriver = {
         // resume` has no --sandbox (codex-cli 0.162), so a continued session is
         // given the same sandbox as a config override.
         ...(turn.resume
-          ? ['-c', `sandbox_mode=${JSON.stringify(codexSandbox(turn.mode))}`]
-          : ['--sandbox', codexSandbox(turn.mode)]),
+          ? ['-c', `sandbox_mode=${JSON.stringify(codexSandbox(turn.readOnly))}`]
+          : ['--sandbox', codexSandbox(turn.readOnly)]),
         '--skip-git-repo-check',
         ...(turn.model ? ['-c', `model=${JSON.stringify(turn.model)}`] : []),
         ...(turn.effort ? ['-c', `model_reasoning_effort=${JSON.stringify(turn.effort)}`] : []),
@@ -589,7 +588,7 @@ const codex: AgentDriver = {
 }
 
 /** Copilot CLI: everything for a turn; every tool but writing files for a /plan turn. */
-const copilotAccess = (turn: DriverTurn): string[] => turn.mode === 'build'
+const copilotAccess = (turn: DriverTurn): string[] => !turn.readOnly
   ? ['--yolo']
   : ['--allow-all-tools', '--allow-all-paths', '--allow-all-urls', '--deny-tool', 'write']
 
@@ -663,7 +662,7 @@ const cursorCli: AgentDriver = {
         // Without --force Cursor only proposes changes; ask and plan are its
         // read-only modes. The mode is given on every turn: a resumed chat
         // otherwise keeps the one it was last in.
-        ...(turn.mode === 'build' ? ['--force'] : ['--mode', turn.mode === 'ask' ? 'ask' : 'plan']),
+        ...(turn.readOnly ? ['--mode', 'plan'] : ['--force']),
         ...modelFlag(turn),
         turn.prompt,
       ],
@@ -843,8 +842,8 @@ const DRIVERS: Record<string, AgentDriver> = {
   'cursor-cli': cursorCli,
   grok: {
     resumable: true, acp: true, acpAuthentication: 'grok',
-    preflight(mode, env, platform) {
-      if (mode === 'build') return
+    preflight(readOnly, env, platform) {
+      if (!readOnly) return
       // Native Windows builds can start ACP even with the sandbox disabled.
       if (platform === 'win32') throw new Error('Grok’s read-only sandbox is unavailable on Windows. Choose another agent for /plan or guided setup mapping.')
       if (platform !== 'linux') return
@@ -854,9 +853,9 @@ const DRIVERS: Record<string, AgentDriver> = {
       })
       if (!found) throw new Error('Grok /plan turns and setup mapping require bubblewrap on Linux. Install bubblewrap (bwrap on PATH), then try again.')
     },
-    plan: turn => ({ args: ['--sandbox', turn.mode === 'build' ? 'off' : 'read-only', 'agent', '--no-leader', ...modelFlag(turn), 'stdio'] }),
-    readError(line, mode) {
-      if (mode !== 'build' && /bwrap.*(?:failed|not found)|could not apply.*sandbox|sandbox could not be applied|Refusing to start.*(?:unprotected|protections missing)/i.test(line)) {
+    plan: turn => ({ args: ['--sandbox', turn.readOnly ? 'read-only' : 'off', 'agent', '--no-leader', ...modelFlag(turn), 'stdio'] }),
+    readError(line, readOnly) {
+      if (readOnly && /bwrap.*(?:failed|not found)|could not apply.*sandbox|sandbox could not be applied|Refusing to start.*(?:unprotected|protections missing)/i.test(line)) {
         return { events: [], startupError: /bwrap|bubblewrap|linux/i.test(line)
           ? 'Grok could not start its read-only sandbox. On Linux, install bubblewrap and enable the user namespaces it needs, then try again.'
           : 'Grok could not start its read-only sandbox. Check the run output or choose another agent for /plan or guided setup mapping.' }
@@ -882,7 +881,7 @@ const DRIVERS: Record<string, AgentDriver> = {
  * conversation; Full access approves them. agy 1.5 has no auto mode of its own
  * (default, accept-edits, plan).
  */
-const antigravityAcp: AgentDriver = { ...acpDriver(['acp']), access: ['ask', 'full'] }
+const antigravityAcp: AgentDriver = { ...acpDriver(['acp']), access: ['confirm', 'full'] }
 
 /** The driver for a host, over the connection its conversation uses when it has more than one. */
 export function agentDriver(hostId: string, transport?: 'acp' | 'print'): AgentDriver | undefined {
@@ -910,10 +909,6 @@ export const DRIVER_CLI_NAMES: Record<string, string[]> = {
  * to read a single source file, so there every turn runs with full access and
  * the plan's instruction - not the sandbox - keeps it from editing.
  */
-export function codexSandbox(mode: string | undefined, platform: NodeJS.Platform = process.platform): 'read-only' | 'danger-full-access' {
-  return mode === 'build' || platform === 'win32' ? 'danger-full-access' : 'read-only'
-}
-
-export function turnMode(value: unknown): TurnMode {
-  return value === 'ask' || value === 'propose' ? value : 'build'
+export function codexSandbox(readOnly: boolean, platform: NodeJS.Platform = process.platform): 'read-only' | 'danger-full-access' {
+  return !readOnly || platform === 'win32' ? 'danger-full-access' : 'read-only'
 }

@@ -1,6 +1,6 @@
 import os from 'node:os'
 import type { DeliveryEvent, DeliveryUsage } from '../src/shared/agentDelivery.ts'
-import { PROSE_MAX, prose, thoughts, type TurnMode } from './agentDrivers.ts'
+import { PROSE_MAX, prose, thoughts } from './agentDrivers.ts'
 import { attachedImagesNote, fileUri, inlineImage } from './attachments.ts'
 import type { Attachment } from '../src/shared/attachments.ts'
 import { commandLine, type AgentCommand, type CommandCall } from '../src/shared/agentCommands.ts'
@@ -40,7 +40,8 @@ export function acpPrompt(text: string, attachments: readonly Attachment[], capa
 export interface AcpTurn {
   cwd: string
   prompt: string
-  mode: TurnMode
+  /** The agent may not change the project (DriverTurn.readOnly). */
+  readOnly: boolean
   mcpServers: AcpMcpServer[]
   /** The agent session an earlier turn of this conversation ran in. */
   resume?: string
@@ -194,16 +195,15 @@ export function acpUsage(usage: any): DeliveryUsage | undefined {
   }
 }
 
-/** The agent's own mode that matches what this turn asks for, if it has one. */
-export function acpModeFor(mode: TurnMode, available: Array<{ id: string; name?: string }>, defaultForAsk = false): string | undefined {
-  const wanted = mode === 'ask' ? /^ask$|question/i : mode === 'propose' ? /plan|architect/i : /^(agent|code|build|default)$/i
+/** The agent's own mode that matches the turn: its plan mode for a read-only turn, else its working mode. */
+export function acpModeFor(readOnly: boolean, available: Array<{ id: string; name?: string }>): string | undefined {
+  const wanted = readOnly ? /plan|architect/i : /^(agent|code|build|default)$/i
   return available.find(item => wanted.test(item.id))?.id ?? available.find(item => wanted.test(item.name ?? ''))?.id
-    ?? (defaultForAsk && mode === 'ask' ? available.find(item => item.id === 'default')?.id : undefined)
 }
 
-/** Which of the offered answers a turn in this mode gives to a permission request. */
-export function acpPermission(mode: TurnMode, kind: string | undefined, options: Array<{ optionId: string; kind?: string }>): string | undefined {
-  const allowed = mode === 'build' || !CHANGES_THE_PROJECT.has(kind ?? 'other')
+/** Which of the offered answers a turn gives to a permission request: a read-only turn refuses changes to the project. */
+export function acpPermission(readOnly: boolean, kind: string | undefined, options: Array<{ optionId: string; kind?: string }>): string | undefined {
+  const allowed = !readOnly || !CHANGES_THE_PROJECT.has(kind ?? 'other')
   const pick = (kinds: string[]) => kinds.map(wanted => options.find(option => option.kind === wanted)).find(Boolean)?.optionId
   return allowed ? pick(['allow_once', 'allow_always']) : pick(['reject_once', 'reject_always'])
 }
@@ -317,11 +317,11 @@ export class AcpClient {
         if (!this.closed) this.turn.send(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: { outcome: optionId && !this.cancelled ? { outcome: 'selected', optionId } : { outcome: 'cancelled' } } }))
       }
       if (params.sessionId !== this.sessionId || this.cancelled) { answer(undefined); return }
-      if (this.turn.mode !== 'build' && CHANGES_THE_PROJECT.has(kind ?? 'other')) {
+      if (this.turn.readOnly && CHANGES_THE_PROJECT.has(kind ?? 'other')) {
         this.turn.onEvent({ kind: 'tool', text: `Refused · ${title} (this turn does not change the project)`,
           ...(this.turn.mapping ? { status: 'declined', output: 'Mapping reads project files. Continue with read-only inspection and save the draft through Ambio’s edit_systems tool.' } : {}) })
       }
-      if (this.turn.onPermission && !(this.turn.mode !== 'build' && CHANGES_THE_PROJECT.has(kind ?? 'other'))) {
+      if (this.turn.onPermission && !(this.turn.readOnly && CHANGES_THE_PROJECT.has(kind ?? 'other'))) {
         const controller = new AbortController()
         this.permissionWaits.add(controller)
         let detail = ''
@@ -330,7 +330,7 @@ export class AcpClient {
           allowed => answer(options.find(option => option.kind === (allowed ? 'allow_once' : 'reject_once'))?.optionId),
           () => answer(undefined),
         ).finally(() => this.permissionWaits.delete(controller))
-      } else answer(acpPermission(this.turn.mode, kind, options))
+      } else answer(acpPermission(this.turn.readOnly, kind, options))
       return
     }
     // Ambio offers the agent no file system or terminal of its own; the agent
@@ -542,7 +542,7 @@ export class AcpClient {
     }
     // The mode is set on every turn: a continued session keeps the last one.
     const modes = session?.modes
-    const modeId = Array.isArray(modes?.availableModes) ? acpModeFor(turn.mode, modes.availableModes, turn.strictResume) : undefined
+    const modeId = Array.isArray(modes?.availableModes) ? acpModeFor(turn.readOnly, modes.availableModes) : undefined
     if (modeId && modeId !== modes.currentModeId) {
       try { await this.request('session/set_mode', { sessionId: this.sessionId, modeId }) } catch (error) { if (turn.strictResume) throw error }
     }

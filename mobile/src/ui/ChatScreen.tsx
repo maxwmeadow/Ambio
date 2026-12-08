@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react'
+import { router, Stack } from 'expo-router'
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
+import type { ReviewView } from '@shared/remote/review.ts'
+import type { AgentRouteView } from '@shared/remote/routes.ts'
+import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
+import type { TurnState } from '@shared/remote/projection.ts'
+import { useConnection, useConversation, useRead, useRequest } from '../remote/connection'
+import { AttentionCard } from './AttentionCard'
+import { ChangesCard } from './ChangesCard'
+import { Composer } from './Composer'
+import { ConnectionBanner } from './ConnectionBanner'
+import { Picker } from './Picker'
+import { TurnView } from './TurnView'
+import { type, usePalette } from './theme'
+
+/**
+ * The turn's choices for one agent: what the screen started from, then what
+ * the person changed. A change is remembered on the computer, so the desktop
+ * and the next conversation start from it.
+ */
+function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | undefined) {
+  const { preferences, savePreferences } = useConnection()
+  const [own, setOwn] = useState<TurnChoice>()
+  const previous = last ? { model: last.model, thinking: last.thinking, access: last.access } : undefined
+  const choice = own && own.client === agent?.client ? own : agent ? choiceFor(agent, preferences, previous) : undefined
+  const change = (update: Partial<TurnChoice>) => {
+    if (!choice) return
+    const next = { ...choice, ...update }
+    setOwn(next)
+    const patch = rememberedPatch(next, update)
+    if (Object.keys(patch).length) void savePreferences(patch).catch(() => { /* kept on this phone for this conversation */ })
+  }
+  return { choice, change }
+}
+
+/** The title in the header: the conversation's name over where it runs. */
+function HeaderTitle({ title, subtitle, onPress }: { title: string; subtitle: string; onPress?: () => void }) {
+  const palette = usePalette()
+  return (
+    <Pressable accessibilityRole={onPress ? 'button' : 'header'} disabled={!onPress} onPress={onPress} style={styles.title}>
+      <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 16, fontWeight: '600' }}>{title}</Text>
+      <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>{subtitle}{onPress ? '  ▾' : ''}</Text>
+    </Pressable>
+  )
+}
+
+/**
+ * One conversation as a chat, new or open: the turns, what the agent waits
+ * on, what it changed, and the composer. A new conversation is the same
+ * screen with no turns yet; its first message creates it on the computer.
+ */
+export function ChatScreen({ workspaceId: initialWorkspace, conversationId, client: wantedClient }: { workspaceId?: string; conversationId?: string; client?: string }) {
+  const { paired, status, agents, agentsProblem, preferences, savePreferences, refreshPreferences } = useConnection()
+  const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
+  const { run, busy, error } = useRequest()
+  const palette = usePalette()
+  const insets = useSafeAreaInsets()
+  const scroll = useRef<ScrollViewInstance>(null)
+  const projects = paired?.grants.projects ?? []
+  const [workspaceId, setWorkspaceId] = useState(projects.find(item => item.id === initialWorkspace)?.id ?? projects[0]?.id ?? '')
+  const [pickingProject, setPickingProject] = useState(false)
+  const [draftClient, setDraftClient] = useState(wantedClient)
+  const [text, setText] = useState('')
+  const isNew = !conversationId
+  const turns = state?.turns ?? []
+  const last = turns.at(-1)
+  const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
+  const agent = agents.find(item => item.client === client)
+  const { choice, change } = useTurnChoice(agent, isNew ? undefined : last)
+  const working = !!state && state.summary.status !== 'idle'
+  const online = status.kind === 'online'
+  const canConverse = !!paired?.grants.converse
+  const project = projects.find(item => item.id === workspaceId)?.name ?? 'No project'
+  const host = paired?.host.name ?? 'your computer'
+
+  // The desktop may have changed a choice since the phone last asked.
+  useEffect(() => { refreshPreferences() }, [refreshPreferences])
+
+  // What the conversation changed, read again whenever a turn ends.
+  const ended = turns.filter(turn => turn.ended).length
+  const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
+  const showChanges = !isNew && !working && ended > 0 && !!review.data
+
+  const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: conversationId! } })
+  const switchAgent = (next: string) => {
+    if (isNew) { setDraftClient(next); return }
+    router.push({ pathname: '/new', params: { workspaceId, client: next } })
+  }
+
+  const send = async (sending: TurnChoice) => {
+    const { model, thinking, access, plan, where } = sending
+    const result = await run<{ conversationId: string }>('send', {
+      workspaceId, text: text.trim(), client: sending.client, plan,
+      ...(conversationId ? { conversationId } : {}),
+      ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
+    })
+    if (!result) return
+    setText('')
+    change({ plan: false })
+    if (isNew) {
+      void savePreferences({ lastClient: sending.client }).catch(() => {})
+      router.replace({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: result.conversationId } })
+    }
+  }
+
+  const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
+  const subtitle = isNew ? `${project} on ${host}` : [project, agent?.label].filter(Boolean).join(' with ')
+
+  return (
+    <KeyboardAvoidingView style={[styles.screen, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+      <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} onPress={isNew && projects.length > 1 ? () => setPickingProject(true) : undefined} /> }} />
+      {!isNew && (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
+            <Stack.Toolbar.MenuAction icon="doc.text.magnifyingglass" disabled={!ended} onPress={openReview}>Review changes</Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
+          </Stack.Toolbar.Menu>
+        </Stack.Toolbar>
+      )}
+      <ScrollView ref={scroll} contentInsetAdjustmentBehavior="automatic" keyboardDismissMode="interactive" keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[styles.content, isNew && styles.empty]} onContentSizeChange={() => { if (!isNew) scroll.current?.scrollToEnd({ animated: false }) }}>
+        <ConnectionBanner status={status} stale={!isNew && stale} />
+        {isNew ? (
+          <View style={styles.welcome}>
+            <Text style={[type.title, { color: palette.ink, textAlign: 'center' }]}>{project}</Text>
+            <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
+              {agent ? `${agent.label} works on ${host} while you follow it here.` : agentsProblem ?? (online ? 'Asking your computer which agents this phone may start.' : `Connect to ${host} to start a conversation.`)}
+            </Text>
+          </View>
+        ) : !state ? (
+          <View style={styles.loading}>{online && <ActivityIndicator />}</View>
+        ) : <>
+          {turns.map(turn => <TurnView key={turn.id} turn={turn} />)}
+          {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
+            onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
+          {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
+            <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online}
+              onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
+              onAnswer={answers => { void run('answer', { conversationId, attentionId: attention.id, answers }) }} />
+          ))}
+        </>}
+        {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
+      </ScrollView>
+      <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
+          : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
+          : (
+            <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
+              text={text} onText={setText} onSend={sending => { void send(sending) }}
+              working={working} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
+              busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew} autoFocus={isNew}
+              placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
+              accessNote={agent ? accessNote(agent, preferences) : undefined} />
+          )}
+      </View>
+      {isNew && <Picker title="Project" open={pickingProject} value={workspaceId} options={projects.map(item => ({ value: item.id, label: item.name }))} onChoose={setWorkspaceId} onClose={() => setPickingProject(false)} />}
+    </KeyboardAvoidingView>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 20 },
+  empty: { flexGrow: 1, justifyContent: 'center' },
+  welcome: { gap: 10, paddingHorizontal: 12 },
+  loading: { paddingTop: 80, alignItems: 'center' },
+  title: { alignItems: 'center', maxWidth: 240 },
+  footer: { paddingHorizontal: 10, paddingTop: 6 },
+})

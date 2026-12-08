@@ -4,11 +4,12 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode } from './agentMessageFormat'
-import { codeReferenceFromAmbioHref, describeLines, resolveFileChipAction, type CodeReference } from './codeReference'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode, safeMessageUrl } from '../../shared/agentMessageFormat'
+import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '../../shared/codeReference'
+import { resolveFileChipAction } from './fileChipAction'
 import { useSheetStore } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
-import { symbolFromAmbioHref, type FileHints } from './symbolReference'
+import { symbolFromAmbioHref, type FileHints } from '../../shared/symbolReference'
 import { resolveSymbol, useResolvedSymbol } from './symbolLookup'
 import { InboxIcon } from './InboxIcon'
 import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath'
@@ -77,13 +78,6 @@ function SymbolChip({ text, label = text, hints, relPaths, root, workspaceId }: 
   return <button type="button" className="ambio-inbox__file-link" title={`Open ${found.kind} ${found.name} in ${found.relPath}`} onClick={() => { void open() }}>{label}</button>
 }
 
-/**
- * Which link targets a message may carry: the web, mail, relative links, and
- * file links (which become file chips). Anything else, such as javascript:, is
- * dropped, as react-markdown's own default would; that default also dropped
- * file links, which agents use for every path they cite.
- */
-const safeUrl = (url: string) => /^(https?:|mailto:|file:|ambio:)/i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : ''
 
 const textOf = (node: ReactNode): string => typeof node === 'string' ? node
   : Array.isArray(node) ? node.map(textOf).join('')
@@ -122,7 +116,7 @@ function MessageMarkdown({ text, showOnMap, isFileOnMap }: { text: string; showO
   latest.current = { root, byPath, paths, documents, references, workspaceId, showOnMap, isFileOnMap }
   const components = useMemo(() => componentsFor(latest), [])
   return <div className="ambio-inbox__prose">
-    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeUrl}>{normalizeAgentText(text, root)}</Markdown>
+    <Markdown remarkPlugins={plugins} rehypePlugins={rehypeProsePlugins} components={components} urlTransform={safeMessageUrl}>{normalizeAgentText(text, root)}</Markdown>
   </div>
 }
 

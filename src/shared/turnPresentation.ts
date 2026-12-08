@@ -1,0 +1,260 @@
+/**
+ * How an agent's turn reads, the same on the desktop and the phone: its
+ * steps, how its work is summed up, and how it ended. Both render from these
+ * functions, so one turn never says different things in two places. Pure: no
+ * DOM, no React, no Node (the phone bundles it).
+ */
+import { activityBeforeAnswer, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity.ts'
+import type { ChatPart } from './agentChat.ts'
+import type { DeliveryEvent } from './agentDelivery.ts'
+import { resetWords, type AgentFailure } from './agentFailure.ts'
+import type { AgentFileTarget } from './agentFileActivity.ts'
+import type { ResumeEntry } from './agentResume.ts'
+import type { AgentSignInHost } from './agentSignIn.ts'
+import type { TurnItem, TurnOutcome } from './remote/changes.ts'
+
+/** One thing an agent said or did, whichever kind of agent it was and wherever it is shown. */
+export interface WorkItem {
+  key: string
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
+  text: string
+  status?: string
+  exitCode?: number | null
+  /** What a tool was asked, where it says more than the row. */
+  input?: string
+  output?: string
+  diff?: string
+  fileTargets?: AgentFileTarget[]
+  signIn?: AgentSignInHost
+  failure?: AgentFailure
+  runId?: string
+  /** Text or reasoning still being streamed. */
+  live?: boolean
+}
+
+/**
+ * What kind of item an event is. A tool call that failed is reported as an
+ * error carrying the call's id; it is the failed step it always was, not an
+ * error of its own with the step's label shown raw.
+ */
+export function eventKind(event: Pick<DeliveryEvent, 'kind' | 'id'>): { kind: WorkItem['kind']; failedTool: boolean } {
+  const failedTool = event.kind === 'error' && !!event.id
+  return { kind: failedTool ? 'tool' : event.kind, failedTool }
+}
+
+/** A delivery run's events as work items. */
+export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0, runId?: string): WorkItem[] =>
+  events.map((event, index) => {
+    const { kind, failedTool } = eventKind(event)
+    return {
+      key: event.id ?? `${event.at}:${offset + index}`, kind, text: event.text,
+      status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode,
+      input: event.input, output: event.output, diff: event.diff, live: event.live,
+      fileTargets: event.fileTargets, signIn: event.signIn, failure: event.failure, runId,
+    }
+  })
+
+/** Ambio chat's message parts as work items. */
+export const chatWorkItems = (parts: ChatPart[]): WorkItem[] => parts.map(part => {
+  if (part.kind !== 'tool') return { key: part.id, kind: part.kind === 'reasoning' ? 'thinking' : 'text', text: part.text, live: part.live }
+  // The driver label's own form (`Ambio · tool · target`), which toolRow reads.
+  const name = part.tool?.startsWith('ambio_') ? `Ambio · ${part.tool.slice('ambio_'.length)}` : part.tool ?? 'Tool'
+  return { key: part.id, kind: 'tool', text: part.toolTarget ? `${name} · ${part.toolTarget}` : name, status: part.state, input: part.input, output: part.text, fileTargets: part.fileTargets }
+})
+
+/** A host turn's items, as the phone and the remote protocol carry them, as work items. */
+export const remoteWorkItems = (items: TurnItem[]): WorkItem[] => items.map(item => ({
+  key: item.id, kind: item.kind, text: item.text,
+  ...(item.tool ? { status: item.tool.status, exitCode: item.tool.exitCode, input: item.tool.input, output: item.tool.output, diff: item.tool.diff } : {}),
+  ...(item.fileTargets ? { fileTargets: item.fileTargets } : {}),
+  ...(item.failure ? { failure: item.failure } : {}),
+}))
+
+/** A duration as a person says it: "40s", "3 min", "1 h 5 min". */
+export function elapsed(ms: number): string {
+  const seconds = Math.max(0, Math.round(ms / 1000))
+  if (seconds < 60) return `${seconds}s`
+  const minutes = Math.round(seconds / 60)
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
+}
+
+// ─── How a turn ended ────────────────────────────────────────────────────────
+
+export interface TurnEnding {
+  /** quiet: nothing went wrong; failed: it could not do the turn; usage: out of usage, not an error. */
+  tone: 'quiet' | 'failed' | 'usage'
+  text: string
+  /** The error item this sentence already says, left out of the work so it is said once. */
+  says?: string
+}
+
+/** What a turn that ran out of usage says, and what will happen next. */
+export function usageLimitWords(agent: string, failure: AgentFailure, entry: ResumeEntry | undefined): string {
+  const when = resetWords(entry?.resetAt ?? failure.resetAt)
+  if (entry?.state === 'scheduled') {
+    return when ? `${agent} is out of usage. It resets at ${when}; Ambio will continue then.`
+      : `${agent} is out of usage. Ambio will continue once it resets.`
+  }
+  if (entry?.state === 'gave-up') return `${agent} is out of usage, and it has not reset in a day.`
+  return when ? `${agent} is out of usage. It resets at ${when}.` : `${agent} is out of usage.`
+}
+
+const sentence = (text: string) => /[.!?)]$/.test(text) ? text : `${text}.`
+
+/**
+ * The one sentence under a turn that ended without an answer, or nothing
+ * when it answered or is still going. The reason is the failure the run
+ * recorded, else the last error the agent reported; `detail` is only what
+ * Ambio had to infer itself (a turn it lost track of across a restart).
+ */
+export function turnEnding({ agent, outcome, answered, failure, items, detail, resume }: {
+  agent: string
+  outcome: TurnOutcome | undefined
+  answered: boolean
+  failure?: AgentFailure
+  items: readonly WorkItem[]
+  detail?: string
+  resume?: ResumeEntry
+}): TurnEnding | undefined {
+  if (answered || !outcome || outcome === 'starting' || outcome === 'running' || outcome === 'stopping') return undefined
+  if (outcome === 'stopped') return { tone: 'quiet', text: 'Stopped.' }
+  if (outcome === 'completed') return { tone: 'quiet', text: `${agent} finished without replying.` }
+  if (failure?.class === 'usage_limit') return { tone: 'usage', text: usageLimitWords(agent, failure, resume) }
+  const lastError = items.findLast(item => item.kind === 'error' && !!item.text.trim())?.text.trim()
+  const inferred = outcome === 'unknown' || outcome === 'interrupted' ? detail?.trim() : undefined
+  const reason = failure?.message.trim() || lastError || inferred
+  const says = lastError && lastError === reason ? lastError : undefined
+  const headline = outcome === 'launch-failed' ? `${agent} didn't start.`
+    : outcome === 'interrupted' ? `${agent} was cut off before it finished.`
+      : outcome === 'unknown' ? `Ambio lost track of ${agent}.`
+        : reason ? `${agent} stopped.` : `${agent} stopped without an answer.`
+  const fallback = outcome === 'unknown' ? ' Check on your computer before sending this again.' : ''
+  return { tone: 'failed', text: reason ? `${headline} ${sentence(reason)}` : headline + fallback, ...(says ? { says } : {}) }
+}
+
+// ─── The work ────────────────────────────────────────────────────────────────
+
+/** A client that prints an error and then reports it says it once: the report. */
+function withoutEchoes<T extends WorkItem>(items: T[]): T[] {
+  return items.filter((item, index) => {
+    const next = items[index + 1]
+    return !(item.kind === 'text' && next?.kind === 'error' && next.text.trim() === item.text.trim())
+  })
+}
+
+/**
+ * The work shown above a turn's answer or ending: without the streamed copy
+ * of the answer, without the error its ending already says, and, while it may
+ * still become the answer, without trailing prose.
+ */
+export function turnWork<T extends WorkItem>(items: T[], { answer, ending, settling }: { answer?: string; ending?: TurnEnding; settling: boolean }): T[] {
+  const said = withoutEchoes(items).filter(item => !(ending?.says && item.kind === 'error' && item.text.trim() === ending.says))
+  const work = activityBeforeAnswer(said, answer)
+  return settling ? activityWhileWorking(work) : work
+}
+
+/** "Worked for 3 min, 12 steps": a finished turn's folded work. */
+export function workSummary(work: readonly WorkItem[], startedAt?: number, lastAt?: number): string {
+  const steps = work.filter(item => item.kind === 'tool').length
+  const workedFor = startedAt !== undefined && lastAt !== undefined ? elapsed(lastAt - startedAt) : ''
+  return [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
+}
+
+/** An error the agent reported, as a line: the project's paths shortened, no field separators. */
+export const errorLine = (text: string, rootPath?: string) => toolActivityLabel(projectPath(text, rootPath))
+
+/** A group of consecutive steps: its title, its breakdown, and the step under way while it works. */
+export function stepGroup(items: WorkItem[], rootPath: string | undefined, working: boolean): { title: string; detail?: string; running?: string } {
+  const running = working
+    ? items.findLast(item => isLiveStep(item) && statusLabel(item.status ?? '') === 'running') ?? items.findLast(isLiveStep)
+    : undefined
+  return { ...toolGroupSummary(items), ...(running ? { running: errorLine(running.text, rootPath) } : {}) }
+}
+
+// ─── One step ────────────────────────────────────────────────────────────────
+
+const FILE_STEPS = new Set(['Read', 'Edit', 'List'])
+const FILE_STEP_VERBS = { read: 'Read', write: 'Write', edit: 'Edit', add: 'Add', delete: 'Remove' }
+
+/** A path's last part and the folder before it, or nothing when it is not a path. */
+function splitPath(path: string): { name: string; folder: string } | undefined {
+  // A command ("sed -n 1,5p src/a.ts") is not a path.
+  if (/\s-\w/.test(path)) return undefined
+  const match = /^(.*[\\/])([^\\/]+)$/.exec(path.trim())
+  if (!match || /\s/.test(match[2]) && !/\.\w+$/.test(match[2])) return undefined
+  return { name: match[2], folder: match[1].replace(/[\\/]+$/, '') || match[1] }
+}
+
+/** A name without its leading verb ("Edit a.ts" under Edit reads "a.ts"), unless that is all it is. */
+function withoutVerb(name: string, verb: string): string {
+  const match = /^(\S+)\s+(\S.*)$/.exec(name)
+  return match && match[1].toLowerCase().startsWith(verb.toLowerCase()) ? match[2] : name
+}
+
+/** Duplicate parts of a row: agy names the same file twice, once relative and once absolute. */
+function sameFile(a: string, b: string): boolean {
+  const last = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop()?.toLowerCase() ?? ''
+  return /\./.test(last(a)) && last(a) === last(b)
+}
+
+export interface StepView {
+  /** The word it leads with, for what it did: Read, Edit, Run… */
+  verb: string
+  /** What kind of step, for its colour: read, edit, run, search, web, agent, ambio, tool. */
+  badge: string
+  /** The subagent that did it, when one did. */
+  subagent?: string
+  /** What it acted on, said once: a file by its name. */
+  name: string
+  /** The whole of what `name` shortens, when it does. */
+  fullName?: string
+  /** Where, or more about it: a file's folder, an Ambio call's subject. */
+  about: string
+  /** Nothing when it finished; running, waiting, interrupted, declined, failed, "failed, exit 2". */
+  state: string
+  failed: boolean
+  live: boolean
+  /** What opens in place: what it was asked, what it changed, what came back. */
+  details: { label: string; text: string }[]
+}
+
+/**
+ * One step: the word for what it did, then what it acted on, said once.
+ * Nothing is said for a step that finished; one still going says so, and one
+ * that failed says how. A step left running in a turn that ended was cut off.
+ */
+export function stepView(item: WorkItem, rootPath: string | undefined, working: boolean): StepView {
+  const tool = toolRow(item.text, rootPath)
+  const status = item.status ? statusLabel(item.status) : undefined
+  // Drivers join a row's parts with a separator; each part is its own piece here.
+  const parts = [tool.tool, ...(tool.target ? tool.target.split(' · ') : [])].map(part => part.trim()).filter(Boolean)
+  const said = parts.filter((part, index) => !parts.slice(0, index).some(earlier => earlier === part || sameFile(earlier, part)))
+  // "Bash", "Read", "Shell" only repeat the step's word; their target says what it did.
+  const fileOperation = item.fileTargets?.[0]?.operation
+  const verb = fileOperation ? FILE_STEP_VERBS[fileOperation] : STEP_VERBS[tool.badge]
+  const named = (tool.badge === 'Ambio' ? [toolWords(tool.tool), ...said.slice(1)]
+    : said.length > 1 && isGenericTool(said[0]) ? said.slice(1) : said)
+    // "Edit fixture.txt", "Reading src/app.ts": the leading word is the step's own.
+    .map((part, index) => index === 0 && tool.badge !== 'Ambio' && tool.badge !== 'Tool' ? withoutVerb(part, verb) : part)
+  // A file is named by its name; the folder it is in follows, quieter, so a
+  // narrow screen still shows which file it was.
+  const file = named.length === 1 && FILE_STEPS.has(tool.badge) ? splitPath(named[0]) : undefined
+  const structuredPath = item.fileTargets?.length === 1 ? projectPath(item.fileTargets[0].path, rootPath) : undefined
+  const structuredFile = structuredPath ? splitPath(structuredPath) : undefined
+  const name = structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
+  const about = structuredFile?.folder ?? (structuredPath ? '' : file ? file.folder : named.length > 1 ? named.slice(1).join(', ') : tool.badge === 'Ambio' ? inputSummary(item.input) : '')
+  const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
+  const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
+    : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''
+  return {
+    verb, badge: fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase(),
+    ...(tool.subagent !== undefined ? { subagent: tool.subagent || 'Subagent' } : {}),
+    name, ...(file ? { fullName: named[0] } : {}), about, state, failed,
+    live: state === 'running' || state === 'waiting',
+    details: [
+      { label: 'Asked', text: item.input ?? '' },
+      { label: 'Changes', text: item.diff ?? '' },
+      { label: failed ? 'Error' : 'Answer', text: item.output ?? '' },
+    ].filter(section => section.text),
+  }
+}

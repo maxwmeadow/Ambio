@@ -4,6 +4,7 @@ import { join, resolve } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { createServer, type ViteDevServer } from 'vite'
 import react from '@vitejs/plugin-react'
+import { appWindow } from './appWindow'
 
 // Packaged-app tests use production React, which does not replay mount effects.
 // Exercise the real hook and worker under development React's StrictMode too.
@@ -39,7 +40,7 @@ test(`development effect replay prepares a map and reuses equivalent echoes (${m
       });`)
     const { ELECTRON_RUN_AS_NODE: _runAsNode, ...env } = process.env
     app = await electron.launch({ args: [entry], env })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     page.on('pageerror', error => console.error(error))
     page.on('console', message => { if (message.type() === 'error') console.error(message.text()) })
     await page.reload()

@@ -4,7 +4,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { useGraphStore, type InvestigationDoc, type ReplayState } from '../store/graphStore'
 import { apiGetInvestigation } from '../canvas/arcdApi'
 import { AgentMessageContent } from './AgentMessageContent'
-import { splitInlineNumberedLists } from './agentMessageFormat'
+import { splitInlineNumberedLists } from '../../shared/agentMessageFormat'
 import { useShowOnMap } from '../canvas/useShowOnMap'
 import {
   caseSummary,

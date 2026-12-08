@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
+import { appWindow } from './appWindow'
 
 test('keeps the startup splash visible while deciding whether to resume a project', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-startup-'))
@@ -20,7 +21,7 @@ test('keeps the startup splash visible while deciding whether to resume a projec
   try {
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home,
       APPDATA: appData, LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
     await expect(page.locator('.ambio-launcher')).toBeVisible()
     const initialModules = await page.evaluate(() => [...new Set([
@@ -89,7 +90,7 @@ test('opens the saved project when another listener holds the preferred API port
     })
     app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData,
       LOCALAPPDATA: localData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_OPEN_PATHS: '1' } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.getByRole('group', { name: 'Workspace view' }).getByRole('button', { name: 'Map' }).click()
     await expect(page.getByRole('button', { name: 'Unsorted files' })).toContainText('1', { timeout: 20_000 })
     expect(mistakenRegistrations).toBe(0)

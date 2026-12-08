@@ -1,0 +1,141 @@
+/**
+ * The remote protocol shared by the host, the desktop renderer and the phone
+ * (docs/REMOTE_AND_MOBILE_PLAN.md §14.1). Code under src/shared/remote runs in
+ * Node, Electron and React Native alike, so it imports nothing from Node, the
+ * DOM or Electron; portable.test.mjs enforces that.
+ *
+ * A connection starts with `hello`. The host answers with a `challenge`
+ * signed by its identity key, which the device checks against the key it
+ * pinned at pairing. The device then either pairs (`pair`, proving it holds
+ * the one-time secret from the QR code) or authenticates (`auth`, a
+ * signature with its own pairing key). Only then are `req` and `sub` frames
+ * accepted (plan §7.8, §8.2).
+ */
+import type { CommittedChange, ConversationSummary, EffectiveCapability } from './changes.ts'
+import type { ConversationState } from './projection.ts'
+
+export const PROTOCOL_VERSION = 1
+
+/** What a client follows: the attention feed or one conversation. */
+export type StreamRef =
+  | { kind: 'feed' }
+  | { kind: 'conversation'; workspaceId: string; conversationId: string }
+
+/** A Secure Enclave signature over the canonical request, for consequential commands. */
+export interface PresenceProof {
+  keyId: string
+  signedAt: number
+  signature: string
+}
+
+export type ErrorCode =
+  | 'forbidden'
+  | 'ceiling'
+  | 'not-found'
+  | 'conflict'
+  | 'unavailable'
+  | 'invalid'
+  | 'version'
+  | 'rate-limited'
+  | 'presence-required'
+  | 'unauthenticated'
+
+export interface HostInfo {
+  /** The host's id: a hash of its identity key. */
+  id: string
+  name: string
+  /** The host's Ed25519 identity key, base64url. */
+  key: string
+}
+
+export interface DeviceGrantsView {
+  projects: { id: string; name: string }[]
+  converse: boolean
+  approve: boolean
+  git: boolean
+  ceiling: EffectiveCapability
+}
+
+export type ClientFrame =
+  | { t: 'hello'; v: number; app: string; capabilities: string[] }
+  /** Pairing: `proof` is HMAC-SHA256(secret, pairingTranscript(...)) and `signature` the device key's signature over the same transcript, both base64url. */
+  | { t: 'pair'; deviceKey: string; name: string; proof: string; signature: string }
+  /** A paired device: `signature` is its pairing key's Ed25519 signature over authTranscript(...), base64url. */
+  | { t: 'auth'; deviceId: string; signature: string }
+  /** id is the idempotency key. */
+  | { t: 'req'; id: string; op: string; args: unknown; presence?: PresenceProof }
+  | { t: 'sub'; stream: StreamRef; afterRev?: number }
+  | { t: 'unsub'; stream: StreamRef }
+  | { t: 'ping'; at: number }
+
+export type HostFrame =
+  /** `signature`: the host key's signature over challengeTranscript(nonce, host.id, v). */
+  | { t: 'challenge'; v: number; host: HostInfo; nonce: string; signature: string }
+  | { t: 'paired'; deviceId: string; grants: DeviceGrantsView }
+  | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[] }
+  | { t: 'res'; id: string; ok: true; result: unknown }
+  | { t: 'res'; id: string; ok: false; error: { code: ErrorCode; message: string } }
+  | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState }
+  | { t: 'change'; stream: StreamRef; rev: number; change: CommittedChange | FeedChange }
+  /** Ephemeral live text, never committed (plan §7.4). */
+  | { t: 'append'; stream: StreamRef; itemId: string; text: string }
+  | { t: 'reset'; stream: StreamRef; reason: 'cursor-expired' | 'gap' | 'budget' }
+  | { t: 'error'; error: { code: ErrorCode; message: string } }
+  | { t: 'pong'; at: number }
+
+/** The attention feed: summaries of the conversations a device may see. It may be partial (plan §7.4). */
+export interface FeedState {
+  conversations: ConversationSummary[]
+}
+export type FeedChange = { kind: 'conversation'; summary: ConversationSummary }
+
+/** What the host signs in its challenge. */
+export const challengeTranscript = (nonce: string, hostId: string, version: number) => `ambio-remote-challenge:${version}:${hostId}:${nonce}`
+/** What a paired device signs to authenticate. Binds the host, the nonce and the device. */
+export const authTranscript = (nonce: string, hostId: string, deviceId: string, version: number) => `ambio-remote-auth:${version}:${hostId}:${deviceId}:${nonce}`
+/** What the pairing proof covers: both keys, the nonce and the version (plan §8.2). */
+export const pairingTranscript = (nonce: string, hostKey: string, deviceKey: string, version: number) => `ambio-remote-pair:${version}:${hostKey}:${deviceKey}:${nonce}`
+
+/** The QR code's link. The secret rides in the fragment, so it never reaches a server if opened on the web. */
+export interface PairingLink {
+  version: number
+  hostId: string
+  hostKey: string
+  hostName: string
+  /** Routes to try, in order: `ws://<tailscale address>:<port>` in Phases A-B. */
+  routes: string[]
+  expiresAt: number
+  secret: string
+}
+
+// Hand-rolled query handling: React Native's URLSearchParams has been incomplete.
+const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${key}=${encodeURIComponent(value)}`).join('&')
+
+export function pairingUrl(link: PairingLink): string {
+  const entries: [string, string][] = [['v', String(link.version)], ['h', link.hostId], ['ik', link.hostKey], ['n', link.hostName], ['e', String(link.expiresAt)]]
+  for (const route of link.routes) entries.push(['r', route])
+  return `ambio://pair?${pairs(entries)}#s=${link.secret}`
+}
+
+export function parsePairingUrl(url: string): PairingLink | undefined {
+  const match = /^ambio(?:-[a-z]+)?:\/\/pair\?([^#]*)#s=([A-Za-z0-9_-]+)$/.exec(url.trim())
+  if (!match) return undefined
+  const values = new Map<string, string[]>()
+  for (const part of match[1].split('&')) {
+    const at = part.indexOf('=')
+    if (at < 1) continue
+    let value: string
+    try { value = decodeURIComponent(part.slice(at + 1).replace(/\+/g, ' ')) } catch { return undefined }
+    const key = part.slice(0, at)
+    values.set(key, [...(values.get(key) ?? []), value])
+  }
+  const one = (key: string) => values.get(key)?.[0]
+  const version = Number(one('v'))
+  const expiresAt = Number(one('e'))
+  const hostId = one('h')
+  const hostKey = one('ik')
+  const hostName = one('n')
+  const routes = (values.get('r') ?? []).filter(route => /^wss?:\/\//.test(route))
+  if (!Number.isFinite(version) || !Number.isFinite(expiresAt) || !hostId || !hostKey || !hostName || !routes.length) return undefined
+  return { version, hostId, hostKey, hostName, routes, expiresAt, secret: match[2] }
+}

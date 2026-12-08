@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 test('an MCP server pasted in Settings starts, shows its tools and reaches agents Ambio is installed in', async () => {
   test.setTimeout(90_000)
@@ -28,7 +29,7 @@ test('an MCP server pasted in Settings starts, shows its tools and reaches agent
       args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_TOOLS: '1' },
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForLoadState('domcontentloaded')
     await page.setViewportSize({ width: 1400, height: 900 })
     await page.getByRole('button', { name: 'Settings', exact: true }).click()

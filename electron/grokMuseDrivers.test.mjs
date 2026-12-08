@@ -53,7 +53,7 @@ for (const methodId of ['cached_token', 'xai.api_key', 'grok.com']) {
     let client
     const server = { name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=grok'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }
     client = new AcpClient({
-      cwd: os.tmpdir(), prompt: 'Claim turn', mode: 'build', authentication: 'grok', mcpServers: [server], onSession() {}, onEvent: event => events.push(event),
+      cwd: os.tmpdir(), prompt: 'Claim turn', readOnly: false, authentication: 'grok', mcpServers: [server], onSession() {}, onEvent: event => events.push(event),
       send: line => {
         const request = JSON.parse(line); requests.push(request)
         const result = request.method === 'initialize' ? { authMethods: [{ id: methodId }], agentCapabilities: {} }
@@ -77,7 +77,7 @@ for (const methodId of ['cached_token', 'xai.api_key', 'grok.com']) {
 test('Grok authentication failure is actionable and never submits a prompt', async () => {
   let client
   const methods = []
-  client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', mode: 'build', authentication: 'grok', mcpServers: [], onSession() {}, onEvent() {}, send: line => {
+  client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', readOnly: false, authentication: 'grok', mcpServers: [], onSession() {}, onEvent() {}, send: line => {
     const request = JSON.parse(line); methods.push(request.method)
     queueMicrotask(() => client.receive(JSON.stringify({ id: request.id, ...(request.method === 'initialize' ? { result: { authMethods: [{ id: 'grok.com' }] } } : { error: { message: 'Not signed in' } }) })))
   } })
@@ -137,8 +137,8 @@ lines.on('close',()=>process.exit(0))
 `
 function museTurn(root, resume) {
   const script = path.join(root, 'muse-peer.cjs'); fs.writeFileSync(script, MUSE_PEER)
-  const plan = deliveryPlan('muse', { command: 'archd', args: [] }, 'ws', 'Claim turn', { mode: 'ask' })
-  return { workspaceId: 'ws', messageId: 'turn', hostId: 'muse', rootPath: root, revision: 'initial', threadId: 'thread', mode: 'ask', prompt: 'Claim turn', driver: agentDriver('muse'), launcher: { command: process.execPath, args: [script] }, args: plan.args,
+  const plan = deliveryPlan('muse', { command: 'archd', args: [] }, 'ws', 'Claim turn', { readOnly: true })
+  return { workspaceId: 'ws', messageId: 'turn', hostId: 'muse', rootPath: root, revision: 'initial', threadId: 'thread', readOnly: true, prompt: 'Claim turn', driver: agentDriver('muse'), launcher: { command: process.execPath, args: [script] }, args: plan.args,
     muse: { resume, model: 'muse-model', mcpServers: [{ name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=muse'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }] } }
 }
 for (const resume of [undefined, 'known', 'gone']) {
@@ -191,12 +191,12 @@ test('Muse uses the acknowledged turn ID even when events precede the ack', asyn
   assert.deepEqual(runner.events('ws', run.key).map(event => event.text), ['ambio.get_inbox', 'read_file', 'Done.'])
 })
 
-function grokTurn(root, mode = 'build') {
+function grokTurn(root, readOnly = false) {
   const peer = path.resolve('tests/e2e/fixtures/grok-muse-agent.cjs')
   return {
-    workspaceId: 'ws', messageId: 'turn', hostId: 'grok', rootPath: root, revision: 'initial', threadId: 'thread', mode, prompt: 'Claim turn',
+    workspaceId: 'ws', messageId: 'turn', hostId: 'grok', rootPath: root, revision: 'initial', threadId: 'thread', readOnly, prompt: 'Claim turn',
     driver: agentDriver('grok'), launcher: { command: process.execPath, args: [peer] },
-    args: deliveryPlan('grok', { command: 'archd', args: [] }, 'ws', 'Claim turn', { mode }).args,
+    args: deliveryPlan('grok', { command: 'archd', args: [] }, 'ws', 'Claim turn', { readOnly }).args,
     acp: { mcpServers: [{ name: 'ambio', command: 'archd', args: ['mcp-run', '--ambio-host=grok'], env: [{ name: 'AMBIO_WORKSPACE_ID', value: 'ws' }] }] },
   }
 }
@@ -204,15 +204,13 @@ function grokTurn(root, mode = 'build') {
 test('missing Linux bubblewrap blocks Grok read-only turns before spawning', async t => {
   const root = fixture(t)
   const driver = agentDriver('grok')
-  for (const mode of ['ask', 'propose']) {
-    assert.throws(() => driver.preflight(mode, { PATH: root }, 'linux'), /Install bubblewrap.*bwrap on PATH/)
-    assert.doesNotThrow(() => driver.preflight(mode, { PATH: root }, 'darwin'))
-  }
-  assert.doesNotThrow(() => driver.preflight('build', { PATH: root }, 'linux'))
+  assert.throws(() => driver.preflight(true, { PATH: root }, 'linux'), /Install bubblewrap.*bwrap on PATH/)
+  assert.doesNotThrow(() => driver.preflight(true, { PATH: root }, 'darwin'))
+  assert.doesNotThrow(() => driver.preflight(false, { PATH: root }, 'linux'))
   let spawned = false
   const runner = new DeliveryRunner(path.join(root, 'runs'), () => { spawned = true; throw new Error('Must not spawn') })
-  const input = grokTurn(root, 'propose')
-  input.driver = { ...driver, preflight: mode => driver.preflight(mode, { PATH: root }, 'linux') }
+  const input = grokTurn(root, true)
+  input.driver = { ...driver, preflight: readOnly => driver.preflight(readOnly, { PATH: root }, 'linux') }
   const run = await runner.start(input)
   assert.equal(run.state, 'launch-failed')
   assert.match(run.detail, /Install bubblewrap/)
@@ -223,8 +221,8 @@ test('Windows blocks Grok /plan and cancels guided mapping before spawning', asy
   const root = fixture(t)
   const driver = agentDriver('grok')
   const reason = /read-only sandbox is unavailable on Windows/
-  assert.throws(() => driver.preflight('ask', {}, 'win32'), reason)
-  assert.doesNotThrow(() => driver.preflight('build', {}, 'win32'))
+  assert.throws(() => driver.preflight(true, {}, 'win32'), reason)
+  assert.doesNotThrow(() => driver.preflight(false, {}, 'win32'))
   const calls = []
   const previousToken = process.env.AMBIO_API_TOKEN
   process.env.AMBIO_API_TOKEN = 'test'.repeat(8)
@@ -237,8 +235,8 @@ test('Windows blocks Grok /plan and cancels guided mapping before spawning', asy
   })
   let spawned = false
   const runner = new DeliveryRunner(path.join(root, 'runs'), () => { spawned = true; throw new Error('Must not spawn') })
-  const input = grokTurn(root, 'propose')
-  input.driver = { ...driver, preflight: (mode, env) => driver.preflight(mode, env, 'win32') }
+  const input = grokTurn(root, true)
+  input.driver = { ...driver, preflight: (readOnly, env) => driver.preflight(readOnly, env, 'win32') }
   const plan = await runner.start(input)
   const setup = await runner.start({ ...input, messageId: 'mapping', mapping })
   for (const blocked of [plan, setup]) {
@@ -249,14 +247,14 @@ test('Windows blocks Grok /plan and cancels guided mapping before spawning', asy
   assert.equal(spawned, false)
 })
 
-test('Grok Ask refuses an edit through its actual ACP permission response', async t => {
+test('a read-only Grok turn refuses an edit through its actual ACP permission response', async t => {
   const root = fixture(t)
   // Simulate a host with bubblewrap installed. The strict peer asks to edit
   // regardless of its sandbox, so the ACP refusal is tested independently.
   fs.writeFileSync(path.join(root, 'bwrap'), '', { mode: 0o755 })
-  const input = grokTurn(root, 'ask')
+  const input = grokTurn(root, true)
   const driver = input.driver
-  input.driver = { ...driver, preflight: mode => driver.preflight(mode, { PATH: root }, 'linux') }
+  input.driver = { ...driver, preflight: readOnly => driver.preflight(readOnly, { PATH: root }, 'linux') }
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
   const run = await settled(runner, (await runner.start(input)).key)
   assert.equal(run.state, 'completed', run.detail)
@@ -268,7 +266,7 @@ test('Grok Ask refuses an edit through its actual ACP permission response', asyn
 test('a present but unusable Grok sandbox fails with bubblewrap recovery guidance', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), (command, args, options) => testSpawn(command, args, { ...options, env: { ...options.env, AMBIO_FIXTURE_SANDBOX_FAIL: '1' } }))
-  const input = grokTurn(root, 'ask')
+  const input = grokTurn(root, true)
   input.driver = { ...input.driver, preflight: () => {} } // bwrap was found; its execution fails.
   const run = await settled(runner, (await runner.start(input)).key)
   assert.equal(run.state, 'failed')
@@ -279,7 +277,7 @@ test('a present but unusable Grok sandbox fails with bubblewrap recovery guidanc
 test('Grok sandbox warning ends a /plan run before ACP sends the prompt', async t => {
   const root = fixture(t)
   const runner = new DeliveryRunner(path.join(root, 'runs'), (command, args, options) => testSpawn(command, args, { ...options, env: { ...options.env, AMBIO_FIXTURE_SANDBOX_WARN: '1' } }))
-  const input = grokTurn(root, 'propose')
+  const input = grokTurn(root, true)
   input.driver = { ...input.driver, preflight: () => {} } // Exercise the reported failure after launch.
   const run = await settled(runner, (await runner.start(input)).key)
   assert.equal(run.state, 'failed')
@@ -312,7 +310,7 @@ for (const method of ['session/new', 'session/load', 'session/resume']) {
     t.mock.timers.enable({ apis: ['setTimeout'] })
     let client, releaseSession, finished = false
     const resume = method !== 'session/new'
-    client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', mode: 'ask', authentication: 'grok', mcpServers: [], ...(resume ? { resume: 'retained' } : {}), onSession() {}, onEvent() {}, send: line => {
+    client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', readOnly: true, authentication: 'grok', mcpServers: [], ...(resume ? { resume: 'retained' } : {}), onSession() {}, onEvent() {}, send: line => {
       const request = JSON.parse(line)
       if (request.method === method) { releaseSession = () => client.receive(JSON.stringify({ id: request.id, result: { sessionId: 'retained' } })); return }
       const result = request.method === 'initialize' ? { authMethods: [{ id: 'cached_token' }], agentCapabilities: method === 'session/resume' ? { sessionCapabilities: { resume: {} } } : { loadSession: true } } : request.method === 'session/prompt' ? { stopReason: 'end_turn' } : {}
@@ -335,7 +333,7 @@ for (const method of ['initialize', 'authenticate', 'session/new', 'session/load
     t.mock.timers.enable({ apis: ['setTimeout'] })
     let client, waiting = false
     const methods = []
-    client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', mode: 'ask', authentication: 'grok', mcpServers: [], ...(method === 'session/load' ? { resume: 'retained' } : {}), onSession() {}, onEvent() {}, send: line => {
+    client = new AcpClient({ cwd: os.tmpdir(), prompt: 'p', readOnly: true, authentication: 'grok', mcpServers: [], ...(method === 'session/load' ? { resume: 'retained' } : {}), onSession() {}, onEvent() {}, send: line => {
       const request = JSON.parse(line); methods.push(request.method)
       if (request.method === method) { waiting = true; return }
       const result = request.method === 'initialize' ? { authMethods: [{ id: 'cached_token' }], agentCapabilities: { loadSession: true } } : {}

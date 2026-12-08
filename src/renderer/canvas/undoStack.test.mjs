@@ -40,3 +40,18 @@ test('an entry undone elsewhere is forgotten', async () => {
   assert.equal(await undoLast(), 'second')
   assert.equal(await undoLast(), null)
 })
+
+test('a second press while the first is still saving does not repeat it', async () => {
+  clearUndo()
+  const log = []
+  let release
+  const slow = { label: 'slow', undo: async () => { log.push('undo slow') }, redo: () => new Promise(resolve => { release = () => { log.push('redo slow'); resolve() } }) }
+  pushUndo(slow)
+  await undoLast()
+  const first = redoNext()
+  assert.equal(await redoNext(), null, 'nothing else to redo while the first redo runs')
+  release()
+  assert.equal(await first, 'slow')
+  assert.deepEqual(log, ['undo slow', 'redo slow'])
+  assert.equal(canUndo(), true)
+})

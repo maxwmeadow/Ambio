@@ -1,0 +1,154 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test, { after } from 'node:test'
+import { HostStore } from '../store/hostStore.ts'
+import { ConversationService } from '../conversations/conversationService.ts'
+import { COMMAND_OPS } from '../conversations/decide.ts'
+import { OPERATIONS, DEFAULT_GRANTS, authorize } from '../policy/authorization.ts'
+import { effectiveCapability } from '../../src/shared/remote/routes.ts'
+import { AuditLog, AUDIT_RETENTION_DAYS } from './audit.ts'
+import { RemoteCommands } from './commands.ts'
+import { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
+
+const dirs = []
+after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) })
+const tempDir = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-remote-')); dirs.push(dir); return dir }
+
+const phone = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
+const desktop = { kind: 'desktop' }
+
+function setup(t, grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }, computer = {}) {
+  const store = new HostStore(':memory:')
+  t.after(() => store.close())
+  let n = 0
+  const service = new ConversationService(store, { newId: prefix => `${prefix}${++n}` })
+  const audit = new AuditLog(tempDir())
+  const current = { grants }
+  const remote = new RemoteCommands(service, audit, principal => (principal.kind === 'device' && principal.deviceId === 'dev1' ? current.grants : undefined), computer)
+  return { store, service, audit, remote, current }
+}
+
+const sendArgs = (overrides = {}) => ({ workspaceId: 'ws1', text: 'Fix it', client: 'claude-code', access: 'edits', ...overrides })
+
+test('every command and every operation declares the grant it needs', () => {
+  for (const op of COMMAND_OPS) assert.ok(OPERATIONS[op], `${op} has no entry in OPERATIONS`)
+  for (const [op, rule] of Object.entries(OPERATIONS)) assert.ok(['read', 'converse', 'approve', 'git'].includes(rule.grant), op)
+  assert.equal(authorize(phone, { ...DEFAULT_GRANTS, projects: ['ws1'] }, 'nonsense', 'ws1').ok, false)
+})
+
+test('effective capability comes from the route, and unqualified routes count as full', () => {
+  assert.equal(effectiveCapability('claude-code', 'confirm'), 'read-only')
+  assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')
+  assert.equal(effectiveCapability('claude-code', 'auto'), 'commands')
+  assert.equal(effectiveCapability('claude-code'), 'full')
+  assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
+  assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
+})
+
+test('the agents a phone may start come with the desktop models and only the levels within its limit', async t => {
+  const models = [{ id: 'opus', label: 'Opus', thinkingLevels: [{ id: 'high', label: 'High' }] }]
+  const { remote, current } = setup(t, undefined, { models: async client => (client === 'claude-code' ? models : []) })
+  const listed = await remote.run(phone, 'r1', 'routes.list', {})
+  assert.equal(listed.ok, true)
+  const [claude] = listed.result
+  assert.equal(claude.label, 'Claude Code CLI')
+  assert.deepEqual(claude.models, models)
+  assert.deepEqual(claude.access.map(level => level.id), ['confirm', 'edits'])
+  current.grants = { ...current.grants, ceiling: 'full' }
+  assert.deepEqual((await remote.run(phone, 'r2', 'routes.list', {})).result[0].access.map(level => level.id), ['confirm', 'edits', 'auto', 'full'])
+  // A model lookup that fails leaves the agent's default.
+  const failing = setup(t, undefined, { models: async () => { throw new Error('no CLI') } })
+  assert.deepEqual((await failing.remote.run(phone, 'r3', 'routes.list', {})).result[0].models, [])
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'r4', 'routes.list', {})).error.code, 'forbidden')
+})
+
+test('a phone with the default grants can start an edits turn but not one that runs commands', t => {
+  const { remote, store } = setup(t)
+  const started = remote.run(phone, 'r1', 'send', sendArgs())
+  assert.equal(started.ok, true)
+  // The client cannot claim a smaller capability than the route has.
+  assert.equal(store.turn(started.result.conversationId, started.result.turnId).effective, 'edits')
+  const auto = remote.run(phone, 'r2', 'send', sendArgs({ access: 'auto', effective: 'read-only' }))
+  assert.equal(auto.ok, false)
+  assert.equal(auto.error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'confirm' })).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
+})
+
+test('projects outside the allowlist, missing grants and unknown devices are refused', t => {
+  const { remote, current } = setup(t)
+  assert.equal(remote.run(phone, 'r1', 'send', sendArgs({ workspaceId: 'ws2' })).error.code, 'forbidden')
+  assert.equal(remote.run(phone, 'r2', 'conversations.list', { workspaceId: 'ws2' }).error.code, 'forbidden')
+  assert.equal(remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'r3', 'conversations.list', { workspaceId: 'ws1' }).error.code, 'forbidden')
+  current.grants = { ...current.grants, converse: false }
+  assert.equal(remote.run(phone, 'r4', 'send', sendArgs()).error.code, 'forbidden')
+  assert.equal(remote.run(phone, 'r5', 'conversations.list', { workspaceId: 'ws1' }).ok, true)
+})
+
+test('a device may answer or stop a turn only if it could have started it', t => {
+  const { remote, service, current } = setup(t)
+  // The desktop starts a full-access turn; a phone limited to edits cannot act on it.
+  const { conversationId, turnId } = remote.run(desktop, 'd1', 'send', sendArgs({ access: 'full' })).result
+  service.report({ kind: 'engine.started', conversationId, turnId })
+  service.report({ kind: 'engine.attention', conversationId, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', title: 'x', askedAt: 1 } })
+  assert.equal(remote.run(phone, 'a1', 'decide', { conversationId, attentionId: 'p1', allow: true }).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'a2', 'stop', { conversationId }).error.code, 'ceiling')
+  current.grants = { ...current.grants, ceiling: 'full' }
+  assert.equal(remote.run(phone, 'a3', 'decide', { conversationId, attentionId: 'p1', allow: true }).ok, true)
+})
+
+test('remote commands, refusals included, are audited; reads and the desktop are not', t => {
+  const { remote, audit } = setup(t)
+  remote.run(phone, 'r1', 'send', sendArgs())
+  remote.run(phone, 'r2', 'send', sendArgs({ access: 'full' }))
+  remote.run(phone, 'r3', 'conversations.list', { workspaceId: 'ws1' })
+  remote.run(desktop, 'r4', 'send', sendArgs({ workspaceId: 'ws9' }))
+  const entries = audit.read()
+  assert.deepEqual(entries.map(entry => [entry.op, entry.outcome]), [['send', 'refused'], ['send', 'accepted']])
+  assert.equal(entries[1].device, 'Phone (dev1)')
+  assert.ok(entries[1].conversationId)
+})
+
+test('bad input is refused as invalid, not thrown', t => {
+  const { remote } = setup(t)
+  assert.equal(remote.run(phone, 'r1', 'send', sendArgs({ plan: 'yes' })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: 'ask' })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'r2', 'send', null).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'r3', 'shell.exec', {}).error.code, 'invalid')
+})
+
+test('the audit log keeps 90 days', () => {
+  const dir = tempDir()
+  const audit = new AuditLog(dir)
+  const day = 24 * 60 * 60 * 1000
+  const now = Date.UTC(2026, 11, 5)
+  audit.append({ at: now - (AUDIT_RETENTION_DAYS + 2) * day, principal: 'device', op: 'send', outcome: 'accepted' })
+  audit.append({ at: now - 10 * day, principal: 'device', op: 'stop', outcome: 'accepted' })
+  audit.append({ at: now, principal: 'device', op: 'decide', outcome: 'accepted' })
+  assert.deepEqual(audit.read().map(entry => entry.op), ['decide', 'stop'])
+  assert.equal(fs.readdirSync(dir).length, 2)
+})
+
+test('a phone reads and changes the agent choices the desktop made, only up to its limit', t => {
+  const store = new HostStore(':memory:')
+  t.after(() => store.close())
+  const service = new ConversationService(store)
+  const audit = new AuditLog(tempDir())
+  const preferences = new AgentPreferenceStore(store)
+  const heard = []
+  preferences.subscribe(next => heard.push(next))
+  const remote = new RemoteCommands(service, audit, principal => (principal.kind === 'device' ? { ...DEFAULT_GRANTS, projects: ['ws1'] } : undefined), {}, preferences)
+  remote.run(desktop, 'd1', 'preferences.set', { patch: { access: { 'claude-code': 'full' }, models: { codex: 'gpt-5' } } })
+  assert.deepEqual(remote.run(phone, 'p1', 'preferences.get', {}).result.access, { 'claude-code': 'full' })
+  const raised = remote.run(phone, 'p2', 'preferences.set', { patch: { access: { codex: 'full' } } })
+  assert.equal(raised.ok, false)
+  assert.equal(raised.error.code, 'ceiling')
+  const chosen = remote.run(phone, 'p3', 'preferences.set', { patch: { access: { 'claude-code': 'edits' }, lastClient: 'claude-code' } })
+  assert.deepEqual(chosen.result.access, { 'claude-code': 'edits' })
+  assert.equal(remote.run(phone, 'p4', 'preferences.set', { patch: { access: { codex: 'root' } } }).error.code, 'invalid')
+  assert.equal(heard.length, 2)
+  // Kept across a restart of the host.
+  assert.equal(new AgentPreferenceStore(store).get().lastClient, 'claude-code')
+})

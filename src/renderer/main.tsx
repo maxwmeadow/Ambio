@@ -31,6 +31,7 @@ import './styles/appChrome.css'
 import './styles/investigations.css'
 import './styles/reviewChanges.css'
 import './styles/markdownMath.css'
+import { startAgentPreferences } from './agentPreferences'
 
 // Uncaught errors reach the log (warnings and errors are kept in
 // ~/.ambio/logs/renderer.log) instead of vanishing with the console.
@@ -44,6 +45,9 @@ window.addEventListener('unhandledrejection', event => {
 const detectedPlatform = window.ambio?.platform
   || (navigator.userAgent.includes('Mac') ? 'darwin' : navigator.userAgent.includes('Win') ? 'win32' : 'linux')
 document.documentElement.dataset.platform = detectedPlatform
+
+// The host keeps the person's agent choices; this window mirrors them.
+startAgentPreferences()
 
 const root = document.getElementById('root')
 if (!root) {

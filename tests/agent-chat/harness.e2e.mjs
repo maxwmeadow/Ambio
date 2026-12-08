@@ -65,7 +65,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   t.after(async () => { await manager.close(); model.closeAllConnections(); model.close(); await sleep(100); fs.rmSync(directory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 }) })
   const conversation = await manager.create('fixture', profile.id)
   // A /plan turn may read and draw on the map, never write or run commands.
-  await manager.send({ conversationId: conversation.id, text: 'hello-turn', mode: 'propose' })
+  await manager.send({ conversationId: conversation.id, text: 'hello-turn', plan: true })
   let result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.some(message => message.role === 'assistant'))
   assert.match(JSON.stringify(result.messages), /Hello from the configured model service/)
   const firstRequest = requests.find(request => JSON.stringify(request.messages).includes('hello-turn'))
@@ -79,7 +79,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.equal(planTools.includes('write'), false); assert.equal(planTools.includes('bash'), false); assert.equal(planTools.includes('task'), false)
   assert.ok(planTools.includes('ambio_get_architecture'), 'Read-only MCP tool is available')
   assert.ok(planTools.includes('ambio_edit_sheet'), 'A plan can be drawn on a sheet')
-  await manager.send({ conversationId: conversation.id, text: 'follow-up-turn', mode: 'build' })
+  await manager.send({ conversationId: conversation.id, text: 'follow-up-turn' })
   result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.filter(message => message.role === 'assistant').length >= 2)
   assert.equal(result.messages.filter(message => message.role === 'user').length, 2)
   const acknowledged = await manager.create('fixture', profile.id)
@@ -89,19 +89,19 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
     if (args[1].endsWith('/prompt_async')) throw new Error('Fixture lost acknowledgement')
     return result
   }
-  const uncertain = { conversationId: acknowledged.id, text: 'acknowledgement-turn', mode: 'build', requestId: '00000000-0000-4000-8000-000000000001' }
+  const uncertain = { conversationId: acknowledged.id, text: 'acknowledgement-turn', requestId: '00000000-0000-4000-8000-000000000001' }
   await assert.rejects(manager.send(uncertain), /acknowledgement was lost/)
   manager.call = originalCall
   await assert.rejects(manager.send(uncertain), /may already have been sent/)
-  await assert.rejects(manager.send({ conversationId: acknowledged.id, text: 'duplicate-turn', mode: 'build' }), /Wait for this turn/)
+  await assert.rejects(manager.send({ conversationId: acknowledged.id, text: 'duplicate-turn' }), /Wait for this turn/)
   await until(manager, acknowledged.id, value => value.conversation.state === 'idle')
   assert.equal(manager.cached(acknowledged.id).messages.filter(message => message.role === 'user').length, 1)
   const architecture = await manager.create('fixture', profile.id)
-  await manager.send({ conversationId: architecture.id, text: 'architecture-tool-turn', mode: 'build' })
+  await manager.send({ conversationId: architecture.id, text: 'architecture-tool-turn' })
   const architectureResult = await until(manager, architecture.id, value => value.conversation.state === 'idle')
   assert.match(JSON.stringify(architectureResult.messages), /UI depends on Storage/)
   const read = await manager.create('fixture', profile.id)
-  await manager.send({ conversationId: read.id, text: 'file-read-turn', mode: 'build' })
+  await manager.send({ conversationId: read.id, text: 'file-read-turn' })
   const readResult = await until(manager, read.id, value => value.conversation.state === 'idle' && fileSteps.some(step => step.threadId === read.id))
   const readPart = readResult.messages.flatMap(message => message.parts).find(part => part.tool === 'read')
   const readTargets = [{ path: path.join(root, 'hello.txt'), operation: 'read' }]
@@ -111,16 +111,16 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
     { itemId: readPart.id, targets: readTargets, phase: undefined },
   ])
   const question = await manager.create('fixture', profile.id)
-  await manager.send({ conversationId: question.id, text: 'question-turn', mode: 'build' })
+  await manager.send({ conversationId: question.id, text: 'question-turn' })
   const questionRequest = await until(manager, question.id, value => value.questions.length)
   await manager.answer(question.id, questionRequest.questions[0].id, [['Small']])
   await until(manager, question.id, value => value.conversation.state === 'idle')
   const build = await manager.create('fixture', profile.id)
-  await manager.send({ conversationId: build.id, text: 'approval-turn', mode: 'build' })
+  await manager.send({ conversationId: build.id, text: 'approval-turn' })
   const approval = await until(manager, build.id, value => value.approvals.length)
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'original')
   // Conversations work side by side: another one runs while this one waits for approval.
-  await manager.send({ conversationId: conversation.id, text: 'overlapping-turn', mode: 'build' })
+  await manager.send({ conversationId: conversation.id, text: 'overlapping-turn' })
   await until(manager, conversation.id, value => value.conversation.state === 'idle')
   await assert.rejects(manager.approve(conversation.id, approval.approvals[0].id, true), /no longer pending/)
   await manager.approve(build.id, approval.approvals[0].id, false)
@@ -128,7 +128,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.equal(fs.readFileSync(path.join(root, 'hello.txt'), 'utf8'), 'original')
   assert.ok(ended.some(item => item.conversationId === build.id), 'the ended turn is reported')
   const allowed = await manager.create('fixture', profile.id)
-  const queuedBuild = { conversationId: allowed.id, text: 'approval-turn', mode: 'build', requestId: '00000000-0000-4000-8000-000000000002' }
+  const queuedBuild = { conversationId: allowed.id, text: 'approval-turn', requestId: '00000000-0000-4000-8000-000000000002' }
   await manager.send(queuedBuild)
   await manager.send(queuedBuild)
   const allowedRequest = await until(manager, allowed.id, value => value.approvals.length)
@@ -139,7 +139,7 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   assert.deepEqual(fileSteps.find(step => step.threadId === allowed.id && step.phase === undefined)?.targets, [{ path: path.join(root, 'hello.txt'), operation: 'write' }])
   const answered = ended.find(item => item.conversationId === allowed.id)
   assert.ok(answered?.answer, `the completed turn is answered with what the agent wrote: ${JSON.stringify(ended)}`)
-  await manager.send({ conversationId: conversation.id, text: 'slow-turn', mode: 'build' })
+  await manager.send({ conversationId: conversation.id, text: 'slow-turn' })
   await until(manager, conversation.id, value => JSON.stringify(value.messages).includes('Starting a long response'))
   await manager.stop(conversation.id)
   assert.equal(manager.cached(conversation.id).conversation.state, 'interrupted')

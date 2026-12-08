@@ -1,0 +1,91 @@
+import { _electron as electron, expect, test } from '@playwright/test'
+import { createHmac, generateKeyPairSync, randomUUID, sign, verify, createPublicKey } from 'node:crypto'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { pairWithHost } from '../../src/shared/remote/client/remoteClient'
+import { parsePairingUrl } from '../../src/shared/remote/protocol'
+import { appWindow } from './appWindow'
+
+/**
+ * Settings, Devices: remote access turns on, shows a one-time pairing code
+ * for the projects and limit chosen, a phone pairs with it and is listed with
+ * what it may do, and Remove ends its access. Loopback stands in for
+ * Tailscale (AMBIO_E2E_REMOTE_LOOPBACK).
+ */
+test('a phone is paired from Settings, Devices, listed with its limits and removed', async () => {
+  test.setTimeout(120_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-devices-'))
+  const root = path.join(home, 'project')
+  fs.mkdirSync(root); fs.mkdirSync(path.join(home, '.ambio'))
+  fs.writeFileSync(path.join(home, '.ambio', 'projects.json'), JSON.stringify([
+    { id: 'demo', name: 'Phone fixture', rootPath: root, ignoredPaths: [], createdAt: 1 },
+    { id: 'other', name: 'Not shared', rootPath: root, ignoredPaths: [], createdAt: 2 },
+  ]))
+  const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_REMOTE_LOOPBACK: '1' },
+  })
+  try {
+    const page = await appWindow(app)
+    await page.waitForURL(/e2e=1/)
+    await page.setViewportSize({ width: 1300, height: 960 })
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Devices', exact: true }).click()
+
+    const remote = settings.getByRole('switch', { name: /Remote access/ })
+    await expect(remote).not.toBeChecked()
+    await expect(settings).toContainText('Off. Paired devices cannot connect.')
+    await remote.click()
+    await expect(remote).toBeChecked()
+    await expect(settings).toContainText(/On\. Listening on Tailscale at 127\.0\.0\.1:\d+/)
+
+    // Choose the projects and the limit, then show the code.
+    const pairing = settings.getByRole('group', { name: 'Pair a device' })
+    await expect(pairing.getByRole('checkbox', { name: 'Phone fixture' })).toBeChecked()
+    await expect(pairing.getByRole('checkbox', { name: 'Not shared' })).not.toBeChecked()
+    await pairing.getByRole('combobox', { name: 'Most an agent it starts may do' }).click()
+    await page.getByRole('listbox', { name: 'Most an agent it starts may do' }).getByRole('option', { name: 'Read only' }).click()
+    await pairing.getByRole('button', { name: 'Show pairing code' }).click()
+    await expect(settings.getByRole('img', { name: /Pairing code/ })).toBeVisible()
+    await expect(settings).toContainText(/Works once\. Expires in 4:5\d|Works once\. Expires in 5:00/)
+    await page.screenshot({ path: test.info().outputPath('pairing-code.png') })
+
+    // A phone pairs. The QR code is an image, so the test asks for the same kind of offer.
+    const { url } = await page.evaluate(() => window.ambio.remote.pair(['demo'], 'read-only'))
+    const link = parsePairingUrl(url)!
+    const { privateKey, publicKey } = generateKeyPairSync('ed25519')
+    const platform = {
+      WebSocket: globalThis.WebSocket as never,
+      devicePublicKey: publicKey.export({ format: 'jwk' }).x as string,
+      sign: async (message: string) => sign(null, Buffer.from(message), privateKey).toString('base64url'),
+      verify: async (key: string, message: string, signature: string) => verify(null, Buffer.from(message), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
+      hmacSha256: async (key: string, message: string) => createHmac('sha256', key).update(message).digest('base64url'),
+      newId: () => randomUUID(),
+    }
+    const paired = await pairWithHost(platform, link, 'Test iPhone')
+    expect(paired.grants.projects).toEqual([{ id: 'demo', name: 'Phone fixture' }])
+    expect(paired.grants.ceiling).toBe('read-only')
+    // The same code works once.
+    await expect(pairWithHost(platform, link, 'Again')).rejects.toThrow()
+
+    await settings.getByRole('button', { name: 'Done' }).click()
+    const device = settings.getByLabel('Device Test iPhone')
+    await expect(device).toContainText('Phone fixture')
+    await expect(device).toContainText('Limit: Read only.')
+    await expect(device).toContainText('Can answer permission requests.')
+    await device.getByRole('button', { name: 'Remove' }).click()
+    await expect(device).toHaveCount(0)
+
+    await remote.click()
+    await expect(remote).not.toBeChecked()
+    await expect(settings.getByRole('group', { name: 'Pair a device' })).toHaveCount(0)
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})

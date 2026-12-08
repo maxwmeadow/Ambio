@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { canvasViewportSettled } from './canvasComponentCounts'
+import { appWindow } from './appWindow'
 
 // Two agents working fast on a dense map: what that costs the canvas. The
 // structural limits hold on any machine; frame timings print with
@@ -23,7 +24,7 @@ test.beforeEach(async () => {
     args: ['.'],
     env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, AMBIO_E2E: '1', AMBIO_E2E_HOME: '1' },
   })
-  page = await app.firstWindow()
+  page = await appWindow(app)
   await page.waitForURL(/e2e=1/)
   await page.setViewportSize({ width: 1400, height: 900 })
   await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, async route => {

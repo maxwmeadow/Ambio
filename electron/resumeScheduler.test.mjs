@@ -25,7 +25,7 @@ const input = (extra = {}) => ({ workspaceId: 'ws', kind: 'cli', threadId: 't1',
 test('a known reset continues the conversation a minute after it', async t => {
   const f = fixture(t)
   const resetAt = new Date(f.now() + 30 * MINUTE).toISOString()
-  const entry = f.scheduler.schedule(input({ failure: { ...usage, resetAt }, model: 'opus', access: 'ask' }))
+  const entry = f.scheduler.schedule(input({ failure: { ...usage, resetAt }, model: 'opus', access: 'confirm' }))
   assert.equal(entry.state, 'scheduled')
   f.advance(30 * MINUTE)
   await f.scheduler.tick()
@@ -34,7 +34,7 @@ test('a known reset continues the conversation a minute after it', async t => {
   await f.scheduler.tick()
   assert.equal(f.resumed.length, 1)
   assert.equal(f.resumed[0].model, 'opus')
-  assert.equal(f.resumed[0].access, 'ask')
+  assert.equal(f.resumed[0].access, 'confirm')
   assert.deepEqual(f.scheduler.list(), [])
 })
 

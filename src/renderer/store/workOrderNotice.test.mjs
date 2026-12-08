@@ -33,9 +33,3 @@ test('an order without a sheet is named by its note', () => {
   const claimed = order({ sentSheetName: undefined, note: 'Make the code match the map\n- move x', status: 'delivered' })
   assert.equal(workOrderNotice(undefined, claimed).title, 'An agent picked up “Make the code match the map”')
 })
-
-test('notifications identify the question rather than the contract an older turn carried', async () => {
-  const contract = 'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.'
-  const message = order({ sentSheetName: undefined, note: `${contract}\n\nSplit Skill Execution`, status: 'delivered' })
-  assert.equal(workOrderNotice(undefined, message).title, 'An agent picked up “Split Skill Execution”')
-})

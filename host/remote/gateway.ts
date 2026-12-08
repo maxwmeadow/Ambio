@@ -1,0 +1,391 @@
+/**
+ * The remote gateway (docs/REMOTE_AND_MOBILE_PLAN.md §7.8): a WebSocket
+ * listener on the Tailscale interface only, while remote access is on.
+ * Tailscale encrypts and authenticates the machines; the gateway
+ * authenticates the device by a signature with the key it registered at
+ * pairing and binds the connection to it. Every request then goes through
+ * RemoteCommands, which authorizes, runs and audits it.
+ */
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import { WebSocketServer, type WebSocket } from 'ws'
+import type { CommittedChange, ConversationSummary, Principal } from '../../src/shared/remote/changes.ts'
+import {
+  PROTOCOL_VERSION, authTranscript, challengeTranscript, pairingTranscript, pairingUrl,
+  type ClientFrame, type DeviceGrantsView, type ErrorCode, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
+} from '../../src/shared/remote/protocol.ts'
+import { DEFAULT_GRANTS, type DeviceGrants } from '../policy/authorization.ts'
+import type { ConversationService } from '../conversations/conversationService.ts'
+import type { OpenResult } from '../store/hostStore.ts'
+import type { RemoteCommands, RemoteResult } from './commands.ts'
+import type { DeviceRecord, DeviceRegistry } from './devices.ts'
+import { base64url, ed25519PublicKey, keyId, verifyEd25519, type HostIdentity } from './identity.ts'
+import { wsRoute } from './tailscale.ts'
+
+export const GATEWAY_PORT = 7750
+const PAIRING_TTL_MS = 5 * 60 * 1000
+const MAX_FRAME_BYTES = 1024 * 1024
+/** A subscriber this far behind is reset instead of buffered without bound (plan §7.4). */
+const SUBSCRIBER_BUDGET_BYTES = 8 * 1024 * 1024
+const HELLO_TIMEOUT_MS = 10_000
+const HEARTBEAT_MS = 30_000
+/** Failed pairing or sign-in attempts allowed per address in ten minutes. */
+const FAILURE_LIMIT = 5
+const FAILURE_WINDOW_MS = 10 * 60 * 1000
+
+export interface GatewayOptions {
+  service: ConversationService
+  commands: RemoteCommands
+  devices: DeviceRegistry
+  identity: HostIdentity
+  hostName: string
+  /** The project names a device's grants show it. */
+  projectName: (workspaceId: string) => string | undefined
+  /** Where to listen: Tailscale's addresses (tailscale.ts); tests pass loopback. */
+  addresses: string[]
+  /** The port to try first; another is chosen when it is taken. */
+  port?: number
+  onPaired?: (device: DeviceRecord) => void
+  now?: () => number
+}
+
+interface PairingOffer { secret: string; grants: DeviceGrants; expiresAt: number }
+
+interface Subscription { stream: StreamRef; feedRev: number }
+
+interface Connection {
+  socket: WebSocket
+  address: string
+  nonce?: string
+  deviceId?: string
+  principal?: Principal
+  subscriptions: Map<string, Subscription>
+  /** Token bucket for requests. */
+  tokens: number
+  refilledAt: number
+  alive: boolean
+}
+
+const streamKey = (stream: StreamRef) => (stream.kind === 'feed' ? 'feed' : `conversation:${stream.conversationId}`)
+
+export class RemoteGateway {
+  readonly options: GatewayOptions
+  private readonly servers: WebSocketServer[] = []
+  private readonly connections = new Set<Connection>()
+  private readonly offers = new Map<string, PairingOffer>()
+  private readonly failures = new Map<string, number[]>()
+  private unsubscribe?: () => void
+  private heartbeat?: ReturnType<typeof setInterval>
+  private boundPort = 0
+  private readonly now: () => number
+
+  constructor(options: GatewayOptions) {
+    this.options = options
+    this.now = options.now ?? Date.now
+  }
+
+  get host(): HostInfo {
+    return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey }
+  }
+
+  /** The routes a device can reach this host on, in order. */
+  get routes(): string[] {
+    return this.boundPort ? this.options.addresses.map(address => wsRoute(address, this.boundPort)) : []
+  }
+
+  get port() { return this.boundPort }
+
+  async start(): Promise<string[]> {
+    if (this.servers.length) return this.routes
+    if (!this.options.addresses.length) throw new Error('Tailscale is not running on this computer. Start Tailscale, then turn remote access on.')
+    let port = this.options.port ?? GATEWAY_PORT
+    try {
+      await this.listenAll(port)
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+      port = 0
+      await this.listenAll(port)
+    }
+    this.unsubscribe = this.options.service.subscribe(changes => this.forward(changes))
+    this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS)
+    this.heartbeat.unref?.()
+    return this.routes
+  }
+
+  async stop() {
+    this.unsubscribe?.()
+    if (this.heartbeat) clearInterval(this.heartbeat)
+    for (const connection of this.connections) connection.socket.close(1001, 'Remote access was turned off')
+    await Promise.all(this.servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))))
+    this.servers.length = 0
+    this.connections.clear()
+    this.offers.clear()
+    this.boundPort = 0
+  }
+
+  /** A one-time pairing link for the QR code. The projects and limit are chosen on the desktop. */
+  createPairing(projects: string[], grants: Partial<Omit<DeviceGrants, 'projects'>> = {}): { link: PairingLink; url: string } {
+    if (!this.servers.length) throw new Error('Turn remote access on before pairing a device.')
+    if (!projects.length) throw new Error('Choose at least one project the device may use.')
+    const secret = base64url(randomBytes(32))
+    const expiresAt = this.now() + PAIRING_TTL_MS
+    this.offers.set(secret, { secret, expiresAt, grants: { ...DEFAULT_GRANTS, ...grants, read: true, projects: [...new Set(projects)] } })
+    const link: PairingLink = { version: PROTOCOL_VERSION, hostId: this.host.id, hostKey: this.host.key, hostName: this.host.name, routes: this.routes, expiresAt, secret }
+    return { link, url: pairingUrl(link) }
+  }
+
+  /** Ends a device's access now: its connections close and it must pair again. */
+  revoke(deviceId: string): boolean {
+    const revoked = this.options.devices.revoke(deviceId)
+    this.disconnect(deviceId, 'This device was removed on the computer')
+    return revoked
+  }
+
+  /** Closes a device's connections, for example after its grants change. */
+  disconnect(deviceId: string, reason: string) {
+    for (const connection of this.connections) if (connection.deviceId === deviceId) connection.socket.close(4001, reason)
+  }
+
+  connected(): string[] {
+    return [...new Set([...this.connections].map(connection => connection.deviceId).filter((id): id is string => !!id))]
+  }
+
+  private async listenAll(port: number) {
+    const opened: WebSocketServer[] = []
+    try {
+      for (const address of this.options.addresses) {
+        // Every address shares one port, so a device's routes differ only by address.
+        const server = await listen(address, port || this.boundPort)
+        if (!this.boundPort) this.boundPort = (server.address() as { port: number }).port
+        port = this.boundPort
+        opened.push(server)
+      }
+    } catch (error) {
+      await Promise.all(opened.map(server => new Promise<void>(resolve => server.close(() => resolve()))))
+      this.boundPort = 0
+      throw error
+    }
+    for (const server of opened) {
+      server.on('connection', (socket, request) => this.accept(socket, request))
+      this.servers.push(server)
+    }
+  }
+
+  private accept(socket: WebSocket, request: IncomingMessage) {
+    const address = request.socket.remoteAddress ?? 'unknown'
+    if (this.blocked(address)) {
+      socket.close(4029, 'Too many failed attempts. Try again later.')
+      return
+    }
+    const connection: Connection = { socket, address, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), alive: true }
+    this.connections.add(connection)
+    const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
+    socket.on('pong', () => { connection.alive = true })
+    socket.on('close', () => { clearTimeout(helloTimer); this.connections.delete(connection) })
+    socket.on('error', () => socket.close())
+    socket.on('message', (data, isBinary) => {
+      if (isBinary) return this.fail(connection, 'invalid', 'Frames are JSON text')
+      let frame: ClientFrame
+      try { frame = JSON.parse(String(data)) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
+      this.handle(connection, frame)
+    })
+  }
+
+  private handle(connection: Connection, frame: ClientFrame) {
+    if (!frame || typeof frame !== 'object' || typeof frame.t !== 'string') return this.fail(connection, 'invalid', 'Malformed frame')
+    if (frame.t === 'ping') return this.send(connection, { t: 'pong', at: frame.at })
+    if (!connection.nonce) {
+      if (frame.t !== 'hello') return this.fail(connection, 'unauthenticated', 'Say hello first')
+      if (frame.v !== PROTOCOL_VERSION) return this.fail(connection, 'version', `This computer speaks protocol ${PROTOCOL_VERSION}. Update Ambio on the older side.`)
+      connection.nonce = base64url(randomBytes(32))
+      return this.send(connection, { t: 'challenge', v: PROTOCOL_VERSION, host: this.host, nonce: connection.nonce, signature: this.options.identity.sign(challengeTranscript(connection.nonce, this.host.id, PROTOCOL_VERSION)) })
+    }
+    if (!connection.principal) {
+      if (frame.t === 'pair') return this.pair(connection, frame)
+      if (frame.t === 'auth') return this.authenticate(connection, frame)
+      return this.fail(connection, 'unauthenticated', 'Pair or sign in first')
+    }
+    const device = this.options.devices.active(connection.deviceId!)
+    if (!device) return connection.socket.close(4001, 'This device is no longer paired')
+    switch (frame.t) {
+      case 'req': return this.request(connection, frame)
+      case 'sub': return this.subscribe(connection, device, frame.stream, frame.afterRev)
+      case 'unsub':
+        connection.subscriptions.delete(streamKey(frame.stream))
+        return
+      default:
+        return this.fail(connection, 'invalid', `Unexpected ${frame.t}`)
+    }
+  }
+
+  private pair(connection: Connection, frame: Extract<ClientFrame, { t: 'pair' }>) {
+    const now = this.now()
+    for (const [secret, offer] of this.offers) if (offer.expiresAt < now) this.offers.delete(secret)
+    const ok = typeof frame.deviceKey === 'string' && typeof frame.proof === 'string' && typeof frame.signature === 'string'
+    let key: string | undefined
+    try { if (ok) { ed25519PublicKey(frame.deviceKey); key = frame.deviceKey } } catch { /* not a key */ }
+    const transcript = key ? pairingTranscript(connection.nonce!, this.host.key, key, PROTOCOL_VERSION) : ''
+    const offer = key ? [...this.offers.values()].find(candidate => equal(hmac(candidate.secret, transcript), frame.proof)) : undefined
+    if (!key || !offer || !verifyEd25519(key, transcript, frame.signature)) {
+      this.failed(connection.address)
+      return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
+    }
+    // The secret is consumed: the code works once.
+    this.offers.delete(offer.secret)
+    const existing = this.options.devices.active(keyId(key))
+    const device = existing ?? this.options.devices.add(typeof frame.name === 'string' ? frame.name : 'Phone', key, offer.grants)
+    if (existing) this.options.devices.setGrants(existing.id, offer.grants)
+    this.bind(connection, this.options.devices.active(device.id)!)
+    this.send(connection, { t: 'paired', deviceId: device.id, grants: this.grantsView(offer.grants) })
+    this.welcome(connection)
+    this.options.onPaired?.(this.options.devices.active(device.id)!)
+  }
+
+  private authenticate(connection: Connection, frame: Extract<ClientFrame, { t: 'auth' }>) {
+    const device = typeof frame.deviceId === 'string' ? this.options.devices.active(frame.deviceId) : undefined
+    if (!device || typeof frame.signature !== 'string' || !verifyEd25519(device.keys.pairing, authTranscript(connection.nonce!, this.host.id, device.id, PROTOCOL_VERSION), frame.signature)) {
+      this.failed(connection.address)
+      return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
+    }
+    this.bind(connection, device)
+    this.welcome(connection)
+  }
+
+  private bind(connection: Connection, device: DeviceRecord) {
+    connection.deviceId = device.id
+    connection.principal = { kind: 'device', deviceId: device.id, name: device.name }
+    this.options.devices.seen(device.id)
+  }
+
+  private welcome(connection: Connection) {
+    const device = this.options.devices.active(connection.deviceId!)!
+    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'] })
+  }
+
+  private grantsView(grants: DeviceGrants): DeviceGrantsView {
+    return {
+      projects: grants.projects.map(id => ({ id, name: this.options.projectName(id) ?? 'Project' })),
+      converse: grants.converse, approve: grants.approve, git: grants.git, ceiling: grants.ceiling,
+    }
+  }
+
+  private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
+    if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
+    if (!this.take(connection)) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
+    // Reads that ask the computer answer later; a closed connection just drops the answer.
+    void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(answer, error => {
+      console.error('[host] a remote request failed', error)
+      answer({ ok: false, error: { code: 'unavailable', message: 'The computer could not answer that. Try again.' } })
+    })
+  }
+
+  private subscribe(connection: Connection, device: DeviceRecord, stream: StreamRef, afterRev?: number) {
+    if (!stream || (stream.kind !== 'feed' && stream.kind !== 'conversation')) return this.fail(connection, 'invalid', 'Unknown stream')
+    if (stream.kind === 'feed') {
+      const conversations = device.grants.projects.flatMap(workspaceId => this.options.service.store.listConversations(workspaceId))
+      connection.subscriptions.set('feed', { stream, feedRev: 0 })
+      return this.send(connection, { t: 'snapshot', stream, rev: 0, state: { conversations } })
+    }
+    const opened = this.options.commands.open(connection.principal!, String(stream.conversationId), afterRev)
+    if (!opened.ok) return this.send(connection, { t: 'error', error: opened.error })
+    const result = opened.result as OpenResult
+    connection.subscriptions.set(streamKey(stream), { stream, feedRev: 0 })
+    if (result.kind === 'snapshot') {
+      if (afterRev !== undefined) this.send(connection, { t: 'reset', stream, reason: 'cursor-expired' })
+      return this.send(connection, { t: 'snapshot', stream, rev: result.rev, state: result.state })
+    }
+    for (const change of result.changes) this.send(connection, { t: 'change', stream, rev: change.rev, change })
+  }
+
+  /** Sends committed changes to the connections following them. */
+  private forward(changes: CommittedChange[]) {
+    const byConversation = new Map<string, CommittedChange[]>()
+    for (const change of changes) byConversation.set(change.conversationId, [...(byConversation.get(change.conversationId) ?? []), change])
+    for (const [conversationId, list] of byConversation) {
+      const summary = this.options.service.store.summary(conversationId)
+      if (!summary) continue
+      const touchesSummary = list.some(change => change.change.kind === 'conversation.created' || change.change.kind === 'conversation.updated')
+      for (const connection of this.connections) {
+        if (!connection.deviceId) continue
+        const device = this.options.devices.active(connection.deviceId)
+        if (!device) { connection.socket.close(4001, 'This device is no longer paired'); continue }
+        // Grants can change while connected: a project no longer allowed sends nothing more.
+        if (!device.grants.projects.includes(summary.workspaceId)) {
+          connection.subscriptions.delete(`conversation:${conversationId}`)
+          continue
+        }
+        const sub = connection.subscriptions.get(`conversation:${conversationId}`)
+        if (sub) for (const change of list) this.send(connection, { t: 'change', stream: sub.stream, rev: change.rev, change })
+        const feed = connection.subscriptions.get('feed')
+        if (feed && touchesSummary) this.sendFeed(connection, feed, summary)
+      }
+    }
+  }
+
+  private sendFeed(connection: Connection, feed: Subscription, summary: ConversationSummary) {
+    feed.feedRev++
+    this.send(connection, { t: 'change', stream: feed.stream, rev: feed.feedRev, change: { kind: 'conversation', summary } })
+  }
+
+  private send(connection: Connection, frame: HostFrame) {
+    const { socket } = connection
+    if (socket.readyState !== socket.OPEN) return
+    if (socket.bufferedAmount > SUBSCRIBER_BUDGET_BYTES && (frame.t === 'change' || frame.t === 'snapshot' || frame.t === 'append')) {
+      // Too far behind: drop the subscriptions and say so; the client reopens from its cursors.
+      for (const sub of connection.subscriptions.values()) socket.send(JSON.stringify({ t: 'reset', stream: sub.stream, reason: 'budget' } satisfies HostFrame))
+      connection.subscriptions.clear()
+      return
+    }
+    socket.send(JSON.stringify(frame))
+  }
+
+  private fail(connection: Connection, code: ErrorCode, message: string, close = false) {
+    this.send(connection, { t: 'error', error: { code, message } })
+    if (close || code === 'version' || code === 'unauthenticated') connection.socket.close(4003, message.slice(0, 120))
+  }
+
+  private take(connection: Connection): boolean {
+    const now = this.now()
+    connection.tokens = Math.min(20, connection.tokens + ((now - connection.refilledAt) / 1000) * 5)
+    connection.refilledAt = now
+    if (connection.tokens < 1) return false
+    connection.tokens--
+    return true
+  }
+
+  private failed(address: string) {
+    const now = this.now()
+    this.failures.set(address, [...(this.failures.get(address) ?? []).filter(at => now - at < FAILURE_WINDOW_MS), now])
+  }
+
+  private blocked(address: string): boolean {
+    const now = this.now()
+    return (this.failures.get(address) ?? []).filter(at => now - at < FAILURE_WINDOW_MS).length >= FAILURE_LIMIT
+  }
+
+  private beat() {
+    for (const connection of this.connections) {
+      if (!connection.alive) { connection.socket.terminate(); continue }
+      connection.alive = false
+      connection.socket.ping()
+    }
+  }
+}
+
+function listen(host: string, port: number): Promise<WebSocketServer> {
+  return new Promise((resolve, reject) => {
+    const server = new WebSocketServer({ host, port, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false })
+    server.once('listening', () => resolve(server))
+    server.once('error', reject)
+  })
+}
+
+const hmac = (secret: string, transcript: string) => createHmac('sha256', secret).update(transcript).digest('base64url')
+
+function equal(a: string, b: unknown): boolean {
+  if (typeof b !== 'string') return false
+  const left = Buffer.from(a)
+  const right = Buffer.from(b)
+  return left.length === right.length && timingSafeEqual(left, right)
+}

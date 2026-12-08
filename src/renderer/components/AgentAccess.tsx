@@ -1,5 +1,6 @@
 import { useId, useSyncExternalStore } from 'react'
 import { AGENT_ACCESS, agentAccessDescriptions, isAgentAccess, recommendedAgentAccess, type AgentAccess, type DeliveryHost } from '../../shared/agentDelivery'
+import { ACCESS_CHANGED, savePreferences } from '../agentPreferences'
 import '../styles/agentAccess.css'
 
 /**
@@ -7,11 +8,12 @@ import '../styles/agentAccess.css'
  * Nothing is preselected: the agent's guide asks for a level the first time
  * the agent is chosen, and the level can be changed there again or in
  * Settings → Agents (DECISIONS 2026-11-05). What the agent asks appears as a
- * permission card in the conversation.
+ * permission card in the conversation. The host keeps the choice, so the
+ * phone sees it too (agentPreferences.ts).
  */
 
 const key = (hostId: string) => `ambio:access:${hostId}`
-const CHANGED = 'ambio:access-changed'
+const CHANGED = ACCESS_CHANGED
 // Kept for this window when storage is unavailable.
 const unsaved = new Map<string, AgentAccess>()
 
@@ -25,6 +27,7 @@ export function rememberAccess(hostId: string, access: AgentAccess) {
   unsaved.set(hostId, access)
   try { localStorage.setItem(key(hostId), access) } catch { /* kept for this window */ }
   window.dispatchEvent(new Event(CHANGED))
+  savePreferences({ access: { [hostId]: access } })
 }
 
 // The composer, the guide and Settings read the same level, so a change in one shows in the others.

@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { deliveryWorkItems, remoteWorkItems, stepView, turnEnding, turnWork, workSummary } from './turnPresentation.ts'
+import { classifyFailure, failureFrom } from './agentFailure.ts'
+
+const agent = 'Claude Code'
+const root = 'C:\\Users\\max\\Radial'
+
+// The runs below are the ones that read differently on the desktop and the phone (2026-12-07).
+
+test('a turn that did not start says why, wherever it is shown', () => {
+  const failure = failureFrom('Update Claude Code to version 2.1.322 or later.')
+  assert.equal(failure.class, 'other')
+  assert.deepEqual(turnEnding({ agent, outcome: 'launch-failed', answered: false, failure, items: [] }),
+    { tone: 'failed', text: "Claude Code didn't start. Update Claude Code to version 2.1.322 or later." })
+  assert.equal(turnEnding({ agent, outcome: 'launch-failed', answered: false, items: [] }).text, "Claude Code didn't start.")
+})
+
+test('an error the agent printed and then reported is said once, in the ending', () => {
+  const said = 'Failed to authenticate: OAuth session expired and could not be refreshed'
+  assert.equal(classifyFailure(said).class, 'auth')
+  const items = deliveryWorkItems([{ at: 1, kind: 'text', text: said }, { at: 2, kind: 'error', text: said }])
+  const ending = turnEnding({ agent, outcome: 'failed', answered: false, items })
+  assert.deepEqual(ending, { tone: 'failed', text: `Claude Code stopped. ${said}.`, says: said })
+  assert.deepEqual(turnWork(items, { ending, settling: false }), [])
+  // With the failure the run recorded, the same sentence.
+  assert.equal(turnEnding({ agent, outcome: 'failed', answered: false, failure: failureFrom(said), items }).text, ending.text)
+})
+
+test('every way a turn ends without an answer has one sentence', () => {
+  const end = (outcome, extra = {}) => turnEnding({ agent, outcome, answered: false, items: [], ...extra })
+  assert.equal(end('completed').text, 'Claude Code finished without replying.')
+  assert.deepEqual(end('stopped'), { tone: 'quiet', text: 'Stopped.' })
+  assert.equal(end('failed').text, 'Claude Code stopped without an answer.')
+  assert.equal(end('interrupted', { detail: 'Ambio restarted during this run.' }).text, 'Claude Code was cut off before it finished. Ambio restarted during this run.')
+  assert.equal(end('unknown').text, 'Ambio lost track of Claude Code. Check on your computer before sending this again.')
+  // A status note is not a reason.
+  assert.equal(end('failed', { detail: 'The agent could not finish this turn.' }).text, 'Claude Code stopped without an answer.')
+  assert.deepEqual(end('failed', { failure: { class: 'usage_limit', message: 'limit', retryable: true } }), { tone: 'usage', text: 'Claude Code is out of usage.' })
+  for (const outcome of ['starting', 'running', 'stopping', undefined]) assert.equal(end(outcome), undefined)
+  assert.equal(turnEnding({ agent, outcome: 'failed', answered: true, items: [] }), undefined)
+})
+
+test('a step reads the same from a run and from the phone', () => {
+  const event = { at: 1, id: 'claude:1', kind: 'tool', text: `Read \u00b7 ${root}\\memory\\project_architecture.md`, status: 'completed' }
+  const desktop = stepView(deliveryWorkItems([event])[0], root, false)
+  const phone = stepView(remoteWorkItems([{ id: 'claude:1', kind: 'tool', text: event.text, tool: { name: event.text, status: 'completed' } }])[0], root, false)
+  assert.deepEqual(phone, desktop)
+  assert.deepEqual({ verb: desktop.verb, name: desktop.name, about: desktop.about, state: desktop.state }, { verb: 'Read', name: 'project_architecture.md', about: 'memory', state: '' })
+  // No separator is ever shown.
+  const command = stepView({ key: 'b', kind: 'tool', text: 'Bash \u00b7 ls; head -c 6000 README.md', status: 'inProgress', input: 'ls' }, root, false)
+  assert.deepEqual({ verb: command.verb, name: command.name, state: command.state }, { verb: 'Run', name: 'ls; head -c 6000 README.md', state: 'interrupted' })
+  assert.deepEqual(command.details, [{ label: 'Asked', text: 'ls' }])
+})
+
+test('a failed tool call is a failed step, from a run or the host', () => {
+  const [item] = deliveryWorkItems([{ at: 1, id: 'c:2', kind: 'error', text: 'Bash \u00b7 npm test', exitCode: 1, output: 'boom' }])
+  const step = stepView(item, root, false)
+  assert.equal(item.kind, 'tool')
+  assert.equal(step.state, 'failed, exit 1')
+  assert.deepEqual(step.details, [{ label: 'Error', text: 'boom' }])
+})
+
+test('the answer is not repeated in the work, and a finished turn sums its work up', () => {
+  const items = deliveryWorkItems([
+    { at: 1, kind: 'text', text: 'Reading first.' },
+    { at: 2, id: 't', kind: 'tool', text: 'Glob \u00b7 *.md', status: 'completed' },
+    { at: 3, kind: 'text', text: 'Radial is a colony sim.' },
+  ])
+  const work = turnWork(items, { answer: 'Radial is a colony sim.', settling: false })
+  assert.deepEqual(work.map(item => item.text), ['Reading first.', 'Glob \u00b7 *.md'])
+  assert.equal(workSummary(work, 0, 125_000), 'Worked for 2 min, 1 step')
+  // While the turn may still answer, trailing prose waits.
+  assert.deepEqual(turnWork(items, { settling: true }).map(item => item.kind), ['text', 'tool'])
+})

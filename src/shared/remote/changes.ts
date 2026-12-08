@@ -1,0 +1,128 @@
+/**
+ * What happens in a conversation, as committed changes with a per-conversation
+ * revision (docs/REMOTE_AND_MOBILE_PLAN.md §7.4, §14.2). The host commits these;
+ * the desktop and the phone fold them with `applyChange` (projection.ts) into
+ * the same state.
+ */
+import type { AgentAccess, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
+import type { AgentFailure } from '../agentFailure.ts'
+import type { AgentFileTarget } from '../agentFileActivity.ts'
+
+/** Who asked for something. Every command and decision records one (plan §14.4). */
+export type Principal =
+  | { kind: 'desktop' }
+  | { kind: 'device'; deviceId: string; name: string }
+  | { kind: 'member'; userId: string; deviceId: string; name: string }
+  | { kind: 'agent'; client: string }
+  | { kind: 'scheduler' }
+
+/** A stable key for a principal: receipts and read state are kept per key. */
+export function principalKey(principal: Principal): string {
+  switch (principal.kind) {
+    case 'desktop': return 'desktop'
+    case 'device': return `device:${principal.deviceId}`
+    case 'member': return `member:${principal.userId}:${principal.deviceId}`
+    case 'agent': return `agent:${principal.client}`
+    case 'scheduler': return 'scheduler'
+  }
+}
+
+/** Ambio chat conversations are named `chat:<id>` in the host, as everywhere else (plan §7.3). */
+export const CHAT_CONVERSATION_PREFIX = 'chat:'
+export const isChatConversation = (conversationId: string) => conversationId.startsWith(CHAT_CONVERSATION_PREFIX)
+
+/** What a route will actually be able to do, whatever its access label says (plan §7.7). */
+export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'
+
+export interface TurnItem {
+  id: string
+  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
+  text: string
+  tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
+  fileTargets?: AgentFileTarget[]
+  failure?: AgentFailure
+}
+
+/** One thing an agent asks, as archd's permission desk carries it. */
+export interface AgentQuestion {
+  question: string
+  header?: string
+  options?: { label: string; description?: string }[]
+  multiSelect?: boolean
+}
+
+export interface Attention {
+  id: string
+  kind: 'permission' | 'question' | 'finished' | 'failed' | 'usage-wait' | 'sign-in' | 'proposal' | 'team-task'
+  workspaceId: string
+  conversationId?: string
+  title: string
+  detail?: string
+  /** The exact request a decision answers, so a decision cannot land on a different one. */
+  requestHash?: string
+  questions?: AgentQuestion[]
+  askedAt: number
+  deadline?: number
+}
+
+/** The review a finished turn points at (plan §7.9). */
+export interface ReviewRef {
+  checkout: string
+  fromRevision: string
+  toRevision: string
+  historyId: string
+  architectureChangeIds: string[]
+  settling: boolean
+}
+
+export type TurnOutcome = DeliveryRun['state'] | 'unknown'
+
+/** Where a conversation stands, for lists and the attention feed. */
+export interface ConversationSummary {
+  id: string
+  workspaceId: string
+  title?: string
+  client: string
+  /** idle: no turn running. starting: committed, the engine not yet confirmed. */
+  status: 'idle' | 'starting' | 'running' | 'stopping'
+  /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */
+  activeTurnId?: string | null
+  lastOutcome?: TurnOutcome
+  /** Permission requests and questions waiting on a person. */
+  waiting?: number
+  createdAt: number
+  updatedAt: number
+}
+
+export type ConversationChange =
+  | { kind: 'conversation.created'; summary: ConversationSummary }
+  | { kind: 'conversation.updated'; patch: Partial<Omit<ConversationSummary, 'id' | 'workspaceId'>> }
+  | {
+    kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
+    /** plan: sent with /plan, so the agent plans without changing files. */
+    request: { text: string; plan: boolean }
+    route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
+    effective: EffectiveCapability; where?: 'here' | 'worktree'
+  }
+  /** The agent started, in this folder: the project's own root, or the turn's worktree. */
+  | { kind: 'turn.launched'; turnId: string; rootPath: string }
+  /** An item was created or updated; it replaces any earlier item with the same id. */
+  | { kind: 'item.settled'; turnId: string; item: TurnItem }
+  | { kind: 'attention.opened'; attention: Attention }
+  | { kind: 'attention.closed'; id: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled'; by?: Principal; delivered: boolean }
+  | {
+    kind: 'turn.ended'; turnId: string; at: number; outcome: TurnOutcome
+    answer?: string; usage?: DeliveryUsage; evidence?: ReviewRef
+    /** Why it failed or did not start, as one shape for every client. */
+    failure?: AgentFailure
+    /** Why the outcome is what it is, when the host had to infer it (for example after a restart). */
+    detail?: string
+  }
+
+/** A change as committed: its conversation and its place in that conversation. */
+export interface CommittedChange {
+  conversationId: string
+  rev: number
+  at: number
+  change: ConversationChange
+}

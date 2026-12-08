@@ -35,7 +35,7 @@ test('Claude Code SDK gets the command separately from the request', () => {
 test('Codex gets a called skill named in its text and sent beside it', async t => {
   const sent = []
   const client = new CodexAppServer({
-    cwd: process.cwd(), prompt: 'Claim Ambio request', mode: 'ask', skill: { name: 'ambio-build', args: 'the cache', path: 'C:/skills/ambio-build/SKILL.md' },
+    cwd: process.cwd(), prompt: 'Claim Ambio request', readOnly: true, skill: { name: 'ambio-build', args: 'the cache', path: 'C:/skills/ambio-build/SKILL.md' },
     onEvent: () => {}, onSession: () => {},
     send: line => {
       const message = JSON.parse(line); sent.push(message)

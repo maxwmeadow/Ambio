@@ -185,6 +185,17 @@ test('a conversation shows where its turns ended up, not what each turn did on t
   assert.equal(window.until, c1.endedAt)
 })
 
+test('one conversation reads as the same entry Review Changes lists, wherever it worked', async t => {
+  const { root, store } = repository(t)
+  const history = new ChangeHistory(store, { settleMs: 0 })
+  const turn = await history.begin({ workspaceId: 'ws', rootPath: root, conversationId: 'c1', title: 'Add a page', agent: 'Claude Code' })
+  fs.writeFileSync(path.join(root, 'page.js'), 'page\n')
+  await history.end('ws', turn, 'completed')
+  const listed = (await history.list('ws', root)).entries.find(entry => entry.id === 'c1')
+  assert.deepEqual(await history.conversation('ws', 'c1'), listed)
+  assert.equal(await history.conversation('ws', 'nothing'), undefined)
+})
+
 test('a conversation whose latest turn is running compares with the checkout now', async t => {
   const { root, store } = repository(t)
   const history = new ChangeHistory(store, { settleMs: 0 })

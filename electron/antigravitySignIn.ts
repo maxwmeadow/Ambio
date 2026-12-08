@@ -162,7 +162,7 @@ export class AntigravitySignIn implements AgentSignInProvider {
       let result: AgentSignInState | undefined
       const probe = await runAgy(launcher, ['acp'], signal, READ_TIMEOUT, (child, finish, cwd) => {
         const acp = new AcpClient({
-          cwd, prompt: '', mode: 'ask', mcpServers: [],
+          cwd, prompt: '', readOnly: true, mcpServers: [],
           send: line => { child.stdin.write(line + '\n') },
           onSession: () => {}, onEvent: () => {},
         })

@@ -101,8 +101,8 @@ export interface CanvasMessage {
   deliveryMode?: 'open' | 'addressed'
   /** The conversation this turn belongs to; absent on older messages, which stand alone. */
   threadId?: string
-  /** What the turn asks for; absent before turns carried it. */
-  mode?: 'ask' | 'propose' | 'build' | ''
+  /** Sent with /plan: the agent plans without changing files. */
+  plan?: boolean
   sheetId: string | null
   sentSheetName?: string
   sentSheetRevision?: number
@@ -409,7 +409,7 @@ interface SheetState {
   updateElementLayout: (workspaceId: string, elementId: string, x: number, y: number, parentSystemId: string | null, width?: number, height?: number, scale?: number) => void
   updateElementMetadata: (workspaceId: string, elementId: string, metadata: PlannedNodeMetadata) => Promise<void>
   removeElement: (workspaceId: string, sheetId: string, elementId: string) => Promise<void>
-  sendToAgent: (workspaceId: string, note: string, selection: string[], sheetId: string | null, id?: string, codeFitFileIds?: string[], turn?: { threadId?: string; mode?: 'ask' | 'propose' | 'build'; open?: boolean; targetHost?: string }) => Promise<void>
+  sendToAgent: (workspaceId: string, note: string, selection: string[], sheetId: string | null, id?: string, codeFitFileIds?: string[], turn?: { threadId?: string; plan?: boolean; open?: boolean; targetHost?: string }) => Promise<void>
   lastCreatedPlannedId: string | null   // node enters inline name-edit on mount
   createPlanned: (workspaceId: string, sheetId: string, n: Partial<PlannedNode>) => Promise<PlannedNode | null>
   updatePlanned: (workspaceId: string, n: PlannedNode) => Promise<void>
@@ -1158,7 +1158,7 @@ export const useSheetStore = create<SheetState>((set, get) => ({
         selection: JSON.stringify(selection),
         // A turn continues a conversation, or starts one when it names none.
         ...(turn.threadId && turn.threadId !== id ? { threadId: turn.threadId } : {}),
-        ...(turn.mode ? { mode: turn.mode } : {}),
+        ...(turn.plan ? { plan: true } : {}),
         ...(turn.open && turn.targetHost ? { targetHost: turn.targetHost } : {}),
         // Ambio re-checks these files against the map after the reply.
         ...(codeFitFileIds.length > 0 ? { codeFitFileIds } : {}),

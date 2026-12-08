@@ -106,7 +106,9 @@ const engine = async () => {
       && await access(bundled).then(() => true, () => false)
     if (current) continue
     if (!await access(path.join(source, 'CMakeLists.txt')).then(() => true, () => false)) {
-      run('tar', ['-xf', await download(sourceArchive), '-C', cache])
+      // Windows' own bsdtar: Git Bash's GNU tar, when first on PATH, reads
+      // "C:\..." as a remote host and fails.
+      run(windows ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar', ['-xf', await download(sourceArchive), '-C', cache])
     }
     run('cmake', ['-S', source, '-B', build, ...flags, ...cpuFlags])
     run('cmake', ['--build', build, '--target', 'whisper-cli', '--parallel', '4'])

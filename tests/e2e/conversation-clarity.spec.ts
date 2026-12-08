@@ -3,6 +3,7 @@ import { skipAgentGuides } from './agentGuides'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 test('conversation attention, notification targeting, rename and deletion persist without changing a sheet', async () => {
   test.setTimeout(60000)
@@ -12,7 +13,7 @@ test('conversation attention, notification targeting, rename and deletion persis
   const { ELECTRON_RUN_AS_NODE: _node, ...env } = process.env
   const app = await electron.launch({ args: ['.'], env: { ...env, HOME: home, USERPROFILE: home, ...profile, AMBIO_E2E: '1' } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1440, height: 940 })
     const now = Date.now()
@@ -20,7 +21,7 @@ test('conversation attention, notification targeting, rename and deletion persis
       { id: 'clarity-first', threadId: 'clarity-first', note: 'Explain formulas', status: 'answered', createdAt: now - 3000, reply: { body: 'Formula execution uses shared dispatch.', agent: 'Codex', createdAt: now - 2500 } },
       { id: 'clarity-second', threadId: 'clarity-second', note: 'Explain workflows', status: 'answered', createdAt: now - 2000, reply: { body: 'Workflow execution uses shared dispatch.', agent: 'Codex', createdAt: now - 1500 } },
       { id: 'clarity-running', threadId: 'clarity-running', note: 'Inspect shared dispatch', status: 'queued', createdAt: now - 1000 },
-    ].map(message => ({ workspaceId: 'demo', mode: 'ask', sheetId: null, selection: '[]', changeSummary: '', deliveryMode: 'addressed', ...message }))
+    ].map(message => ({ workspaceId: 'demo', sheetId: null, selection: '[]', changeSummary: '', deliveryMode: 'addressed', ...message }))
     const deleted: unknown[] = []
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {
       const url = new URL(route.request().url())
@@ -98,7 +99,7 @@ test('conversation attention, notification targeting, rename and deletion persis
     await expect(panel.getByRole('button', { name: 'Conversation: New conversation', exact: true })).toBeVisible()
 
     // Multi-client conversations split the header badge diagonally across clients used.
-    const common = { workspaceId: 'demo', mode: 'ask', sheetId: null, selection: '[]', changeSummary: '', deliveryMode: 'addressed' }
+    const common = { workspaceId: 'demo', sheetId: null, selection: '[]', changeSummary: '', deliveryMode: 'addressed' }
     messages = [
       { ...common, id: 'split-1', threadId: 'split-thread', note: 'First turn', status: 'answered', createdAt: now + 200, reply: { body: 'From Claude.', agent: 'Claude Code CLI', createdAt: now + 201 } },
       { ...common, id: 'split-2', threadId: 'split-thread', note: 'Second turn', status: 'answered', createdAt: now + 210, reply: { body: 'From Antigravity.', agent: 'Antigravity CLI', createdAt: now + 211 } },

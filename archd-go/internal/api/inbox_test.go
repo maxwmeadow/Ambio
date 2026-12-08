@@ -342,9 +342,9 @@ func TestInboxConversationCarriesEarlierTurnsToTheNextAgent(t *testing.T) {
 		}
 	}
 
-	first := send(map[string]any{"id": "turn-1", "note": "Where is retry handled?", "mode": "ask"})
-	if first.ThreadID != "turn-1" || first.Mode != "ask" {
-		t.Fatalf("first turn = thread %q mode %q", first.ThreadID, first.Mode)
+	first := send(map[string]any{"id": "turn-1", "note": "Where is retry handled?", "plan": true})
+	if first.ThreadID != "turn-1" || !first.Plan {
+		t.Fatalf("first turn = thread %q plan %v", first.ThreadID, first.Plan)
 	}
 	claimed := claim("agent-a", "turn-1")
 	if len(claimed.Conversation) != 0 {
@@ -352,20 +352,20 @@ func TestInboxConversationCarriesEarlierTurnsToTheNextAgent(t *testing.T) {
 	}
 	reply(claimed, "In the queue worker.")
 
-	send(map[string]any{"id": "turn-2", "note": "Propose moving it to its own system.", "mode": "propose", "threadId": "turn-1"})
+	send(map[string]any{"id": "turn-2", "note": "Propose moving it to its own system.", "threadId": "turn-1"})
 	second := claim("agent-b", "turn-2")
 	if len(second.Conversation) != 1 || second.Conversation[0].Request != "Where is retry handled?" ||
-		second.Conversation[0].Reply != "In the queue worker." || second.Conversation[0].Mode != "ask" {
+		second.Conversation[0].Reply != "In the queue worker." || !second.Conversation[0].Plan {
 		t.Fatalf("second turn conversation = %#v", second.Conversation)
 	}
 	reply(second, "Drawn on sheet Retry.")
 
 	// A cancelled turn asked for nothing in the end and is left out.
-	send(map[string]any{"id": "turn-3", "note": "Never mind this one.", "mode": "ask", "threadId": "turn-1"})
+	send(map[string]any{"id": "turn-3", "note": "Never mind this one.", "threadId": "turn-1"})
 	if r := inboxHTTP(t, mux, "POST", "/api/canvas/cancel", map[string]string{"workspaceId": "ws", "msgId": "turn-3"}); r.Code != 200 {
 		t.Fatal(r.Code, r.Body.String())
 	}
-	send(map[string]any{"id": "turn-4", "note": "Build it.", "mode": "build", "threadId": "turn-1"})
+	send(map[string]any{"id": "turn-4", "note": "Build it.", "threadId": "turn-1"})
 	fourth := claim("agent-c", "turn-4")
 	if len(fourth.Conversation) != 2 || fourth.Conversation[0].MessageID != "turn-1" || fourth.Conversation[1].MessageID != "turn-2" ||
 		fourth.Conversation[1].Reply != "Drawn on sheet Retry." {
@@ -373,16 +373,16 @@ func TestInboxConversationCarriesEarlierTurnsToTheNextAgent(t *testing.T) {
 	}
 
 	// Another conversation in the same workspace shares nothing.
-	send(map[string]any{"id": "other-1", "note": "Unrelated question.", "mode": "ask"})
+	send(map[string]any{"id": "other-1", "note": "Unrelated question."})
 	if other := claim("agent-d", "other-1"); len(other.Conversation) != 0 {
 		t.Fatalf("a separate conversation leaked turns: %#v", other.Conversation)
 	}
 
-	// A turn cannot join a conversation that does not exist, and the mode is
-	// one of the three contracts.
+	// A turn cannot join a conversation that does not exist, and the retired
+	// mode field is refused rather than quietly sending an ordinary turn.
 	for _, bad := range []map[string]any{
 		{"id": "stray", "workspaceId": "ws", "deliveryMode": "addressed", "note": "x", "threadId": "no-such-thread"},
-		{"id": "odd", "workspaceId": "ws", "deliveryMode": "addressed", "note": "x", "mode": "destroy"},
+		{"id": "odd", "workspaceId": "ws", "deliveryMode": "addressed", "note": "x", "mode": "propose"},
 	} {
 		if r := inboxHTTP(t, mux, "POST", "/api/canvas/send", bad); r.Code == 200 {
 			t.Fatalf("accepted %v", bad)
@@ -390,8 +390,8 @@ func TestInboxConversationCarriesEarlierTurnsToTheNextAgent(t *testing.T) {
 	}
 
 	history := inboxHTTP(t, mux, "GET", "/api/canvas/history?workspace=ws", nil)
-	if !strings.Contains(history.Body.String(), `"threadId":"turn-1"`) || !strings.Contains(history.Body.String(), `"mode":"propose"`) {
-		t.Fatalf("history does not report threads and modes: %s", history.Body.String())
+	if !strings.Contains(history.Body.String(), `"threadId":"turn-1"`) || !strings.Contains(history.Body.String(), `"plan":true`) {
+		t.Fatalf("history does not report threads and plan turns: %s", history.Body.String())
 	}
 }
 

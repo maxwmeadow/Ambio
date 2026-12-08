@@ -62,7 +62,7 @@ export function inspectAntigravity(launcher: DriverLauncher, spawnProcess: typeo
     let commands: AgentCommand[] | undefined
     let commandsReceived!: () => void
     const listedCommands = new Promise<void>(done => { commandsReceived = done })
-    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {},
+    const client = new AcpClient({ cwd, prompt: '', readOnly: true, mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {},
       onCommands: list => { commands = list; commandsReceived() },
     })
     const finish = (session?: any) => {

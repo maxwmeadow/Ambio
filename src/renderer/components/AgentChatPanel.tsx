@@ -2,8 +2,9 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { isTeamWake } from '../../shared/agentTeams'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import type { AgentFailure } from '../../shared/agentFailure'
-import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatMode, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
-import { AgentTurnCard, chatWorkItems } from './AgentTurn'
+import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatProvider, type ChatQuestion, type ChatSnapshot } from '../../shared/agentChat'
+import { AgentTurnCard } from './AgentTurn'
+import { chatWorkItems } from '../../shared/turnPresentation'
 
 import { agentTurnDetails } from './AgentTurnDetails'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
@@ -98,7 +99,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
   }, [enabled, activeId, running])
 
   /** Send one turn; starts the conversation when there is none. Returns its id. */
-  const send = async ({ conversationId, providerId, text, mode, selection, sheetId, model, thinking, team, teamAccess }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
+  const send = async ({ conversationId, providerId, text, plan, selection, sheetId, model, thinking, team, teamAccess }: ChatTurnDraft, requestId?: string): Promise<string | null> => {
     if (lock.current) {
       if (requestId) throw new Error('Another message is being sent.')
       return null
@@ -118,7 +119,7 @@ export function useAgentChat(workspaceId: string, activeId: string | null, enabl
         message += `${CONTEXT_MARK}${selection.join('\n')}${sheetId ? `\nSheet ID: ${sheetId}. Read its current revision using Ambio's tools.` : ''}`
       }
       if (message.length > 32000) throw new Error('This message and its attached context exceed 32,000 characters. Shorten the message or remove the attachment.')
-      await window.ambio.sendChat({ conversationId: id, text: message, mode, model, ...(model && thinking ? { thinking } : {}), requestId, ...(team ? { team, ...(teamAccess ? { teamAccess } : {}) } : {}) })
+      await window.ambio.sendChat({ conversationId: id, text: message, plan, model, ...(model && thinking ? { thinking } : {}), requestId, ...(team ? { team, ...(teamAccess ? { teamAccess } : {}) } : {}) })
       const value = await window.ambio.cachedChat(id)
       if (!requestId || selectedId.current === id) setSnapshot(value)
       setConversations(items => items.map(item => item.id === id ? value.conversation : item))
@@ -191,7 +192,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
   return <>
     {turns.map((turn, index) => {
       const said = saidOf(turn.user)
-      const mode = turn.user?.mode ?? (said?.workOrderId ? 'build' : undefined)
+      const plan = turn.user?.plan === true
       const order = said?.workOrderId ? workOrders.find(item => item.id === said.workOrderId) : undefined
       const current = index === turns.length - 1
       const working = chat.running && (state === 'working' || state === 'waiting') && current
@@ -204,7 +205,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       return <article key={turn.user?.id ?? `turn-${index}`} className="ambio-inbox__message">
         {/* Results going back to a team's lead show in their task rows. */}
         {places?.[index]?.before}
-        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(mode) && <span className="ambio-inbox__turn-mode" data-mode={mode}>{turnLabel(mode)}</span>}</span><p>{said.text}</p></div>}
+        {said && !isTeamWake(said.text) && <div className="ambio-inbox__user"><span className="ambio-inbox__entry-label">YOU{turnLabel(plan) && <span className="ambio-inbox__turn-plan">{turnLabel(plan)}</span>}</span><p>{said.text}</p></div>}
         {(working || stopped || items.length > 0) && <AgentTurnCard className="ambio-chat__reply" agent={agentLabel} clientId="ambio-chat" working={working} stopped={stopped}
           startedAt={turn.user?.createdAt} lastAt={lastAt} items={items} rootPath={snapshot.conversation.rootPath} answer={answer ? { text: answer } : undefined} footer={details} />}
         {order && <>
@@ -218,7 +219,7 @@ export function ChatTranscript({ chat, workspaceId, workOrders, agentLabel, betw
       <strong>The agent is asking: {item.permission}</strong>
       {item.patterns.length > 0 && <code>{item.patterns.join('\n')}</code>}
       <div>
-        {(snapshot.conversation.mode === 'build' || isAmbioToolsPermission(item.permission)) && <button type="button" className="ambio-inbox__permission-allow" disabled={chat.busy} onClick={() => { void chat.approve(item.id, true) }}>Allow</button>}
+        {(!snapshot.conversation.plan || isAmbioToolsPermission(item.permission)) && <button type="button" className="ambio-inbox__permission-allow" disabled={chat.busy} onClick={() => { void chat.approve(item.id, true) }}>Allow</button>}
         <button type="button" disabled={chat.busy} onClick={() => { void chat.approve(item.id, false) }}>Don&rsquo;t allow</button>
         <small>It waits for your answer.</small>
       </div>

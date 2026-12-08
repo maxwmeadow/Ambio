@@ -71,8 +71,8 @@ sheet"); nothing in Message agent waits for it.
 ## Conversations (2026-10-13)
 
 A request is a turn in a conversation. `canvas_outbox.thread_id` groups turns
-(the first turn's own ID) and `mode` records what the turn asks for: `ask`,
-`propose` or `build`. A message from before threads is a conversation of one.
+(the first turn's own ID) and `plan` records that the turn was sent with
+/plan. A message from before threads is a conversation of one.
 Built-in chat keeps its conversation in Electron and sends each turn to the
 chat directly; the work orders its older Build turns created are grouped under
 `chat:<native session ID>`, a reserved thread only an addressed Build could
@@ -80,7 +80,8 @@ start. Other unknown thread IDs and open requests cannot create one this way.
 The panel shows one conversation at a time; the composer continues it, and
 **New conversation** starts another. There is no mode to choose: the agent
 works out from each message whether to answer, plan or build, and /plan asks
-for a plan first for one message (`mode: propose`).
+for a plan first for one message (`plan: true`). `/api/canvas/send` refuses
+the retired `mode` field.
 
 **Ambio keeps the conversation, not the host.** Not every host can continue
 its own session, so a turn that starts a fresh one is given the earlier turns
@@ -105,9 +106,9 @@ its host (`electron/agentDrivers.ts`) and passes it on every turn.
 | Claude Code | `claude -p --output-format stream-json` | `--session-id` on the first turn, `--resume` after | `--permission-mode bypassPermissions` with `--disallowedTools Edit,Write,MultiEdit,NotebookEdit` | `bypassPermissions` |
 | Codex | `codex exec --json`, Ambio's MCP server set to `default_tools_approval_mode="approve"`, reasoning summaries on (`model_reasoning_summary="auto"`, shown as the turn's thinking) | `codex exec resume <thread>`, sandbox given as `-c sandbox_mode=` (resume has no `--sandbox`) | read-only sandbox; on Windows `danger-full-access`, because the read-only sandbox cannot start a shell there (`codexSandbox`) | `danger-full-access` |
 | Copilot CLI | An ACP session (`copilot --acp`, a public preview); `copilot --prompt` when it cannot hold one | In the ACP session; print mode reports none | `--allow-all-tools --allow-all-paths --allow-all-urls --deny-tool write` | `--yolo` |
-| Cursor CLI (experimental) | `cursor-agent -p --output-format stream-json` | `--resume=<chat>` | `--mode ask` / `--mode plan` | `--force` |
+| Cursor CLI (experimental) | `cursor-agent -p --output-format stream-json` | `--resume=<chat>` | `--mode plan` | `--force` |
 | Antigravity CLI (retains `RUN_NEEDS_INSTALL`) | Model-driven: `agy acp` for models its session offers; otherwise `agy -p <prompt> --output-format stream-json --add-dir <project>` | Connection pinned per conversation; ACP resume or print `--conversation` | ACP rejects requested edits; print relies on the no-edit contract | ACP permission requests use the human desk; print retains full access |
-| Devin CLI / explicit Antigravity ACP | ACP (`devin acp` / native `agy acp`) | `session/resume` or `session/load` when offered; Antigravity never substitutes a fresh session on failure | Agent's ask/plan mode; edit/delete/move requests are refused | Devin retains automatic approval; Antigravity uses the human permission desk |
+| Devin CLI / explicit Antigravity ACP | ACP (`devin acp` / native `agy acp`) | `session/resume` or `session/load` when offered; Antigravity never substitutes a fresh session on failure | Agent's plan mode; edit/delete/move requests are refused | Devin retains automatic approval; Antigravity uses the human permission desk |
 
 The experimental rows are offered only when their editor (Cursor, Windsurf,
 Antigravity) is set up with Ambio and the CLI is found.
@@ -168,7 +169,10 @@ Claude runs through the Claude Agent SDK with `allowedTools: ['mcp__ambio']`
 at every level but a mapping turn's: below full access each permission prompt
 reaches the SDK's `canUseTool` callback, which posts it to the permission desk
 (`POST /api/agent/permission`), shown as the turn's permission card and
-answered allow or deny; no answer within the desk's wait (110 s) is a deny.
+answered allow or deny. It waits until it is answered, the turn is stopped or
+the turn ends (DECISIONS 2026-12-06): the desk sends the status at once and a
+space every 30 seconds until the decision, and sets `expiresAt` only when the
+asker passed `waitMs`, after which no answer is a deny.
 AskUserQuestion reaches the same callback at every level, so its questions
 still reach the user. Ask and
 Propose keep their `--disallowedTools` at every level. The other agents'
@@ -181,7 +185,7 @@ where the user picks a choice, several where the question allows, or writes
 their own answer, and is decided `answer` with `answers` (each question's
 text to the answer, choices joined with ", ") or `deny`; allow is refused
 for a question and answer for a permission. Ambio's MCP server turns Claude's
-AskUserQuestion into one, waits up to the desk's ten minutes, and returns the
+AskUserQuestion into one, waits until it is answered, and returns the
 answers to Claude as `updatedInput.answers`, which Claude reads as the user's
 reply. Codex structured forms (`item/tool/requestUserInput`) can use the same
 request.
@@ -378,7 +382,7 @@ tools and is kept as history.
 - `get_inbox({watch: true})` waits up to 45 seconds for an open instruction, only for a
   session the user asked to watch. A claim by ID, a context read and a connection check
   never wait.
-- A claimed message carries `threadId`, `mode` and, when there are earlier turns,
+- A claimed message carries `threadId`, `plan` and, when there are earlier turns,
   `conversation` (see Conversations).
 - `get_inbox({verifyOnly: true, expectedWorkspaceId})` checks the bound workspace and
   returns `inboxReady`, workspace identity, connection ID, and host ID without claiming

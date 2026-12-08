@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { appWindow } from './appWindow'
 
 test('ChatGPT settings handle consent, models, account switching and sign-out through safe IPC', async () => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-chatgpt-ui-'))
@@ -23,7 +24,7 @@ test('ChatGPT settings handle consent, models, account switching and sign-out th
       } finally { foreign.destroy() }
     })
     expect(rejected).toContain('Untrusted app request')
-    const mainPage = await app.firstWindow()
+    const mainPage = await appWindow(app)
     expect((await mainPage.evaluate(() => window.ambio.getChatGPTState())).signingIn).toBe(false)
     await app.evaluate(({ ipcMain }) => {
       const state: any = { profiles: [], secureStorage: true, signingIn: false }
@@ -50,7 +51,7 @@ test('ChatGPT settings handle consent, models, account switching and sign-out th
       })
       handle('chatgpt:usage', () => {})
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.getByRole('button', { name: 'Settings', exact: true }).click()
     const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
     await dialog.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Connections', exact: true }).click()

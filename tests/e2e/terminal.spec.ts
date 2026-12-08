@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync, mkdtempSync, mkdirSync, writeFi
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 const layoutWidth = (panel: Locator) => panel.evaluate(element => (element as HTMLElement).offsetWidth)
 
@@ -18,7 +19,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
   const app = await electron.launch({ ...(executablePath ? { executablePath, args: [] } : { args: ['.'] }), env: { ...env, HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'),
     LOCALAPPDATA: join(home, 'AppData', 'Local'), AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_ROOT: root } })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
     await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1600, height: 900 })
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json:

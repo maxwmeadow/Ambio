@@ -1,0 +1,195 @@
+/**
+ * The host core, put together (docs/REMOTE_AND_MOBILE_PLAN.md §7.3): the store,
+ * the conversation service, the effect worker and the delivery engine always
+ * run; the gateway runs while remote access is on. Electron main creates one
+ * and passes in what only it has (archd, the delivery runner, the key vault).
+ */
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
+import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
+import { ConversationService } from './conversations/conversationService.ts'
+import { EffectWorker } from './effects/effectWorker.ts'
+import { ChatEngine, type ChatSource } from './engines/chatEngine.ts'
+import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
+import type { EffectHandler } from './effects/effectWorker.ts'
+import type { EffectKind } from './store/hostStore.ts'
+import { isChatConversation } from '../src/shared/remote/changes.ts'
+import { AuditLog } from './remote/audit.ts'
+import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
+import { DeviceRegistry } from './remote/devices.ts'
+import { RemoteGateway } from './remote/gateway.ts'
+import { HostIdentity, type KeyVault } from './remote/identity.ts'
+import { tailscaleAddresses } from './remote/tailscale.ts'
+import { HostStore } from './store/hostStore.ts'
+import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
+
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd'> {
+  /** Holds host.sqlite. */
+  directory: string
+  /** Holds the audit log. */
+  auditDirectory: string
+  vault: KeyVault
+  projectName: (workspaceId: string) => string | undefined
+  hostName?: string
+  /** Where the gateway listens; default: this computer's Tailscale addresses. */
+  addresses?: () => string[]
+  port?: number
+  /** Something about remote access changed (a device paired, the gateway started). */
+  onChange?: () => void
+  /** Ambio chat, whose conversations are ingested like every other. */
+  chat?: ChatSource
+}
+
+/** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
+function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, chat: Partial<Record<EffectKind, EffectHandler>>): Partial<Record<EffectKind, EffectHandler>> {
+  const kinds = new Set([...Object.keys(delivery), ...Object.keys(chat)] as EffectKind[])
+  return Object.fromEntries([...kinds].map(kind => [kind, (effect: Parameters<EffectHandler>[0]) => {
+    const handler = (isChatConversation(effect.lane) ? chat : delivery)[kind]
+    return handler ? handler(effect) : Promise.resolve({ status: 'failed' as const, error: `This conversation's agent cannot carry out ${kind}` })
+  }]))
+}
+
+const ENABLED_KEY = 'remote-enabled'
+
+export class HostRuntime {
+  readonly store: HostStore
+  readonly service: ConversationService
+  readonly engine: DeliveryEngine
+  readonly chat: ChatEngine | undefined
+  readonly worker: EffectWorker
+  readonly devices: DeviceRegistry
+  readonly audit: AuditLog
+  readonly commands: RemoteCommands
+  readonly preferences: AgentPreferenceStore
+  private readonly options: HostRuntimeOptions
+  private gateway: RemoteGateway | undefined
+  private identity: HostIdentity | undefined
+  private problem: string | undefined
+
+  private constructor(options: HostRuntimeOptions) {
+    this.options = options
+    fs.mkdirSync(options.directory, { recursive: true })
+    this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
+    this.service = new ConversationService(this.store)
+    this.engine = new DeliveryEngine(this.service, options)
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
+    this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
+    this.devices = new DeviceRegistry(this.store)
+    this.audit = new AuditLog(options.auditDirectory)
+    this.preferences = new AgentPreferenceStore(this.store)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}) }, this.preferences)
+  }
+
+  /** Opens the host and settles what the last run left unfinished. */
+  static async open(options: HostRuntimeOptions): Promise<HostRuntime> {
+    const runtime = new HostRuntime(options)
+    // Turns whose agent ended while the host was away end with their real outcome first;
+    // recovery then calls what is left interrupted.
+    runtime.engine.settle()
+    runtime.chat?.settle()
+    runtime.worker.recover({
+      engineAlive: (conversationId, turnId) => isChatConversation(conversationId) ? !!runtime.chat?.engineAlive(conversationId) : runtime.engine.engineAlive(conversationId, turnId),
+    })
+    runtime.engine.start()
+    runtime.chat?.start()
+    void runtime.worker.drain().catch(error => console.error('[host] effects failed', error))
+    try { runtime.audit.prune() } catch { /* pruned next start */ }
+    if (runtime.store.meta(ENABLED_KEY) === 'true') await runtime.startGateway()
+    return runtime
+  }
+
+  get enabled() { return this.store.meta(ENABLED_KEY) === 'true' }
+
+  status(): RemoteStatus {
+    const connected = new Set(this.gateway?.connected() ?? [])
+    return {
+      enabled: this.enabled,
+      listening: !!this.gateway?.port,
+      routes: this.gateway?.routes ?? [],
+      ...(this.problem ? { problem: this.problem } : {}),
+      devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
+        id: device.id, name: device.name, grants: device.grants, pairedAt: device.pairedAt,
+        ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
+      })),
+    }
+  }
+
+  async setEnabled(enabled: boolean): Promise<RemoteStatus> {
+    this.store.transaction(() => this.store.setMeta(ENABLED_KEY, enabled ? 'true' : 'false'))
+    if (enabled) await this.startGateway()
+    else await this.stopGateway()
+    this.options.onChange?.()
+    return this.status()
+  }
+
+  /** A one-time pairing link for the QR code. */
+  pair(projects: string[], ceiling: EffectiveCapability): RemotePairing {
+    if (!this.gateway?.port) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
+    const { link, url } = this.gateway.createPairing(projects, { ceiling })
+    return { url, expiresAt: link.expiresAt }
+  }
+
+  revoke(deviceId: string): boolean {
+    const revoked = this.gateway ? this.gateway.revoke(deviceId) : this.devices.revoke(deviceId)
+    this.options.onChange?.()
+    return revoked
+  }
+
+  /** Changes what a device may do; its connections close so it signs in under the new grants. */
+  setGrants(deviceId: string, grants: RemoteGrantChange): RemoteStatus {
+    const device = this.devices.active(deviceId)
+    if (!device) throw new Error('That device is no longer paired.')
+    const next = { ...device.grants, ...grants }
+    if (!next.projects.length) throw new Error('A device needs at least one project.')
+    this.devices.setGrants(deviceId, next)
+    this.gateway?.disconnect(deviceId, 'What this device may do changed on the computer')
+    this.options.onChange?.()
+    return this.status()
+  }
+
+  async close() {
+    this.engine.close()
+    this.chat?.close()
+    this.worker.close()
+    await this.stopGateway()
+    this.store.close()
+  }
+
+  private async startGateway() {
+    if (this.gateway?.port) return
+    this.problem = undefined
+    const addresses = (this.options.addresses ?? (() => tailscaleAddresses()))()
+    if (!addresses.length) {
+      this.problem = 'Tailscale is not running on this computer. Install it and sign in, then turn remote access on again.'
+      return
+    }
+    try {
+      this.identity ??= await HostIdentity.load(this.store, this.options.vault)
+    } catch (error) {
+      this.problem = `Ambio could not open its remote access key: ${error instanceof Error ? error.message : String(error)}`
+      return
+    }
+    const gateway = new RemoteGateway({
+      service: this.service, commands: this.commands, devices: this.devices, identity: this.identity,
+      hostName: this.options.hostName ?? os.hostname(), projectName: this.options.projectName,
+      addresses, ...(this.options.port ? { port: this.options.port } : {}),
+      onPaired: () => this.options.onChange?.(),
+    })
+    try {
+      await gateway.start()
+      this.gateway = gateway
+    } catch (error) {
+      this.problem = `Remote access could not start: ${error instanceof Error ? error.message : String(error)}`
+      await gateway.stop().catch(() => {})
+    }
+  }
+
+  private async stopGateway() {
+    const gateway = this.gateway
+    this.gateway = undefined
+    this.problem = undefined
+    await gateway?.stop()
+  }
+}

@@ -1,0 +1,53 @@
+import type { ConfigContext, ExpoConfig } from 'expo/config'
+
+// Development, preview and production builds install side by side, each with
+// its own bundle identifier and name (plan §9.1). eas.json sets APP_VARIANT.
+const variant = process.env.APP_VARIANT ?? 'development'
+const suffix = variant === 'production' ? '' : `.${variant === 'preview' ? 'preview' : 'dev'}`
+const label = variant === 'production' ? 'Ambio' : variant === 'preview' ? 'Ambio Preview' : 'Ambio Dev'
+
+// The bundle identifier is permanent once the app is on the App Store.
+const bundleId = `com.maxwmeadow.ambio${suffix}`
+
+// The Expo project (expo.dev/@maxwmeadows-team/ambio), owned by the team
+// account rather than the personal one. `eas init --id <id>` cannot write to a
+// dynamic config, so the id lives here.
+const EAS_PROJECT_ID = '680570be-9d16-4462-99d6-da7471a83aa8'
+
+export default ({ config }: ConfigContext): ExpoConfig => ({
+  ...config,
+  name: label,
+  slug: 'ambio',
+  owner: 'maxwmeadows-team',
+  scheme: `ambio${suffix.replace('.', '-')}`,
+  version: '0.1.0',
+  orientation: 'portrait',
+  icon: './assets/icon.png',
+  userInterfaceStyle: 'automatic',
+  ios: {
+    bundleIdentifier: bundleId,
+    supportsTablet: true,
+    // Only standard algorithms (Ed25519, HMAC, TLS; later Noise with standard
+    // ciphers), so the export-compliance question is answered here, not per build.
+    config: { usesNonExemptEncryption: false },
+  },
+  android: {
+    package: bundleId,
+    adaptiveIcon: {
+      backgroundColor: '#244b45',
+      foregroundImage: './assets/android-icon-foreground.png',
+      backgroundImage: './assets/android-icon-background.png',
+      monochromeImage: './assets/android-icon-monochrome.png',
+    },
+    predictiveBackGestureEnabled: false,
+  },
+  web: { favicon: './assets/favicon.png' },
+  plugins: [
+    'expo-router',
+    ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
+    // The camera reads the pairing QR code; nothing is recorded.
+    ['expo-camera', { cameraPermission: 'Ambio uses the camera to read the pairing code your computer shows.', microphonePermission: false, recordAudioAndroid: false }],
+    'expo-secure-store',
+  ],
+  extra: { eas: { projectId: EAS_PROJECT_ID } },
+})

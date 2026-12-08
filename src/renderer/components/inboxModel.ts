@@ -75,30 +75,17 @@ export function workOrderStageCounts(messages: Array<Parameters<typeof workOrder
 
 /**
  * What a turn is, as stored with it. There is no choice of mode
- * (DECISIONS 2026-11-23): every turn the person sends is 'build', the agent
- * working out from the request whether to answer, plan or change code, and
- * what it may do is the agent's access level. 'propose' is a turn sent with
- * /plan, which asks for a plan first and holds the agent to reading.
- * 'ask' remains only for turns from before, and for Codex's /review.
+ * (DECISIONS 2026-11-23): the agent works out from the request whether to
+ * answer, plan or change code, and what it may do is the agent's access
+ * level. Only a turn sent with /plan is marked: it asks for a plan first and
+ * holds the agent to reading, and it is the only one labelled.
  */
-export type WorkOrderMode = 'ask' | 'propose' | 'build'
-
-/** How a turn is labelled in the conversation: only a /plan turn says what it was. */
-export const turnLabel = (mode: WorkOrderMode | undefined): string => mode === 'propose' ? 'Plan' : ''
-
-/** Contracts earlier versions wrote into turns, still recognised when reading them back. */
-const PAST_CONTRACTS: Partial<Record<WorkOrderMode, string[]>> = {
-  ask: ['This is a question. Answer it in your reply; do not change code or the architecture map.'],
-  propose: [
-    'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(rename) a system whose role changes; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
-    'Propose, do not build. Start from the current map (get_architecture overview and system_files for the systems involved): if part of what I ask for already exists, say so and reuse it rather than redrawing it. On a sheet, draw only what changes: plan_element each new system inside its parent, with the existing files or systems it takes over in owns; edit_sheet(move) existing files or systems that change boundary; edit_sheet(connect) new dependencies. Reply with what already existed and what you drew, and wait for me to confirm before changing any code.',
-    'Propose, do not build: draw your plan on a sheet (edit_sheet create, plan_element), reply with what you drew, and wait for me to confirm before changing any code.'],
-}
+export const turnLabel = (plan: boolean | undefined): string => plan ? 'Plan' : ''
 
 /**
- * What a mapping turn is, ahead of the brief. A Propose turn's usual contract
- * asks for a sheet; a mapping writes a proposed map with edit_systems, which
- * the user reviews, so it says that instead.
+ * What a mapping turn is, ahead of the brief. A mapping writes a proposed map
+ * with edit_systems, which the user reviews, so it says that instead of
+ * drawing a sheet.
  */
 export const MAPPING_CONTRACT = 'This is a mapping request. Do not change any code. Your only task is to map this project thoroughly. Inspect source, group every indexed file by responsibility, and check the complete hierarchy before submitting with edit_systems. Do not create sheets, work orders, work sessions, investigations or live-map edits. Save any mapping notes with edit_systems op note BEFORE submission. commit_session (or propose for a small map) is your FINAL action: it permanently locks this session, automatically completes the mapping request and stops the agent before the human enters Review. Do not read more tools or perform any other action after submission. The human starts ordinary work only after reviewing this map.'
 
@@ -119,20 +106,12 @@ export function requestText(text: string): string {
 }
 
 /**
- * A turn as the person wrote it, and what it was stored as. Turns from older
- * versions carried a contract in their text; it is taken off here. A mapping
+ * A turn as the person wrote it, and whether it was a /plan turn. A mapping
  * turn reads as its title and is labelled as nothing in particular.
  */
-export function turnRequest(message: { note: string; mode?: string }): { mode: WorkOrderMode; text: string } {
-  if (message.note.startsWith(MAPPING_CONTRACT)) return { mode: 'build', text: MAPPING_TITLE }
-  for (const mode of ['ask', 'propose'] as const) {
-    for (const contract of PAST_CONTRACTS[mode] ?? []) {
-      const prefix = `${contract}\n\n`
-      if (message.note.startsWith(prefix)) return { mode, text: message.note.slice(prefix.length) }
-    }
-  }
-  const mode = message.mode === 'ask' || message.mode === 'propose' ? message.mode : 'build'
-  return { mode, text: message.note }
+export function turnRequest(message: { note: string; plan?: boolean }): { plan: boolean; text: string } {
+  if (message.note.startsWith(MAPPING_CONTRACT)) return { plan: false, text: MAPPING_TITLE }
+  return { plan: message.plan === true, text: message.note }
 }
 
 /**
@@ -150,7 +129,7 @@ export interface Conversation<T> {
   stage: WorkOrderStage
 }
 
-type ConversationTurn = Parameters<typeof workOrderStage>[0] & { id: string; threadId?: string; note: string; mode?: string; createdAt: number }
+type ConversationTurn = Parameters<typeof workOrderStage>[0] & { id: string; threadId?: string; note: string; plan?: boolean; createdAt: number }
 
 export function conversations<T extends ConversationTurn>(messages: T[], now = Date.now()): Conversation<T>[] {
   const byThread = new Map<string, T[]>()

@@ -30,7 +30,7 @@ export function canvasViewportSettled(canvasSelector?: string) {
   // The first canvas unless told which: review keeps the live map mounted beside its own.
   const element = document.querySelector(canvasSelector ? `${canvasSelector} .react-flow` : '.react-flow') as any
   const canvas = element?.closest('[data-ambio-canvas]')
-  if (!element || canvas?.classList.contains('layout-transition') || canvas?.dataset.scenePreparing === 'true') return false
+  if (!element || canvas?.classList.contains('layout-transition') || canvas?.dataset.scenePreparing === 'true' || canvas?.dataset.cameraFlight) return false
   const key = Object.keys(element).find(key => key.startsWith('__reactFiber$'))
   let root = key ? element[key] : null
   if (!root) return false

@@ -392,7 +392,7 @@ test('Ambio holds a turn for the agent it runs: one holder, a fenced answer, and
     const response = await fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })
     return { status: response.status, body: await response.json().catch(() => null) }
   }
-  const sent = await post('send', { id, workspaceId: harness.workspaceId, note: 'Handle only this task', deliveryMode: 'addressed', mode: 'ask' })
+  const sent = await post('send', { id, workspaceId: harness.workspaceId, note: 'Handle only this task', deliveryMode: 'addressed' })
   assert.equal(sent.status, 200, JSON.stringify(sent.body))
   const held = await post('claim', { workspaceId: harness.workspaceId, connectionId: `ambio-run:claude-code:${id}`, agent: 'claude-code', messageId: id })
   assert.equal(held.status, 200, JSON.stringify(held.body))
@@ -419,17 +419,17 @@ test('a held turn carries the conversation so far and its sent context', async (
     body: JSON.stringify({ workspaceId: harness.workspaceId, ...body }),
   })
   const post = async (path, data) => (await fetch(`${harness.apiBase}/api/canvas/${path}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) })).json()
-  assert.equal((await send({ id: 'chat-1', deliveryMode: 'addressed', mode: 'ask', note: 'Where is the task store?' })).status, 200)
+  assert.equal((await send({ id: 'chat-1', deliveryMode: 'addressed', note: 'Where is the task store?' })).status, 200)
   const first = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'ambio-run:codex:chat-1', agent: 'codex', messageId: 'chat-1' })
   assert.equal(first.messages[0].conversation, undefined, 'the first turn has nothing before it')
   await post('reply', { workspaceId: harness.workspaceId, msgId: 'chat-1', leaseToken: first.messages[0].leaseToken, body: 'In storage/task_store.py.' })
 
-  assert.equal((await send({ id: 'chat-2', deliveryMode: 'addressed', threadId: 'chat-1', mode: 'propose', note: 'Propose giving it its own system.' })).status, 200)
+  assert.equal((await send({ id: 'chat-2', deliveryMode: 'addressed', threadId: 'chat-1', plan: true, note: 'Propose giving it its own system.' })).status, 200)
   const next = await post('claim', { workspaceId: harness.workspaceId, connectionId: 'ambio-run:codex:chat-2', agent: 'codex', messageId: 'chat-2' })
   const turn = next.messages[0]
-  assert.equal(turn.mode, 'propose')
+  assert.equal(turn.plan, true)
   assert.equal(turn.threadId, 'chat-1')
-  assert.deepEqual(turn.conversation.map(earlier => [earlier.mode, earlier.request, earlier.reply]), [['ask', 'Where is the task store?', 'In storage/task_store.py.']])
+  assert.deepEqual(turn.conversation.map(earlier => [!!earlier.plan, earlier.request, earlier.reply]), [[false, 'Where is the task store?', 'In storage/task_store.py.']])
   const context = await post('context', { workspaceId: harness.workspaceId, msgId: 'chat-2', leaseToken: turn.leaseToken, offset: 0 })
   assert.equal(context.nextOffset, -1)
 

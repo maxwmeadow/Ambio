@@ -2,6 +2,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { appWindow } from './appWindow'
 
 /**
  * Settings → Teams: making a team is one row per role, one menu per agent,
@@ -29,7 +30,7 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, PATH: launchPath, AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1' },
   })
   try {
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
     await page.setViewportSize({ width: 1300, height: 960 })
     await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')

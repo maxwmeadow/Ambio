@@ -84,7 +84,7 @@ function feed(child: ReturnType<typeof spawn>, receive: (line: string) => void, 
 export function codexSkills(launcher: DriverLauncher & { bundledNode?: boolean }, root: string): Promise<AgentCommand[]> {
   return new Promise(resolve => {
     const child = spawn(launcher.command, [...launcher.args, 'app-server'], { cwd: tmpdir(), env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', mode: 'ask', send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
+    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', readOnly: true, send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
     let finished = false
     const finish = (commands: AgentCommand[]) => {
       if (finished) return
@@ -104,7 +104,7 @@ export function acpCommands(launcher: DriverLauncher & { bundledNode?: boolean }
     const cwd = fs.mkdtempSync(join(tmpdir(), 'ambio-agent-commands-'))
     const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env: childEnv(launcher), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
     let finished = false, commands: AgentCommand[] = []
-    const client = new AcpClient({ cwd, prompt: '', mode: 'ask', mcpServers: [], ...(authentication ? { authentication } : {}), send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list } })
+    const client = new AcpClient({ cwd, prompt: '', readOnly: true, mcpServers: [], ...(authentication ? { authentication } : {}), send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onCommands: list => { commands = list } })
     const finish = () => {
       if (finished) return
       finished = true; clearTimeout(timer); client.close(); child.stdin?.end(); child.kill(); resolve(commands)

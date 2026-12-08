@@ -302,6 +302,19 @@ export class ChangeHistory {
   }
 
   /**
+   * One conversation's net change, wherever its turns worked (the project's
+   * folder or a worktree): the same entry Review Changes lists for it.
+   */
+  async conversation(workspaceId: string, conversationId: string): Promise<HistoryConversation | undefined> {
+    await this.recover(workspaceId, this.read(workspaceId))
+    const turns = this.read(workspaceId).filter(turn => turn.conversationId === conversationId)
+    if (!turns.length) return undefined
+    const last = turns.reduce((latest, turn) => (turn.startedAt > latest.startedAt ? turn : latest))
+    const isGit = (await git(last.rootPath, ['rev-parse', '--is-inside-work-tree'])).code === 0
+    return (await this.conversations(turns, isGit))[0]
+  }
+
+  /**
    * Each conversation's turns as one entry, compared from before its first
    * turn to after its latest (or the checkout now, while one runs): a file a
    * turn wrote and a later turn put back is not listed.

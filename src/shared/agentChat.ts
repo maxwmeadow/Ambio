@@ -1,14 +1,6 @@
 import { effortLabel, type ModelOption } from './agentDelivery.ts'
 
 export type ChatProviderKind ='openai' | 'anthropic' | 'google' | 'compatible'
-/**
- * What a chat turn is. Every turn is 'build': the agent works out whether to
- * answer, plan or change code (DECISIONS 2026-11-23). 'propose' is a /plan
- * turn, which may not change files. 'ask' is only in conversations from before.
- */
-export type ChatMode = 'ask' | 'propose' | 'build'
-/** The kinds of turn that can be sent now. */
-export const CHAT_MODES: ChatMode[] = ['propose', 'build']
 export interface ChatProvider {
   id: string
   name: string
@@ -48,7 +40,12 @@ export interface ChatConversation {
   /** The reasoning level the last turn used, for a model that has levels. */
   thinking?: string
   title: string
-  mode: ChatMode
+  /**
+   * The latest turn was sent with /plan, so it may not change the project.
+   * Every other turn works out whether to answer, plan or change code
+   * (DECISIONS 2026-11-23).
+   */
+  plan: boolean
   createdAt: number
   updatedAt: number
   state: 'idle' | 'working' | 'waiting' | 'interrupted' | 'failed'
@@ -75,8 +72,8 @@ export interface ChatPart {
   /** The harness is still streaming this reasoning part. */
   live?: boolean
 }
-/** mode is the kind of turn a user message started, when the harness recorded it. */
-export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; mode?: ChatMode; createdAt?: number; completedAt?: number; stopped?: boolean }
+/** plan: a user message sent with /plan, as the harness recorded it. */
+export interface ChatMessage { id: string; role: 'user' | 'assistant'; parts: ChatPart[]; plan?: boolean; createdAt?: number; completedAt?: number; stopped?: boolean }
 
 /** Remove bold markdown markers (`**`) from reasoning prose while keeping code spans intact. */
 export function normalizeThinkingText(text: string): string {
@@ -107,7 +104,7 @@ export interface ChatSnapshot {
  * conversation's. thinking is one of that model's levels; unset keeps the
  * conversation's level while the model has it, else the model's default.
  */
-export interface ChatSendInput { conversationId: string; text: string; mode: ChatMode; model?: string; thinking?: string; requestId?: string
+export interface ChatSendInput { conversationId: string; text: string; plan?: boolean; model?: string; thinking?: string; requestId?: string
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
   /** Each team member's own access level, by client, as the person set it for that agent. */

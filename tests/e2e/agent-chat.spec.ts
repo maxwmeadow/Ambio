@@ -4,6 +4,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { createServer } from 'node:http'
+import { appWindow } from './appWindow'
 
 test('integrated chat configures a service, streams follow-ups, keeps its agent per conversation and resumes history', async () => {
   // On Linux CI OpenCode stops answering (chat:snapshot times out) after the
@@ -76,7 +77,7 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     })
   }
   try {
-    let page = await app.firstWindow(); await page.setViewportSize({ width: 1400, height: 1000 })
+    let page = await appWindow(app); await page.setViewportSize({ width: 1400, height: 1000 })
     await routeArchd(page)
     await page.getByRole('button', { name: /^Message agent/ }).click()
     const inbox = page.getByRole('complementary', { name: 'Agent inbox' })
@@ -237,7 +238,7 @@ test('integrated chat configures a service, streams follow-ups, keeps its agent 
     await inbox.getByRole('button', { name: /^Conversation:/ }).click()
     await inbox.getByRole('menuitemradio', { name: /Explain this architecture/ }).click()
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Ambio chat, fixture-model')
-    await app.close(); app = await launch(); page = await app.firstWindow()
+    await app.close(); app = await launch(); page = await appWindow(app)
     await routeArchd(page)
     await page.getByRole('button', { name: /^Message agent/ }).click()
     // The latest conversation opens where it was left, history included.

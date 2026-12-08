@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { agentMenu, agentSetup, skipAgentGuides } from './agentGuides'
+import { appWindow } from './appWindow'
 
 /**
  * A team in one conversation (docs/AGENT_TEAMS_PLAN.md §8, §11): the person
@@ -67,7 +68,7 @@ test('a team\'s lead delegates, a backup takes over when the executor runs out, 
         return json(found ?? { error: 'not found' }, found ? 200 : 404)
       }
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1280, height: 1000 })
     // The renderer's archd: the person's turns go to main's stand-in; history shows every turn main knows.

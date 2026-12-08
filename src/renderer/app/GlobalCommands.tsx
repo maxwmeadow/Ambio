@@ -11,6 +11,7 @@ import { AgentConnections } from '../components/AgentConnections'
 import { useResumeEnabled } from '../components/UsageLimitNotice'
 import { AmbioWordmark } from '../components/ui/AmbioBrand'
 import { ChatProviderSettings } from '../components/ChatProviderSettings'
+import { DeviceSettings } from '../components/DeviceSettings'
 import { TeamSettings } from '../components/AgentTeams'
 import { AMBIO_CHAT_CLIENT } from '../../shared/agentTeams'
 import { Select } from '../components/ui/Select'
@@ -368,7 +369,7 @@ function UsageLimitSetting() {
     checked={enabled} onChange={value => { void setEnabled(value) }} />
 }
 
-type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'privacy' | 'advanced'
+type SettingsSection = 'general' | 'appearance' | 'agents' | 'teams' | 'connections' | 'mcp' | 'devices' | 'privacy' | 'advanced'
 
 const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'general', label: 'General' },
@@ -377,6 +378,7 @@ const SECTIONS: Array<{ id: SettingsSection; label: string }> = [
   { id: 'teams', label: 'Teams' },
   { id: 'connections', label: 'Connections' },
   { id: 'mcp', label: 'MCP servers' },
+  { id: 'devices', label: 'Devices' },
   { id: 'privacy', label: 'Privacy & Data' },
   { id: 'advanced', label: 'Advanced' },
 ]
@@ -555,6 +557,8 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
           </div>}
 
           {section === 'mcp' && <ToolServerSettings projectRoot={project?.rootPath} projectName={project?.name} />}
+
+          {section === 'devices' && <DeviceSettings />}
 
           {section === 'privacy' && (
             <>

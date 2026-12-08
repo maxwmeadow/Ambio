@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan, type TurnMode } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
@@ -17,7 +17,7 @@ import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type Claude
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
-import { classifyFailure, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
+import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
@@ -240,15 +240,15 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
 }
 
 /** How one turn is started in a host: its arguments, stdin and session. */
-export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
+export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
   const driver = agentDriver(hostId)
   if (!driver) throw new Error('This host has no direct delivery route.')
-  return driver.plan({ hostId, mcp, workspaceId, prompt, mode: turn.mode ?? 'build', resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
+  return driver.plan({ hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly, resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
     // A team's lead: its Ambio server offers the team tool (AGENT_TEAMS_PLAN §7.2).
     ...(turn.team ? { team: turn.team } : {}) })
 }
 
-export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
+export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
   return deliveryPlan(hostId, mcp, workspaceId, prompt, turn).args
 }
 
@@ -256,8 +256,10 @@ export interface RunInput {
   codex?: Pick<CodexAppServerTurn, 'resume' | 'model' | 'effort' | 'approval' | 'reviewer' | 'review' | 'images' | 'skill'>
   codexTransport?: DeliveryRun['codexTransport']
   workspaceId: string; messageId: string; hostId: string; rootPath: string; revision: string; launcher: DeliveryLauncher; args: string[]; prompt: string
-  /** The conversation and kind of turn, when the request carries them. */
-  threadId?: string; mode?: TurnMode
+  /** The conversation, when the request carries one. */
+  threadId?: string
+  /** The agent may not change files (DriverTurn.readOnly). */
+  readOnly?: boolean
   /** Reads the host's output for its session and what it is doing. */
   driver?: AgentDriver
   /** The session Ambio named for this run, or the one it continues. */
@@ -272,6 +274,8 @@ export interface RunInput {
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
+  /** The access level the person chose, recorded on the run for what reads it later (the host). */
+  access?: AgentAccess
   muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
@@ -326,6 +330,9 @@ export class DeliveryRunner {
   private onTitle?: (title: ConversationTitle) => void
   private onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void
   private onRunUpdate?: (workspaceId: string, key: string) => void
+  /** Told whenever a run's receipt or events change (the host core follows its own turns this way). */
+  changed: (workspaceId: string, key: string) => void = () => {}
+
   constructor(directory: string, spawnProcess: typeof spawn = spawn, releaseQuestions = releaseTurnQuestions,
     onFileStep?: (step: AgentFileStep) => void, onTitle?: (title: ConversationTitle) => void,
     onSignInRequired?: (hostId: NonNullable<DeliveryEvent['signIn']>) => void,
@@ -440,6 +447,7 @@ export class DeliveryRunner {
   private save(run: DeliveryRun): void {
     fs.writeFileSync(`${this.file(run.key)}.tmp`, JSON.stringify(run), { mode: 0o600 })
     fs.renameSync(`${this.file(run.key)}.tmp`, this.file(run.key))
+    this.changed(run.workspaceId, run.key)
   }
   private savedRuns(): DeliveryRun[] {
     if (!fs.existsSync(this.directory)) return []
@@ -530,12 +538,13 @@ export class DeliveryRunner {
       ...(input.codexTransport ? { codexTransport: input.codexTransport } : {}),
       ...(input.codex ? { codexApproval: input.codex.approval ?? 'never', canSteer: false } : {}),
       key, workspaceId: input.workspaceId, messageId: input.messageId, revision: input.revision, hostId: input.hostId, rootPath, state: 'starting', detail: 'Starting agent…', logPath: join(this.directory, `${key}.log`), startedAt: Date.now(),
-      ...(input.threadId ? { threadId: input.threadId } : {}), ...(input.mode ? { mode: input.mode } : {}),
+      ...(input.threadId ? { threadId: input.threadId } : {}),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.resumed ? { resumed: true } : {}),
       ...(input.mapping ? { mappingAttemptId: input.mapping.attempt.id } : {}),
       ...(input.transport ? { transport: input.transport } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.thinking ? { thinking: input.thinking } : {}),
+      ...(input.access ? { access: input.access } : {}),
       ...(input.acp?.steering ? { canSteer: true } : {}),
       ...(input.team ? { team: input.team } : {}),
     }
@@ -552,7 +561,13 @@ export class DeliveryRunner {
     return new Promise(resolveRun => {
       let resolved = false
       const settle = () => { if (!resolved) { resolved = true; resolveRun({ ...run }) } }
-      const fail = (error: Error) => { run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`; this.live.delete(key); this.save(run); settle() }
+      const fail = (error: Error) => {
+        run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`
+        // Why it did not start, for whoever shows the turn (turnPresentation.turnEnding).
+        const failure = failureFrom(error.message)
+        if (failure) run.failure = failure; else delete run.failure
+        this.live.delete(key); this.save(run); settle()
+      }
       // Without a plan from a driver, the prompt goes to stdin as it always has.
       const stdin = 'stdin' in input ? input.stdin : input.hostId === 'copilot-cli' ? undefined : input.prompt
       this.launch(input, run, { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
@@ -563,7 +578,7 @@ export class DeliveryRunner {
   private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
     const key = run.key
     const rootPath = run.rootPath
-    const mode = input.mode ?? 'build'
+    const readOnly = !!input.readOnly
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
@@ -670,6 +685,7 @@ export class DeliveryRunner {
         const itemId = event.id ?? (targets.length ? `file:${reported}` : undefined)
         const line = `${JSON.stringify({ at, ...event, id: itemId, fileTargets: targets.length ? targets : undefined })}\n`
         fs.appendFileSync(this.eventsFile(key), line)
+        this.changed(run.workspaceId, key)
         if (event.kind === 'thinking' && event.text) thought(event.text, at, !!event.live)
         else if (event.kind === 'tool' && !targets.length && event.text && phase === 'running') thought(event.text, at)
         if (itemId && phase) {
@@ -711,8 +727,10 @@ export class DeliveryRunner {
       let acpStopReason: string | undefined
       let acpError: string | undefined
       let startupError: string | undefined
+      // Why the turn failed, when Ambio has it in words rather than from an error the agent reported.
+      let endFailure: AgentFailure | undefined
       const protocolTurn = {
-        cwd: rootPath, prompt: input.prompt, mode,
+        cwd: rootPath, prompt: input.prompt, readOnly,
         send: (line: string) => {
           if (startupError) return
           try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
@@ -732,9 +750,10 @@ export class DeliveryRunner {
         if (input.mapping || run.state !== 'running' || signal.aborted) return false
         try {
           const asking = !!question.questions?.length
+          // No deadline: it waits until someone answers, the turn is stopped or the turn ends (DECISIONS 2026-12-06).
           const response = await daemonFetch(`${process.env.AMBIO_API_URL ?? 'http://127.0.0.1:7743'}/api/agent/permission`, {
-            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.any([signal, AbortSignal.timeout(asking ? 605000 : 115000)]),
-            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question, ...(asking ? { waitMs: 600000 } : {}) }),
+            method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+            body: JSON.stringify({ workspaceId: run.workspaceId, messageId: run.messageId, hostId: run.hostId, ...question }),
           })
           if (!response.ok) return false
           const result = await response.json()
@@ -870,7 +889,7 @@ export class DeliveryRunner {
           const said = classifyFailure(line)
           if (said?.class === 'usage_limit') noteFailure(said)
           let output: DriverOutput | undefined
-          try { output = input.driver?.readError?.(line, mode) } catch { continue }
+          try { output = input.driver?.readError?.(line, readOnly) } catch { continue }
           if (!output) continue
           if (output.startupError) {
             startupError = output.startupError
@@ -924,7 +943,7 @@ export class DeliveryRunner {
       child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
       child.once('error', error => {
         if (run.state === 'starting') fail(error)
-        else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; this.save(run) }
+        else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; endFailure = failureFrom(error.message); this.save(run) }
       })
       child.once('spawn', async () => {
         run.pid = child.pid; run.state = 'running'; run.detail = 'Agent working.'; this.save(run)
@@ -1034,12 +1053,13 @@ export class DeliveryRunner {
         if (run.state === 'stopping') {
           run.state = 'stopped'; run.detail = 'Agent stopped. Edits already made are kept.'
         } else if (startupError) {
-          run.state = 'failed'; run.detail = startupError
+          run.state = 'failed'; run.detail = startupError; endFailure = failureFrom(startupError)
         } else if (codex) {
           run.canSteer = false
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
+          if (run.state === 'failed' && acpError) endFailure = failureFrom(acpError)
         } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
@@ -1066,6 +1086,7 @@ export class DeliveryRunner {
           return
         } else if (printSignIn) {
           run.state = 'failed'; run.detail = antigravitySignInError().text
+          endFailure = { class: 'auth', message: run.detail, retryable: false }
         } else if (acp) {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.
@@ -1077,6 +1098,7 @@ export class DeliveryRunner {
             : acpError ? `The agent could not run this turn: ${acpError}`
               : acpStopReason ? `The agent stopped early (${acpStopReason}). Send the message again to retry.`
                 : `Agent exited ${signal ?? code} before finishing the turn. Check its output, then send again.`
+          if (!done) endFailure = failureFrom(acpError ?? (acpStopReason ? `It stopped early (${acpStopReason}).` : ''))
         } else if (attempt.sdk && (sdkFailure || !sdkEnded)) {
           run.state = 'failed'
           run.detail = 'The agent could not finish this turn. See its output before sending again.'
@@ -1088,10 +1110,12 @@ export class DeliveryRunner {
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
         }
-        if (run.state === 'failed' && lastFailure) {
-          run.failure = lastFailure
-          if (lastFailure.class === 'usage_limit') {
-            const when = resetWords(lastFailure.resetAt)
+        // A failure an error reported, classified, says more than one Ambio put in words.
+        const failure = run.state === 'failed' ? lastFailure ?? endFailure : undefined
+        if (failure) {
+          run.failure = failure
+          if (failure.class === 'usage_limit') {
+            const when = resetWords(failure.resetAt)
             run.detail = `The agent is out of usage${when ? `. It resets at ${when}` : ''}.`
           }
         } else if (run.state === 'completed' && lastFailure?.class === 'usage_limit' && !spoke) {
@@ -1114,7 +1138,7 @@ export class DeliveryRunner {
       return { askPermission }
     }
     try {
-      input.driver?.preflight?.(mode, env, process.platform)
+      input.driver?.preflight?.(readOnly, env, process.platform)
       const startProtocol = input.driver?.startProtocol
       if (!attempt.sdk || !startProtocol) {
         attach(spawnChild(attempt.args, env), env)

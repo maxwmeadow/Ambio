@@ -1,6 +1,6 @@
 # Remote sessions and the Ambio mobile app - plan
 
-Status: proposed, nothing built. Requested by Max on 2026-12-04: "plan out
+Status: Phase A decided (D1, D3, D5, D6, D11-D13 in DECISIONS 2026-12-05), nothing built. Requested by Max on 2026-12-04: "plan out
 everything I would need to build an iOS app so I can have remote agent sessions
 with my computer", then "look into extreme detail on remote sessions, figure out
 what parts of Ambio could move over to a mobile experience", with the business
@@ -498,9 +498,10 @@ That is not the whole operating cost. Not counted:
 - reconnect storms;
 - abuse.
 
-So: meter a real pilot before promising anything, ship the hosted relay as a
-**capped free beta** (per-host frame, connection and push quotas), and stream only
-while a device is subscribed.
+So: meter a real pilot before promising anything, ship the hosted relay behind an
+**account with a one-time free data allowance, then a subscription** (D4: quotas
+per account, a global daily spending limit, App Attest and DeviceCheck), and
+stream only while a device is subscribed.
 
 ### 6.4 App Store rules
 
@@ -644,7 +645,9 @@ The service owns coordination for every conversation:
   turn starts.
 
 **The host store** (`~/.ambio/host/host.sqlite`, through `node:sqlite`; not archd,
-whose databases belong to projects). The design follows T3 Code's orchestrator
+whose databases belong to projects). Electron 31's Node has no `node:sqlite`, so
+loading the host in Electron main waits on the Electron upgrade (WORK.md
+`release-electron-upgrade`); Electron 44 and later have it. The design follows T3 Code's orchestrator
 (§3.1), which has carried this load in production:
 
 - **Commands are serialized per conversation.** For each command the service
@@ -753,24 +756,19 @@ conversation is opened. Clients read **projections**:
 
 - Push gets attention; it **cannot establish that anyone is there.** APNs
   acceptance guarantees neither display, timing nor order.
-- **Protocol routes wait until answered.** For the Claude Agent SDK, the Codex App
-  Server and ACP, the 110-second and 10-minute limits are Ambio's own (§4.1). T3
-  Code holds these engines' requests with no deadline in production (§3.1). So,
-  while at least one device with the `approve` grant for that project is paired, a
-  request on these routes waits until it is answered, the turn is stopped, or the
-  turn ends. The desktop and the phone both show it as waiting, with how long.
-- **Print-mode routes keep a bound,** because the CLI's own tool-call timeout ends
-  the wait whatever Ambio does. The phone shows that deadline, and no answer is
-  still a no.
-- **With no approving device paired,** today's behaviour stays: no answer within
-  110 seconds is a no.
+- **Decided (D7, 2026-12-06): no deadline anywhere,** on the desktop and the
+  phone, whether or not a device is paired. A request waits until it is
+  answered, the turn is stopped, or the turn ends. Built: archd's desk sends the
+  status at once and a space every 30 seconds until the decision, so no
+  client's idle timeout ends the wait; `expiresAt` is set only when an asker
+  passes its own `waitMs`. The desktop and the phone show how long it has
+  waited.
+- **A client with its own bound** (a print-mode CLI's tool-call timeout) keeps
+  it; Ambio raises it where the client allows and otherwise shows the deadline.
+  Every route that asks today goes through the desk without one.
 - **A host restart ends pending requests** as refused, like T3 Code's
   `pendingRequestsSurviveRestart: false`, and the turn is shown as interrupted.
-- **Needs work in two places:**
-  - archd's desk accepts an open-ended wait for protocol routes, cancelled when the
-    turn ends, as it already is for questions.
-  - The wait stops being one HTTP request held open: the host opens the request,
-    then waits on the desk's broadcast for the decision.
+  Nothing is ever approved by waiting.
 
 ### 7.7 Authorization by effective capability
 
@@ -1061,7 +1059,11 @@ phone-to-computer connection:
 > computer, when, and how much, and what kind of notification it is forwarding
 > (for example "needs approval"), kept for [N] days to prevent abuse. It keeps
 > one number beyond that: how many computers connected each day, which Ambio
-> publish. It is not linked to you, and there is no account. The text of a
+> publish. Ambio's hosted relay needs an account, made with Sign in with Apple:
+> the relay knows that account's id and how much it has used, for the free
+> trial, limits and billing, and not your name or email unless you choose to
+> share it with Apple's sign-in. Tailscale and a relay you host yourself need no
+> account. The text of a
 > notification is encrypted so that only your phone can read it. Live
 > Activities are different: anything they show passes through the relay and
 > Apple in a form they can read, so by default they show only which agent is
@@ -1379,12 +1381,13 @@ re-estimate everything after this phase.
 
 10. `remote-noise`: the Noise spike and implementation, test vectors, and the
     independent review booked.
-11. `remote-relay`: the relay core, Cloudflare and Node adapters, quotas, a metered
-    pilot, published metadata retention, self-host modes; devices keep several
+11. `remote-relay`: the relay core, Cloudflare and Node adapters, Sign in with
+    Apple accounts joined by pairing, quotas per account, the free allowance and
+    in-app subscription, a global spending limit, a metered pilot, published metadata retention, self-host modes; devices keep several
     routes per machine and fall back to the relay (§7.8).
 12. `remote-push`: alerts decided by the host with T3 Code's transition rules,
     text encrypted for the Notification Service Extension with a generic fallback
-    (§8.4); the open-ended wait for protocol routes (§7.6); presence signatures
+    (§8.4); presence signatures
     for consequential commands.
 13. An external TestFlight beta review.
 
@@ -1426,12 +1429,12 @@ routed approvals, review queue and PR checks, audit, billing, hosted hosts.
 | # | Decision | Recommendation |
 |---|---|---|
 | D1 | Transport | Tailscale first (Phases A-B); add the end-to-end relay in Phase C |
-| D2 | Ambio's first hosted service, and the privacy wording | Opt-in, off by default, content-blind relay, wording in §8.6, no analytics |
+| D2 | Ambio's first hosted service, and the privacy wording | **Decided 2026-12-06:** opt-in, off by default, content-blind relay, wording in §8.6, metadata kept 7 days, no analytics |
 | D3 | App stack | Expo + React Native + TypeScript with small native targets |
-| D4 | Hosted relay access | Free capped beta for personal use, no account; quotas; reassess after the metered pilot |
+| D4 | Hosted relay access | **Decided 2026-12-06:** an account (Sign in with Apple on the phone, the computer joins by pairing) for the hosted relay; a one-time free data allowance, then an in-app subscription; quotas per account and a global spending limit; Tailscale and self-hosted relays need no account |
 | D5 | Where the app lives, and its licence | `mobile/` here, MPL |
 | D6 | Phone permissions | Project allowlist; `read + converse + approve`; ceiling `edits` by default, raised only on the desktop; unqualified routes count as full; presence signatures for consequential commands |
-| D7 | Waiting when away | With an approving device paired, protocol routes (Claude Agent SDK, Codex App Server, ACP) wait until answered, stopped or the turn ends, as T3 Code does; print-mode routes keep their CLI's bound with the deadline shown; with no approving device, today's 110 s; a host restart refuses pending requests |
+| D7 | Waiting when away | **Decided 2026-12-06:** no time limit anywhere, desktop included; waits until answered, stopped or the turn ends; print-mode clients' own timeouts raised where configurable, else shown; a host restart refuses pending requests |
 | D8 | Teams encryption | Hybrid (§10.4), when teams starts |
 | D9 | Map viewer on the phone | Not before Phase E; measure the two options on Kohler |
 | D10 | Live Activity content | Agent and state only; names opt-in with disclosure |
@@ -1510,7 +1513,7 @@ export type TurnItem = {
 
 export type ConversationChange =
   | { kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
-      request: { text: string; mode: 'propose' | 'build' | 'ask'; attachments: AttachmentRef[] }
+      request: { text: string; plan: boolean; attachments: AttachmentRef[] }
       route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
       effective: EffectiveCapability; where?: 'here' | 'worktree' }
   | { kind: 'item.settled'; turnId: string; item: TurnItem }           // created or updated; replaces by id

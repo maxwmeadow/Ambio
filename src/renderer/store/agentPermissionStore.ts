@@ -25,7 +25,8 @@ export interface AgentPermissionRequest {
   /** Present when the agent is asking rather than asking permission. */
   questions?: AgentQuestion[]
   askedAt: number
-  expiresAt: number
+  /** Only when the agent gave a bound; otherwise it waits until answered. */
+  expiresAt?: number
 }
 
 /** One thing an agent asks, with the choices it offers; the user may write their own answer. */
@@ -65,7 +66,7 @@ function drop(id: string): void {
 }
 
 function add(request: AgentPermissionRequest): void {
-  if (request.expiresAt <= Date.now()) return
+  if (request.expiresAt && request.expiresAt <= Date.now()) return
   useAgentPermissionStore.setState(state => state.requests.some(item => item.id === request.id)
     ? state
     : { requests: [...state.requests, request].sort((a, b) => a.askedAt - b.askedAt) })
@@ -92,8 +93,8 @@ function add(request: AgentPermissionRequest): void {
       { label: 'Don’t allow', run: () => { void decideAgentPermission(request, 'deny') } },
     ],
   )
-  // A question nobody answered stops being one.
-  setTimeout(() => {
+  // A question with a deadline nobody met stops being one.
+  if (request.expiresAt) setTimeout(() => {
     if (useAgentPermissionStore.getState().requests.some(item => item.id === request.id)) drop(request.id)
   }, Math.max(0, request.expiresAt - Date.now()) + 500)
 }

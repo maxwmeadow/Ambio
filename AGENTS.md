@@ -39,6 +39,8 @@ sessions run in parallel on this repo, each on its own branch.
 - `src/renderer/` - React + React Flow UI; the canvas is `src/renderer/canvas/`.
 - `src/shared/` - code shared by main and renderer (command model, settings).
 - `mcp/` - the MCP server agents talk to.
+- `mobile/` - the Expo app for remote sessions (its own npm project; see
+  `mobile/AGENTS.md`).
 - `adapters/` - run recorders for investigations (Node, Python, Ruby, PHP, the
   JVM agent and the C# rewriter; Go and Rust live in `archd-go/internal/runtime`).
 - `docs/` - product, decisions, architecture, contracts; `docs/history/` is

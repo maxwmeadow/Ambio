@@ -58,7 +58,7 @@ test('a team is checked before it is saved, and kept across restarts', async t =
 test('the lead hands a task to its role; the task starts with the brief and only the brief', async t => {
   const f = fixture(t)
   const team = f.engine.save(teamInput())
-  const session = f.engine.bindLead('ws', 'lead-thread', team.id, { access: 'ask' })
+  const session = f.engine.bindLead('ws', 'lead-thread', team.id, { access: 'confirm' })
   assert.match(f.engine.leadBrief(session), /executor \(Executor\): Does the work/)
   assert.deepEqual(f.engine.roles(session.id).roles.map(role => role.id), ['executor'])
   const started = await f.engine.delegate(session.id, { role: 'executor', task: 'Add retries to the HTTP client.\nRun the tests.' })
@@ -66,7 +66,7 @@ test('the lead hands a task to its role; the task starts with the brief and only
   assert.match(started.next, /Do not poll/)
   assert.equal(f.turns.length, 1)
   assert.equal(f.turns[0].member.client, 'antigravity-cli')
-  assert.equal(f.turns[0].access, 'ask')
+  assert.equal(f.turns[0].access, 'confirm')
   assert.match(f.turns[0].text, /one task for the lead/)
   assert.match(f.turns[0].text, /Add retries to the HTTP client/)
   await assert.rejects(f.engine.delegate(session.id, { role: 'designer', task: 'x' }), /Unknown role/)

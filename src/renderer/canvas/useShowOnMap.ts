@@ -32,10 +32,20 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
     // A wheel easing loop must yield to this camera flight. Dispatch on this
     // React Flow surface so a nested bin cannot cancel another canvas's camera.
     flowStore.getState().domNode?.dispatchEvent(new Event('ambio:camera-navigation', { bubbles: true }))
+    // The canvas says a flight is on its way until it lands, so nothing takes
+    // the camera's pause while the node is measured for the camera's resting place.
+    const surface = () => flowStore.getState().domNode?.closest<HTMLElement>('[data-ambio-canvas]')
+    const landed = () => {
+      const canvas = surface()
+      if (navigationRequests.get(key) === request && canvas?.dataset.cameraFlight === String(request)) delete canvas.dataset.cameraFlight
+    }
+    const flying = surface()
+    if (flying) flying.dataset.cameraFlight = String(request)
     const deadline = performance.now() + 30000
     const fly = () => {
-      if (navigationRequests.get(key) !== request || (stillWanted && !stillWanted())) return
-      const canvas = flowStore.getState().domNode?.closest<HTMLElement>('[data-ambio-canvas]')
+      if (navigationRequests.get(key) !== request) return
+      if (stillWanted && !stillWanted()) { landed(); return }
+      const canvas = surface()
       const preparing = canvas?.dataset.scenePreparing === 'true'
       const node = getInternalNode(nodeId)
       const sheets = useSheetStore.getState()
@@ -52,9 +62,10 @@ export function useFlyToNode(options: FlightOptions = {}, allowFloorNavigation =
       if (!preparing && node && !node.hidden && node.measured.width) {
         getPerfMetrics().navigationFlights++
         flowStore.getState().domNode?.dispatchEvent(new CustomEvent('ambio:camera-prewarm', { bubbles: true, detail: { nodeId, duration } }))
-        void fitView({ nodes: [{ id: nodeId }], duration, padding, maxZoom, minZoom })
+        void fitView({ nodes: [{ id: nodeId }], duration, padding, maxZoom, minZoom }).finally(landed)
       }
       else if (performance.now() < deadline) requestAnimationFrame(fly)
+      else landed()
     }
     requestAnimationFrame(fly)
   }, [fitView, getInternalNode, flowStore, duration, padding, maxZoom, minZoom, allowFloorNavigation])

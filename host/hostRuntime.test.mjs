@@ -1,0 +1,66 @@
+import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import test, { after } from 'node:test'
+import { HostRuntime } from './hostRuntime.ts'
+
+const dirs = []
+after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) })
+const tempDir = () => { const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-runtime-')); dirs.push(dir); return dir }
+const plainVault = { seal: async text => `sealed:${text}`, open: async text => text.slice('sealed:'.length) }
+
+function options(directory, overrides = {}) {
+  return {
+    directory, auditDirectory: path.join(directory, 'audit'), vault: plainVault,
+    projectName: id => `Project ${id}`, hostName: 'Test PC',
+    archd: async () => ({ status: 200, body: { requests: [], resolved: [] } }),
+    deliver: async () => { throw new Error('not used') },
+    runs: { list: () => [], events: () => [], stop: async () => {} },
+    addresses: () => ['127.0.0.1'], port: 0,
+    ...overrides,
+  }
+}
+
+test('remote access turns on and off, and stays as it was left across restarts', async t => {
+  const directory = tempDir()
+  let runtime = await HostRuntime.open(options(directory))
+  t.after(() => runtime.close())
+  assert.equal(runtime.status().enabled, false)
+  assert.throws(() => runtime.pair(['ws1'], 'edits'), /Turn remote access on/)
+
+  const on = await runtime.setEnabled(true)
+  assert.equal(on.listening, true)
+  assert.match(on.routes[0], /^ws:\/\/127\.0\.0\.1:\d+$/)
+  const { url, expiresAt } = runtime.pair(['ws1'], 'edits')
+  assert.match(url, /#s=/)
+  assert.ok(expiresAt > Date.now())
+
+  await runtime.close()
+  runtime = await HostRuntime.open(options(directory))
+  assert.equal(runtime.status().listening, true, 'reopened with remote access on')
+  const off = await runtime.setEnabled(false)
+  assert.equal(off.listening, false)
+  assert.deepEqual(off.routes, [])
+})
+
+test('without Tailscale, remote access says why it is not listening', async t => {
+  const runtime = await HostRuntime.open(options(tempDir(), { addresses: () => [] }))
+  t.after(() => runtime.close())
+  const status = await runtime.setEnabled(true)
+  assert.equal(status.enabled, true)
+  assert.equal(status.listening, false)
+  assert.match(status.problem, /Tailscale/)
+  assert.throws(() => runtime.pair(['ws1'], 'edits'), /Tailscale/)
+})
+
+test('a vault that cannot open the key is reported, not thrown', async t => {
+  const directory = tempDir()
+  const first = await HostRuntime.open(options(directory))
+  await first.setEnabled(true)
+  await first.close()
+  const runtime = await HostRuntime.open(options(directory, { vault: { seal: plainVault.seal, open: async () => { throw new Error('The keychain is locked') } } }))
+  t.after(() => runtime.close())
+  assert.equal(runtime.status().listening, false)
+  assert.match(runtime.status().problem, /keychain is locked/)
+})

@@ -126,7 +126,7 @@ function simulated(t, turn = {}, handler) {
   const reply = (id, result) => client.receive(JSON.stringify({ jsonrpc: '2.0', id, result }))
   const error = (id, message) => client.receive(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32002, message } }))
   const emit = (method, params, id) => client.receive(JSON.stringify({ jsonrpc: '2.0', method, params, ...(id === undefined ? {} : { id }) }))
-  client = new AcpClient({ cwd: os.tmpdir(), prompt: 'original', mode: 'build', mcpServers: [], onSession: () => {}, onEvent: event => events.push(event), ...turn,
+  client = new AcpClient({ cwd: os.tmpdir(), prompt: 'original', readOnly: false, mcpServers: [], onSession: () => {}, onEvent: event => events.push(event), ...turn,
     send: line => {
       const message = JSON.parse(line); sent.push(message)
       if (!message.method) return
@@ -144,7 +144,7 @@ function simulated(t, turn = {}, handler) {
 }
 
 test('model, thinking and mode are configured before a prompt and unavailable models do no work', async t => {
-  const { client, sent } = simulated(t, { model: 'offered', thinking: 'low', mode: 'propose', strictResume: true })
+  const { client, sent } = simulated(t, { model: 'offered', thinking: 'low', readOnly: true, strictResume: true })
   await client.run()
   assert.deepEqual(sent.filter(item => item.method.startsWith('session/')).map(item => [item.method, item.params.configId ?? item.params.modeId]), [
     ['session/new', undefined], ['session/set_config_option', 'model'], ['session/set_config_option', 'thought_level'], ['session/set_mode', 'plan'], ['session/prompt', undefined],
@@ -182,11 +182,11 @@ test('permission cards can allow or deny once; cancellation defeats a late appro
   assert.equal(late.sent.find(item => item.id === 91).result.outcome.outcome, 'cancelled')
 })
 
-test('Ask refuses file edits before asking a human and ignores foreign-session traffic', async t => {
-  assert.equal(acpModeFor('ask', catalog.modes.availableModes), undefined)
-  assert.equal(acpModeFor('ask', catalog.modes.availableModes, true), 'default')
+test('a read-only turn refuses file edits before asking a human and ignores foreign-session traffic', async t => {
+  assert.equal(acpModeFor(true, catalog.modes.availableModes), 'plan')
+  assert.equal(acpModeFor(false, catalog.modes.availableModes), 'default')
   let asks = 0
-  const run = simulated(t, { mode: 'ask', onPermission: async () => { asks++; return true } })
+  const run = simulated(t, { readOnly: true, onPermission: async () => { asks++; return true } })
   await run.client.open()
   run.emit('session/request_permission', { sessionId: 'retained', toolCall: { kind: 'edit', title: 'Edit' }, options: [{ optionId: 'no', kind: 'reject_once' }] }, 90)
   run.emit('session/update', { sessionId: 'foreign', update: { sessionUpdate: 'tool_call', title: 'Wrong session' } })

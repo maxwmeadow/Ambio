@@ -80,7 +80,7 @@ export function grokModels(output: string): ModelOption[] {
 function museModels(launcher: DriverLauncher): Promise<ModelOption[]> {
   return new Promise(resolve => {
     const child = spawn(launcher.command, [...launcher.args, 'serve'], { cwd: tmpdir(), windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
-    const client = new MuseClient({ cwd: tmpdir(), prompt: '', mode: 'ask', mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
+    const client = new MuseClient({ cwd: tmpdir(), prompt: '', readOnly: true, mcpServers: [], send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {} })
     let buffer = ''
     let finished = false
     const finish = (models: ModelOption[]) => {
@@ -128,7 +128,7 @@ export function inspectCodex(launcher: DriverLauncher & { bundledNode?: boolean 
     else delete env.ELECTRON_RUN_AS_NODE
     const child = spawn(launcher.command, [...launcher.args, 'app-server'], { cwd: tmpdir(), env, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'ignore'] })
     let userAgent = ''
-    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', mode: 'ask', send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onServer: version => { userAgent = version } })
+    const client = new CodexAppServer({ cwd: tmpdir(), prompt: '', readOnly: true, send: line => child.stdin?.write(`${line}\n`), onSession: () => {}, onEvent: () => {}, onServer: version => { userAgent = version } })
     let buffer = ''
     const decoder = new StringDecoder('utf8')
     let finished = false

@@ -62,25 +62,30 @@ export function InfoPopover({ label, title, className, panelClassName, beside, c
     panel.addEventListener('toggle', toggle)
     return () => panel.removeEventListener('toggle', toggle)
   }, [id])
+  // Escape closes the help, and only the help. Listening all the time and
+  // asking the popover itself: its `toggle` event (and so `open`) can arrive
+  // after an Escape pressed right after opening it.
   useEffect(() => {
-    if (!open) return
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+      if (event.key !== 'Escape' || !popup.current?.matches(':popover-open')) return
       event.preventDefault(); event.stopPropagation()
-      popup.current?.hidePopover()
+      popup.current.hidePopover()
       anchor.current?.focus({ preventScroll: true })
     }
+    document.addEventListener('keydown', escape, true)
+    return () => document.removeEventListener('keydown', escape, true)
+  }, [])
+  useEffect(() => {
+    if (!open) return
     const observer = new ResizeObserver(position)
     if (anchor.current) observer.observe(anchor.current)
     if (popup.current) observer.observe(popup.current)
     window.addEventListener('resize', position)
     document.addEventListener('scroll', position, true)
-    document.addEventListener('keydown', escape, true)
     return () => {
       observer.disconnect()
       window.removeEventListener('resize', position)
       document.removeEventListener('scroll', position, true)
-      document.removeEventListener('keydown', escape, true)
     }
   }, [open])
   return <>

@@ -1,6 +1,6 @@
 import type { AgentAction } from '../../shared/types'
 import type { DeliveryEvent, DeliveryRun } from '../../shared/agentDelivery'
-import type { WorkItem } from './AgentTurn'
+import type { WorkItem } from '../../shared/turnPresentation'
 
 /**
  * What agents did through Ambio's tools, as steps in the agent panel.

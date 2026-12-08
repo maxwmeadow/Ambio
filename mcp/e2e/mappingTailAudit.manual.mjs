@@ -17,7 +17,7 @@ const post = async (route, body) => {
   return { status: r.status, body: await r.json() }
 }
 try {
-  assert.equal((await post('/api/canvas/send', { id: 'audit-mapping', workspaceId, deliveryMode: 'addressed', mode: 'propose', note: 'This is a mapping request. Do not change any code. Propose the architecture.' })).status, 200)
+  assert.equal((await post('/api/canvas/send', { id: 'audit-mapping', workspaceId, deliveryMode: 'addressed', plan: true, note: 'This is a mapping request. Do not change any code. Propose the architecture.' })).status, 200)
   const begun = await call('begin draft', 'edit_systems', { op: 'begin_session', rationale: 'Audit mapping completion' })
   const sessionId = begun.payload.sessionId
   await call('add draft chunk', 'edit_systems', { op: 'add_chunk', sessionId, chunkId: 'first', systems: [{ systemKey: 'storage', name: 'Audit Storage', files: ['storage/record.py'] }] })

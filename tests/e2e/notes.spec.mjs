@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { startHarness, harnessFetch } from '../../mcp/e2e/mcpHarness.mjs'
 import { skipAgentGuides } from './agentGuides'
 import { canvasViewportSettled } from './canvasComponentCounts'
+import { appWindow } from './appWindow'
 
 test('notes render Markdown, share editor tabs, autosave and keep their native layouts', async ({}, testInfo) => {
   test.setTimeout(120000)
@@ -18,7 +19,7 @@ test('notes render Markdown, share editor tabs, autosave and keep their native l
   let app
   try {
     app = await electron.launch({ args: ['.'], env: { ...env, AMBIO_E2E: '1', HOME: home, USERPROFILE: home, APPDATA: join(home, 'AppData', 'Roaming'), LOCALAPPDATA: join(home, 'AppData', 'Local') } })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await skipAgentGuides(page)
     await page.setViewportSize({ width: 1440, height: 1000 })
     await page.route(/^http:\/\/127\.0\.0\.1:774[34]\//, async route => {

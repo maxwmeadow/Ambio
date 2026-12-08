@@ -96,7 +96,7 @@ export function useTutorialChat(enabled: boolean, rootPath: string) {
   const at = startedAt ?? 0
   const snapshot: ChatSnapshot | null = sent ? {
     conversation: { id: THREAD, workspaceId: TUTORIAL_PROJECT_ID, rootPath, providerId: AGENT, model: AGENT,
-      title: TUTORIAL_QUESTION, mode: 'build', state: running ? 'working' : 'idle', createdAt: at, updatedAt: at },
+      title: TUTORIAL_QUESTION, plan: false, state: running ? 'working' : 'idle', createdAt: at, updatedAt: at },
     messages: [
       { id: `${THREAD}-prompt`, role: 'user', createdAt: at, parts: [{ id: 'prompt', kind: 'text', text: TUTORIAL_QUESTION }] },
       { id: `${THREAD}-reply`, role: 'assistant', completedAt: completed ? at + PRACTICE_DURATION : undefined, parts: completed ? finishParts() : BEATS.slice(0, beat + 1).map((item, index) => part(item, index, index === beat)) },

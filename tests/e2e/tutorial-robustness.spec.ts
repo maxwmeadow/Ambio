@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PROJECT_SEARCH_LABEL } from '../../src/shared/appMenu'
 import { TOUR_STOPS } from '../../src/shared/tutorial'
+import { appWindow } from './appWindow'
 
 // People will try to break the tour. Each check here does something a person
 // would do that is not "press Next", and expects the tour to stay whole.
@@ -21,7 +22,7 @@ test('the tour survives being poked at: links, windows, fast paging, menus and a
       args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
       env: { ...env, HOME: home, USERPROFILE: home, APPDATA: appData, LOCALAPPDATA: localAppData, XDG_CONFIG_HOME: join(home, '.config') },
     })
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     await page.setViewportSize({ width: 1400, height: 900 })
     const welcome = page.getByRole('dialog', { name: 'Welcome to Ambio' })
     await expect(welcome).toBeVisible({ timeout: 90_000 })

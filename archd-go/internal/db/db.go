@@ -28,7 +28,7 @@ const (
 // stamped into every database (PRAGMA user_version) once migration succeeds.
 // Bump it whenever migrate gains a table, column, index or data rewrite, so an
 // older Ambio can recognise a database written by a newer one.
-const SchemaVersion = 22 // 22: proposed systems carry a color; 21: Retire indexed system guesses; 20: a map per branch (branch_maps); 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
+const SchemaVersion = 23 // 23: a turn records /plan as a flag, not a mode; 22: proposed systems carry a color; 21: Retire indexed system guesses; 20: a map per branch (branch_maps); 19: Floor layouts record who placed them; 18: versioned infrastructure records; 17: infra nodes carry a subtitle; 16: proposed systems can name the host they run on; 15: last indexed HEAD per nested repository
 
 // ErrNewerSchema reports a database written by a newer Ambio. Opening it
 // with this build could silently drop what the newer schema added, so it is
@@ -908,7 +908,8 @@ func migrate(db *sql.DB) error {
 		// A request is a turn in a conversation. A message from before threads
 		// is a conversation of one, so nothing is hidden or regrouped.
 		`ALTER TABLE canvas_outbox ADD COLUMN thread_id TEXT NOT NULL DEFAULT ''`,
-		`ALTER TABLE canvas_outbox ADD COLUMN mode TEXT NOT NULL DEFAULT ''`,
+		// A turn sent with /plan plans without changing files.
+		`ALTER TABLE canvas_outbox ADD COLUMN plan INTEGER NOT NULL DEFAULT 0`,
 		// An open turn may be meant for the watching session of one host.
 		`ALTER TABLE canvas_outbox ADD COLUMN target_host TEXT NOT NULL DEFAULT ''`,
 		`UPDATE canvas_outbox SET thread_id=id WHERE thread_id=''`,
@@ -964,6 +965,9 @@ func migrate(db *sql.DB) error {
 				return fmt.Errorf("migration: %s: %w", col, err)
 			}
 		}
+	}
+	if err := migrateTurnPlan(db); err != nil {
+		return fmt.Errorf("migrate turn plan: %w", err)
 	}
 	if err := migrateInbox(db); err != nil {
 		return fmt.Errorf("migrate inbox: %w", err)
@@ -1138,4 +1142,17 @@ func migrateProposalMembershipDeletes(db *sql.DB) error {
 		return fmt.Errorf("%d proposal memberships reference missing rows", violations)
 	}
 	return tx.Commit()
+}
+
+// migrateTurnPlan replaces the mode column ("propose" for a /plan turn, "build"
+// or the retired "ask" otherwise) with the plan flag it always meant.
+func migrateTurnPlan(db *sql.DB) error {
+	var hasMode int
+	if err := db.QueryRow(`SELECT count(*) FROM pragma_table_info('canvas_outbox') WHERE name='mode'`).Scan(&hasMode); err != nil || hasMode == 0 {
+		return err
+	}
+	_, err := db.Exec(`
+		UPDATE canvas_outbox SET plan = 1 WHERE mode = 'propose';
+		ALTER TABLE canvas_outbox DROP COLUMN mode;`)
+	return err
 }

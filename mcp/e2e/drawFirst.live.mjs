@@ -38,11 +38,11 @@ async function runHost(harness, prompt) {
     const mcp = { command: process.execPath, args: [fileURLToPath(new URL('../ambio-mcp.ts', import.meta.url))] }
     const binding = { AMBIO_API_URL: harness.apiBase, AMBIO_API_TOKEN: 'ambio-isolated-test-token-for-mcp-harness', AMBIO_ACTIVE_PROJECT: harness.activeProjectPath, AMBIO_WORKSPACE_ID: harness.workspaceId }
     const model = process.env.AMBIO_LIVE_DRAW_FIRST_MODEL || undefined
-    const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode: 'build', cwd: harness.projectDir, model })
+    const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { readOnly: false, cwd: harness.projectDir, model })
     const protocol = { mcpServers: [{ name: 'ambio', command: mcp.command, args: [...mcp.args, `--ambio-host=${host}`], env: Object.entries(binding).map(([name, value]) => ({ name, value })) }] }
     let run
     try {
-      const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'draw-first', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, driver, prompt, args: plan.args, mode: 'build', ...(driver.muse ? { muse: { ...protocol, model } } : { acp: protocol }) })
+      const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'draw-first', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, driver, prompt, args: plan.args, readOnly: false, ...(driver.muse ? { muse: { ...protocol, model } } : { acp: protocol }) })
       for (let waited = 0; waited < 180; waited++) {
         run = runner.list(harness.workspaceId).find(run => run.key === started.key)
         if (['completed', 'failed', 'stopped', 'launch-failed'].includes(run?.state)) break

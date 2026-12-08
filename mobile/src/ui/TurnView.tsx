@@ -1,0 +1,138 @@
+import { useEffect, useState, type ReactNode } from 'react'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { activityBlocks } from '@shared/agentActivity.ts'
+import { normalizeThinkingText } from '@shared/agentChat.ts'
+import { clientLabel } from '@shared/agentDelivery.ts'
+import type { TurnState } from '@shared/remote/projection.ts'
+import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
+import { Markdown } from './Markdown'
+import { usePalette, type Palette } from './theme'
+
+/**
+ * One turn, read exactly as the desktop reads it: every word here comes from
+ * src/shared/turnPresentation.ts, which the desktop's AgentTurn renders from.
+ */
+
+function Disclosure({ title, detail, live, palette, children }: { title: string; detail?: string; live?: boolean; palette: Palette; children: ReactNode }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <View style={styles.group}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => setOpen(value => !value)} style={styles.groupToggle}>
+        <Text style={{ color: palette.muted, fontSize: 12, width: 12 }}>{open ? '▾' : '▸'}</Text>
+        <Text style={{ color: palette.ink, fontSize: 14, fontWeight: '600' }}>{title}</Text>
+        {!!detail && <Text numberOfLines={1} style={{ color: live ? palette.accent : palette.muted, fontSize: 13, flexShrink: 1 }}>{detail}</Text>}
+      </Pressable>
+      {open && <View style={styles.groupBody}>{children}</View>}
+    </View>
+  )
+}
+
+function StepRow({ item, rootPath, working, palette }: { item: WorkItem; rootPath?: string; working: boolean; palette: Palette }) {
+  const [open, setOpen] = useState(false)
+  const step = stepView(item, rootPath, working)
+  const more = step.details.length > 0
+  return (
+    <View>
+      <Pressable accessibilityRole={more ? 'button' : undefined} accessibilityState={more ? { expanded: open } : undefined} disabled={!more} onPress={() => setOpen(value => !value)} style={styles.step}>
+        <Text style={[styles.verb, { color: step.failed ? palette.danger : palette.accent }]}>{step.verb}</Text>
+        {step.subagent !== undefined && <Text style={{ color: palette.muted, fontSize: 13 }}>{step.subagent}</Text>}
+        <Text numberOfLines={open ? undefined : 1} style={{ color: step.live ? palette.accent : palette.ink, fontSize: 14, flexShrink: 1 }}>{step.name}</Text>
+        {!!step.about && <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 13, flexShrink: 2 }}>{step.about}</Text>}
+        {!!step.state && <Text style={{ color: step.failed ? palette.danger : palette.muted, fontSize: 13 }}>{step.state}</Text>}
+      </Pressable>
+      {open && step.details.map(section => (
+        <View key={section.label} style={[styles.detail, { borderColor: palette.line }]}>
+          <Text style={{ color: palette.muted, fontSize: 12, fontWeight: '600' }}>{section.label}</Text>
+          <Text selectable style={[styles.code, { color: palette.ink }]}>{section.text}</Text>
+        </View>
+      ))}
+    </View>
+  )
+}
+
+function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPath?: string; working: boolean; palette: Palette }) {
+  return (
+    <View style={styles.work}>
+      {activityBlocks(items).map(block => {
+        if (block.kind === 'group') {
+          const group = stepGroup(block.items, rootPath, working)
+          return (
+            <Disclosure key={block.key} title={group.title} detail={group.running ?? group.detail} live={!!group.running} palette={palette}>
+              {block.items.map(item => <StepRow key={item.key} item={item} rootPath={rootPath} working={working} palette={palette} />)}
+            </Disclosure>
+          )
+        }
+        const { item } = block
+        switch (item.kind) {
+          case 'tool': return <StepRow key={item.key} item={item} rootPath={rootPath} working={working} palette={palette} />
+          case 'thinking': return <Text key={item.key} style={{ color: palette.muted, fontStyle: 'italic', fontSize: 14 }}>{normalizeThinkingText(item.text)}</Text>
+          case 'error': return <Text key={item.key} style={{ color: palette.danger, fontSize: 14 }}>{errorLine(item.text, rootPath)}</Text>
+          case 'sent': return <Text key={item.key} style={{ color: palette.ink, fontSize: 14 }}><Text style={{ color: palette.muted }}>You  </Text>{item.text}</Text>
+          default: return <Markdown key={item.key} text={item.text} rootPath={rootPath} size="small" />
+        }
+      })}
+    </View>
+  )
+}
+
+const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : ending.tone === 'usage' ? palette.warning : palette.muted
+
+/** One turn: what was asked, what the agent did, then its answer or how it ended. */
+export function TurnView({ turn }: { turn: TurnState }) {
+  const palette = usePalette()
+  const working = !turn.ended
+  // A clock, so a long turn reads as alive rather than as nothing.
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!working) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [working])
+  const items = remoteWorkItems(turn.items)
+  const answer = turn.ended?.answer?.trim() || undefined
+  const ending = turnEnding({
+    agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
+    failure: turn.ended?.failure, items, detail: turn.ended?.detail,
+  })
+  const work = turnWork(items, { answer, ending, settling: working })
+  const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
+  return (
+    <View style={styles.turn}>
+      <View style={[styles.request, { backgroundColor: palette.raised }]}>
+        <Text selectable style={{ color: palette.ink, fontSize: 16, lineHeight: 22 }}>{turn.request.text}</Text>
+        {(!!by || turn.request.plan) && <Text style={{ color: palette.muted, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
+      </View>
+      {working
+        ? <>
+            <Work items={work} rootPath={turn.rootPath} working palette={palette} />
+            <Text style={{ color: palette.accent }}>{items.length ? `Working for ${elapsed(now - turn.at)}` : 'Starting…'}</Text>
+          </>
+        : answer
+          ? <>
+              {work.length > 0 && (
+                <Disclosure title={workSummary(work, turn.at, turn.ended?.at)} palette={palette}>
+                  <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
+                </Disclosure>
+              )}
+              <Markdown text={answer} rootPath={turn.rootPath} />
+            </>
+          : <>
+              <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
+              {ending && <Text style={{ color: endingColour(ending, palette), fontWeight: '600' }}>{ending.text}</Text>}
+            </>}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  turn: { gap: 10 },
+  request: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
+  work: { gap: 8 },
+  group: { gap: 6 },
+  groupToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  groupBody: { gap: 6, paddingLeft: 18 },
+  step: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  verb: { fontSize: 13, fontWeight: '600', minWidth: 40 },
+  detail: { borderLeftWidth: 2, paddingLeft: 8, marginLeft: 46, marginTop: 4, gap: 2 },
+  code: { fontFamily: 'Menlo', fontSize: 12 },
+})

@@ -44,8 +44,14 @@ export function canRedo(): boolean { return future.length > 0 }
 export async function undoLast(): Promise<string | null> {
   const entry = past.at(-1)
   if (!entry) return null
-  await entry.undo()
+  // Off the stack while it runs, so a second press cannot undo it again.
   past = past.slice(0, -1)
+  try {
+    await entry.undo()
+  } catch (error) {
+    past = [...past, entry].slice(-LIMIT)
+    throw error
+  }
   future = [...future, entry]
   return entry.label
 }
@@ -54,8 +60,14 @@ export async function undoLast(): Promise<string | null> {
 export async function redoNext(): Promise<string | null> {
   const entry = future.at(-1)
   if (!entry) return null
-  await entry.redo()
+  // Off the stack while it runs, so a second press cannot replay it again.
   future = future.slice(0, -1)
+  try {
+    await entry.redo()
+  } catch (error) {
+    future = [...future, entry]
+    throw error
+  }
   past = [...past, entry].slice(-LIMIT)
   return entry.label
 }

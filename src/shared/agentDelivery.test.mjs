@@ -65,8 +65,8 @@ test('setup and Settings classify launch support without depending on successful
 
 test('a team task steps down to the most its agent offers, never above the lead', () => {
   // Antigravity's Gemini connection offers Ask me and Full access; under an Auto lead it asks.
-  assert.equal(accessAtMost('auto', agentDriver('antigravity-cli', 'acp').access), 'ask')
+  assert.equal(accessAtMost('auto', agentDriver('antigravity-cli', 'acp').access), 'confirm')
   assert.equal(accessAtMost('full', agentDriver('antigravity-cli', 'acp').access), 'full')
   assert.equal(accessAtMost('auto', ['full']), undefined)
-  assert.equal(accessAtMost('edits', ['ask', 'auto', 'full']), 'ask')
+  assert.equal(accessAtMost('edits', ['confirm', 'auto', 'full']), 'confirm')
 })

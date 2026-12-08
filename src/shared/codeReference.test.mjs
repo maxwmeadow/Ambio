@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { adjacentLines, codeReferenceFromAmbioHref, codeReferenceFromHref, codeReferenceFromText, codeReferenceHref, parseCodeLocation, resolveFileChipAction, resolveProjectPath } from './codeReference.ts'
+import { adjacentLines, codeReferenceFromAmbioHref, codeReferenceFromHref, codeReferenceFromText, codeReferenceHref, parseCodeLocation, resolveProjectPath } from './codeReference.ts'
 
 const files = new Set(['robot/heuristics.py', 'robot/server.py', 'src/App.cs', 'web/src/Chat.tsx', 'a/utils.py', 'b/utils.py'])
 const root = 'C:\\Users\\me\\robot-proj'
@@ -81,13 +81,4 @@ test('a line written beside the file name in the sentence is found', () => {
   assert.deepEqual(adjacentLines('lines 3 to 9 in ', ''), { line: 3, endLine: 9 })
   assert.equal(adjacentLines('', ' has 114 lines'), null)
   assert.equal(adjacentLines('the outline ', ''), null)
-})
-
-test('clicking a file chip opens documents in Documents, mapped files on the map, and lines or unplaced files in Code', () => {
-  assert.deepEqual(resolveFileChipAction({ hasLine: false, editorVisible: false, isDocument: true, onMap: false }), { kind: 'document' })
-  assert.deepEqual(resolveFileChipAction({ hasLine: false, editorVisible: true, isDocument: true, onMap: false }), { kind: 'editor', wholeFile: true })
-  assert.deepEqual(resolveFileChipAction({ hasLine: true, editorVisible: false, isDocument: true, onMap: false }), { kind: 'editor', wholeFile: false })
-  assert.deepEqual(resolveFileChipAction({ hasLine: false, editorVisible: false, isDocument: false, onMap: true }), { kind: 'map' })
-  assert.deepEqual(resolveFileChipAction({ hasLine: false, editorVisible: false, isDocument: false, onMap: false }), { kind: 'editor', wholeFile: true })
-  assert.deepEqual(resolveFileChipAction({ hasLine: true, editorVisible: false, isDocument: false, onMap: true }), { kind: 'editor', wholeFile: false })
 })
