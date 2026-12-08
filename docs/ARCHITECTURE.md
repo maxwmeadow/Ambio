@@ -656,7 +656,20 @@ request goes through `RemoteCommands` (`host/remote/commands.ts`), which
 checks the device's grants (projects, converse, approve, and a ceiling on
 what an agent it starts may do, `host/policy/`) against the route's effective
 capability, runs it, and appends it to the audit log
-(`~/.ambio/remote/audit-YYYY-MM-DD.jsonl`, kept 90 days). Removing a device
+(`~/.ambio/remote/audit-YYYY-MM-DD.jsonl`, kept 90 days). Commands and stored
+reads answer at once; reads that ask the computer (`ComputerReads`: an agent's
+models for `routes.list`, and `review.open` and `review.file`) answer with a
+promise the gateway awaits. `routes.list` gives each agent a device may start
+with the desktop's models and only the access levels within its limit.
+`review.open` (`host/remote/review.ts`) reads a conversation's net change
+from `ChangeHistory.conversation` and the map's claims and the agents' notes
+for the same span from archd's `/api/history/map`; `review.file` sends one
+file's diff as hunks (`src/shared/lineDiff.ts`), never both versions. A
+conversation's summary carries `waiting` (open permission requests and
+questions, committed as a patch with every attention change) and the title the
+desktop keeps for it (`ConversationTitles`, read by the delivery engine), so
+lists need not open conversations; `src/shared/remote/inbox.ts` sorts and words
+them for every client. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
@@ -667,9 +680,17 @@ in the cloud; it is not part of the desktop package. It bundles code from
 code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
 of Node, DOM, Electron and package imports. It uses Expo Router
-(`mobile/src/app/`): pairing by QR (`pair.tsx`), the conversations on the
-computer (`index.tsx`), a new conversation (`new.tsx`), and one conversation
-live with its approvals, questions, Stop and replies. The device key and the
+(`mobile/src/app/`): pairing by QR (`pair.tsx`); home (`index.tsx`: the
+computer's status, then Needs you, Working and Recent, filtered by project);
+the computer (`machine.tsx`: projects, agents, what the phone may do, forget);
+a new conversation (`new.tsx`); one conversation live with its approvals,
+questions, Stop and replies; and a review (`review/`: architecture claims, the
+agents' notes, files, each file's diff). New conversations and replies share
+`ui/Composer.tsx` (agent, model, effort, access, Plan first, own worktree, as
+`routes.list` offers them). Agent replies render as Markdown
+(`ui/Markdown.tsx`): micromark and GFM parse, and the rules are the desktop's
+own (`src/shared/agentMessageFormat.ts`, `codeReference.ts`,
+`symbolReference.ts`). The device key and the
 pinned host stay in the Keychain; Ed25519 and HMAC are pure JavaScript
 (`@noble`, `mobile/src/remote/platform.ts`). The plan is
 [REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md).

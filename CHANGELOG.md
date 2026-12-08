@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The Ambio phone app grew into a full companion. Home shows what needs you,
+  what is working and what finished; you can start a conversation with the same
+  model, effort, access, plan and worktree choices as on the computer; replies
+  read as formatted text; and you can review what a conversation changed, the
+  architecture first, then each file's diff.
 - When an agent cannot start or stops with an error, the conversation now says
   why, for example that Claude Code needs updating, instead of only that it
   stopped without an answer. An error the agent printed twice is shown once.
