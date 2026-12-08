@@ -134,6 +134,7 @@ let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 /** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
 let hostRuntime: HostRuntime | undefined
+let hostStartup: Promise<void> | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
 // Where "Report a Bug" leads. Update alongside the repository if it moves.
@@ -593,7 +594,7 @@ function installAmbioTools(hosts = buildHosts(undefined, undefined, process.plat
 }
 
 function startArchd(): void {
-  if (archdProcess) return
+  if (quitting || archdProcess) return
   archdPortsConfirmed = false
 
   const binary = archdBinaryPath()
@@ -967,6 +968,7 @@ function applyWindowAppearance() {
 }
 
 function createWindow(): void {
+  if (quitting) return
   nativeTheme.themeSource = readAppSettings().theme
   titleBarHeight = 32
   titleBarDimmed = false
@@ -2728,7 +2730,7 @@ function setupIPC(): void {
   })
   // The host core runs host turns through the same `deliver` as the desktop.
   // A host that cannot open leaves the rest of Ambio working.
-  void startRemoteHost({
+  hostStartup = startRemoteHost({
     configDir: CONFIG_DIR,
     archd: archdJson,
     deliver: request => deliver(request),
@@ -3229,6 +3231,7 @@ if (!hasInstanceLock) {
   app.quit()
 } else {
   app.on('second-instance', (_event, argv, workingDirectory) => {
+    if (quitting) return
     if (!mainWindow || mainWindow.isDestroyed()) createWindow()
     if (!IS_E2E) {
       if (mainWindow?.isMinimized()) mainWindow.restore()
@@ -3346,21 +3349,29 @@ app.whenReady().then(() => {
 })
 
 app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
-    quitting = true
-    stopArchd()
-    app.quit()
-  }
+  // The last window closing is an explicit quit, including on macOS.
+  if (!quitting) app.quit()
 })
 
-let chatShutdownComplete = false
+let appShutdown: Promise<PromiseSettledResult<unknown>[]> | undefined
+function stopAppServices() {
+  return appShutdown ??= Promise.allSettled([
+    hostStartup?.then(() => hostRuntime?.close()),
+    deliveryRunner.stopAll(),
+    agentChat?.close(),
+    toolsGateway.stop(),
+    agentSignIn?.cancelAll(),
+  ])
+}
+
+let appShutdownComplete = false
 app.on('before-quit', event => {
   dictation.reset()
   terminals.close()
-  if (!chatShutdownComplete) {
+  if (!appShutdownComplete) {
     event.preventDefault()
     quitting = true
-    void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { chatShutdownComplete = true; app.quit() })
+    void stopAppServices().then(() => { appShutdownComplete = true; app.quit() })
     return
   }
   quitting = true
@@ -3374,7 +3385,7 @@ const shutdownOnSignal = () => {
   dictation.reset()
   terminals.close()
   quitting = true
-  void Promise.allSettled([deliveryRunner.stopAll(), agentChat?.close() ?? Promise.resolve(), toolsGateway.stop(), agentSignIn?.cancelAll(), hostRuntime?.close()]).then(() => { stopArchd(); process.exit(0) })
+  void stopAppServices().then(() => { stopArchd(); process.exit(0) })
 }
 process.on('SIGINT', shutdownOnSignal)
 process.on('SIGTERM', shutdownOnSignal)

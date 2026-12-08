@@ -112,9 +112,9 @@ end-to-end relay and push.
 **Recommended shape (revised after T3 Code, §3.1):**
 
 - One `ConversationService` in a **host core** (`host/`, Node, no Electron
-  imports, enforced by a test). In the slice it is loaded by Electron main; in
-  Phase B it moves into its own process, `ambio-host`, that Electron main
-  supervises and that can also run without the window.
+  imports, enforced by a test). In the slice it is loaded by Electron main. In
+  Phase B it moves into its own process, `ambio-host`, supervised by Electron
+  for desktop use. The same host can be deployed separately for hosted workspaces.
 - **One wire boundary.** The desktop renderer and phones speak the same
   authenticated protocol to the host, as the renderer already does with archd.
   No IPC side door that a remote client lacks (D12).
@@ -161,8 +161,8 @@ Teams is a separate, later program.
    - every consequential remote action recorded durably with who did it;
    - instant revocation;
    - content-blind relaying.
-3. Nothing in the desktop gets worse; the migration makes it better: every client
-   notifies, the queue survives reloads, closing the window keeps agents running.
+3. Every client notifies, and the queue survives reloads. Desktop remote access
+   and agent execution end when the person closes Ambio.
 4. The design extends to teams without a rewrite: principals, command records,
    policy checks and the event model are the same ones an organization uses.
 5. It stays true to the product rules: every artifact stays writable by human and
@@ -264,8 +264,8 @@ code behind the claims that matter here.
   transitions itself and sends the relay a category and an encrypted payload that
   the phone's notification extension decrypts (§8.4). The relay keeps no activity
   rows.
-- **Background service.** Adopted for unattended use, but after the slice: the
-  slice keeps the desktop app in the tray (§7.10).
+- **Process supervision.** The desktop owns the host's lifetime. Closing the
+  desktop app stops its local host (§7.10).
 
 **What it rejects, and why.**
 
@@ -319,7 +319,7 @@ Read against `origin/main` at 450665f5 (2026-12-04), corrected by the review.
 | Names and read state | Agent and native names in main (`conversationTitles.ts`); the person's names and read watermarks in renderer `localStorage` | Move to the host |
 | Remembered agent, model, thinking, access | Renderer `localStorage` | Move to the host |
 | Terminals | `terminals.ts`, owned by a renderer `webContents` id | Owner abstraction, later |
-| App lifetime | `window-all-closed` quits on Windows and Linux; `before-quit` stops all agents; the updater can quit; a tray exists; no `powerSaveBlocker` | Availability policy (§7.10) |
+| App lifetime | Closing the last window quits on every desktop platform. Quit stops desktop-managed agents and closes the host. The opt-in sleep blocker applies while remote access is listening on AC power. | Availability policy (§7.10) |
 | archd exposure | Loopback only, token, non-loopback `Host` refused | **Never expose archd** |
 
 ### 4.2 What access levels really mean per route
@@ -617,10 +617,11 @@ reason holds for Ambio on its own:
 
 - One boundary for every client, instead of IPC for one and a gateway for the
   others.
-- A renderer or Electron crash, or a UI update, does not take running agents down.
-- The same host runs without a window: at sign-in as a background task for
-  unattended access (later), and in a container for hosted hosts and teams
-  (§10.5).
+- A renderer reload or crash leaves the host running. Electron can reattach to
+  work after an unexpected supervisor crash. Remote access requires a live
+  desktop supervisor.
+- The same host runs in a separately deployed container for hosted workspaces
+  and teams (§10.5).
 - Electron-only capabilities (notifications, tray, `powerSaveBlocker`,
   `safeStorage`, the updater) stay in main and reach the host through a small
   supervisor channel, which keeps the host honest about what it depends on.
@@ -865,29 +866,26 @@ Architecture claims are marked settling until indexing for the turn finishes.
 
 ### 7.10 Availability (`HostLifecycle`)
 
-- **Keep running:** with remote access on, or agents working, closing the window
-  hides to the tray on all platforms. Quit still stops agents.
-- **Keep awake:**
-  - While a turn runs or a device is connected:
-    `powerSaveBlocker('prevent-app-suspension')`.
-  - The *Keep this computer awake* setting in Settings → Devices prevents idle
-    system sleep on AC power while the remote gateway is listening, so the phone
-    can **start** work. Off by default. Implemented on Windows and macOS.
-- **Updates:** never auto-restart for an update while agents run or devices are
-  connected. Defer, and say so in the tray.
-- **After the process split (Phase B):** an Electron update restarts the window
-  without stopping the host when the host's version is unchanged. A host update
-  still waits for agents to finish. Clients and hosts negotiate capabilities at
-  hello rather than assume the same version, because a phone and a computer
-  update at different times.
-- **Unattended host (after Phase C, optional):** the host and archd as a sign-in
-  task without the window, as T3 Code's `t3 service` does on Windows through Task
-  Scheduler ("lock the screen instead of signing out"). Until then, the desktop
-  app in the tray is the host.
-- **Honest limits:** a sleeping or rebooted computer is offline. Interrupted work
-  after a restart is shown as interrupted, as the runner does today.
-- **The test matrix** for Phase A on Windows: locked, idle, display off, rebooted,
-  updating.
+- **App lifetime:** remote access requires Ambio to be open. Minimizing keeps
+  the app open. Closing the last window or choosing Quit stops the desktop host
+  and its agents and disconnects paired devices. Reopening restores the saved
+  remote access setting and pairings.
+- **Keep awake:** *Keep this computer awake* in Settings → Devices is off by
+  default. When selected, it prevents idle system sleep on AC power while the
+  remote gateway is listening. The display can turn off. Implemented on Windows
+  and macOS. The blocker follows this preference during active turns and
+  while devices are connected.
+- **Updates:** defer automatic restarts while agents run or devices are
+  connected. Installing an update on an explicit quit follows normal shutdown.
+- **After the process split (Phase B):** a renderer reload keeps the desktop host
+  running. Explicit close or quit shuts down the supervised process. If the
+  supervisor exits unexpectedly, the host disables its remote gateway until
+  a new desktop supervisor attaches. Clients and hosts negotiate capabilities
+  at hello to handle different update schedules.
+- **Offline:** a sleeping or rebooted computer is offline until the desktop app
+  is open and the computer is awake. Interrupted work is shown after restart.
+- **The test matrix** for Phase A on Windows: minimized, locked, idle, display
+  off, closed, rebooted, and updating.
 
 ### 7.11 Transport
 
@@ -1342,8 +1340,9 @@ Scope:
    - answer an approval or question in the app, with the deadline shown;
    - the turn's architecture claim with its evidence;
    - reconnect.
-4. `remote-slice-availability`: hide to tray while remote access is on or a turn
-   runs; keep awake during turns; defer updates; the Windows test matrix (§7.10).
+4. `remote-slice-availability`: remote access while Ambio is open, opt-in keep
+   awake on AC power, shutdown on close, update behaviour, and the Windows
+   test matrix (§7.10).
 
 **Done when:** for a week, Max uses the phone on cellular through Tailscale to
 start and follow real Claude Code work on one project. He answers its approvals in
@@ -1372,8 +1371,9 @@ re-estimate everything after this phase.
 **Done when:**
 
 - The desktop runs entirely on the host with the existing journeys passing.
-- Killing the renderer, or Electron main, leaves running turns running; the
-  desktop reattaches when it restarts.
+- Running turns survive a renderer crash. The desktop reattaches after an
+  unexpected Electron crash, with remote access paused in the interim.
+  Explicit close or quit disconnects devices and stops the desktop host.
 - A queued message dispatches with the panel closed.
 - A background CLI run that finishes or asks permission notifies.
 - The phone can use every qualified route its ceiling allows.

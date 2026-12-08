@@ -7,6 +7,8 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Closing Ambio ends remote access and stops its agents on all desktop platforms.
+  Minimize the window to keep Ambio available.
 - On Windows and macOS, Settings > Devices can keep this computer awake while
   it is plugged in and available for remote access. The display can still turn off.
 - Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;

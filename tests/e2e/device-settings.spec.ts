@@ -3,7 +3,7 @@ import { createHmac, generateKeyPairSync, randomUUID, sign, verify, createPublic
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { pairWithHost } from '../../src/shared/remote/client/remoteClient'
+import { pairWithHost, RemoteClient } from '../../src/shared/remote/client/remoteClient'
 import { parsePairingUrl } from '../../src/shared/remote/protocol'
 import { appWindow } from './appWindow'
 
@@ -13,7 +13,7 @@ import { appWindow } from './appWindow'
  * what it may do, and Remove ends its access. Loopback stands in for
  * Tailscale (AMBIO_E2E_REMOTE_LOOPBACK).
  */
-test('a phone is paired from Settings, Devices, listed with its limits and removed', async () => {
+test('Devices manages phone access and closing Ambio disconnects a paired phone', async () => {
   test.setTimeout(120_000)
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-devices-'))
   const root = path.join(home, 'project')
@@ -29,6 +29,7 @@ test('a phone is paired from Settings, Devices, listed with its limits and remov
     args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
     env: { ...env, HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile, AMBIO_E2E: '1', AMBIO_E2E_REMOTE_LOOPBACK: '1' },
   })
+  const desktop = app.process()
   try {
     const page = await appWindow(app)
     await page.waitForURL(/e2e=1/)
@@ -124,8 +125,24 @@ test('a phone is paired from Settings, Devices, listed with its limits and remov
       expect(await activeBlockers()).toBe(0)
     }
     await expect(settings.getByRole('group', { name: 'Pair a device' })).toHaveCount(0)
+
+    await remote.click()
+    const reconnect = await page.evaluate(() => window.ambio.remote.pair(['demo'], 'read-only'))
+    const phone = new RemoteClient(platform, await pairWithHost(platform, parsePairingUrl(reconnect.url)!, 'Test iPhone'))
+    try {
+      phone.connect()
+      await expect.poll(() => phone.connection.kind).toBe('online')
+      await app.evaluate(({ BrowserWindow }) => {
+        const window = BrowserWindow.getAllWindows()[0]
+        setImmediate(() => window.close())
+      })
+      await expect.poll(() => desktop.exitCode).toBe(0)
+      await expect.poll(() => phone.connection.kind).not.toBe('online')
+    } finally {
+      phone.close()
+    }
   } finally {
-    await app.close()
+    if (desktop.exitCode === null && desktop.signalCode === null) await app.close()
     fs.rmSync(home, { recursive: true, force: true })
   }
 })

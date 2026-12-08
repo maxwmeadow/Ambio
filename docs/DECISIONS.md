@@ -16,6 +16,7 @@ Legend: ✅ done · 🚧 in progress · ⬜ not started · ❓ needs a decision
 
 | Date | Decision |
 |---|---|
+| 2026-12-08 | **Remote access requires the desktop app to be open (Max).** Closing the last window or choosing Quit shuts down the desktop host, ends remote connections, stops desktop-managed agent runs, and releases the sleep blocker. Minimizing keeps the app open. The off-by-default *Keep this computer awake* option applies while the app is open, the remote gateway is listening, and the computer is plugged in. This replaces the remote plan's close-to-tray, automatic keep-awake, and local sign-in service proposals. The separately launched headless MCP daemon in §4 and the future hosted workspace are separate from desktop remote access. |
 | 2026-12-08 | **A turn records /plan as a flag, not a mode, and the lowest access level is `confirm` (Max: "I dont care about old stored turns, ambio is predev. We need to make our backend and data work correctly and be futureproof, not leave holes.").** Finishes 2026-11-23, whose last sentence (stored turns keep their mode) this replaces. archd stores `canvas_outbox.plan`; schema 23 folds `propose` into it and drops `mode`, and `/api/canvas/send` refuses `mode`. Drivers receive `readOnly` (a /plan turn, Codex's /review, a probe) instead of a mode. The remote protocol's `turn.started` carries `plan`, and the phone has no mode picker. The access level `ask` is renamed `confirm`, so "ask" no longer names both a retired turn kind and an access level; its label stays Ask me. The routes table moved to `src/shared/remote/routes.ts`, so the phone offers exactly the levels the desktop defines. Older stored turns are not kept compatible. |
 | 2026-12-06 | **Hosted relay access: an account for anything Ambio pays to run; a free data trial, then a subscription (D4; Max: "Accounts should be required for anything that I am getting billed for. If they self host... they can do that without an account" and "allow a free trial up to a certain amount of data... then if they want to continue having that convenience they have to pay").** Replaces the plan's recommendation of a no-account free beta: keys are free to mint, so they cannot hold a person to a limit, bill them or support them. The hosted relay needs an account, made on the phone with Sign in with Apple (Google with Android); the computer never signs in and joins the account through QR pairing. Usage is counted per account across all its computers and phones. Each account gets a one-time free allowance of relayed data; after it, the hosted relay needs a subscription bought in the app (App Store in-app purchase). Tailscale and a self-hosted relay need no account and cost nothing. Cost protection is built in, not assumed: the relay enforces each account's quota itself, a global daily spending limit refuses new sessions when reached, Cloudflare billing alerts back it up, App Attest admits only the real app, and DeviceCheck marks a phone whose trial is used so a new Apple ID does not start another. The trial size and price are set from the metered pilot. The relay therefore sees an account id and usage counts, still no content; D2's wording changes accordingly ([REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md) §8.6). |
 | 2026-12-06 | **Waiting for an answer has no time limit, on the desktop and the phone (D7; Max: "your agent should wait until you return and make a decision. There's no real reason to have a time limit except for it to be annoying").** Goes further than the plan's recommendation, which kept 110 s without an approving device. A permission request or question waits until someone answers it, the turn is stopped, or the turn ends, whether or not a phone is paired. archd's desk drops its 110 s default and 10 min maximum; the runner stops holding one HTTP request open and waits on the desk's broadcast. Where a client's own tool-call timeout ends the wait whatever Ambio does (print-mode routes), Ambio raises it where the client lets it be configured and otherwise shows that deadline, and no answer by then is still a no. A host restart refuses pending requests and shows the turn as interrupted; nothing is ever approved by waiting. Plan: [REMOTE_AND_MOBILE_PLAN.md](REMOTE_AND_MOBILE_PLAN.md) §7.6. |
@@ -305,8 +306,7 @@ Target design, graceful in every case:
 4. **Version handshake:** an MCP server or app newer than the running daemon
    restarts it cleanly after an update.
 5. **Idle shutdown:** a headless daemon with no clients exits after a quiet
-   period, unless a "keep running in the background" preference (tray or
-   menu-bar icon) is on.
+   period.
 
 ---
 
@@ -438,8 +438,7 @@ Keyboard accelerators then work everywhere.
 
 ### Settings
 - **General:** reopen last project on launch, number of recents, check for
-  updates automatically, update channel (stable/beta), keep running in
-  background (tray)
+  updates automatically, update channel (stable/beta)
 - **Appearance:** theme, UI scale, reduce motion, canvas animation intensity
 - **Canvas:** edge style, semantic-zoom thresholds, snap to grid
 - **Agents:** connected agents, default agent, repair, remove from agents

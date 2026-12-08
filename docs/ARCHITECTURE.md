@@ -751,6 +751,13 @@ listening, and the machine has AC power. The display can still turn off.
 Electron updates the blocker when the remote settings or power source change
 and releases it on quit.
 
+Remote access is available while the desktop app is open, including when
+minimized. Closing the last window begins the same shutdown as Quit on all
+platforms. Electron closes the host and gateway, stops desktop-managed
+agents, and then stops the archd process it owns. A device that misses the
+WebSocket close gets a short grace period before the gateway ends its socket.
+Reopening uses the saved remote access setting and paired devices.
+
 The **mobile app** (`mobile/`, Expo) is a separate npm project that EAS builds
 in the cloud; it is not part of the desktop package. It bundles code from
 `src/shared/remote/` through Metro (`mobile/metro.config.js` resolves that

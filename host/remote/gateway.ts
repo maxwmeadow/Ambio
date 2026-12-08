@@ -29,6 +29,8 @@ const MAX_FRAME_BYTES = 1024 * 1024
 const SUBSCRIBER_BUDGET_BYTES = 8 * 1024 * 1024
 const HELLO_TIMEOUT_MS = 10_000
 const HEARTBEAT_MS = 30_000
+/** A sleeping phone has a short grace period to acknowledge a close. */
+const CLOSE_TIMEOUT_MS = 1_000
 /** Failed pairing or sign-in attempts allowed per address in ten minutes. */
 const FAILURE_LIMIT = 5
 const FAILURE_WINDOW_MS = 10 * 60 * 1000
@@ -375,7 +377,8 @@ export class RemoteGateway {
 
 function listen(host: string, port: number): Promise<WebSocketServer> {
   return new Promise((resolve, reject) => {
-    const server = new WebSocketServer({ host, port, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false })
+    const options = { host, port, maxPayload: MAX_FRAME_BYTES, perMessageDeflate: false, closeTimeout: CLOSE_TIMEOUT_MS }
+    const server = new WebSocketServer(options)
     server.once('listening', () => resolve(server))
     server.once('error', reject)
   })

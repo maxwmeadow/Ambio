@@ -114,8 +114,8 @@ export function DeviceSettings() {
   return (
     <div className="ambio-devices">
       <p className="ambio-settings__text">
-        Follow and steer agents from your phone. Remote access works over Tailscale only: nothing is open to the internet,
-        and every device is paired here and limited to the projects and access you choose.
+        Follow and steer agents from your phone while Ambio is open. Pair each device over Tailscale and choose which
+        projects it can use and what its agents can do.
       </p>
       <label className="ambio-settings__row ambio-settings__toggle">
         <div>

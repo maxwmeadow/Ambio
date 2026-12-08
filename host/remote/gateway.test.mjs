@@ -188,6 +188,22 @@ test('an unauthenticated connection can do nothing', async t => {
   assert.equal(frames[0].error.code, 'unauthenticated')
 })
 
+test('the gateway shuts down when a connection cannot answer its close frame', async t => {
+  const host = await startHost(t)
+  const socket = new WsClient(host.gateway.routes[0])
+  await new Promise((resolve, reject) => { socket.once('open', resolve); socket.once('error', reject) })
+  socket.pause()
+  let stopped = false
+  const stopping = host.gateway.stop().then(() => { stopped = true })
+  try {
+    await waitFor(() => stopped, 'gateway shutdown')
+    assert.deepEqual(host.gateway.routes, [])
+  } finally {
+    socket.terminate()
+    await stopping
+  }
+})
+
 test('the gateway listens on Tailscale addresses only', () => {
   const interfaces = {
     lo: [{ address: '127.0.0.1', family: 'IPv4', internal: true }],
