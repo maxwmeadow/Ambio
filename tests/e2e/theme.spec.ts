@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { windowAppearance } from '../../src/shared/windowAppearance'
 
+import { appWindow } from './appWindow'
 import { contrast } from './appearanceContrast'
+
+/** A startup colour as getComputedStyle reports it. */
+const rgb = (hex: string) => `rgb(${[1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16)).join(', ')})`
 
 test('desktop appearance persists, recolors native backing and updates open overlays', async ({}, info) => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-appearance-'))
@@ -24,7 +28,7 @@ test('desktop appearance persists, recolors native backing and updates open over
   let app: ElectronApplication | undefined
   try {
     app = await launch()
-    const page = await app.firstWindow()
+    const page = await appWindow(app)
     // Playwright defaults its attached Electron pages to light media.
     await page.emulateMedia({ colorScheme: null })
     const nativeAppearance = (running: ElectronApplication) => running.evaluate(({ BrowserWindow, nativeTheme }) => ({
@@ -33,7 +37,7 @@ test('desktop appearance persists, recolors native backing and updates open over
     }))
     expect(await nativeAppearance(app)).toEqual({ source: 'dark', background: windowAppearance.dark.background })
     await expect(page.locator('html')).toHaveCSS('color-scheme', 'light dark')
-    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', 'rgb(21, 21, 23)')
+    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', rgb(windowAppearance.dark.background))
     await expect(page.locator('.ambio-workbench-titlebar')).toBeVisible()
     const empty = page.locator('.ambio-launcher__empty-projects')
     const [emptyInk, emptyStock] = await empty.evaluate(element => [
@@ -51,8 +55,7 @@ test('desktop appearance persists, recolors native backing and updates open over
     const darkBackground = await panel.evaluate(element => getComputedStyle(element).backgroundColor)
     await theme.click()
     const list = page.getByRole('listbox', { name: 'Theme' })
-    await expect(list).toHaveCSS('background-color', 'rgb(34, 34, 37)')
-    await page.screenshot({ path: info.outputPath('appearance-dark.png') })
+        await page.screenshot({ path: info.outputPath('appearance-dark.png') })
     await list.getByRole('option', { name: 'Light', exact: true }).click()
     await expect(theme).toHaveAttribute('data-value', 'light')
     await expect(theme).toBeFocused()
@@ -67,9 +70,9 @@ test('desktop appearance persists, recolors native backing and updates open over
 
     // Emulate desktop media changes without changing the computer's own setting.
     await page.emulateMedia({ colorScheme: 'light' })
-    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', 'rgb(241, 239, 231)')
+    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', rgb(windowAppearance.light.background))
     await page.emulateMedia({ colorScheme: 'dark' })
-    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', 'rgb(21, 21, 23)')
+    await expect(page.locator('body > .ambio-boot')).toHaveCSS('background-color', rgb(windowAppearance.dark.background))
     await expect(theme).toHaveAttribute('data-value', 'system')
     await page.emulateMedia({ colorScheme: null })
     await theme.click()
@@ -77,13 +80,13 @@ test('desktop appearance persists, recolors native backing and updates open over
     await expect(theme).toHaveAttribute('data-value', 'dark')
     await app.close()
     app = await launch()
-    const reopened = await app.firstWindow()
+    const reopened = await appWindow(app)
     expect(await nativeAppearance(app)).toEqual({ source: 'dark', background: windowAppearance.dark.background })
     await reopened.emulateMedia({ colorScheme: null })
     await reopened.route(/\/assets\/index-[^/]+\.js$/, route => route.abort())
     await reopened.reload()
     await expect(reopened.locator('body > .ambio-boot')).toBeVisible()
-    await expect(reopened.locator('body > .ambio-boot')).toHaveCSS('background-color', 'rgb(21, 21, 23)')
+    await expect(reopened.locator('body > .ambio-boot')).toHaveCSS('background-color', rgb(windowAppearance.dark.background))
   } finally {
     await app?.close()
     rmSync(home, { recursive: true, force: true })

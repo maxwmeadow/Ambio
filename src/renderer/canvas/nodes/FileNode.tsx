@@ -1,3 +1,4 @@
+import { canvasHue } from '../canvasInk'
 import { SheetChangeBadge } from './SheetChangeBadge'
 import { livingActivityColor } from '../livingChoreography'
 import React from 'react'
@@ -372,18 +373,19 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   const detailAlpha = detailRevealed && detailEntered ? 1 : 0
 
   // Muted workbench ink for symbol kinds - reads as engraved type on parchment,
-  // not neon. (Runtime state, not symbol kind, is what glows on this canvas.)
+  // lifted on the charcoal Floor (canvasInk), never neon. (Runtime state, not
+  // symbol kind, is what glows on this canvas.)
   const renderSymbolIcon = (kind: string) => {
     switch (kind.toLowerCase()) {
       case 'function':
       case 'method':
-        return <span style={{ color: '#29746a', marginRight: 4, fontFamily: 'var(--font-mono)' }}>ƒ</span>
+        return <span style={{ color: canvasHue('#29746a'), marginRight: 4, fontFamily: 'var(--font-mono)' }}>ƒ</span>
       case 'class':
-        return <span style={{ color: '#a06a34', marginRight: 4, fontFamily: 'var(--font-mono)' }}>C</span>
+        return <span style={{ color: canvasHue('#a06a34'), marginRight: 4, fontFamily: 'var(--font-mono)' }}>C</span>
       case 'interface':
-        return <span style={{ color: '#4f7d5a', marginRight: 4, fontFamily: 'var(--font-mono)' }}>I</span>
+        return <span style={{ color: canvasHue('#4f7d5a'), marginRight: 4, fontFamily: 'var(--font-mono)' }}>I</span>
       case 'type':
-        return <span style={{ color: '#8a5a67', marginRight: 4, fontFamily: 'var(--font-mono)' }}>T</span>
+        return <span style={{ color: canvasHue('#8a5a67'), marginRight: 4, fontFamily: 'var(--font-mono)' }}>T</span>
       default:
         return <span style={{ color: 'var(--text-secondary)', marginRight: 4, fontFamily: 'var(--font-mono)' }}>v</span>
     }

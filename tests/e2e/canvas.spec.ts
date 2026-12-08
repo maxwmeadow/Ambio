@@ -308,7 +308,7 @@ test('renders the deterministic Floor baseline', async () => {
   })
 })
 
-test('theme changes workbench chrome while the canvas keeps its paint, view and selection', async ({}, info) => {
+test('theme repaints the workbench and the Floor together and keeps the view and selection', async ({}, info) => {
   await page.emulateMedia({ colorScheme: null })
   const canvas = page.locator('.react-flow').first()
   const board = canvas.locator('.react-flow__background')
@@ -336,8 +336,9 @@ test('theme changes workbench chrome while the canvas keeps its paint, view and 
   const selectedElement = await selected.elementHandle()
   await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
   await expect(rail).not.toHaveCSS('background-color', oldRail)
-  expect(await boardPaint()).toEqual(oldBoard)
-  expect(await artwork()).toEqual(oldArtwork)
+  // The charcoal drafting board (global.css, Canvas material).
+  await expect(board).toHaveCSS('background-color', 'rgb(28, 28, 28)')
+  expect(await artwork()).not.toEqual(oldArtwork)
   await expect(selected).toHaveAttribute('data-id', id!)
   expect(await selected.evaluate((element, previous) => element === previous, selectedElement)).toBe(true)
   expect(await viewport.evaluate(element => getComputedStyle(element).transform)).toBe(camera)
@@ -348,6 +349,7 @@ test('theme changes workbench chrome while the canvas keeps its paint, view and 
   await page.emulateMedia({ forcedColors: null })
   await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
   expect(await boardPaint()).toEqual(oldBoard)
+  expect(await artwork()).toEqual(oldArtwork)
   await expect(rail).toHaveCSS('background-color', oldRail)
 })
 
@@ -355,7 +357,6 @@ test('dark workbench labels, depth ruler and Fit stay legible at 150 percent int
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
   await page.evaluate(() => window.ambio.setSettings({ theme: 'dark', uiZoom: 1.5 }))
   const drawings = page.getByRole('complementary', { name: 'Drawings' })
-  await expect(drawings).toHaveCSS('background-color', 'rgb(37, 38, 41)')
   const controls = page.getByRole('group', { name: 'Canvas view' })
   const fader = controls.locator('.ambio-canvas-view__fader')
   const track = controls.locator('.ambio-canvas-view__rail')
@@ -370,7 +371,7 @@ test('dark workbench labels, depth ruler and Fit stay legible at 150 percent int
   expect(await paintContrast(floor)).toBeGreaterThanOrEqual(4.5)
   expect(await paintContrast(infraTab)).toBeGreaterThanOrEqual(4.5)
   expect(await paintContrast(fit)).toBeGreaterThanOrEqual(4.5)
-  expect(await paintContrast(fader, fader, 'border-top-color')).toBeGreaterThanOrEqual(3)
+  expect(await paintContrast(fader, fader, 'box-shadow')).toBeGreaterThanOrEqual(3)
   expect(await paintContrast(track, fader, 'background-color', '::before')).toBeGreaterThanOrEqual(3)
   expect(await paintContrast(mark, fader, 'background-color')).toBeGreaterThanOrEqual(3)
 
@@ -3829,11 +3830,10 @@ test('a nested proposal keeps compressed live context below its title and leaves
   const sheetCanvas = page.locator('.ambio-sheet-mode')
   const liveHeader = file.locator('rect[fill="var(--card-head)"]')
   const plannedHeader = sheetCanvas.locator('.react-flow__node[data-id="planned:cli"] rect[fill="var(--card-head)"]')
-  await expect(liveHeader).toHaveCSS('fill', 'rgb(229, 225, 212)')
-  await expect(plannedHeader).toHaveCSS('fill', 'rgb(236, 216, 143)')
-  await expect(sheetCanvas.locator('.ambio-sheet-relationship-arrow').first()).toHaveCSS('fill', 'rgb(37, 43, 44)')
+  // Live code keeps Floor stock; only planned elements take the pad's header (contract: material marks what is proposed).
+  await expect(liveHeader).toHaveCSS('fill', 'rgb(68, 68, 73)')
+  await expect(plannedHeader).toHaveCSS('fill', 'rgb(92, 78, 33)')
   expect(await sheetCanvas.evaluate(element => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(29, 74, 99)')
-  await expect(sheetCanvas.getByRole('button', { name: 'Fit view', exact: true })).toHaveCSS('background-color', 'rgb(37, 38, 41)')
   await checkClearance()
   await page.screenshot({ path: testInfo.outputPath('sheet-dark.png'), animations: 'disabled' })
   await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))

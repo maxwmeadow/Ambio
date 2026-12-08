@@ -160,13 +160,15 @@ height. `windowAppearance.ts` supplies the two startup palettes to Electron
 and to Vite's inline boot style, so the splash paints before React.
 
 The renderer uses the document's color scheme and `light-dark()` to repaint
-shared surfaces and body portals. `appearance.css` defines shared dark paint
-roles. Dark uses neutral graphite for ordinary surfaces and Ambio teal for
-interaction. The canvas uses the original Floor and sheet palettes in both
-themes, including authored colors and the bin drag preview. Its artwork uses
-the light color scheme and React Flow's control panels inherit the desktop
-scheme separately. CodeMirror keeps Dark Modern syntax. Open xterm instances apply the
-new terminal palette in place when Chromium's media query changes.
+shared surfaces, body portals and the canvas. `appearance.css` defines the dark
+roles every stylesheet pairs with its light paint: near-black neutral stock in
+the manner of VS Code's Dark Modern, separated by brightness and hairlines,
+with Ambio teal for interaction and selection and other hues kept for status.
+The Floor and sheet stock blocks in `global.css` carry both themes' values, and
+`src/renderer/canvas/canvasInk.ts` paints authored system colours (lifted on
+dark stock, mixed as authored into frame fills). CodeMirror keeps Dark Modern
+syntax. Open xterm instances apply the new terminal palette in place when
+Chromium's media query changes.
 
 ## Integrated terminals
 

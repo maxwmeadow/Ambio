@@ -182,7 +182,7 @@ test('dark agent rail keeps provider marks and session states legible at 150 per
   await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
   await page.evaluate(() => window.ambio.setSettings({ theme: 'dark', uiZoom: 1.5 }))
   const strip = page.getByRole('navigation', { name: 'Agent sessions' })
-  await expect(strip).toHaveCSS('background-color', 'rgb(37, 38, 41)')
+  await expect(strip).toHaveCSS('background-color', 'rgb(32, 32, 32)')
   const square = strip.locator('.ambio-session-strip__square').first()
   const glyph = square.locator('.ambio-session-strip__glyph')
   await expect(glyph).toHaveCSS('background-color', 'rgb(240, 238, 231)')

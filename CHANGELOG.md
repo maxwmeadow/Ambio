@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
+  System follows Windows or macOS. Dark is near-black and grey with Ambio's
+  teal for what you can act on, and the map goes dark with it: systems keep
+  their colours, files stand out from the systems that hold them, and sheets
+  stay blueprint.
 - The phone app now feels like a chat app: New conversation opens a chat, the
   message box holds the agent, model, access and Plan choices, you can switch
   to any agent your computer offers, and each conversation shows what it

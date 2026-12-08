@@ -1467,70 +1467,84 @@ a { color: var(--accent); text-decoration: none; }
   transition: none;
 }
 
-/* ─── Canvas material - warm workbench pass ─────────────────────────────────
-   The Floor reads as a parchment drafting board with cream cards and olive
-   accents (see design-explorations/ambio-uml-workbench). Scoped to the React
-   Flow subtree so every node - which already consumes these token names -
-   re-tints in one place, while body, dialogs, and chrome keep their palettes.
+/* ─── Canvas material ───────────────────────────────────────────────────────
+   Light: the Floor reads as a parchment drafting board with cream cards and
+   olive accents (see design-explorations/ambio-uml-workbench). Dark: the same
+   drafting board in charcoal, with cards a step brighter than the frames that
+   hold them and frames a step brighter than the board, so nesting reads by
+   brightness the way it reads by tone on parchment. Each token carries both
+   values through light-dark(), so the Floor follows the desktop theme from
+   this one block. Scoped to the React Flow subtree so every node - which
+   already consumes these token names - re-tints in one place, while body,
+   dialogs, and chrome keep their palettes.
 
    The bin drag ghost is listed alongside it because it renders a real canvas
    node through a portal into <body>, outside the .react-flow subtree. Without
-   the tokens it inherits the dark chrome palette and the node draws black. */
+   the tokens it inherits the chrome palette and the node draws wrong. */
 .react-flow,
 .ambio-bin-ghost {
-  /* The map is a document with its own stock and ink, in either workbench theme. */
-  color-scheme: only light;
-  --bg-deep:    #d7d3c5;   /* the drafting board itself */
-  --bg-base:    #cfcbbd;
-  --bg-surface: #f4f0e3;   /* leaf / file cards */
-  --bg-raised:  #e6e3d9;   /* chips, hovers, count badges */
-  --bg-overlay: #eeece2;   /* in-canvas tooltips */
+  --bg-deep:    light-dark(#d7d3c5, #1c1c1c);   /* the drafting board itself */
+  --bg-base:    light-dark(#cfcbbd, #191919);
+  --bg-surface: light-dark(#f4f0e3, #3a3a3e);   /* leaf / file cards */
+  --bg-raised:  light-dark(#e6e3d9, #46464b);   /* chips, hovers, count badges */
+  --bg-overlay: light-dark(#eeece2, #38383b);   /* in-canvas tooltips */
   /* FLOOR STOCK - see "SHEET STOCK" for the other half of this pair.
      Warm stone: a neutral tonal step off the cream card body so files and
      classes harmonize inside any colored system folder. The pad yellow
      belongs to sheets, where it means "proposal". */
-  --card-head:  #e5e1d4;
-  --infra-surface: #e5dcc5; /* infrastructure body - warm tan, distinct from code */
-  --infra-border:  #9a7c5f; /* infrastructure hairline - amber-gray */
+  --card-head:  light-dark(#e5e1d4, #444449);
+  --infra-surface: light-dark(#e5dcc5, #332c22); /* infrastructure body - warm, distinct from code */
+  --infra-border:  light-dark(#9a7c5f, #a08060); /* infrastructure hairline - amber-gray */
 
-  --panel-0: #cccdc4;      /* system frame fills - deeper nesting recedes darker */
-  --panel-1: #c7c8bf;
-  --panel-2: #c2c3ba;
-  --panel-3: #bdbeb5;
+  /* System frame fills. On parchment deeper nesting recedes darker; on
+     charcoal it rises brighter, always staying below the cards. */
+  --panel-0: light-dark(#cccdc4, #232324);
+  --panel-1: light-dark(#c7c8bf, #262628);
+  --panel-2: light-dark(#c2c3ba, #2a2a2c);
+  --panel-3: light-dark(#bdbeb5, #2d2d30);
+  /* How strongly a system's own colour washes its frame. Dark frames need
+     more of it for the hue to read. */
+  --system-tint-gain: 1;
 
-  --border:     #5f6b68;   /* primary hairline on parchment */
-  --border-dim: #c4c1b6;   /* secondary hairline */
-  --grid-minor: rgba(120, 128, 120, 0.10);
-  --grid-major: rgba(120, 128, 120, 0.22);
+  --border:     light-dark(#5f6b68, #767679);   /* primary hairline */
+  --border-dim: light-dark(#c4c1b6, #3d3d40);   /* secondary hairline */
+  --grid-minor: light-dark(rgba(120, 128, 120, 0.10), rgba(255, 255, 255, 0.035));
+  --grid-major: light-dark(rgba(120, 128, 120, 0.22), rgba(255, 255, 255, 0.075));
 
-  --text-primary:   #28332f;   /* dark ink */
-  --text-secondary: #59635f;
-  --text-dim:       #79817c;
+  --text-primary:   light-dark(#28332f, #e8e8e8);   /* ink */
+  --text-secondary: light-dark(#59635f, #b4b4b4);
+  --text-dim:       light-dark(#79817c, #8e8e8e);
 
-  --accent:      #3c7d76;   /* olive-teal */
-  --accent-dim:  #2d625c;
-  --accent-glow: rgba(60, 125, 118, 0.22);
+  --accent:      light-dark(#3c7d76, #6cc0ae);   /* olive-teal / Ambio teal */
+  --accent-dim:  light-dark(#2d625c, #4f9e8d);
+  --accent-glow: light-dark(rgba(60, 125, 118, 0.22), rgba(108, 192, 174, 0.24));
 
   /* Runtime ink: call paths and investigation runs. Blueprint blue, so a
      run reads as annotation drawn onto the plan rather than as the plan's
      own olive-teal structure; red and amber inks carry a finding's severity. */
-  --run-ink:       #2f5f8f;
-  --run-ink-focus: #1d4670;
-  --run-alert:     #b0412c;
-  --run-warn:      #9a6a12;
+  --run-ink:       light-dark(#2f5f8f, #82b6ea);
+  --run-ink-focus: light-dark(#1d4670, #b0d3f6);
+  --run-alert:     light-dark(#b0412c, #f08c84);
+  --run-warn:      light-dark(#9a6a12, #e2b866);
   --trace-color:   var(--run-ink);
-  --trace-glow:    rgba(47, 95, 143, 0.28);
+  --trace-glow:    light-dark(rgba(47, 95, 143, 0.28), rgba(130, 182, 234, 0.30));
 
-  --file-accent:  #6b736e;
-  --infra-accent: #a06a34;
+  /* A proposed relationship on a sheet: charcoal on cream, chalk on charcoal,
+     outlined in card stock so it reads over amber and blueprint alike. */
+  --relationship-ink: light-dark(#252b2c, #e4e4e4);
 
-  /* Hard offset shadow becomes a soft warm-gray, matching the material pass */
-  --shadow-card:     3px 3px 0 rgba(86, 91, 85, 0.40);
-  --shadow-floating: 6px 6px 0 rgba(86, 91, 85, 0.45);
+  --file-accent:  light-dark(#6b736e, #9c9c9c);
+  --infra-accent: light-dark(#a06a34, #d9a066);
+
+  /* Hard offset shadows: warm gray on parchment, black on charcoal. */
+  --shadow-card:     3px 3px 0 light-dark(rgba(86, 91, 85, 0.40), rgba(0, 0, 0, 0.55));
+  --shadow-floating: 6px 6px 0 light-dark(rgba(86, 91, 85, 0.45), rgba(0, 0, 0, 0.6));
+  --shadow-frame:    light-dark(rgba(76, 81, 75, 0.34), rgba(0, 0, 0, 0.5));
 }
-
-/* React Flow panels are workbench controls mounted above the map. */
-.react-flow__panel { color-scheme: light dark; }
+@media (prefers-color-scheme: dark) {
+  .react-flow,
+  .ambio-bin-ghost { --system-tint-gain: 1.1; }
+}
 
 /* Drafting-paper grid: fine minor lines with a stronger major line every 5th */
 .react-flow__background {
@@ -1548,14 +1562,14 @@ a { color: var(--accent); text-decoration: none; }
   cursor: grab;
   touch-action: none;
   user-select: none;
-  border: 1px solid #6f7974 !important;
+  border: 1px solid light-dark(#6f7974, var(--dark-dock-border)) !important;
   border-radius: 2px !important;
-  background: #cbc9bf !important;
-  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.42), inset 0 0 0 3px #e6e3d9;
+  background: light-dark(#cbc9bf, #141414) !important;
+  box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.42), var(--dark-shadow)), inset 0 0 0 3px light-dark(#e6e3d9, var(--dark-dock-surface));
 }
 .ambio-canvas-minimap[data-dragging='true'] { cursor: grabbing; }
-.ambio-canvas-minimap:focus-visible { outline: 2px solid #315e58; outline-offset: -3px; }
-.react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
+.ambio-canvas-minimap:focus-visible { outline: 2px solid light-dark(#315e58, var(--dark-focus)); outline-offset: -3px; }
+.react-flow__minimap-mask { fill: light-dark(rgba(49, 62, 58, 0.38), rgba(0, 0, 0, 0.5)) !important; }
 
 .ambio-canvas-view {
   --view-ink: light-dark(#254e46, #f0f1f0);
@@ -1578,9 +1592,11 @@ a { color: var(--accent); text-decoration: none; }
   position: relative;
   flex: 1;
   min-height: 0;
-  border: 1px solid var(--view-border);
+  /* An inset ring rather than a border, so the ruler's stock never moves the
+     coordinate space its ticks and badge are placed in. */
   border-radius: 3px;
   background: var(--view-stock);
+  box-shadow: inset 0 0 0 1px var(--view-border);
   pointer-events: auto;
 }
 .ambio-canvas-view__rail {
@@ -1598,6 +1614,8 @@ a { color: var(--accent); text-decoration: none; }
   border-radius: 2px;
   background: var(--view-rule);
 }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__rail { opacity: 0.45; }
+.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__thumb { opacity: 0.78; }
 .ambio-canvas-view__tick {
   position: absolute;
   top: var(--depth-badge-y);
@@ -2692,9 +2710,9 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-sheet-rail__button--active:hover {
   border-top-color: var(--rail-accent-dark);
   border-bottom-color: var(--rail-accent-dark);
-  border-left-color: light-dark(#a9dbcb, var(--dark-stroke));
-  background: light-dark(var(--rail-accent), var(--dark-action));
-  box-shadow: inset 0 1px light-dark(#55958d, var(--dark-accent));
+  border-left-color: light-dark(#a9dbcb, var(--dark-accent));
+  background: light-dark(var(--rail-accent), var(--dark-surface-selected));
+  box-shadow: inset 0 1px light-dark(#55958d, transparent);
   color: #fff;
   font-weight: 700;
 }
@@ -7929,15 +7947,16 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
    them on the container silently does nothing. That was a real bug: sheet
    headers stayed Floor-grey while every other part of sheet mode worked. */
 .ambio-sheet-mode .react-flow__node[data-id^='planned:'] {
-  /* The pad's colour lives in its header strip, never in the page below it. */
-  --card-head: #ecd88f;
+  /* The pad's colour lives in its header strip, never in the page below it.
+     On the charcoal Floor it is the same yellow, deepened to carry light ink. */
+  --card-head: light-dark(#ecd88f, #5c4e21);
 }
 
 /* Both ends of the journey return to Floor stock, so a planned node's header
    travels with the board instead of snapping. Must equal the Floor value. */
 .ambio-sheet-mode[data-sheet-phase='entering'] .react-flow__node[data-id^='planned:'],
 .ambio-sheet-mode[data-sheet-phase='leaving'] .react-flow__node[data-id^='planned:'] {
-  --card-head: #e5e1d4;
+  --card-head: light-dark(#e5e1d4, #444449);
 }
 
 /* The board. A photograph of blueprint paper, tiled - not a blue fill. */
@@ -8046,6 +8065,14 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .ambio-shape-texture { transition-duration: 1ms; }
+}
+
+/* The scanned fibre is pale; on charcoal stock it shows as grain at less
+   than half the strength, or planned nodes read as washed out. The cyanotype
+   board is darkened to sit under charcoal nodes the way it sits under cream. */
+@media (prefers-color-scheme: dark) {
+  :root { --paper-grain-gain: 0.4; }
+  .ambio-sheet-mode .react-flow__pane::before { filter: brightness(0.55) saturate(0.85); }
 }
 
 /* ─── Investigation recording ──────────────────────────────────────────────

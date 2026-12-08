@@ -1,4 +1,5 @@
 import { SheetChangeBadge } from './SheetChangeBadge'
+import { canvasHue, systemFill } from '../canvasInk'
 import React from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { LivingInspectionWindow, SystemNodeData } from '../sceneTypes'
@@ -190,9 +191,10 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   }, [])
   const livingWindows = renderedLivingWindows
   const livingWindowActive = livingWindows.length > 0
-  const color = isDeploymentBoundary
+  const hue = isDeploymentBoundary
     ? (infraService?.brand.color ?? authoredColor)
     : authoredColor
+  const color = canvasHue(hue)
 
   // 0..1 reveal of inner contents (zoom-gated). Drives the title crossfade:
   // big centered title while contents are hidden ↔ small tab-band title once
@@ -479,11 +481,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   // tint the panel wash while keeping depth stepping intact.
   const basePanelBg = `var(--panel-${Math.min(depth ?? 0, 3)})`
   const tintPercent = d.tintPercent ?? 0
-  const panelBg = isDeploymentBoundary
-    ? `color-mix(in srgb, ${color} 12%, ${basePanelBg})`
-    : tintPercent > 0
-      ? `color-mix(in srgb, ${color} ${tintPercent}%, ${basePanelBg})`
-      : basePanelBg
+  const panelBg = systemFill(hue, isDeploymentBoundary ? 12 : tintPercent, basePanelBg)
 
   const dimmed = !!(d as any).dimmed
 
@@ -557,7 +555,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           overflow: 'visible',
           // Hard warm-gray offset shadow lifts the folder off the parchment
           // board (mirrors the mockup's `drop-shadow(4px 4px 0 …)`).
-          filter: 'drop-shadow(4px 4px 0 rgba(76,81,75,0.34))' }}
+          filter: 'drop-shadow(4px 4px 0 var(--shadow-frame))' }}
       >
         <path
           d={shellPath}

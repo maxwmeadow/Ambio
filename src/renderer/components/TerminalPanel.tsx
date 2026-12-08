@@ -22,10 +22,10 @@ function terminalTheme(): ITheme {
   return {
     ...terminalAnsi,
     // Keep the canvas and terminal.css's padding and viewport in the same stock.
-    background: terminalScheme.matches ? '#171719' : '#202b28',
-    foreground: terminalScheme.matches ? '#e5e5ec' : '#e2e8de',
-    cursor: terminalScheme.matches ? '#d1ddd9' : '#a1d4ba',
-    selectionBackground: terminalScheme.matches ? '#54746baa' : '#527d6c88',
+    background: terminalScheme.matches ? '#181818' : '#202b28',
+    foreground: terminalScheme.matches ? '#e4e4e4' : '#e2e8de',
+    cursor: terminalScheme.matches ? '#aeafad' : '#a1d4ba',
+    selectionBackground: terminalScheme.matches ? '#264f78' : '#527d6c88',
   }
 }
 

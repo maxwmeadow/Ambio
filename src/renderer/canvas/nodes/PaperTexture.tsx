@@ -28,8 +28,9 @@ const TILE = 132
 
 function Stock({ id, tint, tintOpacity, grain, scale = 1 }: {
   id: string
-  /** Wash laid under the grain. Colour lives here, never in the asset. */
-  tint: string
+  /** Wash laid under the grain, for the parchment and the charcoal Floor.
+   * Colour lives here, never in the asset. */
+  tint: { light: string; dark: string }
   tintOpacity: number
   /** How strongly the scanned fibre shows through. */
   grain: number
@@ -39,12 +40,13 @@ function Stock({ id, tint, tintOpacity, grain, scale = 1 }: {
   const size = TILE * scale
   return (
     <pattern id={id} width={size} height={size} patternUnits="userSpaceOnUse">
-      <rect width={size} height={size} fill={tint} opacity={tintOpacity} />
+      <rect width={size} height={size} opacity={tintOpacity} style={{ fill: `light-dark(${tint.light}, ${tint.dark})` }} />
+      {/* The scan is pale fibre, so dark stock shows less of it (--paper-grain-gain). */}
       <image
         href={paperUrl}
         width={size}
         height={size}
-        opacity={grain}
+        style={{ opacity: `calc(${grain} * var(--paper-grain-gain, 1))` }}
         preserveAspectRatio="none"
       />
     </pattern>
@@ -72,13 +74,13 @@ export function PaperTextureDefs() {
             it is the plain sheet you write ON. The yellow belongs on the header
             band above it (see --card-head), the way a notepad's colour is its
             binding strip and never the page you write on. */}
-        <Stock id="ambio-paper-sheet" tint="#faf6ea" tintOpacity={0.55} grain={0.26} />
+        <Stock id="ambio-paper-sheet" tint={{ light: '#faf6ea', dark: '#4a4a4f' }} tintOpacity={0.55} grain={0.26} />
         {/* Systems: manila folder. Warmer and browner, coarser stock - what you
             keep the pads in. */}
-        <Stock id="ambio-card-sheet" tint="#e8cf9a" tintOpacity={0.44} grain={0.36} scale={1.9} />
+        <Stock id="ambio-card-sheet" tint={{ light: '#e8cf9a', dark: '#5a4a2c' }} tintOpacity={0.44} grain={0.36} scale={1.9} />
         {/* Infra: white spec sheet. Cool and plain, so equipment reads as
             issued rather than hand-written. */}
-        <Stock id="ambio-blueprint-sheet" tint="#f6f4ec" tintOpacity={0.5} grain={0.2} scale={1.3} />
+        <Stock id="ambio-blueprint-sheet" tint={{ light: '#f6f4ec', dark: '#4a4d54' }} tintOpacity={0.5} grain={0.2} scale={1.3} />
       </defs>
     </svg>
   )

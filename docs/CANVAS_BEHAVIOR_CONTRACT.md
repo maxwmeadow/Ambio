@@ -1013,13 +1013,23 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
 - Tokens the canvas does not redeclare (`--sheet-presence`, `--sheet-ink`)
   belong on the container, with the chrome that reads them.
 - The exit target uses the same Floor stock as the live canvas.
-- Both desktop themes use the original parchment Floor, photographed blueprint
-  sheets, and planned stock. System colors, file and symbol ink, and relationship
-  colors are identical across themes. The bin drag preview uses Floor stock
-  through its body portal. Theme changes keep scene geometry, selection, and
-  camera state. The Drawings and Infrastructure rails, agent sessions, Depth
-  ruler, and Fit button follow the workbench theme. The ruler and Fit button
-  each have an opaque surface so they read over the Floor and over sheets.
+- The Floor follows the desktop theme. Light is the parchment board with cream
+  cards; dark is a charcoal board where frames sit a step above the board and
+  cards a step above the frames, so nesting reads by brightness. Each Floor
+  stock token carries both values through `light-dark()` in its one block, and
+  sheet stock does the same in its block, so a theme change repaints without
+  re-rendering and keeps scene geometry, selection and camera.
+- A system's colour is stored once, as authored. The canvas paints it through
+  `canvasInk.ts`: lifted toward white for strokes, glyphs and the minimap on
+  the dark Floor, and mixed as authored into the frame fill, scaled by
+  `--system-tint-gain`, so a frame never outshines its cards and deeper frames
+  do not glow. Language marks are lifted the same way.
+- On a dark sheet the blueprint board is darkened under the nodes, the planned
+  pad header is the same yellow deepened to carry light ink, and the scanned
+  paper grain shows at reduced strength (`--paper-grain-gain`).
+- The Drawings and Infrastructure rails, agent sessions, Depth ruler, Fit button
+  and minimap follow the theme, each on an opaque surface so they read over the
+  Floor and over sheets.
 
 ### Sheet mode enters and leaves symmetrically
 

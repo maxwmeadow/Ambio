@@ -676,7 +676,7 @@
 .ambio-sheet-entry[data-expanded] > .ambio-sheet-rail__row { border-bottom: 0; box-shadow: none; }
 .ambio-sheet-entry .ambio-sheet-rail__row { min-height: 38px; align-items: center; border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule)); background: var(--rail-row); }
 .ambio-sheet-entry .ambio-sheet-rail__row--visible:not(.ambio-sheet-rail__row--active) { background: light-dark(#d6e1da, var(--dark-surface-selected)); box-shadow: inset 3px 0 light-dark(#70a397, var(--dark-accent)); }
-.ambio-sheet-entry .ambio-sheet-rail__row--active { background: light-dark(var(--rail-accent), var(--dark-action)); color: #fff; box-shadow: inset 3px 0 light-dark(#a9dbcb, var(--dark-rule)); }
+.ambio-sheet-entry .ambio-sheet-rail__row--active { background: light-dark(var(--rail-accent), var(--dark-surface-selected)); color: #fff; box-shadow: inset 3px 0 light-dark(#a9dbcb, var(--dark-accent)); }
 .ambio-sheet-entry .ambio-sheet-rail__row .ambio-sheet-rail__button--sheet { height: auto; min-height: 38px; align-self: stretch; flex: 1; width: auto; padding: 7px 3px; border: 0; background: transparent; color: inherit; box-shadow: none; }
 .ambio-sheet-entry .ambio-sheet-rail__name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .ambio-sheet-rail__expand, .ambio-sheet-rail__more { flex: 0 0 24px; width: 24px; padding: 4px; align-self: stretch; display: grid; place-items: center; border: 0; color: inherit; background: transparent; cursor: pointer; }

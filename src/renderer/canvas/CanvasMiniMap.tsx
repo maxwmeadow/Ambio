@@ -3,6 +3,7 @@ import { Panel, useStore, useStoreApi, type SetViewport } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH, minimapScene, minimapView, type MinimapRect } from './minimapGeometry'
 import { nextWheelZoomTarget } from './viewportMath'
+import { canvasHue } from './canvasInk'
 
 const KEY_PAN: Partial<Record<string, [number, number]>> = {
   ArrowLeft: [-0.2, 0], ArrowRight: [0.2, 0], ArrowUp: [0, -0.2], ArrowDown: [0, 0.2],
@@ -24,7 +25,7 @@ const Marks = React.memo(function Marks({ rects }: { rects: MinimapRect[] }) {
   return <>{rects.map(rect => <rect key={rect.id}
     className={`react-flow__minimap-node${rect.selected ? ' selected' : ''}`}
     x={rect.x} y={rect.y} width={rect.width} height={rect.height} rx={5} ry={5}
-    style={{ fill: rect.color }} shapeRendering="crispEdges" />)}</>
+    style={{ fill: canvasHue(rect.color) }} shapeRendering="crispEdges" />)}</>
 })
 
 /** The canvas's minimap, with one store subscription for the surface.

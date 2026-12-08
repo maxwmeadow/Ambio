@@ -10,11 +10,13 @@ export const windowAppearance = {
     dimmedTitleBarInk: '#6e706d',
   },
   dark: {
-    background: '#151517',
-    titleBar: '#141416',
-    titleBarCenter: '#18181a',
-    titleBarInk: '#ebebee',
-    dimmedTitleBar: '#100f11',
-    dimmedTitleBarInk: '#777580',
+    // appearance.css's --dark-surface-raised and --dark-surface.
+    background: '#1f1f1f',
+    titleBar: '#181818',
+    titleBarCenter: '#1f1f1f',
+    titleBarInk: '#e4e4e4',
+    // The title bar and ink under the tour's dimming.
+    dimmedTitleBar: '#0e0e0e',
+    dimmedTitleBarInk: '#6f6f6f',
   },
 } as const
