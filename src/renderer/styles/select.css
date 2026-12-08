@@ -42,21 +42,38 @@
 
 .ambio-select__placeholder { color: light-dark(#6b746f, var(--dark-ink-muted)); }
 
-.ambio-select__list {
+.ambio-select__popup {
   position: fixed;
   z-index: 10030;
+  display: flex;
+  flex-direction: column;
   box-sizing: border-box;
   max-width: min(420px, calc(100vw - 16px));
   margin: 2px 0 0;
-  padding: 4px;
-  overflow-y: auto;
-  list-style: none;
   border: 1px solid light-dark(#56635f, var(--dark-stroke));
   background: light-dark(#f1efe8, var(--dark-surface-overlay));
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
 }
 
-.ambio-select__list[data-above] { margin: -2px 0 0; transform: translateY(-100%); }
+.ambio-select__popup[data-above] { margin: -2px 0 0; transform: translateY(-100%); }
+.ambio-select__list { min-height: 0; margin: 0; padding: 4px; overflow-y: auto; list-style: none; }
+
+.ambio-select__action { border-top: 1px solid light-dark(#c9cbbf, var(--dark-rule)); }
+.ambio-select__action button {
+  display: block;
+  width: 100%;
+  padding: 8px 14px;
+  border: 0;
+  background: none;
+  color: light-dark(#2f6a5d, var(--dark-accent));
+  cursor: pointer;
+  font: 600 12px/1.4 var(--font-ui);
+  text-align: left;
+}
+.ambio-select__action button:hover:not([aria-disabled]) { background: light-dark(#dcd9ce, var(--dark-surface-hover)); }
+.ambio-select__action button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
+.ambio-select__action button[aria-disabled] { cursor: progress; }
+.ambio-select__action p { margin: 0; padding: 0 14px 8px; color: light-dark(#8e2929, var(--dark-red)); font-size: 12px; overflow-wrap: anywhere; }
 
 .ambio-select__list [role='option'] {
   display: flex;

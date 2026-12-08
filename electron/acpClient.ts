@@ -51,6 +51,7 @@ export interface AcpTurn {
   /** Antigravity cannot silently replace a retained session. */
   strictResume?: boolean
   steering?: boolean
+  onSteering?(ready: boolean): void
   /** What the person attached from outside the map, sent with the opening prompt. */
   attachments?: Attachment[]
   /** One of the agent's own commands, run before Ambio's request in the same session. */
@@ -213,6 +214,9 @@ export class AcpClient {
   private pending = new Map<number, Pending>()
   private turn: AcpTurn
   private sessionId = ''
+  private commandInventory?: AgentCommand[]
+  private earlyCommands?: { sessionId: string; update: unknown }
+  private commandsReceived?: () => void
   /** Loading a session replays its history; that is not this turn speaking. */
   private replaying = false
   private toolKinds = new Map<string, string>()
@@ -227,6 +231,7 @@ export class AcpClient {
   private closed = false
   private cancelled = false
   private prompting = false
+  private takingCorrections = false
   /** What the agent said, when it connected, it takes in a prompt. */
   private promptCapabilities: { image?: boolean } = {}
   private prompted = false
@@ -273,7 +278,7 @@ export class AcpClient {
 
   /** Only hosts whose running-prompt semantics are qualified enable this. */
   async steer(prompt: string): Promise<void> {
-    if (!this.turn.steering || !this.prompting || this.closed || this.cancelled) throw new Error('This agent is not accepting input. Your draft is kept.')
+    if (!this.turn.steering || !this.takingCorrections || this.closed || this.cancelled) throw new Error('This agent is not accepting input. Your draft is kept.')
     const work = (async () => {
       const result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: prompt }] })
       if (result.stopReason && result.stopReason !== 'end_turn') throw new Error(`The agent did not accept the update (${result.stopReason}).`)
@@ -303,8 +308,10 @@ export class AcpClient {
     if (message.method === 'session/update') {
       // An agent sends its commands in the same breath as the session it opened,
       // before this client has recorded that session's ID; it has only one.
-      const commands = message.params?.update?.sessionUpdate === 'available_commands_update' && !this.sessionId
-      if (message.params?.sessionId === this.sessionId || commands) this.update(message.params?.update)
+      const params = message.params
+      if (!this.sessionId && params?.update?.sessionUpdate === 'available_commands_update') {
+        this.earlyCommands = { sessionId: params.sessionId, update: params.update }
+      } else if (params?.sessionId === this.sessionId) this.update(params.update)
       return
     }
     if (message.id === undefined) return
@@ -405,8 +412,12 @@ export class AcpClient {
   private update(update: any): void {
     // The agent's commands come right after a session opens, replayed or not.
     if (update?.sessionUpdate === 'available_commands_update' && Array.isArray(update.availableCommands)) {
-      this.turn.onCommands?.(update.availableCommands.flatMap((command: any) => typeof command?.name === 'string' && command.name
-        ? [{ name: command.name, description: typeof command.description === 'string' ? command.description : '' }] : []))
+      const commands: AgentCommand[] = update.availableCommands.flatMap((command: any) => typeof command?.name === 'string' && /^[\w:.-]{1,120}$/.test(command.name)
+        ? [{ name: command.name, description: typeof command.description === 'string' ? command.description : '',
+          ...(typeof command.input?.hint === 'string' ? { inputHint: command.input.hint } : {}) }] : [])
+      this.commandInventory = commands
+      this.turn.onCommands?.(commands)
+      this.commandsReceived?.()
       return
     }
     if (!update || this.replaying) return
@@ -452,7 +463,8 @@ export class AcpClient {
     let resumed = false
     let session: any
     const setup = { cwd: turn.cwd, mcpServers: turn.mcpServers }
-    if (turn.resume && turn.strictResume && !(capabilities.sessionCapabilities?.resume || capabilities.loadSession)) throw new Error('This agent cannot reopen the retained conversation. Start a new conversation to continue.')
+    const retainSession = turn.strictResume || !!turn.command
+    if (turn.resume && retainSession && !(capabilities.sessionCapabilities?.resume || capabilities.loadSession)) throw new Error('This agent cannot reopen the retained conversation. Start a new conversation to continue.')
     if (turn.resume && (capabilities.sessionCapabilities?.resume || capabilities.loadSession)) {
       try {
         if (capabilities.sessionCapabilities?.resume) session = await this.request('session/resume', { sessionId: turn.resume, ...setup })
@@ -465,7 +477,7 @@ export class AcpClient {
       } catch (error) {
         // A timeout does not establish that a retained session is gone, and a
         // second session would start all the same slow MCP servers again.
-        if (error instanceof GrokRequestTimeout || turn.strictResume) throw error
+        if (error instanceof GrokRequestTimeout || retainSession) throw error
       }
       finally { this.replaying = false }
     }
@@ -478,6 +490,8 @@ export class AcpClient {
       if (!this.sessionId) throw new Error('The agent did not start a session.')
     }
     turn.onSession(this.sessionId)
+    if (this.earlyCommands?.sessionId === this.sessionId) this.update(this.earlyCommands.update)
+    this.earlyCommands = undefined
     this.configuration = session
     return session
   }
@@ -557,6 +571,19 @@ export class AcpClient {
     return this.prompt(prompt, false)
   }
 
+  private async ensureCommand(name: string) {
+    if (!this.commandInventory) {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      try {
+        await new Promise<void>(resolve => { this.commandsReceived = resolve; timer = setTimeout(resolve, 3000) })
+      } finally { clearTimeout(timer); this.commandsReceived = undefined }
+    }
+    if (this.cancelled || this.closed) throw new Error('The turn was stopped before its command ran.')
+    if (!this.commandInventory?.some(command => command.name === name)) {
+      throw new Error(`This session did not offer /${name}. Refresh commands and try again.`)
+    }
+  }
+
   private async prompt(prompt: string, resumed: boolean, attachments: readonly Attachment[] = [], command?: CommandCall): Promise<AcpOutcome> {
     if (!this.sessionId || this.cancelled || this.closed || this.prompting) throw new Error('The agent session is not ready for another prompt.')
     this.steeringWork = []
@@ -565,20 +592,29 @@ export class AcpClient {
     this.prompted = true
     let result: any
     try {
-      // The person's command runs first ("/plan the cache"), then Ambio's request in the same session.
+      // Only an explicit follow-up runs after a successful native command.
       if (command) {
+        await this.ensureCommand(command.name)
         const ran = await this.request('session/prompt', { sessionId: this.sessionId, prompt: [{ type: 'text', text: commandLine(command) }] })
         this.addUsage(ran.usage)
+        if (command.standalone || (ran.stopReason && ran.stopReason !== 'end_turn')) {
+          return { stopReason: String(ran.stopReason ?? 'end_turn'), resumed }
+        }
         if (this.cancelled || this.closed) throw new Error('The turn was stopped before it began.')
       }
-      result = await this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
+      const turn = this.request('session/prompt', { sessionId: this.sessionId, prompt: acpPrompt(prompt, attachments, this.promptCapabilities) })
+      this.takingCorrections = true
+      this.turn.onSteering?.(true)
+      result = await turn
       this.addUsage(result.usage)
       // agy resolves the original request before its steered replacement ends.
       // Keep the process alive until every accepted correction has completed.
       for (let i = 0; i < this.steeringWork.length; i++) await this.steeringWork[i]
       result = this.steeredOutcome ?? result
     }
-    finally { this.prompting = false; this.flushStream() }
+    finally {
+      this.prompting = false; this.takingCorrections = false; this.turn.onSteering?.(false); this.flushStream()
+    }
     return { stopReason: String(result.stopReason ?? 'end_turn'), resumed }
   }
 }

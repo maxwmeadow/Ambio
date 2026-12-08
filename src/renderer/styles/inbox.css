@@ -564,6 +564,7 @@
 .ambio-agent-setup .ambio-agent-setup__refresh:hover:not(:disabled) { background: light-dark(#d2ded2, var(--dark-surface-hover)); }
 .ambio-agent-setup .ambio-agent-setup__refresh:disabled { cursor: progress; }
 .ambio-agent-setup__error { margin: 4px 9px 8px; color: light-dark(#8e2929, var(--dark-red)); font-size: 12px; }
+.ambio-agent-setup__refreshed { margin: 4px 9px 8px; color: light-dark(#55645b, var(--dark-ink-muted)); font-size: 12px; }
 /* Setup's version: a full-width field the size of setup's other controls. */
 .ambio-agent-setup--field { display: block; width: 100%; }
 .ambio-agent-setup--field .ambio-agent-setup__trigger { width: 100%; max-width: none; height: 40px; padding: 0 12px; border-color: light-dark(#b0beb5, var(--dark-rule)); background: light-dark(#fbfaf5, var(--dark-surface)); font-size: 14px; }
@@ -801,6 +802,9 @@
 .ambio-inbox__commands [role='option'] small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 10.5px var(--font-ui, sans-serif); color: light-dark(#4f5f58, var(--dark-ink-muted)); }
 .ambio-inbox__commands { max-height: min(320px, 46vh); overflow-y: auto; }
 .ambio-inbox__commands .ambio-inbox__picker-label { position: sticky; top: 0; z-index: 1; }
+.ambio-inbox__command-catalog { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 10px; border-top: 1px solid light-dark(#bec8bf, var(--dark-rule)); background: light-dark(#eeede5, var(--dark-surface)); color: light-dark(#4f5f58, var(--dark-ink-muted)); font-size: 11px; }
+.ambio-inbox__commands .ambio-inbox__command-catalog button { margin-left: auto; min-height: 22px; padding: 2px 0; color: light-dark(#254e46, var(--dark-accent)); font: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.ambio-inbox__commands .ambio-inbox__command-catalog button:disabled { opacity: .6; }
 
 /* /usage: each agent's plan limits, over the conversation. */
 .ambio-usage { position: absolute; z-index: 20; inset: 42px 12px auto 12px; max-height: calc(100% - 180px); overflow-y: auto; border: 1px solid light-dark(#1d2925, var(--dark-stroke)); background: light-dark(#f0eee6, var(--dark-surface)); box-shadow: 3px 3px 0 light-dark(rgba(7, 12, 11, .45), var(--dark-shadow)), 0 18px 48px rgba(0, 0, 0, .3); }

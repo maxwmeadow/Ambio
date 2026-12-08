@@ -35,6 +35,7 @@
     "build:mcp": "node scripts/build-mcp.mjs",
     "build:adapters": "node scripts/build-adapters.mjs",
     "brand:icons": "node scripts/render-brand-icons.mjs",
+    "brand:installer": "node scripts/render-installer-art.mjs",
     "notices": "node scripts/third-party-notices.mjs",
     "build:agent": "node scripts/build-agent.mjs",
     "build:dictation": "node scripts/build-dictation.mjs",
@@ -117,7 +118,16 @@
       }
     ],
     "nsis": {
-      "include": "resources/windows/open-with.nsh"
+      "include": "resources/windows/installer.nsh",
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "installerIcon": "resources/branding/icon.ico",
+      "uninstallerIcon": "resources/branding/icon.ico",
+      "installerSidebar": "resources/windows/installer-sidebar.bmp",
+      "uninstallerSidebar": "resources/windows/installer-sidebar.bmp",
+      "installerHeader": "resources/windows/installer-header.bmp",
+      "shortcutName": "Ambio",
+      "uninstallDisplayName": "Ambio"
     },
     "mac": {
       "icon": "resources/branding/icon.icns",
@@ -219,6 +229,10 @@
         "zip"
       ],
       "extraResources": [
+        {
+          "from": "resources/windows/ambio-path.ps1",
+          "to": "windows/ambio-path.ps1"
+        },
         {
           "from": "resources/branding",
           "to": "branding"

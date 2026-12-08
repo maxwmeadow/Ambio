@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { AgentHostInfo } from '../../../electron/preload'
-import type { AgentHostState } from './connectAgentPresentation'
+import { agentPillTone, runAgentState, runIntegrationHost, type AgentHostState, type AgentPillTone } from './connectAgentPresentation'
 import { CHAT_SETUP, startMapping, useRunnableChoices, type MappingRun, type RunnableChoice } from './MapWithAgent'
 import { openModelServices } from '../modelServiceNavigation'
 import { rememberedChatConnection } from '../projectLocalState'
@@ -141,7 +141,7 @@ export function ChooseAgent({
     finally { setBusy(false) }
   }
 
-  const option = (id: string, name: string, status: string, tone: 'ready' | 'attention' | 'off', disabled = false) =>
+  const option = (id: string, name: string, status: string, tone: AgentPillTone, disabled = false) =>
     <button key={id} type="button" role="radio" aria-checked={chosen === id} aria-label={`${name} — ${status}`} title={`${name} — ${status}`} tabIndex={chosen === id ? 0 : -1} className="ambio-choose__option" data-tone={tone} disabled={disabled || busy}
       aria-controls={sidebarOpen && chosen === id ? `${sectionId}-details` : undefined}
       onClick={event => {
@@ -154,24 +154,26 @@ export function ChooseAgent({
       <span className="ambio-choose__status-text">{status}</span>
     </button>
 
-  // A CLI that reaches Ambio only through its app says so until Ambio is added there.
+  // A CLI pill reads like an app pill: found or not, then whether Ambio is in
+  // place for it. A CLI that reaches Ambio only through its app says so.
   const runOption = (choice: Extract<RunnableChoice, { kind: 'run' }>) => {
     const { id, label, host } = choice
-    const hostId = host.id
     if (host.discoveryError) return option(id, label, 'Could not check, select for details', 'attention')
-    if (!host.available) return option(id, label, discovery.loading ? 'Checking…' : 'Not found', 'off')
-    const app = RUN_NEEDS_INSTALL[hostId]
-    const appHost = app ? hosts.find(host => host.id === app.installer) : undefined
-    return app && appHost && !appHost.configured
-      ? option(id, label, `Adds Ambio to ${app.app}`, 'attention')
-      : option(id, label, 'On this computer', 'ready')
+    if (!host.available && discovery.loading) return option(id, label, 'Checking…', 'off')
+    const integration = runIntegrationHost(host.id, hosts)
+    const state = runAgentState(host.available, integration && stateOf(integration))
+    const needs = RUN_NEEDS_INSTALL[host.id]
+    const status = !integration && state === 'installed' ? 'Ready, nothing to add'
+      : state === 'available' && needs ? `Adds Ambio to ${needs.app}`
+        : APP_STATUS[state]
+    return option(id, label, status, agentPillTone(state))
   }
 
   const appOption = (host: AgentHostInfo) => {
     const state = stateOf(host)
     const label = APP_CLIENTS.find(client => client.id === host.id)?.label ?? host.label
     const status = host.detectionError ? 'Could not fully check' : !host.detected && state !== 'live' ? host.configured ? 'Ambio added, app not found' : 'Not found' : APP_STATUS[state]
-    return option(host.id, label, status, state === 'live' || state === 'installed' ? 'ready' : state === 'missing' ? 'off' : 'attention')
+    return option(host.id, label, status, agentPillTone(state))
   }
 
   // The one next step for what is chosen.

@@ -118,6 +118,7 @@ export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAcc
 
 export interface DeliveryRun {
   codexTransport?: CodexTransport
+  command?: import('./agentCommands').CommandCall
   /** The approval policy a native Codex turn ran with, derived from its access level. */
   codexApproval?: 'never' | 'on-request'
   serverVersion?: string
@@ -201,8 +202,8 @@ export interface DeliveryRequest {
   where?: 'here' | 'worktree'
   /** How much the agent may do without asking, for an agent that offers levels (DeliveryHost.access). */
   access?: AgentAccess
-  /** One of the agent's own commands the message starts with; the agent runs it before the request (src/shared/agentCommands.ts). */
-  command?: { name: string; args: string; path?: string }
+  /** Native operation selected for this turn (src/shared/agentCommands.ts). */
+  command?: import('./agentCommands').CommandCall
   /** The composer chose a team: this conversation becomes its lead (docs/AGENT_TEAMS_PLAN.md). */
   team?: string
   /** Each team member's own access level, by client, as the person set it for that agent. */
@@ -384,7 +385,8 @@ export const DESTINATION_GUIDE: Record<string, DestinationGuide> = {
 }
 
 export type ReadinessTone = 'ready' | 'attention' | 'blocked' | 'neutral'
-export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections' }
+export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fix?: 'agents' | 'connections'; fixLabel?: string }
+export type AgentToolSetup = 'configured' | 'missing' | 'unavailable'
 
 /**
  * Whether the chosen agent can take a message right now, in that agent's own
@@ -400,15 +402,12 @@ export interface DeliveryReadinessResult { tone: ReadinessTone; text: string; fi
  * server on their command line and need nothing installed.
  */
 export const RUN_NEEDS_INSTALL: Record<string, { installer: string; app: string; alsoChanges?: string }> = {
-  'antigravity-cli': { installer: 'antigravity', app: 'Antigravity', alsoChanges: 'and allows only Ambio\u2019s tools (mcp(ambio/*)) in Antigravity CLI\u2019s settings' },
+  'antigravity-cli': { installer: 'antigravity', app: 'Antigravity', alsoChanges: 'and adds an allow rule for Ambio\u2019s tools (mcp(ambio/*)) in Antigravity CLI\u2019s settings' },
   'cursor-cli': { installer: 'cursor', app: 'Cursor' },
 }
 
-export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds = installedIds, chat }: {
-  /** Apps whose settings name Ambio's server. A CLI that reads its tools from
-   * one needs only that, not the app's skills or this project's rule files,
-   * which is what starting the run checks too (electron/main.ts). */
-  hostId: string; hosts: DeliveryHost[]; installedIds: string[]; configuredIds?: string[]
+export function deliveryReadiness({ hostId, hosts, toolSetup, chat }: {
+  hostId: string; hosts: DeliveryHost[]; toolSetup?: AgentToolSetup
   chat?: { service: string; keyMissing: boolean; auth?: 'chatgpt' }
 }): DeliveryReadinessResult {
   if (chat) return chat.keyMissing
@@ -417,8 +416,10 @@ export function deliveryReadiness({ hostId, hosts, installedIds, configuredIds =
   const host = hosts.find(item => item.id === hostId && item.route === 'run')
   if (!host) return { tone: 'blocked', text: 'Choose an agent.', fix: 'agents' }
   const needs = RUN_NEEDS_INSTALL[host.id]
-  if (host.route === 'run' && host.available && needs && !configuredIds.includes(needs.installer)) {
-    return { tone: 'blocked', text: `${host.label} can only use Ambio\u2019s tools once Ambio is added to ${needs.app}. Add it in Settings \u2192 Agents, then send.`, fix: 'agents' }
+  if (host.available && needs) {
+    if (toolSetup === 'missing') return { tone: 'blocked', text: `Add Ambio to ${needs.app} to enable Ambio’s tools for this conversation.`, fix: 'agents', fixLabel: `Set up ${needs.app}` }
+    if (toolSetup === 'unavailable') return { tone: 'attention', text: `Could not check Ambio’s tool setup for ${needs.app}.`, fix: 'agents', fixLabel: 'Check setup' }
+    if (!toolSetup) return { tone: 'neutral', text: `Checking Ambio’s tool setup for ${needs.app}…` }
   }
   return host.available
     ? { tone: 'ready', text: `Ambio starts ${host.label} in this project when you send. Nothing else needs to be open.` }

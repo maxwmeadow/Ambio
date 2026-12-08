@@ -143,9 +143,18 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
 
     await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }) }, script)
     await page.getByRole('button', { name: 'Locate Codex CLI…' }).click()
-    await expect(codex()).toContainText('On this computer')
+    await expect(codex()).toContainText('Ambio added')
+    // The extension's install is the CLI's too (one Codex config), so the found CLI is green.
+    await expect(codex()).toHaveAttribute('data-tone', 'ready')
     await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', script)
     await expect(page.getByRole('button', { name: /^Map with Codex CLI/ })).toBeEnabled()
+    // Every CLI Ambio runs can be asked for its models again, past Ambio's caches.
+    await page.getByRole('button', { name: /^Model and thinking:/ }).click()
+    await page.getByRole('button', { name: /^Model: / }).click()
+    await page.getByRole('button', { name: 'Refresh models', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'This is the list the agent offers right now.' })).toBeVisible()
+    await expect(page.getByRole('menuitemradio', { name: 'Fixture model' })).toBeVisible()
+    await page.keyboard.press('Escape'); await page.keyboard.press('Escape')
     const target = await page.evaluate(() => window.ambio.listDeliveryHosts().then(hosts => hosts.find(host => host.id === 'codex')))
     expect(target?.executableOverride).toBe(script)
     // Start the default App Server route through the remembered executable.
@@ -170,7 +179,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     app = await launch(); page = await appWindow(app)
     await openSetup()
     await codex().click()
-    await expect(codex()).toContainText('On this computer')
+    await expect(codex()).toContainText('Ambio added')
     await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', script)
     fs.rmSync(script)
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
@@ -184,7 +193,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     const pkg = path.join(home, '.local', 'bin', 'node_modules', '@openai', 'codex', 'bin')
     fs.mkdirSync(pkg, { recursive: true }); fs.writeFileSync(path.join(pkg, 'codex.js'), 'console.log("codex-cli 1.2.3")')
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
-    await expect(codex()).toContainText('On this computer')
+    await expect(codex()).toContainText('Ambio added')
     await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', path.join(pkg, 'codex.js'))
 
     // A read failure preserves the catalog and exposes retry rather than absence.
@@ -205,7 +214,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     })
     await page.getByRole('button', { name: 'Rescan', exact: true }).click()
     await page.evaluate(() => window.dispatchEvent(new Event('ambio:chat-providers-changed')))
-    await expect(codex()).toContainText('On this computer')
+    await expect(codex()).toContainText('Ambio added')
     await app.evaluate(() => (globalThis as any).resolveOldDiscovery())
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
     await expect(page.locator('.ambio-choose__discovery code')).toHaveAttribute('title', 'newer-result')

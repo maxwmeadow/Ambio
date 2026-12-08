@@ -25,7 +25,18 @@
 .ambio-team__dock { position: sticky; bottom: -22px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 55%; margin: 0 -18px -22px; padding: 8px 18px 10px; overflow-y: auto; border-top: 1px solid light-dark(#d6dcd2, var(--dark-rule)); background: light-dark(#efeee6, var(--dark-surface)); box-shadow: 0 -8px 14px -12px light-dark(#2f4c4040, rgb(7 12 9 / 0.30)); }
 .ambio-team__dock .ambio-team__task { margin: 0; }
 .ambio-team__logo { display: block; flex: none; width: 15px; height: 15px; object-fit: contain; }
-.ambio-team__role { flex: none; color: light-dark(#356f63, var(--dark-accent)); font: 700 9px var(--font-mono, monospace); letter-spacing: .06em; text-transform: uppercase; }
+.ambio-team__role {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 40%;
+  overflow: hidden;
+  color: light-dark(#356f63, var(--dark-accent));
+  font: 700 9px var(--font-mono, monospace);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .ambio-team__task-head strong { flex: 1; min-width: 0; overflow: hidden; color: light-dark(#1f332c, var(--dark-ink)); font: 600 12.5px/1.3 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
 /* No label for the state: working shows what it is doing and for how long,
    with a light running along the row's foot; done, a tick and its time. */
