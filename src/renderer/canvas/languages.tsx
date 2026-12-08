@@ -1,6 +1,6 @@
 import React from 'react'
 import { useBrandIcon } from './nodes/infraIcons'
-import { canvasHue } from './canvasInk'
+import { brandInk } from '../brandInk'
 import { LANGUAGES, languageDefinition } from './languageDefinitions'
 export { LANGUAGES, languageDefinition, languageFromFilename, filenameForLanguage, type LanguageDefinition } from './languageDefinitions'
 export function LanguageIcon({ language, size = 14 }: { language: string; size?: number }) {
@@ -10,7 +10,7 @@ export function LanguageIcon({ language, size = 14 }: { language: string; size?:
     return <svg viewBox="0 0 24 24" width={size} height={size}><rect x="3" y="3" width="18" height="18" rx="1" fill="none" stroke="var(--text-secondary)" strokeWidth="2" /><path d="M9 17V7l7 5z" fill="none" stroke="var(--text-secondary)" strokeWidth="2" /></svg>
   }
   if (icon) return <svg viewBox="0 0 24 24" width={size} height={size} aria-label={icon.title}>
-    <path d={icon.path} style={{ fill: canvasHue(definition.color) }} />
+    <path d={icon.path} style={{ fill: brandInk(definition) }} />
   </svg>
   return <svg viewBox="0 0 24 24" width={size} height={size} aria-label={definition.label}>
     <rect width="24" height="24" rx="2" fill={definition.color} />

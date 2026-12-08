@@ -173,7 +173,11 @@ the manner of VS Code's Dark Modern, separated by brightness and hairlines,
 with Ambio teal for interaction and selection and other hues kept for status.
 The Floor and sheet stock blocks in `global.css` carry both themes' values, and
 `src/renderer/canvas/canvasInk.ts` paints authored system colours (lifted on
-dark stock, mixed as authored into frame fills). CodeMirror keeps Dark Modern
+dark stock, mixed as authored into frame fills). Brand marks follow the theme
+on their own: `src/renderer/brandInk.ts` paints infrastructure and language
+marks with the registry's `darkColor`, or lifts a colour that would not reach
+3:1 on dark stock, and `ConnectorLogo` draws black client marks light and
+swaps in the reversed Ambio mark under the dark scheme. CodeMirror keeps Dark Modern
 syntax. Open xterm instances apply the new terminal palette in place when
 Chromium's media query changes.
 

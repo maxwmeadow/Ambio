@@ -53,7 +53,15 @@
   --dark-shadow: rgb(0 0 0 / 60%);
 }
 
+/* Client marks (ConnectorLogo). A black mark is drawn light on dark chrome:
+   always where the chrome is dark, and everywhere in the dark theme. The
+   Ambio mark's reversed source is chosen by its <picture>, which must not
+   add a box of its own. */
+.ambio-connector-logo { display: contents; }
+img[data-mono][data-on-dark] { filter: brightness(0) invert(1) opacity(.92); }
+
 @media (prefers-color-scheme: dark) {
+  img[data-mono] { filter: brightness(0) invert(1) opacity(.92); }
   .ambio-settings__zoom input { accent-color: var(--dark-accent); }
   ::selection { background: #264f78; color: #ffffff; }
 }

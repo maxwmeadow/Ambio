@@ -1,6 +1,7 @@
 import React from 'react'
 import type { InfraService } from '../../shared/types'
 import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from '../canvas/nodes/infraIcons'
+import { brandInk } from '../brandInk'
 import { plannedMetadata, type PlannedNode, useSheetStore } from '../store/sheetStore'
 import { useRegistryStore } from '../store/registryStore'
 import { DialogButton, DialogError } from './ui/DialogPrimitives'
@@ -59,7 +60,7 @@ export function ServiceIcon({ service, size = 26 }: { service: InfraService; siz
   if (icon) {
     return (
       <svg className="ambio-infra-picker__service-icon" viewBox="0 0 24 24" width={size} height={size} aria-label={icon.title}>
-        <path d={icon.path} fill={service.brand.darkColor ?? service.brand.color} />
+        <path d={icon.path} style={{ fill: brandInk(service.brand) }} />
       </svg>
     )
   }
@@ -68,7 +69,7 @@ export function ServiceIcon({ service, size = 26 }: { service: InfraService; siz
     <svg className="ambio-infra-picker__service-icon" viewBox="0 0 24 24" width={size} height={size} aria-label={service.category}>
       <path
         d={CATEGORY_GLYPHS[service.category] ?? CATEGORY_GLYPHS.api}
-        fill={service.brand.darkColor ?? service.brand.color ?? 'var(--text-secondary)'}
+        style={{ fill: service.brand.color ? brandInk(service.brand) : 'var(--text-secondary)' }}
       />
     </svg>
   )
@@ -141,7 +142,7 @@ export function InfraPickerDialog(props: InfraPickerDialogProps) {
     void updatePlanned(props.node.workspaceId, {
       ...props.node,
       name: currentNameIsGenerated ? service.name : props.node.name,
-      color: service.brand.darkColor ?? service.brand.color,
+      color: brandInk(service.brand),
       metadata: {
         ...metadata,
         service: service.id,
@@ -267,7 +268,7 @@ export function InfraPickerDialog(props: InfraPickerDialogProps) {
                       disabled={incompatible}
                       onClick={() => choose(service)}
                       title={incompatible ? 'This node contains hosted elements and must remain container-capable' : undefined}
-                      style={{ '--ambio-infra-service-accent': service.brand.darkColor ?? service.brand.color } as React.CSSProperties}
+                      style={{ '--ambio-infra-service-accent': brandInk(service.brand) } as React.CSSProperties}
                     >
                       <ServiceIcon service={service} />
                       <span className="ambio-infra-picker__service-copy">

@@ -17,6 +17,7 @@ import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
 import { LIVING_WINDOW_CLOSE_MS, useGraphStore } from '../../store/graphStore'
 import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
 import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { brandInk } from '../../brandInk'
 import { useFloorEdits } from '../floorEditContext'
 import { useCheckoutStore } from '../../store/checkoutStore'
 import { BranchElsewhereMark } from './BranchElsewhereMark'
@@ -311,7 +312,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     if (!isDeploymentBoundary) return null
     if (officialInfraIcon) return <img src={officialInfraIcon} alt="" width={size} height={size} style={{ flexShrink: 0, objectFit: 'contain', order: -1 }} />
     if (infraIcon) return <svg viewBox="0 0 24 24" width={size} height={size} style={{ flexShrink: 0, order: -1 }}>
-      <path d={infraIcon.path} fill={color} />
+      <path d={infraIcon.path} style={{ fill: infraService ? brandInk(infraService.brand) : color }} />
     </svg>
     return <svg viewBox="0 0 24 24" width={size} height={size} style={{ flexShrink: 0, order: -1 }}>
       <path d={CATEGORY_GLYPHS[infraCategory] ?? CATEGORY_GLYPHS.platform} fill={color} />
