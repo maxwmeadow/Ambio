@@ -282,8 +282,6 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
   // A CLI belongs with the agents Ambio runs whether or not it is installed.
   const ownSessions = sorted.filter(host => host.modality === 'cli')
   const inApps = sorted.filter(host => host.modality !== 'cli')
-  // Terminal agents that ride on an editor's Ambio setup, started by Ambio.
-  const companions = started.filter(target => !(hosts ?? []).some(host => host.id === target.id))
   // A CLI Ambio runs: found or not, then whether Ambio is in place for it
   // (in its own settings, or in the app it reaches Ambio through).
   const runState = (runHostId: string, found: boolean): AgentConnectionState => {
@@ -297,6 +295,18 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         : state === 'available' && needs ? `CLI found, Ambio not added to ${needs.app}`
           : `CLI found, ${STATE_LABEL[state].charAt(0).toLowerCase()}${STATE_LABEL[state].slice(1)}`
   }
+  // Terminal agents that ride on an editor's Ambio setup, started by Ambio.
+  // Ambio is added for them in that app, from their own card.
+  const companions = started.filter(target => !(hosts ?? []).some(host => host.id === target.id)).map(target => {
+    const needs = RUN_NEEDS_INSTALL[target.id]
+    const integration = runIntegrationHost(target.id, hosts ?? [])
+    const state = runState(target.id, target.available)
+    const unchecked = !!(scanError || target.discoveryError)
+    const status = unchecked ? 'Could not check CLI setup'
+      : target.available && needs && !integration ? 'Checking Ambio setup…'
+        : runStatus(target.id, state, !!integration)
+    return { target, integration, needs, state, status, tone: unchecked ? 'attention' as const : agentPillTone(state) }
+  })
   const clientPill = (group: 'run' | 'apps', id: string, label: string, status: string, tone: AgentPillTone, disabled = false) =>
     <button key={id} type="button" className="ambio-agent-connections__pill" data-tone={tone}
       aria-label={`${label} — ${status}`} title={status} aria-pressed={selected[group] === id} disabled={disabled}
@@ -339,20 +349,26 @@ export function AgentConnections({ workspaceId, projectRoot, projectName, onGuid
         {hosts === null && <p role="status">Checking installations…</p>}
         <div className="ambio-agent-connections__gallery" role="group" aria-label="CLI clients">
           {ownSessions.map(hostPill)}
-          {companions.map(target => {
-            if (target.discoveryError) return clientPill('run', target.id, target.label, 'Could not use selected CLI', 'attention')
-            const state = runState(target.id, target.available)
-            return clientPill('run', target.id, target.label, runStatus(target.id, state, !!runIntegrationHost(target.id, hosts ?? [])), agentPillTone(state))
-          })}
+          {companions.map(({ target, status, tone }) => clientPill('run', target.id, target.label, status, tone))}
         </div>
         {!selected.run && <p className="ambio-agent-connections__prompt">Select a client to manage its connection.</p>}
         <ul className="ambio-agent-connections__list">
             {ownSessions.filter(host => host.id === selected.run).map(row)}
-            {companions.filter(target => target.id === selected.run).map(target => <li key={target.id} className="ambio-agent-connections__host" data-state={runState(target.id, target.available)} data-agent-host={target.id}>
+            {companions.filter(({ target }) => target.id === selected.run).map(({ target, integration, needs, state, status, tone }) => <li key={target.id} className="ambio-agent-connections__host" data-state={state} data-agent-host={target.id}>
               <div className="ambio-agent-connections__summary">
                 <ConnectorLogo clientId={target.id} />
-                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{target.available ? (target.signIn ? 'CLI found' : 'CLI found, sign in before running') : target.discoveryError ? 'Could not use selected CLI' : 'Not found on this computer'}</small></div>
+                <div className="ambio-agent-connections__identity"><strong>{target.label}</strong><small>{status}</small></div>
+                {target.available && integration && <div className="ambio-agent-connections__actions">
+                  <button type="button" className={tone === 'ready' ? 'ambio-settings__button' : 'ambio-settings__button ambio-agent-connections__primary'}
+                    disabled={!!busy} onClick={() => void act(integration, 'install', () => window.ambio.installAgent(integration.id, projectRoot))}>
+                    {busy === `install:${integration.id}` ? 'Setting up…' : state === 'available' ? 'Add Ambio' : 'Repair Ambio'}
+                  </button>
+                </div>}
               </div>
+              {target.available && needs && integration && tone !== 'ready' && <p className="ambio-agent-connections__hint">
+                Adds Ambio’s tool server to {needs.app}’s settings{needs.alsoChanges ? ` ${needs.alsoChanges}` : ''}.
+              </p>}
+              {integration && notes[integration.id] && <p className={`ambio-agent-connections__note${notes[integration.id].ok ? '' : ' ambio-agent-connections__note--failed'}`} role="status">{notes[integration.id].text}</p>}
               {setupSteps(target, target.id, target.label)}
               {executableDetails(target, target.id)}
               {accessDetails(target)}

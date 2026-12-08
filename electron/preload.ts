@@ -5,7 +5,7 @@ import type { CloneProgress } from '../src/shared/projectClone'
 import type { ToolServerConfig, ToolServerList, ToolServerScope, ToolServerStatus } from '../src/shared/toolServers'
 import type { CommandId, SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import type { TerminalBridge, TerminalEvent, TerminalStart } from '../src/shared/terminal'
-import type { DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
+import type { AgentToolSetup, DeliveryEvent, DeliveryHost, DeliveryRequest, DeliveryResult, DeliveryRun, ModelOption } from '../src/shared/agentDelivery'
 import type { ResumeState } from '../src/shared/agentResume'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
@@ -14,7 +14,7 @@ import type { AgentTeam, TeamSession } from '../src/shared/agentTeams'
 import type { AgentSignInHost, AgentSignInState } from '../src/shared/agentSignIn'
 import type { AgentFileStep } from '../src/shared/agentFileActivity'
 import type { Attachment } from '../src/shared/attachments'
-import type { AgentCommand } from '../src/shared/agentCommands'
+import type { AgentCommand, AgentCommandScope } from '../src/shared/agentCommands'
 import type { DictationBridge } from '../src/shared/dictation'
 import type { ClientUsage } from '../src/shared/agentUsage'
 import type { EditorDirectoryEntry, EditorFile, EditorOpenRequest, FileSource, SaveSourceResult } from '../src/shared/editorFiles'
@@ -99,6 +99,7 @@ contextBridge.exposeInMainWorld('ambio', {
     return () => ipcRenderer.removeListener('agent:file-step', listener)
   },
   sendChat: (input: ChatSendInput): Promise<void> => ipcRenderer.invoke('chat:send', input),
+  listChatCommands: (workspaceId: string): Promise<AgentCommand[]> => ipcRenderer.invoke('chat:commands', workspaceId),
   stopChat: (id: string): Promise<void> => ipcRenderer.invoke('chat:stop', id),
   approveChat: (id: string, requestId: string, allow: boolean): Promise<void> => ipcRenderer.invoke('chat:approve', id, requestId, allow),
   answerChat: (id: string, requestId: string, answers: string[][] | null): Promise<void> => ipcRenderer.invoke('chat:answer', id, requestId, answers),
@@ -197,6 +198,8 @@ contextBridge.exposeInMainWorld('ambio', {
   // Which agents are on this machine
   listAgentHosts: (projectRoot?: string): Promise<AgentHostInfo[]> =>
     ipcRenderer.invoke('agent:hosts', projectRoot),
+  requiredAgentToolSetup: (hostId: string, projectRoot?: string): Promise<AgentToolSetup | undefined> =>
+    ipcRenderer.invoke('agent:required-tool-setup', hostId, projectRoot),
 
   listDeliveryHosts: (): Promise<DeliveryHost[]> => ipcRenderer.invoke('agent:delivery-hosts'),
   locateAgentExecutable: (hostId: string): Promise<AgentOverrideResult> => ipcRenderer.invoke('agent:locate-executable', hostId),
@@ -304,6 +307,11 @@ contextBridge.exposeInMainWorld('ambio', {
 
   uninstallAgent: (hostId: string, projectRoot?: string): Promise<AgentInstallResult> =>
     ipcRenderer.invoke('agent:uninstall', hostId, projectRoot),
+  onAgentConfigurationChanged: (callback: () => void) => {
+    const handler = () => callback()
+    ipcRenderer.on('agent:configuration-changed', handler)
+    return () => { ipcRenderer.removeListener('agent:configuration-changed', handler) }
+  },
   uninstallAllAgents: (projectRoot?: string): Promise<AgentInstallResult> =>
     ipcRenderer.invoke('agent:uninstall-all', projectRoot),
 
@@ -364,7 +372,12 @@ contextBridge.exposeInMainWorld('ambio', {
   pickAttachments: (kind: 'files' | 'folder'): Promise<Attachment[]> => ipcRenderer.invoke('attachments:pick', kind),
   openAttachment: (path: string): Promise<void> => ipcRenderer.invoke('attachments:open', path),
   previewAttachment: (path: string): Promise<string> => ipcRenderer.invoke('attachments:preview', path),
-  listAgentCommands: (workspaceId: string, hostId: string): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId),
+  listAgentCommands: (workspaceId: string, hostId: string, scope?: AgentCommandScope): Promise<AgentCommand[]> => ipcRenderer.invoke('agent:commands', workspaceId, hostId, scope),
+  onAgentCommandsChanged: (callback: (scope: { workspaceId: string; hostId: string; threadId: string }) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, scope: Parameters<typeof callback>[0]) => callback(scope)
+    ipcRenderer.on('agent:commands-updated', handler)
+    return () => { ipcRenderer.removeListener('agent:commands-updated', handler) }
+  },
   listAgentUsage: (hostId?: string): Promise<ClientUsage[]> => ipcRenderer.invoke('agent:usage', hostId),
   installCli: (): Promise<{ ok: boolean; path?: string; manual?: string; detail: string }> => ipcRenderer.invoke('cli:install'),
   desktopIntegration: (enabled?: boolean): Promise<DesktopIntegrationStatus> => ipcRenderer.invoke('app:desktop-integration', enabled),
@@ -559,6 +572,7 @@ declare global {
       onAgentFileStep: (callback: (step: AgentFileStep) => void) => () => void
       cachedChat: (id: string) => Promise<ChatSnapshot>
       sendChat: (input: ChatSendInput) => Promise<void>
+      listChatCommands: (workspaceId: string) => Promise<AgentCommand[]>
       stopChat: (id: string) => Promise<void>
       approveChat: (id: string, requestId: string, allow: boolean) => Promise<void>
       answerChat: (id: string, requestId: string, answers: string[][] | null) => Promise<void>
@@ -596,6 +610,7 @@ declare global {
       getAppInfo: () => Promise<{ version: string; dataDir: string; platform: string; mcpPath: string; archdApiUrl: string; archdWsUrl: string; isPackaged: boolean }>
       getAgentConnection: () => Promise<AgentConnection>
       listAgentHosts: (projectRoot?: string) => Promise<AgentHostInfo[]>
+      requiredAgentToolSetup: (hostId: string, projectRoot?: string) => Promise<AgentToolSetup | undefined>
       listDeliveryHosts: () => Promise<DeliveryHost[]>
       locateAgentExecutable: (hostId: string) => Promise<AgentOverrideResult>
       clearAgentExecutableOverride: (hostId: string) => Promise<AgentOverrideResult>
@@ -655,6 +670,7 @@ declare global {
       onArchdPorts: (callback: (ports: { api: number; ws: number; runtime: number }) => void) => () => void
       restartArchd: () => Promise<void>
       uninstallAgent: (hostId: string, projectRoot?: string) => Promise<AgentInstallResult>
+      onAgentConfigurationChanged: (callback: () => void) => () => void
       uninstallAllAgents: (projectRoot?: string) => Promise<AgentInstallResult>
       getUpdateStatus: () => Promise<UpdateStatus>
       installUpdate: () => Promise<void>
@@ -684,7 +700,8 @@ declare global {
       pickAttachments: (kind: 'files' | 'folder') => Promise<Attachment[]>
       openAttachment: (path: string) => Promise<void>
       previewAttachment: (path: string) => Promise<string>
-      listAgentCommands: (workspaceId: string, hostId: string) => Promise<AgentCommand[]>
+      listAgentCommands: (workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>
+      onAgentCommandsChanged: (callback: (scope: { workspaceId: string; hostId: string; threadId: string }) => void) => () => void
       listAgentUsage: (hostId?: string) => Promise<ClientUsage[]>
       installCli: () => Promise<{ ok: boolean; path?: string; manual?: string; detail: string }>
       desktopIntegration: (enabled?: boolean) => Promise<DesktopIntegrationStatus>

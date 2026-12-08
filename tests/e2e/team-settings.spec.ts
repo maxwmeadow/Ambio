@@ -3,6 +3,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { appWindow } from './appWindow'
+import { agentMenu, agentSetup, skipAgentGuides } from './agentGuides'
 
 /**
  * Settings → Teams: making a team is one row per role, one menu per agent,
@@ -130,6 +131,24 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     await expect(settings.getByRole('combobox', { name: 'Client for Reviewer' })).toContainText('Claude Code CLI')
     await expect(settings.getByRole('combobox', { name: 'Client for Executor backup 1' })).toContainText('Ambio chat')
 
+    const reviewer = lineup.getByRole('listitem').filter({ has: page.getByText('Reviewer', { exact: true }) })
+    await reviewer.getByText('Edit role', { exact: true }).click()
+    await reviewer.getByRole('textbox', { name: 'Role name' }).fill('Architecture Reviewer')
+    await lineup.getByRole('listitem').filter({ has: page.getByText('Architecture Reviewer', { exact: true }) }).getByText('Edit role', { exact: true }).click()
+    const leadMessage = 'Review the plan before delegating.'
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    await lineup.getByRole('textbox', { name: 'Lead message' }).fill(leadMessage)
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    const customName = 'Migration Reviewer (SQL)'
+    const customMessage = 'Check rolling deployment risks.\nReport findings without editing.'
+    await settings.getByRole('button', { name: '+ Custom role' }).click()
+    await expect(lineup.getByRole('textbox', { name: 'Role name' })).toBeFocused()
+    await lineup.getByRole('textbox', { name: 'Role name' }).fill(customName)
+    await lineup.getByRole('textbox', { name: 'Role message' }).fill(customMessage)
+    const custom = lineup.getByRole('listitem').filter({ has: page.getByText(customName, { exact: true }) })
+    await custom.getByRole('button', { name: '+ Backup' }).click()
+    await expect(custom.getByRole('combobox', { name: `Client for ${customName} backup 1` })).toContainText('Claude Code CLI')
+
     // The options most teams never change are folded away, and are plain buttons.
     await expect(settings.getByRole('radiogroup', { name: 'Where tasks work' })).toBeHidden()
     await settings.getByText('Options', { exact: true }).click()
@@ -143,7 +162,8 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     // A saved team reads as a lineup: the lead, then each role, each with its mark and model.
     const saved = settings.getByRole('list', { name: 'Saved teams' }).getByRole('listitem').first()
     await expect(saved).toContainText(chosen)
-    await expect(saved).toContainText('Reviewer')
+    await expect(saved).toContainText('Architecture Reviewer')
+    await expect(saved).toContainText(customName)
     await expect(saved).toContainText('Out of usage?')
     await expect(saved).toContainText('model-a')
     await expect(saved.locator('img').first()).toBeVisible()
@@ -151,18 +171,108 @@ test('a team is set up from Settings with Ambio\'s own menus, saved, edited and 
     const stored = JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams[0]
     expect(stored.name).toMatch(/plans, .* builds$/)
     expect(stored.lead[0].model).toBeTruthy()
-    expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer'])
+    expect(stored.roles.map((role: { id: string }) => role.id)).toEqual(['executor', 'reviewer', 'custom-1'])
+    expect(stored.roles[1].name).toBe('Architecture Reviewer')
+    expect(stored.roles[2]).toMatchObject({ name: customName, purpose: customMessage })
+    expect(stored.roles[2].candidates).toHaveLength(2)
     expect(stored.roles[0].candidates).toHaveLength(2)
     expect(stored.roles[0].candidates[1]).toMatchObject({ client: 'ambio-chat' })
     expect(stored.roles[0].candidates[1].connection).toBeTruthy()
-    expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree' })
+    expect(stored).toMatchObject({ maxChildren: 2, isolation: 'worktree', leadInstructions: leadMessage })
 
     // Deleting asks in Ambio's own dialog.
     await saved.getByRole('button', { name: /^Edit / }).click()
+    await lineup.getByText('Edit lead message', { exact: true }).click()
+    await expect(lineup.getByRole('textbox', { name: 'Lead message' })).toHaveValue(leadMessage)
+    await custom.getByText('Edit role', { exact: true }).click()
+    await expect(custom.getByRole('textbox', { name: 'Role message' })).toHaveValue(customMessage)
     await settings.getByRole('button', { name: 'Delete', exact: true }).click()
     await page.getByRole('button', { name: 'Delete team', exact: true }).click()
     await expect(settings.getByRole('heading', { name: 'Put your agents on one team' })).toBeVisible()
     expect(JSON.parse(fs.readFileSync(path.join(home, '.ambio', 'teams.json'), 'utf8')).teams).toEqual([])
+  } finally {
+    await app.close()
+    fs.rmSync(home, { recursive: true, force: true })
+  }
+})
+
+test('refreshing Antigravity models in Message Agent or Teams updates both pickers', async () => {
+  test.setTimeout(90_000)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-team-models-'))
+  const root = path.join(home, 'project')
+  const config = path.join(home, '.ambio')
+  const modelFile = path.join(home, 'models.txt')
+  fs.mkdirSync(root); fs.mkdirSync(config)
+  fs.writeFileSync(modelFile, '')
+  fs.writeFileSync(path.join(config, 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Model fixture', rootPath: root, ignoredPaths: [], createdAt: 1 }]))
+  fs.writeFileSync(path.join(config, 'agent-executable-overrides.json'), JSON.stringify({ 'antigravity-cli': path.resolve(__dirname, 'fixtures', 'antigravity-agent.cjs') }))
+  // Make the same CLI ready in Message Agent without a first-use setup detour.
+  const geminiConfig = path.join(home, '.gemini', 'config')
+  fs.mkdirSync(geminiConfig, { recursive: true })
+  fs.writeFileSync(path.join(geminiConfig, 'mcp_config.json'), JSON.stringify({ mcpServers: { ambio: { command: 'fixture' } } }))
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(ELECTRON_RUN_AS_NODE|PATH)$/i.test(name)))
+  const windowsProfile = process.platform === 'win32' ? { APPDATA: path.join(home, 'AppData', 'Roaming'), LOCALAPPDATA: path.join(home, 'AppData', 'Local') } : {}
+  for (const dir of Object.values(windowsProfile)) fs.mkdirSync(dir, { recursive: true })
+  const app = await electron.launch({
+    args: ['.', ...(process.env.AMBIO_HEADLESS_E2E === '1' && process.platform === 'linux' ? ['--no-sandbox', '--ozone-platform=headless'] : [])],
+    env: { ...env, PATH: path.dirname(process.execPath), HOME: home, USERPROFILE: home, XDG_CONFIG_HOME: path.join(home, '.config'), ...windowsProfile,
+      AMBIO_E2E: '1', AMBIO_E2E_AGENTS: '1', AMBIO_AGY_FIXTURE_MODEL_LIST: modelFile },
+  })
+  try {
+    const page = await app.firstWindow()
+    await page.waitForURL(/e2e=1/)
+    await page.setViewportSize({ width: 1300, height: 960 })
+    await skipAgentGuides(page)
+    const settings = page.getByRole('dialog', { name: 'Settings', exact: true })
+    const openTeams = async () => {
+      await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Comma' : 'Control+Comma')
+      await settings.getByRole('navigation', { name: 'Settings sections' }).getByRole('button', { name: 'Teams', exact: true }).click()
+    }
+    await openTeams()
+    await settings.getByRole('button', { name: 'New team', exact: true }).click()
+    const leadClient = settings.getByRole('combobox', { name: 'Client for Lead' })
+    await leadClient.click()
+    await page.getByRole('listbox', { name: 'Client for Lead' }).getByRole('option', { name: 'Antigravity CLI' }).click()
+    const lead = settings.getByRole('combobox', { name: 'Model for Lead' })
+    const leadModels = page.getByRole('listbox', { name: 'Model for Lead' })
+    await lead.click()
+    await expect(leadModels.getByRole('option')).toHaveText(['Default model'])
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not read Antigravity' })).toBeVisible({ timeout: 20_000 })
+    await page.keyboard.press('Escape')
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
+
+    await page.getByRole('button', { name: /^Message agent/ }).click()
+    const panel = page.getByRole('complementary', { name: 'Agent inbox' })
+    await agentMenu(panel).choose('antigravity-cli')
+    const setup = agentSetup(panel)
+    await setup.openModels()
+    fs.writeFileSync(modelFile, 'first-update\tFirst Update\n')
+    await setup.panel.getByRole('button', { name: 'Refresh models', exact: true }).click()
+    await expect(setup.models.getByRole('menuitemradio', { name: 'First Update' })).toBeVisible({ timeout: 20_000 })
+    await setup.close()
+
+    await openTeams()
+    await lead.click()
+    await leadModels.getByRole('option', { name: 'First Update' }).click()
+    await lead.click()
+    const refresh = page.getByRole('button', { name: 'Refresh models', exact: true })
+    await lead.press('Tab')
+    await expect(refresh).toBeFocused()
+    fs.writeFileSync(modelFile, '')
+    await refresh.press('Enter')
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not read Antigravity' })).toBeVisible({ timeout: 20_000 })
+    await expect(leadModels.getByRole('option', { name: 'First Update' })).toHaveAttribute('aria-selected', 'true')
+    fs.writeFileSync(modelFile, 'first-update\tFirst Update\nsecond-update\tSecond Update\n')
+    await refresh.press('Enter')
+    await expect(leadModels.getByRole('option', { name: 'Second Update' })).toBeVisible({ timeout: 20_000 })
+    await expect(leadModels.getByRole('option', { name: 'First Update' })).toHaveAttribute('aria-selected', 'true')
+    await refresh.press('Escape')
+    await expect(lead).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(settings).toBeHidden()
+    await setup.openModels()
+    await expect(setup.models.getByRole('menuitemradio', { name: 'Second Update' })).toBeVisible()
   } finally {
     await app.close()
     fs.rmSync(home, { recursive: true, force: true })

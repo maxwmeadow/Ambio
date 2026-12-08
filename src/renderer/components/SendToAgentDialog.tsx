@@ -15,7 +15,7 @@ import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { InboxSheetPicker } from './InboxSheetPicker'
 import { AgentMessageContent } from './AgentMessageContent'
 import { agentTurnDetails } from './AgentTurnDetails'
-import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery } from './AgentDelivery'
+import { AgentDeliveryDestination, DeliveryReadiness, deliveryAction, runWorking, useAgentDelivery, useAgentToolSetup } from './AgentDelivery'
 import { AgentRunTurn, FileStepFocusContext } from './AgentTurn'
 import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { ambioRunWindows, outsideActivity, turnActions } from './outsideAgentActivity'
@@ -32,7 +32,7 @@ import { rememberedAccess, useAgentAccess } from './AgentAccess'
 import { decideAgentPermission, refreshAgentPermissions, useAgentPermissionStore, type AgentPermissionRequest, type AgentQuestion } from '../store/agentPermissionStore'
 import { WorkOrderCodeChecks } from './WorkOrderCodeChecks'
 import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
-import { openModelServices, openTeamSettings } from '../modelServiceNavigation'
+import { openAgentSettings, openModelServices, openTeamSettings } from '../modelServiceNavigation'
 import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
 import { useConversationTitles } from '../store/conversationTitles'
@@ -41,7 +41,7 @@ import { ConversationClientIcon, conversationClients } from './ConversationClien
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
 import { AttachmentThumbnail, ImageLightbox } from './AttachmentImage'
 import { UsagePanel } from './UsagePanel'
-import { AMBIO_COMMANDS, commandCall, matchCommands, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
+import { AMBIO_COMMANDS, commandCall, commandConnection, commandInput, commandToken, matchCommands, nativeMaintenance, typedCommand, type AgentCommand, type AmbioCommandName } from '../../shared/agentCommands'
 import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
 import { useAgentSessionStore } from '../store/agentSessionStore'
@@ -159,7 +159,9 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   // /usage (the chosen agent) or /usage-all (every agent): plan limits.
   const [usageOpen, setUsageOpen] = useState<'current' | 'all' | null>(null)
   // The chosen agent's own commands (electron/agentCommands.ts).
-  const [agentCommands, setAgentCommands] = useState<AgentCommand[]>([])
+  const [commandCatalog, setCommandCatalog] = useState<{ key: string; commands: AgentCommand[]; state: 'loading' | 'ready' | 'failed' }>()
+  const [commandRefresh, refreshCommands] = useState(0)
+  const lastCommandRefresh = useRef(0)
   // Files being dragged over the message box.
   const [dropping, setDropping] = useState(false)
   // An attached image shown large.
@@ -417,6 +419,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   const chatProvider = chat.providers.find(item => item.id === selectedConnectionId)
   const chatKeyMissing = !!chatProvider && !chatProvider.hasKey && !/^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:|\/|$)/.test(chatProvider.baseUrl)
   const chatUnavailable = toChat && (!chatProvider || chatKeyMissing)
+  const toolSetup = useAgentToolSetup(runHost?.available ? runHost.id : undefined, graph.rootPath, isOpen && !tutorial)
   const readiness: DeliveryReadinessResult = toChat && !chatProvider
     ? chatCurrent
       ? { tone: 'blocked', text: 'This conversation’s connection is unavailable.', fix: 'connections' }
@@ -424,10 +427,12 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         ? { tone: 'blocked', text: 'Choose a connection for Ambio chat.' }
         : { tone: 'blocked', text: 'Connect a model service to use Ambio chat.', fix: 'connections' }
     : deliveryReadiness({
-      hostId, hosts: delivery.hosts, installedIds: delivery.installedIds, configuredIds: delivery.configuredIds,
+      hostId, hosts: delivery.hosts, toolSetup,
       chat: toChat && chatProvider ? { service: chatProvider.name, auth: chatProvider.auth, keyMissing: chatKeyMissing } : undefined,
     })
   const manageChatConnections = () => openModelServices(chatProvider?.auth)
+  const fixReadiness = readiness.fix === 'connections' ? manageChatConnections
+    : runHost ? () => openAgentSettings(runHost.id) : onManageConnections
   const chatGPTCount = chat.providers.filter(item => item.auth === 'chatgpt').length
   // The model menu offers what the agent this message goes to can use.
   const conversationRun = threadRuns.find(run => run.hostId === runHost?.id)
@@ -444,22 +449,44 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     currentThinking: (toChat ? chatCurrent?.thinking : conversationRun?.thinking) ?? teamLeader?.thinking,
     context: `${graph.workspaceId}:${currentThreadId ?? 'new'}${chosenTeam ? `:${chosenTeam.id}` : ''}`,
   })
+  const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
+  const commandTransport = antigravityRoute ?? conversationRun?.transport
+  const chatCommandsEnabled = toChat && !chatUnavailable && !chosenTeam && !ledSession && !taskHere && !planNext
+  const commandHost = toChat ? AMBIO_CHAT_CLIENT : runHost?.id
+  const commandIntent = !!editingQueued || /^\s*\/[\w:.-]*(?:\s|$)/.test(note) || commandHost === 'codex' && /^\s*\$[\w:.-]*(?:\s|$)/.test(note)
+  const connection = toChat ? chatCommandsEnabled ? 'chat' : undefined
+    : commandHost ? commandConnection(commandHost, { codexTransport: selectedCodexTransport, transport: commandTransport }) : undefined
+  const hasCommandSession = !!conversationRun?.sessionId
+  const commandKey = JSON.stringify([graph.workspaceId, currentThreadId, commandHost, connection, conversationRun?.rootPath, conversationRun?.sessionId])
+  const currentCatalog = commandCatalog?.key === commandKey ? commandCatalog : undefined
+  const agentCommands = currentCatalog?.commands ?? nativeMaintenance(connection, hasCommandSession)
+  const commandState = currentCatalog?.state ?? 'loading'
   useEffect(() => {
-    setAgentCommands([])
-    if (tutorial || !isOpen || !runHost) return
+    if (tutorial || !isOpen || !commandHost || !connection || !commandIntent) return
     let active = true
     let requested = 0
-    const load = () => {
+    const load = (refresh = false) => {
       const request = ++requested
-      void window.ambio.listAgentCommands(graph.workspaceId, runHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
+      setCommandCatalog(current => ({ key: commandKey, commands: current?.key === commandKey ? current.commands : nativeMaintenance(connection, hasCommandSession), state: 'loading' }))
+      const lookup = connection === 'chat' ? window.ambio.listChatCommands(graph.workspaceId) : window.ambio.listAgentCommands(graph.workspaceId, commandHost, {
+        threadId: currentThreadId ?? undefined, codexTransport: selectedCodexTransport, transport: commandTransport, refresh,
+      })
+      void lookup.then(commands => {
+        if (active && request === requested) setCommandCatalog({ key: commandKey, commands, state: 'ready' })
+      }, () => {
+        if (active && request === requested) setCommandCatalog(current => ({ key: commandKey, commands: current?.commands ?? [], state: 'failed' }))
+      })
     }
-    // An agent's commands come with its catalog (Antigravity's), so read them again when its models change.
-    const unsubscribe = window.ambio.onAgentModelsChanged(changed => { if (changed === runHost.id) load() })
-    load()
-    return () => { active = false; unsubscribe?.() }
-  }, [isOpen, graph.workspaceId, runHost?.id])
+    // An agent's commands can come with its model catalog (Antigravity's), so read them again when its models change.
+    const unsubscribe = window.ambio.onAgentModelsChanged(changed => { if (changed === commandHost) load() })
+    const unsubscribeCommands = window.ambio.onAgentCommandsChanged(scope => {
+      if (scope.workspaceId === graph.workspaceId && scope.hostId === commandHost && scope.threadId === currentThreadId) load()
+    })
+    load(lastCommandRefresh.current !== commandRefresh)
+    lastCommandRefresh.current = commandRefresh
+    return () => { active = false; unsubscribe?.(); unsubscribeCommands() }
+  }, [tutorial, isOpen, graph.workspaceId, currentThreadId, commandHost, connection, commandTransport, selectedCodexTransport, commandKey, commandRefresh, commandIntent, hasCommandSession])
   // Exec Codex and Antigravity's print route run with full access and offer no choice.
-  const antigravityRoute = runHost?.id === 'antigravity-cli' ? conversationTransport ?? agentModel.options.find(option => option.id === agentModel.value)?.transport ?? 'print' : undefined
   const agentAccess = useAgentAccess(runHost, (runHost?.id === 'codex' && selectedCodexTransport === 'exec') || antigravityRoute === 'print' ? [] : undefined)
   // A worktree of its own is decided by a conversation's first turn (later
   // turns stay where it started), and only for an agent Ambio starts.
@@ -596,19 +623,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     conversationId: chatCurrent?.id ?? null, providerId: chatProvider?.id ?? '', text: note.trim(), plan: planNext,
     selection: outgoing, sheetId: attachedSheetId, codeFitFileIds, model: (chosenTeam && !chatCurrent ? teamLeader?.model : agentModel.value) || undefined,
     thinking: (chosenTeam && !chatCurrent ? teamLeader?.thinking : agentModel.thinking) || undefined,
+    command: chatCommandsEnabled ? commandCall(note, agentCommands, AMBIO_CHAT_CLIENT)?.name : undefined,
     ...(chosenTeam && !chatCurrent ? { team: chosenTeam.id, teamAccess: teamAccess() } : {}),
   })
-  const deliveryText = (text: string, plan: boolean, codexTransport?: DeliveryTurnDraft['codexTransport']) => {
+  const deliveryText = (text: string, plan: boolean, hostId?: string) => {
+    const command = hostId && hostId === commandHost && connection ? commandCall(text, agentCommands, hostId) ?? undefined : undefined
     // Codex's /review reads and reports; it is never a /plan turn, and Codex runs it read-only.
-    const codexReview = codexTransport === 'app-server' && text === '/review'
-    const note = codexReview ? 'Review the current uncommitted changes. Report actionable findings without editing files.' : text
-    return { note, plan: plan && !codexReview, codexReview, command: codexReview ? undefined : commandCall(text, agentCommands) ?? undefined }
+    const review = hostId === 'codex' && command?.name === 'review' && !command.path
+    return { note: text, plan: plan && !review, codexReview: undefined, command }
   }
   const deliveryDraft = (text: string, active = false): DeliveryTurnDraft => {
     const id = crypto.randomUUID()
     const hostId = active ? openRun?.hostId : runHost?.id
     const transport = hostId === 'codex' ? active ? openRun?.codexTransport ?? 'exec' : selectedCodexTransport : undefined
-    return { id, ...deliveryText(text, planNext, transport), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
+    return { id, ...deliveryText(text, planNext, hostId), selection: outgoing, sheetId: attachedSheetId, hostId, codeFitFileIds, threadId: currentThreadId ?? id,
       model: (active && hostId !== runHost?.id ? openRun?.model : chosenTeam && !current ? teamLeader?.model : agentModel.value) || undefined,
       thinking: active && hostId !== runHost?.id ? openRun?.thinking : chosenTeam && !current ? teamLeader?.thinking : agentModel.thinking,
       where: active ? 'here' : where, access: hostId && hostId !== runHost?.id ? rememberedAccess(hostId) : agentAccess.value,
@@ -672,9 +700,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     finally { setStopping(false) }
   }
   const canSteerInline = (item: QueuedAgentMessage) => item.kind === 'delivery' && openRun?.state === 'running' && openRun.hostId === item.draft.hostId && !!openRun.canSteer &&
-    !item.draft.selection.length && !item.draft.sheetId && !item.draft.codeFitFileIds?.length && !item.draft.codexReview && !item.draft.note.startsWith('/')
+    !item.draft.selection.length && !item.draft.sheetId && !item.draft.codeFitFileIds?.length && !item.draft.command && !item.draft.codexReview
+  const queuedCommand = (item: QueuedAgentMessage) => !!item.draft.command || item.kind === 'delivery' && !!item.draft.codexReview
+  const sendNextOnly = (item: QueuedAgentMessage) => queuedCommand(item) || !!(openRun?.command && !openRun.canSteer)
   const steerQueued = async (item: QueuedAgentMessage) => {
     if (!inProgress || sendLock.current || queueLock.current || stopping || chat.busy || delivery.busy) return
+    if (sendNextOnly(item)) {
+      changeQueue(items => {
+        const ordered = items.filter(queued => queued.id !== item.id)
+        const next = ordered.findIndex(queued => queued.threadId === item.threadId && !queued.started)
+        ordered.splice(next < 0 ? ordered.length : next, 0, item)
+        return ordered
+      })
+      return
+    }
     sendLock.current = true; setSending(true); setDispatching(item.id); setError(null)
     try {
       if (item.kind === 'delivery' && openRun && canSteerInline(item)) {
@@ -769,22 +808,22 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
   }
   // The / menu (src/shared/agentCommands.ts): Ambio's own commands act here; the
   // agent's go with the message and run before the request.
-  const typed = caseTarget ? null : typedCommand(note)
-  // An agent's command with the name of one of Ambio's is left out: Ambio's
-  // /plan already uses the agent's own plan mode, and two of one name confuse.
-  const agentOwn = agentCommands.filter(command => !AMBIO_COMMANDS.some(ambio => ambio.name === command.name))
-  const agentMenu: AgentCommand[] = runHost?.id === 'codex' ? [{ name: 'review', description: 'Review the uncommitted changes with Codex' }, ...agentOwn] : agentOwn
+  const skillsOnly = commandHost === 'codex' && note.startsWith('$')
+  const typed = caseTarget ? null : typedCommand(skillsOnly ? `/${note.slice(1)}` : note)
+  const agentMenu = (connection ? agentCommands : []).filter(command => !skillsOnly || !!command.path)
+    .map(command => ({ ...command, token: commandToken(command, commandHost) }))
   const rowsBy = (by: 'name' | 'description') => typed === null ? [] : [
-    ...matchCommands(typed, AMBIO_COMMANDS.filter(command => command.name !== 'worktree' || worktreeOffered), by).map(command => ({ ...command, ambio: true })),
-    ...matchCommands(typed, agentMenu, by).map(command => ({ ...command, ambio: false })),
+    ...(skillsOnly ? [] : matchCommands(typed, AMBIO_COMMANDS.filter(command => command.name !== 'worktree' || worktreeOffered), by)
+      .map(command => ({ ...command, ambio: true, token: `/${command.name}`, inputHint: undefined }))),
+    ...matchCommands(typed, agentMenu.map(command => ({ ...command, name: command.token.slice(1) })), by).map(command => ({ ...command, ambio: false })),
   ]
   // Names first, in every group; descriptions only when no name matches.
   const byName = rowsBy('name')
   const commandRows = byName.length ? byName : rowsBy('description')
-  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && commandRows.length > 0
+  const commandsOpen = typed !== null && !dictation.phase && !commandsDismissed && (commandRows.length > 0 || !!connection)
   const chooseCommand = (row: typeof commandRows[number]) => {
     setCommandIndex(0)
-    if (!row.ambio) { setNote(`/${row.name} `); textarea.current?.focus(); return }
+    if (!row.ambio) { setNote(`${row.token} `); textarea.current?.focus(); return }
     setNote('')
     const name = row.name as AmbioCommandName
     if (name === 'plan') { setPlanNext(true); setWorktreeNext(false) }
@@ -797,6 +836,24 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     textarea.current?.focus()
   }
   const copy = (text: string, id: string) => { void navigator.clipboard.writeText(text).then(() => setCopied(id), () => setError('Clipboard unavailable. Select the visible work order ID and tell your agent to call get_inbox with that messageId.')) }
+  const commandError = (text: string, hostId?: string) => {
+    const parsed = commandInput(text)
+    if (!parsed || parsed.prefix === '$' && hostId !== 'codex') return null
+    const command = deliveryText(text, planNext, hostId).command
+    if (!command) return connection && commandState === 'loading'
+      ? 'Commands are loading. Your draft is kept.'
+      : `${parsed.prefix}${parsed.name} is unavailable on this connection. Type / to see the available commands.`
+    if (hostId === AMBIO_CHAT_CLIENT) {
+      if (outgoing.length || attachedSheetId || codeFitFileIds.length) return 'Remove attachments before sending this command.'
+      return /[!@]/.test(parsed.args + parsed.remainder) ? 'This command takes plain text arguments. Remove file and shell references.' : null
+    }
+    const maintenance = (hostId === 'codex' || hostId === 'muse') && !command.path && ['review', 'compact'].includes(command.name)
+    if (maintenance && (command.args || parsed.remainder)) return 'Send this command on its own. Send any instructions in a separate message.'
+    if (command.standalone && !command.path && (outgoing.length || attachedSheetId || codeFitFileIds.length)) {
+      return maintenance ? 'Remove attachments before sending this command.' : 'Add instructions on a new line to send attachments after this command.'
+    }
+    return null
+  }
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     if (tutorial) { tutorialChat.send(); return }
@@ -816,6 +873,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     }
     if (sendLock.current || queueLock.current || stopping || !hasDraft || chatUnavailable || effectiveSelection.length > 100) return
     if (!retry.current && attachedSheetId && !attachedSheet) { setError('This attached sheet is no longer available. Remove it before sending.'); return }
+    if (!retry.current) {
+      const parsed = commandInput(note)
+      const action = parsed?.prefix === '/' && AMBIO_COMMANDS.find(command => command.name === parsed.name)
+      if (action && parsed) {
+        if (action.name === 'worktree' && !worktreeOffered) { setError('Choose a new Build conversation to start in a worktree.'); return }
+        const instruction = [parsed.args, parsed.remainder].filter(Boolean).join('\n')
+        if (instruction && action.name !== 'plan' && action.name !== 'worktree') { setError(`Send /${action.name} on its own.`); return }
+        chooseCommand({ ...action, ambio: true, token: `/${action.name}`, inputHint: undefined })
+        if (instruction) setNote(instruction)
+        return
+      }
+      const problem = commandError(note, toChat ? AMBIO_CHAT_CLIENT : inProgress ? openRun?.hostId : runHost?.id)
+      if (problem) { setError(problem); return }
+    }
     if (inProgress && currentThreadId) {
       const draft = !toChat && openRun ? deliveryDraft(note.trim(), true) : undefined
       const item: QueuedAgentMessage = draft && openRun
@@ -937,7 +1008,13 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
             if (message.reply || run || opening) return <AgentRunTurn run={run} hosts={delivery.hosts} events={events} reply={message.reply} details={details}
               opening={opening && { hostId: opening.hostId, startedAt: opening.message.createdAt }}
               onCopy={message.reply ? () => copy(message.reply!.body, message.id) : undefined} copied={copied === message.id}
-              onRetry={unanswered && run && !runWorking(run) ? () => { void delivery.deliver(message.id, run.hostId, agentModel.value || undefined, 'here', run.hostId === runHost?.id ? { thinking: agentModel.thinking, access: agentAccess.value, ...(commandCall(turnRequest(message).text, agentCommands) ? { command: commandCall(turnRequest(message).text, agentCommands)! } : {}) } : undefined) } : undefined} />
+              onRetry={unanswered && run && !runWorking(run) ? () => {
+                const legacyReview = run.command?.name === 'review' && !commandInput(message.note) && run.hostId === 'codex'
+                void delivery.deliver(message.id, run.hostId, run.model, 'here', {
+                  thinking: run.thinking, access: run.hostId === runHost?.id ? agentAccess.value : rememberedAccess(run.hostId), codexTransport: run.codexTransport,
+                  ...(legacyReview ? { codexReview: true } : run.command ? { command: run.command } : {}),
+                })
+              } : undefined} />
             // No run here: held for an agent elsewhere (another window), or taken by none, when the chosen agent can take it now.
             const held = message.status === 'delivered' && (message.leaseExpiresAt ?? 0) > Date.now()
             return unanswered && <div className="ambio-inbox__turn-status" data-state={held ? 'waiting' : 'ended'} role="status">
@@ -961,10 +1038,13 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
               {editingQueued === item.id ? <form onSubmit={event => {
                 event.preventDefault()
                 const next = String(new FormData(event.currentTarget).get('message') ?? '').trim()
+                const problem = next !== text ? commandError(next, item.kind === 'delivery' ? item.draft.hostId : AMBIO_CHAT_CLIENT) : null
+                if (problem) { setError(problem); return }
+                if (next === text) { setEditingQueued(null); return }
                 if (!next || !changeQueue(items => items.map(queued => {
                   if (queued.id !== item.id) return queued
-                  if (queued.kind === 'chat') return { ...queued, draft: { ...queued.draft, text: next } }
-                  return { ...queued, draft: { ...queued.draft, ...deliveryText(next, queued.plan, queued.draft.codexTransport) } }
+                  if (queued.kind === 'chat') return { ...queued, draft: { ...queued.draft, text: next, command: commandCall(next, agentCommands, AMBIO_CHAT_CLIENT)?.name } }
+                  return { ...queued, draft: { ...queued.draft, ...deliveryText(next, queued.plan, queued.draft.hostId) } }
                 }))) return
                 setEditingQueued(null)
               }}>
@@ -975,7 +1055,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
                 {dispatching !== item.id && item.error && <small className="ambio-inbox__queue-error">{item.error}</small>}
                 {dispatching !== item.id && <div className="ambio-inbox__queue-actions">
                   {inProgress && !item.error && !item.started && <button type="button" className="ambio-inbox__queue-steer" disabled={locked || !!delivery.busy}
-                    onClick={() => { void steerQueued(item) }} title={canSteerInline(item) ? 'Send into the current turn' : 'Stop this turn and send the follow-up now'}>Steer now</button>}
+                    onClick={() => { void steerQueued(item) }} title={sendNextOnly(item) ? 'Run after the active turn finishes' : canSteerInline(item) ? 'Send into the current turn' : 'Stop this turn and send the follow-up now'}>{sendNextOnly(item) ? 'Send next' : 'Steer now'}</button>}
                   {item.error ? <button type="button" onClick={() => changeQueue(items => items.map(queued => queued.id === item.id ? { ...queued, error: undefined } : queued))}>Retry</button>
                     : !item.started && <button type="button" onClick={() => { if (queueLock.current !== item.id) setEditingQueued(item.id) }}>Edit</button>}
                   <button type="button" aria-label="Remove queued message" title="Remove queued message" onClick={() => { if (queueLock.current !== item.id) changeQueue(items => items.filter(queued => queued.id !== item.id)) }}><InboxIcon name="close" size={13} /></button>
@@ -1001,7 +1081,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
     {viewing && <ImageLightbox images={viewing.images} start={viewing.start} onClose={() => setViewing(null)} />}
     <div className="ambio-inbox__bottom">
       {!tutorial && !caseTarget && readiness.tone !== 'ready' && readiness.tone !== 'neutral' &&
-        <DeliveryReadiness onFix={readiness.fix === 'connections' ? manageChatConnections : onManageConnections} readiness={readiness} />}
+        <DeliveryReadiness onFix={fixReadiness} readiness={readiness} />}
       {!tutorial && !caseTarget && effectiveSheetId && attachedSheet && <SheetComparison key={effectiveSheetId} workspaceId={graph.workspaceId} sheetId={effectiveSheetId} />}
       <form className="ambio-inbox__compose" onSubmit={submit} data-dropping={dropping || undefined} onKeyDownCapture={event => {
         if (event.key !== 'Escape' || !dictationPhase) return
@@ -1045,14 +1125,14 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           }}
           maxLength={NOTE_LIMIT} rows={2} placeholder={waitingForTranscript ? 'Transcribing…' : caseTarget ? (caseAvailable ? 'A question, correction or hint for this investigation…' : 'Your draft is preserved. Return to conversation to continue.') : inProgress ? 'Write a follow-up…' : shown.length || chat.snapshot?.messages.length ? 'Reply, or ask for the next step…' : 'Describe a change or ask a question…'} onKeyDown={event => {
           if (dictationPhase || event.nativeEvent.isComposing || event.keyCode === 229) return
-          if (commandsOpen) {
+          if (commandsOpen && event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setCommandsDismissed(true); return }
+          if (commandsOpen && commandRows.length) {
             if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
               event.preventDefault()
               setCommandIndex(index => (Math.min(index, commandRows.length - 1) + (event.key === 'ArrowDown' ? 1 : -1) + commandRows.length) % commandRows.length)
               return
             }
-            if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); chooseCommand(commandRows[Math.min(commandIndex, commandRows.length - 1)]); return }
-            if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); setCommandsDismissed(true); return }
+            if (event.key === 'Enter' && !event.shiftKey || event.key === 'Tab' && !event.shiftKey) { event.preventDefault(); chooseCommand(commandRows[Math.min(commandIndex, commandRows.length - 1)]); return }
           }
           if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); event.currentTarget.form?.requestSubmit() }
           if (!caseTarget && event.key === '@' && (event.currentTarget.selectionStart === 0 || /\s/.test(note[event.currentTarget.selectionStart - 1]))) { event.preventDefault(); setPickerOpen(true) }
@@ -1073,15 +1153,20 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
           {commandsOpen && <div ref={commandsArea} className="ambio-inbox__picker ambio-inbox__commands" role="listbox" aria-label="Commands">
             {commandRows.map((row, index) => <div key={`${row.ambio ? 'ambio' : 'agent'}:${row.name}`} role="presentation">
               {(index === 0 || commandRows[index - 1].ambio !== row.ambio) && <div className="ambio-inbox__picker-label" role="presentation">
-                <span>{row.ambio ? 'Ambio' : runHost?.label ?? 'Agent'}</span>
+                <span>{row.ambio ? 'Ambio' : toChat ? 'Ambio chat' : runHost?.label ?? 'Agent'}</span>
                 {index === 0 && <button type="button" className="ambio-inbox__icon" style={{ color: '#e9efe8', padding: 0, width: 14, height: 14, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }} aria-label="Close commands" title="Close commands (Esc)" onClick={() => { setCommandsDismissed(true); textarea.current?.focus() }}><InboxIcon name="close" size={11} /></button>}
               </div>}
               <button type="button" role="option" aria-selected={index === Math.min(commandIndex, commandRows.length - 1)} tabIndex={-1}
                 onMouseMove={() => { if (commandIndex !== index) setCommandIndex(index) }} onMouseDown={event => event.preventDefault()} onClick={() => chooseCommand(row)}>
-                <span className="ambio-inbox__command-name">/{row.name}</span>
-                <span><small>{row.description}</small></span>
+                <span className="ambio-inbox__command-name">{row.token}</span>
+                <span><small>{[row.description, row.inputHint].filter(Boolean).join(' — ')}</small></span>
               </button>
             </div>)}
+            {connection && <div className="ambio-inbox__command-catalog" role="presentation">
+              <span role="status">{commandState === 'loading' ? 'Loading commands…' : commandState === 'failed' ? 'Could not load commands' : !agentMenu.length ? 'No commands available for this connection' : ''}</span>
+              <button type="button" disabled={commandState === 'loading'} onClick={() => refreshCommands(value => value + 1)}>Refresh commands</button>
+            </div>}
+            {!connection && commandHost && <div className="ambio-inbox__command-catalog" role="status">This connection offers Ambio commands.</div>}
           </div>}
           {pickerOpen && <InboxSheetPicker sheets={sheet.sheets} attachedId={effectiveSheetId} attachedRefs={outgoing} onClose={dismissPicker} onSelect={id => { attachSheet(id); dismissPicker() }}
             onAttach={reference => { setExcluded(current => current.filter(item => item !== reference)); setAttachedCode(current => [...new Set([...current, reference])]); dismissPicker() }}

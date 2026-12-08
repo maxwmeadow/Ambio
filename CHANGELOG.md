@@ -49,6 +49,20 @@ in the app as "What's New" after updating, so write it for users.
 - Settings, Devices prepares for the Ambio phone app: turn on remote access
   (over Tailscale only), pair a phone by QR code, and choose which projects it
   may use and the most an agent it starts may do.
+- Message Agent shows slash commands for the current client and connection,
+  with live updates and a refresh action. Standalone commands run once.
+  **Send next** queues a command without interrupting the active turn.
+- Codex runs `/review` directly and offers `/compact` in ongoing App Server
+  conversations. Browse Codex skills with `$`. Muse also offers native
+  `/compact`, and Ambio chat can run direct commands from its bundled agent.
+- Set up Ambio’s tools for Antigravity and Cursor directly from their CLI
+  cards in Settings. The conversation warning opens the right card and
+  clears as soon as Message Agent sees the registration.
+- Teams and the Message Agent sidebar share the same model lists, so a
+  refresh in either picker updates both.
+- Settings → Teams lets you create custom roles and edit preset roles. Each
+  role's message guides the lead, its assigned agent and its backups. The
+  lead and backup leads can also have their own message.
 - Files an agent creates and places in a system now show up in that system
   right away, instead of waiting in Unsorted until you reload.
 - After the tour, Ambio says once that this is a pre-1.0 preview, with links

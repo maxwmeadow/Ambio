@@ -92,7 +92,7 @@ export function TeamTaskCard({ session, task, names, hosts, runs, events, replyO
       <button type="button" className="ambio-team__task-toggle" aria-expanded={open} aria-controls={body} title={doing ? names(doing) : undefined} onClick={() => setOpen(!open)}>
         <Chevron expanded={open} size={10} />
         {doing && <TurnLogo clientId={doing.client} className="ambio-team__logo" />}
-        <span className="ambio-team__role">{task.roleName}</span>
+        <span className="ambio-team__role" title={task.roleName}>{task.roleName}</span>
         <strong>{task.title}</strong>
         {/* Working, the row says what the agent is doing and for how long, and its edge moves; done, a tick and the time it took. */}
         <span className="ambio-team__state" data-state={task.state} role="status" aria-label={taskStateText(task)} title={taskStateText(task)}>

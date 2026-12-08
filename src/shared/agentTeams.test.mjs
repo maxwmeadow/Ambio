@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import {
-  AMBIO_CHAT_CLIENT, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamClientIds, teamIdOf, teamLead, validateTeam, wakeTaskIds,
+  AMBIO_CHAT_CLIENT, TEAM_LIMITS, handoffWords, isTeamChoice, isTeamWake, newTeam, sessionLedBy, taskPlaces, teamClientIds, teamIdOf, teamLead, validateTeam, wakeTaskIds,
 } from './agentTeams.ts'
 
 const clients = new Set(['claude-code', 'codex', 'antigravity-cli', AMBIO_CHAT_CLIENT])
@@ -17,6 +17,22 @@ test('a new team starts valid once named, with the lead doing the first role', (
   assert.match(validateTeam(team, clients), /connection/)
   team.lead[0] = { client: 'gemini-cli' }
   assert.match(validateTeam(team, clients), /agent Ambio can run/)
+})
+
+test('editable role names are unique and team messages have a length limit', () => {
+  const team = newTeam('t1', 5, { client: 'claude-code' })
+  team.name = 'Migration team'
+  const role = { ...team.roles[0], id: 'custom-1', name: ' executor ' }
+  team.roles.push(role)
+  assert.match(validateTeam(team, clients), /different name/)
+  role.name = 'Migration Reviewer (SQL)'
+  role.purpose = 'x'.repeat(TEAM_LIMITS.message + 1)
+  assert.match(validateTeam(team, clients), /message.*Migration Reviewer/)
+  role.purpose = 'Check the schema.\nReport risks.'
+  team.leadInstructions = 'x'.repeat(TEAM_LIMITS.message + 1)
+  assert.match(validateTeam(team, clients), /lead message/)
+  team.leadInstructions = 'Check every report.'
+  assert.equal(validateTeam(team, clients), undefined)
 })
 
 test('a team choice names its team, and a conversation starts on its first lead that can run', () => {
@@ -51,7 +67,7 @@ test('a finished task sits above the lead’s reply to the results that report i
 })
 
 test('a wake message is known by how it starts, and names its tasks', () => {
-  const text = 'Results from your team.\n\n### Add login (Executor, task t1)\nDone by Codex.\n\n### Review it (Reviewer, task t2)\nDone.'
+  const text = 'Results from your team.\n\n### Add login (Executor, task t1)\nDone by Codex.\n\n### Review it (Migration Reviewer (SQL), task t2)\nDone.'
   assert.equal(isTeamWake(text), true)
   assert.equal(isTeamWake('An update from your team.\n\nThe executor is out of usage.'), true)
   assert.equal(isTeamWake('Results from the tests are in'), false)

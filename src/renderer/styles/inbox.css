@@ -802,6 +802,9 @@
 .ambio-inbox__commands [role='option'] small { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font: 10.5px var(--font-ui, sans-serif); color: #4f5f58; }
 .ambio-inbox__commands { max-height: min(320px, 46vh); overflow-y: auto; }
 .ambio-inbox__commands .ambio-inbox__picker-label { position: sticky; top: 0; z-index: 1; }
+.ambio-inbox__command-catalog { position: sticky; bottom: 0; z-index: 1; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 3px 10px; border-top: 1px solid #bec8bf; background: #eeede5; color: #4f5f58; font-size: 11px; }
+.ambio-inbox__commands .ambio-inbox__command-catalog button { margin-left: auto; min-height: 22px; padding: 2px 0; color: #254e46; font: inherit; text-decoration: underline; text-underline-offset: 2px; white-space: nowrap; }
+.ambio-inbox__commands .ambio-inbox__command-catalog button:disabled { opacity: .6; }
 
 /* /usage: each agent's plan limits, over the conversation. */
 .ambio-usage { position: absolute; z-index: 20; inset: 42px 12px auto 12px; max-height: calc(100% - 180px); overflow-y: auto; border: 1px solid #1d2925; background: #f0eee6; box-shadow: 3px 3px 0 rgba(7, 12, 11, .45), 0 18px 48px rgba(0, 0, 0, .3); }

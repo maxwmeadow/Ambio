@@ -82,6 +82,14 @@ test('real OpenCode: configured service, MCP, multi-turn history, approvals, rea
   await manager.send({ conversationId: conversation.id, text: 'follow-up-turn' })
   result = await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.filter(message => message.role === 'assistant').length >= 2)
   assert.equal(result.messages.filter(message => message.role === 'user').length, 2)
+  assert.ok((await manager.commands('fixture')).some(command => command.name === 'init'))
+  const nativeCall = { conversationId: conversation.id, text: '/init fixture-command-marker', command: 'init' }
+  await assert.rejects(manager.send({ ...nativeCall, plan: true }), /command or its arguments are unavailable/)
+  await manager.send(nativeCall)
+  await until(manager, conversation.id, value => value.conversation.state === 'idle' && value.messages.filter(message => message.role === 'assistant').length >= 3)
+  const nativeRequest = requests.find(request => JSON.stringify(request.messages).includes('fixture-command-marker'))
+  assert.match(JSON.stringify(nativeRequest.messages), /Create or update.*AGENTS\.md/)
+  assert.doesNotMatch(JSON.stringify(nativeRequest.messages), /\/init fixture-command-marker/)
   const acknowledged = await manager.create('fixture', profile.id)
   const originalCall = manager.call.bind(manager)
   manager.call = async (...args) => {

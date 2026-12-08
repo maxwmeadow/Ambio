@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ModelOption } from '../../shared/agentDelivery'
+import { refreshAgentModelCatalog, useAgentModelCatalogs } from '../store/agentModelCatalog'
 import { InboxIcon } from './InboxIcon'
 import { modelStorageKey, PREFERENCES_CHANGED, savePreferences, thinkingStorageKey } from '../agentPreferences'
 import { thinkingKey } from '../../shared/remote/preferences'
@@ -28,24 +29,6 @@ function rememberThinking(agent: string, model: string, level: string) {
   if (model) savePreferences({ thinking: { [thinkingKey(agent, model)]: level } })
 }
 
-// The main process owns the catalog cache (and its expiry). Here a picker only
-// shows the last list it saw at once while it asks again, and pickers opening
-// together share one request. `since` is when the list was announced as
-// changed: a request started before then may carry the old list, so it is not
-// shared (Antigravity answers with a partial list and announces the full one).
-const lastSeen = new Map<string, ModelOption[]>()
-const pending = new Map<string, { list: Promise<ModelOption[]>; started: number }>()
-function hostModels(hostId: string, since = 0): Promise<ModelOption[]> {
-  const shared = pending.get(hostId)
-  if (shared && shared.started >= since) return shared.list
-  const list = window.ambio?.agentModels ? window.ambio.agentModels(hostId) : Promise.resolve([])
-  const entry = { list, started: performance.now() }
-  pending.set(hostId, entry)
-  void list.then(found => { if (pending.get(hostId) === entry) lastSeen.set(hostId, found) }, () => {})
-    .finally(() => { if (pending.get(hostId) === entry) pending.delete(hostId) })
-  return list
-}
-
 export interface AgentModelChoice {
   options: ModelOption[]
   /** '' is the agent's own default, for an agent Ambio runs. */
@@ -68,11 +51,6 @@ export interface AgentModelChoice {
   setThinking?: (level: string) => void
 }
 
-function catalogError(error: unknown): string {
-  const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
-  return message || 'Could not refresh this agent’s models.'
-}
-
 export function useAgentModel({ key, hostId, chatOptions, current, context = '', currentThinking, catalogActive = true }: {
   /** What the choice is remembered under: a host ID, or chat:<service>. */
   key: string
@@ -87,11 +65,6 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   /** Only check Antigravity's catalog while this picker is in use. */
   catalogActive?: boolean
 }): AgentModelChoice {
-  const [found, setFound] = useState<ModelOption[]>([])
-  const [loading, setLoading] = useState(false)
-  const [refreshing, setRefreshing] = useState(false)
-  const [refreshError, setRefreshError] = useState('')
-  const [refreshed, setRefreshed] = useState(false)
   const [, setVersion] = useState(0)
   // A choice made in another window or on the phone shows here at once.
   useEffect(() => {
@@ -104,42 +77,10 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const identity = `${key}:${context}`
   const antigravity = hostId === 'antigravity-cli'
   const shouldLoad = !!hostId && (!antigravity || catalogActive)
-  useEffect(() => {
-    const seen = hostId ? lastSeen.get(hostId) : undefined
-    setFound(seen ?? [])
-    setLoading(shouldLoad && !seen)
-    setRefreshError('')
-    setRefreshed(false)
-    if (!hostId || !shouldLoad) return
-    let active = true
-    let requested = 0
-    const load = (since?: number) => {
-      const request = ++requested
-      void hostModels(hostId, since).then(list => {
-        if (active && request === requested) { setFound(list); setLoading(false); setRefreshError('') }
-      }, error => {
-        if (active && request === requested) { setLoading(false); setRefreshError(catalogError(error)) }
-      })
-    }
-    // A refresh from any picker, or Antigravity's catalog changing, reaches every picker for that agent.
-    const unsubscribe = window.ambio?.onAgentModelsChanged?.(changed => { if (changed === hostId) load(performance.now()) })
-    load()
-    return () => { active = false; unsubscribe?.() }
-  }, [hostId, shouldLoad])
-  const refresh = async () => {
-    if (!hostId) return
-    setRefreshing(true)
-    setRefreshError('')
-    setRefreshed(false)
-    try {
-      const list = await window.ambio.refreshAgentModels(hostId)
-      lastSeen.set(hostId, list)
-      setFound(list)
-      setRefreshed(true)
-    } catch (error) { setRefreshError(catalogError(error)) }
-    finally { setRefreshing(false) }
-  }
-  const options = chatOptions ?? found
+  const catalogs = useAgentModelCatalogs(hostId ? [hostId] : [], shouldLoad)
+  const catalog = hostId ? catalogs[hostId] : undefined
+  const loading = shouldLoad && typeof window.ambio?.agentModels === 'function' && (!catalog || !!catalog.loading)
+  const options = chatOptions ?? catalog?.options ?? []
   const saved = key ? rememberedModel(key) : null
   const normalize = (id: string | null | undefined) => options.find(option => option.id === id || option.aliases?.includes(id ?? ''))?.id
   const explicit = choice?.context === identity ? choice.value : undefined
@@ -153,7 +94,12 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? rememberedThinking(key, value) ?? aliasThinking ?? selected?.defaultThinking
   return {
     options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
-    ...(hostId ? { refresh, refreshing, refreshError, refreshed } : {}),
+    ...(hostId && typeof window.ambio?.refreshAgentModels === 'function' ? {
+      refresh: () => void refreshAgentModelCatalog(hostId),
+      refreshing: catalog?.refreshing,
+      refreshError: catalog?.error,
+      refreshed: catalog?.refreshed,
+    } : {}),
     set: model => { if (key) { rememberModel(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
     thinking: selected?.thinkingLevels?.some(level => level.id === thinking) ? thinking : selected?.defaultThinking,
     thinkingLevels: selected?.thinkingLevels,

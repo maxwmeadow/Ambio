@@ -540,6 +540,11 @@ ended) and result. Plan and reasoning: [AGENT_TEAMS_PLAN.md](AGENT_TEAMS_PLAN.md
   turn (`wakeText`) or a steer, and fails the lead over to a backup. It names
   no client: main implements `TeamHost` (start a turn, steer, stop, working,
   available, usage), so a new client in `CLI_CLIENTS` joins teams as is.
+- **Role messages**: Settings → Teams can add a custom role or edit a preset
+  role's name and message. The stored `purpose` appears in the lead's brief
+  and `team roles` result, and in each worker's initial or continuation
+  prompt. The optional `leadInstructions` goes in the brief for the lead and
+  backup leads. Both come from the conversation's saved team snapshot.
 - **Tool**: `team` (roles, delegate, status, send, cancel) is listed only by a
   lead's Ambio server. `TeamEndpoint` is loopback HTTP: a CLI lead's server
   gets a token for its session (`AMBIO_TEAM_URL`/`AMBIO_TEAM_TOKEN`, set by
@@ -1432,7 +1437,36 @@ order after the preceding turn settles. It runs while the project is open,
 including when its panel is hidden, and reloads the queue when the project reopens.
 Edits and removals are available until dispatch starts. CLI work-order and
 launch receipts and integrated chat's persisted request IDs prevent replay
-after a lost acknowledgement. Activity events may carry a stable `id`; a later event
+after a lost acknowledgement.
+
+Message Agent builds the slash picker for the selected client and connection.
+It derives the checkout and session from delivery receipts. ACP and Claude
+SDK session updates replace startup discovery for the same checkout and
+session, including an empty inventory. Antigravity can start with its model
+catalog's command list and refresh commands in the conversation's checkout.
+Codex discovers enabled skills through App Server and verifies the chosen
+skill path in that server before sending it. Type `$` to browse Codex skills.
+Ambio keeps `/plan` and its other composer actions under their own names.
+The picker uses `/agent:plan` when the CLI also advertises `/plan`.
+
+A command's first line contains its arguments. On ACP and Claude, text on
+subsequent lines becomes a follow-up after the native command succeeds.
+A standalone command sends only its native invocation. Codex review and
+Codex or Muse compaction run as native operations and complete before the
+queue advances. Queue entries save the command and its original client.
+**Send next** moves the entry ahead of later work without interrupting the
+active turn. An unavailable command keeps its draft or failed queue entry.
+Native operations never fall back to print, replay during team failover, or
+resume automatically after a usage limit. Cursor, Antigravity print and
+legacy Codex exec keep the Ambio composer actions.
+
+Integrated Ambio chat gets the bundled OpenCode inventory from `GET /command`
+and runs direct templates through the session command endpoint. The bridge
+keeps project OpenCode config isolated and filters templates and arguments
+that would invoke implicit shell or file substitution. This route uses the
+configured Ambio build agent and is offered in ordinary Build conversations.
+
+Activity events may carry a stable `id`. A later event
 with the same id replaces the earlier one when read. Codex uses it for its
 provider items, and text a driver reads as `partial` becomes one `live:N` item,
 saved at most every 250 ms as it grows and replaced in place by the whole
@@ -1576,6 +1610,22 @@ the following with a note in the run's raw log and the turn carries on.
 Mapping turns also send `MAPPING_PROGRESS` after the contract, asking the agent
 for a one-line progress message before each major step. Ambio chat keeps OpenCode's
 `reasoning` parts as a `reasoning` chat part, shown collapsed above the reply.
+
+**Required CLI setup** (`RUN_NEEDS_INSTALL`): Antigravity and Cursor read
+Ambio’s registration from their app’s MCP settings. Their CLI cards show
+the shared registration separately from sign-in and call the same installer
+as guided mapping. A blocked conversation links to the CLI card. While the
+composer is open, it reads the selected CLI's registration directly from the
+same check as the launch guard. It rechecks on changes reported by this Ambio
+instance, on window focus and every two seconds to pick up writes from other
+processes. This check uses project and profile settings and config overrides.
+
+**CLI model lists** (`electron/agentModels.ts`, renderer `store/agentModelCatalog.ts`):
+Main owns model discovery and cache expiry. Setup, Message Agent and Teams
+read the same renderer catalog by client ID. Refresh models asks main to run
+discovery again. Main publishes a change to every window, while the windows
+keep their last list visible during discovery. Ambio chat reads models from
+the selected connection.
 
 **Antigravity connections** (`antigravityTransport.ts`, `antigravityCatalog.ts`):
 Selecting the CLI or reopening the agent panel reads its saved catalog for the
