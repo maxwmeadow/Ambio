@@ -101,7 +101,26 @@ export class ConversationService {
 
   /** An engine's report about a turn it runs. Needs no receipt: ingest is the only caller. */
   report(report: EngineReport): CommittedChange[] {
-    return this.apply(report.conversationId, now => decideReport(this.decisionState(report.conversationId), report, now))
+    return this.reportAll([report])
+  }
+
+  /**
+   * Several reports in one transaction, each decided against the state the one
+   * before it left: ingesting a run's history commits once, not once per item.
+   */
+  reportAll(reports: readonly EngineReport[]): CommittedChange[] {
+    if (!reports.length) return []
+    const committed: CommittedChange[] = []
+    this.store.transaction(() => {
+      for (const report of reports) {
+        const now = this.now()
+        const decision = decideReport(this.reportState(report), report, now)
+        if (decision.error) continue
+        committed.push(...this.commit(decision.conversationId ?? report.conversationId, decision, now).committed)
+      }
+    })
+    this.announce(committed, false)
+    return committed
   }
 
   /** The effect worker's result for an effect: marks it and commits what follows, together. */
@@ -137,6 +156,15 @@ export class ConversationService {
       this.store.addEffect({ id: this.newId('effect'), lane: conversationId, kind: effect.kind, input: effect.input, idempotencyKey: effect.idempotencyKey, createdAt: now })
     }
     return { committed, queued: decision.effects.length > 0 }
+  }
+
+  /** The state a report is decided against, with the turn and item it names. */
+  private reportState(report: EngineReport): DecisionState | undefined {
+    const state = this.decisionState(report.conversationId)
+    if (!state || !('turnId' in report)) return state
+    const turn = this.store.turn(report.conversationId, report.turnId)
+    const item = report.kind === 'engine.item' && turn ? this.store.item(report.conversationId, report.turnId, report.item.id) : undefined
+    return { ...state, ...(turn ? { turn: { id: turn.id, ended: !!turn.ended } } : {}), ...(item ? { item } : {}) }
   }
 
   private decisionState(conversationId: string): DecisionState | undefined {

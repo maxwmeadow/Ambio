@@ -142,6 +142,8 @@ export interface DeliveryRun {
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
+  /** The access level the turn was started at, when the person chose one. */
+  access?: AgentAccess
   /** The run takes messages while it works (DeliveryRunner.steer). */
   canSteer?: boolean
   /** This run continued the session an earlier turn left behind. */

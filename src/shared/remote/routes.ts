@@ -4,7 +4,7 @@
  * A route not listed here is unqualified: it counts as full access, and a
  * device may start or answer it only with the full ceiling.
  */
-import type { AgentAccess, ModelOption } from '../agentDelivery.ts'
+import { CHAT_DELIVERY, type AgentAccess, type ModelOption } from '../agentDelivery.ts'
 import type { EffectiveCapability } from './changes.ts'
 
 export interface RouteCapabilities {
@@ -36,7 +36,17 @@ export const CAPABILITY_LIMITS: ReadonlyArray<{ value: EffectiveCapability; labe
 export const within = (capability: EffectiveCapability, ceiling: EffectiveCapability) =>
   CAPABILITY_ORDER.indexOf(capability) <= CAPABILITY_ORDER.indexOf(ceiling)
 
-/** Routes qualified for remote use. Claude Code through the Agent SDK enforces four levels and asks through the desk. */
+/** A route that runs as it always does whatever is chosen: it counts as full access (plan §4.2). */
+const unenforced = (client: string): RouteCapabilities => ({
+  client, enforcesAccess: false, levels: {}, unset: 'full',
+  canSteer: false, canInterrupt: true, approvalsSurviveRestart: false, approvalWait: 'open',
+})
+
+/**
+ * Every route Ambio runs, with what each level really lets the agent do
+ * (plan §4.2, read from `electron/agentDrivers.ts`). Main refuses a level a
+ * route does not offer, so a level missing here is never run.
+ */
 export const ROUTES: readonly RouteCapabilities[] = [
   {
     client: 'claude-code',
@@ -50,7 +60,53 @@ export const ROUTES: readonly RouteCapabilities[] = [
     approvalsSurviveRestart: false,
     approvalWait: 'open',
   },
+  {
+    // Native Codex (App Server). Ask me keeps the project sandbox, where edits and
+    // commands run without asking; Auto lets Codex's own reviewer approve leaving
+    // it. With no level (exec conversations) it runs with full access.
+    client: 'codex',
+    enforcesAccess: true,
+    levels: { confirm: 'commands', auto: 'full', full: 'full' },
+    unset: 'full',
+    canSteer: false,
+    canInterrupt: true,
+    approvalsSurviveRestart: false,
+    approvalWait: 'open',
+  },
+  {
+    // Over ACP, Ask me sends every edit and command to the desk. Print turns take
+    // only Full access; main refuses Ask me on them.
+    client: 'antigravity-cli',
+    enforcesAccess: true,
+    levels: { confirm: 'read-only', full: 'full' },
+    unset: 'full',
+    canSteer: false,
+    canInterrupt: true,
+    approvalsSurviveRestart: false,
+    approvalWait: 'open',
+  },
+  {
+    // Ambio chat asks before anything but reading and drawing on the map; it offers no levels.
+    client: CHAT_DELIVERY,
+    enforcesAccess: true,
+    levels: {},
+    unset: 'read-only',
+    canSteer: false,
+    canInterrupt: true,
+    approvalsSurviveRestart: false,
+    approvalWait: 'open',
+  },
+  // Copilot passes --yolo, Cursor --force, Grok turns off its sandbox, Devin and
+  // Muse approve everything themselves.
+  unenforced('copilot-cli'),
+  unenforced('cursor-cli'),
+  unenforced('grok'),
+  unenforced('devin-cli'),
+  unenforced('muse'),
 ]
+
+/** Routes a device may start a new conversation on through the host. Ambio chat conversations start on the computer for now. */
+export const startsRemotely = (route: RouteCapabilities) => route.client !== CHAT_DELIVERY
 
 /** An agent a device may start, as `routes.list` gives it: what the composer offers for it. */
 export interface AgentRouteView {
@@ -60,6 +116,8 @@ export interface AgentRouteView {
   models: ModelOption[]
   /** The access levels this device may choose, within its limit, with what each lets the agent do. */
   access: Array<{ id: AgentAccess; label: string; effective: EffectiveCapability }>
+  /** For an agent that offers no levels: what it does, which is what every turn on it may do. */
+  unset?: EffectiveCapability
   canSteer: boolean
 }
 

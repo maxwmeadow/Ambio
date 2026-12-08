@@ -5,7 +5,7 @@
  * reports back, and those reports come through here too, so every step of a
  * turn is a recorded change.
  */
-import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
+import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
@@ -38,6 +38,18 @@ export const commandOpsComplete: MissingOp extends never ? true : never = true
 /** What an engine reports about a turn it is running. Ingest turns engine output into these. */
 export type EngineReport =
   | { kind: 'engine.started'; conversationId: string; turnId: string }
+  /**
+   * A turn the host did not start (the desktop's composer, a team, a resume):
+   * ingested as it is, creating its conversation when the host has none.
+   */
+  | {
+    kind: 'engine.observed'; conversationId: string; workspaceId: string; turnId: string
+    at: number; by: Principal; client: string; request: { text: string; plan: boolean }
+    model?: string; thinking?: string; access?: AgentAccess; effective: EffectiveCapability
+    title?: string; rootPath?: string
+    /** Whether the agent is still at work; an ended turn is followed by its engine.ended. */
+    running: boolean
+  }
   | { kind: 'engine.item'; conversationId: string; turnId: string; item: TurnItem }
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
   /** The conversation's name, as the desktop keeps it. */
@@ -58,6 +70,10 @@ export type EffectOutcome =
 export interface DecisionState {
   summary: ConversationSummary
   attention: Attention[]
+  /** The turn a report names, when it names one: whether the store has it, and whether it ended. */
+  turn?: { id: string; ended: boolean }
+  /** The stored item an engine.item report would replace, so an unchanged one commits nothing. */
+  item?: TurnItem
 }
 
 export interface EffectIntent {
@@ -138,6 +154,8 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       if (state && state.summary.workspaceId !== command.workspaceId) return refuse('invalid', 'The conversation belongs to another project')
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
       if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
+      // Ambio chat sends through AgentChat, which the host does not drive yet (WORK.md `remote-chat-send`).
+      if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Continue Ambio chat conversations on the computer for now')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
       // A conversation is named by its first turn, as archd names a thread by its first message.
       const turnId = state ? ctx.newId('turn') : conversationId
@@ -208,6 +226,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
 }
 
 function reportDecision(state: DecisionState | undefined, report: EngineReport, now: number): Decision {
+  if (report.kind === 'engine.observed') return observed(state, report)
   if (!state) return refuse('not-found', 'No such conversation')
   const { summary } = state
   const current = (turnId: string) => summary.activeTurnId === turnId && summary.status !== 'idle'
@@ -215,7 +234,8 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
     case 'engine.started':
       return { changes: current(report.turnId) && summary.status === 'starting' ? [{ kind: 'conversation.updated', patch: { status: 'running' } }] : [], effects: [] }
     case 'engine.item':
-      // Late output from a turn that already ended is still the turn's output.
+      // Late output from a turn that already ended is still the turn's output; output for no turn the host has is dropped.
+      if (!state.turn || (state.item && sameItem(state.item, report.item))) return { changes: [], effects: [] }
       return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
     case 'engine.titled':
       return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
@@ -226,11 +246,47 @@ function reportDecision(state: DecisionState | undefined, report: EngineReport, 
       if (!state.attention.some(item => item.id === report.attentionId)) return { changes: [], effects: [] }
       return { changes: [{ kind: 'attention.closed', id: report.attentionId, outcome: report.outcome, delivered: true }], effects: [] }
     case 'engine.ended': {
-      if (!current(report.turnId)) return { changes: [], effects: [] }
       const { kind: _kind, conversationId: _conversationId, turnId, outcome, ...extra } = report
-      return { changes: ended(turnId, now, outcome, extra, state.attention), effects: [] }
+      if (current(turnId)) return { changes: ended(turnId, now, outcome, extra, state.attention), effects: [] }
+      // A turn that is no longer the conversation's current one (a later turn started
+      // beside it) still ends; the conversation's standing belongs to the later turn.
+      if (state.turn && !state.turn.ended) return { changes: [{ kind: 'turn.ended', turnId, at: now, outcome, ...extra }], effects: [] }
+      return { changes: [], effects: [] }
     }
   }
+}
+
+/** Items are compared as stored JSON, so a report that changes nothing commits nothing. */
+const sameItem = (a: TurnItem, b: TurnItem) => JSON.stringify(a) === JSON.stringify(b)
+
+function observed(state: DecisionState | undefined, report: Extract<EngineReport, { kind: 'engine.observed' }>): Decision {
+  // Seen before: ingest is idempotent, so a restart or a repeated read changes nothing.
+  if (state?.turn) return { changes: [], effects: [] }
+  const changes: ConversationChange[] = []
+  if (!state) {
+    changes.push({
+      kind: 'conversation.created',
+      summary: {
+        id: report.conversationId, workspaceId: report.workspaceId, client: report.client, status: 'idle', activeTurnId: null,
+        ...(report.title ? { title: report.title } : {}), createdAt: report.at, updatedAt: report.at,
+      },
+    })
+  }
+  changes.push({
+    kind: 'turn.started', turnId: report.turnId, at: report.at, by: report.by, commandId: report.turnId,
+    request: report.request, route: { client: report.client },
+    ...(report.model ? { model: report.model } : {}), ...(report.thinking ? { thinking: report.thinking } : {}),
+    ...(report.access ? { access: report.access } : {}), effective: report.effective,
+  })
+  if (report.rootPath) changes.push({ kind: 'turn.launched', turnId: report.turnId, rootPath: report.rootPath })
+  const patch: Extract<ConversationChange, { kind: 'conversation.updated' }>['patch'] = {}
+  // The conversation continues with the agent this turn ran on, which the desktop may have changed.
+  if (state && state.summary.client !== report.client) patch.client = report.client
+  // An ended turn that is not newer than the one under way leaves the conversation's standing alone.
+  if (report.running) Object.assign(patch, { status: 'running', activeTurnId: report.turnId })
+  else if (!state || state.summary.status === 'idle') Object.assign(patch, { status: 'running', activeTurnId: report.turnId })
+  if (Object.keys(patch).length) changes.push({ kind: 'conversation.updated', patch })
+  return { conversationId: report.conversationId, changes, effects: [] }
 }
 
 /** What follows when an effect finishes, fails, or is retired after a restart. */

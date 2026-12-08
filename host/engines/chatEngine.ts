@@ -1,0 +1,261 @@
+/**
+ * Ingests Ambio chat into the host store (docs/REMOTE_AND_MOBILE_PLAN.md §7.3,
+ * §7.4): each conversation is `chat:<id>`, each message the person sent is a
+ * turn (its message id is the turn id), and the agent's parts that follow it
+ * are the turn's items. AgentChat keeps the transcript; this reads its
+ * snapshots, whenever main takes one, and commits only what changed.
+ *
+ * Stop, decisions and answers on a chat conversation go through AgentChat. A
+ * device cannot send into one yet (WORK.md `remote-chat-send`): the decider
+ * refuses it.
+ *
+ * Nothing here imports Electron; main passes AgentChat in.
+ */
+import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
+import { CHAT_DELIVERY } from '../../src/shared/agentDelivery.ts'
+import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
+import { effectiveCapability } from '../../src/shared/remote/routes.ts'
+import type { ConversationService } from '../conversations/conversationService.ts'
+import type { EffectInput, EffectOutcome, EngineReport } from '../conversations/decide.ts'
+import type { EffectHandler } from '../effects/effectWorker.ts'
+import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
+import { deskRequestHash } from './deliveryEngine.ts'
+
+/** AgentChat, as much of it as the host needs. */
+export interface ChatSource {
+  list(workspaceId: string): ChatConversation[]
+  /** The last transcript AgentChat has, without asking the harness. It carries no approvals or questions. */
+  cached(id: string): ChatSnapshot
+  /** A fresh snapshot, with what the agent is waiting on. */
+  snapshot(id: string): Promise<ChatSnapshot>
+  stop(id: string): Promise<unknown>
+  approve(id: string, requestId: string, allow: boolean): Promise<unknown>
+  answer(id: string, requestId: string, answers: string[][] | null): Promise<unknown>
+}
+
+export interface ChatEngineOptions {
+  chat: ChatSource
+  /** The projects whose conversations are ingested. Default: none. */
+  workspaces?: () => string[]
+  /** How far back the start reads conversations. Default: 14 days. */
+  backfillMs?: number
+  now?: () => number
+}
+
+const WORKING: ReadonlySet<ChatConversation['state']> = new Set(['working', 'waiting'])
+const DAY = 24 * 60 * 60 * 1000
+
+export const chatConversationId = (id: string) => `${CHAT_CONVERSATION_PREFIX}${id}`
+const chatIdOf = (conversationId: string) => conversationId.slice(CHAT_CONVERSATION_PREFIX.length)
+
+/** One part the agent wrote as a turn item. Text still being written (`settled` false) is not an item yet. */
+export function chatItem(part: ChatPart, settled: boolean): TurnItem | undefined {
+  if (part.kind === 'text') return settled && part.text.trim() ? { id: part.id, kind: 'text', text: part.text } : undefined
+  if (part.kind === 'reasoning') return part.live || !part.text.trim() ? undefined : { id: part.id, kind: 'thinking', text: part.text }
+  const name = part.tool ?? ''
+  return {
+    id: part.id, kind: 'tool', text: name,
+    tool: {
+      name, ...(part.toolTarget ? { target: part.toolTarget } : {}), ...(part.input ? { input: part.input } : {}),
+      ...(part.text ? { output: part.text } : {}), ...(part.state ? { status: part.state } : {}),
+    },
+    ...(part.fileTargets?.length ? { fileTargets: part.fileTargets } : {}),
+  }
+}
+
+/** How a chat turn that is no longer working ended. */
+function outcomeOf(conversation: ChatConversation, request: ChatMessage): TurnOutcome {
+  if (conversation.state === 'failed') return 'failed'
+  if (conversation.state === 'interrupted') return request.stopped ? 'stopped' : 'interrupted'
+  return 'completed'
+}
+
+export class ChatEngine {
+  private readonly service: ConversationService
+  private readonly options: ChatEngineOptions
+  private readonly now: () => number
+  /** Per conversation: what each item was last reported as, so only changes are reported. */
+  private readonly reported = new Map<string, Map<string, string>>()
+  private backfill: Promise<void> | undefined
+  private closed = false
+
+  constructor(service: ConversationService, options: ChatEngineOptions) {
+    this.service = service
+    this.options = options
+    this.now = options.now ?? Date.now
+  }
+
+  handlers(): Partial<Record<EffectKind, EffectHandler>> {
+    return {
+      stop: effect => this.stop(effect),
+      decide: effect => this.decide(effect),
+    }
+  }
+
+  /** Whether a chat turn is still at work, for the effect worker's recovery. */
+  engineAlive(conversationId: string): boolean {
+    try { return WORKING.has(this.options.chat.cached(chatIdOf(conversationId)).conversation.state) } catch { return false }
+  }
+
+  /** Brings chat turns under way up to date: one that ended while the host was away ends with its real outcome. */
+  settle() {
+    for (const summary of this.service.store.activeConversations()) {
+      if (!isChatConversation(summary.id)) continue
+      try { this.ingest(this.options.chat.cached(chatIdOf(summary.id)), false) } catch { /* recovery ends it as interrupted */ }
+    }
+  }
+
+  /** Ingests the conversations of recent days. */
+  start() {
+    this.backfill ??= this.ingestRecent().catch(error => console.error('[host] could not read recent Ambio chat conversations', error))
+  }
+
+  ready(): Promise<void> {
+    return this.backfill ?? Promise.resolve()
+  }
+
+  close() {
+    this.closed = true
+  }
+
+  /** Main took a snapshot of a conversation (the renderer's read or AgentChat's own monitor). */
+  snapshotted(snapshot: ChatSnapshot) {
+    if (this.closed) return
+    try { this.ingest(snapshot, true) } catch (error) { console.error('[host] could not ingest an Ambio chat conversation', error) }
+  }
+
+  private async ingestRecent() {
+    const since = this.now() - (this.options.backfillMs ?? 14 * DAY)
+    for (const workspaceId of this.options.workspaces?.() ?? []) {
+      for (const conversation of this.options.chat.list(workspaceId)) {
+        if (this.closed) return
+        if (conversation.updatedAt < since || conversation.mappingAttemptId) continue
+        this.ingest(this.options.chat.cached(conversation.id), false)
+        await new Promise(resolve => setImmediate(resolve))
+      }
+    }
+  }
+
+  /**
+   * Commits what a snapshot says that the store does not have. `live`: the
+   * snapshot came from the harness, so its approvals and questions are
+   * current; a cached one leaves attention alone.
+   */
+  private ingest(snapshot: ChatSnapshot, live: boolean) {
+    const { conversation, messages } = snapshot
+    if (conversation.mappingAttemptId) return
+    const conversationId = chatConversationId(conversation.id)
+    const store = this.service.store
+    const working = WORKING.has(conversation.state)
+    const turns: Array<{ request: ChatMessage; replies: ChatMessage[] }> = []
+    for (const message of messages) {
+      if (message.role === 'user') turns.push({ request: message, replies: [] })
+      else turns.at(-1)?.replies.push(message)
+    }
+    const seen = this.reported.get(conversationId) ?? new Map<string, string>()
+    this.reported.set(conversationId, seen)
+    const reports: EngineReport[] = []
+    turns.forEach((turn, index) => {
+      const last = index === turns.length - 1
+      const running = last && working
+      const turnId = turn.request.id
+      const stored = store.turn(conversationId, turnId)
+      if (!stored) {
+        reports.push({
+          kind: 'engine.observed', conversationId, workspaceId: conversation.workspaceId, turnId,
+          at: turn.request.createdAt ?? conversation.createdAt, by: { kind: 'desktop' }, client: CHAT_DELIVERY,
+          request: { text: turn.request.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n\n'), plan: !!turn.request.plan },
+          // The conversation keeps only the model and level its last turn ran with.
+          ...(last && conversation.model ? { model: conversation.model } : {}), ...(last && conversation.thinking ? { thinking: conversation.thinking } : {}),
+          effective: effectiveCapability(CHAT_DELIVERY), title: conversation.title, rootPath: conversation.rootPath, running,
+        })
+      }
+      for (const reply of turn.replies) {
+        for (const part of reply.parts) {
+          // While the turn runs, the text of a message not yet complete is still being written.
+          const item = chatItem(part, !running || !!reply.completedAt)
+          if (!item) continue
+          const key = `${turnId}\u0000${item.id}`
+          const text = JSON.stringify(item)
+          if (seen.get(key) === text) continue
+          seen.set(key, text)
+          reports.push({ kind: 'engine.item', conversationId, turnId, item })
+        }
+      }
+      if (!running && !stored?.ended) {
+        const outcome = last ? outcomeOf(conversation, turn.request) : 'completed'
+        const answer = outcome === 'completed' ? chatMessageAnswer(turn.replies.at(-1)) : ''
+        reports.push({
+          kind: 'engine.ended', conversationId, turnId, outcome,
+          ...(answer ? { answer } : {}), ...(last && conversation.failure ? { failure: conversation.failure } : {}),
+          ...(last && outcome === 'failed' && !conversation.failure && conversation.error ? { detail: conversation.error } : {}),
+        })
+      }
+    })
+    if (conversation.title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title: conversation.title })
+    if (live && working) reports.push(...this.attentionReports(snapshot, conversationId))
+    this.service.reportAll(reports)
+  }
+
+  /** Opens what the agent waits on, and closes what was answered on the computer. */
+  private attentionReports(snapshot: ChatSnapshot, conversationId: string): EngineReport[] {
+    const { conversation } = snapshot
+    const open = new Map(this.service.store.openAttention(conversationId).map(item => [item.id, item]))
+    const waiting: Attention[] = [
+      ...snapshot.approvals.map((approval): Attention => {
+        const detail = approval.patterns.join('\n')
+        const request = { id: approval.id, title: `Allow ${approval.permission}`, ...(detail ? { detail } : {}) }
+        return { ...request, kind: 'permission', workspaceId: conversation.workspaceId, conversationId, requestHash: deskRequestHash(request), askedAt: this.now() }
+      }),
+      ...snapshot.questions.map((asked): Attention => {
+        const questions = asked.questions.map(item => ({
+          question: item.question, header: item.header, options: item.options, ...(item.multiple ? { multiSelect: true } : {}),
+        }))
+        const request = { id: asked.id, title: asked.questions[0]?.header || 'The agent has a question', questions }
+        return { ...request, kind: 'question', workspaceId: conversation.workspaceId, conversationId, requestHash: deskRequestHash(request), askedAt: this.now() }
+      }),
+    ]
+    const reports: EngineReport[] = waiting.filter(item => !open.has(item.id)).map(attention => ({ kind: 'engine.attention', conversationId, attention }))
+    const still = new Set(waiting.map(item => item.id))
+    for (const item of open.values()) {
+      if ((item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
+      // Answered on the computer: AgentChat does not say how, so a permission is recorded as ended, a question as answered.
+      reports.push({ kind: 'engine.attention-closed', conversationId, attentionId: item.id, outcome: item.kind === 'question' ? 'answered' : 'cancelled' })
+    }
+    return reports
+  }
+
+  private async stop(effect: OutboxEffect): Promise<EffectOutcome> {
+    const input = effect.input as EffectInput
+    const id = chatIdOf(input.conversationId)
+    if (!this.engineAlive(input.conversationId)) return { status: 'done', result: { ended: true } }
+    try {
+      await this.options.chat.stop(id)
+    } catch (error) {
+      return { status: 'failed', error: error instanceof Error ? error.message : String(error) }
+    }
+    this.ingest(this.options.chat.cached(id), false)
+    return { status: 'done', result: { ended: false } }
+  }
+
+  private async decide(effect: OutboxEffect): Promise<EffectOutcome> {
+    const input = effect.input as EffectInput & { attentionId: string; allow?: boolean; answers?: Record<string, string> }
+    const id = chatIdOf(input.conversationId)
+    try {
+      if (!input.answers) {
+        await this.options.chat.approve(id, input.attentionId, input.allow === true)
+        return { status: 'done' }
+      }
+      // AgentChat takes answers in the order it asked, each a list of the chosen labels.
+      const asked = (await this.options.chat.snapshot(id)).questions.find(item => item.id === input.attentionId)
+      if (!asked) return { status: 'failed', error: 'The agent had stopped waiting for this answer.' }
+      await this.options.chat.answer(id, input.attentionId, asked.questions.map(item => {
+        const answer = input.answers![item.question] ?? ''
+        return item.multiple ? answer.split(',').map(value => value.trim()).filter(Boolean) : [answer]
+      }))
+      return { status: 'done' }
+    } catch (error) {
+      return { status: 'failed', error: error instanceof Error ? error.message : String(error) }
+    }
+  }
+}
