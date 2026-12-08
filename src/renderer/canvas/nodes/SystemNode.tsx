@@ -1,5 +1,4 @@
 import { SheetChangeBadge } from './SheetChangeBadge'
-import { canvasAccentInk } from '../systemColors'
 import React from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { LivingInspectionWindow, SystemNodeData } from '../sceneTypes'
@@ -191,7 +190,9 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   }, [])
   const livingWindows = renderedLivingWindows
   const livingWindowActive = livingWindows.length > 0
-  const color = canvasAccentInk(isDeploymentBoundary ? (infraService?.brand.color ?? authoredColor) : authoredColor)
+  const color = isDeploymentBoundary
+    ? (infraService?.brand.color ?? authoredColor)
+    : authoredColor
 
   // 0..1 reveal of inner contents (zoom-gated). Drives the title crossfade:
   // big centered title while contents are hidden ↔ small tab-band title once
@@ -479,14 +480,14 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   const basePanelBg = `var(--panel-${Math.min(depth ?? 0, 3)})`
   const tintPercent = d.tintPercent ?? 0
   const panelBg = isDeploymentBoundary
-    ? `color-mix(in srgb, ${color} calc(12% * var(--system-tint-strength)), ${basePanelBg})`
+    ? `color-mix(in srgb, ${color} 12%, ${basePanelBg})`
     : tintPercent > 0
-      ? `color-mix(in srgb, ${color} calc(${tintPercent}% * var(--system-tint-strength)), ${basePanelBg})`
+      ? `color-mix(in srgb, ${color} ${tintPercent}%, ${basePanelBg})`
       : basePanelBg
 
   const dimmed = !!(d as any).dimmed
 
-  const strokeColor = d.relationshipFocus ? 'var(--canvas-focus-ink)' : isDropTarget ? color : 'var(--border)'
+  const strokeColor = d.relationshipFocus ? '#387769' : isDropTarget ? color : 'var(--border)'
   const strokeW = isDropTarget ? 2.5 : 1
   const deploymentCorner = headerCorner
   const shellPath = isDeploymentBoundary
@@ -556,7 +557,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           overflow: 'visible',
           // Hard warm-gray offset shadow lifts the folder off the parchment
           // board (mirrors the mockup's `drop-shadow(4px 4px 0 …)`).
-          filter: 'drop-shadow(4px 4px 0 var(--canvas-system-shadow))' }}
+          filter: 'drop-shadow(4px 4px 0 rgba(76,81,75,0.34))' }}
       >
         <path
           d={shellPath}
@@ -589,7 +590,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
         <svg key={`fx-${d.fx.key}`} className="ambio-system-node__made" width={shellSize.w} height={shellSize.h} aria-hidden="true"
           style={{ position: 'absolute', inset: 0, overflow: 'visible', pointerEvents: 'none', transformOrigin: 'center center',
             animation: 'ambioCreatePulse 0.9s ease-out 1 forwards' }}>
-          <path d={shellPath} fill="rgba(47, 163, 93, 0.12)" stroke="var(--change-add-ink)" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
+          <path d={shellPath} fill="rgba(47, 163, 93, 0.12)" stroke="#2fa35d" strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
         </svg>
       )}
       </div>

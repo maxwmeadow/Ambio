@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { canvasAccentInk } from './systemColors'
 import { Panel, useStore, useStoreApi, type SetViewport } from '@xyflow/react'
 import { useShallow } from 'zustand/react/shallow'
 import { CANVAS_MINIMAP_HEIGHT, CANVAS_MINIMAP_WIDTH, minimapScene, minimapView, type MinimapRect } from './minimapGeometry'
@@ -25,7 +24,7 @@ const Marks = React.memo(function Marks({ rects }: { rects: MinimapRect[] }) {
   return <>{rects.map(rect => <rect key={rect.id}
     className={`react-flow__minimap-node${rect.selected ? ' selected' : ''}`}
     x={rect.x} y={rect.y} width={rect.width} height={rect.height} rx={5} ry={5}
-    style={{ fill: canvasAccentInk(rect.color) }} shapeRendering="crispEdges" />)}</>
+    style={{ fill: rect.color }} shapeRendering="crispEdges" />)}</>
 })
 
 /** The canvas's minimap, with one store subscription for the surface.
@@ -154,6 +153,7 @@ export function CanvasMiniMap({ setViewport }: { setViewport: SetViewport }) {
       className="react-flow__minimap-svg" aria-hidden="true">
       <Marks rects={scene.rects} />
       <path className="react-flow__minimap-mask" fillRule="evenodd" pointerEvents="none"
+        style={{ fill: 'rgba(49,62,58,0.38)' }}
         d={`M${view.x - view.offset},${view.y - view.offset}h${view.width + view.offset * 2}v${view.height + view.offset * 2}h${-view.width - view.offset * 2}z M${viewport.x},${viewport.y}h${viewport.width}v${viewport.height}h${-viewport.width}z`} />
     </svg>
   </Panel>

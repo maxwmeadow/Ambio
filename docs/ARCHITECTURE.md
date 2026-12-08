@@ -162,10 +162,10 @@ and to Vite's inline boot style, so the splash paints before React.
 The renderer uses the document's color scheme and `light-dark()` to repaint
 shared surfaces and body portals. `appearance.css` defines shared dark paint
 roles. Dark uses neutral graphite for ordinary surfaces and Ambio teal for
-interaction. The canvas keeps scoped Floor and planned stock, including the bin drag
-preview and sheet entry and exit. Authored color values and scene geometry
-stay in the existing model. Contrast-adjusted accents are resolved during
-paint. CodeMirror keeps Dark Modern syntax. Open xterm instances apply the
+interaction. The canvas uses the original Floor and sheet palettes in both
+themes, including authored colors and the bin drag preview. Its artwork uses
+the light color scheme and React Flow's control panels inherit the desktop
+scheme separately. CodeMirror keeps Dark Modern syntax. Open xterm instances apply the
 new terminal palette in place when Chromium's media query changes.
 
 ## Integrated terminals

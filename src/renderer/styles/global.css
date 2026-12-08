@@ -1478,54 +1478,59 @@ a { color: var(--accent); text-decoration: none; }
    the tokens it inherits the dark chrome palette and the node draws black. */
 .react-flow,
 .ambio-bin-ghost {
-  --bg-deep:    light-dark(#d7d3c5, #151517);   /* the drafting board itself */
-  --bg-base:    light-dark(#cfcbbd, #17171a);
-  --bg-surface: light-dark(#f4f0e3, #27272b);   /* leaf / file cards */
-  --bg-raised:  light-dark(#e6e3d9, #2d2d32);   /* chips, hovers, count badges */
-  --bg-overlay: light-dark(#eeece2, #27272c);   /* in-canvas tooltips */
+  /* The map is a document with its own stock and ink, in either workbench theme. */
+  color-scheme: only light;
+  --bg-deep:    #d7d3c5;   /* the drafting board itself */
+  --bg-base:    #cfcbbd;
+  --bg-surface: #f4f0e3;   /* leaf / file cards */
+  --bg-raised:  #e6e3d9;   /* chips, hovers, count badges */
+  --bg-overlay: #eeece2;   /* in-canvas tooltips */
   /* FLOOR STOCK - see "SHEET STOCK" for the other half of this pair.
      Warm stone: a neutral tonal step off the cream card body so files and
      classes harmonize inside any colored system folder. The pad yellow
      belongs to sheets, where it means "proposal". */
-  --card-head:  var(--floor-card-head);
-  --infra-surface: light-dark(#e5dcc5, #2b2724); /* infrastructure body - warm tan, distinct from code */
-  --infra-border:  light-dark(#9a7c5f, #aa9168); /* infrastructure hairline - amber-gray */
+  --card-head:  #e5e1d4;
+  --infra-surface: #e5dcc5; /* infrastructure body - warm tan, distinct from code */
+  --infra-border:  #9a7c5f; /* infrastructure hairline - amber-gray */
 
-  --panel-0: light-dark(#cccdc4, #26262a);      /* system frame fills - deeper nesting recedes darker */
-  --panel-1: light-dark(#c7c8bf, #232327);
-  --panel-2: light-dark(#c2c3ba, #202024);
-  --panel-3: light-dark(#bdbeb5, #1d1d20);
+  --panel-0: #cccdc4;      /* system frame fills - deeper nesting recedes darker */
+  --panel-1: #c7c8bf;
+  --panel-2: #c2c3ba;
+  --panel-3: #bdbeb5;
 
-  --border:     light-dark(#5f6b68, #747681);   /* primary hairline on parchment */
-  --border-dim: light-dark(#c4c1b6, #4b4c55);   /* secondary hairline */
-  --grid-minor: light-dark(rgba(120, 128, 120, 0.10), rgb(163 166 182 / 5%));
-  --grid-major: light-dark(rgba(120, 128, 120, 0.22), rgb(163 166 182 / 11%));
+  --border:     #5f6b68;   /* primary hairline on parchment */
+  --border-dim: #c4c1b6;   /* secondary hairline */
+  --grid-minor: rgba(120, 128, 120, 0.10);
+  --grid-major: rgba(120, 128, 120, 0.22);
 
-  --text-primary:   light-dark(#28332f, #ebebee);   /* dark ink */
-  --text-secondary: light-dark(#59635f, #c1c2cb);
-  --text-dim:       light-dark(#79817c, #aeb0ba);
+  --text-primary:   #28332f;   /* dark ink */
+  --text-secondary: #59635f;
+  --text-dim:       #79817c;
 
-  --accent:      light-dark(#3c7d76, var(--dark-accent));   /* olive-teal */
-  --accent-dim:  light-dark(#2d625c, #8ca9a0);
-  --accent-glow: light-dark(rgba(60, 125, 118, 0.22), rgb(157 187 178 / 23%));
+  --accent:      #3c7d76;   /* olive-teal */
+  --accent-dim:  #2d625c;
+  --accent-glow: rgba(60, 125, 118, 0.22);
 
   /* Runtime ink: call paths and investigation runs. Blueprint blue, so a
      run reads as annotation drawn onto the plan rather than as the plan's
      own olive-teal structure; red and amber inks carry a finding's severity. */
-  --run-ink:       light-dark(#2f5f8f, #a8bdc8);
-  --run-ink-focus: light-dark(#1d4670, #c5d5dc);
-  --run-alert:     light-dark(#b0412c, #f0aaa7);
-  --run-warn:      light-dark(#9a6a12, #ebca82);
+  --run-ink:       #2f5f8f;
+  --run-ink-focus: #1d4670;
+  --run-alert:     #b0412c;
+  --run-warn:      #9a6a12;
   --trace-color:   var(--run-ink);
-  --trace-glow:    light-dark(rgba(47, 95, 143, 0.28), rgb(152 177 191 / 24%));
+  --trace-glow:    rgba(47, 95, 143, 0.28);
 
-  --file-accent:  light-dark(#6b736e, #b3b6c1);
-  --infra-accent: light-dark(#a06a34, #e5c688);
+  --file-accent:  #6b736e;
+  --infra-accent: #a06a34;
 
   /* Hard offset shadow becomes a soft warm-gray, matching the material pass */
-  --shadow-card:     3px 3px 0 light-dark(rgba(86, 91, 85, 0.40), rgb(7 12 9 / 0.48));
-  --shadow-floating: 6px 6px 0 light-dark(rgba(86, 91, 85, 0.45), rgb(7 12 9 / 0.54));
+  --shadow-card:     3px 3px 0 rgba(86, 91, 85, 0.40);
+  --shadow-floating: 6px 6px 0 rgba(86, 91, 85, 0.45);
 }
+
+/* React Flow panels are workbench controls mounted above the map. */
+.react-flow__panel { color-scheme: light dark; }
 
 /* Drafting-paper grid: fine minor lines with a stronger major line every 5th */
 .react-flow__background {
@@ -1543,17 +1548,21 @@ a { color: var(--accent); text-decoration: none; }
   cursor: grab;
   touch-action: none;
   user-select: none;
-  border: 1px solid light-dark(#6f7974, var(--dark-stroke)) !important;
+  border: 1px solid #6f7974 !important;
   border-radius: 2px !important;
-  background: light-dark(#cbc9bf, var(--dark-surface-raised)) !important;
-  box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.42), var(--dark-shadow)), inset 0 0 0 3px light-dark(#e6e3d9, var(--dark-rule));
+  background: #cbc9bf !important;
+  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.42), inset 0 0 0 3px #e6e3d9;
 }
 .ambio-canvas-minimap[data-dragging='true'] { cursor: grabbing; }
-.ambio-canvas-minimap:focus-visible { outline: 2px solid light-dark(#315e58, var(--dark-focus)); outline-offset: -3px; }
-.react-flow__minimap-mask { fill: var(--minimap-mask) !important; }
+.ambio-canvas-minimap:focus-visible { outline: 2px solid #315e58; outline-offset: -3px; }
+.react-flow__minimap-mask { fill: rgba(49, 62, 58, 0.38) !important; }
 
 .ambio-canvas-view {
-  --view-ink: light-dark(#315e58, var(--dark-accent));
+  --view-ink: light-dark(#254e46, #f0f1f0);
+  --view-focus: light-dark(#315e58, var(--dark-focus));
+  --view-stock: light-dark(#ebe9e2, var(--dark-dock-surface));
+  --view-border: light-dark(#718077, var(--dark-dock-border));
+  --view-rule: light-dark(#62726a, #a9b3af);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -1569,6 +1578,9 @@ a { color: var(--accent); text-decoration: none; }
   position: relative;
   flex: 1;
   min-height: 0;
+  border: 1px solid var(--view-border);
+  border-radius: 3px;
+  background: var(--view-stock);
   pointer-events: auto;
 }
 .ambio-canvas-view__rail {
@@ -1580,19 +1592,18 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-canvas-view__rail::before {
   content: '';
   position: absolute;
-  inset: 0;
+  inset: 4px 0;
   width: 2px;
   margin-inline: auto;
   border-radius: 2px;
-  background: light-dark(#65796c, var(--dark-surface-raised));
-  mask-image: linear-gradient(transparent, #000 20%, #000 80%, transparent);
+  background: var(--view-rule);
 }
 .ambio-canvas-view__tick {
   position: absolute;
   top: var(--depth-badge-y);
   inset-inline: 5px;
-  height: 1px;
-  background: light-dark(#879588, var(--dark-surface-raised));
+  height: 2px;
+  background: var(--view-rule);
 }
 .ambio-canvas-view__thumb {
   position: absolute;
@@ -1600,28 +1611,26 @@ a { color: var(--accent); text-decoration: none; }
   left: 50%;
   display: grid;
   place-items: center;
-  min-width: 29px;
-  height: 16px;
+  min-width: 30px;
+  height: 18px;
   padding-inline: 2px;
   border: 1px solid light-dark(#345348, var(--dark-stroke));
   border-radius: 5px;
   background: linear-gradient(light-dark(#537d6b, var(--dark-action)), light-dark(#36584b, var(--dark-surface-hover)));
   box-shadow: inset 0 1px light-dark(#ffffff3d, rgb(7 12 9 / 0.29)), 0 1px 2px light-dark(#263c32a1, rgb(7 12 9 / 0.74));
   color: #f5f5e9;
-  font-size: 8px;
+  font-size: 10px;
   transform: translate(-50%, -50%);
   transition: box-shadow 160ms ease-out, filter 160ms ease-out;
 }
 .ambio-canvas-view__thumb[data-auto='true'] {
   border-color: light-dark(#665633, var(--dark-gold));
-  background: linear-gradient(light-dark(#9b8450, var(--dark-action-gold)), light-dark(#76613b, var(--dark-action-gold)));
+  background: linear-gradient(light-dark(#746034, #615038), light-dark(#66532e, #51412d));
 }
 .ambio-canvas-view__fader[data-dragging='true'] .ambio-canvas-view__thumb {
   filter: brightness(1.11);
   box-shadow: inset 0 1px light-dark(#ffffff52, rgb(7 12 9 / 0.39)), 0 2px 4px light-dark(#263c328c, rgb(7 12 9 / 0.66));
 }
-.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__rail { opacity: 0.45; }
-.ambio-canvas-view__fader[data-locked='true'] .ambio-canvas-view__thumb { opacity: 0.78; }
 .ambio-canvas-view input {
   writing-mode: vertical-lr;
   position: absolute;
@@ -1635,11 +1644,11 @@ a { color: var(--accent); text-decoration: none; }
 }
 .ambio-canvas-view input:disabled { cursor: default; }
 .ambio-canvas-view__fader:has(input:focus-visible) .ambio-canvas-view__thumb {
-  outline: 2px solid var(--view-ink);
+  outline: 2px solid var(--view-focus);
   outline-offset: 2px;
 }
 .ambio-canvas-view__fit:focus-visible {
-  outline: 2px solid var(--view-ink);
+  outline: 2px solid var(--view-focus);
   outline-offset: -1px;
 }
 .ambio-canvas-view__fit {
@@ -1647,18 +1656,17 @@ a { color: var(--accent); text-decoration: none; }
   display: flex;
   align-items: center;
   justify-content: center;
-  align-self: center;
+  align-self: stretch;
   padding: 0;
-  border: 0;
-  border-radius: 4px;
+  border: 1px solid var(--view-border);
+  border-radius: 3px;
   color: inherit;
-  background: transparent;
+  background: var(--view-stock);
   pointer-events: auto;
   cursor: pointer;
-  transition: background-color 160ms ease-out;
 }
-.ambio-canvas-view__fit:hover { background: light-dark(#f5f5e9ba, color-mix(in srgb, var(--dark-stroke) 72.9%, transparent)); }
-.ambio-canvas-view__fit:active { background: light-dark(#47635824, color-mix(in srgb, var(--dark-accent) 14.1%, transparent)); }
+.ambio-canvas-view__fit:hover { background: light-dark(#f8f6ef, var(--dark-dock-heading)); }
+.ambio-canvas-view__fit:active { background: light-dark(#ccdcd4, var(--dark-action)); }
 .ambio-canvas-view__fit svg { transition: transform 190ms cubic-bezier(.22, .82, .26, 1.09); }
 .ambio-canvas-view__fit:active svg { transform: scale(.83); }
 
@@ -2512,8 +2520,8 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-sheet-rail {
   --rail-accent: light-dark(#3c7d76, var(--dark-accent));
   --rail-accent-dark: light-dark(#2d625c, var(--dark-accent));
-  --rail-panel: light-dark(#deddd7, var(--dark-surface));
-  --rail-row: light-dark(#e7e5df, var(--dark-surface));
+  --rail-panel: light-dark(#deddd7, var(--dark-dock-surface));
+  --rail-row: light-dark(#e7e5df, var(--dark-surface-raised));
   --rail-row-hover: light-dark(#f1efe8, var(--dark-surface-hover));
   --rail-ink: light-dark(#26332f, var(--dark-ink));
   --rail-muted: light-dark(#46534f, var(--dark-ink-muted));
@@ -2534,12 +2542,12 @@ a { color: var(--accent); text-decoration: none; }
   height: 28px;
   flex: 0 0 28px;
   padding: 0 9px;
-  background: linear-gradient(light-dark(#394746, var(--dark-surface-raised)), light-dark(#293433, var(--dark-surface)));
+  background: linear-gradient(light-dark(#394746, var(--dark-dock-heading)), light-dark(#293433, var(--dark-surface-raised)));
   box-shadow: inset 0 1px light-dark(#52615e, var(--dark-rule)), inset 0 -1px light-dark(#151d1c, var(--dark-surface-inset)), inset -1px 0 light-dark(#5f6b68, var(--dark-rule));
   color: #f4f5f2;
-  font-size: 9px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.075em;
+  letter-spacing: 0.065em;
   text-transform: uppercase;
 }
 
@@ -2561,9 +2569,9 @@ a { color: var(--accent); text-decoration: none; }
   width: 24px;
   height: 24px;
   padding: 0;
-  border: 1px solid transparent;
+  border: 1px solid light-dark(transparent, var(--dark-dock-border));
   border-radius: 2px;
-  background: transparent;
+  background: light-dark(transparent, var(--dark-dock-heading));
   color: light-dark(#d1dfd6, var(--dark-ink));
   cursor: pointer;
 }
@@ -2598,7 +2606,7 @@ a { color: var(--accent); text-decoration: none; }
   padding: 2px 10px 0;
   color: var(--rail-muted);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 700;
   letter-spacing: 0.11em;
   text-transform: uppercase;
@@ -2612,7 +2620,7 @@ a { color: var(--accent); text-decoration: none; }
 .ambio-sheet-rail__section-rule {
   height: 1px;
   flex: 1;
-  background: light-dark(#b3b8b4, var(--dark-surface-raised));
+  background: light-dark(#b3b8b4, var(--dark-dock-border));
   box-shadow: 0 1px light-dark(#f4f2ec, var(--dark-rule));
 }
 
@@ -7889,8 +7897,8 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
    directions symmetric by construction, and makes an interrupted switch
    resolve to a real value rather than jumping. */
 .ambio-sheet-mode {
-  --sheet-ink: light-dark(#1d4a63, var(--dark-blue));
-  --sheet-rule: light-dark(rgba(232, 244, 250, 0.5), rgb(162 181 194 / 12%));
+  --sheet-ink: #1d4a63;
+  --sheet-rule: rgba(232, 244, 250, 0.5);
   --sheet-presence: 1;
 }
 
@@ -7922,14 +7930,14 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
    headers stayed Floor-grey while every other part of sheet mode worked. */
 .ambio-sheet-mode .react-flow__node[data-id^='planned:'] {
   /* The pad's colour lives in its header strip, never in the page below it. */
-  --card-head: var(--planned-card-head);
+  --card-head: #ecd88f;
 }
 
 /* Both ends of the journey return to Floor stock, so a planned node's header
    travels with the board instead of snapping. Must equal the Floor value. */
 .ambio-sheet-mode[data-sheet-phase='entering'] .react-flow__node[data-id^='planned:'],
 .ambio-sheet-mode[data-sheet-phase='leaving'] .react-flow__node[data-id^='planned:'] {
-  --card-head: var(--floor-card-head);
+  --card-head: #e5e1d4;
 }
 
 /* The board. A photograph of blueprint paper, tiled - not a blue fill. */
@@ -7937,7 +7945,7 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   position: absolute;
   content: '';
   inset: 0;
-  background-image: linear-gradient(light-dark(transparent, #1a2226f2), light-dark(transparent, #1a2226f2)), url('../assets/textures/blueprint.jpg');
+  background-image: url('../assets/textures/blueprint.jpg');
   background-repeat: repeat;
   background-size: 420px auto;
   opacity: var(--sheet-presence);
@@ -7965,10 +7973,10 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   z-index: 5;
   content: '';
   inset: 0;
-  border: 2px solid light-dark(rgba(29, 74, 99, 0.55), color-mix(in srgb, var(--dark-blue) 55%, transparent));
+  border: 2px solid rgba(29, 74, 99, 0.55);
   border-radius: 3px;
   box-shadow:
-    inset 0 0 0 1px light-dark(rgba(232, 244, 250, 0.28), rgb(7 12 9 / 0.34)),
+    inset 0 0 0 1px rgba(232, 244, 250, 0.28),
     inset 0 0 52px rgba(16, 52, 72, 0.3);
   opacity: var(--sheet-presence);
   transition: opacity 340ms ease-out;
@@ -7984,11 +7992,11 @@ body:has(.ambio-inbox) .ambio-selection-actions { display: none; }
   z-index: 6;
   padding: 3px 12px 4px;
   content: 'PROPOSAL - the live map is untouched';
-  border: 1px solid light-dark(rgba(232, 244, 250, 0.34), color-mix(in srgb, var(--dark-rule) 34%, transparent));
+  border: 1px solid rgba(232, 244, 250, 0.34);
   border-top: 0;
   border-radius: 0 0 3px 3px;
-  background: light-dark(var(--sheet-ink), #364549);
-  color: light-dark(#dcecf5, #e5ebed);
+  background: var(--sheet-ink);
+  color: #dcecf5;
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;

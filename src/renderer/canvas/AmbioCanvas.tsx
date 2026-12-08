@@ -1796,7 +1796,7 @@ export function AmbioCanvas({ readOnly = false, keepCenterOnResize = false, revi
         id: `pedge:${edge.id}`, type: 'orthogonal',
         source: edge.srcPlanned ? `planned:${edge.srcPlanned}` : (edge.srcLive ?? ''),
         target: edge.dstPlanned ? `planned:${edge.dstPlanned}` : (edge.dstLive ?? ''), animated: false,
-        style: { stroke: 'var(--canvas-edge-ink)',
+        style: { stroke: '#252b2c',
           opacity: relationshipEndpoints.length && !focused ? .2 : 1 },
         zIndex: focused ? 10002 : 10000,
       }

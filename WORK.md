@@ -548,6 +548,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-08 `desktop-dark-mode-contrast` Restored the original Floor and sheet palettes in both themes. Improved Drawings, Infrastructure, session badges, Depth and Fit contrast, with computed contrast checks and inspected screenshots at 150% interface zoom. (`codex/desktop-dark-mode`)
 - 2026-12-08 `desktop-dark-mode` Added System, Light, and Dark desktop appearance with neutral graphite, muted Ambio teal, and separate Floor and sheet stock. The theme persists, paints at startup, and applies to live canvas, editor, and terminal sessions. Windows desktop regressions and Linux smoke tests pass. The native CI matrix runs the appearance and terminal checks. (`codex/desktop-dark-mode`)
 - 2026-12-04 `live-new-file-assignment-race` A file an agent places in a system while archd's watcher is still indexing it now appears there live instead of in Unsorted: the watcher broadcasts the file's membership as stored at broadcast time, and the graph store holds an assignment that arrives before its file. Verified with the medium watcher reproduction. (`claude/live-assignment-race-fix`)
 - 2026-12-03 `readme-screenshots`, `hero-video` Added a download-first README with a hero loop, an unsigned-build warning, a quick start and a 1:14 launch film shot in Ambio on its own repository, from mapping and a sheet sketch to a staged agent build and Review Changes. (`codex/release-readme`)

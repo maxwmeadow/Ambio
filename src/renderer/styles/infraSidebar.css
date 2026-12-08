@@ -15,14 +15,14 @@
   flex-direction: column;
   align-items: center;
   gap: 8px;
-  width: 18px;
+  width: 24px;
   padding: 10px 0;
-  border: 1px solid light-dark(#8d9690, var(--dark-stroke));
+  border: 1px solid light-dark(#718077, var(--dark-dock-border));
   border-left: 0;
   border-radius: 0 3px 3px 0;
-  background: light-dark(#ebe9e2, var(--dark-surface));
+  background: light-dark(#ebe9e2, var(--dark-dock-heading));
   box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
-  color: light-dark(#3f5a54, var(--dark-accent));
+  color: light-dark(#284841, var(--dark-ink));
   font-family: var(--font-mono);
   cursor: pointer;
   /* The tab rides the sidebar's edge, so it travels with it both ways. */
@@ -30,28 +30,29 @@
 }
 .ambio-infra-sidebar-tab[data-open] {
   left: min(300px, 80%);
+  background: light-dark(#dce8df, var(--dark-action));
   padding: 22px 0;
   transition: left var(--panel-enter);
 }
-.ambio-infra-sidebar-tab:hover { background: light-dark(#f6f4ee, var(--dark-surface-hover)); color: light-dark(#1d5048, var(--dark-accent)); }
-.ambio-infra-sidebar-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ambio-infra-sidebar-tab:hover { background: light-dark(#f6f4ee, #46494f); color: light-dark(#1d5048, #fff); }
+.ambio-infra-sidebar-tab:focus-visible { outline: 2px solid light-dark(#2f5f56, var(--dark-focus)); outline-offset: -3px; }
 .ambio-infra-sidebar-tab__chevron { font-size: 13px; line-height: 1; }
 .ambio-infra-sidebar-tab__label {
   writing-mode: vertical-rl;
   transform: rotate(180deg);
-  font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.065em;
   text-transform: uppercase;
-  color: light-dark(#66716c, var(--dark-ink-muted));
+  color: inherit;
 }
 .ambio-infra-sidebar-tab__dot {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: light-dark(#3f8a6f, var(--dark-action));
+  background: light-dark(#3f8a6f, var(--dark-green));
 }
-.ambio-infra-sidebar-tab__dot[data-kind="alert"] { background: light-dark(#c98a1a, var(--dark-action-gold)); }
+.ambio-infra-sidebar-tab__dot[data-kind="alert"] { background: light-dark(#946015, var(--dark-gold)); }
 .ambio-infra-sidebar-tab[data-arriving] { animation: ambio-infra-tab-pulse 1.4s ease-out 1; }
 @keyframes ambio-infra-tab-pulse {
   0% { box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%)), 0 0 0 0 light-dark(rgba(45, 98, 92, 0.55), color-mix(in srgb, var(--dark-accent) 50%, transparent)); }
@@ -69,7 +70,7 @@
   flex-direction: column;
   width: min(300px, 80%);
   border-right: 1px solid light-dark(#737d78, var(--dark-stroke));
-  background: light-dark(#e8e6df, var(--dark-surface));
+  background: light-dark(#e8e6df, var(--dark-dock-surface));
   box-shadow: 4px 0 0 light-dark(rgba(29, 35, 32, 0.18), rgb(0 0 0 / 18%));
   font-family: var(--font-mono);
   color: light-dark(#28332f, var(--dark-ink));
@@ -84,13 +85,13 @@
   gap: 8px;
   padding: 12px 12px 10px max(14px, calc(var(--drawings-tab-overhang, 0px) + 8px));
   border-bottom: 1px solid light-dark(#b9bdb7, var(--dark-rule));
-  background: linear-gradient(light-dark(#efede5, var(--dark-surface)), light-dark(#e3e1d9, var(--dark-surface)));
+  background: linear-gradient(light-dark(#efede5, var(--dark-dock-heading)), light-dark(#e3e1d9, var(--dark-surface-raised)));
 }
 .ambio-infra-sidebar__header h2 {
   margin: 0;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.12em;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
 }
 .ambio-infra-sidebar__header p { margin: 3px 0 0; font-size: 10px; color: light-dark(#5f6b66, var(--dark-ink-muted)); }
@@ -214,7 +215,7 @@
 /* Which of several nodes of one service: "llm-manager" after "Docker". */
 .ambio-infra-sidebar__subtitle {
   margin-left: 6px;
-  color: var(--text-secondary);
+  color: light-dark(#59635f, var(--dark-ink-muted));
   font-weight: 400;
 }
 

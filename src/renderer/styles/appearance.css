@@ -19,6 +19,9 @@
   --dark-ink-muted: #b9bac3;
   --dark-rule: #3d3e44;
   --dark-stroke: #7e8190;
+  --dark-dock-surface: #252629;
+  --dark-dock-heading: #37393e;
+  --dark-dock-border: #92969f;
   --dark-focus: #aecdc3;
   --dark-accent: #a0bdb3;
   --dark-blue: #a9bcc8;
@@ -34,31 +37,9 @@
   --dark-action-red: #623c3f;
   --dark-action-purple: #4d3f61;
   --dark-shadow: rgb(0 0 0 / 55%);
-
-  --floor-card-head: light-dark(#e5e1d4, #303035);
-  --planned-card-head: light-dark(#ecd88f, #493f30);
-  --canvas-focus-ink: light-dark(#387769, var(--dark-focus));
-  --canvas-card-shadow: light-dark(rgba(86, 91, 85, 0.38), var(--dark-shadow));
-  --canvas-system-shadow: light-dark(rgba(76, 81, 75, 0.34), var(--dark-shadow));
-  --canvas-edge-ink: light-dark(#252b2c, #bcc2c1);
-  --minimap-mask: light-dark(rgba(49, 62, 58, 0.38), rgb(0 0 0 / 60%));
-
-  --sheet-paper-wash: light-dark(#faf6ea, #26262b);
-  --sheet-folder-wash: light-dark(#e8cf9a, #2c2925);
-  --sheet-infra-wash: light-dark(#f6f4ec, #262a2c);
-
-  --system-tint-strength: 1;
-  --change-add-ink: light-dark(#2fa35d, var(--dark-green));
-  --change-remove-ink: light-dark(#b6534b, var(--dark-red));
-  --change-update-ink: light-dark(#3c8f92, var(--dark-accent));
-  --runtime-warn-ink: light-dark(#f59e0b, var(--dark-gold));
-  --runtime-fail-ink: light-dark(#ef4444, var(--dark-red));
-  --runtime-pass-ink: light-dark(#22c55e, var(--dark-green));
 }
 
 @media (prefers-color-scheme: dark) {
-  :root { --system-tint-strength: .32; }
-  .ambio-sheet-texture-grain { opacity: .055; }
   .ambio-settings__zoom input { accent-color: var(--dark-accent); }
   ::selection { background: #3e5550; color: #f4f6f5; }
 }

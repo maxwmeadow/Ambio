@@ -1,5 +1,4 @@
 import React from 'react'
-import { canvasAccentInk } from '../systemColors'
 import { EdgeText, type EdgeProps, getSmoothStepPath, useStore } from '@xyflow/react'
 import { ClippedDashedEdge } from './ClippedDashedEdge'
 import { sheetRelationshipInk, type SheetRelationshipRoute } from './sheetRelationshipGeometry'
@@ -57,17 +56,17 @@ export function OrthogonalEdge({
   const isTraced = !!(data as any)?.isTraced
   const isSliced = !!(data as any)?.sliced
   const isLiving = !!(data as any)?.living
-  const livingColor = canvasAccentInk(String((data as any)?.color ?? style?.stroke ?? '#8b6fb3'))
+  const livingColor = String((data as any)?.color ?? style?.stroke ?? '#8b6fb3')
   const livingDelayMs = Number((data as any)?.delayMs ?? 0)
   const livingTravelMs = Number((data as any)?.travelMs ?? 1550)
   const stroke = isLiving
     ? livingColor
     : isSliced
-      ? 'light-dark(#a855f7, var(--dark-purple))'
+      ? '#a855f7'
       : isTraced
         ? 'var(--trace-color)'
         // A static edge may carry its own colour (a sheet's proposed relationship).
-        : canvasAccentInk(String(style?.stroke ?? 'var(--border)'))
+        : String(style?.stroke ?? 'var(--border)')
 
   return (
     <>

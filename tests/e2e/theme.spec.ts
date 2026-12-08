@@ -4,17 +4,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { windowAppearance } from '../../src/shared/windowAppearance'
 
-function contrast(fg: string, bg: string): number {
-  const luminance = (color: string) => {
-    const [r, g, b] = (color.match(/[\d.]+/g) ?? []).slice(0, 3).map(value => {
-      const channel = Number(value) / 255
-      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
-    })
-    return 0.2126 * r + 0.7152 * g + 0.0722 * b
-  }
-  const [lighter, darker] = [luminance(fg), luminance(bg)].sort((a, b) => b - a)
-  return (lighter + 0.05) / (darker + 0.05)
-}
+import { contrast } from './appearanceContrast'
 
 test('desktop appearance persists, recolors native backing and updates open overlays', async ({}, info) => {
   const home = mkdtempSync(join(tmpdir(), 'ambio-appearance-'))

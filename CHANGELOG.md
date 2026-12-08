@@ -7,9 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
-- Ambio now supports System, Light, and Dark in Settings → Appearance. The
-  choice takes effect immediately, including on the Floor and sheets. Ambio
-  follows your desktop appearance until you choose Light or Dark.
+- Ambio supports System, Light, and Dark in Settings → Appearance, with
+  live switching. The Floor and sheets retain their original colors in both
+  themes. Drawings, Infrastructure, Agent sessions, and the Depth and Fit
+  controls have stronger contrast.
 
 - Files an agent creates and places in a system now show up in that system
   right away, instead of waiting in Unsorted until you reload.

@@ -1,21 +1,20 @@
 /* The session strip (components/SessionStrip.tsx): one square per agent
    conversation, riding the edge of the map beside the agent panel. It is
-   drawn in the Floor's own stock, not the dark chrome: cream paper cards on a
-   pale drafting sheet, ink hairlines, hard offset shadows and monospace
-   capitals, with each provider's own logo in full colour. The agent's colour
+   uses workbench stock with ink hairlines, hard offset shadows, monospace
+   capitals and the provider's original mark. The agent's colour
    is its rule and its working dot; state words say the rest at a glance. */
 
 .ambio-session-strip {
-  --strip-sheet: light-dark(#f0eee7, var(--dark-surface));
-  --strip-paper: light-dark(#f8f5ea, var(--dark-surface));
-  --strip-frame: light-dark(#e6e3d9, var(--dark-surface));
+  --strip-sheet: light-dark(#f0eee7, var(--dark-dock-surface));
+  --strip-paper: light-dark(#f8f5ea, var(--dark-dock-heading));
+  --strip-frame: light-dark(#e6e3d9, var(--dark-surface-inset));
   --strip-ink: light-dark(#28332f, var(--dark-ink));
   --strip-ink-2: light-dark(#59635f, var(--dark-ink-muted));
-  --strip-dim: light-dark(#79817c, var(--dark-surface-raised));
-  --strip-line: light-dark(#5f6b68, var(--dark-stroke));
+  --strip-dim: light-dark(#79817c, var(--dark-ink-muted));
+  --strip-line: light-dark(#5f6b68, var(--dark-dock-border));
   --strip-line-dim: light-dark(#c4c1b6, var(--dark-rule));
   --strip-accent: light-dark(#3c7d76, var(--dark-accent));
-  --strip-alarm: light-dark(#b0412c, var(--dark-action-red));
+  --strip-alarm: light-dark(#b0412c, var(--dark-red));
   --strip-shadow: 2px 2px 0 light-dark(rgba(40, 51, 47, 0.24), rgb(7 12 9 / 0.29));
   position: fixed;
   z-index: 175;
@@ -27,7 +26,7 @@
   align-items: center;
   gap: 8px;
   padding: 6px 0 9px;
-  border: 1px solid light-dark(#b7bbb7, var(--dark-rule));
+  border: 1px solid light-dark(#b7bbb7, var(--dark-dock-border));
   border-radius: 2px;
   background:
     linear-gradient(light-dark(rgba(120, 128, 120, 0.08), color-mix(in srgb, var(--dark-stroke) 8%, transparent)) 1px, transparent 1px) 0 0 / 100% 8px,
@@ -45,9 +44,9 @@
   width: 100%;
   padding: 0 0 5px;
   border-bottom: 1px solid var(--strip-line-dim);
-  color: var(--strip-ink-2);
+  color: var(--strip-ink);
   font-family: var(--font-mono);
-  font-size: 8px;
+  font-size: 10px;
   font-weight: 800;
   letter-spacing: 0.16em;
   line-height: 1;
@@ -63,8 +62,8 @@
   gap: 4px;
 }
 
-/* A square is a small cream card: the agent's colour on its top rule, the
-   provider's logo in the middle, a hard shadow like every card on the Floor. */
+/* The agent's colour runs along the top edge. The provider's mark has its
+   own stock in dark chrome so a dark logo stays visible. */
 .ambio-session-strip__square {
   position: relative;
   display: grid;
@@ -118,6 +117,32 @@
 .ambio-session-strip__square[data-state='idle'] .ambio-session-strip__glyph { opacity: 0.45; filter: grayscale(1); }
 .ambio-session-strip__square[data-state='idle'] { border-top-color: color-mix(in srgb, var(--agent-ink) 45%, var(--strip-line-dim)); }
 
+/* Use cream stock beneath the original provider marks, including black logos. */
+@media (prefers-color-scheme: dark) {
+  .ambio-session-strip__glyph,
+  .ambio-session-strip__card-logo {
+    box-sizing: content-box;
+    padding: 2px;
+    border-radius: 2px;
+    background: #f0eee7;
+    color: #28332f;
+  }
+
+  .ambio-session-strip__square[data-state='idle'] .ambio-session-strip__glyph {
+    opacity: 1;
+  }
+
+  .ambio-session-strip__square:hover { background: #45484c; }
+  .ambio-session-strip__square[data-selected] {
+    background: var(--dark-action);
+    box-shadow: inset 0 0 0 1px var(--strip-accent), var(--strip-shadow);
+  }
+  .ambio-session-strip__square:focus-visible {
+    outline: 2px solid var(--dark-focus);
+    outline-offset: 2px;
+  }
+}
+
 /* Pinned: a drawing-board tack in the top-left corner. */
 .ambio-session-strip__tack {
   position: absolute;
@@ -159,7 +184,7 @@
   border: 1.5px solid var(--strip-sheet);
   background: var(--strip-alarm);
   box-shadow: 1px 1px 0 light-dark(rgba(40, 51, 47, 0.35), rgb(7 12 9 / 0.42));
-  color: #fff;
+  color: light-dark(#fff, #2b1515);
   font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 900;
@@ -213,7 +238,7 @@
   place-items: center;
   border: 1.5px solid var(--strip-sheet);
   background: var(--strip-alarm);
-  color: #fff;
+  color: light-dark(#fff, #2b1515);
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 900;
@@ -228,12 +253,12 @@
 .ambio-session-strip__word {
   color: var(--strip-dim);
   font-family: var(--font-mono);
-  font-size: 7.5px;
+  font-size: 9px;
   font-weight: 800;
   letter-spacing: 0.08em;
   line-height: 1;
 }
-.ambio-session-strip__word[data-state='working'] { color: var(--agent-ink); }
+.ambio-session-strip__word[data-state='working'] { color: light-dark(var(--agent-ink), var(--strip-accent)); }
 .ambio-session-strip__word[data-state='unread'] { color: var(--strip-accent); }
 .ambio-session-strip__word[data-state='needs-you'],
 .ambio-session-strip__word[data-state='failed'] { color: var(--strip-alarm); }
