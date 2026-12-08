@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { antigravityModels, codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex } from './agentModels.ts'
+import fs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
+import { antigravityModels, codexModels, copilotModels, grokModels, validModel, codexAvailableAccess, codexAccessPending, inspectCodex, listModels } from './agentModels.ts'
 import { deliveryPlan } from './agentDelivery.ts'
 
 test('each agent’s own model list is read the way it publishes it', () => {
@@ -70,4 +73,21 @@ test('Codex host access returns immediately while delayed discovery runs, then u
   assert.equal(inspectCodex(broken), failed)
   assert.equal(codexAccessPending(broken), false)
   assert.deepEqual(codexAvailableAccess(broken), ['confirm', 'full'])
+})
+
+test('a refresh asks an updated Codex again, past both catalog caches', async () => {
+  // A Codex updated in place keeps its executable: only a fresh read sees its new list.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-codex-models-'))
+  const listFile = path.join(dir, 'models.json')
+  fs.writeFileSync(listFile, JSON.stringify(['gpt-old']))
+  const launcher = { command: process.execPath, args: ['-e', `const fs=require('node:fs');require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.id===undefined)return;const data=JSON.parse(fs.readFileSync(${JSON.stringify(listFile)},'utf8')).map(model=>({model}));console.log(JSON.stringify({id:m.id,result:m.method==='initialize'?{userAgent:'codex/0.170.0'}:{data}}))})`] }
+  try {
+    assert.deepEqual((await listModels('codex', launcher, dir)).map(model => model.id), ['gpt-old'])
+    fs.writeFileSync(listFile, JSON.stringify(['gpt-old', 'gpt-new']))
+    assert.deepEqual((await listModels('codex', launcher, dir)).map(model => model.id), ['gpt-old'], 'within the cache window the old list stands')
+    assert.deepEqual((await listModels('codex', launcher, dir, { fresh: true })).map(model => model.id), ['gpt-old', 'gpt-new'])
+    assert.deepEqual((await listModels('codex', launcher, dir)).map(model => model.id), ['gpt-old', 'gpt-new'], 'the fresh list is what later reads get')
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true })
+  }
 })

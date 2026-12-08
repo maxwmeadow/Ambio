@@ -97,6 +97,13 @@ Code, while loose files (and in-window standalone opens) stay in
 outside the index, validates resolved project containment, and checks the disk
 hash before saving. Indexed tabs keep the archd source API and their map actions.
 The Windows installer and macOS bundle declare alternate document handlers.
+The `ambio` terminal command starts the app with its arguments. On Windows the
+assisted installer (`resources/windows/installer.nsh`) writes `bin\ambio.cmd`
+and `bin\ambio` beside `Ambio.exe` and, if chosen on its options page, puts
+`bin` on the user's PATH with `resources/windows/ambio-path.ps1`; its
+uninstaller removes the entry, and updates leave it alone. Settings → Advanced
+(`electron/cliLauncher.ts`) reuses that folder, or writes its own for a zip
+copy, and runs the same script; elsewhere it links into a writable PATH folder.
 The AppImage offers a per-user desktop entry in Settings → Advanced.
 
 `Toolbar` keeps selection, Review Changes, Investigations (saved investigations,

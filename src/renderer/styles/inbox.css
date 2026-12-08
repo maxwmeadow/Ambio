@@ -564,6 +564,7 @@
 .ambio-agent-setup .ambio-agent-setup__refresh:hover:not(:disabled) { background: #d2ded2; }
 .ambio-agent-setup .ambio-agent-setup__refresh:disabled { cursor: progress; }
 .ambio-agent-setup__error { margin: 4px 9px 8px; color: #8e2929; font-size: 12px; }
+.ambio-agent-setup__refreshed { margin: 4px 9px 8px; color: #55645b; font-size: 12px; }
 /* Setup's version: a full-width field the size of setup's other controls. */
 .ambio-agent-setup--field { display: block; width: 100%; }
 .ambio-agent-setup--field .ambio-agent-setup__trigger { width: 100%; max-width: none; height: 40px; padding: 0 12px; border-color: #b0beb5; background: #fbfaf5; font-size: 14px; }

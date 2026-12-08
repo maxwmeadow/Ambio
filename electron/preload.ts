@@ -212,11 +212,11 @@ contextBridge.exposeInMainWorld('ambio', {
       return () => { ipcRenderer.removeListener('agent:preferences-changed', handler) }
     },
   },
-  refreshAntigravityModels: (): Promise<ModelOption[]> => ipcRenderer.invoke('agent:refresh-antigravity-models'),
-  onAntigravityCatalogChanged: (callback: () => void) => {
-    const handler = () => callback()
-    ipcRenderer.on('agent:antigravity-catalog-changed', handler)
-    return () => { ipcRenderer.removeListener('agent:antigravity-catalog-changed', handler) }
+  refreshAgentModels: (hostId: string): Promise<ModelOption[]> => ipcRenderer.invoke('agent:refresh-models', hostId),
+  onAgentModelsChanged: (callback: (hostId: string) => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, hostId: string) => callback(hostId)
+    ipcRenderer.on('agent:models-changed', handler)
+    return () => { ipcRenderer.removeListener('agent:models-changed', handler) }
   },
   deliverWorkOrder: (request: DeliveryRequest): Promise<DeliveryResult> => ipcRenderer.invoke('agent:deliver', request),
   listDeliveryRuns: (workspaceId: string): Promise<DeliveryRun[]> => ipcRenderer.invoke('agent:delivery-runs', workspaceId),
@@ -606,8 +606,8 @@ declare global {
         set: (patch: PreferencesPatch) => Promise<AgentPreferences | null>
         onChanged: (callback: (preferences: AgentPreferences) => void) => () => void
       }
-      refreshAntigravityModels: () => Promise<ModelOption[]>
-      onAntigravityCatalogChanged: (callback: () => void) => () => void
+      refreshAgentModels: (hostId: string) => Promise<ModelOption[]>
+      onAgentModelsChanged: (callback: (hostId: string) => void) => () => void
       deliverWorkOrder: (request: DeliveryRequest) => Promise<DeliveryResult>
       listDeliveryRuns: (workspaceId: string) => Promise<DeliveryRun[]>
       resumeState: (workspaceId?: string) => Promise<ResumeState>

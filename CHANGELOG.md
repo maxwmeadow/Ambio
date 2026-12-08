@@ -7,6 +7,16 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Agent buttons in setup and Settings use one color code: grey when the agent
+  is not on this computer, yellow when it is but Ambio is not added or needs
+  repair, green when Ambio is added. A CLI no longer shows green just for
+  being installed.
+- Every CLI Ambio runs has Refresh models in its model list, which asks the
+  CLI itself again, so models from an updated CLI show up right away.
+- The Windows installer now looks like Ambio and lets you choose where to
+  install. It can add the ambio command to PATH, so ambio . in a terminal
+  opens that folder in Ambio. Settings > Advanced adds it later, without
+  editing PATH by hand.
 - The phone app now feels like a chat app: New conversation opens a chat, the
   message box holds the agent, model, access and Plan choices, you can switch
   to any agent your computer offers, and each conversation shows what it

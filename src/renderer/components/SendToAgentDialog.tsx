@@ -453,7 +453,8 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
       const request = ++requested
       void window.ambio.listAgentCommands(graph.workspaceId, runHost.id).then(list => { if (active && request === requested) setAgentCommands(list) }, () => {})
     }
-    const unsubscribe = runHost.id === 'antigravity-cli' ? window.ambio.onAntigravityCatalogChanged(load) : undefined
+    // An agent's commands come with its catalog (Antigravity's), so read them again when its models change.
+    const unsubscribe = window.ambio.onAgentModelsChanged(changed => { if (changed === runHost.id) load() })
     load()
     return () => { active = false; unsubscribe?.() }
   }, [isOpen, graph.workspaceId, runHost?.id])

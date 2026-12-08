@@ -173,9 +173,18 @@ export function codexAvailableAccess(launcher: DriverLauncher) {
   return codexAccessLevels('')
 }
 
-/** Bounded catalog caching, separated by the actual executable selection. */
-export function listModels(hostId: string, launcher: DriverLauncher | undefined, home: string): Promise<ModelOption[]> {
+/**
+ * Bounded catalog caching, separated by the actual executable selection.
+ * `fresh` asks the agent again now (the user's Refresh models): an update
+ * installed in place keeps the same executable, so nothing else would notice
+ * it before the cache expires. Codex's own server lookup is asked again too.
+ */
+export function listModels(hostId: string, launcher: DriverLauncher | undefined, home: string, { fresh = false } = {}): Promise<ModelOption[]> {
   const key = JSON.stringify([hostId, launcher?.command, launcher?.args, home])
+  if (fresh) {
+    cache.delete(key)
+    if (hostId === 'codex' && launcher) codexCatalogs.delete(JSON.stringify(launcher))
+  }
   const known = cache.get(key)
   if (known && known.expires > Date.now()) return known.lookup
   const lookup = (async (): Promise<ModelOption[]> => {

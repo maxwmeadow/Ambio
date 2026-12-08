@@ -28,15 +28,21 @@ function rememberThinking(agent: string, model: string, level: string) {
   if (model) savePreferences({ thinking: { [thinkingKey(agent, model)]: level } })
 }
 
-const lists = new Map<string, Promise<ModelOption[]>>()
-function hostModels(hostId: string): Promise<ModelOption[]> {
-  if (hostId === 'antigravity-cli' && window.ambio?.agentModels) return window.ambio.agentModels(hostId)
-  let list = lists.get(hostId)
-  if (!list) {
-    list = window.ambio?.agentModels ? window.ambio.agentModels(hostId).catch(() => []) : Promise.resolve([])
-    lists.set(hostId, list)
-    void list.then(found => { if (!found.length) lists.delete(hostId) })
-  }
+// The main process owns the catalog cache (and its expiry). Here a picker only
+// shows the last list it saw at once while it asks again, and pickers opening
+// together share one request. `since` is when the list was announced as
+// changed: a request started before then may carry the old list, so it is not
+// shared (Antigravity answers with a partial list and announces the full one).
+const lastSeen = new Map<string, ModelOption[]>()
+const pending = new Map<string, { list: Promise<ModelOption[]>; started: number }>()
+function hostModels(hostId: string, since = 0): Promise<ModelOption[]> {
+  const shared = pending.get(hostId)
+  if (shared && shared.started >= since) return shared.list
+  const list = window.ambio?.agentModels ? window.ambio.agentModels(hostId) : Promise.resolve([])
+  const entry = { list, started: performance.now() }
+  pending.set(hostId, entry)
+  void list.then(found => { if (pending.get(hostId) === entry) lastSeen.set(hostId, found) }, () => {})
+    .finally(() => { if (pending.get(hostId) === entry) pending.delete(hostId) })
   return list
 }
 
@@ -48,9 +54,12 @@ export interface AgentModelChoice {
   hasDefault: boolean
   /** The agent's models are still being looked up. */
   loading: boolean
+  /** Ask an agent Ambio runs for its models again now, past every cache. */
   refresh?: () => void
   refreshing?: boolean
   refreshError?: string
+  /** The last refresh asked the agent itself: what is listed is what it offers. */
+  refreshed?: boolean
   set: (model: string) => void
   thinking?: string
   thinkingLevels?: Array<{ id: string; label: string }>
@@ -61,7 +70,7 @@ export interface AgentModelChoice {
 
 function catalogError(error: unknown): string {
   const message = error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': Error: /, '') : ''
-  return message || 'Could not refresh Antigravity models.'
+  return message || 'Could not refresh this agent’s models.'
 }
 
 export function useAgentModel({ key, hostId, chatOptions, current, context = '', currentThinking, catalogActive = true }: {
@@ -82,6 +91,7 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const [loading, setLoading] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshError, setRefreshError] = useState('')
+  const [refreshed, setRefreshed] = useState(false)
   const [, setVersion] = useState(0)
   // A choice made in another window or on the phone shows here at once.
   useEffect(() => {
@@ -95,29 +105,38 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const antigravity = hostId === 'antigravity-cli'
   const shouldLoad = !!hostId && (!antigravity || catalogActive)
   useEffect(() => {
-    setFound([])
-    setLoading(shouldLoad)
+    const seen = hostId ? lastSeen.get(hostId) : undefined
+    setFound(seen ?? [])
+    setLoading(shouldLoad && !seen)
     setRefreshError('')
+    setRefreshed(false)
     if (!hostId || !shouldLoad) return
     let active = true
     let requested = 0
-    const load = () => {
+    const load = (since?: number) => {
       const request = ++requested
-      void hostModels(hostId).then(list => {
+      void hostModels(hostId, since).then(list => {
         if (active && request === requested) { setFound(list); setLoading(false); setRefreshError('') }
       }, error => {
         if (active && request === requested) { setLoading(false); setRefreshError(catalogError(error)) }
       })
     }
-    const unsubscribe = antigravity ? window.ambio?.onAntigravityCatalogChanged?.(load) : undefined
+    // A refresh from any picker, or Antigravity's catalog changing, reaches every picker for that agent.
+    const unsubscribe = window.ambio?.onAgentModelsChanged?.(changed => { if (changed === hostId) load(performance.now()) })
     load()
     return () => { active = false; unsubscribe?.() }
-  }, [hostId, antigravity, shouldLoad])
+  }, [hostId, shouldLoad])
   const refresh = async () => {
+    if (!hostId) return
     setRefreshing(true)
     setRefreshError('')
-    try { await window.ambio.refreshAntigravityModels() }
-    catch (error) { setRefreshError(catalogError(error)) }
+    setRefreshed(false)
+    try {
+      const list = await window.ambio.refreshAgentModels(hostId)
+      lastSeen.set(hostId, list)
+      setFound(list)
+      setRefreshed(true)
+    } catch (error) { setRefreshError(catalogError(error)) }
     finally { setRefreshing(false) }
   }
   const options = chatOptions ?? found
@@ -134,7 +153,7 @@ export function useAgentModel({ key, hostId, chatOptions, current, context = '',
   const thinking = thought?.context === thoughtIdentity ? thought.value : currentThinking ?? rememberedThinking(key, value) ?? aliasThinking ?? selected?.defaultThinking
   return {
     options, value, hasDefault: !chatOptions, loading: !chatOptions && loading,
-    ...(antigravity ? { refresh, refreshing, refreshError } : {}),
+    ...(hostId ? { refresh, refreshing, refreshError, refreshed } : {}),
     set: model => { if (key) { rememberModel(key, model); setChoice({ context: identity, value: model }); setVersion(version => version + 1) } },
     thinking: selected?.thinkingLevels?.some(level => level.id === thinking) ? thinking : selected?.defaultThinking,
     thinkingLevels: selected?.thinkingLevels,
@@ -216,6 +235,7 @@ export function ModelList({ model, disabled }: { model: AgentModelChoice; disabl
       {model.refreshing ? 'Refreshing models…' : 'Refresh models'}
     </button>}
     {model.refreshError && <p className="ambio-agent-setup__error" role="alert">{model.refreshError}</p>}
+    {model.refreshed && !model.refreshing && !model.refreshError && <p className="ambio-agent-setup__refreshed" role="status">This is the list the agent offers right now.</p>}
   </>
 }
 

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 
-import { commandKind, connectionCheckPrompt, presentAgentHost } from './connectAgentPresentation.ts'
+import { agentPillTone, commandKind, connectionCheckPrompt, presentAgentHost, runAgentState, runIntegrationHost } from './connectAgentPresentation.ts'
 
 const host = overrides => ({
   id: 'codex',
@@ -83,4 +83,41 @@ test('an install says it worked and what to do next; a failure keeps the reason 
   assert.deepEqual(installOutcomeNote(host, 'remove', { ok: true, detail: 'whatever' }), { ok: true, text: 'Removed from Claude Code CLI.' })
   assert.deepEqual(installOutcomeNote(host, 'install', { ok: false, detail: 'C:/x/.claude.json could not be read as JSON.' }),
     { ok: false, text: 'C:/x/.claude.json could not be read as JSON.' })
+})
+
+test('every agent pill uses one color rule: grey absent, yellow found without Ambio, green with Ambio', () => {
+  assert.equal(agentPillTone('missing'), 'off')
+  assert.equal(agentPillTone('available'), 'attention')
+  assert.equal(agentPillTone('repair'), 'attention')
+  assert.equal(agentPillTone('installed'), 'ready')
+  assert.equal(agentPillTone('live'), 'ready')
+})
+
+test('a CLI Ambio runs is green only once Ambio is in place for it', () => {
+  // Found is not installed: a CLI on this computer without Ambio is yellow.
+  assert.equal(runAgentState(true, 'available'), 'available')
+  assert.equal(runAgentState(true, 'repair'), 'repair')
+  assert.equal(runAgentState(true, 'installed'), 'installed')
+  assert.equal(runAgentState(true, 'live'), 'live')
+  // A CLI whose app is not found still needs Ambio added, not "not found".
+  assert.equal(runAgentState(true, 'missing'), 'available')
+  // Not found stays grey whatever its app says.
+  assert.equal(runAgentState(false, 'installed'), 'missing')
+  // Nothing to install: ready as soon as it is found.
+  assert.equal(runAgentState(true), 'installed')
+  assert.equal(runAgentState(false), 'missing')
+})
+
+test('a CLI reads its Ambio setup from its app when it can only reach Ambio there', () => {
+  const hosts = [
+    { id: 'codex', modality: 'cli' },
+    { id: 'antigravity', modality: 'desktop' },
+    { id: 'cursor', modality: 'editor' },
+  ]
+  assert.equal(runIntegrationHost('codex', hosts)?.id, 'codex')
+  assert.equal(runIntegrationHost('antigravity-cli', hosts)?.id, 'antigravity')
+  assert.equal(runIntegrationHost('cursor-cli', hosts)?.id, 'cursor')
+  assert.equal(runIntegrationHost('devin-cli', hosts), undefined)
+  // An app host never stands in for a CLI of the same id.
+  assert.equal(runIntegrationHost('codex', [{ id: 'codex', modality: 'vscode' }]), undefined)
 })

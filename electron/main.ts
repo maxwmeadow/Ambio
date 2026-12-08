@@ -1583,6 +1583,7 @@ function setupIPC(): void {
         executable: process.env.APPIMAGE ?? process.execPath,
         configDir: CONFIG_DIR,
         home: os.homedir(),
+        pathScript: join(process.resourcesPath, 'windows', 'ambio-path.ps1'),
       })
     } catch (error) {
       return { ok: false, detail: error instanceof Error ? error.message : String(error) }
@@ -2090,9 +2091,11 @@ function setupIPC(): void {
     if (!IS_E2E || process.env.AMBIO_E2E_AGENTS === '1') return targets
     return targets.map(target => ({ ...target, available: false, launcher: undefined, detail: 'Not used in tests.' }))
   }
+  // Every open model picker for that agent reads its list again.
+  const agentModelsChanged = (hostId: string) => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:models-changed', hostId) }
   const antigravityCatalog = new AntigravityCatalog(join(CONFIG_DIR, 'antigravity-catalogs'),
     process.platform === 'win32' ? archdBinaryPath() : undefined,
-    () => { for (const window of BrowserWindow.getAllWindows()) window.webContents.send('agent:antigravity-catalog-changed') })
+    () => agentModelsChanged('antigravity-cli'))
   const antigravityLauncher = () => availableTargets().find(host => host.id === 'antigravity-cli' && host.available)?.launcher
   /** The models an agent's menu offers, for the window and for remote devices alike. */
   const modelsFor = async (hostId: string): Promise<ModelOption[]> => {
@@ -2159,10 +2162,16 @@ function setupIPC(): void {
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
     .map(host => clientUsage(host.id, host.label, host.launcher))))
   ipcMain.handle('agent:models', (_event, hostId: string) => modelsFor(hostId))
-  ipcMain.handle('agent:refresh-antigravity-models', async () => {
-    const launcher = antigravityLauncher()
-    if (!launcher) throw new Error('Locate Antigravity CLI before refreshing its models.')
-    return (await antigravityCatalog.refresh(launcher)).models
+  // The user's Refresh models: ask the agent itself now, past every cache, so
+  // an updated CLI's list shows at once (or plainly comes from the CLI).
+  ipcMain.handle('agent:refresh-models', async (_event, hostId: string) => {
+    const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
+    if (!target?.launcher) throw new Error(`Locate ${CLI_CLIENTS.find(client => client.id === hostId)?.label ?? 'this agent'} before refreshing its models.`)
+    // Antigravity's catalog announces its own change.
+    if (hostId === 'antigravity-cli') return (await antigravityCatalog.refresh(target.launcher)).models
+    const models = await listModels(hostId, target.launcher, os.homedir(), { fresh: true })
+    agentModelsChanged(hostId)
+    return models
   })
   // Each agent says which access levels it honours and whether it takes messages while it works.
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
