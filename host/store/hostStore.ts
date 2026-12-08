@@ -256,6 +256,12 @@ export class HostStore {
           .run(conversationId, turnId, nextSeq('turns'), JSON.stringify({ id: turnId, ...rest }))
         break
       }
+      case 'turn.launched': {
+        const turn = this.turn(conversationId, change.turnId)
+        if (!turn) throw new Error(`No turn ${change.turnId} in ${conversationId}`)
+        db.prepare('UPDATE turns SET turn = ? WHERE conversation_id = ? AND turn_id = ?').run(JSON.stringify({ ...turn, rootPath: change.rootPath }), conversationId, change.turnId)
+        break
+      }
       case 'item.settled': {
         const updated = db.prepare('UPDATE items SET item = ? WHERE conversation_id = ? AND turn_id = ? AND item_id = ?')
           .run(JSON.stringify(change.item), conversationId, change.turnId, change.item.id)

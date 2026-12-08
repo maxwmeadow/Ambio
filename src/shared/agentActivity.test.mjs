@@ -110,7 +110,7 @@ test('a later step releases buffered prose into the live timeline as an update',
 })
 
 test('thinking text strips bold stars while keeping code blocks and inline code intact', async () => {
-  const { normalizeThinkingText } = await import('../../shared/agentChat.ts')
+  const { normalizeThinkingText } = await import('./agentChat.ts')
   assert.equal(normalizeThinkingText('**Implementing generic request handler**'), 'Implementing generic request handler')
   assert.equal(normalizeThinkingText('**Implementing generic'), 'Implementing generic')
   assert.equal(normalizeThinkingText('Checking `a ** b` and **routes.ts**'), 'Checking `a ** b` and routes.ts')

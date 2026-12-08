@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- When an agent cannot start or stops with an error, the conversation now says
+  why, for example that Claude Code needs updating, instead of only that it
+  stopped without an answer. An error the agent printed twice is shown once.
 - A turn sent with /plan is now recorded as a plan turn everywhere, the
   desktop, the phone and the agents' history, instead of through the old
   Ask, Propose and Build modes. Turns saved before this update are not

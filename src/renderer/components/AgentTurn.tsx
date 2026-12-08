@@ -1,15 +1,16 @@
 import { Chevron, DisclosureSummary } from './ui/Chevron'
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import type { DeliveryEvent, DeliveryHost, DeliveryRun } from '../../shared/agentDelivery'
-import { normalizeThinkingText, type ChatPart } from '../../shared/agentChat'
-import type { AgentFileStep, AgentFileTarget } from '../../shared/agentFileActivity'
+import { normalizeThinkingText } from '../../shared/agentChat'
+import type { AgentFileStep } from '../../shared/agentFileActivity'
 import { AgentSignIn } from './AgentSignIn'
 import { UsageLimitNotice, useResumeEntries } from './UsageLimitNotice'
 import { AgentMessageContent } from './AgentMessageContent'
 import { ConnectorLogo } from './ConnectorLogo'
 import { hasConnectorLogo, isAmbioClientId } from './connectorMarks'
 import { InboxIcon } from './InboxIcon'
-import { activityBeforeAnswer, activityBlocks, activityWhileWorking, inputSummary, isGenericTool, isLiveStep, projectPath, statusLabel, STEP_VERBS, toolActivityLabel, toolGroupSummary, toolRow, toolWords } from './agentActivity'
+import { activityBlocks, isLiveStep } from '../../shared/agentActivity'
+import { deliveryWorkItems, elapsed, errorLine, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '../../shared/turnPresentation'
 import '../styles/agentTurn.css'
 
 /**
@@ -17,52 +18,14 @@ import '../styles/agentTurn.css'
  * works, what it says and does streams into the card its answer will fill;
  * once it answers, that work folds into a "Worked for …" disclosure above the
  * answer (DECISIONS 2026-11-06). Delivery runs and Ambio chat both render
- * through it, so no agent's turn reads as a report from somewhere else.
+ * through it, so no agent's turn reads as a report from somewhere else. What
+ * it says comes from src/shared/turnPresentation.ts, which the phone renders
+ * from too.
  */
-
-/** One thing an agent said or did, whichever kind of agent it was. */
-export interface WorkItem {
-  key: string
-  kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
-  text: string
-  status?: string
-  exitCode?: number | null
-  /** What a tool was asked, where it says more than the row. */
-  input?: string
-  output?: string
-  diff?: string
-  fileTargets?: AgentFileTarget[]
-  signIn?: DeliveryEvent['signIn']
-  runId?: string
-  /** Text or reasoning still being streamed. */
-  live?: boolean
-}
 
 export const FileStepFocusContext = createContext<Pick<AgentFileStep, 'itemId' | 'runId'> | null>(null)
 const isFocusedStep = (item: WorkItem, focus: Pick<AgentFileStep, 'itemId' | 'runId'> | null) =>
   !!focus && item.key === focus.itemId && item.runId === focus.runId
-
-// A tool call that failed used to be reported as an error of its own, its
-// label shown raw outside the steps; it is the failed step it always was.
-export const deliveryWorkItems = (events: DeliveryEvent[], offset = 0, runId?: string): WorkItem[] =>
-  events.map((event, index) => {
-    const failedTool = event.kind === 'error' && !!event.id
-    return { key: event.id ?? `${event.at}:${offset + index}`, kind: failedTool ? 'tool' : event.kind, text: event.text, status: failedTool ? event.status ?? 'failed' : event.status, exitCode: event.exitCode, input: event.input, output: event.output, diff: event.diff, live: event.live, fileTargets: event.fileTargets, signIn: event.signIn, runId }
-  })
-
-export const chatWorkItems = (parts: ChatPart[]): WorkItem[] => parts.map(part => {
-  if (part.kind !== 'tool') return { key: part.id, kind: part.kind === 'reasoning' ? 'thinking' : 'text', text: part.text, live: part.live }
-  const name = part.tool?.startsWith('ambio_') ? `Ambio · ${part.tool.slice('ambio_'.length)}` : part.tool ?? 'Tool'
-  return { key: part.id, kind: 'tool', text: part.toolTarget ? `${name} · ${part.toolTarget}` : name, status: part.state, input: part.input, output: part.text, fileTargets: part.fileTargets }
-})
-
-/** A duration as a person says it: "40s", "3 min", "1 h 5 min". */
-export function elapsed(ms: number): string {
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 60) return `${seconds}s`
-  const minutes = Math.round(seconds / 60)
-  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`
-}
 
 /**
  * The same timeline streams live and remains available on the finished turn.
@@ -90,7 +53,7 @@ function TimelineEntry({ item, rootPath, working, mapLinks }: { item: WorkItem; 
       return <div className="ambio-turn__update"><AgentMessageContent text={item.text} mapLinks={mapLinks} /></div>
     }
     case 'sent': return <p><small>You</small>{item.text}</p>
-    case 'error': return <p>{toolActivityLabel(projectPath(item.text, rootPath))}</p>
+    case 'error': return <p>{errorLine(item.text, rootPath)}</p>
   }
 }
 
@@ -100,16 +63,14 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
   const focus = useContext(FileStepFocusContext)
   const containsFocus = items.some(item => isFocusedStep(item, focus))
   useEffect(() => { if (containsFocus) setOpen(true) }, [focus, containsFocus])
-  const running = working
-    ? items.findLast(item => isLiveStep(item) && statusLabel(item.status ?? '') === 'running') ?? items.findLast(isLiveStep)
-    : undefined
-  const summary = toolGroupSummary(items)
+  const summary = stepGroup(items, rootPath, working)
+  const running = summary.running
   return <div className="ambio-turn__steps" data-open={open ? 'true' : undefined} data-live={running ? 'true' : undefined}>
     <button type="button" className="ambio-turn__steps-toggle" aria-expanded={open} data-running={running ? 'true' : undefined} onClick={() => setOpen(!open)}>
       <Chevron size={11} expanded={open} />
       <span className="ambio-turn__steps-title">{summary.title}</span>
       {running && !open
-        ? <span className="ambio-turn__group-counts" data-live="true">{toolActivityLabel(projectPath(running.text, rootPath))}</span>
+        ? <span className="ambio-turn__group-counts" data-live="true">{running}</span>
         : summary.detail && <span className="ambio-turn__group-counts" data-live={running ? 'true' : undefined}>{summary.detail}</span>}
     </button>
     {/* Closing eases the run shut instead of dropping everything below it at once. */}
@@ -121,30 +82,6 @@ function AgentSteps({ items, rootPath, working }: { items: WorkItem[]; rootPath?
       </ol>
     </div></div>
   </div>
-}
-
-const FILE_STEPS = new Set(['Read', 'Edit', 'List'])
-const FILE_STEP_VERBS = { read: 'Read', write: 'Write', edit: 'Edit', add: 'Add', delete: 'Remove' }
-
-/** A path's last part and the folder before it, or nothing when it is not a path. */
-function splitPath(path: string): { name: string; folder: string } | undefined {
-  // A command ("sed -n 1,5p src/a.ts") is not a path.
-  if (/\s-\w/.test(path)) return undefined
-  const match = /^(.*[\\/])([^\\/]+)$/.exec(path.trim())
-  if (!match || /\s/.test(match[2]) && !/\.\w+$/.test(match[2])) return undefined
-  return { name: match[2], folder: match[1].replace(/[\\/]+$/, '') || match[1] }
-}
-
-/** A name without its leading verb ("Edit a.ts" under Edit reads "a.ts"), unless that is all it is. */
-function withoutVerb(name: string, verb: string): string {
-  const match = /^(\S+)\s+(\S.*)$/.exec(name)
-  return match && match[1].toLowerCase().startsWith(verb.toLowerCase()) ? match[2] : name
-}
-
-/** Duplicate parts of a row: agy names the same file twice, once relative and once absolute. */
-function sameFile(a: string, b: string): boolean {
-  const last = (path: string) => path.replace(/\\/g, '/').split('/').filter(Boolean).pop()?.toLowerCase() ?? ''
-  return /\./.test(last(a)) && last(a) === last(b)
 }
 
 /** Reveal confirmed reply text progressively after the work has closed. */
@@ -166,12 +103,7 @@ function TurnAnswer({ text, reveal, mapLinks }: { text: string; reveal: boolean;
   return <AgentMessageContent text={reveal ? text.slice(0, end) : text} mapLinks={mapLinks} />
 }
 
-/**
- * One step: the word for what it did, then what it acted on, said once.
- * Nothing is shown for a step that finished; one still going says so, and
- * one that failed says how. A step with more to it (what it was asked, what
- * came back, what it changed) opens in place.
- */
+/** One step (turnPresentation.stepView). A step with more to it opens in place. */
 function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootPath?: string; revealed: boolean; working: boolean }) {
   const [open, setOpen] = useState(false)
   const focus = useContext(FileStepFocusContext)
@@ -187,48 +119,24 @@ function ToolLine({ item, rootPath, revealed, working }: { item: WorkItem; rootP
     })
     return () => cancelAnimationFrame(frame)
   }, [focused, focus, revealed])
-  const tool = toolRow(item.text, rootPath)
-  const status = item.status ? statusLabel(item.status) : undefined
-  // Drivers join a row's parts with a separator; each part is its own piece here.
-  const parts = [tool.tool, ...(tool.target ? tool.target.split(' \u00b7 ') : [])].map(part => part.trim()).filter(Boolean)
-  const said = parts.filter((part, index) => !parts.slice(0, index).some(earlier => earlier === part || sameFile(earlier, part)))
-  // "Bash", "Read", "Shell" only repeat the step's word; their target says what it did.
-  const fileOperation = item.fileTargets?.[0]?.operation
-  const verb = fileOperation ? FILE_STEP_VERBS[fileOperation] : STEP_VERBS[tool.badge]
-  const named = (tool.badge === 'Ambio' ? [toolWords(tool.tool), ...said.slice(1)]
-    : said.length > 1 && isGenericTool(said[0]) ? said.slice(1) : said)
-    // "Edit fixture.txt", "Reading src/app.ts": the leading word is the step's own.
-    .map((part, index) => index === 0 && tool.badge !== 'Ambio' && tool.badge !== 'Tool' ? withoutVerb(part, verb) : part)
-  // A file is named by its name; the folder it is in follows, quieter, so a
-  // narrow panel still shows which file it was.
-  const file = named.length === 1 && FILE_STEPS.has(tool.badge) ? splitPath(named[0]) : undefined
-  const structuredPath = item.fileTargets?.length === 1 ? projectPath(item.fileTargets[0].path, rootPath) : undefined
-  const structuredFile = structuredPath ? splitPath(structuredPath) : undefined
-  const name = structuredFile?.name ?? structuredPath ?? file?.name ?? named[0] ?? tool.tool
-  const about = structuredFile?.folder ?? (structuredPath ? '' : file ? file.folder : named.length > 1 ? named.slice(1).join(', ') : tool.badge === 'Ambio' ? inputSummary(item.input) : '')
-  const failed = status === 'failed' || status === 'declined' || status === 'error' || (item.exitCode != null && item.exitCode !== 0)
-  const state = failed ? (item.exitCode != null && item.exitCode !== 0 ? `failed, exit ${item.exitCode}` : status === 'declined' ? 'declined' : 'failed')
-    : status === 'running' || status === 'waiting' ? working ? status : 'interrupted' : ''
-  const live = state === 'running' || state === 'waiting'
-  const more = !!(item.input || item.output || item.diff)
+  const step = stepView(item, rootPath, working)
+  const { live } = step
   const line = <>
-    <span className="ambio-turn__verb" data-badge={fileOperation ? fileOperation === 'read' ? 'read' : 'edit' : tool.badge.toLowerCase()}>{verb}</span>
+    <span className="ambio-turn__verb" data-badge={step.badge}>{step.verb}</span>
     <span className="ambio-turn__what">
-      {tool.subagent !== undefined && <span className="ambio-turn__subagent" title="Done by a subagent">{tool.subagent || 'Subagent'}</span>}
-      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={file ? named[0] : undefined}>{name}</span>
-      {about && <span className="ambio-turn__target" title={about}>{about}</span>}
+      {step.subagent !== undefined && <span className="ambio-turn__subagent" title="Done by a subagent">{step.subagent}</span>}
+      <span className="ambio-turn__tool-name" data-live={live ? 'true' : undefined} title={step.fullName}>{step.name}</span>
+      {step.about && <span className="ambio-turn__target" title={step.about}>{step.about}</span>}
     </span>
-    {state && <span className="ambio-turn__state" data-failed={failed || undefined}>{state}</span>}
+    {step.state && <span className="ambio-turn__state" data-failed={step.failed || undefined}>{step.state}</span>}
   </>
-  if (!more) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
+  if (!step.details.length) return <div ref={row} tabIndex={focused ? -1 : undefined} className="ambio-turn__tool" data-live={live ? 'true' : undefined}><span className="ambio-turn__chevron-space" aria-hidden="true" />{line}</div>
   return <div ref={row} className="ambio-turn__tool-item" data-open={open || undefined}>
     <button type="button" className="ambio-turn__tool" data-live={live ? 'true' : undefined} aria-expanded={open} onClick={() => setOpen(!open)}>
       <Chevron size={10} expanded={open} />{line}
     </button>
     {open && <div className="ambio-turn__tool-detail">
-      {item.input && <section><h4>Asked</h4><pre>{item.input}</pre></section>}
-      {item.diff && <section><h4>Changes</h4><pre>{item.diff}</pre></section>}
-      {item.output && <section><h4>{failed ? 'Error' : 'Answer'}</h4><pre>{item.output}</pre></section>}
+      {step.details.map(section => <section key={section.label}><h4>{section.label}</h4><pre>{section.text}</pre></section>)}
     </div>}
   </div>
 }
@@ -252,7 +160,7 @@ export function TurnLogo({ clientId, className = 'ambio-turn__logo' }: { clientI
  * folded away once it answers, then the answer. `footer` follows the work
  * (usage, the run's output); `status` says how a turn without an answer ended.
  */
-export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, status, footer, actions, className, mapLinks }: {
+export function AgentTurnCard({ agent, clientId, bare, working, stopped, stopping, completed, startedAt, lastAt, items, rootPath, answer, ending, status, footer, actions, className, mapLinks }: {
   agent: string
   /** The client, shown by its logo. */
   clientId?: string
@@ -272,6 +180,9 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   mapLinks?: boolean
   /** The agent's answer; its work folds away above it. */
   answer?: { text: string; onCopy?: () => void; copied?: boolean }
+  /** How a turn without an answer ended (turnPresentation.turnEnding); its error is not repeated in the work. */
+  ending?: TurnEnding
+  /** Said in place of the ending, where it needs more than words (Continue now). */
   status?: ReactNode
   footer?: ReactNode
   actions?: ReactNode
@@ -290,9 +201,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
   const foldBody = useRef<HTMLDivElement>(null)
   // The saved reply can arrive before the final activity snapshot. Keep
   // unclassified trailing prose out of the disclosure until it closes.
-  const replyWork = activityBeforeAnswer(items, answer?.text)
-  const work = working || answerMode === 'pending' && (completed || hasAnswer)
-    ? activityWhileWorking(replyWork) : replyWork
+  const work = turnWork(items, { answer: answer?.text, ending, settling: working || answerMode === 'pending' && (completed || hasAnswer) })
   const containsFocus = work.some(item => isFocusedStep(item, focus))
   useLayoutEffect(() => {
     if (!working) return
@@ -319,18 +228,16 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
     void collapse.finished.then(finish, () => {})
     return () => { collapse.cancel(); body.style.removeProperty('overflow') }
   }, [working, hasAnswer, answerMode])
-  const steps = work.filter(item => item.kind === 'tool').length
   const took = startedAt ? elapsed((working ? now : lastAt ?? startedAt) - startedAt) : ''
-  const workedFor = startedAt !== undefined && lastAt !== undefined ? elapsed(lastAt - startedAt) : ''
   const quietFor = lastAt ? now - lastAt : 0
   const waitingForUpdate = working && !answer && !stopping && quietFor > 60000 &&
     !items.some(item => isLiveStep(item) || item.kind === 'text' && item.live)
-  const summary = [workedFor ? `Worked for ${workedFor}` : 'Work', steps ? `${steps} ${steps === 1 ? 'step' : 'steps'}` : ''].filter(Boolean).join(', ')
+  const summary = workSummary(work, startedAt, lastAt)
   // The same disclosure stays mounted through the handoff, allowing its
   // live contents to fold closed instead of disappearing on completion.
   const hasWork = work.length > 0 || !!footer
   const showDisclosure = working || (hasWork || hasAnswer && answerMode === 'pending') && (hasAnswer || answerMode === 'pending')
-  const signIn = !working ? work.find(item => item.signIn)?.signIn : undefined
+  const signIn = !working ? items.find(item => item.signIn)?.signIn : undefined
   return <section className={`${bare ? 'ambio-turn ambio-turn--bare' : 'ambio-inbox__reply ambio-turn'}${className ? ` ${className}` : ''}`} data-state={stopped ? 'stopped' : working ? 'working' : answer ? 'answered' : 'ended'} aria-label={`${agent}${working ? ' working' : ''}`}>
     {!bare && <div className="ambio-inbox__reply-heading">
       <TurnLogo clientId={clientId} /><strong>{agent}</strong>
@@ -345,7 +252,7 @@ export function AgentTurnCard({ agent, clientId, bare, working, stopped, stoppin
         {footer && <div className="ambio-turn__footer">{footer}</div>}
       </div>
     </details> : !hasAnswer && <AgentWork items={work} rootPath={rootPath} mapLinks={mapLinks} />}
-    {status && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended">{status}</p>}
+    {(status || ending) && !hasAnswer && <p className="ambio-inbox__turn-status" data-state="ended" data-tone={ending?.tone}>{status ?? ending?.text}</p>}
     {(actions || footer && !showDisclosure) && <div className="ambio-turn__footer">{actions}{!showDisclosure && footer}</div>}
     {signIn && <AgentSignIn hostId={signIn} surface="turn" />}
     {answer && !working && answerMode !== 'pending' && <TurnAnswer text={answer.text} reveal={answerMode === 'reveal'} mapLinks={mapLinks} />}
@@ -377,11 +284,10 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
   const outOfUsage = !working && !reply && run?.failure?.class === 'usage_limit' ? run.failure : undefined
   const resumes = useResumeEntries(run?.workspaceId)
   const plan = outOfUsage ? resumes.find(entry => entry.threadId === run?.threadId) : undefined
-  const ended = outOfUsage ? <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
-    : run && !working && !reply && !wasStopped
-    ? run.state === 'completed' ? `${label} finished without replying.`
-        : `${label} stopped without an answer.`
-    : undefined
+  const items = deliveryWorkItems(events, 0, run?.key)
+  // Stopped is said by the heading; anything else that ended without an answer says how, as the phone does.
+  const ending = run && !wasStopped ? turnEnding({ agent: label, outcome: run.state, answered: !!reply, failure: run.failure, items, detail: run.detail, resume: plan }) : undefined
+  const usage = outOfUsage && <UsageLimitNotice agent={label} failure={outOfUsage} entry={plan} />
   const signInHost = events.find(event => event.kind === 'error' && event.signIn)?.signIn
   // Try again would return this failed run (WORK.md agent-turn-retry-receipt); after
   // signing in, the person sends the message again from the composer.
@@ -391,7 +297,7 @@ export function AgentRunTurn({ run, opening, hosts, events = [], reply, onRetry,
     {/* The raw log is for after the fact; while it works, the stream is the output. */}
     {!working && <button type="button" className="ambio-inbox__turn-link" onClick={() => window.ambio.showInFolder(run.logPath)}>Show output</button>}
   </>
-  return <AgentTurnCard agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={deliveryWorkItems(events, 0, run?.key)} rootPath={run?.rootPath}
-    answer={reply ? { text: reply.body, onCopy, copied } : undefined} status={ended} footer={details ? <>{footer}{details}</> : footer}
+  return <AgentTurnCard agent={label} clientId={clientId} bare={bare} working={working} stopped={wasStopped} stopping={run?.state === 'stopping'} completed={run?.state === 'completed'} startedAt={working ? opening?.startedAt ?? requestedAt ?? run?.startedAt : run?.startedAt} lastAt={lastAt} items={items} rootPath={run?.rootPath}
+    answer={reply ? { text: reply.body, onCopy, copied } : undefined} ending={ending} status={usage || undefined} footer={details ? <>{footer}{details}</> : footer}
     actions={!working && !reply && !wasStopped ? retry : undefined} />
 }

@@ -8,8 +8,9 @@ import { CHAT_PROVIDERS_CHANGED } from '../components/AgentChatPanel'
 import { MAPPING_CONTRACT, MAPPING_PROGRESS } from '../components/inboxModel'
 import { useProposalDrafts } from '../components/ProposalDraftProgress'
 import { discoveryRequest } from '../components/agentDiscovery'
-import { AgentTurnCard, chatWorkItems, deliveryWorkItems, type WorkItem } from '../components/AgentTurn'
-import { toolRow } from '../components/agentActivity'
+import { AgentTurnCard } from '../components/AgentTurn'
+import { chatWorkItems, deliveryWorkItems, type WorkItem } from '../../shared/turnPresentation'
+import { toolRow } from '../../shared/agentActivity'
 
 /** Mapping is a finite, scoped session whose last action submits the map. */
 

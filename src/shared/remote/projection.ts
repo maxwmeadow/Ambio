@@ -18,6 +18,8 @@ export interface TurnState {
   access?: AgentAccess
   effective: EffectiveCapability
   where?: 'here' | 'worktree'
+  /** Where the agent works, once it has started (turn.launched); its paths are shown relative to it. */
+  rootPath?: string
   items: TurnItem[]
   ended?: Omit<Extract<ConversationChange, { kind: 'turn.ended' }>, 'kind' | 'turnId'>
 }
@@ -54,6 +56,8 @@ function foldChange(state: ConversationState, change: ConversationChange, at: nu
       const { kind: _kind, turnId, ...rest } = change
       return { ...state, turns: [...state.turns, { id: turnId, ...rest, items: [] }] }
     }
+    case 'turn.launched':
+      return { ...state, turns: state.turns.map(turn => (turn.id === change.turnId ? { ...turn, rootPath: change.rootPath } : turn)) }
     case 'item.settled':
       return {
         ...state,

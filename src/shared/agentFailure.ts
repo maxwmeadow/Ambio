@@ -39,7 +39,7 @@ const USAGE = [
   /\boverloaded_error\b/,
 ]
 // Words that make the failure an account problem instead.
-const AUTH = /\b(?:not (?:logged|signed) in|please run \/login|unauthori[sz]ed|invalid api key|authentication (?:failed|required)|401\b|sign in again)/i
+const AUTH = /\b(?:not (?:logged|signed) in|please run \/login|unauthori[sz]ed|invalid api key|authentication (?:failed|required)|failed to authenticate|oauth\b[^\n.]*\bexpired|401\b|sign in again)/i
 const TRANSIENT = /\b(?:ECONNRESET|ETIMEDOUT|ENOTFOUND|socket hang up|network error|503|502|504|temporarily unavailable|service unavailable|timed out)\b/i
 
 /** A failure from an error's text, with the reset time when it says one. */
@@ -57,6 +57,16 @@ export function classifyFailure(text: string, now = Date.now()): AgentFailure | 
   }
   if (TRANSIENT.test(value)) return { class: 'transient', message: firstLine(value), retryable: true }
   return undefined
+}
+
+/**
+ * Why a turn failed, from a reason Ambio already has in words (a launch
+ * error, an agent's own error): classified when it can be, else as it was said.
+ */
+export function failureFrom(text: string, now = Date.now()): AgentFailure | undefined {
+  const value = (text ?? '').trim()
+  if (!value) return undefined
+  return classifyFailure(value, now) ?? { class: 'other', message: firstLine(value), retryable: false }
 }
 
 function firstLine(text: string): string {

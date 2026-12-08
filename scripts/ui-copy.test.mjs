@@ -11,10 +11,10 @@ const activityFormat = new Set([
   'electron/agentDrivers.ts',
   'electron/codexAppServer.ts',
   'electron/codexTranscript.ts',
-  'src/renderer/components/AgentTurn.tsx',
-  'src/renderer/components/agentActivity.ts',
   'src/renderer/components/outsideAgentActivity.ts',
   'src/renderer/screens/MapWithAgent.tsx',
+  'src/shared/agentActivity.ts',
+  'src/shared/turnPresentation.ts',
 ])
 
 test('Ambio copy avoids middle-dot separators', () => {

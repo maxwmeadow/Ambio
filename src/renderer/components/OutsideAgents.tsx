@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { AgentAction } from '../../shared/types'
 import type { DeliveryHost } from '../../shared/agentDelivery'
-import { AgentTurnCard, elapsed, resolveTurnClientId } from './AgentTurn'
+import { AgentTurnCard, resolveTurnClientId } from './AgentTurn'
+import { elapsed } from '../../shared/turnPresentation'
 import { Chevron } from './ui/Chevron'
 import { actionWorkItem, type OutsideActivity } from './outsideAgentActivity'
 

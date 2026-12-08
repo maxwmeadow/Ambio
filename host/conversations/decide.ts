@@ -6,7 +6,7 @@
  * turn is a recorded change.
  */
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
-import type { AgentFailure } from '../../src/shared/agentFailure.ts'
+import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
@@ -207,7 +207,17 @@ export function decideEffect(state: DecisionState | undefined, effect: OutboxEff
   const input = effect.input as EffectInput
   const turnId = input.turnId
   const active = !!turnId && summary.activeTurnId === turnId && summary.status !== 'idle'
-  const fail = (result: TurnOutcome, detail: string) => (active ? ended(turnId!, now, result, { detail }, state.attention) : [])
+  // A turn that did not start says why as its failure; any other end Ambio inferred says it as detail.
+  const fail = (result: TurnOutcome, detail: string) => {
+    if (!active) return []
+    const failure = result === 'launch-failed' ? failureFrom(detail, now) : undefined
+    return ended(turnId!, now, result, failure ? { failure } : { detail }, state.attention)
+  }
+  // The folder the agent works in, which the launch reports.
+  const launched = (result: unknown): ConversationChange[] => {
+    const rootPath = (result as { rootPath?: unknown } | undefined)?.rootPath
+    return active && typeof rootPath === 'string' && rootPath ? [{ kind: 'turn.launched', turnId: turnId!, rootPath }] : []
+  }
   switch (effect.kind) {
     case 'save-work-order':
     case 'prepare-checkout': {
@@ -224,7 +234,7 @@ export function decideEffect(state: DecisionState | undefined, effect: OutboxEff
     case 'launch': {
       if (!active) return { changes: [], effects: [] }
       if (outcome.status === 'done') {
-        return { changes: summary.status === 'starting' ? [{ kind: 'conversation.updated', patch: { status: 'running' } }] : [], effects: [] }
+        return { changes: [...launched(outcome.result), ...(summary.status === 'starting' ? [{ kind: 'conversation.updated' as const, patch: { status: 'running' as const } }] : [])], effects: [] }
       }
       if (outcome.status === 'failed') return { changes: fail('launch-failed', outcome.error), effects: [] }
       // The agent may have received the request. Never send it again (plan §7.3).

@@ -17,7 +17,7 @@ import { checkClaudeVersion, type AskPermission, type ClaudeSdkPlan, type Claude
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk'
 import { daemonFetch, mappingAttemptState } from './daemonAuth.ts'
 import type { MappingBinding } from '../src/shared/agentDelivery.ts'
-import { classifyFailure, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
+import { classifyFailure, failureFrom, mergeFailure, resetWords, type AgentFailure } from '../src/shared/agentFailure.ts'
 import { liveFileStepPhase, type AgentFileStep } from '../src/shared/agentFileActivity.ts'
 import { scopedFileTargets } from './agentFileTargets.ts'
 import { cleanTitle, hideTitle, type ConversationTitleSource } from '../src/shared/conversationTitle.ts'
@@ -558,7 +558,13 @@ export class DeliveryRunner {
     return new Promise(resolveRun => {
       let resolved = false
       const settle = () => { if (!resolved) { resolved = true; resolveRun({ ...run }) } }
-      const fail = (error: Error) => { run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`; this.live.delete(key); this.save(run); settle() }
+      const fail = (error: Error) => {
+        run.state = 'launch-failed'; run.detail = `Could not launch the agent: ${error.message}`
+        // Why it did not start, for whoever shows the turn (turnPresentation.turnEnding).
+        const failure = failureFrom(error.message)
+        if (failure) run.failure = failure; else delete run.failure
+        this.live.delete(key); this.save(run); settle()
+      }
       // Without a plan from a driver, the prompt goes to stdin as it always has.
       const stdin = 'stdin' in input ? input.stdin : input.hostId === 'copilot-cli' ? undefined : input.prompt
       this.launch(input, run, { args: input.args, stdin, sdk: input.sdk, resumed: !!input.resumed, acp: !!input.acp }, settle, fail)
@@ -718,6 +724,8 @@ export class DeliveryRunner {
       let acpStopReason: string | undefined
       let acpError: string | undefined
       let startupError: string | undefined
+      // Why the turn failed, when Ambio has it in words rather than from an error the agent reported.
+      let endFailure: AgentFailure | undefined
       const protocolTurn = {
         cwd: rootPath, prompt: input.prompt, readOnly,
         send: (line: string) => {
@@ -932,7 +940,7 @@ export class DeliveryRunner {
       child.stdin?.on('error', () => { /* An early host exit is reported by close. */ })
       child.once('error', error => {
         if (run.state === 'starting') fail(error)
-        else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; this.save(run) }
+        else { run.state = 'failed'; run.detail = `Agent process failed: ${error.message}`; endFailure = failureFrom(error.message); this.save(run) }
       })
       child.once('spawn', async () => {
         run.pid = child.pid; run.state = 'running'; run.detail = 'Agent working.'; this.save(run)
@@ -1042,12 +1050,13 @@ export class DeliveryRunner {
         if (run.state === 'stopping') {
           run.state = 'stopped'; run.detail = 'Agent stopped. Edits already made are kept.'
         } else if (startupError) {
-          run.state = 'failed'; run.detail = startupError
+          run.state = 'failed'; run.detail = startupError; endFailure = failureFrom(startupError)
         } else if (codex) {
           run.canSteer = false
           run.state = acpStopReason === 'completed' ? 'completed' : acpStopReason === 'interrupted' ? 'stopped' : 'failed'
           run.detail = acpStopReason === 'completed' ? 'Codex finished its turn.'
             : acpError ?? `Codex ${acpStopReason ?? 'exited before completing its turn'}. No turn was retried. Check its output before sending again.`
+          if (run.state === 'failed' && acpError) endFailure = failureFrom(acpError)
         } else if (attempt.resumed && (code !== 0 || sdkFailure || (attempt.sdk && !sdkEnded)) && !spoke && !signInRequired && input.fresh) {
           // The session could not be continued (expired, removed, or made by
           // another version). Nothing was said, so nothing is lost by starting
@@ -1074,6 +1083,7 @@ export class DeliveryRunner {
           return
         } else if (printSignIn) {
           run.state = 'failed'; run.detail = antigravitySignInError().text
+          endFailure = { class: 'auth', message: run.detail, retryable: false }
         } else if (acp) {
           // An ACP agent is told to leave when its turn is over, so how the
           // process ended says nothing; how the turn ended does.
@@ -1085,6 +1095,7 @@ export class DeliveryRunner {
             : acpError ? `The agent could not run this turn: ${acpError}`
               : acpStopReason ? `The agent stopped early (${acpStopReason}). Send the message again to retry.`
                 : `Agent exited ${signal ?? code} before finishing the turn. Check its output, then send again.`
+          if (!done) endFailure = failureFrom(acpError ?? (acpStopReason ? `It stopped early (${acpStopReason}).` : ''))
         } else if (attempt.sdk && (sdkFailure || !sdkEnded)) {
           run.state = 'failed'
           run.detail = 'The agent could not finish this turn. See its output before sending again.'
@@ -1096,10 +1107,12 @@ export class DeliveryRunner {
           run.detail = blocked ? 'The agent could not do this turn. See the message under it.'
             : code === 0 ? 'Agent finished its turn.' : `Agent exited ${signal ?? code}. Check its output, then send again.`
         }
-        if (run.state === 'failed' && lastFailure) {
-          run.failure = lastFailure
-          if (lastFailure.class === 'usage_limit') {
-            const when = resetWords(lastFailure.resetAt)
+        // A failure an error reported, classified, says more than one Ambio put in words.
+        const failure = run.state === 'failed' ? lastFailure ?? endFailure : undefined
+        if (failure) {
+          run.failure = failure
+          if (failure.class === 'usage_limit') {
+            const when = resetWords(failure.resetAt)
             run.detail = `The agent is out of usage${when ? `. It resets at ${when}` : ''}.`
           }
         } else if (run.state === 'completed' && lastFailure?.class === 'usage_limit' && !spoke) {

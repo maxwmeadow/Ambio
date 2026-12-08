@@ -98,13 +98,17 @@ export type ConversationChange =
     route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
     effective: EffectiveCapability; where?: 'here' | 'worktree'
   }
+  /** The agent started, in this folder: the project's own root, or the turn's worktree. */
+  | { kind: 'turn.launched'; turnId: string; rootPath: string }
   /** An item was created or updated; it replaces any earlier item with the same id. */
   | { kind: 'item.settled'; turnId: string; item: TurnItem }
   | { kind: 'attention.opened'; attention: Attention }
   | { kind: 'attention.closed'; id: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled'; by?: Principal; delivered: boolean }
   | {
     kind: 'turn.ended'; turnId: string; at: number; outcome: TurnOutcome
-    answer?: string; failure?: AgentFailure; usage?: DeliveryUsage; evidence?: ReviewRef
+    answer?: string; usage?: DeliveryUsage; evidence?: ReviewRef
+    /** Why it failed or did not start, as one shape for every client. */
+    failure?: AgentFailure
     /** Why the outcome is what it is, when the host had to infer it (for example after a restart). */
     detail?: string
   }

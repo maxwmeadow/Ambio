@@ -623,7 +623,11 @@ reruns other cut-off effects under their idempotency keys, and ends turns
 whose agent is gone as interrupted. Readers use `open(conversation, afterRev)`,
 which returns the changes since a cursor, or a snapshot when the cursor is
 outside the window. The shared fold (`src/shared/remote/projection.ts`) gives
-the same state as the store's snapshot, and a test checks it.
+the same state as the store's snapshot, and a test checks it. A turn that did
+not start ends with its reason as `failure`, like a run's own; `detail` is only
+what the host inferred (`unknown`, stopped before starting). Once the agent
+starts, `turn.launched` records the folder it works in (`TurnState.rootPath`),
+so the phone shortens the project's paths as the desktop does.
 
 Electron main opens the host at startup (`electron/remoteHost.ts`, store in
 `~/.ambio/host/host.sqlite`) through `HostRuntime` (`host/hostRuntime.ts`).
@@ -1448,8 +1452,14 @@ its header only when the newest activity is over a minute old and no step is
 running, waiting, or streaming. Child collaboration and tool items carry
 agent path/name, task and status; unrelated threads and child prose stay hidden.
 Automatic approval-review lifecycle and rationale use the same activity items. Every agent's turn
-renders through `AgentTurn.tsx` (DECISIONS 2026-11-06): delivery events and Ambio chat parts become
-`WorkItem`s that stream into the reply card while the agent works, then fold into a "Worked for …"
+renders through `AgentTurn.tsx` (DECISIONS 2026-11-06), and on the phone through `mobile/src/ui/TurnView.tsx`.
+Both take every word from `src/shared/turnPresentation.ts` (with `src/shared/agentActivity.ts`), so a turn
+reads the same in both places: delivery events, Ambio chat parts and host turn items become the same
+`WorkItem`s; `stepView` words each step; `turnWork` drops the streamed answer, a printed-then-reported
+error and the error the ending already says; `turnEnding` gives the one sentence under a turn that ended
+without an answer. Its reason is the run's `failure` (`AgentFailure`), which the runner now records for
+every failed or launch-failed run (`failureFrom`), else the agent's last error; a run's `detail` is a
+status note and is not shown as a reason. Work items stream into the reply card while the agent works, then fold into a "Worked for …"
 disclosure (with usage and the run's output) above the answer. The same timeline
 opens automatically under Working while the agent runs. Thinking appears inline,
 adjacent tools share a disclosure, and single calls appear directly. The active

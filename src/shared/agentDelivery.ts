@@ -30,6 +30,13 @@ export function currentClientId(id: string): string {
   return RETIRED_CLIENTS[id] ?? id
 }
 
+/** A client as the desktop names it, for a place that has no host list of its own (the phone). */
+export function clientLabel(id: string): string {
+  const current = currentClientId(id)
+  if (current === CHAT_DELIVERY) return 'Ambio chat'
+  return CLI_CLIENTS.find(client => client.id === current)?.label ?? current
+}
+
 /** External clients sharing an existing installer's connection files. */
 export const SHARED_APP_CLIENTS = [
   { id: 'claude-code-vscode', installer: 'claude-code', label: 'Claude Code in VS Code', modality: 'vscode' },

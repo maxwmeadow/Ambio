@@ -3,7 +3,7 @@ import test from 'node:test'
 import { HostStore } from '../store/hostStore.ts'
 import { ConversationService } from '../conversations/conversationService.ts'
 import { EffectWorker } from '../effects/effectWorker.ts'
-import { DeliveryEngine, deskRequestHash } from './deliveryEngine.ts'
+import { DeliveryEngine, deskRequestHash, turnItem } from './deliveryEngine.ts'
 
 const desktop = { kind: 'desktop' }
 const phone = { kind: 'device', deviceId: 'dev1', name: "Max's iPhone" }
@@ -133,7 +133,23 @@ test('a launch deliver refuses fails the turn; nothing is retried', async t => {
   await worker.drain()
   const turn = store.snapshot(conversationId).turns.find(item => item.id === turnId)
   assert.equal(turn.ended.outcome, 'launch-failed')
-  assert.match(turn.ended.detail, /unavailable/)
+  // Why it did not start is its failure, the same field a run's own failure fills.
+  assert.deepEqual(turn.ended.failure, { class: 'other', message: 'This project is unavailable.', retryable: false })
+  assert.equal(turn.ended.detail, undefined)
+})
+
+test('a launched turn records the folder its agent works in, so every client shows paths the same way', async t => {
+  const { service, worker, store } = setup(t)
+  const { conversationId, turnId } = service.execute(phone, 'r1', send()).result
+  await worker.drain()
+  assert.equal(store.snapshot(conversationId).turns.find(item => item.id === turnId).rootPath, '/p')
+})
+
+test('a failed tool call reaches the phone as the failed step it was', () => {
+  const item = turnItem('k'.repeat(64), 0, { at: 1, id: 'c:1', kind: 'error', text: 'Bash · npm test', exitCode: 1 })
+  assert.equal(item.kind, 'tool')
+  assert.equal(item.tool.status, 'failed')
+  assert.equal(item.tool.exitCode, 1)
 })
 
 test('stop stops the run, and the run ending ends the turn as stopped', async t => {

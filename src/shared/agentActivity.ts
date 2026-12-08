@@ -1,4 +1,4 @@
-import type { AgentFileTarget } from '../../shared/agentFileActivity'
+import type { AgentFileTarget } from './agentFileActivity.ts'
 
 /**
  * How an agent's activity row reads, the same for every agent and every place

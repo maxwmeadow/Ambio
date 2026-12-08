@@ -13,6 +13,7 @@
  */
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
 import type { AgentQuestion, Attention, Principal, TurnItem } from '../../src/shared/remote/changes.ts'
+import { eventKind } from '../../src/shared/turnPresentation.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { EffectInput, EffectOutcome } from '../conversations/decide.ts'
 import type { EffectHandler } from '../effects/effectWorker.ts'
@@ -66,15 +67,17 @@ export function deskRequestHash(request: Pick<DeskRequest, 'id' | 'title' | 'det
 /** One delivery event as a turn item. Text the agent is still writing is not an item yet. */
 export function turnItem(runKey: string, index: number, event: DeliveryEvent): TurnItem | undefined {
   if (event.live) return undefined
-  const item: TurnItem = { id: `${runKey.slice(0, 16)}:${index}`, kind: event.kind, text: event.text ?? '' }
-  if (event.kind === 'tool') {
+  // A failed tool call is the failed step, as the desktop reads it.
+  const { kind, failedTool } = eventKind(event)
+  const item: TurnItem = { id: `${runKey.slice(0, 16)}:${index}`, kind, text: event.text ?? '' }
+  if (kind === 'tool') {
     item.tool = {
       name: event.text ?? '',
       ...(event.input !== undefined ? { input: event.input } : {}),
       ...(event.output !== undefined ? { output: event.output } : {}),
       ...(event.diff !== undefined ? { diff: event.diff } : {}),
       ...(event.exitCode !== undefined ? { exitCode: event.exitCode } : {}),
-      ...(event.status !== undefined ? { status: event.status } : {}),
+      ...(failedTool ? { status: event.status ?? 'failed' } : event.status !== undefined ? { status: event.status } : {}),
     }
   }
   if (event.fileTargets?.length) item.fileTargets = event.fileTargets
@@ -179,7 +182,6 @@ export class DeliveryEngine {
       this.service.report({
         kind: 'engine.ended', conversationId, turnId, outcome: run.state,
         ...(answer ? { answer } : {}), ...(run.failure ? { failure: run.failure } : {}), ...(run.usage ? { usage: run.usage } : {}),
-        ...(run.state === 'launch-failed' && run.detail ? { detail: run.detail } : {}),
       })
     }
   }
@@ -266,13 +268,13 @@ export class DeliveryEngine {
         ...(input.model ? { model: input.model } : {}), ...(input.thinking ? { thinking: input.thinking } : {}),
         ...(input.access ? { access: input.access } : {}), ...(input.where ? { where: input.where } : {}),
       })
-      if (run.state === 'launch-failed') return { status: 'failed', error: run.detail || 'The agent did not start.' }
+      if (run.state === 'launch-failed') return { status: 'failed', error: run.failure?.message || run.detail || 'The agent did not start.' }
       this.runUpdated(run.workspaceId, run.key)
-      return { status: 'done', result: { runKey: run.key } }
+      return { status: 'done', result: { runKey: run.key, rootPath: run.rootPath } }
     } catch (error) {
       // `deliver` throws before it starts a process; a run it left behind means it did start.
       const run = this.runFor(input.workspaceId, turnId, item => item.state !== 'launch-failed')
-      if (run) return { status: 'done', result: { runKey: run.key } }
+      if (run) return { status: 'done', result: { runKey: run.key, rootPath: run.rootPath } }
       return { status: 'failed', error: message(error) }
     }
   }
