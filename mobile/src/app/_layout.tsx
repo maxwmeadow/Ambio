@@ -16,6 +16,8 @@ export default function RootLayout() {
         <Stack.Screen name="new" options={{ title: 'New conversation', presentation: 'modal' }} />
         <Stack.Screen name="machine" options={{ title: 'Computer' }} />
         <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={{ title: '' }} />
+        <Stack.Screen name="review/[workspaceId]/[conversationId]/index" options={{ title: 'Review' }} />
+        <Stack.Screen name="review/[workspaceId]/[conversationId]/file" options={{ title: '' }} />
       </Stack>
       <StatusBar style="auto" />
     </ConnectionProvider>

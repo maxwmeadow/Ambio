@@ -1,0 +1,71 @@
+import { Stack, useLocalSearchParams } from 'expo-router'
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
+import type { DiffLine } from '@shared/lineDiff.ts'
+import type { ReviewFileDiff } from '@shared/remote/review.ts'
+import { useRead } from '../../../../remote/connection'
+import { mono, type, usePalette, type Palette } from '../../../../ui/theme'
+
+type Row = { key: string; line?: DiffLine; gap?: boolean }
+
+function Line({ line, palette }: { line: DiffLine; palette: Palette }) {
+  const background = line.kind === 'added' ? palette.successSurface : line.kind === 'removed' ? palette.dangerSurface : 'transparent'
+  const sign = line.kind === 'added' ? '+' : line.kind === 'removed' ? '−' : ' '
+  return (
+    <View style={[styles.line, { backgroundColor: background }]}>
+      <Text style={[styles.number, { color: palette.faint }]}>{line.before ?? ''}</Text>
+      <Text style={[styles.number, { color: palette.faint }]}>{line.after ?? ''}</Text>
+      <Text style={[styles.code, { color: line.kind === 'added' ? palette.success : line.kind === 'removed' ? palette.danger : palette.faint }]}>{sign}</Text>
+      <Text selectable style={[styles.code, { color: palette.ink }]}>{line.text || ' '}</Text>
+    </View>
+  )
+}
+
+/** One file's change in a conversation, line by line, as the computer diffed it. */
+export default function FileDiff() {
+  const { conversationId, path, previousPath } = useLocalSearchParams<{ conversationId: string; path: string; previousPath?: string }>()
+  const palette = usePalette()
+  const { data, error } = useRead<ReviewFileDiff>('review.file', { conversationId, path, ...(previousPath ? { previousPath } : {}) }, `${conversationId}:${path}`)
+  const name = path.split('/').pop() ?? path
+  const rows: Row[] = (data?.diff?.hunks ?? []).flatMap((hunk, h) => [
+    ...(h > 0 ? [{ key: `gap${h}`, gap: true }] : []),
+    ...hunk.lines.map((line, i) => ({ key: `${h}:${i}`, line })),
+  ])
+
+  return (
+    <View style={styles.screen}>
+      <Stack.Screen options={{ title: name }} />
+      <Text numberOfLines={2} style={[styles.path, { color: palette.muted }]}>{previousPath ? `${previousPath} → ${path}` : path}</Text>
+      {!data ? (
+        <View style={styles.center}>{error ? <Text style={{ color: palette.danger, padding: 24 }}>{error}</Text> : <ActivityIndicator />}</View>
+      ) : data.binary || data.tooLarge || !rows.length ? (
+        <Text style={[type.body, styles.note, { color: palette.muted }]}>
+          {data.binary ? 'A binary file: nothing to show as text.' : data.tooLarge ? 'Too large to show here. Open it in Review Changes on the computer.' : 'No change to the text.'}
+        </Text>
+      ) : (
+        <ScrollView horizontal contentContainerStyle={styles.wide}>
+          <FlatList
+            data={rows}
+            keyExtractor={row => row.key}
+            initialNumToRender={60}
+            renderItem={({ item }) => item.gap
+              ? <Text style={[styles.gap, { color: palette.faint, backgroundColor: palette.code }]}>{'⋯'}</Text>
+              : <Line line={item.line!} palette={palette} />}
+            ListFooterComponent={data.truncated ? <Text style={[type.small, styles.note, { color: palette.muted }]}>The rest of this file's change is on the computer.</Text> : undefined}
+          />
+        </ScrollView>
+      )}
+    </View>
+  )
+}
+
+const styles = StyleSheet.create({
+  screen: { flex: 1 },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  path: { fontFamily: mono, fontSize: 12, paddingHorizontal: 16, paddingVertical: 8 },
+  note: { padding: 16 },
+  wide: { minWidth: '100%' },
+  line: { flexDirection: 'row', paddingRight: 16 },
+  number: { fontFamily: mono, fontSize: 12, lineHeight: 18, width: 40, textAlign: 'right', paddingRight: 6 },
+  code: { fontFamily: mono, fontSize: 12, lineHeight: 18, paddingRight: 6 },
+  gap: { fontFamily: mono, fontSize: 12, paddingVertical: 2, paddingLeft: 92 },
+})

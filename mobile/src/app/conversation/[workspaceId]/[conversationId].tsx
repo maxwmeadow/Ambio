@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Stack, useLocalSearchParams } from 'expo-router'
+import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { standing } from '@shared/remote/inbox.ts'
@@ -60,6 +60,10 @@ export default function Conversation() {
           {[project, agent?.label].filter(Boolean).join('  ')}{now.label ? '  ' : ''}<Text style={{ color: toneColour(now.tone, palette), fontWeight: '600' }}>{now.label}</Text>
         </Text>
         {turns.map(turn => <TurnView key={turn.id} turn={turn} />)}
+        {turns.some(turn => turn.ended) && (
+          <Button label="Review the changes" kind="secondary" accessibilityLabel="Review what this conversation changed: architecture, then files"
+            onPress={() => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId } })} />
+        )}
         {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
           <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={canApprove && online}
             onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}

@@ -14,6 +14,8 @@ import { effectiveCapability, ROUTES, within, type AgentRouteView } from '../../
 import { AGENT_ACCESS, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
+import type { ArchdCall } from '../engines/deliveryEngine.ts'
+import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -27,6 +29,10 @@ export type RemoteResult =
 export interface ComputerReads {
   /** The models the desktop's model menu offers for an agent. */
   models?: (client: string) => Promise<ModelOption[]>
+  /** The desktop's change history, for reviews. */
+  history?: ReviewHistory
+  /** archd, for the map's half of a review. */
+  archd?: ArchdCall
 }
 
 /** What a client sends for `send`: the host decides `effective`. */
@@ -67,6 +73,24 @@ export class RemoteCommands {
         }
         case 'conversation.open':
           return this.open(principal, text(input.conversationId, 'conversationId'), input.afterRev === undefined ? undefined : Number(input.afterRev))
+        case 'review.open':
+        case 'review.file': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const history = this.computer.history
+          if (!history) return refused('unavailable', 'This computer keeps no change history')
+          if (operation === 'review.open') {
+            const turnIds = new Set((this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.id))
+            return readReview(history, this.computer.archd, summary.workspaceId, conversationId, turnIds).then(result => ({ ok: true as const, result }))
+          }
+          const path = text(input.path, 'path', 4096)
+          const previousPath = input.previousPath === undefined ? undefined : text(input.previousPath, 'previousPath', 4096)
+          return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
+            .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
+        }
         case 'send': {
           const send = input as unknown as SendArgs
           const command: HostCommand = {

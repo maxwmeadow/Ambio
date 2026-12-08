@@ -2618,6 +2618,11 @@ function setupIPC(): void {
     deliver: request => deliver(request),
     runs: deliveryRunner,
     models: modelsFor,
+    history: {
+      conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),
+      // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.
+      versions: (workspaceId, conversationId, path, previousPath) => changeHistory.versions(workspaceId, '', { kind: 'conversation', id: conversationId }, path, previousPath),
+    },
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),

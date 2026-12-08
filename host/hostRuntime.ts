@@ -20,7 +20,7 @@ import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions, ComputerReads {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd'> {
   /** Holds host.sqlite. */
   directory: string
   /** Holds the audit log. */
@@ -59,7 +59,7 @@ export class HostRuntime {
     this.worker = new EffectWorker(this.service, this.engine.handlers())
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models })
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd })
   }
 
   /** Opens the host and settles what the last run left unfinished. */

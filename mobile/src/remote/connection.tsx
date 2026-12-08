@@ -136,3 +136,30 @@ export function useRequest() {
   }, [client])
   return { run, busy, error, clearError: () => setError('') }
 }
+
+/**
+ * A read from the computer that a screen shows: asked when the phone is
+ * online, again when `key` changes or on `reload`. The last answer stays on
+ * screen while a new one is on its way.
+ */
+export function useRead<T>(op: string, args: unknown, key: string) {
+  const { client, status } = useConnection()
+  const online = status.kind === 'online'
+  const [data, setData] = useState<T>()
+  const [error, setError] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [round, setRound] = useState(0)
+  useEffect(() => {
+    if (!client || !online) return
+    let current = true
+    setLoading(true)
+    client.request<T>(op, args).then(
+      result => { if (current) { setData(result); setError('') } },
+      failure => { if (current) setError(failure instanceof Error ? failure.message : String(failure)) },
+    ).finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
+    // args is described by key.
+  }, [client, online, op, key, round])
+  const reload = useCallback(() => setRound(value => value + 1), [])
+  return { data, error, loading, reload }
+}

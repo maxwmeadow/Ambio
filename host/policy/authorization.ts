@@ -29,6 +29,8 @@ export const OPERATIONS = {
   'conversations.list': { grant: 'read' },
   'conversation.open': { grant: 'read' },
   'routes.list': { grant: 'read' },
+  'review.open': { grant: 'read' },
+  'review.file': { grant: 'read' },
   send: { grant: 'converse', checksCeiling: true },
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },
