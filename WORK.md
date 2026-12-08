@@ -290,8 +290,11 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `tutorial-e2e-floor` `tests/e2e/tutorial.spec.ts` "a first launch opens Harbor…" fails on main (87ff9d9f) on Windows: the tour never shows "The Floor". (2026-12-08, agent-setup-installer)
+- ⬜ `mapping-review-hosts-flaky` `canvas.spec.ts:6884` (mapping review systems inside hosts) failed twice beside other journeys, then passed alone and repeated, on main and on agent-setup-installer: the `docker_api` host save is timing-dependent. (2026-12-08)
+- ⬜ `dictation-build-cmake` `npm run build` stops at `build:dictation` on Max's Windows PC (`spawnSync cmake ENOENT`), so the two dictation e2e journeys fail locally. Install CMake there, or say so in the build's error. (2026-12-08)
 - ⬜ `agent-chat-e2e-ack` `tests/e2e/agent-chat.spec.ts` fails on `claude/confident-cray-7fstv3`, also at `20e94909` before the plan-flag change: the first turn stays Working after its reply and the next send reports "Send acknowledgement was lost". Find the cause.
-- ⬜ `chatgpt-e2e-window` `tests/e2e/chatgpt.spec.ts` fails at `appWindow` ("Target page, context or browser has been closed") on this branch; the test opens a foreign BrowserWindow first, which may be what `firstWindow` returns. Not checked on main.
+- ⬜ `chatgpt-e2e-window` `tests/e2e/chatgpt.spec.ts` fails at `appWindow` ("Target page, context or browser has been closed") on this branch; the test opens a foreign BrowserWindow first, which may be what `firstWindow` returns. Also fails on main (87ff9d9f, 2026-12-08).
 - ⬜ `journey-e2e-flake` `work-order-journeys.spec.ts` "Northstar API: following up in chat" failed once in a run of seven specs (its fold stayed closed) and passed alone twice (2026-12-08).
 - ⬜ `resume-after-failed-launch` After a launch failed, the next turn in the conversation tried to resume a session that never existed ("No conversation found with session ID"); a failed launch must not record a session to resume.
 - ⬜ `mobile-agent-commands` The phone's composer offers Plan first and its own worktree but not the agent's own slash commands and skills (`electron/agentCommands.ts`); serve them per project through a host read and offer them in the composer.
@@ -587,6 +590,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-08 `e2e-host-access-choices` `skipAgentGuides` (tests/e2e/agentGuides.ts) saves its Full access choices to the host as a person's choice is saved. Since the host keeps agent choices, the first change it announced (choosing a model) cleared levels written only to localStorage, so the agent guide opened over the model menu and the native Codex and Antigravity journeys failed on main too. (`claude/agent-setup-installer`)
 - 2026-12-08 `agent-pill-tones` One colour rule for every agent pill in setup and Settings (`agentPillTone`): grey when the agent is not on this computer, yellow when it is but Ambio is not added or needs repair, green when Ambio is in place. A CLI's state now counts what Ambio installs for it, in its own settings or the app it reads Ambio from (`runAgentState`, `runIntegrationHost`). (`claude/agent-setup-installer`)
 - 2026-12-08 `refresh-models-every-cli` Refresh models in every CLI's model list asks the CLI again (`agent:refresh-models`, `listModels({ fresh })`); one `agent:models-changed` broadcast replaces Antigravity's own catalog event, so every open menu and the send dialog update. (`claude/agent-setup-installer`)
 - 2026-12-08 `windows-installer-redesign` The Windows installer is assisted, not one-click: Ambio's colours and art (`scripts/render-installer-art.mjs`), a chosen install folder, and an Options page that puts `bin` (ambio.cmd for PowerShell and cmd, ambio for Git Bash) on the user's PATH through `resources/windows/ambio-path.ps1`, which the uninstaller and Settings > Advanced also use. Unit tests cover the PATH script against a scratch registry key; the NSIS build has not been run by hand. (`claude/agent-setup-installer`)
