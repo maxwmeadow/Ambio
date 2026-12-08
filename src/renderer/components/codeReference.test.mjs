@@ -42,6 +42,11 @@ test('a path resolves to one indexed file, or to none when it could be several',
   assert.equal(resolveProjectPath('utils.py', files), null)
   assert.equal(resolveProjectPath('ristics.py', files), null)
   assert.equal(resolveProjectPath('evaluate_scene', files), null)
+  const spaced = new Set(['Docs/Project Radial Manifesto.md', 'ToDo.md'])
+  assert.equal(resolveProjectPath('Project Radial Manifesto.md', spaced), 'Docs/Project Radial Manifesto.md')
+  assert.equal(resolveProjectPath('project radial manifesto.md', spaced), 'Docs/Project Radial Manifesto.md')
+  assert.equal(resolveProjectPath('ToDo.md', spaced), 'ToDo.md')
+  assert.deepEqual(codeReferenceFromText('Project Radial Manifesto.md:14', spaced), { relPath: 'Docs/Project Radial Manifesto.md', line: 14 })
 })
 
 test('links from each client resolve, and web links do not', () => {

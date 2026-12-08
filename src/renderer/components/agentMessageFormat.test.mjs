@@ -156,3 +156,90 @@ test('architecture references read as names, open the artifact, and preserve cod
   assert.equal(tree.children[2].value, 'system-secret-hash DEPENDS_ON Dispatch')
   assert.equal(tree.children[3].url, 'https://example.com/system-secret-hash')
 })
+
+test('unpaired right-flanking asterisks inside bold phrases are escaped so bold stays bold', async () => {
+  const { unified } = await import('unified')
+  const { default: remarkParse } = await import('remark-parse')
+  const parse = text => unified().use(remarkParse).parse(normalizeAgentText(text))
+  const collect = node => {
+    if (node.type === 'strong') return `STRONG(${(node.children ?? []).map(collect).join('')})`
+    if (node.type === 'emphasis') return `EM(${(node.children ?? []).map(collect).join('')})`
+    if (node.type === 'inlineCode') return `CODE(${node.value})`
+    if (node.type === 'inlineMath') return `MATH(${node.value})`
+    return node.value ?? (node.children ?? []).map(collect).join('')
+  }
+
+  assert.equal(collect(parse('4. **Move A* onto Burst/Jobs** reading')), 'STRONG(Move A* onto Burst/Jobs) reading')
+  assert.equal(collect(parse('**Compare A* and D* search**')), 'STRONG(Compare A* and D* search)')
+  assert.equal(collect(parse('**Use A*, D*, and `Neighbor*` here**')), 'STRONG(Use A*, D*, and CODE(Neighbor*) here)')
+  // Intentional nested emphasis still works.
+  assert.equal(collect(parse('**bold *italic* text**')), 'STRONG(bold EM(italic) text)')
+  assert.equal(collect(parse('**bold *italic***')), 'STRONG(bold EM(italic))')
+  // Code blocks and unclosed bold spans are untouched.
+  assert.equal(normalizeAgentText('```\n**Move A* onto Burst/Jobs**\n```'), '```\n**Move A* onto Burst/Jobs**\n```')
+  assert.equal(normalizeAgentText('**Move A* unclosed'), '**Move A* unclosed')
+})
+
+test('space-containing markdown files in subfolders or prose resolve to chips', async () => {
+  const { remarkCodeReferences } = await import('./agentMessageFormat.ts')
+  const files = new Set(['Docs/Project Radial Manifesto.md', 'ToDo.md'])
+  const text = (value) => ({ type: 'text', value })
+  const chip = (url, label) => ({ type: 'link', url, children: [text(label)] })
+  const tree = { type: 'root', children: [
+    { type: 'paragraph', children: [
+      text('I got this from ('), { type: 'inlineCode', value: 'Project Radial Manifesto.md' }, text('), and '), { type: 'inlineCode', value: 'ToDo.md' }, text('.'),
+    ] },
+    { type: 'paragraph', children: [text('See Project Radial Manifesto.md:12 for details.')] },
+  ] }
+  remarkCodeReferences(files)()(tree)
+  assert.deepEqual(tree.children[0].children, [
+    text('I got this from ('),
+    chip('ambio://code/Docs%2FProject%20Radial%20Manifesto.md', 'Project Radial Manifesto.md'),
+    text('), and '),
+    chip('ambio://code/ToDo.md', 'ToDo.md'),
+    text('.'),
+  ])
+  assert.deepEqual(tree.children[1].children, [
+    text('See '),
+    chip('ambio://code/Docs%2FProject%20Radial%20Manifesto.md#L12', 'Project Radial Manifesto.md:12'),
+    text(' for details.'),
+  ])
+})
+
+test('trailing plural s on inline code and symbol chips folds into the pill', async () => {
+  const { remarkCodeReferences, remarkPluralInlineCode } = await import('./agentMessageFormat.ts')
+  const { symbolFromAmbioHref } = await import('./symbolReference.ts')
+  const files = new Set(['Assets/ChunkData.cs'])
+  const text = (value) => ({ type: 'text', value })
+  const code = (value) => ({ type: 'inlineCode', value })
+  const tree = { type: 'root', children: [
+    { type: 'paragraph', children: [text('into '), code('NativeArray'), text('s in '), code('ChunkData.cs')] },
+    { type: 'paragraph', children: [{ type: 'strong', children: [text('No '), code('GameObject'), text('s:')] }] },
+    { type: 'paragraph', children: [code('WorkGiver'), text('s and '), code('List<int>'), text('s and '), code('ChunkManager'), text("'s")] },
+  ] }
+  remarkCodeReferences(files)()(tree)
+  remarkPluralInlineCode()()(tree)
+  const nativeArray = tree.children[0].children[1]
+  assert.equal(symbolFromAmbioHref(nativeArray.url)?.text, 'NativeArray')
+  assert.deepEqual(nativeArray.children, [text('NativeArrays')])
+  assert.deepEqual(tree.children[0].children[2], text(' in '))
+  const gameObject = tree.children[1].children[0].children[1]
+  assert.equal(symbolFromAmbioHref(gameObject.url)?.text, 'GameObject')
+  assert.deepEqual(gameObject.children, [text('GameObjects')])
+  assert.deepEqual(tree.children[1].children[0].children[2], text(':'))
+  const symbolLink = tree.children[2].children[0]
+  assert.equal(symbolFromAmbioHref(symbolLink.url)?.text, 'WorkGiver')
+  assert.deepEqual(symbolLink.children, [text('WorkGivers')])
+  assert.deepEqual(tree.children[2].children[2], code('List<int>'))
+  assert.deepEqual(tree.children[2].children[3], text('s and '))
+  assert.equal(symbolFromAmbioHref(tree.children[2].children[4].url)?.text, 'ChunkManager')
+  assert.deepEqual(tree.children[2].children[5], text("'s"))
+
+  // Plain inlineCode (e.g. before files load or in thinking) folds directly into inlineCode.
+  const plainTree = { type: 'root', children: [
+    { type: 'paragraph', children: [text('into '), code('NativeArray'), text('s and '), code('GameObject'), text('s:')] },
+  ] }
+  remarkCodeReferences(new Set())()(plainTree)
+  remarkPluralInlineCode()()(plainTree)
+  assert.deepEqual(plainTree.children[0].children, [text('into '), code('NativeArrays'), text(' and '), code('GameObjects'), text(':')])
+})

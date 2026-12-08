@@ -45,7 +45,7 @@ export function parseCodeLocation(raw: string): CodeLocation {
   return { path, line, ...(endLine && endLine > line ? { endLine } : {}) }
 }
 
-const FILE_SHAPE = /^[\w.@-][\w.@/-]*\.[A-Za-z0-9]+$/
+const FILE_SHAPE = /^[\w.@-](?:[\w.@/-]| +(?=\S))*\.[A-Za-z0-9]+$/
 
 /**
  * The indexed file a written path means: the exact project path, the same

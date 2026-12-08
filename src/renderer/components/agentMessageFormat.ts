@@ -42,6 +42,152 @@ export function splitInlineNumberedLists(text: string): string {
   }).join('\n')
 }
 
+/**
+ * Escape a single right-flanking asterisk (like `A*` or `Neighbor*`) when it
+ * sits inside an open `**...**` span that has a matching closing `**` ahead
+ * and no open single `*` on the stack, so CommonMark keeps the bold span
+ * intact instead of turning `**Move A* onto Burst/Jobs**` into italics.
+ */
+function escapeUnpairedInnerAsterisks(text: string): string {
+  const out: string[] = []
+  const lines = text.split('\n')
+  let i = 0
+  while (i < lines.length) {
+    const fence = /^(\s*)(`{3,}|~{3,})/.exec(lines[i])
+    if (fence) {
+      const marker = fence[2][0]
+      const minLen = fence[2].length
+      const closeRe = new RegExp(`^\\s*${marker}{${minLen},}\\s*$`)
+      out.push(lines[i++])
+      while (i < lines.length) {
+        out.push(lines[i])
+        if (closeRe.test(lines[i++])) break
+      }
+      continue
+    }
+    const paraLines: string[] = []
+    while (i < lines.length && lines[i].trim() !== '' && !/^\s*(`{3,}|~{3,})/.test(lines[i])) {
+      paraLines.push(lines[i++])
+    }
+    if (paraLines.length) out.push(escapeParagraphAsterisks(paraLines.join('\n')))
+    while (i < lines.length && lines[i].trim() === '') {
+      out.push(lines[i++])
+    }
+  }
+  return out.join('\n')
+}
+
+function escapeParagraphAsterisks(paragraph: string): string {
+  type StarRun = { index: number; len: number; leftFlanking: boolean; rightFlanking: boolean }
+  const runs: StarRun[] = []
+  let i = 0
+  while (i < paragraph.length) {
+    const ch = paragraph[i]
+    if (ch === '\\') { i += 2; continue }
+    if (ch === '`') {
+      let ticks = 0
+      while (i + ticks < paragraph.length && paragraph[i + ticks] === '`') ticks++
+      let j = i + ticks
+      let closed = false
+      while (j < paragraph.length) {
+        if (paragraph[j] === '`') {
+          let closeTicks = 0
+          while (j + closeTicks < paragraph.length && paragraph[j + closeTicks] === '`') closeTicks++
+          if (closeTicks === ticks) { i = j + closeTicks; closed = true; break }
+          j += closeTicks
+        } else {
+          j++
+        }
+      }
+      if (closed) continue
+      i += ticks
+      continue
+    }
+    if (ch === '$') {
+      if (paragraph[i + 1] === '$') {
+        const close = paragraph.indexOf('$$', i + 2)
+        if (close >= 0) { i = close + 2; continue }
+      } else {
+        const next = paragraph[i + 1]
+        if (next && !/\s/.test(next) && next !== '$') {
+          let j = i + 1
+          let found = -1
+          while (j < paragraph.length && paragraph[j] !== '\n') {
+            if (paragraph[j] === '\\') { j += 2; continue }
+            if (paragraph[j] === '$') {
+              const prev = paragraph[j - 1]
+              const after = paragraph[j + 1] ?? ''
+              const afterOk = !after || (!/[\p{L}\p{N}_]/u.test(after) && after !== '{' && after !== '$' && !(after === '.' && /\d/.test(paragraph[j + 2] ?? '')))
+              if (prev && !/\s/.test(prev) && afterOk) { found = j; break }
+            }
+            j++
+          }
+          if (found > i + 1) { i = found + 1; continue }
+        }
+      }
+      i++
+      continue
+    }
+    if (ch === '*') {
+      let len = 0
+      while (i + len < paragraph.length && paragraph[i + len] === '*') len++
+      const before = i > 0 ? paragraph[i - 1] : ''
+      const after = i + len < paragraph.length ? paragraph[i + len] : ''
+      const beforeSpace = !before || /\s/.test(before)
+      const afterSpace = !after || /\s/.test(after)
+      const beforePunct = !beforeSpace && /[\p{P}\p{S}]/u.test(before)
+      const afterPunct = !afterSpace && /[\p{P}\p{S}]/u.test(after)
+      const leftFlanking = !afterSpace && (!afterPunct || beforeSpace || beforePunct)
+      const rightFlanking = !beforeSpace && (!beforePunct || afterSpace || afterPunct)
+      runs.push({ index: i, len, leftFlanking, rightFlanking })
+      i += len
+      continue
+    }
+    i++
+  }
+
+  if (runs.length < 3) return paragraph
+  const escapeIndices = new Set<number>()
+  const stack: Array<1 | 2> = []
+  for (let r = 0; r < runs.length; r++) {
+    const run = runs[r]
+    if (run.len === 1 && !run.leftFlanking && run.rightFlanking) {
+      if (stack.includes(2) && !stack.includes(1) && runs.slice(r + 1).some(later => later.len >= 2 && later.rightFlanking)) {
+        escapeIndices.add(run.index)
+        continue
+      }
+    }
+    let remaining = run.len
+    if (run.rightFlanking && stack.length) {
+      while (remaining > 0 && stack.length) {
+        const top = stack[stack.length - 1]
+        if (remaining >= top) {
+          stack.pop()
+          remaining -= top
+        } else if (top === 2 && remaining === 1) {
+          stack[stack.length - 1] = 1
+          remaining = 0
+        } else {
+          break
+        }
+      }
+    }
+    if (remaining > 0 && run.leftFlanking) {
+      while (remaining >= 2) { stack.push(2); remaining -= 2 }
+      if (remaining === 1) stack.push(1)
+    }
+  }
+
+  if (!escapeIndices.size) return paragraph
+  let result = ''
+  let last = 0
+  for (const idx of escapeIndices) {
+    result += `${paragraph.slice(last, idx)}\\*`
+    last = idx + 1
+  }
+  return result + paragraph.slice(last)
+}
+
 export function normalizeAgentText(text: string, projectRoot?: string): string {
   let result = text.replace(/\u0008/g, 'b').replace(/\u000c/g, 'f').replace(/\r\n/g, '\n')
 
@@ -64,7 +210,7 @@ export function normalizeAgentText(text: string, projectRoot?: string): string {
     // Not inside a file:// link target, where the full path is the address.
     result = result.replace(new RegExp(`(?<!file:\\/\\/\\/?)${pattern}[\\\\/]`, 'gi'), '')
   }
-  return result
+  return escapeUnpairedInnerAsterisks(result)
 }
 
 export interface FileLinkTarget {
@@ -106,7 +252,25 @@ const KEEP_AS_WRITTEN = new Set(['code', 'inlineCode', 'math', 'inlineMath', 'li
 const markdownText = (node: MarkdownNode): string => node.value ?? (node.children ?? []).map(markdownText).join('')
 
 /** A file name in prose, with any location suffix a client writes after it. */
-const PROSE_REFERENCE = /[\w.@-][\w.@/\\-]*\.[A-Za-z0-9]+(?:#L\d+(?:C\d+)?(?:-L?\d+(?:C\d+)?)?|:\d+(?::\d+)?(?:[-\u2013]\d+(?::\d+)?)?|\(\d+(?:,\s*\d+)?\))?/g
+const PROSE_LOCATION_SUFFIX = '(?:#L\\d+(?:C\\d+)?(?:-L?\\d+(?:C\\d+)?)?|:\\d+(?::\\d+)?(?:[-\\u2013]\\d+(?::\\d+)?)?|\\(\\d+(?:,\\s*\\d+)?\\))?'
+const PROSE_REFERENCE = new RegExp(`[\\w.@-][\\w.@/\\\\-]*\\.[A-Za-z0-9]+${PROSE_LOCATION_SUFFIX}`, 'g')
+
+function buildSpacedProseRegex(relPaths: ReadonlySet<string>): RegExp | null {
+  const candidates = new Set<string>()
+  for (const relPath of relPaths) {
+    if (!relPath.includes(' ')) continue
+    candidates.add(relPath)
+    const slash = relPath.lastIndexOf('/')
+    if (slash >= 0) {
+      const base = relPath.slice(slash + 1)
+      if (base.includes(' ')) candidates.add(base)
+    }
+  }
+  if (!candidates.size) return null
+  const ordered = [...candidates].sort((a, b) => b.length - a.length)
+    .map(item => item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\//g, '[\\\\/]'))
+  return new RegExp(`(?:${ordered.join('|')})(?![A-Za-z0-9])${PROSE_LOCATION_SUFFIX}`, 'gi')
+}
 
 /**
  * A remark plugin: every way an agent names a project file - inline code,
@@ -117,19 +281,31 @@ const PROSE_REFERENCE = /[\w.@-][\w.@/\\-]*\.[A-Za-z0-9]+(?:#L\d+(?:C\d+)?(?:-L?
  * files stay as written.
  */
 export function remarkCodeReferences(relPaths: ReadonlySet<string>, projectRoot?: string) {
+  const spacedProse = buildSpacedProseRegex(relPaths)
   const reference = (url: string, label: string): MarkdownNode => ({ type: 'link', url, children: [{ type: 'text', value: label }] })
   const split = (text: string): MarkdownNode[] | null => {
+    const matches: Array<{ start: number; text: string }> = []
+    for (const found of text.matchAll(PROSE_REFERENCE)) {
+      matches.push({ start: found.index ?? 0, text: found[0] })
+    }
+    if (spacedProse) {
+      for (const found of text.matchAll(spacedProse)) {
+        matches.push({ start: found.index ?? 0, text: found[0] })
+      }
+    }
+    if (!matches.length) return null
+    matches.sort((a, b) => a.start - b.start || b.text.length - a.text.length)
     const parts: MarkdownNode[] = []
     let last = 0
-    for (const found of text.matchAll(PROSE_REFERENCE)) {
-      const start = found.index ?? 0
+    for (const match of matches) {
+      if (match.start < last) continue
       // Part of a longer word or URL ("example.com/x.py", "a:b.py") is not a path on its own.
-      if (start > 0 && /[\w:/\\]/.test(text[start - 1])) continue
-      const target = codeReferenceFromText(found[0], relPaths, projectRoot)
+      if (match.start > 0 && /[\w:/\\]/.test(text[match.start - 1])) continue
+      const target = codeReferenceFromText(match.text, relPaths, projectRoot)
       if (!target) continue
-      if (start > last) parts.push({ type: 'text', value: text.slice(last, start) })
-      parts.push(reference(codeReferenceHref(target), found[0]))
-      last = start + found[0].length
+      if (match.start > last) parts.push({ type: 'text', value: text.slice(last, match.start) })
+      parts.push(reference(codeReferenceHref(target), match.text))
+      last = match.start + match.text.length
     }
     if (!parts.length) return null
     if (last < text.length) parts.push({ type: 'text', value: text.slice(last) })
@@ -204,6 +380,50 @@ export function remarkCodeReferences(relPaths: ReadonlySet<string>, projectRoot?
 const SYMBOL_PENDING = 'ambio://symbol/'
 /** Where "nearby" ends for a symbol's file hints. */
 const BLOCKS = new Set(['paragraph', 'heading', 'listItem', 'tableCell', 'blockquote'])
+
+const PLURALIZABLE_CODE = /^[A-Za-z_$][\w.:#/-]*[A-Za-z]$/
+const TRAILING_PLURAL_S = /^s(?=$|[\s.,;:!?)\]}'"\u2014\u2013-])/
+
+/**
+ * Fold a plural `s` written right after inline code or a symbol chip
+ * (`\`NativeArray\`s`, `\`GameObject\`s:`) into the pill so it reads as one word
+ * instead of a stray `s` hanging off the right border. Symbol links retain the
+ * unpluralized lookup key in their URL.
+ */
+export function remarkPluralInlineCode() {
+  const isPluralizable = (text: string) => text.length >= 2 && PLURALIZABLE_CODE.test(text)
+  const walk = (node: MarkdownNode) => {
+    if (!node.children || KEEP_AS_WRITTEN.has(node.type)) return
+    const next: MarkdownNode[] = []
+    for (let i = 0; i < node.children.length; i++) {
+      const child = node.children[i]
+      const after = node.children[i + 1]
+      if (after?.type === 'text' && after.value && TRAILING_PLURAL_S.test(after.value)) {
+        if (child.type === 'inlineCode' && child.value && isPluralizable(child.value)) {
+          next.push({ ...child, value: `${child.value}s` })
+          const rest = after.value.slice(1)
+          if (rest) next.push({ ...after, value: rest })
+          i++
+          continue
+        }
+        if (child.type === 'link' && child.url?.startsWith(SYMBOL_PENDING)) {
+          const label = markdownText(child)
+          if (isPluralizable(label)) {
+            next.push({ ...child, children: [{ type: 'text', value: `${label}s` }] })
+            const rest = after.value.slice(1)
+            if (rest) next.push({ ...after, value: rest })
+            i++
+            continue
+          }
+        }
+      }
+      walk(child)
+      next.push(child)
+    }
+    node.children = next
+  }
+  return () => (tree: MarkdownNode) => walk(tree)
+}
 
 /** Make map references readable even in replies written before the response
  * guidance was installed. Code blocks and link destinations stay verbatim. */

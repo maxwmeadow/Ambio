@@ -4,7 +4,7 @@ import { isDocumentationFile } from '../../shared/fileKinds'
 import type { DbFile } from '../../shared/types'
 import { useIsFileOnMap, useShowOnMap } from '../canvas/useShowOnMap'
 import { useGraphStore } from '../store/graphStore'
-import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames } from './agentMessageFormat'
+import { architectureLinkTarget, fileLinkTarget, normalizeAgentText, remarkCodeReferences, remarkArchitectureNames, remarkPluralInlineCode } from './agentMessageFormat'
 import { codeReferenceFromAmbioHref, describeLines, resolveFileChipAction, type CodeReference } from './codeReference'
 import { useSheetStore } from '../store/sheetStore'
 import { useSourcePreviewStore } from '../store/sourcePreviewStore'
@@ -66,15 +66,15 @@ function CodeChip({ reference, fileId, isDocument, label, workspaceId, showOnMap
  * A function, class or other symbol the agent named. It reads as plain code
  * until archd confirms which one definition it means; then it opens there.
  */
-function SymbolChip({ text, hints, relPaths, root, workspaceId }: { text: string; hints: FileHints; relPaths: ReadonlySet<string>; root?: string; workspaceId: string }) {
+function SymbolChip({ text, label = text, hints, relPaths, root, workspaceId }: { text: string; label?: string; hints: FileHints; relPaths: ReadonlySet<string>; root?: string; workspaceId: string }) {
   const found = useResolvedSymbol(workspaceId, text, hints, relPaths, root)
-  if (!found) return <code>{text}</code>
+  if (!found) return <code>{label}</code>
   const open = async () => {
     // Ask again so the lines are the ones on disk now, not when the reply was drawn.
     const current = await resolveSymbol(workspaceId, text, hints, relPaths, root, true) ?? found
     useSourcePreviewStore.getState().open({ fileId: current.fileId, workspaceId, name: current.name, kind: current.kind, lineStart: current.lineStart, lineEnd: current.lineEnd })
   }
-  return <button type="button" className="ambio-inbox__file-link" title={`Open ${found.kind} ${found.name} in ${found.relPath}`} onClick={() => { void open() }}>{text}</button>
+  return <button type="button" className="ambio-inbox__file-link" title={`Open ${found.kind} ${found.name} in ${found.relPath}`} onClick={() => { void open() }}>{label}</button>
 }
 
 /**
@@ -113,7 +113,7 @@ function MessageMarkdown({ text, showOnMap, isFileOnMap }: { text: string; showO
   const references = useMemo(() => [...sheets.map(sheet => ({ id: sheet.id, name: sheet.name, type: 'sheet' as const })), ...systems.map(system => ({ id: system.id, name: system.name, type: 'system' as const }))], [sheets, systems])
   const root = useGraphStore(state => state.currentProject?.rootPath)
   const { byPath, paths, documents } = useGraphStore(state => filePathIndex(state.files))
-  const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root)], [paths, references, root])
+  const plugins = useMemo(() => [...remarkProsePlugins, remarkArchitectureNames(references), remarkCodeReferences(paths, root), remarkPluralInlineCode()], [paths, references, root])
   // The components read the map as it is now through a ref, so they stay the
   // same components however often the index updates. New ones would remount
   // every chip in the reply, which then flashed back to plain code and
@@ -144,7 +144,10 @@ function componentsFor(latest: { current: MessageContext }): Components {
         return showOnMap ? <CodeChip reference={code} fileId={byPath.get(code.relPath)} isDocument={documents.has(code.relPath)} label={label} workspaceId={workspaceId} showOnMap={showOnMap} isFileOnMap={isFileOnMap} /> : <code>{label}</code>
       }
       const symbol = href ? symbolFromAmbioHref(href) : null
-      if (symbol) return showOnMap ? <SymbolChip text={symbol.text} hints={symbol.hints} relPaths={paths} root={root} workspaceId={workspaceId} /> : <code>{symbol.text}</code>
+      if (symbol) {
+        const label = textOf(children).trim() || symbol.text
+        return showOnMap ? <SymbolChip text={symbol.text} label={label} hints={symbol.hints} relPaths={paths} root={root} workspaceId={workspaceId} /> : <code>{label}</code>
+      }
       if (href && /^ambio:/i.test(href)) {
         try {
           const target = architectureLinkTarget(href)

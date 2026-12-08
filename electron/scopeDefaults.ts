@@ -165,6 +165,20 @@ function copiedRepository(context: ProjectContext, dir: string, names: Set<strin
   return undefined
 }
 
+/** Whether a folder's direct entries are documents without source files or subfolders. */
+function isDocumentOnlyFolder(entries: fs.Dirent[]): boolean {
+  let hasDocument = false
+  for (const entry of entries) {
+    if (entry.isDirectory()) return false
+    if (entry.isFile()) {
+      const kind = classifyProjectFile(entry.name)
+      if (kind === 'source') return false
+      if (kind === 'document') hasDocument = true
+    }
+  }
+  return hasDocument
+}
+
 /**
  * Why setup leaves a folder out by default, from what it holds, or null.
  * `entries` is the folder's own listing.
@@ -179,7 +193,7 @@ export function folderSkipReason(context: ProjectContext, dir: string, entries: 
     const checkout = otherCheckoutReason(context, dir)
     if (checkout) return checkout
   }
-  if (isGitIgnored(context, dir)) return 'In .gitignore'
+  if (isGitIgnored(context, dir) && !isDocumentOnlyFolder(entries)) return 'In .gitignore'
   const copied = copiedRepository(context, dir, names)
   return copied ? `Copy of ${copied.name}` : null
 }
@@ -199,10 +213,11 @@ export function hasGeneratedHeader(path: string): boolean {
   }
 }
 
-/** Why setup leaves a file out by default, or null. */
+/** Why setup leaves a file out by default, or null. Documents stay searchable even when gitignored. */
 export function fileSkipReason(context: ProjectContext, path: string): string | null {
+  if (classifyProjectFile(basename(path)) !== 'source') return null
   if (isGitIgnored(context, path)) return 'In .gitignore'
-  if (classifyProjectFile(basename(path)) === 'source' && hasGeneratedHeader(path)) return 'Generated file'
+  if (hasGeneratedHeader(path)) return 'Generated file'
   return null
 }
 
