@@ -15,7 +15,7 @@ import { usePalette } from '../../../ui/theme'
 /** One conversation, live: its turns, what the agent waits on, Stop, and the next message. */
 export default function Conversation() {
   const { workspaceId, conversationId } = useLocalSearchParams<{ workspaceId: string; conversationId: string }>()
-  const { paired, status, agents } = useConnection()
+  const { paired, status, agents, agentsProblem } = useConnection()
   const { state, stale } = useConversation(workspaceId, conversationId)
   const { run, busy, error } = useRequest()
   const palette = usePalette()
@@ -75,6 +75,8 @@ export default function Conversation() {
         {working ? (
           <Button label={state.summary.status === 'stopping' ? 'Stopping…' : 'Stop'} kind="danger" disabled={!online || !canConverse || busy || state.summary.status === 'stopping'}
             onPress={() => { void run('stop', { conversationId }) }} />
+        ) : canConverse && agentsProblem ? (
+          <Text style={{ color: palette.warning }}>{agentsProblem}</Text>
         ) : canConverse ? (
           <Composer agents={agent ? [agent] : []} choice={choice} onChoice={setChoice} text={text} onText={setText} onSend={() => { void followUp() }}
             sendLabel="Send" busy={busy} disabled={!online || !agent} placeholder="Reply" isNew={false} />

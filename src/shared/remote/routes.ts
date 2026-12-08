@@ -4,7 +4,7 @@
  * A route not listed here is unqualified: it counts as full access, and a
  * device may start or answer it only with the full ceiling.
  */
-import type { AgentAccess, ModelOption } from '../agentDelivery.ts'
+import { AGENT_ACCESS, type AgentAccess, type ModelOption } from '../agentDelivery.ts'
 import type { EffectiveCapability } from './changes.ts'
 
 export interface RouteCapabilities {
@@ -61,6 +61,35 @@ export interface AgentRouteView {
   /** The access levels this device may choose, within its limit, with what each lets the agent do. */
   access: Array<{ id: AgentAccess; label: string; effective: EffectiveCapability }>
   canSteer: boolean
+}
+
+const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
+const words = (value: unknown): value is string => typeof value === 'string' && value.length > 0
+
+/**
+ * The agents a computer offers, checked before a client uses them. A computer
+ * on an older Ambio answers in another shape: that is undefined, so the client
+ * can say the computer needs updating rather than fail. A model or level the
+ * client cannot read is left out.
+ */
+export function parseAgentRoutes(value: unknown): AgentRouteView[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const views: AgentRouteView[] = []
+  for (const item of value) {
+    if (!record(item) || !words(item.client) || !words(item.label) || !Array.isArray(item.access) || !Array.isArray(item.models)) return undefined
+    const access = item.access.filter((level): level is AgentRouteView['access'][number] =>
+      record(level) && AGENT_ACCESS.some(known => known.id === level.id) && words(level.label) && CAPABILITY_ORDER.includes(level.effective as EffectiveCapability))
+    const models = item.models.filter(record).filter(model => words(model.id) && words(model.label)).map(model => {
+      const thinkingLevels = Array.isArray(model.thinkingLevels) ? model.thinkingLevels.filter((level): level is { id: string; label: string } => record(level) && words(level.id) && words(level.label)) : []
+      return {
+        id: model.id as string, label: model.label as string,
+        ...(thinkingLevels.length ? { thinkingLevels } : {}),
+        ...(words(model.defaultThinking) && thinkingLevels.some(level => level.id === model.defaultThinking) ? { defaultThinking: model.defaultThinking } : {}),
+      }
+    })
+    views.push({ client: item.client, label: item.label, models, access, canSteer: item.canSteer === true })
+  }
+  return views.filter(view => view.access.length > 0)
 }
 
 export function route(client: string): RouteCapabilities | undefined {

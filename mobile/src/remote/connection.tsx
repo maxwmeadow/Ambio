@@ -13,7 +13,7 @@ import {
   type ClientPlatform, type ConnectionStatus, type ConversationView, type FeedView, type PairedHost,
 } from '@shared/remote/client/remoteClient.ts'
 import type { DeviceGrantsView, PairingLink } from '@shared/remote/protocol.ts'
-import type { AgentRouteView } from '@shared/remote/routes.ts'
+import { parseAgentRoutes, type AgentRouteView } from '@shared/remote/routes.ts'
 import { createPlatform } from './platform'
 
 const PAIRED_ITEM = 'ambio.paired-host'
@@ -29,6 +29,8 @@ interface Connection {
   client?: RemoteClient
   /** The agents this phone may start, with their models and the levels within its limit, as the computer last said. */
   agents: AgentRouteView[]
+  /** Why the phone cannot offer agents, when the computer's answer could not be used. */
+  agentsProblem?: string
   pair(link: PairingLink): Promise<void>
   forget(): Promise<void>
 }
@@ -42,6 +44,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [client, setClient] = useState<RemoteClient>()
   const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
   const [agents, setAgents] = useState<AgentRouteView[]>([])
+  const [agentsProblem, setAgentsProblem] = useState<string>()
 
   useEffect(() => {
     void (async () => {
@@ -73,7 +76,12 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!client || !online) return
     let current = true
-    client.request('routes.list', {}).then(result => { if (current) setAgents(result as AgentRouteView[]) }, () => { /* kept from the last answer */ })
+    client.request('routes.list', {}).then(result => {
+      if (!current) return
+      const parsed = parseAgentRoutes(result)
+      setAgents(parsed ?? [])
+      setAgentsProblem(parsed ? undefined : 'Your computer runs an older Ambio. Update it, or restart it, to start conversations from this phone.')
+    }, () => { /* kept from the last answer */ })
     return () => { current = false }
   }, [client, online, ceiling])
 
@@ -89,10 +97,11 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     await SecureStore.deleteItemAsync(PAIRED_ITEM, keychain)
     setPaired(undefined)
     setAgents([])
+    setAgentsProblem(undefined)
     setStatus({ kind: 'offline' })
   }, [])
 
-  const value = useMemo(() => ({ loading, paired, status, client, agents, pair, forget }), [loading, paired, status, client, agents, pair, forget])
+  const value = useMemo(() => ({ loading, paired, status, client, agents, agentsProblem, pair, forget }), [loading, paired, status, client, agents, agentsProblem, pair, forget])
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
 }
 

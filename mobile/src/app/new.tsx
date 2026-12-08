@@ -9,7 +9,7 @@ import { type, usePalette } from '../ui/theme'
 /** Starts a conversation in one of the projects this phone may use, with any agent and level it may choose. */
 export default function NewConversation() {
   const params = useLocalSearchParams<{ workspaceId?: string }>()
-  const { paired, status, agents } = useConnection()
+  const { paired, status, agents, agentsProblem } = useConnection()
   const palette = usePalette()
   const { run, busy, error } = useRequest()
   const projects = paired?.grants.projects ?? []
@@ -42,7 +42,7 @@ export default function NewConversation() {
             {projects.length > 1 && <Text style={{ color: palette.accent }}>Change</Text>}
           </View>
         </Pressable>
-        {!agents.length && <Text style={[type.small, { color: palette.muted }]}>{status.kind === 'online' ? 'Asking your computer which agents this phone may start.' : 'Connect to your computer to start a conversation.'}</Text>}
+        {!agents.length && <Text style={[type.small, { color: agentsProblem ? palette.warning : palette.muted }]}>{agentsProblem ?? (status.kind === 'online' ? 'Asking your computer which agents this phone may start.' : 'Connect to your computer to start a conversation.')}</Text>}
         <Composer agents={agents} choice={choice} onChoice={setChoice} text={text} onText={setText} onSend={() => { void send() }}
           sendLabel="Start" busy={busy} disabled={status.kind !== 'online' || !workspaceId} placeholder="What should the agent do?" isNew autoFocus />
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
