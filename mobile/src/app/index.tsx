@@ -1,4 +1,4 @@
-import { Link, Redirect, router } from 'expo-router'
+import { Redirect, router } from 'expo-router'
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { useConnection, useFeed } from '../remote/connection'
@@ -26,14 +26,16 @@ export default function Inbox() {
         contentContainerStyle={styles.list}
         ListEmptyComponent={<Text style={[styles.empty, { color: palette.muted }]}>No conversations yet. Start one, and follow it here while the agent works on {paired.host.name}.</Text>}
         renderItem={({ item }) => (
-          <Link href={{ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId: item.workspaceId, conversationId: item.id } }} asChild>
-            <Pressable accessibilityRole="button" style={[styles.row, { backgroundColor: palette.surface, borderColor: palette.line }]}>
-              <Text numberOfLines={1} style={[styles.title, { color: palette.ink }]}>{item.title ?? 'Conversation'}</Text>
-              <Text style={{ color: item.status === 'idle' ? palette.muted : palette.accent }}>
-                {[projects.get(item.workspaceId) ?? 'Project', STATUS[item.status] || (item.lastOutcome && item.lastOutcome !== 'completed' ? item.lastOutcome : '')].filter(Boolean).join(', ')}
-              </Text>
-            </Pressable>
-          </Link>
+          <Pressable
+            accessibilityRole="button"
+            onPress={() => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId: item.workspaceId, conversationId: item.id } })}
+            style={[styles.row, { backgroundColor: palette.surface, borderColor: palette.line }]}
+          >
+            <Text numberOfLines={1} style={[styles.title, { color: palette.ink }]}>{item.title ?? 'Conversation'}</Text>
+            <Text style={{ color: item.status === 'idle' ? palette.muted : palette.accent }}>
+              {[projects.get(item.workspaceId) ?? 'Project', STATUS[item.status] || (item.lastOutcome && item.lastOutcome !== 'completed' ? item.lastOutcome : '')].filter(Boolean).join(', ')}
+            </Text>
+          </Pressable>
         )}
       />
       <View style={styles.footer}>
