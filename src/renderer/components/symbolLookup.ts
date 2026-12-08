@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { searchSymbols } from '../canvas/symbolSearch'
 import { useGraphStore } from '../store/graphStore'
-import { parseSymbolCandidate, pickSymbol, type FileHints, type SymbolHit } from './symbolReference'
+import { parseSymbolCandidate, pickSymbol, type FileHints, type SymbolHit } from '../../shared/symbolReference'
 
 /**
  * Symbols exactly named `name`, from archd. Replies re-render on every

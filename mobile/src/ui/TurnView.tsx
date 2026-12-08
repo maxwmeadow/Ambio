@@ -5,6 +5,7 @@ import { normalizeThinkingText } from '@shared/agentChat.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
+import { Markdown } from './Markdown'
 import { usePalette, type Palette } from './theme'
 
 /**
@@ -67,7 +68,7 @@ function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPa
           case 'thinking': return <Text key={item.key} style={{ color: palette.muted, fontStyle: 'italic', fontSize: 14 }}>{normalizeThinkingText(item.text)}</Text>
           case 'error': return <Text key={item.key} style={{ color: palette.danger, fontSize: 14 }}>{errorLine(item.text, rootPath)}</Text>
           case 'sent': return <Text key={item.key} style={{ color: palette.ink, fontSize: 14 }}><Text style={{ color: palette.muted }}>You  </Text>{item.text}</Text>
-          default: return <Text key={item.key} selectable style={{ color: palette.ink, fontSize: 15, lineHeight: 21 }}>{item.text}</Text>
+          default: return <Markdown key={item.key} text={item.text} rootPath={rootPath} size="small" />
         }
       })}
     </View>
@@ -113,7 +114,7 @@ export function TurnView({ turn }: { turn: TurnState }) {
                   <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
                 </Disclosure>
               )}
-              <Text selectable style={{ color: palette.ink, fontSize: 16, lineHeight: 22 }}>{answer}</Text>
+              <Markdown text={answer} rootPath={turn.rootPath} />
             </>
           : <>
               <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />

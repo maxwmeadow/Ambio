@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import Markdown, { defaultUrlTransform } from 'react-markdown'
-import { remarkArchitectureNames, remarkCodeReferences } from './agentMessageFormat.ts'
+import { remarkArchitectureNames, remarkCodeReferences } from '../../shared/agentMessageFormat.ts'
 import { rehypeProsePlugins, remarkProsePlugins } from './markdownMath.ts'
 
 const render = (text, plugins = []) => renderToStaticMarkup(createElement(Markdown, {

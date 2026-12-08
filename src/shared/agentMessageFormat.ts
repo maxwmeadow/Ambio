@@ -243,3 +243,10 @@ export function remarkArchitectureNames(references: Array<{ id: string; name: st
   }
   return () => (tree: MarkdownNode) => walk(tree)
 }
+
+/**
+ * Which link targets a message may carry: the web, mail, relative links, file
+ * links (shown as files) and Ambio's own. Anything else, such as javascript:,
+ * is dropped; every client renders a reply's links through this.
+ */
+export const safeMessageUrl = (url: string) => /^(https?:|mailto:|file:|ambio:)/i.test(url) || !/^[a-z][a-z0-9+.-]*:/i.test(url) ? url : ''
