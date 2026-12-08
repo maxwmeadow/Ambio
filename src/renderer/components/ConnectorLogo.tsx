@@ -33,14 +33,18 @@ export function preloadConnectorLogos(): void {
 preloadConnectorLogos()
 
 /**
- * A client's product mark. `onDark` is for dark chrome: Ambio's own mark is
- * reversed and black marks are drawn light (`data-mono`).
+ * A client's product mark. It follows the theme by itself: in dark mode
+ * Ambio's own mark is reversed and black marks (`data-mono`) are drawn light
+ * (appearance.css). `onDark` is for dark chrome inside the light theme, such
+ * as the inbox's brand tile, which wants the dark treatment either way.
  */
 export function ConnectorLogo({ clientId, className = 'ambio-choose__logo', onDark = false }: { clientId: string; className?: string; onDark?: boolean }) {
   const mark = (CONNECTOR_MARKS as Record<string, ConnectorMark | undefined>)[clientId]
-  const src = isAmbioClientId(clientId) ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
-  const mono = onDark && !!mark && MONOCHROME_MARKS.has(mark) || undefined
-  return src
-    ? <img className={className} src={src} alt="" aria-hidden="true" draggable={false} decoding="sync" loading="eager" data-mono={mono} />
-    : <span className={className} aria-hidden="true">◇</span>
+  const ambioMark = isAmbioClientId(clientId)
+  const src = ambioMark ? (onDark ? ambioReversed : ambio) : mark && marks[mark]
+  if (!src) return <span className={className} aria-hidden="true">◇</span>
+  const mono = !!mark && MONOCHROME_MARKS.has(mark) || undefined
+  const img = <img className={className} src={src} alt="" aria-hidden="true" draggable={false} decoding="sync" loading="eager" data-mono={mono} data-on-dark={onDark || undefined} />
+  if (!ambioMark || onDark) return img
+  return <picture className="ambio-connector-logo"><source media="(prefers-color-scheme: dark)" srcSet={ambioReversed} />{img}</picture>
 }

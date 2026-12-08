@@ -1,0 +1,83 @@
+/* Dark workbench roles. Stylesheets pair each light paint with one of these
+   through light-dark(), so the chrome, body portals and the canvas share one
+   palette, and retuning dark mode happens here rather than in every sheet.
+
+   The look is a true dark mode in the manner of VS Code's Dark Modern:
+   neutral near-black stock, separated by brightness steps and hairlines
+   rather than by hue. Ambio teal marks interaction and selection; gold,
+   green, red, blue and purple carry status and identity only. A role that
+   draws text is checked against every surface it sits on (4.5:1 for body
+   text, 3:1 for strokes that carry meaning). */
+:root {
+  /* Stock, darkest to lightest. Rails and title bar sit on `surface`, the
+     main working area on `surface-raised`, menus and dialogs above it. */
+  --dark-surface-inset: #121212;
+  --dark-surface: #181818;
+  --dark-surface-raised: #1f1f1f;
+  --dark-surface-overlay: #252526;
+  --dark-surface-hover: #2a2d2e;
+  --dark-surface-selected: #2f3d3a;
+
+  /* Status washes behind text in the matching ink below. */
+  --dark-surface-blue: #1d2a35;
+  --dark-surface-gold: #2e2615;
+  --dark-surface-green: #1a2e24;
+  --dark-surface-red: #3a1e1e;
+  --dark-surface-purple: #2a2236;
+
+  --dark-ink: #e4e4e4;
+  --dark-ink-muted: #a8a8a8;
+  /* Hairlines between areas, then the outline of a control. */
+  --dark-rule: #2e2e2e;
+  --dark-stroke: #5a5a5a;
+  --dark-dock-surface: #202020;
+  --dark-dock-heading: #2b2b2b;
+  --dark-dock-border: #6b6b6b;
+
+  /* Ambio teal, lifted for dark stock. */
+  --dark-focus: #5cb8a5;
+  --dark-accent: #6cc0ae;
+  --dark-blue: #7db4e0;
+  --dark-gold: #e2b866;
+  --dark-green: #75c995;
+  --dark-red: #f08c84;
+  --dark-purple: #c3a6ef;
+
+  /* Filled controls: light ink on these. */
+  --dark-action: #2c6e60;
+  --dark-action-hover: #347d6d;
+  --dark-action-blue: #2b4c66;
+  --dark-action-gold: #5e4619;
+  --dark-action-red: #6e2c2c;
+  --dark-action-purple: #4b3870;
+  --dark-shadow: rgb(0 0 0 / 60%);
+}
+
+/* Client marks (ConnectorLogo). A black mark is drawn light on dark chrome:
+   always where the chrome is dark, and everywhere in the dark theme. The
+   Ambio mark's reversed source is chosen by its <picture>, which must not
+   add a box of its own. */
+.ambio-connector-logo { display: contents; }
+img[data-mono][data-on-dark] { filter: brightness(0) invert(1) opacity(.92); }
+
+@media (prefers-color-scheme: dark) {
+  img[data-mono] { filter: brightness(0) invert(1) opacity(.92); }
+  .ambio-settings__zoom input { accent-color: var(--dark-accent); }
+  ::selection { background: #264f78; color: #ffffff; }
+}
+
+/* Preserve shape and focus cues when the desktop supplies its own colors. */
+@media (forced-colors: active) {
+  :where(button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  :root .react-flow__background { background-color: Canvas !important; background-image: none !important; }
+  .react-flow__node.selected :is(.ambio-shape-backdrop-path, .ambio-system-backdrop > path:first-child) {
+    stroke: Highlight;
+    stroke-width: 2px;
+  }
+  .react-flow__edge .react-flow__edge-path { stroke: CanvasText !important; }
+  .react-flow__edge.selected .react-flow__edge-path { stroke: Highlight !important; }
+}

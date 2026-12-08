@@ -16,3 +16,12 @@ test('patches are validated and zoom is clamped', () => {
   assert.equal(patchSettings(DEFAULT_SETTINGS, { uiZoom: 0.1 }).uiZoom, 0.8)
   assert.equal(patchSettings(DEFAULT_SETTINGS, { uiZoom: 1.1000000001 }).uiZoom, 1.1)
 })
+
+test('theme preferences normalize and survive other settings updates', () => {
+  for (const theme of ['system', 'light', 'dark']) {
+    assert.equal(normalizeSettings({ theme }).theme, theme)
+    assert.equal(patchSettings({ ...DEFAULT_SETTINGS, theme }, { uiZoom: 1.2 }).theme, theme)
+  }
+  assert.equal(normalizeSettings({ theme: 'sepia' }).theme, 'system')
+  assert.equal(normalizeSettings({ theme: true }).theme, 'system')
+})

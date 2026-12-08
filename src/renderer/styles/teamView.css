@@ -4,25 +4,25 @@
 @keyframes ambio-team-pulse { from { opacity: 1; } to { opacity: .35; } }
 
 /* A task: a rule down its left edge, like a turn's folded work, under the lead's turn that handed it out. */
-.ambio-team__task { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 2px 0 0 2px; border-left: 2px solid #b4c2b6; scroll-margin: 12px; }
+.ambio-team__task { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; margin: 2px 0 0 2px; border-left: 2px solid light-dark(#b4c2b6, var(--dark-rule)); scroll-margin: 12px; }
 .ambio-team__task[data-state='working'],
-.ambio-team__task[data-state='starting'] { border-left-color: #548b75; }
-.ambio-team__task[data-state='done'] { border-left-color: #4d8b5f; }
-.ambio-team__task[data-state='waiting-reset'] { border-left-color: #b9a36c; }
-.ambio-team__task[data-state='failed'] { border-left-color: #b0412c; }
-.ambio-team__task[data-state='stopped'] { border-left-color: #a9b4ad; }
+.ambio-team__task[data-state='starting'] { border-left-color: light-dark(#548b75, var(--dark-accent)); }
+.ambio-team__task[data-state='done'] { border-left-color: light-dark(#4d8b5f, var(--dark-green)); }
+.ambio-team__task[data-state='waiting-reset'] { border-left-color: light-dark(#b9a36c, var(--dark-gold)); }
+.ambio-team__task[data-state='failed'] { border-left-color: light-dark(#b0412c, var(--dark-red)); }
+.ambio-team__task[data-state='stopped'] { border-left-color: light-dark(#a9b4ad, var(--dark-rule)); }
 
 /* A task is a row that opens: the agent's logo, its role, the title and the state. */
-.ambio-team__task-head { position: relative; display: flex; align-items: stretch; min-width: 0; height: 28px; border-radius: 0 6px 6px 0; color: #2f4c40; background: transparent; cursor: pointer; font: inherit; text-align: left; }
-.ambio-team__task-head:hover { background: #e4e7dd; }
-.ambio-inbox .ambio-team__task-toggle:focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
-.ambio-team__task-toggle > svg { flex: none; color: #6b7a72; }
+.ambio-team__task-head { position: relative; display: flex; align-items: stretch; min-width: 0; height: 28px; border-radius: 0 6px 6px 0; color: light-dark(#2f4c40, var(--dark-accent)); background: transparent; cursor: pointer; font: inherit; text-align: left; }
+.ambio-team__task-head:hover { background: light-dark(#e4e7dd, var(--dark-surface-hover)); }
+.ambio-inbox .ambio-team__task-toggle:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
+.ambio-team__task-toggle > svg { flex: none; color: light-dark(#6b7a72, var(--dark-ink-muted)); }
 .ambio-team__task-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 4px 0 6px 12px; }
 .ambio-team__task > .ambio-team__failure { margin: 2px 0 4px 10px; }
 /* Its work sits in the row's body: no card or heading of its own. */
 .ambio-turn--bare { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* Tasks still working stay pinned under the conversation; a finished one takes its place in it. */
-.ambio-team__dock { position: sticky; bottom: -22px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 55%; margin: 0 -18px -22px; padding: 8px 18px 10px; overflow-y: auto; border-top: 1px solid #d6dcd2; background: #efeee6; box-shadow: 0 -8px 14px -12px #2f4c4040; }
+.ambio-team__dock { position: sticky; bottom: -22px; z-index: 2; flex: none; display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; max-height: 55%; margin: 0 -18px -22px; padding: 8px 18px 10px; overflow-y: auto; border-top: 1px solid light-dark(#d6dcd2, var(--dark-rule)); background: light-dark(#efeee6, var(--dark-surface)); box-shadow: 0 -8px 14px -12px light-dark(#2f4c4040, rgb(7 12 9 / 0.30)); }
 .ambio-team__dock .ambio-team__task { margin: 0; }
 .ambio-team__logo { display: block; flex: none; width: 15px; height: 15px; object-fit: contain; }
 .ambio-team__role {
@@ -30,39 +30,39 @@
   min-width: 0;
   max-width: 40%;
   overflow: hidden;
-  color: #356f63;
+  color: light-dark(#356f63, var(--dark-accent));
   font: 700 9px var(--font-mono, monospace);
   letter-spacing: .06em;
   text-transform: uppercase;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.ambio-team__task-head strong { flex: 1; min-width: 0; overflow: hidden; color: #1f332c; font: 600 12.5px/1.3 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
+.ambio-team__task-head strong { flex: 1; min-width: 0; overflow: hidden; color: light-dark(#1f332c, var(--dark-ink)); font: 600 12.5px/1.3 var(--font-ui, sans-serif); text-overflow: ellipsis; white-space: nowrap; }
 /* No label for the state: working shows what it is doing and for how long,
    with a light running along the row's foot; done, a tick and its time. */
-.ambio-team__state { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; max-width: 50%; color: #64776d; font: 500 11.5px/1.3 var(--font-ui, sans-serif); white-space: nowrap; }
-.ambio-team__state time { flex: none; color: #6c7b72; font: 500 10px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
-.ambio-team__now { min-width: 0; overflow: hidden; color: #4f6a5f; font-style: italic; text-overflow: ellipsis; }
-.ambio-team__state[data-state='done'] svg { flex: none; width: 13px; height: 13px; margin-right: -4px; color: #3f8a5a; }
-.ambio-team__state[data-state='waiting-reset'] { color: #8a6516; }
-.ambio-team__state[data-state='failed'] { color: #9b3a2a; font-weight: 600; }
+.ambio-team__state { display: inline-flex; flex: 0 1 auto; align-items: center; gap: 8px; min-width: 0; max-width: 50%; color: light-dark(#64776d, var(--dark-ink-muted)); font: 500 11.5px/1.3 var(--font-ui, sans-serif); white-space: nowrap; }
+.ambio-team__state time { flex: none; color: light-dark(#6c7b72, var(--dark-ink-muted)); font: 500 10px var(--font-mono, monospace); font-variant-numeric: tabular-nums; }
+.ambio-team__now { min-width: 0; overflow: hidden; color: light-dark(#4f6a5f, var(--dark-accent)); font-style: italic; text-overflow: ellipsis; }
+.ambio-team__state[data-state='done'] svg { flex: none; width: 13px; height: 13px; margin-right: -4px; color: light-dark(#3f8a5a, var(--dark-green)); }
+.ambio-team__state[data-state='waiting-reset'] { color: light-dark(#8a6516, var(--dark-gold)); }
+.ambio-team__state[data-state='failed'] { color: light-dark(#9b3a2a, var(--dark-red)); font-weight: 600; }
 .ambio-team__task[data-state='working'] .ambio-team__task-head::after,
-.ambio-team__task[data-state='starting'] .ambio-team__task-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, #4f9a86 45%, #8fd0bc 50%, #4f9a86 55%, transparent) no-repeat; background-size: 35% 100%; animation: ambio-team-sweep 1.6s ease-in-out infinite; pointer-events: none; }
+.ambio-team__task[data-state='starting'] .ambio-team__task-head::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, light-dark(#4f9a86, var(--dark-action)) 45%, light-dark(#8fd0bc, var(--dark-surface-selected)) 50%, light-dark(#4f9a86, var(--dark-action)) 55%, transparent) no-repeat; background-size: 35% 100%; animation: ambio-team-sweep 1.6s ease-in-out infinite; pointer-events: none; }
 @keyframes ambio-team-sweep { from { background-position: -60% 0; } to { background-position: 160% 0; } }
 
-.ambio-team__who { margin: 0; color: #5f6f67; font-size: 11.5px; overflow-wrap: anywhere; }
-.ambio-team__failure { margin: 0; padding: 7px 11px; border: 1px solid #e3cfc5; border-radius: 6px; background: #f8ece6; color: #7d3324; font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
-.ambio-team__quiet { margin: 0; color: #6b7a72; font-size: 12px; font-style: italic; }
-.ambio-team__waiting { margin: 0; color: #9b3a2a; font-size: 12px; }
+.ambio-team__who { margin: 0; color: light-dark(#5f6f67, var(--dark-ink-muted)); font-size: 11.5px; overflow-wrap: anywhere; }
+.ambio-team__failure { margin: 0; padding: 7px 11px; border: 1px solid light-dark(#e3cfc5, var(--dark-rule)); border-radius: 6px; background: light-dark(#f8ece6, var(--dark-surface)); color: light-dark(#7d3324, var(--dark-red)); font-size: 12px; line-height: 1.45; overflow-wrap: anywhere; }
+.ambio-team__quiet { margin: 0; color: light-dark(#6b7a72, var(--dark-ink-muted)); font-size: 12px; font-style: italic; }
+.ambio-team__waiting { margin: 0; color: light-dark(#9b3a2a, var(--dark-red)); font-size: 12px; }
 .ambio-team__task .ambio-turn { margin: 0; }
-.ambio-team__error { margin: 0; color: #9b3a2a; font-size: 12px; }
+.ambio-team__error { margin: 0; color: light-dark(#9b3a2a, var(--dark-red)); font-size: 12px; }
 
-.ambio-team__child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 8px 11px; border: 1px solid #d3dccf; border-radius: 6px; color: #4f5f58; background: #f1f3ec; font-size: 12px; }
-.ambio-inbox .ambio-team__child button { padding: 2px 9px; border: 1px solid #c2cdc0; border-radius: 4px; color: #2f4c40; background: #fbfaf5; cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }
-.ambio-inbox .ambio-team__child button:hover { border-color: #8ea99a; background: #fff; }
+.ambio-team__child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 10px; padding: 8px 11px; border: 1px solid light-dark(#d3dccf, var(--dark-rule)); border-radius: 6px; color: light-dark(#4f5f58, var(--dark-ink-muted)); background: light-dark(#f1f3ec, var(--dark-surface)); font-size: 12px; }
+.ambio-inbox .ambio-team__child button { padding: 2px 9px; border: 1px solid light-dark(#c2cdc0, var(--dark-rule)); border-radius: 4px; color: light-dark(#2f4c40, var(--dark-accent)); background: light-dark(#fbfaf5, var(--dark-surface)); cursor: pointer; font: 500 12px/1.4 var(--font-ui, sans-serif); }
+.ambio-inbox .ambio-team__child button:hover { border-color: light-dark(#8ea99a, var(--dark-stroke)); background: light-dark(#fff, var(--dark-surface-hover)); }
 
 @media (prefers-reduced-motion: reduce) {
-  .ambio-team__task-head::after { animation: none !important; background: #4f9a86 !important; opacity: .6; }
+  .ambio-team__task-head::after { animation: none !important; background: light-dark(#4f9a86, var(--dark-action)) !important; opacity: .6; }
 }
 @media (max-width: 420px) {
   .ambio-team__task-head { height: auto; min-height: 28px; }
@@ -75,10 +75,10 @@
 
 /* The row's toggle fills it; the icons after it open the agent's conversation or stop it. */
 .ambio-inbox .ambio-team__task-toggle { display: flex; flex: 1; align-items: center; gap: 7px; min-width: 0; padding: 0 8px 0 9px; border: 0; border-radius: inherit; color: inherit; background: none; cursor: pointer; font: inherit; text-align: left; }
-.ambio-inbox .ambio-team__icon { display: grid; flex: none; place-items: center; align-self: center; width: 24px; height: 22px; margin-right: 2px; padding: 0; border: 0; border-radius: 4px; color: #5f7a6d; background: none; cursor: pointer; opacity: 0; }
+.ambio-inbox .ambio-team__icon { display: grid; flex: none; place-items: center; align-self: center; width: 24px; height: 22px; margin-right: 2px; padding: 0; border: 0; border-radius: 4px; color: light-dark(#5f7a6d, var(--dark-ink-muted)); background: none; cursor: pointer; opacity: 0; }
 .ambio-team__task-head:hover .ambio-team__icon, .ambio-team__task-head:focus-within .ambio-team__icon, .ambio-team__icon.ambio-team__stop { opacity: 1; }
 @media (hover: none) { .ambio-inbox .ambio-team__icon { opacity: 1; } }
-.ambio-inbox .ambio-team__icon:hover:not(:disabled) { color: #2f6a5d; background: #d8e2d8; }
-.ambio-inbox .ambio-team__icon:focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
-.ambio-inbox .ambio-team__stop:hover:not(:disabled) { color: #9b3a2a; background: #f3e2da; }
+.ambio-inbox .ambio-team__icon:hover:not(:disabled) { color: light-dark(#2f6a5d, var(--dark-accent)); background: light-dark(#d8e2d8, var(--dark-surface-hover)); }
+.ambio-inbox .ambio-team__icon:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
+.ambio-inbox .ambio-team__stop:hover:not(:disabled) { color: light-dark(#9b3a2a, var(--dark-red)); background: light-dark(#f3e2da, var(--dark-surface-red)); }
 .ambio-inbox .ambio-team__icon:disabled { opacity: .5; cursor: default; }

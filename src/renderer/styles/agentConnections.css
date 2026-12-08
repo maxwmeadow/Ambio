@@ -1,31 +1,31 @@
 /* Agent settings: a connection type, a compact client gallery, then one client. */
 .ambio-agent-connections__page-heading { display: flex; align-items: start; gap: 16px; justify-content: space-between; margin-bottom: 20px; }
 .ambio-agent-connections__page-heading h2 { margin: 0 0 7px; font: 600 24px/1.2 var(--font-ui); }
-.ambio-agent-connections__page-heading p { margin: 0; color: #66736b; font-size: 12px; line-height: 1.5; }
+.ambio-agent-connections__page-heading p { margin: 0; color: light-dark(#66736b, var(--dark-ink-muted)); font-size: 12px; line-height: 1.5; }
 .ambio-agent-connections__page-heading > button { flex: none; }
-.ambio-agent-connections__nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 22px; padding: 4px; border: 1px solid #cdd4cb; border-radius: 8px; background: #e9ece4; }
-.ambio-agent-connections__nav button { flex: 1; min-width: 100px; padding: 9px 10px; border: 0; border-radius: 5px; color: #5c6c60; background: transparent; font: 500 12px var(--font-ui); cursor: pointer; }
-.ambio-agent-connections__nav button[aria-current=page] { color: #f7faf5; background: #315c47; }
-.ambio-agent-connections__toolbar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 18px; color: #65756b; font-size: 11px; }
+.ambio-agent-connections__nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 22px; padding: 4px; border: 1px solid light-dark(#cdd4cb, var(--dark-rule)); border-radius: 8px; background: light-dark(#e9ece4, var(--dark-surface)); }
+.ambio-agent-connections__nav button { flex: 1; min-width: 100px; padding: 9px 10px; border: 0; border-radius: 5px; color: light-dark(#5c6c60, var(--dark-ink-muted)); background: transparent; font: 500 12px var(--font-ui); cursor: pointer; }
+.ambio-agent-connections__nav button[aria-current=page] { color: #f7faf5; background: light-dark(#315c47, var(--dark-action)); }
+.ambio-agent-connections__toolbar { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 18px; color: light-dark(#65756b, var(--dark-ink-muted)); font-size: 11px; }
 .ambio-agent-connections__gallery { display: flex; flex-wrap: wrap; gap: 8px; padding: 3px; margin: 10px 0; }
-.ambio-agent-connections__pill { --client-outline: #abb6ae; display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--client-outline); border-radius: 999px; color: #233c2d; background: #fbfaf6; font: 12px/1.4 var(--font-ui); cursor: pointer; max-width: 100%; }
-.ambio-agent-connections__pill[data-tone=ready] { --client-outline: #438264; }
-.ambio-agent-connections__pill[data-tone=attention] { --client-outline: #b79543; }
-.ambio-agent-connections__pill[aria-pressed=true] { background: #e4eee3; box-shadow: inset 0 0 0 1px var(--client-outline); }
-.ambio-agent-connections__pill:hover:not(:disabled) { background: #f2f6ee; }
+.ambio-agent-connections__pill { --client-outline: light-dark(#abb6ae, var(--dark-rule)); display: inline-flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--client-outline); border-radius: 999px; color: light-dark(#233c2d, var(--dark-ink-muted)); background: light-dark(#fbfaf6, var(--dark-surface)); font: 12px/1.4 var(--font-ui); cursor: pointer; max-width: 100%; }
+.ambio-agent-connections__pill[data-tone=ready] { --client-outline: light-dark(#438264, var(--dark-green)); }
+.ambio-agent-connections__pill[data-tone=attention] { --client-outline: light-dark(#b79543, var(--dark-gold)); }
+.ambio-agent-connections__pill[aria-pressed=true] { background: light-dark(#e4eee3, var(--dark-surface)); box-shadow: inset 0 0 0 1px var(--client-outline); }
+.ambio-agent-connections__pill:hover:not(:disabled) { background: light-dark(#f2f6ee, var(--dark-surface-hover)); }
 .ambio-agent-connections__pill:disabled { cursor: default; opacity: .6; }
 .ambio-agent-connections__pill span { overflow-wrap: anywhere; }
 .ambio-agent-connections .ambio-choose__logo { display: block; width: 22px; height: 22px; flex: none; object-fit: contain; }
-.ambio-agent-connections__prompt { padding: 18px; color: #758174; background: #edf0e8; border-radius: 8px; font-size: 12px; }
-.ambio-agent-connections__bulk { border-top: 1px solid #d3dccf; padding-top: 15px; margin-top: 12px; color: #6d7468; font-size: 12px; }
+.ambio-agent-connections__prompt { padding: 18px; color: light-dark(#758174, var(--dark-ink-muted)); background: light-dark(#edf0e8, var(--dark-surface)); border-radius: 8px; font-size: 12px; }
+.ambio-agent-connections__bulk { border-top: 1px solid light-dark(#d3dccf, var(--dark-rule)); padding-top: 15px; margin-top: 12px; color: light-dark(#6d7468, var(--dark-ink-muted)); font-size: 12px; }
 .ambio-agent-connections__bulk summary { cursor: pointer; }
 .ambio-agent-connections .ambio-chat { background: transparent; }
 
 .ambio-agent-connections__list {
   margin: 12px 0 0;
   padding: 0;
-  border: 1px solid #cfccc0;
-  background: #f7f6f1;
+  border: 1px solid light-dark(#cfccc0, var(--dark-rule));
+  background: light-dark(#f7f6f1, var(--dark-surface));
   list-style: none;
   border-radius: 8px;
   overflow: hidden;
@@ -33,7 +33,7 @@
 .ambio-agent-connections__list:empty { display: none; }
 
 .ambio-agent-connections__host + .ambio-agent-connections__host {
-  border-top: 1px solid #dcd9ce;
+  border-top: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
 
 .ambio-agent-connections__summary {
@@ -53,9 +53,9 @@
 }
 
 .ambio-agent-connections__identity strong { font-size: 13.5px; }
-.ambio-agent-connections__identity small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
-[data-state='repair'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: #8a4d33; }
-[data-state='live'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: #2c624c; }
+.ambio-agent-connections__identity small { color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; line-height: 1.45; }
+[data-state='repair'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: light-dark(#8a4d33, var(--dark-red)); }
+[data-state='live'] > .ambio-agent-connections__summary .ambio-agent-connections__identity small:first-of-type { color: light-dark(#2c624c, var(--dark-accent)); }
 
 .ambio-agent-connections__actions {
   display: flex;
@@ -65,8 +65,8 @@
 }
 
 .ambio-settings__button.ambio-agent-connections__primary {
-  border-color: #2f5f56;
-  background: #2f5f56;
+  border-color: light-dark(#2f5f56, var(--dark-accent));
+  background: light-dark(#2f5f56, var(--dark-action));
   color: #f7f6f1;
 }
 
@@ -76,7 +76,7 @@
   padding: 4px 2px;
   border: 0;
   background: transparent;
-  color: #2f5f56;
+  color: light-dark(#2f5f56, var(--dark-accent));
   font-size: 12px;
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -90,25 +90,25 @@
 .ambio-agent-connections__note {
   margin: 0;
   padding: 0 14px 12px 35px;
-  color: #2c624c;
+  color: light-dark(#2c624c, var(--dark-accent));
   font-size: 12px;
   line-height: 1.5;
 }
 
-.ambio-agent-connections__note--failed { color: #8a4d33; }
+.ambio-agent-connections__note--failed { color: light-dark(#8a4d33, var(--dark-red)); }
 .ambio-agent-connections__note:empty { display: none; }
 
 .ambio-agent-connections__details {
   display: grid;
   gap: 14px;
   padding: 12px 14px 14px 35px;
-  border-top: 1px dashed #dcd9ce;
-  background: #f1efe8;
+  border-top: 1px dashed light-dark(#dcd9ce, var(--dark-rule));
+  background: light-dark(#f1efe8, var(--dark-surface));
 }
 
 .ambio-agent-connections__details h4 {
   margin: 0 0 6px;
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   font: 700 10px var(--font-mono);
   letter-spacing: 0.1em;
   text-transform: uppercase;
@@ -134,11 +134,11 @@
   line-height: 1.45;
 }
 
-.ambio-agent-connections__checks li::before { content: '–'; color: #5f6b66; font-weight: 700; text-align: center; }
-.ambio-agent-connections__checks li[data-state='pass']::before { content: '✓'; color: #316f56; }
-.ambio-agent-connections__checks li[data-state='fail']::before { content: '✕'; color: #a5563b; }
-.ambio-agent-connections__checks li[data-state='fail'] span { color: #8a4d33; }
-.ambio-agent-connections__checks span { color: #4d5a55; overflow-wrap: anywhere; }
+.ambio-agent-connections__checks li::before { content: '–'; color: light-dark(#5f6b66, var(--dark-ink-muted)); font-weight: 700; text-align: center; }
+.ambio-agent-connections__checks li[data-state='pass']::before { content: '✓'; color: light-dark(#316f56, var(--dark-accent)); }
+.ambio-agent-connections__checks li[data-state='fail']::before { content: '✕'; color: light-dark(#a5563b, var(--dark-red)); }
+.ambio-agent-connections__checks li[data-state='fail'] span { color: light-dark(#8a4d33, var(--dark-red)); }
+.ambio-agent-connections__checks span { color: light-dark(#4d5a55, var(--dark-ink-muted)); overflow-wrap: anywhere; }
 
 .ambio-agent-connections__files li {
   display: grid;
@@ -148,7 +148,7 @@
   font-size: 12px;
 }
 
-.ambio-agent-connections__files span { color: #5f6b66; }
+.ambio-agent-connections__files span { color: light-dark(#5f6b66, var(--dark-ink-muted)); }
 
 .ambio-agent-connections__files code {
   overflow: hidden;
@@ -160,7 +160,7 @@
   text-align: left;
 }
 
-.ambio-agent-connections__hint { margin: 8px 0 0; color: #5f6b66; font-size: 12px; }
+.ambio-agent-connections__hint { margin: 8px 0 0; color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; }
 .ambio-agent-connections__host > .ambio-agent-connections__hint { margin: 0; padding: 0 14px 14px; }
 .ambio-agent-connections__access { padding: 0 14px 14px; }
 
@@ -170,13 +170,13 @@
   gap: 12px;
 }
 
-.ambio-agent-connections__remove small { color: #5f6b66; font-size: 12px; line-height: 1.45; }
+.ambio-agent-connections__remove small { color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; line-height: 1.45; }
 
 .ambio-agent-connections__empty {
   margin: 12px 0 0;
   padding: 14px;
-  border: 1px dashed #b9b6aa;
-  color: #5f6b66;
+  border: 1px dashed light-dark(#b9b6aa, var(--dark-rule));
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12.5px;
   line-height: 1.5;
 }
@@ -210,11 +210,11 @@
   white-space: nowrap;
   overflow-wrap: normal;
   user-select: text;
-  background: #eae8df;
-  border: 1px solid #c9cbc1;
+  background: light-dark(#eae8df, var(--dark-surface));
+  border: 1px solid light-dark(#c9cbc1, var(--dark-rule));
   border-radius: 3px;
   scrollbar-width: thin;
-  scrollbar-color: #8da497 transparent;
+  scrollbar-color: light-dark(#8da497, var(--dark-stroke)) transparent;
 }
 .ambio-agent-connections__hint code::-webkit-scrollbar {
   height: 4px;
@@ -223,15 +223,15 @@
   background: transparent;
 }
 .ambio-agent-connections__hint code::-webkit-scrollbar-thumb {
-  background: #aab8af;
+  background: light-dark(#aab8af, var(--dark-surface-raised));
   border-radius: 2px;
 }
 .ambio-agent-connections__hint code::-webkit-scrollbar-thumb:hover {
-  background: #7e9487;
+  background: light-dark(#7e9487, var(--dark-surface-raised));
 }
 
 /* A CLI not found: what it needs before Ambio can run it. */
-.ambio-agent-connections__setup { margin: 10px 0 4px; padding: 12px 14px; border-left: 3px solid #2f5f56; background: #edf0e8; }
-.ambio-agent-connections__setup h4 { margin: 0 0 6px; color: #1f2a26; font-size: 13px; }
-.ambio-agent-connections__setup ol { margin: 0; padding-left: 18px; color: #1f2a26; font-size: 12.5px; line-height: 1.55; }
-.ambio-agent-connections__setup p { margin: 6px 0 0; color: #5f6b66; font-size: 12px; }
+.ambio-agent-connections__setup { margin: 10px 0 4px; padding: 12px 14px; border-left: 3px solid light-dark(#2f5f56, var(--dark-accent)); background: light-dark(#edf0e8, var(--dark-surface)); }
+.ambio-agent-connections__setup h4 { margin: 0 0 6px; color: light-dark(#1f2a26, var(--dark-ink)); font-size: 13px; }
+.ambio-agent-connections__setup ol { margin: 0; padding-left: 18px; color: light-dark(#1f2a26, var(--dark-ink)); font-size: 12.5px; line-height: 1.55; }
+.ambio-agent-connections__setup p { margin: 6px 0 0; color: light-dark(#5f6b66, var(--dark-ink-muted)); font-size: 12px; }

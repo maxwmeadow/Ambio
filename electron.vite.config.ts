@@ -5,6 +5,7 @@ import { createRequire } from 'node:module'
 import { dirname, resolve, sep } from 'node:path'
 import { searchForWorkspaceRoot, type Plugin } from 'vite'
 import { brandIcons } from './scripts/brand-icons'
+import { windowAppearance } from './src/shared/windowAppearance'
 
 const rendererRoot = resolve(__dirname, 'src/renderer')
 const requireFromRenderer = createRequire(resolve(rendererRoot, 'index.html'))
@@ -27,6 +28,24 @@ export const RENDERER_CSP = [
   "base-uri 'none'",
   "form-action 'none'",
 ].join('; ')
+
+function bootAppearance(): Plugin {
+  const { light, dark } = windowAppearance
+  return {
+    name: 'ambio-boot-appearance',
+    transformIndexHtml: () => [{
+      tag: 'style',
+      injectTo: 'head-prepend',
+      children: `:root {
+        color-scheme: light dark;
+        --window-background: light-dark(${light.background}, ${dark.background});
+        --window-titlebar: light-dark(${light.titleBar}, ${dark.titleBar});
+        --window-titlebar-center: light-dark(${light.titleBarCenter}, ${dark.titleBarCenter});
+        --window-titlebar-ink: light-dark(${light.titleBarInk}, ${dark.titleBarInk});
+      }`,
+    }],
+  }
+}
 
 function contentSecurityPolicy(): Plugin {
   return {
@@ -98,7 +117,7 @@ export default defineConfig({
       },
     },
     worker: { format: 'es' },
-    plugins: [react(), contentSecurityPolicy(), inlineConnectorIcons(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
+    plugins: [react(), bootAppearance(), contentSecurityPolicy(), inlineConnectorIcons(), brandIcons(resolve(__dirname, 'archd-go/internal/registry/services'))],
     resolve: {
       alias: {
         '@renderer': resolve(__dirname, 'src/renderer'),

@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { skipAgentGuides } from './agentGuides'
 import { appWindow } from './appWindow'
+import { captureZoomedControl, paintContrast } from './appearanceContrast'
 
 // A map per branch and many live sessions (DECISIONS 2026-11-24): the session
 // strip beside the map, switching the Floor to a session's branch map, and
@@ -75,7 +76,7 @@ let mergeRequests: unknown[] = []
 let resolveRequests: unknown[] = []
 let dismissRequests: unknown[] = []
 
-async function launch(start: Partial<Fixture> = {}) {
+async function launch(start: Partial<Fixture> = {}, messages = MESSAGES) {
   fixture = { live: 'main', conflicts: [], gone: false, ...start }
   focusRequests = []; mergeRequests = []; resolveRequests = []; dismissRequests = []
   const { ELECTRON_RUN_AS_NODE: _electronRunAsNode, ...env } = process.env
@@ -116,7 +117,7 @@ async function launch(start: Partial<Fixture> = {}) {
     else if (url.pathname === '/api/branch-maps/merge') { mergeRequests.push(json()); fixture.gone = false; body = { from: json().branch, into: 'main', applied: 2, conflicts: 0 } }
     else if (url.pathname === '/api/branch-maps/resolve') { resolveRequests.push(json()); fixture.conflicts = []; body = { into: 'main', from: 'codex/retry-checkout', applied: 1, conflicts: 0 } }
     else if (url.pathname === '/api/branch-maps/dismiss') { dismissRequests.push(json()); fixture.gone = false; body = { branch: json().branch } }
-    else if (url.pathname === '/api/canvas/history') body = { messages: [...MESSAGES].reverse(), nextCursor: '', availableCount: MESSAGES.length }
+    else if (url.pathname === '/api/canvas/history') body = { messages: [...messages].reverse(), nextCursor: '', availableCount: messages.length }
     else if (url.pathname === '/api/agent/permission') body = { requests: [{ id: 'p1', workspaceId: 'demo', messageId: 't-migrate', hostId: 'antigravity-cli', title: 'Run npm run migrate', askedAt: now, expiresAt: now + 600_000 }] }
     else if (url.pathname === '/api/agent/presence') body = { connections: [] }
     else if (url.pathname === '/api/checkouts/changes') body = { files: [], ignored: [] }
@@ -173,6 +174,33 @@ test('every live session has a square beside the map that says how it is doing a
   await expect(card.locator('.ambio-session-strip__card-status')).toHaveText('Waiting for you: Run npm run migrate')
   await expect(card.locator('.ambio-session-strip__card-preview')).toHaveCount(0)
   if (SHOTS) await page.screenshot({ path: join(SHOTS, 'session-strip-asking.png') })
+})
+
+test('dark agent rail keeps provider marks and session states legible at 150 percent interface zoom', async ({}, info) => {
+  await launch({}, [...MESSAGES, turn('t-idle', { note: 'Check file placement', status: 'answered', createdAt: now - 60_000,
+    agent: 'antigravity-cli', reply: { agent: 'antigravity-cli', body: 'Placement checked.', createdAt: now - 30_000 } })])
+  await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark', uiZoom: 1.5 }))
+  const strip = page.getByRole('navigation', { name: 'Agent sessions' })
+  await expect(strip).toHaveCSS('background-color', 'rgb(32, 32, 32)')
+  const square = strip.locator('.ambio-session-strip__square').first()
+  const glyph = square.locator('.ambio-session-strip__glyph')
+  await expect(glyph).toHaveCSS('background-color', 'rgb(240, 238, 231)')
+  expect(await paintContrast(strip.locator('.ambio-session-strip__heading'), strip)).toBeGreaterThanOrEqual(4.5)
+  expect(await paintContrast(square, strip, 'border-bottom-color')).toBeGreaterThanOrEqual(3)
+  expect(await paintContrast(strip.locator('.ambio-session-strip__count'))).toBeGreaterThanOrEqual(4.5)
+  for (const word of await strip.locator('.ambio-session-strip__word').all()) {
+    expect(await paintContrast(word, strip)).toBeGreaterThanOrEqual(4.5)
+  }
+  const last = strip.locator('[data-session="t-idle"] .ambio-session-strip__square')
+  await expect(last).toBeVisible()
+  await last.click()
+  await expect(last).toHaveAttribute('data-state', 'idle')
+  await expect(last.locator('.ambio-session-strip__glyph')).toHaveCSS('opacity', '1')
+  await last.click()
+  await captureZoomedControl(page, strip, info.outputPath('Agent-sessions-150.png'))
+  await last.hover()
+  await captureZoomedControl(page, strip.getByRole('tooltip'), info.outputPath('Agent-session-card-150.png'))
 })
 
 test('a session can be pinned to the strip, removed from it, and brought back from the panel', async () => {

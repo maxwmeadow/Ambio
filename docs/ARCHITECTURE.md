@@ -156,6 +156,31 @@ from Agent. The queue ranks progress below decisions, failures and invitations;
 only one notice occupies the canvas at a time. Recording controls appear while
 recording, starting, saving or offering the saved capture for replay.
 
+## Desktop appearance
+
+Settings → Appearance saves `theme` in the app settings file. Missing and
+invalid values resolve to System. The main process sets Electron's
+`nativeTheme.themeSource` before creating a window and updates the native
+background and Windows caption overlay when the effective scheme changes.
+The caption palette still honors the tour's dimming and the measured caption
+height. `windowAppearance.ts` supplies the two startup palettes to Electron
+and to Vite's inline boot style, so the splash paints before React.
+
+The renderer uses the document's color scheme and `light-dark()` to repaint
+shared surfaces, body portals and the canvas. `appearance.css` defines the dark
+roles every stylesheet pairs with its light paint: near-black neutral stock in
+the manner of VS Code's Dark Modern, separated by brightness and hairlines,
+with Ambio teal for interaction and selection and other hues kept for status.
+The Floor and sheet stock blocks in `global.css` carry both themes' values, and
+`src/renderer/canvas/canvasInk.ts` paints authored system colours (lifted on
+dark stock, mixed as authored into frame fills). Brand marks follow the theme
+on their own: `src/renderer/brandInk.ts` paints infrastructure and language
+marks with the registry's `darkColor`, or lifts a colour that would not reach
+3:1 on dark stock, and `ConnectorLogo` draws black client marks light and
+swaps in the reversed Ambio mark under the dark scheme. CodeMirror keeps Dark Modern
+syntax. Open xterm instances apply the new terminal palette in place when
+Chromium's media query changes.
+
 ## Integrated terminals
 
 `TerminalPanel` is lazy-loaded from the toolbar. A sidebar error boundary keeps

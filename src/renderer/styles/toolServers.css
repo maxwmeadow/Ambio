@@ -10,18 +10,18 @@
   flex-direction: column;
   gap: 4px;
   padding: 14px 0;
-  border-bottom: 1px solid #dcd9ce;
+  border-bottom: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
 
 .ambio-tool-servers__intro p {
   margin: 0;
-  color: #1f2a26;
+  color: light-dark(#1f2a26, var(--dark-ink));
   font-size: 13.5px;
   line-height: 1.5;
 }
 
 .ambio-tool-servers__intro small {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12px;
   line-height: 1.45;
 }
@@ -31,7 +31,7 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 0;
-  border-bottom: 1px solid #dcd9ce;
+  border-bottom: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
 
 .ambio-tool-servers__label-row {
@@ -47,7 +47,7 @@
 }
 
 .ambio-tool-servers__label-row small {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12px;
 }
 
@@ -56,9 +56,9 @@
   width: 100%;
   box-sizing: border-box;
   padding: 8px 10px;
-  border: 1px solid #b9bcb2;
-  background: #f7f6f1;
-  color: #1f2a26;
+  border: 1px solid light-dark(#b9bcb2, var(--dark-rule));
+  background: light-dark(#f7f6f1, var(--dark-surface));
+  color: light-dark(#1f2a26, var(--dark-ink));
 }
 
 /* Sized by ToolServerSettings to fit its text, up to 360px, then it scrolls. */
@@ -78,7 +78,7 @@
   gap: 2px;
   margin: -2px 0 0;
   padding: 0;
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   font-size: 12px;
   line-height: 1.5;
   list-style: none;
@@ -87,17 +87,17 @@
 
 .ambio-tool-servers__preview strong {
   margin-right: 4px;
-  color: #2f5f56;
+  color: light-dark(#2f5f56, var(--dark-accent));
   font-weight: 600;
 }
 
 .ambio-tool-servers__preview-note {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
 }
 
 .ambio-tool-servers__input::placeholder,
 .ambio-tool-servers__description::placeholder {
-  color: #8a928e;
+  color: light-dark(#8a928e, var(--dark-ink-muted));
 }
 
 .ambio-tool-servers__description {
@@ -106,13 +106,13 @@
 
 .ambio-tool-servers__input:hover,
 .ambio-tool-servers__description:hover {
-  border-color: #8a948f;
+  border-color: light-dark(#8a948f, var(--dark-stroke));
 }
 
 .ambio-tool-servers__input:focus-visible,
 .ambio-tool-servers__description:focus-visible {
-  border-color: #2f5f56;
-  outline: 1px solid #2f5f56;
+  border-color: light-dark(#2f5f56, var(--dark-accent));
+  outline: 1px solid light-dark(#2f5f56, var(--dark-focus));
   outline-offset: -1px;
 }
 
@@ -126,35 +126,35 @@
 }
 
 .ambio-tool-servers__where-label {
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   font-size: 12.5px;
 }
 
 .ambio-tool-servers__segmented {
   display: inline-flex;
-  border: 1px solid #8a948f;
-  background: #f7f6f1;
+  border: 1px solid light-dark(#8a948f, var(--dark-stroke));
+  background: light-dark(#f7f6f1, var(--dark-surface));
 }
 
 .ambio-tool-servers__segmented button {
   padding: 5px 12px;
   border: 0;
   background: transparent;
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   font-size: 12.5px;
   cursor: pointer;
 }
 
 .ambio-tool-servers__segmented button + button {
-  border-left: 1px solid #8a948f;
+  border-left: 1px solid light-dark(#8a948f, var(--dark-stroke));
 }
 
 .ambio-tool-servers__segmented button:hover:not(:disabled):not([aria-checked='true']) {
-  background: #e9e6dc;
+  background: light-dark(#e9e6dc, var(--dark-surface-hover));
 }
 
 .ambio-tool-servers__segmented button[aria-checked='true'] {
-  background: #2f5f56;
+  background: light-dark(#2f5f56, var(--dark-action));
   color: #f7f6f1;
 }
 
@@ -164,7 +164,7 @@
 }
 
 .ambio-tool-servers__segmented button:focus-visible {
-  outline: 2px solid #2f5f56;
+  outline: 2px solid light-dark(#2f5f56, var(--dark-focus));
   outline-offset: 1px;
 }
 
@@ -175,8 +175,8 @@
   gap: 2px 12px;
   padding: 8px 10px;
   overflow-y: auto;
-  border: 1px solid #dcd9ce;
-  background: #f7f6f1;
+  border: 1px solid light-dark(#dcd9ce, var(--dark-rule));
+  background: light-dark(#f7f6f1, var(--dark-surface));
 }
 
 .ambio-tool-servers__project {
@@ -192,7 +192,7 @@
 .ambio-tool-servers__project input {
   flex: 0 0 auto;
   margin: 0;
-  accent-color: #2f5f56;
+  accent-color: light-dark(#2f5f56, var(--dark-focus));
 }
 
 .ambio-tool-servers__project span {
@@ -203,13 +203,13 @@
 
 .ambio-tool-servers__project small {
   flex: 0 0 auto;
-  color: #2f5f56;
+  color: light-dark(#2f5f56, var(--dark-accent));
   font-size: 11px;
 }
 
 .ambio-tool-servers__problem {
   margin: 0;
-  color: #824139;
+  color: light-dark(#824139, var(--dark-red));
   font-size: 12px;
   line-height: 1.45;
 }
@@ -226,14 +226,14 @@
 }
 
 .ambio-tool-servers__primary:not(:disabled) {
-  border-color: #2f5f56;
-  background: #2f5f56;
+  border-color: light-dark(#2f5f56, var(--dark-accent));
+  background: light-dark(#2f5f56, var(--dark-action));
   color: #f7f6f1;
 }
 
 .ambio-tool-servers__empty {
   margin: 16px 0 0;
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12.5px;
 }
 
@@ -250,7 +250,7 @@
   flex-direction: column;
   gap: 6px;
   padding: 12px 0;
-  border-bottom: 1px solid #dcd9ce;
+  border-bottom: 1px solid light-dark(#dcd9ce, var(--dark-rule));
 }
 
 .ambio-tool-servers__head {
@@ -274,18 +274,18 @@
 
 .ambio-tool-servers__scope,
 .ambio-tool-servers__state {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12px;
 }
 
 .ambio-tool-servers__scope {
   padding: 1px 6px;
-  border: 1px solid #cfccc0;
+  border: 1px solid light-dark(#cfccc0, var(--dark-rule));
 }
 
-.ambio-tool-servers__server[data-state='ready'] .ambio-tool-servers__state { color: #2f5f56; }
-.ambio-tool-servers__server[data-state='failed'] .ambio-tool-servers__state { color: #824139; }
-.ambio-tool-servers__server[data-state='off'] strong { color: #5f6b66; }
+.ambio-tool-servers__server[data-state='ready'] .ambio-tool-servers__state { color: light-dark(#2f5f56, var(--dark-accent)); }
+.ambio-tool-servers__server[data-state='failed'] .ambio-tool-servers__state { color: light-dark(#824139, var(--dark-red)); }
+.ambio-tool-servers__server[data-state='off'] strong { color: light-dark(#5f6b66, var(--dark-ink-muted)); }
 
 .ambio-tool-servers__buttons {
   display: flex;
@@ -299,25 +299,25 @@
   padding: 3px 8px;
   border: 1px solid transparent;
   background: transparent;
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   font-size: 12px;
   cursor: pointer;
 }
 
 .ambio-tool-servers__quiet:hover {
-  border-color: #cfccc0;
-  background: #f7f6f1;
+  border-color: light-dark(#cfccc0, var(--dark-stroke));
+  background: light-dark(#f7f6f1, var(--dark-surface-hover));
 }
 
 .ambio-tool-servers__quiet--danger:hover {
-  border-color: #d9b8b1;
-  background: #f4e4df;
-  color: #824139;
+  border-color: light-dark(#d9b8b1, var(--dark-stroke));
+  background: light-dark(#f4e4df, var(--dark-surface-hover));
+  color: light-dark(#824139, var(--dark-red));
 }
 
 .ambio-tool-servers__quiet:focus-visible,
 .ambio-tool-servers__switch:focus-visible {
-  outline: 2px solid #2f5f56;
+  outline: 2px solid light-dark(#2f5f56, var(--dark-focus));
   outline-offset: 1px;
 }
 
@@ -328,9 +328,9 @@
   height: 16px;
   flex: 0 0 auto;
   margin: 0 0 0 6px;
-  border: 1px solid #8a948f;
+  border: 1px solid light-dark(#8a948f, var(--dark-stroke));
   border-radius: 8px;
-  background: #dcd9ce;
+  background: light-dark(#dcd9ce, var(--dark-surface));
   cursor: pointer;
   appearance: none;
   transition: background-color 120ms ease, border-color 120ms ease;
@@ -343,15 +343,15 @@
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #f7f6f1;
+  background: light-dark(#f7f6f1, var(--dark-surface));
   box-shadow: 0 1px 1px rgb(0 0 0 / 18%);
   content: '';
   transition: transform 120ms ease;
 }
 
 .ambio-tool-servers__switch:checked {
-  border-color: #2f5f56;
-  background: #2f5f56;
+  border-color: light-dark(#2f5f56, var(--dark-accent));
+  background: light-dark(#2f5f56, var(--dark-action));
 }
 
 .ambio-tool-servers__switch:checked::before {
@@ -364,7 +364,7 @@
 }
 
 .ambio-tool-servers__about {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12px;
   line-height: 1.45;
 }
@@ -374,9 +374,9 @@
   margin: 0;
   padding: 8px 10px;
   overflow: auto;
-  border-left: 2px solid #a05b52;
-  background: #f4e4df;
-  color: #5c2f29;
+  border-left: 2px solid light-dark(#a05b52, var(--dark-red));
+  background: light-dark(#f4e4df, var(--dark-surface));
+  color: light-dark(#5c2f29, var(--dark-red));
   font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.5;
@@ -389,7 +389,7 @@
 
 .ambio-tool-servers__tools summary {
   width: fit-content;
-  color: #34403c;
+  color: light-dark(#34403c, var(--dark-ink));
   cursor: pointer;
 }
 
@@ -400,8 +400,8 @@
   grid-template-columns: fit-content(42%) minmax(0, 1fr);
   margin: 8px 0 0;
   overflow-y: auto;
-  border: 1px solid #dcd9ce;
-  background: #f7f6f1;
+  border: 1px solid light-dark(#dcd9ce, var(--dark-rule));
+  background: light-dark(#f7f6f1, var(--dark-surface));
 }
 
 .ambio-tool-servers__tool {
@@ -412,7 +412,7 @@
 .ambio-tool-servers__tool dd {
   margin: 0;
   padding: 6px 10px;
-  border-top: 1px solid #e6e3da;
+  border-top: 1px solid light-dark(#e6e3da, var(--dark-rule));
   line-height: 1.45;
 }
 
@@ -429,14 +429,14 @@
 }
 
 .ambio-tool-servers__tool dt code {
-  color: #1f2a26;
+  color: light-dark(#1f2a26, var(--dark-ink));
   font-size: 11.5px;
 }
 
 .ambio-tool-servers__tool dd {
   display: -webkit-box;
   overflow: hidden;
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
 }

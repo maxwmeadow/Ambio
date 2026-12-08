@@ -1,4 +1,5 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { captureZoomedControl, paintContrast } from './appearanceContrast'
 import { skipAgentGuides, agentMenu } from './agentGuides'
 import { standInAgentEnv } from './standInAgent'
 import { clipOrthogonalEdge } from '../../src/renderer/canvas/edges/clippedEdgeGeometry'
@@ -35,6 +36,7 @@ function isolatedHome(): { home: string; root: string } {
     layoutPreferences: { zoom: 1, panX: 0, panY: 0 }, openedAt,
   })
   mkdirSync(join(home, '.ambio'), { recursive: true })
+  writeFileSync(join(home, '.ambio', 'settings.json'), JSON.stringify({ theme: 'light' }))
   writeFileSync(join(home, '.ambio', 'projects.json'), JSON.stringify([
     project('demo', 'Ambio Canvas Fixture', 2),
     project('fixture-shopfront', 'shopfront', 1),
@@ -304,6 +306,96 @@ test('renders the deterministic Floor baseline', async () => {
   await expect(page.locator('.react-flow')).toHaveScreenshot('floor-baseline.png', {
     stylePath: join(__dirname, 'floor-baseline.css'),
   })
+})
+
+test('theme repaints the workbench and the Floor together and keeps the view and selection', async ({}, info) => {
+  await page.emulateMedia({ colorScheme: null })
+  const canvas = page.locator('.react-flow').first()
+  const board = canvas.locator('.react-flow__background')
+  const viewport = canvas.locator('.react-flow__viewport')
+  const node = canvas.locator('.react-flow__node').filter({ visible: true }).first()
+  await node.click()
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(1)
+  const selected = canvas.locator('.react-flow__node.selected')
+  const id = await selected.getAttribute('data-id')
+  const camera = await viewport.evaluate(element => getComputedStyle(element).transform)
+  const boardPaint = () => board.evaluate(element => {
+    const { backgroundColor, backgroundImage } = getComputedStyle(element)
+    return { backgroundColor, backgroundImage }
+  })
+  const artwork = () => viewport.locator('.ambio-system-backdrop > path:first-child, .ambio-shape-backdrop-path').evaluateAll(paths =>
+    paths.map(path => {
+      const { fill, stroke } = getComputedStyle(path)
+      return { fill, stroke }
+    }))
+  const oldBoard = await boardPaint()
+  const oldArtwork = await artwork()
+  expect(oldArtwork.length).toBeGreaterThan(0)
+  const rail = page.getByRole('complementary', { name: 'Drawings' })
+  const oldRail = await rail.evaluate(element => getComputedStyle(element).backgroundColor)
+  const selectedElement = await selected.elementHandle()
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  await expect(rail).not.toHaveCSS('background-color', oldRail)
+  // The charcoal drafting board (global.css, Canvas material).
+  await expect(board).toHaveCSS('background-color', 'rgb(28, 28, 28)')
+  expect(await artwork()).not.toEqual(oldArtwork)
+  await expect(selected).toHaveAttribute('data-id', id!)
+  expect(await selected.evaluate((element, previous) => element === previous, selectedElement)).toBe(true)
+  expect(await viewport.evaluate(element => getComputedStyle(element).transform)).toBe(camera)
+  await canvas.screenshot({ path: info.outputPath('floor-dark.png'), animations: 'disabled' })
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(board).toHaveCSS('background-image', 'none')
+  await expect(selected).toHaveAttribute('data-id', id!)
+  await page.emulateMedia({ forcedColors: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
+  expect(await boardPaint()).toEqual(oldBoard)
+  expect(await artwork()).toEqual(oldArtwork)
+  await expect(rail).toHaveCSS('background-color', oldRail)
+})
+
+test('dark workbench labels, depth ruler and Fit stay legible at 150 percent interface zoom', async ({}, info) => {
+  await page.emulateMedia({ colorScheme: null, reducedMotion: 'reduce' })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark', uiZoom: 1.5 }))
+  const drawings = page.getByRole('complementary', { name: 'Drawings' })
+  const controls = page.getByRole('group', { name: 'Canvas view' })
+  const fader = controls.locator('.ambio-canvas-view__fader')
+  const track = controls.locator('.ambio-canvas-view__rail')
+  const mark = controls.locator('.ambio-canvas-view__tick:visible').first()
+  const fit = controls.getByRole('button', { name: 'Fit view' })
+  const depth = controls.getByRole('slider', { name: 'Canvas nesting depth' })
+  const infraTab = page.getByRole('button', { name: 'Open infrastructure', exact: true })
+  await expect(controls).toHaveCSS('color-scheme', 'light dark')
+
+  expect(await paintContrast(drawings.locator('.ambio-sheet-rail__section-label').first(), drawings)).toBeGreaterThanOrEqual(4.5)
+  const floor = drawings.getByRole('button', { name: /The Floor/ })
+  expect(await paintContrast(floor)).toBeGreaterThanOrEqual(4.5)
+  expect(await paintContrast(infraTab)).toBeGreaterThanOrEqual(4.5)
+  expect(await paintContrast(fit)).toBeGreaterThanOrEqual(4.5)
+  expect(await paintContrast(fader, fader, 'box-shadow')).toBeGreaterThanOrEqual(3)
+  expect(await paintContrast(track, fader, 'background-color', '::before')).toBeGreaterThanOrEqual(3)
+  expect(await paintContrast(mark, fader, 'background-color')).toBeGreaterThanOrEqual(3)
+
+  await captureZoomedControl(page, drawings, info.outputPath('Drawings-150.png'))
+  await drawings.getByRole('button', { name: 'Collapse Drawings' }).click()
+  await captureZoomedControl(page, drawings.getByRole('button', { name: 'Expand Drawings' }), info.outputPath('Drawings-collapsed-150.png'))
+  await drawings.getByRole('button', { name: 'Expand Drawings' }).click()
+  await captureZoomedControl(page, infraTab, info.outputPath('Infrastructure-tab-150.png'))
+  await infraTab.click()
+  const infrastructure = page.getByRole('complementary', { name: 'Infrastructure', exact: true })
+  const row = infrastructure.locator('.ambio-infra-sidebar__row').first()
+  await expect(row).toBeVisible()
+  expect(await paintContrast(row.locator('.ambio-infra-sidebar__name'), infrastructure)).toBeGreaterThanOrEqual(4.5)
+  await captureZoomedControl(page, infrastructure, info.outputPath('Infrastructure-panel-150.png'))
+  await page.getByRole('button', { name: 'Close infrastructure', exact: true }).click()
+
+  await captureZoomedControl(page, controls, info.outputPath('Depth-and-Fit-Auto-150.png'))
+  await depth.press('ArrowDown')
+  await expect(depth).toHaveAttribute('aria-valuetext', 'Level 0 (top level)')
+  await captureZoomedControl(page, controls, info.outputPath('Depth-and-Fit-manual-150.png'))
+  await depth.press('Home')
+  const file = await revealFileNode('file_canvas')
+  await captureZoomedControl(page, file, info.outputPath('Floor-file-detail-150.png'))
+  await page.screenshot({ path: info.outputPath('Workbench-and-map-150.png') })
 })
 
 test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
@@ -3640,7 +3732,7 @@ test('an agent-drawn sheet cannot go unnoticed, and a rejection can say why', as
   await expect(review).toHaveCount(0)
 })
 
-test('a nested proposal keeps compressed live context below its title and leaves the Floor intact', async () => {
+test('a nested proposal keeps compressed live context below its title and leaves the Floor intact', async ({}, testInfo) => {
   const sheet = { id: 'sheet_clearance', workspaceId: 'demo', name: 'Heuristics replay', kind: 'structure', purpose: '', folder: '', createdBy: 'agent', revision: 1, createdAt: 1, updatedAt: 1 }
   const original = await page.evaluate(() => {
     const state = (window as any).__ambioGraphStore.getState()
@@ -3733,6 +3825,19 @@ test('a nested proposal keeps compressed live context below its title and leaves
   await checkClearance()
   await expect(page.locator('.ambio-system-description-trigger')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/compressed-sheet-clearance.png' })
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  const sheetCanvas = page.locator('.ambio-sheet-mode')
+  const liveHeader = file.locator('rect[fill="var(--card-head)"]')
+  const plannedHeader = sheetCanvas.locator('.react-flow__node[data-id="planned:cli"] rect[fill="var(--card-head)"]')
+  // Live code keeps Floor stock; only planned elements take the pad's header (contract: material marks what is proposed).
+  await expect(liveHeader).toHaveCSS('fill', 'rgb(68, 68, 73)')
+  await expect(plannedHeader).toHaveCSS('fill', 'rgb(92, 78, 33)')
+  expect(await sheetCanvas.evaluate(element => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(29, 74, 99)')
+  await checkClearance()
+  await page.screenshot({ path: testInfo.outputPath('sheet-dark.png'), animations: 'disabled' })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
+  await expect(liveHeader).toHaveCSS('fill', 'rgb(229, 225, 212)')
   for (const key of ['-', '=', '=']) {
     const before = await page.locator('.react-flow__viewport').getAttribute('style')
     await page.keyboard.press(`ControlOrMeta+${key}`)
@@ -6276,6 +6381,14 @@ test('Code fills the workspace and keeps both right sidebars across Map switches
   const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
   await expect(agent).toBeVisible()
   await composer.fill('Keep this conversation draft')
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  await expect(workspace.locator('.cm-editor:visible')).toHaveCSS('background-color', 'rgb(31, 31, 31)')
+  await expect(composer).toBeFocused()
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('code-with-agent-dark.png') })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
   await expect(agent).toHaveCSS('box-shadow', 'none')
   await expect(editor).toContainText('// my draft')
   await expect.poll(async () => Math.abs((await workspace.boundingBox())!.x + (await workspace.boundingBox())!.width - (await agent.boundingBox())!.x)).toBeLessThan(1)

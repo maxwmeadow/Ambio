@@ -1,4 +1,5 @@
 import { SheetChangeBadge } from './SheetChangeBadge'
+import { canvasHue, systemFill } from '../canvasInk'
 import React from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { LivingInspectionWindow, SystemNodeData } from '../sceneTypes'
@@ -16,6 +17,7 @@ import { monoFontFittingWidth, systemTabChrome } from '../systemChrome'
 import { LIVING_WINDOW_CLOSE_MS, useGraphStore } from '../../store/graphStore'
 import { livingActivityColor, livingActivityLabel } from '../livingChoreography'
 import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { brandInk } from '../../brandInk'
 import { useFloorEdits } from '../floorEditContext'
 import { useCheckoutStore } from '../../store/checkoutStore'
 import { BranchElsewhereMark } from './BranchElsewhereMark'
@@ -190,9 +192,10 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   }, [])
   const livingWindows = renderedLivingWindows
   const livingWindowActive = livingWindows.length > 0
-  const color = isDeploymentBoundary
+  const hue = isDeploymentBoundary
     ? (infraService?.brand.color ?? authoredColor)
     : authoredColor
+  const color = canvasHue(hue)
 
   // 0..1 reveal of inner contents (zoom-gated). Drives the title crossfade:
   // big centered title while contents are hidden ↔ small tab-band title once
@@ -309,7 +312,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
     if (!isDeploymentBoundary) return null
     if (officialInfraIcon) return <img src={officialInfraIcon} alt="" width={size} height={size} style={{ flexShrink: 0, objectFit: 'contain', order: -1 }} />
     if (infraIcon) return <svg viewBox="0 0 24 24" width={size} height={size} style={{ flexShrink: 0, order: -1 }}>
-      <path d={infraIcon.path} fill={color} />
+      <path d={infraIcon.path} style={{ fill: infraService ? brandInk(infraService.brand) : color }} />
     </svg>
     return <svg viewBox="0 0 24 24" width={size} height={size} style={{ flexShrink: 0, order: -1 }}>
       <path d={CATEGORY_GLYPHS[infraCategory] ?? CATEGORY_GLYPHS.platform} fill={color} />
@@ -479,11 +482,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
   // tint the panel wash while keeping depth stepping intact.
   const basePanelBg = `var(--panel-${Math.min(depth ?? 0, 3)})`
   const tintPercent = d.tintPercent ?? 0
-  const panelBg = isDeploymentBoundary
-    ? `color-mix(in srgb, ${color} 12%, ${basePanelBg})`
-    : tintPercent > 0
-      ? `color-mix(in srgb, ${color} ${tintPercent}%, ${basePanelBg})`
-      : basePanelBg
+  const panelBg = systemFill(hue, isDeploymentBoundary ? 12 : tintPercent, basePanelBg)
 
   const dimmed = !!(d as any).dimmed
 
@@ -557,7 +556,7 @@ export const SystemNode = React.memo(function SystemNode({ id, data, selected, w
           overflow: 'visible',
           // Hard warm-gray offset shadow lifts the folder off the parchment
           // board (mirrors the mockup's `drop-shadow(4px 4px 0 …)`).
-          filter: 'drop-shadow(4px 4px 0 rgba(76,81,75,0.34))' }}
+          filter: 'drop-shadow(4px 4px 0 var(--shadow-frame))' }}
       >
         <path
           d={shellPath}

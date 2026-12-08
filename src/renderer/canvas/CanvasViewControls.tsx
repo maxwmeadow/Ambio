@@ -221,7 +221,7 @@ export const CanvasViewControls = memo(function CanvasViewControls({ depth, maxD
     style={{ height: CANVAS_MINIMAP_HEIGHT, right: CANVAS_MINIMAP_WIDTH + 8, gap: CONTROL_GAP }}>
     <DepthRuler depth={depth} maxDepth={maxDepth} onDepthChange={onDepthChange} />
     <button type="button" className="ambio-canvas-view__fit" aria-label="Fit view" title="Fit map to window"
-      style={{ width: FIT_SIZE, height: FIT_SIZE }} onClick={() => emitCommand('view.fitView')}>
+      style={{ height: FIT_SIZE }} onClick={() => emitCommand('view.fitView')}>
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
         strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>

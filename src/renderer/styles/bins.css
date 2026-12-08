@@ -41,27 +41,27 @@
   /* Deliberately the dark workbench chrome, not the pale canvas stock. These
      are controls resting ON the drafting board, and the cream card they used to
      be simply disappeared against it. */
-  background: #26332e;
-  border: 1px solid #46554e;
+  background: light-dark(#26332e, var(--dark-surface));
+  border: 1px solid light-dark(#46554e, var(--dark-stroke));
   border-radius: 3px;
-  box-shadow: 0 3px 10px rgba(12, 18, 16, 0.38);
+  box-shadow: 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow));
   color: #e6e3d9;
   cursor: pointer;
   font-family: inherit;
   transition: background 120ms ease, border-color 120ms ease, box-shadow 120ms ease, transform 120ms ease;
 }
 
-.ambio-bin:hover { background: #2f3f38; border-color: #6f8279; }
+.ambio-bin:hover { background: light-dark(#2f3f38, var(--dark-surface-hover)); border-color: light-dark(#6f8279, var(--dark-stroke)); }
 .ambio-bin[data-open] {
-  background: #2f4a41;
-  border-color: #4c9a82;
-  box-shadow: 0 0 0 1px #4c9a82 inset, 0 3px 10px rgba(12, 18, 16, 0.38);
+  background: light-dark(#2f4a41, var(--dark-surface-raised));
+  border-color: light-dark(#4c9a82, var(--dark-accent));
+  box-shadow: 0 0 0 1px light-dark(#4c9a82, var(--dark-accent)) inset, 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow));
 }
 
 /* Mid-drag the unclassified bin becomes a target, so it says so. */
 .ambio-bin[data-receiving] {
-  background: #2f4a41;
-  border-color: #61c2a4;
+  background: light-dark(#2f4a41, var(--dark-surface-raised));
+  border-color: light-dark(#61c2a4, var(--dark-accent));
   border-style: dashed;
   transform: translateY(-2px);
 }
@@ -110,14 +110,14 @@
    on the thing the file actually landed in. The first arrival of a burst
    pulses; the rest keep the steady border below until the burst goes quiet. */
 @keyframes ambio-bin-arrival {
-  0%   { border-color: #61c2a4; box-shadow: 0 0 0 0 rgba(97, 194, 164, 0.6), 0 3px 10px rgba(12, 18, 16, 0.38); }
-  45%  { border-color: #61c2a4; box-shadow: 0 0 0 8px rgba(97, 194, 164, 0), 0 3px 10px rgba(12, 18, 16, 0.38); }
-  100% { border-color: #46554e; box-shadow: 0 0 0 0 rgba(97, 194, 164, 0), 0 3px 10px rgba(12, 18, 16, 0.38); }
+  0%   { border-color: light-dark(#61c2a4, var(--dark-accent)); box-shadow: 0 0 0 0 light-dark(rgba(97, 194, 164, 0.6), color-mix(in srgb, var(--dark-rule) 60%, transparent)), 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow)); }
+  45%  { border-color: light-dark(#61c2a4, var(--dark-accent)); box-shadow: 0 0 0 8px rgba(97, 194, 164, 0), 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow)); }
+  100% { border-color: light-dark(#46554e, var(--dark-stroke)); box-shadow: 0 0 0 0 rgba(97, 194, 164, 0), 0 3px 10px light-dark(rgba(12, 18, 16, 0.38), var(--dark-shadow)); }
 }
 
 .ambio-bin[data-arriving] {
   animation: ambio-bin-arrival 1400ms ease-out;
-  border-color: #61c2a4;
+  border-color: light-dark(#61c2a4, var(--dark-accent));
 }
 
 .ambio-bin[data-arriving] .ambio-bin__count,
@@ -136,7 +136,7 @@
   .ambio-bin[data-arriving],
   .ambio-bin[data-arriving] .ambio-bin__count,
   .ambio-bin[data-arriving] svg { animation: none; }
-  .ambio-bin[data-arriving] { border-color: #61c2a4; }
+  .ambio-bin[data-arriving] { border-color: light-dark(#61c2a4, var(--dark-accent)); }
 }
 
 /* The bin window clips its own contents, so a file dragged out of it would
@@ -147,7 +147,7 @@
   z-index: 200;
   transform-origin: center center;
   pointer-events: none;
-  filter: drop-shadow(0 6px 16px rgba(24, 34, 30, 0.34));
+  filter: drop-shadow(0 6px 16px light-dark(rgba(24, 34, 30, 0.34), var(--dark-shadow)));
 }
 
 /* The node inside is the real component, so it must fill the ghost box rather
@@ -164,6 +164,6 @@
 .ambio-bin-ghost .react-flow__handle { display: none !important; }
 
 .ambio-bin-ghost[data-over-system] {
-  filter: drop-shadow(0 0 3px rgba(60, 125, 106, 0.85))
-          drop-shadow(0 6px 16px rgba(24, 34, 30, 0.34));
+  filter: drop-shadow(0 0 3px light-dark(rgba(60, 125, 106, 0.85), color-mix(in srgb, var(--dark-accent) 50%, transparent)))
+          drop-shadow(0 6px 16px light-dark(rgba(24, 34, 30, 0.34), var(--dark-shadow)));
 }

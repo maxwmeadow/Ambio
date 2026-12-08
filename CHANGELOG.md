@@ -7,6 +7,11 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Ambio has a dark mode. Choose System, Light or Dark in Settings, Appearance;
+  System follows Windows or macOS. Dark is near-black and grey with Ambio's
+  teal for what you can act on, and the map goes dark with it: systems keep
+  their colours, files stand out from the systems that hold them, and sheets
+  stay blueprint.
 - Agent buttons in setup and Settings use one color code: grey when the agent
   is not on this computer, yellow when it is but Ambio is not added or needs
   repair, green when Ambio is added. A CLI no longer shows green just for

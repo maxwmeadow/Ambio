@@ -7,6 +7,7 @@ import { useGraphStore } from '../../store/graphStore'
 import { monoFontFittingWidth } from '../systemChrome'
 import { ROLE_LABEL, IMPLEMENTATION_LABEL, fileName } from '../infraRoles'
 import { useBrandIcon, CATEGORY_GLYPHS, officialServiceIcon } from './infraIcons'
+import { brandInk } from '../../brandInk'
 import { EditableNodeTitle } from './EditableNodeTitle'
 import { ShapeBackdrop } from './NodeShell'
 import { fitPresentationScale } from '../resizeGeometry'
@@ -100,7 +101,7 @@ export const InfraNode = React.memo(function InfraNode({ data, selected, width, 
     </>}
   </div>
 
-  const accent = svc?.brand.color ?? 'var(--infra-accent)'
+  const accent = svc ? brandInk(svc.brand) : 'var(--infra-accent)'
   const glyph = CATEGORY_GLYPHS[d.category] ?? CATEGORY_GLYPHS.api
   const proposed = d.status === 'proposed'
   const shape = d.category === 'database' ? 'cylinder' as const : d.category === 'queue' ? 'hexagon' as const : 'box' as const
@@ -146,7 +147,7 @@ export const InfraNode = React.memo(function InfraNode({ data, selected, width, 
             <img src={officialIcon} width={30} height={30} alt="" className="ambio-infra-card__icon" />
           ) : icon ? (
             <svg viewBox="0 0 24 24" width={30} height={30} className="ambio-infra-card__icon" aria-label={icon.title}>
-              <path d={icon.path} fill={accent} />
+              <path d={icon.path} style={{ fill: accent }} />
             </svg>
           ) : (
             <svg viewBox="0 0 24 24" width={30} height={30} className="ambio-infra-card__icon" aria-hidden="true">

@@ -10,7 +10,11 @@ interface BrandProps {
 
 /** Approved outlined lettering, including the custom m and round i dot. */
 export function AmbioWordmark({ reversed = false, className = '' }: BrandProps) {
-  return <img className={`ambio-wordmark ${className}`.trim()} src={reversed ? reversedWordmark : wordmark} alt="Ambio" draggable={false} />
+  const image = <img className={`ambio-wordmark ${className}`.trim()} src={reversed ? reversedWordmark : wordmark} alt="Ambio" draggable={false} />
+  return reversed ? image : <picture>
+    <source media="(prefers-color-scheme: dark)" srcSet={reversedWordmark} />
+    {image}
+  </picture>
 }
 
 export function AmbioMark({ reversed = false, className = '' }: BrandProps) {

@@ -10,19 +10,19 @@
   max-width: 100%;
   height: 32px;
   padding: 0 10px;
-  border: 1px solid #8a948f;
-  background: #f7f6f1;
-  color: #1f2a26;
+  border: 1px solid light-dark(#8a948f, var(--dark-stroke));
+  background: light-dark(#f7f6f1, var(--dark-surface));
+  color: light-dark(#1f2a26, var(--dark-ink));
   cursor: pointer;
   font: 13px/1.2 var(--font-ui);
   text-align: left;
 }
 
 .ambio-select:hover:not(:disabled),
-.ambio-select[aria-expanded='true'] { border-color: #2f5f56; }
-.ambio-select:focus-visible { outline: 2px solid #69a799; outline-offset: 1px; }
+.ambio-select[aria-expanded='true'] { border-color: light-dark(#2f5f56, var(--dark-accent)); }
+.ambio-select:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: 1px; }
 .ambio-select:disabled { opacity: 0.55; cursor: default; }
-.ambio-select .ambio-chevron { flex: none; color: #5f6b66; }
+.ambio-select .ambio-chevron { flex: none; color: light-dark(#5f6b66, var(--dark-ink-muted)); }
 
 .ambio-select__value {
   display: flex;
@@ -36,11 +36,11 @@
 
 .ambio-select__value small,
 .ambio-select__list small {
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font-size: 12px;
 }
 
-.ambio-select__placeholder { color: #6b746f; }
+.ambio-select__placeholder { color: light-dark(#6b746f, var(--dark-ink-muted)); }
 
 .ambio-select__popup {
   position: fixed;
@@ -50,30 +50,30 @@
   box-sizing: border-box;
   max-width: min(420px, calc(100vw - 16px));
   margin: 2px 0 0;
-  border: 1px solid #56635f;
-  background: #f1efe8;
+  border: 1px solid light-dark(#56635f, var(--dark-stroke));
+  background: light-dark(#f1efe8, var(--dark-surface-overlay));
   box-shadow: 0 12px 30px rgba(0, 0, 0, 0.22);
 }
 
 .ambio-select__popup[data-above] { margin: -2px 0 0; transform: translateY(-100%); }
 .ambio-select__list { min-height: 0; margin: 0; padding: 4px; overflow-y: auto; list-style: none; }
 
-.ambio-select__action { border-top: 1px solid #c9cbbf; }
+.ambio-select__action { border-top: 1px solid light-dark(#c9cbbf, var(--dark-rule)); }
 .ambio-select__action button {
   display: block;
   width: 100%;
   padding: 8px 14px;
   border: 0;
   background: none;
-  color: #2f6a5d;
+  color: light-dark(#2f6a5d, var(--dark-accent));
   cursor: pointer;
   font: 600 12px/1.4 var(--font-ui);
   text-align: left;
 }
-.ambio-select__action button:hover:not([aria-disabled]) { background: #dcd9ce; }
-.ambio-select__action button:focus-visible { outline: 2px solid #69a799; outline-offset: -2px; }
+.ambio-select__action button:hover:not([aria-disabled]) { background: light-dark(#dcd9ce, var(--dark-surface-hover)); }
+.ambio-select__action button:focus-visible { outline: 2px solid light-dark(#69a799, var(--dark-focus)); outline-offset: -2px; }
 .ambio-select__action button[aria-disabled] { cursor: progress; }
-.ambio-select__action p { margin: 0; padding: 0 14px 8px; color: #8e2929; font-size: 12px; overflow-wrap: anywhere; }
+.ambio-select__action p { margin: 0; padding: 0 14px 8px; color: light-dark(#8e2929, var(--dark-red)); font-size: 12px; overflow-wrap: anywhere; }
 
 .ambio-select__list [role='option'] {
   display: flex;
@@ -81,7 +81,7 @@
   justify-content: space-between;
   gap: 16px;
   padding: 6px 10px;
-  color: #1f2a26;
+  color: light-dark(#1f2a26, var(--dark-ink));
   cursor: pointer;
   font-size: 12.5px;
   white-space: nowrap;
@@ -92,14 +92,14 @@
 .ambio-select__list .ambio-select__icon { flex: none; align-self: center; width: 16px; height: 16px; object-fit: contain; }
 .ambio-select__list [role='option']:has(.ambio-select__icon) > span { gap: 8px; }
 .ambio-select__list [role='option'][data-grouped] { padding-left: 18px; }
-.ambio-select__list [role='option'][data-active] { background: #dcd9ce; }
+.ambio-select__list [role='option'][data-active] { background: light-dark(#dcd9ce, var(--dark-surface-selected)); }
 .ambio-select__list [role='option'][aria-selected='true'] { font-weight: 600; }
-.ambio-select__list [role='option'][aria-disabled] { color: #9a9e96; cursor: default; }
-.ambio-select__list svg { flex: none; color: #2f5f56; }
+.ambio-select__list [role='option'][aria-disabled] { color: light-dark(#9a9e96, var(--dark-ink-muted)); cursor: default; }
+.ambio-select__list svg { flex: none; color: light-dark(#2f5f56, var(--dark-accent)); }
 
 .ambio-select__group {
   padding: 8px 10px 3px;
-  color: #5f6b66;
+  color: light-dark(#5f6b66, var(--dark-ink-muted));
   font: 700 10px/1.3 var(--font-mono);
   letter-spacing: 0.07em;
   text-transform: uppercase;

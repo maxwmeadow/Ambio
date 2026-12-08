@@ -3,6 +3,7 @@ import { Handle, Position, useStoreApi, type NodeProps } from '@xyflow/react'
 import { useNodeRenderTier } from '../useCanvasRenderBudget'
 import { REVEAL_MOTION, revealEntranceElapsed } from '../semanticZoom'
 import { ShapeBackdrop } from './NodeShell'
+import { canvasHue, systemFill } from '../canvasInk'
 import { LanguageIcon } from '../languages'
 import { fitPresentationScale } from '../resizeGeometry'
 import { connectionHandleProps } from './connectionChrome'
@@ -23,11 +24,12 @@ function CompactNode(props: NodeProps & { silhouette: boolean; promote: () => vo
     : d.shape === 'cylinder' || d.shape === 'hexagon' ? d.shape : 'box'
   const scale = file ? fitPresentationScale(width, height, 220, 110, Number(d.worldScale ?? 1)) : 1
   const label = String(d.name ?? d.label ?? '')
-  const color = String(d.color ?? 'var(--border)')
+  const hue = String(d.color ?? 'var(--border)')
+  const color = canvasHue(hue)
   const tintPercent = Number(d.tintPercent ?? 0)
   const systemBaseBg = `var(--panel-${Math.min(Math.max(0, Number(d.depth ?? 0)), 3)})`
   const fill = system
-    ? (tintPercent > 0 ? `color-mix(in srgb, ${color} ${tintPercent}%, ${systemBaseBg})` : systemBaseBg)
+    ? systemFill(hue, tintPercent, systemBaseBg)
     : 'var(--bg-surface)'
   return <div data-render-tier={props.silhouette ? 'silhouette' : 'identity'} title={label}
     onPointerEnter={props.promote} style={{ position: 'relative', width: '100%', height: '100%',

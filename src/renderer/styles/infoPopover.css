@@ -6,11 +6,11 @@
   padding: 0;
   overflow: visible;
   visibility: hidden;
-  border: 1px solid #a9baac;
+  border: 1px solid light-dark(#a9baac, var(--dark-rule));
   border-radius: 8px;
-  color: #314b3e;
-  background: #f6f8f1;
-  box-shadow: 0 6px 24px #15251c30;
+  color: light-dark(#314b3e, var(--dark-ink-muted));
+  background: light-dark(#f6f8f1, var(--dark-surface));
+  box-shadow: 0 6px 24px light-dark(#15251c30, rgb(0 0 0 / 19%));
   font: 13px/1.55 var(--font-ui);
 }
 .ambio-info-popover::before {
@@ -20,9 +20,9 @@
   bottom: -6px;
   width: 10px;
   height: 10px;
-  border-right: 1px solid #a9baac;
-  border-bottom: 1px solid #a9baac;
-  background: #f6f8f1;
+  border-right: 1px solid light-dark(#a9baac, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#a9baac, var(--dark-rule));
+  background: light-dark(#f6f8f1, var(--dark-surface));
   transform: rotate(45deg);
 }
 .ambio-info-popover[data-side=bottom]::before { top: -6px; bottom: auto; transform: rotate(225deg); }
