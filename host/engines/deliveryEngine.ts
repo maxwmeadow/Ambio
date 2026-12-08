@@ -35,6 +35,8 @@ export interface DeliveryEngineOptions {
   /** Main's `deliver`: validates the turn, starts the agent and returns its run. */
   deliver: (request: DeliveryRequest) => Promise<{ run: DeliveryRun }>
   runs: RunSource
+  /** A conversation's name as the desktop keeps it (the person's, the agent app's, or the one the agent gave). */
+  title?: (workspaceId: string, conversationId: string) => string | undefined
   /** How often the permission desk is read while a host turn runs. */
   deskIntervalMs?: number
   now?: () => number
@@ -174,6 +176,8 @@ export class DeliveryEngine {
       seen.set(index, text)
       this.service.report({ kind: 'engine.item', conversationId, turnId, item })
     })
+    const title = this.options.title?.(workspaceId, conversationId)
+    if (title) this.service.report({ kind: 'engine.titled', conversationId, title })
     if (run.state === 'running') this.service.report({ kind: 'engine.started', conversationId, turnId })
     if (!ACTIVE.has(run.state) && !this.ended.has(key)) {
       this.ended.add(key)

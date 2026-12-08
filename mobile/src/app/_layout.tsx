@@ -7,11 +7,15 @@ export default function RootLayout() {
   const palette = usePalette()
   return (
     <ConnectionProvider>
-      <Stack screenOptions={{ headerStyle: { backgroundColor: palette.background }, headerTintColor: palette.ink, contentStyle: { backgroundColor: palette.background } }}>
-        <Stack.Screen name="index" options={{ title: 'Ambio' }} />
+      <Stack screenOptions={{
+        headerStyle: { backgroundColor: palette.background }, headerTintColor: palette.accent, headerTitleStyle: { color: palette.ink },
+        headerShadowVisible: false, contentStyle: { backgroundColor: palette.background },
+      }}>
+        <Stack.Screen name="index" options={{ headerShown: false, title: 'Home' }} />
         <Stack.Screen name="pair" options={{ title: 'Pair with your computer' }} />
         <Stack.Screen name="new" options={{ title: 'New conversation', presentation: 'modal' }} />
-        <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={{ title: 'Conversation' }} />
+        <Stack.Screen name="machine" options={{ title: 'Computer' }} />
+        <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={{ title: '' }} />
       </Stack>
       <StatusBar style="auto" />
     </ConnectionProvider>

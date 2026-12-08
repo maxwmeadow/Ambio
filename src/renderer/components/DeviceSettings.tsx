@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { Select } from './ui/Select'
 import type { EffectiveCapability } from '../../shared/remote/changes'
+import { CAPABILITY_LIMITS } from '../../shared/remote/routes'
 import type { RemoteDeviceView, RemotePairing, RemoteStatus } from '../../shared/remote/settings'
 import '../styles/deviceSettings.css'
 
@@ -12,12 +13,7 @@ import '../styles/deviceSettings.css'
  * listens on Tailscale only.
  */
 
-const LIMITS: Array<{ value: EffectiveCapability; label: string; detail: string }> = [
-  { value: 'read-only', label: 'Read only', detail: 'Agents started from the phone read and answer, and change nothing.' },
-  { value: 'edits', label: 'Edit files', detail: 'Agents may edit files in the project, and ask before running commands.' },
-  { value: 'commands', label: 'Edit and run commands', detail: 'Agents may edit files and run commands without asking.' },
-  { value: 'full', label: 'Full access', detail: 'Agents may do anything they could at this computer.' },
-]
+const LIMITS = CAPABILITY_LIMITS
 
 const limitLabel = (value: EffectiveCapability) => LIMITS.find(limit => limit.value === value)?.label ?? value
 

@@ -84,6 +84,8 @@ export interface ConversationSummary {
   /** The turn under way; null once it ends (null, not absent, so a patch can clear it). */
   activeTurnId?: string | null
   lastOutcome?: TurnOutcome
+  /** Permission requests and questions waiting on a person. */
+  waiting?: number
   createdAt: number
   updatedAt: number
 }

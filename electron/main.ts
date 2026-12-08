@@ -2615,6 +2615,7 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
+    title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
     window: () => mainWindow ?? undefined,

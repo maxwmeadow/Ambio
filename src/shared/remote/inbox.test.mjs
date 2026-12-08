@@ -1,0 +1,35 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { ago, inboxSections, standing } from './inbox.ts'
+
+const summary = (id, extra = {}) => ({ id, workspaceId: 'ws1', client: 'claude-code', status: 'idle', createdAt: 0, updatedAt: 0, ...extra })
+
+test('what waits on the person comes first, then what is working, then the rest, newest first', () => {
+  const sections = inboxSections([
+    summary('old', { updatedAt: 1, lastOutcome: 'completed' }),
+    summary('asking', { status: 'running', waiting: 1, updatedAt: 2 }),
+    summary('busy', { status: 'running', updatedAt: 3 }),
+    summary('new', { updatedAt: 4, lastOutcome: 'failed' }),
+  ])
+  assert.deepEqual(sections.map(section => [section.title, section.conversations.map(item => item.id)]), [
+    ['Needs you', ['asking']], ['Working', ['busy']], ['Recent', ['new', 'old']],
+  ])
+  assert.deepEqual(inboxSections([]), [])
+})
+
+test('a conversation says how it stands in a word or two', () => {
+  assert.deepEqual(standing(summary('a', { status: 'running', waiting: 1 })), { tone: 'attention', label: 'Needs you' })
+  assert.deepEqual(standing(summary('a', { status: 'running', waiting: 2 })), { tone: 'attention', label: '2 requests' })
+  assert.deepEqual(standing(summary('a', { status: 'running' })), { tone: 'working', label: 'Working' })
+  assert.deepEqual(standing(summary('a', { lastOutcome: 'launch-failed' })), { tone: 'failed', label: "Didn't start" })
+  assert.deepEqual(standing(summary('a', { lastOutcome: 'completed' })), { tone: 'quiet', label: 'Finished' })
+  assert.deepEqual(standing(summary('a')), { tone: 'quiet', label: '' })
+})
+
+test('times read as a person says them', () => {
+  const now = new Date(2026, 11, 8, 15, 0).getTime()
+  assert.equal(ago(now - 20_000, now), 'just now')
+  assert.equal(ago(now - 5 * 60_000, now), '5 min ago')
+  assert.equal(ago(now - 3 * 3600_000, now), '3 h ago')
+  assert.equal(ago(new Date(2026, 11, 7, 9, 0).getTime(), now), 'Yesterday')
+})

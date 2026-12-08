@@ -40,6 +40,8 @@ export type EngineReport =
   | { kind: 'engine.started'; conversationId: string; turnId: string }
   | { kind: 'engine.item'; conversationId: string; turnId: string; item: TurnItem }
   | { kind: 'engine.attention'; conversationId: string; attention: Attention }
+  /** The conversation's name, as the desktop keeps it. */
+  | { kind: 'engine.titled'; conversationId: string; title: string }
   | { kind: 'engine.attention-closed'; conversationId: string; attentionId: string; outcome: 'allowed' | 'denied' | 'answered' | 'expired' | 'cancelled' }
   | {
     kind: 'engine.ended'; conversationId: string; turnId: string; outcome: TurnOutcome
@@ -100,6 +102,35 @@ const ended = (turnId: string, now: number, outcome: TurnOutcome, extra: Partial
 ]
 
 export function decideCommand(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {
+  return withWaiting(state, commandDecision(state, command, ctx))
+}
+
+export function decideReport(state: DecisionState | undefined, report: EngineReport, now: number): Decision {
+  return withWaiting(state, reportDecision(state, report, now))
+}
+
+export function decideEffect(state: DecisionState | undefined, effect: OutboxEffect, outcome: EffectOutcome | { status: 'retired' }, now: number): Decision {
+  return withWaiting(state, effectDecision(state, effect, outcome, now))
+}
+
+/**
+ * The summary counts the requests waiting on a person (permissions and
+ * questions), as a committed patch, so a list can show "Needs you" without
+ * opening the conversation and every client folds the same count.
+ */
+function withWaiting(state: DecisionState | undefined, decision: Decision): Decision {
+  if (decision.error || !decision.changes.some(change => change.kind === 'attention.opened' || change.kind === 'attention.closed')) return decision
+  const open = new Map((state?.attention ?? []).map(item => [item.id, item]))
+  for (const change of decision.changes) {
+    if (change.kind === 'attention.opened') open.set(change.attention.id, change.attention)
+    else if (change.kind === 'attention.closed') open.delete(change.id)
+  }
+  const waiting = [...open.values()].filter(item => item.kind === 'permission' || item.kind === 'question').length
+  if (waiting === (state?.summary.waiting ?? 0)) return decision
+  return { ...decision, changes: [...decision.changes, { kind: 'conversation.updated', patch: { waiting } }] }
+}
+
+function commandDecision(state: DecisionState | undefined, command: HostCommand, ctx: DecideContext): Decision {
   switch (command.op) {
     case 'send': {
       if (!command.text.trim()) return refuse('invalid', 'The message is empty')
@@ -176,7 +207,7 @@ export function decideCommand(state: DecisionState | undefined, command: HostCom
   }
 }
 
-export function decideReport(state: DecisionState | undefined, report: EngineReport, now: number): Decision {
+function reportDecision(state: DecisionState | undefined, report: EngineReport, now: number): Decision {
   if (!state) return refuse('not-found', 'No such conversation')
   const { summary } = state
   const current = (turnId: string) => summary.activeTurnId === turnId && summary.status !== 'idle'
@@ -186,6 +217,8 @@ export function decideReport(state: DecisionState | undefined, report: EngineRep
     case 'engine.item':
       // Late output from a turn that already ended is still the turn's output.
       return { changes: [{ kind: 'item.settled', turnId: report.turnId, item: report.item }], effects: [] }
+    case 'engine.titled':
+      return { changes: summary.title === report.title ? [] : [{ kind: 'conversation.updated', patch: { title: report.title } }], effects: [] }
     case 'engine.attention':
       if (!summary.activeTurnId || summary.status === 'idle') return { changes: [], effects: [] }
       return { changes: [{ kind: 'attention.opened', attention: report.attention }], effects: [] }
@@ -201,7 +234,7 @@ export function decideReport(state: DecisionState | undefined, report: EngineRep
 }
 
 /** What follows when an effect finishes, fails, or is retired after a restart. */
-export function decideEffect(state: DecisionState | undefined, effect: OutboxEffect, outcome: EffectOutcome | { status: 'retired' }, now: number): Decision {
+function effectDecision(state: DecisionState | undefined, effect: OutboxEffect, outcome: EffectOutcome | { status: 'retired' }, now: number): Decision {
   if (!state) return { changes: [], effects: [] }
   const { summary } = state
   const input = effect.input as EffectInput

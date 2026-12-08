@@ -59,7 +59,7 @@ function setup(t, options = {}) {
   let ids = 0
   const service = new ConversationService(store, { newId: prefix => `${prefix}_${++ids}` })
   const world = fakes()
-  const engine = new DeliveryEngine(service, { archd: world.archd, deliver: options.deliver ?? world.deliver, runs: world.source, deskIntervalMs: 60_000 })
+  const engine = new DeliveryEngine(service, { archd: world.archd, deliver: options.deliver ?? world.deliver, runs: world.source, deskIntervalMs: 60_000, ...(options.title ? { title: options.title } : {}) })
   const worker = new EffectWorker(service, engine.handlers())
   t.after(() => { engine.close(); worker.close(); store.close() })
   return { store, service, engine, worker, ...world }
@@ -143,6 +143,24 @@ test('a launched turn records the folder its agent works in, so every client sho
   const { conversationId, turnId } = service.execute(phone, 'r1', send()).result
   await worker.drain()
   assert.equal(store.snapshot(conversationId).turns.find(item => item.id === turnId).rootPath, '/p')
+})
+
+test('a conversation takes the name the desktop keeps for it, once, and follows a rename', async t => {
+  const titles = new Map()
+  const { service, worker, engine, runs, store } = setup(t, { title: (_workspaceId, id) => titles.get(id) })
+  const { conversationId } = service.execute(phone, 'r1', send()).result
+  await worker.drain()
+  engine.runUpdated('ws1', runs[0].key)
+  assert.equal(store.summary(conversationId).title, undefined)
+  titles.set(conversationId, 'Fix the login bug')
+  engine.runUpdated('ws1', runs[0].key)
+  const rev = store.snapshot(conversationId).rev
+  engine.runUpdated('ws1', runs[0].key)
+  assert.equal(store.snapshot(conversationId).rev, rev)
+  assert.equal(store.summary(conversationId).title, 'Fix the login bug')
+  titles.set(conversationId, 'Login redirect loop')
+  engine.runUpdated('ws1', runs[0].key)
+  assert.equal(store.summary(conversationId).title, 'Login redirect loop')
 })
 
 test('a failed tool call reaches the phone as the failed step it was', () => {

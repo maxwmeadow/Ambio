@@ -25,6 +25,14 @@ export interface RouteCapabilities {
 
 export const CAPABILITY_ORDER: readonly EffectiveCapability[] = ['read-only', 'edits', 'commands', 'full']
 
+/** A device's limit in words, as Settings, Devices and the phone show it. */
+export const CAPABILITY_LIMITS: ReadonlyArray<{ value: EffectiveCapability; label: string; detail: string }> = [
+  { value: 'read-only', label: 'Read only', detail: 'Agents started from the phone read and answer, and change nothing.' },
+  { value: 'edits', label: 'Edit files', detail: 'Agents may edit files in the project, and ask before running commands.' },
+  { value: 'commands', label: 'Edit and run commands', detail: 'Agents may edit files and run commands without asking.' },
+  { value: 'full', label: 'Full access', detail: 'Agents may do anything they could at this computer.' },
+]
+
 export const within = (capability: EffectiveCapability, ceiling: EffectiveCapability) =>
   CAPABILITY_ORDER.indexOf(capability) <= CAPABILITY_ORDER.indexOf(ceiling)
 

@@ -160,6 +160,21 @@ test('a turn that ends cancels what it was still asking', async t => {
   assert.equal(service.execute(phone, 'a1', { op: 'answer', conversationId, attentionId: 'q1', answers: { 'Which database?': 'Postgres' } }).outcome, 'conflict')
 })
 
+test('the summary counts what waits on a person, and every fold agrees', async t => {
+  const { service, worker } = setup(t)
+  const { conversationId, turnId } = service.execute(desktop, 'r1', send()).result
+  await worker.drain()
+  const waiting = () => service.store.summary(conversationId).waiting ?? 0
+  service.report({ kind: 'engine.attention', conversationId, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', title: 'Run npm test', requestHash: 'h1', askedAt: 1 } })
+  service.report({ kind: 'engine.attention', conversationId, attention: { id: 'q1', kind: 'question', workspaceId: 'ws1', title: 'Which database?', askedAt: 2, questions: [{ question: 'Which database?' }] } })
+  assert.equal(waiting(), 2)
+  service.execute(phone, 'd1', { op: 'decide', conversationId, attentionId: 'p1', allow: true, requestHash: 'h1' })
+  assert.equal(waiting(), 1)
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'stopped' })
+  assert.equal(waiting(), 0)
+  assert.deepEqual(foldChanges(service.open(conversationId, 0).changes).summary, service.store.summary(conversationId))
+})
+
 test('stop before the agent started: it never starts', async t => {
   let release
   const gate = new Promise(resolve => { release = resolve })
