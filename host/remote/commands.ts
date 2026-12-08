@@ -10,7 +10,7 @@ import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
-import { effectiveCapability, ROUTES, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
+import { effectiveCapability, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
 import { AGENT_ACCESS, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
@@ -35,6 +35,8 @@ export interface ComputerReads {
   history?: ReviewHistory
   /** archd, for the map's half of a review. */
   archd?: ArchdCall
+  /** Whether this computer can run an agent now (installed, found). Default: every route. */
+  available?: (client: string) => boolean
 }
 
 /** What a client sends for `send`: the host decides `effective`. */
@@ -164,15 +166,20 @@ export class RemoteCommands {
 
   /** The agents a principal may start, with what the composer offers for each: only levels within its limit. */
   private async agentRoutes(ceiling: DeviceGrants['ceiling'] | undefined): Promise<AgentRouteView[]> {
-    const views = await Promise.all(ROUTES.map(async (route): Promise<AgentRouteView> => {
+    const available = this.computer.available ?? (() => true)
+    const routes = ROUTES.filter(route => startsRemotely(route) && available(route.client))
+    const views = await Promise.all(routes.map(async (route): Promise<AgentRouteView | undefined> => {
       const access = AGENT_ACCESS
         .map(level => ({ id: level.id, label: level.label, effective: effectiveCapability(route.client, level.id) }))
         .filter(level => route.levels[level.id] && (!ceiling || within(level.effective, ceiling)))
+      // A route that offers no levels runs as it always does, which must be within the limit.
+      const offered = Object.keys(route.levels).length > 0
+      if (offered ? !access.length : ceiling && !within(route.unset, ceiling)) return undefined
       let models: ModelOption[] = []
       try { models = await this.computer.models?.(route.client) ?? [] } catch { /* the agent's default model */ }
-      return { client: route.client, label: clientLabel(route.client), models, access, canSteer: route.canSteer }
+      return { client: route.client, label: clientLabel(route.client), models, access, ...(offered ? {} : { unset: route.unset }), canSteer: route.canSteer }
     }))
-    return views.filter(view => view.access.length > 0)
+    return views.filter((view): view is AgentRouteView => !!view)
   }
 
   /** Hears committed changes, for subscriptions. */

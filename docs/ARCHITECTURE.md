@@ -603,7 +603,7 @@ owned by other clients are reported as shared setup and are not removed.
   path. Packaged installs use the bundled runtime, and development checkouts
   use the local Node installation.
 
-The **host core** (`host/`) will own conversations for every client
+The **host core** (`host/`) owns conversations for every client
 (docs/REMOTE_AND_MOBILE_PLAN.md §7.3). It imports nothing from Electron,
 directly or indirectly (`host/boundary.test.mjs`), so it can move into its own
 process later. `HostStore` (`host/store/`) is one SQLite database through
@@ -645,6 +645,39 @@ A request has no deadline (DECISIONS 2026-12-06, D7): archd sends the
 response's status at once and a space every 30 seconds until someone answers,
 the turn is stopped or the turn ends, so no client's idle timeout ends the
 wait. Only an asker that passes `waitMs` gets a deadline (`expiresAt`).
+
+Every conversation is ingested, not only those a device started. A run whose
+turn the host does not have (the desktop's composer, a team, a resume, or a
+desktop reply into a phone conversation) is *observed*: the engine reads the
+request from archd (`/api/canvas/message`) and reports `engine.observed`,
+which starts the turn, and creates its conversation when the host has none,
+with the access level the run recorded and the route's effective capability.
+Setup mapping and runs whose message archd no longer has are skipped. Ingest is
+idempotent: a known turn is not observed again and an unchanged item commits
+nothing, and a run's reports commit in one transaction
+(`ConversationService.reportAll`). On startup `HostRuntime` calls `settle()`
+before the effect worker's recovery, so a turn whose run ended while the host
+was away ends with its real outcome rather than as interrupted, then reads the
+runs of recent days: the last 14 days the first time, afterwards from a day
+before the previous read (`ingest.delivery.since` in `meta`). The end of a turn
+that is no longer current (a later turn started beside it) is recorded without
+changing the conversation's standing.
+
+`ChatEngine` (`host/engines/chatEngine.ts`) does the same for Ambio chat from
+AgentChat's snapshots (`ChatManagerOptions.snapshotted`, called whenever the
+renderer or AgentChat's monitor takes one, and after a stop). The conversation
+is `chat:<id>`, each message the person sent is a turn with that message's id,
+and the agent's parts after it are items; text is an item once its message is
+complete. A live snapshot's approvals and questions open attention, and stop,
+decide and answer on a chat conversation go to AgentChat
+(`HostRuntime` routes effects by conversation). A device cannot send into a
+chat conversation yet; the decider refuses it (`unavailable`).
+
+Each route declares what each access level really lets an agent do
+(`ROUTES` in `src/shared/remote/routes.ts`, plan §4.2). Routes that cannot hold
+an agent to a lower level (Copilot, Cursor, Grok, Devin, Muse, Antigravity
+print) count as full access; `routes.list` offers them to a device only with
+the full ceiling, and only agents this computer can run.
 
 Remote access (Settings, Devices) starts `RemoteGateway`
 (`host/remote/gateway.ts`), a WebSocket server on the computer's Tailscale

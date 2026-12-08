@@ -228,8 +228,8 @@ test('recovery asks the runner whether a turn is still running', async t => {
   assert.equal(engine.engineAlive(conversationId, turnId), true)
   runs[0].state = 'interrupted'
   assert.equal(engine.engineAlive(conversationId, turnId), false)
-  // Starting settles a run that ended while nothing was listening.
-  engine.start()
+  // Settling, before the worker's recovery, ends a run that ended while nothing was listening with its real outcome.
+  engine.settle()
   assert.equal(store.summary(conversationId).status, 'idle')
   assert.equal(store.summary(conversationId).lastOutcome, 'interrupted')
 })

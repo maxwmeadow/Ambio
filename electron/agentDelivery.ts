@@ -274,6 +274,8 @@ export interface RunInput {
   transport?: 'acp' | 'print'
   model?: string
   thinking?: string
+  /** The access level the person chose, recorded on the run for what reads it later (the host). */
+  access?: AgentAccess
   muse?: Pick<MuseTurn, 'mcpServers' | 'resume' | 'model' | 'approvalMode'>
   mapping?: MappingBinding
   /** The team this run belongs to (AGENT_TEAMS_PLAN): the lead's conversation or one of its tasks. */
@@ -542,6 +544,7 @@ export class DeliveryRunner {
       ...(input.transport ? { transport: input.transport } : {}),
       ...(input.model ? { model: input.model } : {}),
       ...(input.thinking ? { thinking: input.thinking } : {}),
+      ...(input.access ? { access: input.access } : {}),
       ...(input.acp?.steering ? { canSteer: true } : {}),
       ...(input.team ? { team: input.team } : {}),
     }

@@ -12,7 +12,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Attention, CommittedChange, ConversationChange, ConversationSummary } from '../../src/shared/remote/changes.ts'
+import type { Attention, CommittedChange, ConversationChange, ConversationSummary, TurnItem } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationState, TurnState } from '../../src/shared/remote/projection.ts'
 
@@ -202,6 +202,11 @@ export class HostStore {
   turn(conversationId: string, turnId: string): Omit<TurnState, 'items'> | undefined {
     const row = this.db.prepare('SELECT turn FROM turns WHERE conversation_id = ? AND turn_id = ?').get(conversationId, turnId) as Row | undefined
     return parse(row?.turn as string)
+  }
+
+  item(conversationId: string, turnId: string, itemId: string): TurnItem | undefined {
+    const row = this.db.prepare('SELECT item FROM items WHERE conversation_id = ? AND turn_id = ? AND item_id = ?').get(conversationId, turnId, itemId) as Row | undefined
+    return parse(row?.item as string)
   }
 
   /** Conversations with a turn under way, for recovery. */

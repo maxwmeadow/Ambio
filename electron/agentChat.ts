@@ -90,6 +90,8 @@ export interface ChatManagerOptions {
   turnEnded?: (conversation: ChatConversation, outcome: 'completed' | 'stopped' | 'failed', answer: string) => void
   /** The agent named the conversation in its first reply. */
   titled?: (conversation: ChatConversation, title: string) => void
+  /** A snapshot was taken, by the renderer or the monitor, or a turn was stopped (the host ingests it). */
+  snapshotted?: (snapshot: ChatSnapshot) => void
 }
 
 /** The first title the agent wrote in a reply, before Ambio takes it out of the text. */
@@ -536,6 +538,14 @@ export class AgentChat {
     return { ...conversation }
   }
   async snapshot(id: string): Promise<ChatSnapshot> {
+    const snapshot = await this.readSnapshot(id)
+    this.tell(snapshot)
+    return snapshot
+  }
+  private tell(snapshot: ChatSnapshot) {
+    try { this.options.snapshotted?.(snapshot) } catch (error) { console.error('[chat] a snapshot listener failed', error) }
+  }
+  private async readSnapshot(id: string): Promise<ChatSnapshot> {
     const conversation = this.get(id)
     const updatedAt = conversation.updatedAt
     const wasInterrupted = conversation.state === 'interrupted'
@@ -708,6 +718,8 @@ export class AgentChat {
     this.stopping.add(id)
     try { await this.stopTurn(conversation) }
     finally { this.stopping.delete(id) }
+    // The monitor follows only running turns, so the stop is told here.
+    this.tell(this.cached(id))
   }
   private async stopTurn(conversation: ChatConversation) {
     const id = conversation.id
