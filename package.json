@@ -85,7 +85,7 @@
     "@types/ws": "^8.5.10",
     "@vitejs/plugin-react": "^4.3.0",
     "acorn": "^8.18.0",
-    "electron": "^45.6.1",
+    "electron": "^44.12.1",
     "electron-builder": "^24.13.3",
     "electron-vite": "^2.3.0",
     "typescript": "^5.4.5",

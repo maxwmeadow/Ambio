@@ -7,7 +7,7 @@
  *
  * It uses `node:sqlite`'s synchronous API. Electron 31's Node has no
  * `node:sqlite`, so loading the host in Electron main waits on
- * `release-electron-upgrade` (WORK.md); Electron 45 has it.
+ * `release-electron-upgrade` (WORK.md); Electron 44 and later have it.
  */
 import { DatabaseSync } from 'node:sqlite'
 import fs from 'node:fs'
