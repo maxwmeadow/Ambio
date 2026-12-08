@@ -9,6 +9,7 @@ import { isCanvasSourceFile } from '../../src/shared/fileKinds'
 
 // Large tiers are explicit opt-in. Failed tiers remain failures with artifacts.
 const enabled = process.env.AMBIO_SCALE === '1'
+const appearance = process.env.AMBIO_E2E_THEME === 'dark' ? 'dark' : 'light'
 const sizes = (process.env.AMBIO_SCALE_SIZES ?? '1000,10000,100000').split(',').map(Number)
 const shape = process.env.AMBIO_SCALE_SHAPE ?? 'saved'
 const coldTimeout = Number(process.env.AMBIO_SCALE_TIMEOUT_MS ?? 30000)
@@ -42,7 +43,7 @@ for (const entities of sizes) test(`scale ${shape} ${entities} entities`, async 
   const home=mkdtempSync(join(tmpdir(),'ambio-scale-'))
   const appData=join(home,'AppData','Roaming'),localData=join(home,'AppData','Local')
   mkdirSync(appData,{recursive:true});mkdirSync(localData,{recursive:true})
-  const report:any={schemaVersion:1,status:'running',entities,shape,cycles,mockedEndpoints:true,events:[],memory:[],
+  const report:any={schemaVersion:1,status:'running',entities,shape,cycles,appearance,mockedEndpoints:true,events:[],memory:[],
     cameraIntentTrace:process.env.AMBIO_SCALE_CAMERA_TRACE==='1',
     buildFingerprint:createHash('sha256').update(readFileSync('out/renderer/index.html')).digest('hex'),
     reference:{platform:platform(),release:release(),arch:arch(),cpu:cpus()[0]?.model,
@@ -59,6 +60,7 @@ for (const entities of sizes) test(`scale ${shape} ${entities} entities`, async 
     app=await electron.launch({args:['.','--js-flags=--max-old-space-size=1536'],
       env:{...env,HOME:home,USERPROFILE:home,APPDATA:appData,LOCALAPPDATA:localData,AMBIO_E2E:'1',AMBIO_E2E_HOME:'1'}})
     const page=await app.firstWindow()
+    await page.emulateMedia({colorScheme:appearance})
     page.setDefaultTimeout(8000)
     page.on('pageerror',error=>{report.pageErrors??=[];if(report.pageErrors.length<10)report.pageErrors.push(error.message)})
     page.on('console',message=>{

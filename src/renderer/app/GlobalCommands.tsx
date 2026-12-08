@@ -1,7 +1,7 @@
 import { DisclosureSummary } from '../components/ui/Chevron'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { COMMANDS, buildMenu, commandForKey, commandIds, formatAccelerator, paletteCommands, type CommandId } from '../../shared/appMenu'
-import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings } from '../../shared/appSettings'
+import { DEFAULT_SETTINGS, UI_ZOOM_MAX, UI_ZOOM_MIN, type AppSettings, type ThemePreference } from '../../shared/appSettings'
 import { useTutorialStore } from '../store/tutorialStore'
 import { TOUR_STOPS } from '../../shared/tutorial'
 import { useGraphStore } from '../store/graphStore'
@@ -394,7 +394,17 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
   const [editors, setEditors] = useState<Array<{ id: string; label: string }>>([])
   const project = useGraphStore(state => state.currentProject)
   const [chatProviders, setChatProviders] = useState<ChatProvider[]>([])
+  const [themeError, setThemeError] = useState(false)
+  const themeRequest = useRef(0)
   const projectOpen = project !== null
+
+  const updateTheme = (theme: ThemePreference) => {
+    const request = ++themeRequest.current
+    setThemeError(false)
+    void window.ambio?.setSettings({ theme }).catch(() => {
+      if (request === themeRequest.current) setThemeError(true)
+    })
+  }
 
   useEffect(() => { if (modelServiceSetup) setSection('connections') }, [modelServiceSetup])
 
@@ -505,6 +515,23 @@ function SettingsDialog({ onClose, initialSection = 'general', modelServiceSetup
 
           {section === 'appearance' && (
             <>
+              <div className="ambio-settings__row">
+                <div>
+                  <strong>Theme</strong>
+                  <small>System follows your desktop appearance.</small>
+                  {themeError && <small className="ambio-settings__theme-error" role="alert">Could not save the theme. Choose it again to retry.</small>}
+                </div>
+                <Select<ThemePreference>
+                  label="Theme"
+                  value={settings.theme}
+                  options={[
+                    { value: 'system', label: 'System' },
+                    { value: 'light', label: 'Light' },
+                    { value: 'dark', label: 'Dark' },
+                  ]}
+                  onChange={updateTheme}
+                />
+              </div>
               <div className="ambio-settings__row">
                 <div>
                   <strong>Interface zoom</strong>

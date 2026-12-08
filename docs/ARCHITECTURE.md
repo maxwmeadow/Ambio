@@ -149,6 +149,25 @@ from Agent. The queue ranks progress below decisions, failures and invitations;
 only one notice occupies the canvas at a time. Recording controls appear while
 recording, starting, saving or offering the saved capture for replay.
 
+## Desktop appearance
+
+Settings → Appearance saves `theme` in the app settings file. Missing and
+invalid values resolve to System. The main process sets Electron's
+`nativeTheme.themeSource` before creating a window and updates the native
+background and Windows caption overlay when the effective scheme changes.
+The caption palette still honors the tour's dimming and the measured caption
+height. `windowAppearance.ts` supplies the two startup palettes to Electron
+and to Vite's inline boot style, so the splash paints before React.
+
+The renderer uses the document's color scheme and `light-dark()` to repaint
+shared surfaces and body portals. `appearance.css` defines shared dark paint
+roles. Dark uses neutral graphite for ordinary surfaces and Ambio teal for
+interaction. The canvas keeps scoped Floor and planned stock, including the bin drag
+preview and sheet entry and exit. Authored color values and scene geometry
+stay in the existing model. Contrast-adjusted accents are resolved during
+paint. CodeMirror keeps Dark Modern syntax. Open xterm instances apply the
+new terminal palette in place when Chromium's media query changes.
+
 ## Integrated terminals
 
 `TerminalPanel` is lazy-loaded from the toolbar. A sidebar error boundary keeps

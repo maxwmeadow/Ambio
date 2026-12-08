@@ -42,6 +42,12 @@ export function normalizeHexColor(raw: string | null | undefined): string | null
   return null
 }
 
+/** Keep the authored hue for paint while lifting dark accents off dark stock. */
+export function canvasAccentInk(color: string): string {
+  if (!/^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(color)) return color
+  return `light-dark(${color}, oklch(from ${color} max(l, 0.73) min(c, 0.1) h))`
+}
+
 export function parseHexRgb(hex: string): { r: number; g: number; b: number } | null {
   const normalized = normalizeHexColor(hex)
   if (!normalized) return null

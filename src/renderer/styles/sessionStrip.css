@@ -6,17 +6,17 @@
    is its rule and its working dot; state words say the rest at a glance. */
 
 .ambio-session-strip {
-  --strip-sheet: #f0eee7;
-  --strip-paper: #f8f5ea;
-  --strip-frame: #e6e3d9;
-  --strip-ink: #28332f;
-  --strip-ink-2: #59635f;
-  --strip-dim: #79817c;
-  --strip-line: #5f6b68;
-  --strip-line-dim: #c4c1b6;
-  --strip-accent: #3c7d76;
-  --strip-alarm: #b0412c;
-  --strip-shadow: 2px 2px 0 rgba(40, 51, 47, 0.24);
+  --strip-sheet: light-dark(#f0eee7, var(--dark-surface));
+  --strip-paper: light-dark(#f8f5ea, var(--dark-surface));
+  --strip-frame: light-dark(#e6e3d9, var(--dark-surface));
+  --strip-ink: light-dark(#28332f, var(--dark-ink));
+  --strip-ink-2: light-dark(#59635f, var(--dark-ink-muted));
+  --strip-dim: light-dark(#79817c, var(--dark-surface-raised));
+  --strip-line: light-dark(#5f6b68, var(--dark-stroke));
+  --strip-line-dim: light-dark(#c4c1b6, var(--dark-rule));
+  --strip-accent: light-dark(#3c7d76, var(--dark-accent));
+  --strip-alarm: light-dark(#b0412c, var(--dark-action-red));
+  --strip-shadow: 2px 2px 0 light-dark(rgba(40, 51, 47, 0.24), rgb(7 12 9 / 0.29));
   position: fixed;
   z-index: 175;
   top: calc(var(--chrome-toolbar-height, 82px) + 14px);
@@ -27,10 +27,10 @@
   align-items: center;
   gap: 8px;
   padding: 6px 0 9px;
-  border: 1px solid #b7bbb7;
+  border: 1px solid light-dark(#b7bbb7, var(--dark-rule));
   border-radius: 2px;
   background:
-    linear-gradient(rgba(120, 128, 120, 0.08) 1px, transparent 1px) 0 0 / 100% 8px,
+    linear-gradient(light-dark(rgba(120, 128, 120, 0.08), color-mix(in srgb, var(--dark-stroke) 8%, transparent)) 1px, transparent 1px) 0 0 / 100% 8px,
     var(--strip-sheet);
   box-shadow: var(--strip-shadow);
   color: var(--strip-ink);
@@ -84,11 +84,11 @@
 .ambio-session-strip__square:hover,
 .ambio-session-strip__square:focus-visible {
   translate: -1px -1px;
-  box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.3);
+  box-shadow: 3px 3px 0 light-dark(rgba(40, 51, 47, 0.3), rgb(7 12 9 / 0.36));
   outline: none;
 }
-.ambio-session-strip__square:focus-visible { box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.3), 0 0 0 2px var(--strip-sheet), 0 0 0 3px var(--agent-ink); }
-.ambio-session-strip__square:active { translate: 1px 1px; box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.3); }
+.ambio-session-strip__square:focus-visible { box-shadow: 3px 3px 0 light-dark(rgba(40, 51, 47, 0.3), rgb(7 12 9 / 0.36)), 0 0 0 2px var(--strip-sheet), 0 0 0 3px var(--agent-ink); }
+.ambio-session-strip__square:active { translate: 1px 1px; box-shadow: 1px 1px 0 light-dark(rgba(40, 51, 47, 0.3), rgb(7 12 9 / 0.36)); }
 
 /* Open in the panel: the card is inked in with its agent's colour. */
 .ambio-session-strip__square[data-selected] {
@@ -127,8 +127,8 @@
   height: 9px;
   border: 1.5px solid var(--strip-sheet);
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #6f7b77 0 25%, var(--strip-ink) 60%);
-  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.35);
+  background: radial-gradient(circle at 35% 35%, light-dark(#6f7b77, var(--dark-surface-raised)) 0 25%, var(--strip-ink) 60%);
+  box-shadow: 1px 1px 0 light-dark(rgba(40, 51, 47, 0.35), rgb(7 12 9 / 0.42));
 }
 
 /* Working: a small dot in the agent's colour, breathing slowly on the
@@ -158,7 +158,7 @@
   padding: 0 3px;
   border: 1.5px solid var(--strip-sheet);
   background: var(--strip-alarm);
-  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.35);
+  box-shadow: 1px 1px 0 light-dark(rgba(40, 51, 47, 0.35), rgb(7 12 9 / 0.42));
   color: #fff;
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -188,7 +188,7 @@
   border: 1.5px solid var(--strip-sheet);
   border-radius: 50%;
   background: var(--strip-accent);
-  box-shadow: 1px 1px 0 rgba(40, 51, 47, 0.3);
+  box-shadow: 1px 1px 0 light-dark(rgba(40, 51, 47, 0.3), rgb(7 12 9 / 0.36));
 }
 .ambio-session-strip__ready::after {
   content: '';
@@ -197,7 +197,7 @@
   left: 4.2px;
   width: 3px;
   height: 6px;
-  border: solid #fff;
+  border: solid light-dark(#fff, var(--dark-rule));
   border-width: 0 1.6px 1.6px 0;
   transform: rotate(45deg);
 }
@@ -302,7 +302,7 @@
   border: 1px solid var(--strip-line);
   border-radius: 2px;
   background: var(--strip-paper);
-  box-shadow: 3px 3px 0 rgba(40, 51, 47, 0.2);
+  box-shadow: 3px 3px 0 light-dark(rgba(40, 51, 47, 0.2), rgb(7 12 9 / 0.24));
   color: var(--strip-ink);
   pointer-events: none;
   text-align: left;

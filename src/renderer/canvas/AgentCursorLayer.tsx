@@ -1,4 +1,5 @@
 import React from 'react'
+import { canvasAccentInk } from './systemColors'
 import { useReactFlow, useStoreApi, type Node } from '@xyflow/react'
 import type { LivingRect } from './livingEdgeGeometry.ts'
 import type { LivingVisibilityOptions } from './livingVisibility.ts'
@@ -459,7 +460,7 @@ function ActiveAgentCursorLayer({ cursors, nodes, visibilityOptions, emphasis }:
           }}
             className="ambio-agent-cursor" data-verb={cursor.verb} data-running={cursor.running ? 'true' : 'false'} data-placed="false"
             data-emphasis={emphasis && cursor.id === `thread:${emphasis}` ? 'true' : undefined}
-            style={{ '--agent-ink': cursor.color } as React.CSSProperties}>
+            style={{ '--agent-ink': canvasAccentInk(cursor.color) } as React.CSSProperties}>
             <svg className="ambio-agent-cursor__arrow" viewBox="0 0 18 18" aria-hidden="true"><path d="M3 2 L16 9 L3 16 L6.5 9 Z" /></svg>
             <span key={cursor.moveKey} className="ambio-agent-cursor__dot" aria-hidden="true" />
             <button type="button" className="ambio-agent-cursor__tag nodrag nopan"

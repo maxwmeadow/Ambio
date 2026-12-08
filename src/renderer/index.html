@@ -2,6 +2,7 @@
 <html lang="en" spellcheck="true">
 <head>
   <meta charset="UTF-8" />
+  <meta name="color-scheme" content="light dark" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Ambio</title>
   <link rel="icon" type="image/svg+xml" href="./assets/branding/mark.svg" />
@@ -10,27 +11,27 @@
     html, body, #root { width: 100%; height: 100%; overflow: hidden; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-      background: #f1efe7;
-      color: #26332f;
+      background: var(--window-background);
+      color: light-dark(#26332f, #ebebee);
     }
     /* Keep the same splash before React mounts and while it resolves the
        startup destination. Hide it in the same render that shows the app. */
-    .ambio-boot { display: none; position: fixed; inset: 0; flex-direction: column; background: #f1efe7; }
+    .ambio-boot { display: none; position: fixed; inset: 0; flex-direction: column; background: var(--window-background); }
     #root:empty + .ambio-boot,
     #root:has(> .ambio-resume-hold) + .ambio-boot { display: flex; }
-    .ambio-boot__bar { flex: 0 0 34px; background: #26332f; -webkit-app-region: drag; }
+    .ambio-boot__bar { flex: 0 0 34px; background: var(--window-titlebar); -webkit-app-region: drag; }
     .ambio-boot__body { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; }
     .ambio-boot__body img { width: 168px; height: auto; }
-    .ambio-boot__track { position: relative; width: 168px; height: 2px; overflow: hidden; background: #d6d6cc; }
-    .ambio-boot__track::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; background: #2f6a5d; animation: ambio-boot 1.2s ease-in-out infinite; }
+    .ambio-boot__track { position: relative; width: 168px; height: 2px; overflow: hidden; background: light-dark(#d6d6cc, #474751); }
+    .ambio-boot__track::after { content: ''; position: absolute; inset: 0 auto 0 0; width: 40%; background: light-dark(#2f6a5d, #a0bdb3); animation: ambio-boot 1.2s ease-in-out infinite; }
     @keyframes ambio-boot { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
     @media (prefers-reduced-motion: reduce) { .ambio-boot__track::after { animation: none; width: 100%; opacity: .5; } }
     /* First launch: the splash says what it is doing while Harbor, the
        tutorial project, is set up, and a copy of it (FirstRunCurtain.tsx)
        covers the workbench until Harbor's map has drawn. */
     .ambio-boot__welcome { display: none; flex-direction: column; align-items: center; gap: 6px; margin-top: 6px; text-align: center; animation: ambio-boot-words .4s ease-out both; }
-    .ambio-boot__welcome strong { font-size: 15px; font-weight: 600; color: #26332f; }
-    .ambio-boot__welcome span { font-size: 13px; color: #5d6863; }
+    .ambio-boot__welcome strong { font-size: 15px; font-weight: 600; color: light-dark(#26332f, #ebebee); }
+    .ambio-boot__welcome span { font-size: 13px; color: light-dark(#5d6863, #b9bac3); }
     .ambio-firstrun-curtain .ambio-boot__welcome { display: flex; }
     .ambio-firstrun-curtain { display: flex; z-index: 10050; transition: opacity .32s ease-out; }
     .ambio-firstrun-curtain[data-leaving] { opacity: 0; }
@@ -43,7 +44,10 @@
   <div class="ambio-boot" role="status" aria-label="Loading Ambio">
     <div class="ambio-boot__bar"></div>
     <div class="ambio-boot__body">
-      <img src="./assets/branding/wordmark.svg" alt="Ambio" />
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="./assets/branding/wordmark-reversed.svg" />
+        <img src="./assets/branding/wordmark.svg" alt="Ambio" />
+      </picture>
       <div class="ambio-boot__track"></div>
     </div>
   </div>

@@ -34,6 +34,7 @@ function isolatedHome(): { home: string; root: string } {
     layoutPreferences: { zoom: 1, panX: 0, panY: 0 }, openedAt,
   })
   mkdirSync(join(home, '.ambio'), { recursive: true })
+  writeFileSync(join(home, '.ambio', 'settings.json'), JSON.stringify({ theme: 'light' }))
   writeFileSync(join(home, '.ambio', 'projects.json'), JSON.stringify([
     project('demo', 'Ambio Canvas Fixture', 2),
     project('fixture-shopfront', 'shopfront', 1),
@@ -303,6 +304,33 @@ test('renders the deterministic Floor baseline', async () => {
   await expect(page.locator('.react-flow')).toHaveScreenshot('floor-baseline.png', {
     stylePath: join(__dirname, 'floor-baseline.css'),
   })
+})
+
+test('theme repaints a mounted canvas without changing its view or selection', async ({}, info) => {
+  await page.emulateMedia({ colorScheme: null })
+  const canvas = page.locator('.react-flow').first()
+  const board = canvas.locator('.react-flow__background')
+  const viewport = canvas.locator('.react-flow__viewport')
+  const node = canvas.locator('.react-flow__node').filter({ visible: true }).first()
+  await node.click()
+  await expect(canvas.locator('.react-flow__node.selected')).toHaveCount(1)
+  const selected = canvas.locator('.react-flow__node.selected')
+  const id = await selected.getAttribute('data-id')
+  const camera = await viewport.evaluate(element => getComputedStyle(element).transform)
+  const oldBoard = await board.evaluate(element => getComputedStyle(element).backgroundColor)
+  const selectedElement = await selected.elementHandle()
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  await expect(board).toHaveCSS('background-color', 'rgb(21, 21, 23)')
+  await expect(selected).toHaveAttribute('data-id', id!)
+  expect(await selected.evaluate((element, previous) => element === previous, selectedElement)).toBe(true)
+  expect(await viewport.evaluate(element => getComputedStyle(element).transform)).toBe(camera)
+  await canvas.screenshot({ path: info.outputPath('floor-dark.png'), animations: 'disabled' })
+  await page.emulateMedia({ forcedColors: 'active' })
+  await expect(board).toHaveCSS('background-image', 'none')
+  await expect(selected).toHaveAttribute('data-id', id!)
+  await page.emulateMedia({ forcedColors: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
+  await expect(board).toHaveCSS('background-color', oldBoard)
 })
 
 test('Drawings slides away with the canvas edge and Infrastructure opens independently', async () => {
@@ -3637,7 +3665,7 @@ test('an agent-drawn sheet cannot go unnoticed, and a rejection can say why', as
   await expect(review).toHaveCount(0)
 })
 
-test('a nested proposal keeps compressed live context below its title and leaves the Floor intact', async () => {
+test('a nested proposal keeps compressed live context below its title and leaves the Floor intact', async ({}, testInfo) => {
   const sheet = { id: 'sheet_clearance', workspaceId: 'demo', name: 'Heuristics replay', kind: 'structure', purpose: '', folder: '', createdBy: 'agent', revision: 1, createdAt: 1, updatedAt: 1 }
   const original = await page.evaluate(() => {
     const state = (window as any).__ambioGraphStore.getState()
@@ -3730,6 +3758,19 @@ test('a nested proposal keeps compressed live context below its title and leaves
   await checkClearance()
   await expect(page.locator('.ambio-system-description-trigger')).toHaveCount(0)
   await page.screenshot({ path: 'test-results/compressed-sheet-clearance.png' })
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  const sheetCanvas = page.locator('.ambio-sheet-mode')
+  const liveHeader = file.locator('rect[fill="var(--card-head)"]')
+  const plannedHeader = sheetCanvas.locator('.react-flow__node[data-id="planned:cli"] rect[fill="var(--card-head)"]')
+  await expect(liveHeader).toHaveCSS('fill', 'rgb(48, 48, 53)')
+  await expect(plannedHeader).toHaveCSS('fill', 'rgb(73, 63, 48)')
+  await expect(sheetCanvas.locator('.ambio-sheet-relationship-arrow').first()).toHaveCSS('fill', 'rgb(188, 194, 193)')
+  expect(await sheetCanvas.evaluate(element => getComputedStyle(element, '::before').backgroundColor)).toBe('rgb(54, 69, 73)')
+  await checkClearance()
+  await page.screenshot({ path: testInfo.outputPath('sheet-dark.png') })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
+  await expect(liveHeader).toHaveCSS('fill', 'rgb(229, 225, 212)')
   for (const key of ['-', '=', '=']) {
     const before = await page.locator('.react-flow__viewport').getAttribute('style')
     await page.keyboard.press(`ControlOrMeta+${key}`)
@@ -6272,6 +6313,14 @@ test('Code fills the workspace and keeps both right sidebars across Map switches
   const composer = agent.getByRole('textbox', { name: 'Instruction for your agent' })
   await expect(agent).toBeVisible()
   await composer.fill('Keep this conversation draft')
+  await page.emulateMedia({ colorScheme: null })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+  await expect(workspace.locator('.cm-editor:visible')).toHaveCSS('background-color', 'rgb(31, 31, 31)')
+  await expect(composer).toBeFocused()
+  await expect(composer).toHaveValue('Keep this conversation draft')
+  expect(await page.evaluate(() => (window as any).__workspaceEditor === document.querySelector('.cm-content'))).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('code-with-agent-dark.png') })
+  await page.evaluate(() => window.ambio.setSettings({ theme: 'light' }))
   await expect(agent).toHaveCSS('box-shadow', 'none')
   await expect(editor).toContainText('// my draft')
   await expect.poll(async () => Math.abs((await workspace.boundingBox())!.x + (await workspace.boundingBox())!.width - (await agent.boundingBox())!.x)).toBeLessThan(1)

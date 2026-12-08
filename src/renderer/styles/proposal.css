@@ -4,18 +4,18 @@
    main.tsx alongside the other per-track sheets. */
 
 .ambio-proposal {
-  --proposal-ink:      #1f2a26;
-  --proposal-ink-soft: #55635d;
-  --proposal-paper:    #eceae3;
-  --proposal-rule:     #c3c1b9;
-  --proposal-green:    #35705f;
-  --proposal-amber:    #8a6320;
+  --proposal-ink:      light-dark(#1f2a26, var(--dark-ink));
+  --proposal-ink-soft: light-dark(#55635d, var(--dark-ink-muted));
+  --proposal-paper:    light-dark(#eceae3, var(--dark-surface));
+  --proposal-rule:     light-dark(#c3c1b9, var(--dark-rule));
+  --proposal-green:    light-dark(#35705f, var(--dark-action));
+  --proposal-amber:    light-dark(#8a6320, var(--dark-action-gold));
   position: absolute;
   z-index: 1200;
-  border: 1px solid #4f5d58;
+  border: 1px solid light-dark(#4f5d58, var(--dark-stroke));
   border-radius: 3px;
   background: var(--proposal-paper);
-  box-shadow: 3px 3px 0 rgba(7, 12, 11, 0.46), 0 18px 44px rgba(0, 0, 0, 0.34);
+  box-shadow: 3px 3px 0 light-dark(rgba(7, 12, 11, 0.46), var(--dark-shadow)), 0 18px 44px rgba(0, 0, 0, 0.34);
   color: var(--proposal-ink);
   font-family: var(--font-mono);
 }
@@ -44,7 +44,7 @@
   overflow: hidden;
   border-top: 3px solid var(--proposal-green);
   border-radius: 2px;
-  box-shadow: 2px 2px 0 rgba(31, 42, 38, 0.2);
+  box-shadow: 2px 2px 0 light-dark(rgba(31, 42, 38, 0.2), rgb(0 0 0 / 20%));
 }
 
 .ambio-proposal--embedded .ambio-proposal__header {
@@ -105,9 +105,9 @@
   align-items: center;
   gap: 11px;
   padding: 11px 10px 11px 12px;
-  border-bottom: 1px solid #1d2925;
-  background: linear-gradient(180deg, #4a5652 0%, #2d3834 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid light-dark(#1d2925, var(--dark-stroke));
+  background: linear-gradient(180deg, light-dark(#4a5652, var(--dark-surface-hover)) 0%, light-dark(#2d3834, var(--dark-surface)) 100%);
+  box-shadow: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.12), rgb(7 12 9 / 0.14));
   color: #f2f1eb;
 }
 
@@ -151,8 +151,8 @@
 .ambio-proposal__error {
   margin: 0;
   padding: 10px 14px;
-  background: #f2e2da;
-  color: #7a3c22;
+  background: light-dark(#f2e2da, var(--dark-surface));
+  color: light-dark(#7a3c22, var(--dark-red));
   font-size: 12px;
 }
 
@@ -178,11 +178,11 @@
   top: 0;
   bottom: -1px;
   width: 1px;
-  background: #aab4ac;
+  background: light-dark(#aab4ac, var(--dark-surface-raised));
   pointer-events: none;
 }
 .ambio-proposal__item[data-active] {
-  background: #e2e6df;
+  background: light-dark(#e2e6df, var(--dark-surface));
   box-shadow: inset 3px 0 0 var(--proposal-green);
 }
 /* A decided system stays visible and stays quiet: removing it would make the
@@ -287,11 +287,11 @@
 }
 
 .ambio-proposal .ambio-proposal__sendback {
-  color: #7a3c22;
+  color: light-dark(#7a3c22, var(--dark-red));
 }
 .ambio-proposal .ambio-proposal__sendback:hover:not(:disabled) {
-  border-color: #7a3c22;
-  background: #f2e2da;
+  border-color: light-dark(#7a3c22, var(--dark-red));
+  background: light-dark(#f2e2da, var(--dark-surface-hover));
 }
 
 .ambio-proposal__decided {
@@ -302,9 +302,9 @@
 .ambio-proposal__decided[data-decision='rejected'] { color: var(--proposal-amber); }
 
 .ambio-proposal button {
-  border: 1px solid #6d7a75;
+  border: 1px solid light-dark(#6d7a75, var(--dark-stroke));
   border-radius: 2px;
-  background: #f7f6f1;
+  background: light-dark(#f7f6f1, var(--dark-surface));
   color: var(--proposal-ink);
   cursor: pointer;
   font-family: inherit;
@@ -324,9 +324,9 @@
   min-height: 58px;
   margin-top: 9px;
   padding: 7px 8px;
-  border: 1px solid #6d7a75;
+  border: 1px solid light-dark(#6d7a75, var(--dark-stroke));
   border-radius: 2px;
-  background: #f7f6f1;
+  background: light-dark(#f7f6f1, var(--dark-surface));
   color: var(--proposal-ink);
   font-family: inherit;
   font-size: 12px;
@@ -335,7 +335,7 @@
 
 .ambio-proposal__refusal {
   margin: 8px 0 0;
-  color: #7a3c22;
+  color: light-dark(#7a3c22, var(--dark-red));
   font-size: 11.5px;
   line-height: 1.45;
 }
@@ -343,9 +343,9 @@
 .ambio-proposal__footer {
   flex: 0 0 auto;
   padding: 8px 12px;
-  border-top: 1px solid #1d2925;
-  background: #2d3834;
-  color: #b9c4bf;
+  border-top: 1px solid light-dark(#1d2925, var(--dark-stroke));
+  background: light-dark(#2d3834, var(--dark-surface));
+  color: light-dark(#b9c4bf, var(--dark-ink-muted));
   font-size: 10px;
   letter-spacing: 0.06em;
 }

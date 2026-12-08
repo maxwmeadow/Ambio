@@ -12,6 +12,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
   const root = join(home, 'project with spaces')
   mkdirSync(root); mkdirSync(join(home, '.ambio'))
   mkdirSync(join(home, 'AppData', 'Roaming'), { recursive: true }); mkdirSync(join(home, 'AppData', 'Local'), { recursive: true })
+  writeFileSync(join(home, '.ambio', 'settings.json'), JSON.stringify({ theme: 'light' }))
   writeFileSync(join(home, '.ambio', 'projects.json'), JSON.stringify([{ id: 'demo', name: 'Terminal fixture', rootPath: root, ignoredPaths: [], languageOverrides: {}, layoutPreferences: {} }]))
   const { ELECTRON_RUN_AS_NODE: _node, ELECTRON_RENDERER_URL: _url, ...env } = process.env
   const executablePath = process.env.AMBIO_TERMINAL_EXECUTABLE
@@ -19,6 +20,7 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     LOCALAPPDATA: join(home, 'AppData', 'Local'), AMBIO_E2E: '1', AMBIO_E2E_HOME: '1', AMBIO_E2E_ROOT: root } })
   try {
     const page = await app.firstWindow()
+    await page.emulateMedia({ colorScheme: null })
     const errors: string[] = []; page.on('pageerror', error => errors.push(error.message))
     await page.waitForURL(/e2e=1/); await page.setViewportSize({ width: 1600, height: 900 })
     await page.route(/^http:\/\/127\.0\.0\.1:\d+\//, route => route.fulfill({ json:
@@ -86,6 +88,10 @@ test('terminal runs a real interactive PTY alongside Message Agent', async ({}, 
     await page.keyboard.type(`node -e "console.log('SIZE_' + 'OK', process.stdout.columns, process.stdout.rows)"`); await page.keyboard.press('Enter')
     await expect(screen).toContainText('SIZE_OK')
     const signalChild = await runChild('signal-child.pid')
+    await page.evaluate(() => window.ambio.setSettings({ theme: 'dark' }))
+    await expect(screen.locator('.xterm-viewport')).toHaveCSS('background-color', 'rgb(23, 23, 25)')
+    await expect(screen).toContainText('SCROLLBACK_BOTTOM')
+    expect(alive(signalChild)).toBe(true)
     await page.keyboard.press('Control+c')
     await expect.poll(() => alive(signalChild)).toBe(false)
     // cmd asks whether to terminate a batch job only for batch wrappers; node is a native executable.

@@ -32,13 +32,13 @@
   border-top: 2px solid var(--accent);
   border-radius: 2px;
   background: var(--bg-raised);
-  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.32);
+  box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.32), var(--dark-shadow));
   translate: -50% 0;
   pointer-events: none;
   animation: ambioMapSwitchIn 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 .ambio-map-switch[data-arrived] { animation: ambioMapSwitchOut 0.5s ease 0.35s both; }
-.ambio-map-switch[data-error] { pointer-events: auto; border-top-color: #b6534b; }
+.ambio-map-switch[data-error] { pointer-events: auto; border-top-color: light-dark(#b6534b, var(--dark-red)); }
 @keyframes ambioMapSwitchIn {
   from { opacity: 0; translate: -50% -6px; }
   to   { opacity: 1; translate: -50% 0; }
@@ -54,7 +54,7 @@
   font-weight: 900;
   letter-spacing: 0.14em;
 }
-.ambio-map-switch[data-error] .ambio-map-switch__label { color: #b6534b; }
+.ambio-map-switch[data-error] .ambio-map-switch__label { color: light-dark(#b6534b, var(--dark-red)); }
 .ambio-map-switch__branch {
   overflow: hidden;
   color: var(--text-primary);
@@ -123,7 +123,7 @@
   border-top: 2px solid var(--accent);
   border-radius: 2px;
   background: color-mix(in srgb, var(--bg-raised) 94%, transparent);
-  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.22);
+  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
   font-family: var(--font-mono);
   line-height: 1;
   white-space: nowrap;
@@ -168,17 +168,17 @@
   border-top: 2px solid var(--notice-ink, var(--accent));
   border-radius: 2px;
   background: var(--bg-raised);
-  box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.3);
+  box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.3), var(--dark-shadow));
   color: var(--text-primary);
   font-size: 12px;
   line-height: 1.4;
   animation: ambioMapSwitchIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) both;
   translate: 0 0;
 }
-.ambio-branch-notice[data-kind='conflict'] { --notice-ink: #d18452; }
-.ambio-branch-notice[data-kind='gone'] { --notice-ink: #9a720f; }
-.ambio-branch-notice[data-kind='error'] { --notice-ink: #b6534b; }
-.ambio-branch-notice[data-kind='merged'] { --notice-ink: #2fa35d; display: flex; align-items: center; gap: 10px; }
+.ambio-branch-notice[data-kind='conflict'] { --notice-ink: light-dark(#d18452, var(--dark-gold)); }
+.ambio-branch-notice[data-kind='gone'] { --notice-ink: light-dark(#9a720f, var(--dark-gold)); }
+.ambio-branch-notice[data-kind='error'] { --notice-ink: light-dark(#b6534b, var(--dark-red)); }
+.ambio-branch-notice[data-kind='merged'] { --notice-ink: light-dark(#2fa35d, var(--dark-green)); display: flex; align-items: center; gap: 10px; }
 .ambio-branch-notice[data-kind='merged'] p { flex: 1; }
 .ambio-branch-notice p { margin: 5px 0 0; }
 .ambio-branch-notice[data-kind='merged'] p { margin: 0; }
@@ -244,14 +244,14 @@
   border: 1px solid var(--border);
   border-radius: 2px;
   background: var(--bg-surface);
-  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.22);
+  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
   color: var(--text-primary);
   font: inherit;
   text-align: left;
   cursor: pointer;
   transition: translate 0.1s ease, box-shadow 0.1s ease;
 }
-.ambio-branch-notice__sides button:hover:not(:disabled) { translate: -1px -1px; box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.28); }
+.ambio-branch-notice__sides button:hover:not(:disabled) { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); }
 .ambio-branch-notice__sides button:disabled { cursor: wait; opacity: 0.6; }
 .ambio-branch-notice__sides em {
   color: var(--text-secondary);
@@ -304,7 +304,7 @@
   border-top: 2px solid var(--branch-ink);
   border-radius: 2px;
   background: var(--bg-raised);
-  box-shadow: 2px 2px 0 rgba(29, 35, 32, 0.22);
+  box-shadow: 2px 2px 0 light-dark(rgba(29, 35, 32, 0.22), rgb(0 0 0 / 22%));
   color: var(--text-primary);
   font-family: var(--font-mono);
   font-size: 9.5px;
@@ -315,7 +315,7 @@
   transition: translate 0.1s ease, box-shadow 0.1s ease;
 }
 .ambio-branch-elsewhere__tab:hover,
-.ambio-branch-elsewhere__tab:focus-visible { translate: -1px -1px; box-shadow: 3px 3px 0 rgba(29, 35, 32, 0.28); outline: none; }
+.ambio-branch-elsewhere__tab:focus-visible { translate: -1px -1px; box-shadow: 3px 3px 0 light-dark(rgba(29, 35, 32, 0.28), rgb(0 0 0 / 28%)); outline: none; }
 .ambio-branch-elsewhere__tab:disabled { cursor: help; }
 .ambio-branch-elsewhere__tab[data-direct='false'] {
   padding: 3px 6px;

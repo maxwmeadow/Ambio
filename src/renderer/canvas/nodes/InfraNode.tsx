@@ -1,4 +1,5 @@
 import { SheetChangeBadge } from './SheetChangeBadge'
+import { canvasAccentInk } from '../systemColors'
 import React from 'react'
 import { Handle, Position, type NodeProps } from '@xyflow/react'
 import type { InfraNodeData } from '../sceneTypes'
@@ -100,7 +101,7 @@ export const InfraNode = React.memo(function InfraNode({ data, selected, width, 
     </>}
   </div>
 
-  const accent = svc?.brand.color ?? 'var(--infra-accent)'
+  const accent = canvasAccentInk(svc?.brand.color ?? 'var(--infra-accent)')
   const glyph = CATEGORY_GLYPHS[d.category] ?? CATEGORY_GLYPHS.api
   const proposed = d.status === 'proposed'
   const shape = d.category === 'database' ? 'cylinder' as const : d.category === 'queue' ? 'hexagon' as const : 'box' as const

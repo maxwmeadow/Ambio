@@ -23,7 +23,7 @@
   border: 0;
   border-radius: 2px;
   background: transparent;
-  color: #6b7671;
+  color: light-dark(#6b7671, var(--dark-ink-muted));
   text-align: left;
   cursor: pointer;
   -webkit-app-region: no-drag;
@@ -42,17 +42,17 @@
   left: -5px;
   width: 0;
   height: 26px;
-  border-left: 1px solid #a3aaa6;
+  border-left: 1px solid light-dark(#a3aaa6, var(--dark-rule));
   pointer-events: none;
 }
 
 .ambio-branch-chip:hover,
 .ambio-branch-chip[aria-expanded='true'] {
-  background: rgba(60, 125, 118, 0.1);
+  background: light-dark(rgba(60, 125, 118, 0.1), color-mix(in srgb, var(--dark-accent) 10%, transparent));
 }
 
 .ambio-branch-chip:focus-visible {
-  outline: 1px solid #3c7d76;
+  outline: 1px solid light-dark(#3c7d76, var(--dark-focus));
   outline-offset: -2px;
 }
 
@@ -81,7 +81,7 @@
 }
 
 .ambio-branch-chip[data-plain] .ambio-branch-chip__line strong {
-  color: #6b7671;
+  color: light-dark(#6b7671, var(--dark-ink-muted));
   font-weight: 500;
 }
 
@@ -90,12 +90,12 @@
   height: 6px;
   flex: 0 0 auto;
   border-radius: 50%;
-  background: #b9822e;
+  background: light-dark(#b9822e, var(--dark-action-gold));
 }
 
 .ambio-branch-chip__count {
   flex: 0 0 auto;
-  color: #5d6964;
+  color: light-dark(#5d6964, var(--dark-ink-muted));
   font-family: var(--font-mono);
   font-size: 8px;
 }
@@ -107,9 +107,9 @@
   flex: 0 0 auto;
   place-items: center;
   padding: 0 3px;
-  border: 1px solid #a56c4a;
-  background: #f1dccd;
-  color: #6f3618;
+  border: 1px solid light-dark(#a56c4a, var(--dark-gold));
+  background: light-dark(#f1dccd, var(--dark-surface-gold));
+  color: light-dark(#6f3618, var(--dark-gold));
   font-family: var(--font-mono);
   font-size: 7.5px;
   font-weight: 700;
@@ -144,12 +144,12 @@
   flex-wrap: wrap;
   gap: 8px;
   margin: 4px 0 0;
-  color: #5d6964;
+  color: light-dark(#5d6964, var(--dark-ink-muted));
   font-size: 12.5px;
   line-height: 1.4;
 }
 
-.ambio-checkout__systems span[data-colliding] { color: #8a4320; font-weight: 600; }
+.ambio-checkout__systems span[data-colliding] { color: light-dark(#8a4320, var(--dark-red)); font-weight: 600; }
 
 .ambio-checkout__actions {
   display: flex;
@@ -159,19 +159,19 @@
 
 .ambio-checkout__actions button {
   padding: 4px 10px;
-  border: 1px solid #a3aaa6;
+  border: 1px solid light-dark(#a3aaa6, var(--dark-rule));
   border-radius: 1px;
-  background: #f7f6f0;
-  color: #26342f;
+  background: light-dark(#f7f6f0, var(--dark-surface));
+  color: light-dark(#26342f, var(--dark-ink));
   font-size: 12px;
   cursor: pointer;
 }
 
 .ambio-checkout__actions button:hover,
 .ambio-checkout__actions button:focus-visible {
-  border-color: #3c7d76;
+  border-color: light-dark(#3c7d76, var(--dark-accent));
   outline: none;
-  background: #dfeae6;
+  background: light-dark(#dfeae6, var(--dark-surface-hover));
 }
 
 /* On a system's title: other checkouts are changing it too. */
@@ -180,9 +180,9 @@
   flex-shrink: 0;
   align-items: center;
   gap: 0.3em;
-  border: 1px solid #a56c4a;
+  border: 1px solid light-dark(#a56c4a, var(--dark-gold));
   background: var(--bg-raised);
-  color: #d18452;
+  color: light-dark(#d18452, var(--dark-gold));
   font-family: var(--font-mono);
   pointer-events: auto;
   cursor: help;
@@ -200,7 +200,7 @@
   display: grid;
   gap: 2px;
   padding-left: 7px;
-  border-left: 2px solid #a56c4a;
+  border-left: 2px solid light-dark(#a56c4a, var(--dark-gold));
 }
 
 .ambio-inspector-branches strong {
@@ -227,9 +227,9 @@
 .ambio-checkout__actions { flex-wrap: wrap; }
 
 .ambio-checkout__actions button[data-danger] {
-  border-color: #9b554c;
-  background: #f3dfd8;
-  color: #6e2723;
+  border-color: light-dark(#9b554c, var(--dark-red));
+  background: light-dark(#f3dfd8, var(--dark-surface-red));
+  color: light-dark(#6e2723, var(--dark-red));
 }
 
 .ambio-inbox__review-branch {
@@ -239,14 +239,14 @@
   gap: 8px;
   margin: 8px 0;
   padding: 7px 9px;
-  border: 1px dashed #7b5ea7;
+  border: 1px dashed light-dark(#7b5ea7, var(--dark-purple));
   font-size: 11px;
 }
 
 .ambio-inbox__review-branch button {
   padding: 2px 8px;
-  border: 1px solid #a3aaa6;
-  background: #f7f6f0;
+  border: 1px solid light-dark(#a3aaa6, var(--dark-rule));
+  background: light-dark(#f7f6f0, var(--dark-surface));
   font-size: 10px;
   cursor: pointer;
 }
@@ -282,14 +282,14 @@
    rail's own grey. The branch is the switcher; the one sync action spans the
    panel, the way an editor's source control leads with Sync. */
 .ambio-checkouts {
-  --scm-accent: #3c7d76;
-  --scm-accent-dark: #2d625c;
-  --scm-panel: #f0eee6;
-  --scm-row: #fbfaf5;
-  --scm-row-hover: #ffffff;
-  --scm-ink: #26332f;
-  --scm-muted: #46534f;
-  --scm-quiet: #6b7671;
+  --scm-accent: light-dark(#3c7d76, var(--dark-accent));
+  --scm-accent-dark: light-dark(#2d625c, var(--dark-accent));
+  --scm-panel: light-dark(#f0eee6, var(--dark-surface));
+  --scm-row: light-dark(#fbfaf5, var(--dark-surface));
+  --scm-row-hover: light-dark(#ffffff, var(--dark-surface));
+  --scm-ink: light-dark(#26332f, var(--dark-ink));
+  --scm-muted: light-dark(#46534f, var(--dark-ink-muted));
+  --scm-quiet: light-dark(#6b7671, var(--dark-surface-raised));
   position: fixed;
   top: var(--ambio-checkouts-top);
   left: var(--ambio-checkouts-left);
@@ -300,10 +300,10 @@
   max-height: calc(100vh - var(--ambio-checkouts-top) - 8px);
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid #1d2925;
+  border: 1px solid light-dark(#1d2925, var(--dark-stroke));
   border-radius: 2px;
   background: var(--scm-panel);
-  box-shadow: 3px 3px 0 rgba(7, 12, 11, 0.55), 0 22px 60px rgba(0, 0, 0, 0.38);
+  box-shadow: 3px 3px 0 light-dark(rgba(7, 12, 11, 0.55), var(--dark-shadow)), 0 22px 60px rgba(0, 0, 0, 0.38);
   color: var(--scm-ink);
   font-size: 11px;
 }
@@ -315,9 +315,9 @@
   align-items: center;
   height: 28px;
   padding: 0 4px 0 9px;
-  border-bottom: 1px solid #151d1c;
-  background: linear-gradient(#394746, #293433);
-  box-shadow: inset 0 1px #52615e;
+  border-bottom: 1px solid light-dark(#151d1c, var(--dark-surface-inset));
+  background: linear-gradient(light-dark(#394746, var(--dark-surface-raised)), light-dark(#293433, var(--dark-surface)));
+  box-shadow: inset 0 1px light-dark(#52615e, var(--dark-rule));
   color: #f4f5f2;
   font-size: 9px;
   font-weight: 700;
@@ -332,13 +332,13 @@
   height: 22px;
   border-color: transparent;
   background: transparent;
-  color: #d0dcd8;
+  color: light-dark(#d0dcd8, var(--dark-ink));
 }
 
 .ambio-scm__title-tools .ambio-tool:hover:not(:disabled),
 .ambio-scm__title-tools .ambio-tool:focus-visible {
-  border-color: #5e726c;
-  background: rgba(255, 255, 255, 0.1);
+  border-color: light-dark(#5e726c, var(--dark-stroke));
+  background: light-dark(rgba(255, 255, 255, 0.1), color-mix(in srgb, var(--dark-stroke) 10%, transparent));
   color: #fffdf5;
 }
 
@@ -348,9 +348,9 @@
   align-items: center;
   gap: 8px;
   padding: 6px 10px 7px 6px;
-  border-bottom: 1px solid #b9bdb8;
+  border-bottom: 1px solid light-dark(#b9bdb8, var(--dark-rule));
   background: var(--scm-row);
-  box-shadow: inset 0 1px #f5f4ef;
+  box-shadow: inset 0 1px light-dark(#f5f4ef, var(--dark-rule));
 }
 
 .ambio-scm__branch-identity { min-width: 0; }
@@ -376,8 +376,8 @@
 .ambio-checkouts__branch svg { flex: 0 0 auto; color: var(--scm-accent); }
 button.ambio-checkouts__branch { cursor: pointer; }
 button.ambio-checkouts__branch > .ambio-chevron { color: var(--scm-quiet); }
-button.ambio-checkouts__branch[data-open] { border-color: #a3aaa6; background: var(--scm-row-hover); }
-button.ambio-checkouts__branch:hover:not(:disabled) { border-color: #a3aaa6; background: var(--scm-row-hover); }
+button.ambio-checkouts__branch[data-open] { border-color: light-dark(#a3aaa6, var(--dark-rule)); background: var(--scm-row-hover); }
+button.ambio-checkouts__branch:hover:not(:disabled) { border-color: light-dark(#a3aaa6, var(--dark-stroke)); background: var(--scm-row-hover); }
 button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-accent-dark); outline-offset: -2px; }
 
 .ambio-checkouts__floor-tag {
@@ -385,7 +385,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   margin-left: auto;
   padding: 1px 5px;
   border: 1px solid var(--scm-accent-dark);
-  background: var(--scm-accent);
+  background: light-dark(var(--scm-accent), var(--dark-action));
   color: #fff;
   font-family: var(--font-mono);
   font-size: 8px;
@@ -415,9 +415,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   align-items: center;
   gap: 8px;
   padding: 7px 10px;
-  border-bottom: 1px solid #b9bdb8;
+  border-bottom: 1px solid light-dark(#b9bdb8, var(--dark-rule));
   background: var(--scm-row);
-  box-shadow: inset 0 1px #f5f4ef;
+  box-shadow: inset 0 1px light-dark(#f5f4ef, var(--dark-rule));
 }
 
 .ambio-scm__view > div { flex: 1 1 auto; min-width: 0; }
@@ -444,7 +444,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-scm__view output {
   padding: 0 5px;
-  border: 1px solid #a3aaa6;
+  border: 1px solid light-dark(#a3aaa6, var(--dark-rule));
   color: var(--scm-muted);
   font-family: var(--font-mono);
   font-size: 9px;
@@ -455,17 +455,17 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   flex: 0 0 auto;
   height: 22px;
   padding: 0 8px;
-  border: 1px solid #77827e;
+  border: 1px solid light-dark(#77827e, var(--dark-stroke));
   border-radius: 2px;
-  background: #f4f2eb;
-  box-shadow: inset 1px 1px #fff, inset -1px -1px #bec2bd;
-  color: #254e47;
+  background: light-dark(#f4f2eb, var(--dark-surface));
+  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule)), inset -1px -1px light-dark(#bec2bd, var(--dark-rule));
+  color: light-dark(#254e47, var(--dark-accent));
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
 }
 
-.ambio-checkouts__back:hover { border-color: var(--scm-accent-dark); background: #fffdf6; }
+.ambio-checkouts__back:hover { border-color: var(--scm-accent-dark); background: light-dark(#fffdf6, var(--dark-surface-hover)); }
 
 .ambio-checkouts__body {
   overflow-y: auto;
@@ -492,8 +492,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-scm__rule {
   height: 1px;
   flex: 1;
-  background: #b3b8b4;
-  box-shadow: 0 1px #f4f2ec;
+  background: light-dark(#b3b8b4, var(--dark-surface-raised));
+  box-shadow: 0 1px light-dark(#f4f2ec, var(--dark-rule));
 }
 
 .ambio-scm__count {
@@ -512,8 +512,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   align-items: center;
   gap: 7px;
   padding: 0 10px;
-  border-top: 1px solid #f5f4ef;
-  border-bottom: 1px solid #c0c3bf;
+  border-top: 1px solid light-dark(#f5f4ef, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   background: var(--scm-row);
   color: var(--scm-ink);
   font-size: 11px;
@@ -536,8 +536,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   padding: 0 12px;
   border: 1px solid var(--scm-accent-dark);
   border-radius: 2px;
-  background: var(--scm-accent);
-  box-shadow: inset 0 1px #55958d;
+  background: light-dark(var(--scm-accent), var(--dark-action));
+  box-shadow: inset 0 1px light-dark(#55958d, var(--dark-accent));
   color: #fff;
   font-size: 11px;
   font-weight: 700;
@@ -545,14 +545,14 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   cursor: pointer;
 }
 
-.ambio-sync__action:hover:not(:disabled) { background: var(--scm-accent-dark); }
-.ambio-sync__action:focus-visible { outline: 2px solid #9fc9bf; outline-offset: 1px; }
-.ambio-sync__action:disabled { border-color: #a3aaa6; background: #d2d3ce; box-shadow: none; color: #777f7b; cursor: default; }
+.ambio-sync__action:hover:not(:disabled) { background: light-dark(var(--scm-accent-dark), var(--dark-action)); }
+.ambio-sync__action:focus-visible { outline: 2px solid light-dark(#9fc9bf, var(--dark-focus)); outline-offset: 1px; }
+.ambio-sync__action:disabled { border-color: light-dark(#a3aaa6, var(--dark-rule)); background: light-dark(#d2d3ce, var(--dark-surface-raised)); box-shadow: none; color: light-dark(#777f7b, var(--dark-ink-muted)); cursor: default; }
 
 /* Said only when there is nothing to press, or it needs explaining. */
 .ambio-sync__status { display: flex; align-items: flex-start; gap: 8px; padding: 9px 10px 4px; }
 .ambio-sync__status > svg { flex: 0 0 auto; margin-top: 1px; color: var(--scm-accent); }
-.ambio-sync[data-state='diverged'] .ambio-sync__status > svg { color: #93560f; }
+.ambio-sync[data-state='diverged'] .ambio-sync__status > svg { color: light-dark(#93560f, var(--dark-gold)); }
 .ambio-sync[data-state='local'] .ambio-sync__status > svg { color: var(--scm-quiet); }
 .ambio-sync__headline { margin: 0; color: var(--scm-ink); font-size: 12px; font-weight: 700; line-height: 1.3; }
 .ambio-sync__detail { margin: 2px 0 0; color: var(--scm-muted); font-size: 11px; line-height: 1.4; }
@@ -560,9 +560,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-sync__error {
   margin: 6px 10px 0;
   padding: 5px 8px;
-  border-left: 3px solid #b8743a;
-  background: #f6ead8;
-  color: #6f3d12;
+  border-left: 3px solid light-dark(#b8743a, var(--dark-gold));
+  background: light-dark(#f6ead8, var(--dark-surface-gold));
+  color: light-dark(#6f3d12, var(--dark-gold));
   font-size: 11px;
   line-height: 1.4;
 }
@@ -630,8 +630,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   flex-direction: column;
   gap: 6px;
   padding: 8px 10px;
-  border-top: 1px solid #f5f4ef;
-  border-bottom: 1px solid #c0c3bf;
+  border-top: 1px solid light-dark(#f5f4ef, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   background: var(--scm-row);
 }
 
@@ -666,9 +666,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   min-width: 0;
   height: 26px;
   padding: 0 8px;
-  border: 1px solid #858d89;
+  border: 1px solid light-dark(#858d89, var(--dark-stroke));
   border-radius: 2px;
-  background: #fffef8;
+  background: light-dark(#fffef8, var(--dark-surface));
   color: var(--scm-ink);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -692,8 +692,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-scm-remote-form__actions .ambio-checkouts__back { height: 26px; }
 
-.ambio-sync__tree > svg { color: #2f7044; }
-.ambio-sync__tree[data-dirty] > svg { color: #a86a1d; }
+.ambio-sync__tree > svg { color: light-dark(#2f7044, var(--dark-ink-muted)); }
+.ambio-sync__tree[data-dirty] > svg { color: light-dark(#a86a1d, var(--dark-gold)); }
 
 .ambio-checkout__agents { margin: 0; padding: 0; list-style: none; }
 
@@ -709,10 +709,10 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 }
 
 .ambio-sync .ambio-checkout__agents { padding: 5px 10px 0; }
-.ambio-checkout__agents li svg { flex: 0 0 auto; color: var(--agent-color, #2e675f); }
+.ambio-checkout__agents li svg { flex: 0 0 auto; color: var(--agent-color, light-dark(#2e675f, var(--dark-accent))); }
 
 .ambio-checkout__agents li span {
-  color: var(--agent-color, #2e675f);
+  color: var(--agent-color, light-dark(#2e675f, var(--dark-accent)));
   font-family: var(--font-mono);
   font-size: 9px;
   font-weight: 700;
@@ -731,7 +731,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   text-transform: uppercase;
 }
 
-.ambio-checkout__tag--quiet { border-color: #a3aaa6; color: var(--scm-quiet); }
+.ambio-checkout__tag--quiet { border-color: light-dark(#a3aaa6, var(--dark-rule)); color: var(--scm-quiet); }
 
 /* WORKTREES ──── 1  [Off|Agents only|All] */
 .ambio-checkouts__lens { display: flex; align-items: center; gap: 6px; padding-right: 10px; }
@@ -742,10 +742,10 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-checkouts__lens button {
   height: 18px;
   padding: 0 6px;
-  border: 1px solid #77827e;
-  background: #f4f2eb;
-  box-shadow: inset 1px 1px #fff;
-  color: #254e47;
+  border: 1px solid light-dark(#77827e, var(--dark-stroke));
+  background: light-dark(#f4f2eb, var(--dark-surface));
+  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule));
+  color: light-dark(#254e47, var(--dark-accent));
   font-family: var(--font-mono);
   font-size: 8px;
   font-weight: 700;
@@ -755,13 +755,13 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 }
 
 .ambio-checkouts__lens button + button { margin-left: -1px; }
-.ambio-checkouts__lens button:hover { background: #fffdf6; }
+.ambio-checkouts__lens button:hover { background: light-dark(#fffdf6, var(--dark-surface-hover)); }
 
 .ambio-checkouts__lens button[aria-checked='true'] {
   position: relative;
   border-color: var(--scm-accent-dark);
-  background: var(--scm-accent);
-  box-shadow: inset 0 1px #55958d;
+  background: light-dark(var(--scm-accent), var(--dark-action));
+  box-shadow: inset 0 1px light-dark(#55958d, var(--dark-accent));
   color: #fff;
 }
 
@@ -770,8 +770,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-checkout.ambio-worktree {
   position: relative;
   padding: 7px 10px 8px;
-  border-top: 1px solid #f5f4ef;
-  border-bottom: 1px solid #c0c3bf;
+  border-top: 1px solid light-dark(#f5f4ef, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   background: var(--scm-row);
 }
 
@@ -812,7 +812,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   vertical-align: -1px;
 }
 
-.ambio-worktree__meta span[data-colliding] { color: #8a4320; font-weight: 700; }
+.ambio-worktree__meta span[data-colliding] { color: light-dark(#8a4320, var(--dark-red)); font-weight: 700; }
 .ambio-worktree .ambio-checkout__agents { margin: 3px 0 0 21px; }
 
 .ambio-worktree__tools {
@@ -838,7 +838,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   border: 1px solid transparent;
   border-radius: 2px;
   background: transparent;
-  color: var(--scm-muted, #46534f);
+  color: var(--scm-muted, light-dark(#46534f, var(--dark-ink-muted)));
   cursor: pointer;
 }
 
@@ -846,17 +846,17 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-tool:hover:not(:disabled),
 .ambio-tool:focus-visible {
-  border-color: #77827e;
-  background: #f4f2eb;
-  box-shadow: inset 1px 1px #fff, inset -1px -1px #bec2bd;
-  color: #183f38;
+  border-color: light-dark(#77827e, var(--dark-stroke));
+  background: light-dark(#f4f2eb, var(--dark-surface-hover));
+  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule)), inset -1px -1px light-dark(#bec2bd, var(--dark-rule));
+  color: light-dark(#183f38, var(--dark-accent));
   outline: none;
 }
 
 .ambio-tool:disabled { cursor: default; opacity: 0.45; }
 
 .ambio-tool[data-danger]:hover:not(:disabled),
-.ambio-tool[data-danger]:focus-visible { border-color: #9b554c; background: #f3dfd8; color: #8a2f27; }
+.ambio-tool[data-danger]:focus-visible { border-color: light-dark(#9b554c, var(--dark-red)); background: light-dark(#f3dfd8, var(--dark-surface-red)); color: light-dark(#8a2f27, var(--dark-red)); }
 
 .ambio-tool__spin { animation: ambio-tool-spin 0.9s linear infinite; }
 .ambio-tool__pulse { animation: ambio-tool-pulse 1s ease-in-out infinite; }
@@ -871,25 +871,25 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   gap: 6px;
   margin: 7px 0 0 21px;
   padding: 6px 8px;
-  border-left: 3px solid #9b554c;
-  background: #f3dfd8;
-  color: #6e2723;
+  border-left: 3px solid light-dark(#9b554c, var(--dark-red));
+  background: light-dark(#f3dfd8, var(--dark-surface-red));
+  color: light-dark(#6e2723, var(--dark-red));
   font-size: 11px;
 }
 
 .ambio-worktree__confirm button {
   height: 22px;
   padding: 0 8px;
-  border: 1px solid #77827e;
+  border: 1px solid light-dark(#77827e, var(--dark-stroke));
   border-radius: 2px;
-  background: #f4f2eb;
+  background: light-dark(#f4f2eb, var(--dark-surface));
   color: var(--scm-ink);
   font-size: 10px;
   font-weight: 700;
   cursor: pointer;
 }
 
-.ambio-worktree__confirm button[data-danger] { border-color: #8a2f27; background: #9b3d33; color: #fff; }
+.ambio-worktree__confirm button[data-danger] { border-color: light-dark(#8a2f27, var(--dark-red)); background: light-dark(#9b3d33, var(--dark-action-red)); color: #fff; }
 
 /* An icon button's label, shown on hover or keyboard focus. */
 .ambio-tool-tip {
@@ -902,9 +902,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   flex-direction: column;
   gap: 1px;
   padding: 4px 7px;
-  border: 1px solid #151d1c;
+  border: 1px solid light-dark(#151d1c, var(--dark-surface-inset));
   border-radius: 2px;
-  background: linear-gradient(#394746, #293433);
+  background: linear-gradient(light-dark(#394746, var(--dark-surface-raised)), light-dark(#293433, var(--dark-surface)));
   box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.25);
   color: #f4f5f2;
   font-size: 11px;
@@ -916,19 +916,19 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-tool-tip[data-above] { transform: translate(-50%, -100%); }
 .ambio-tool-tip strong { font-weight: 600; }
-.ambio-tool-tip span { color: #c3d0cb; font-size: 10px; white-space: normal; }
+.ambio-tool-tip span { color: light-dark(#c3d0cb, var(--dark-ink-muted)); font-size: 10px; white-space: normal; }
 
 .ambio-checkouts__notice {
   margin: 8px 10px 4px;
   padding: 5px 8px;
-  border-left: 3px solid #9b554c;
-  background: #f3dfd8;
-  color: #6e2723;
+  border-left: 3px solid light-dark(#9b554c, var(--dark-red));
+  background: light-dark(#f3dfd8, var(--dark-surface-red));
+  color: light-dark(#6e2723, var(--dark-red));
   font-size: 11px;
   line-height: 1.4;
 }
 
-.ambio-checkouts__notice[data-done] { border-left-color: var(--scm-accent); background: #e1ebe7; color: #24453f; }
+.ambio-checkouts__notice[data-done] { border-left-color: var(--scm-accent); background: light-dark(#e1ebe7, var(--dark-surface)); color: light-dark(#24453f, var(--dark-accent)); }
 .ambio-checkouts__header > .ambio-checkouts__notice {
   margin: 0;
   padding: 7px 10px;
@@ -939,8 +939,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-checkouts__repositories .ambio-checkout {
   padding: 7px 10px;
-  border-top: 1px solid #f5f4ef;
-  border-bottom: 1px solid #c0c3bf;
+  border-top: 1px solid light-dark(#f5f4ef, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   background: var(--scm-row);
 }
 
@@ -965,9 +965,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   width: 100%;
   height: 26px;
   padding: 0 6px 0 25px;
-  border: 1px solid #858d89;
+  border: 1px solid light-dark(#858d89, var(--dark-stroke));
   border-radius: 2px;
-  background: #fffef8;
+  background: light-dark(#fffef8, var(--dark-surface));
   color: var(--scm-ink);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -983,7 +983,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   gap: 7px;
   padding: 0 10px;
   border: 0;
-  border-bottom: 1px solid #c0c3bf;
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   background: var(--scm-row);
   color: var(--scm-accent-dark);
   font-size: 11px;
@@ -1000,8 +1000,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
-  border-top: 1px solid #f5f4ef;
-  border-bottom: 1px solid #c0c3bf;
+  border-top: 1px solid light-dark(#f5f4ef, var(--dark-rule));
+  border-bottom: 1px solid light-dark(#c0c3bf, var(--dark-rule));
   border-left: 3px solid transparent;
   background: var(--scm-row);
 }
@@ -1014,9 +1014,9 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-branches__row[data-current]:hover {
   border-top-color: var(--scm-accent-dark);
   border-bottom-color: var(--scm-accent-dark);
-  border-left-color: #a9dbcb;
-  background: var(--scm-accent);
-  box-shadow: inset 0 1px #55958d;
+  border-left-color: light-dark(#a9dbcb, var(--dark-stroke));
+  background: light-dark(var(--scm-accent), var(--dark-action));
+  box-shadow: inset 0 1px light-dark(#55958d, var(--dark-accent));
   color: #fff;
 }
 
@@ -1061,7 +1061,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 
 .ambio-branches__row[data-current] .ambio-branches__meta,
 .ambio-branches__row[data-current] .ambio-branches__where,
-.ambio-branches__row[data-current] .ambio-branches__counts { color: #e3f1ed; }
+.ambio-branches__row[data-current] .ambio-branches__counts { color: light-dark(#e3f1ed, var(--dark-ink)); }
 
 .ambio-branches__where { color: var(--scm-accent-dark); font-weight: 700; }
 .ambio-branches__last { overflow: hidden; min-width: 0; text-overflow: ellipsis; }
@@ -1072,8 +1072,8 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-branches__tools { display: flex; gap: 2px; padding-right: 6px; opacity: 0; transition: opacity 100ms ease; }
 .ambio-branches__row:hover .ambio-branches__tools,
 .ambio-branches__row:focus-within .ambio-branches__tools { opacity: 1; }
-.ambio-branches__row[data-current] .ambio-tool { color: #e3f1ed; }
-.ambio-branches__row[data-current] .ambio-tool:hover:not(:disabled) { color: #183f38; }
+.ambio-branches__row[data-current] .ambio-tool { color: light-dark(#e3f1ed, var(--dark-ink)); }
+.ambio-branches__row[data-current] .ambio-tool:hover:not(:disabled) { color: light-dark(#183f38, var(--dark-accent)); }
 
 .ambio-branches__confirm { grid-column: 1 / -1; margin: 0 10px 8px 28px; }
 .ambio-branches > .ambio-checkouts__unplaced { margin: 10px; }
@@ -1119,10 +1119,10 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
   overflow-y: auto;
   resize: none;
   padding: 8px 10px;
-  border: 1px solid #abb5af;
+  border: 1px solid light-dark(#abb5af, var(--dark-rule));
   border-radius: 2px;
   background: var(--scm-row);
-  box-shadow: inset 0 1px 2px #26332f12;
+  box-shadow: inset 0 1px 2px light-dark(#26332f12, rgb(7 12 9 / 0.08));
   color: var(--scm-ink);
   font: inherit;
   font-size: 13px;
@@ -1132,20 +1132,20 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-scm-commit__message::placeholder { color: var(--scm-quiet); }
 .ambio-scm-commit__message:focus {
   border-color: var(--scm-accent);
-  outline: 2px solid #9fc9bf;
+  outline: 2px solid light-dark(#9fc9bf, var(--dark-focus));
   background: var(--scm-row-hover);
 }
 .ambio-scm-commit .ambio-sync__action { width: 100%; height: 30px; margin: 0; font-size: 12px; }
 
 /* With changes to commit, Commit leads and the sync action steps back. */
 .ambio-sync__action[data-secondary] {
-  border-color: #77827e;
-  background: #f4f2eb;
-  box-shadow: inset 1px 1px #fff, inset -1px -1px #bec2bd;
-  color: #254e47;
+  border-color: light-dark(#77827e, var(--dark-stroke));
+  background: light-dark(#f4f2eb, var(--dark-surface));
+  box-shadow: inset 1px 1px light-dark(#fff, var(--dark-rule)), inset -1px -1px light-dark(#bec2bd, var(--dark-rule));
+  color: light-dark(#254e47, var(--dark-accent));
 }
 
-.ambio-sync__action[data-secondary]:hover:not(:disabled) { border-color: var(--scm-accent-dark); background: #fffdf6; }
+.ambio-sync__action[data-secondary]:hover:not(:disabled) { border-color: var(--scm-accent-dark); background: light-dark(#fffdf6, var(--dark-surface-hover)); }
 
 .ambio-scm__section-tools { display: flex; gap: 2px; margin-right: -4px; }
 .ambio-scm__section-tools .ambio-tool { width: 20px; height: 20px; }
@@ -1154,7 +1154,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 .ambio-scm-files {
   margin: 0;
   padding: 2px 0;
-  border-block: 1px solid #dddcd4;
+  border-block: 1px solid light-dark(#dddcd4, var(--dark-rule));
   background: var(--scm-row);
   list-style: none;
 }
@@ -1167,7 +1167,7 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 }
 
 .ambio-scm-file:hover,
-.ambio-scm-file:focus-within { background: #e7eee8; }
+.ambio-scm-file:focus-within { background: light-dark(#e7eee8, var(--dark-surface-hover)); }
 
 .ambio-scm-file__open {
   display: flex;
@@ -1210,18 +1210,18 @@ button.ambio-checkouts__branch:focus-visible { outline: 1px solid var(--scm-acce
 /* Git's letter, coloured as editors colour it. */
 .ambio-scm-file__state {
   grid-column: 3;
-  color: #8d5716;
+  color: light-dark(#8d5716, var(--dark-gold));
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   text-align: center;
 }
 .ambio-scm-file[data-state='A'] .ambio-scm-file__state,
-.ambio-scm-file[data-state='U'] .ambio-scm-file__state { color: #2f7044; }
+.ambio-scm-file[data-state='U'] .ambio-scm-file__state { color: light-dark(#2f7044, var(--dark-ink-muted)); }
 .ambio-scm-file[data-state='D'] .ambio-scm-file__state,
-.ambio-scm-file[data-state='conflict'] .ambio-scm-file__state { color: #9b3d33; }
+.ambio-scm-file[data-state='conflict'] .ambio-scm-file__state { color: light-dark(#9b3d33, var(--dark-red)); }
 .ambio-scm-file[data-state='R'] .ambio-scm-file__state,
-.ambio-scm-file[data-state='C'] .ambio-scm-file__state { color: #2d5f8a; }
+.ambio-scm-file[data-state='C'] .ambio-scm-file__state { color: light-dark(#2d5f8a, var(--dark-blue)); }
 .ambio-scm-file[data-state='D'] .ambio-scm-file__name { text-decoration: line-through; }
 
 .ambio-scm-file__confirm { grid-column: 1 / -1; margin: 0 0 7px 10px; }

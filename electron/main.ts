@@ -1,4 +1,4 @@
-import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences } from 'electron'
+import { app, BrowserWindow, ipcMain, dialog, shell, Menu, Tray, session, clipboard, screen, crashReporter, Notification, safeStorage, net, systemPreferences, nativeTheme } from 'electron'
 import { pathToFileURL } from 'node:url'
 import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
@@ -39,6 +39,7 @@ import { appImageDesktopIntegration } from './desktopIntegration'
 import { changelogSection, shouldShowWhatsNew } from './whatsNew'
 import { applyApplicationMenu, runMenuRole, type MenuState } from './appMenu'
 import { clampZoom, normalizeSettings, patchSettings, UI_ZOOM_STEP, type AppSettings } from '../src/shared/appSettings'
+import { windowAppearance } from '../src/shared/windowAppearance'
 import type { SystemRole, NativeTextFieldMenu } from '../src/shared/appMenu'
 import { format } from 'util'
 import { createLogs, formatDiagnostics, timestamped } from './logging'
@@ -929,7 +930,41 @@ function sendToArchd(msg: unknown): void {
 
 // ─── Window creation ────────────────────────────────────────────────────────
 
+let titleBarHeight = 32
+let titleBarDimmed = false
+
+function effectiveWindowAppearance() {
+  return windowAppearance[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
+}
+
+function titleBarAppearance(appearance: ReturnType<typeof effectiveWindowAppearance>) {
+  return {
+    color: titleBarDimmed ? appearance.dimmedTitleBar : appearance.titleBar,
+    symbolColor: titleBarDimmed ? appearance.dimmedTitleBarInk : appearance.titleBarInk,
+    height: titleBarHeight,
+  }
+}
+
+function applyTitleBarOverlay() {
+  if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return
+  try {
+    mainWindow.setTitleBarOverlay(titleBarAppearance(effectiveWindowAppearance()))
+  } catch {
+    // Some Windows configurations do not support native caption overlays.
+  }
+}
+
+function applyWindowAppearance() {
+  if (!mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.setBackgroundColor(effectiveWindowAppearance().background)
+  applyTitleBarOverlay()
+}
+
 function createWindow(): void {
+  nativeTheme.themeSource = readAppSettings().theme
+  titleBarHeight = 32
+  titleBarDimmed = false
+  const appearance = effectiveWindowAppearance()
   const isMac = process.platform === 'darwin'
   const isWin = process.platform === 'win32'
 
@@ -957,14 +992,10 @@ function createWindow(): void {
     // Reserve the bottom 2px for the title bar's underline (highlight + border)
     // so the native caption overlay does not paint over them on Windows.
     ...(isWin ? {
-      titleBarOverlay: {
-        color: '#26332f',
-        symbolColor: '#f2f1eb',
-        height: 32,
-      },
+      titleBarOverlay: titleBarAppearance(appearance),
     } : {}),
     // The loading screen's paper (src/renderer/index.html), so nothing flashes before it paints.
-    backgroundColor: '#f1efe7',
+    backgroundColor: appearance.background,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
       contextIsolation: true,
@@ -2812,6 +2843,10 @@ function setupIPC(): void {
   ipcMain.handle('settings:get', () => readAppSettings())
   ipcMain.handle('settings:set', (_event, patch: Partial<AppSettings>) => {
     const next = writeAppSettings(patch ?? {})
+    if (nativeTheme.themeSource !== next.theme) {
+      nativeTheme.themeSource = next.theme
+      applyWindowAppearance()
+    }
     mainWindow?.webContents.setZoomFactor(next.uiZoom)
     const developer = !app.isPackaged || next.developerMenu
     if (developer !== menuState.developer) {
@@ -2916,20 +2951,6 @@ function setupIPC(): void {
 
   // Windows draws the window controls itself, outside the page, so a dimmed
   // page (the Getting Started tour) has to dim them here to match.
-  let titleBarHeight = 32
-  let titleBarDimmed = false
-  const applyTitleBarOverlay = () => {
-    if (!mainWindow || mainWindow.isDestroyed() || process.platform !== 'win32') return
-    try {
-      mainWindow.setTitleBarOverlay(titleBarDimmed
-        // #26332f and #f2f1eb under the tour's rgba(14, 19, 17, 0.58).
-        ? { color: '#18201e', symbolColor: '#6e706d', height: titleBarHeight }
-        : { color: '#26332f', symbolColor: '#f2f1eb', height: titleBarHeight })
-    } catch {
-      // Ignore if unsupported
-    }
-  }
-
   ipcMain.handle('window:set-title-bar-height', (_event, height: number) => {
     // Reserve the bottom 2px for the title bar's underline (highlight + border)
     // so the native caption overlay does not paint over them on Windows.
@@ -3106,6 +3127,7 @@ async function refreshStartupIntegrations(): Promise<void> {
 
 app.whenReady().then(() => {
   if (!hasInstanceLock) return
+  nativeTheme.on('updated', applyWindowAppearance)
   // The capability stays in main; only requests to our fixed loopback daemon
   // receive it. Page scripts never receive the token through IPC or URLs.
   if (!IS_E2E || IS_E2E_EDITOR_OPEN) session.defaultSession.webRequest.onBeforeSendHeaders(

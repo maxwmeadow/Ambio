@@ -154,10 +154,10 @@ function RuntimeTooltip({ runtime, color }: { runtime: RuntimeNodeState; color: 
         <span style={{ marginLeft: 'auto', color: 'var(--text-secondary)', opacity: 0.7 }}>{runtime.callCount}×</span>
       </div>
       {runtime.lastArgs && <Row label="args" value={runtime.lastArgs} />}
-      {runtime.lastReturn && <Row label="→" value={runtime.lastReturn} valueColor="#22c55e" />}
-      {runtime.lastException && <Row label="✗" value={runtime.lastException} valueColor="#ef4444" />}
+      {runtime.lastReturn && <Row label="→" value={runtime.lastReturn} valueColor="var(--runtime-pass-ink)" />}
+      {runtime.lastException && <Row label="✗" value={runtime.lastException} valueColor="var(--runtime-fail-ink)" />}
       {runtime.rateLimited && (
-        <div style={{ marginTop: 4, color: '#f59e0b' }}>rate-limited - watch auto-disabled</div>
+        <div style={{ marginTop: 4, color: 'var(--runtime-warn-ink)' }}>rate-limited - watch auto-disabled</div>
       )}
     </div>
   )
@@ -179,11 +179,11 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
   const isWatched = !!runtime && runtime.watchedSymbols.length > 0
   const isPerturbed = !!runtime?.injection
   const verdict = runtime?.verdict ?? null
-  const runtimeColor = isPerturbed ? '#f97316'
-    : verdict === 'fail' ? '#ef4444'
-    : verdict === 'pass' ? '#22c55e'
-    : runtime?.lastKind === 'exception' ? '#ef4444'
-    : runtime?.rateLimited ? '#f59e0b'
+  const runtimeColor = isPerturbed ? 'light-dark(#f97316, var(--dark-gold))'
+    : verdict === 'fail' ? 'var(--runtime-fail-ink)'
+    : verdict === 'pass' ? 'var(--runtime-pass-ink)'
+    : runtime?.lastKind === 'exception' ? 'var(--runtime-fail-ink)'
+    : runtime?.rateLimited ? 'var(--runtime-warn-ink)'
     : 'var(--run-ink-focus)'
   const livingRevealColor = livingActivityColor(livingSignal.fx?.kind)
 
@@ -230,11 +230,11 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
     : d.shape === 'cylinder' || d.shape === 'hexagon' ? d.shape : 'box' as const
   // Review Changes uses the same perimeter colors as live file changes.
   const deltaMark = d.deltaMark ?? null
-  const deltaColor = deltaMark === 'created' ? '#2fa35d'
-    : deltaMark === 'updated' ? '#3c8f92'
-      : deltaMark === 'deleted' ? '#b6534b'
+  const deltaColor = deltaMark === 'created' ? 'var(--change-add-ink)'
+    : deltaMark === 'updated' ? 'var(--change-update-ink)'
+      : deltaMark === 'deleted' ? 'var(--change-remove-ink)'
         : null
-  const perimeter = (d.relationshipFocus ? '#387769' : null) ?? deltaColor ?? 'var(--border)'
+  const perimeter = (d.relationshipFocus ? 'var(--canvas-focus-ink)' : null) ?? deltaColor ?? 'var(--border)'
   const perimeterW = deltaColor ? (d.deltaFocused ? 2.4 : 1.6) : 1
 
   const previewOffset = (d as any).previewOffset as { x: number; y: number } | null | undefined
@@ -377,13 +377,13 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
     switch (kind.toLowerCase()) {
       case 'function':
       case 'method':
-        return <span style={{ color: '#29746a', marginRight: 4, fontFamily: 'var(--font-mono)' }}>ƒ</span>
+        return <span style={{ color: 'light-dark(#29746a, var(--dark-teal))', marginRight: 4, fontFamily: 'var(--font-mono)' }}>ƒ</span>
       case 'class':
-        return <span style={{ color: '#a06a34', marginRight: 4, fontFamily: 'var(--font-mono)' }}>C</span>
+        return <span style={{ color: 'light-dark(#a06a34, var(--dark-gold))', marginRight: 4, fontFamily: 'var(--font-mono)' }}>C</span>
       case 'interface':
-        return <span style={{ color: '#4f7d5a', marginRight: 4, fontFamily: 'var(--font-mono)' }}>I</span>
+        return <span style={{ color: 'light-dark(#4f7d5a, var(--dark-green))', marginRight: 4, fontFamily: 'var(--font-mono)' }}>I</span>
       case 'type':
-        return <span style={{ color: '#8a5a67', marginRight: 4, fontFamily: 'var(--font-mono)' }}>T</span>
+        return <span style={{ color: 'light-dark(#8a5a67, var(--dark-purple))', marginRight: 4, fontFamily: 'var(--font-mono)' }}>T</span>
       default:
         return <span style={{ color: 'var(--text-secondary)', marginRight: 4, fontFamily: 'var(--font-mono)' }}>v</span>
     }
@@ -582,7 +582,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
           {symbols && filteredSymbols.length > 0 ? <VirtualSymbolRows rows={filteredSymbols} render={(sym, idx) => {
             const isSymWatched = runtime?.watchedSymbols?.includes(sym.name)
             const isSymPerturbed = perturbedSymbols.has(sym.name)
-            const symColor = isSymPerturbed ? '#f97316' : isSymWatched ? 'var(--run-ink-focus)' : 'var(--text-primary)'
+            const symColor = isSymPerturbed ? 'light-dark(#f97316, var(--dark-gold))' : isSymWatched ? 'var(--run-ink-focus)' : 'var(--text-primary)'
             return (
               <div key={idx} className="symbol-row nodrag" role={!editableSymbols && sym.lineStart > 0 ? 'button' : undefined}
                 tabIndex={!editableSymbols && sym.lineStart > 0 ? 0 : undefined}
@@ -690,7 +690,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
           borderRadius: 0,
           border: `${isPerturbed || verdict ? 2 : 1.5}px solid ${runtimeColor}`,
           opacity: isPerturbed ? 0.95 : 0.7,
-          boxShadow: isPerturbed ? `0 0 12px ${runtimeColor}66` : undefined,
+          boxShadow: isPerturbed ? `0 0 12px color-mix(in srgb, ${runtimeColor} 40%, transparent)` : undefined,
           animation: runtime?.injection === 'pending_confirm' ? 'tracePulse 1.2s ease-in-out infinite' : undefined,
           pointerEvents: 'none',
         }} />
@@ -752,7 +752,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       {d.fx?.kind === 'enter' && (
         <div key={`fx-${d.fx.key}`} style={{
           position: 'absolute', inset: -3,
-          border: '2px solid #2fa35d',
+          border: '2px solid var(--change-add-ink)',
           animation: 'ambioCreatePulse 0.9s ease-out 1 forwards',
           pointerEvents: 'none',
         }} />
@@ -762,7 +762,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       {d.fx?.kind === 'exit' && (
         <div key={`fx-${d.fx.key}`} style={{
           position: 'absolute', inset: -3,
-          border: '2px solid #b6534b',
+          border: '2px solid var(--change-remove-ink)',
           animation: 'ambioDeletePulse 0.9s cubic-bezier(0.4,0,0.2,1) 1 forwards',
           pointerEvents: 'none',
         }} />
@@ -780,7 +780,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
       {d.fx?.kind.startsWith('flow-') && (
         <div key={`fx-${d.fx.key}`} style={{
           position: 'absolute', inset: -3,
-          border: `2px solid ${d.fx.kind === 'flow-add' ? '#2fa35d' : d.fx.kind === 'flow-remove' ? '#b6534b' : '#3c8f92'}`,
+          border: `2px solid ${d.fx.kind === 'flow-add' ? 'var(--change-add-ink)' : d.fx.kind === 'flow-remove' ? 'var(--change-remove-ink)' : 'var(--change-update-ink)'}`,
           animation: 'ambioFlowArrival 0.8s ease-out 1 forwards',
           pointerEvents: 'none',
         }} />
@@ -804,7 +804,7 @@ export const FileNode = React.memo(function FileNode({ data, selected, width, he
             padding: '0 4px',
             borderRadius: 0,
             background: runtimeColor,
-            color: '#fff',
+            color: 'light-dark(#fff, #13201a)',
             fontSize: 9,
             fontWeight: 800,
             display: 'flex',

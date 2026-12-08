@@ -1,4 +1,5 @@
 import React from 'react'
+import { canvasAccentInk } from './systemColors'
 import {
   getSmoothStepPath,
   Position,
@@ -126,7 +127,7 @@ function ActiveLivingFlowOverlay({
               data-living-flow-source={flow.sourceId}
               data-living-flow-target={flow.targetId}
               style={{
-                '--living-flow-color': flow.color,
+                '--living-flow-color': canvasAccentInk(flow.color),
                 '--living-flow-delay': `${flow.event.delayMs}ms`,
                 '--living-flow-travel': `${flow.event.travelMs}ms`,
                 '--living-flow-head': flow.pulse.headFraction,

@@ -3,12 +3,31 @@ import { Select } from './ui/Select'
 import { InboxIcon } from './InboxIcon'
 import { SidebarResizeHandle, type SidebarResize } from './SidebarResizeHandle'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { Terminal } from '@xterm/xterm'
+import { Terminal, type ITheme } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import type { TerminalProfile } from '../../shared/terminal'
 import { commandForKey } from '../../shared/appMenu'
 import { currentPlatform } from '../app/commands'
 import '@xterm/xterm/css/xterm.css'
+
+const terminalScheme = window.matchMedia('(prefers-color-scheme: dark)')
+const terminalAnsi: ITheme = {
+  black: '#26332d', red: '#ed8e86', green: '#a3c991', yellow: '#ddc282',
+  blue: '#8ebad0', magenta: '#c5a3cf', cyan: '#8cccc0', white: '#e2e8de',
+  brightBlack: '#82968a', brightRed: '#ffaaa1', brightGreen: '#c0e4ab', brightYellow: '#f2d89c',
+  brightBlue: '#a8d4eb', brightMagenta: '#dfbfe8', brightCyan: '#a7e6d6', brightWhite: '#ffffff',
+}
+
+function terminalTheme(): ITheme {
+  return {
+    ...terminalAnsi,
+    // Keep the canvas and terminal.css's padding and viewport in the same stock.
+    background: terminalScheme.matches ? '#171719' : '#202b28',
+    foreground: terminalScheme.matches ? '#e5e5ec' : '#e2e8de',
+    cursor: terminalScheme.matches ? '#d1ddd9' : '#a1d4ba',
+    selectionBackground: terminalScheme.matches ? '#54746baa' : '#527d6c88',
+  }
+}
 
 interface Session { id: string; profile: TerminalProfile; exitCode?: number }
 
@@ -190,11 +209,11 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
       // CSS hides the scrollbar. FitAddon treats zero as its default gutter,
       // so give it the smallest positive width to fit the available columns.
       overviewRuler: { width: 1 },
-      theme: { background: '#202b28', foreground: '#e2e8de', cursor: '#a1d4ba', selectionBackground: '#527d6c88',
-        black: '#26332d', red: '#ed8e86', green: '#a3c991', yellow: '#ddc282', blue: '#8ebad0', magenta: '#c5a3cf', cyan: '#8cccc0', white: '#e2e8de',
-        brightBlack: '#82968a', brightRed: '#ffaaa1', brightGreen: '#c0e4ab', brightYellow: '#f2d89c', brightBlue: '#a8d4eb', brightMagenta: '#dfbfe8', brightCyan: '#a7e6d6', brightWhite: '#ffffff' } })
+      theme: terminalTheme() })
     const fit = new FitAddon(); terminal.loadAddon(fit); terminal.open(host.current)
     instance.current = { terminal, fit }
+    const updateTheme = () => { terminal.options.theme = terminalTheme() }
+    terminalScheme.addEventListener('change', updateTheme)
     let disposed = false, started = false
     let pasting = false, queuedInput = '', startupInput = ''
     const writeInput = (data: string) => {
@@ -251,6 +270,7 @@ function TerminalScreen({ session, workspaceId, visible, active, focusTab, onExi
       exit.current(-1)
     })
     return () => {
+      terminalScheme.removeEventListener('change', updateTheme)
       disposed = true; instance.current = undefined; unsubscribe(); input.dispose(); resized.dispose(); observer.disconnect(); terminal.dispose()
       void bridge.stop(ptyId)
     }

@@ -83,7 +83,7 @@ function cylinderRimPath(w: number): string {
 // Hard warm-gray offset shadow - a card pinned to the parchment board, never
 // a soft black glow (which muddies on a light surface). Mirrors the mockup's
 // `3px 3px 0` material pass.
-export const CARD_SHADOW = 'drop-shadow(3px 3px 0 rgba(86,91,85,0.38))'
+export const CARD_SHADOW = 'drop-shadow(3px 3px 0 var(--canvas-card-shadow))'
 
 export function ShapeBackdrop({
   shape, stroke, strokeWidth = 1, dashed, fill = 'var(--bg-surface)',

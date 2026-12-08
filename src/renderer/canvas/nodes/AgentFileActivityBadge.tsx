@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
+import { canvasAccentInk } from '../systemColors'
 import type { AgentFileMark } from '../agentAttentionProjection'
 import { livingActivityColor } from '../livingChoreography'
 import { openAgentFileStep } from '../../store/conversationPreferences'
@@ -35,7 +36,7 @@ export function AgentFileActivityOutline({ mark, path, size, height }: { mark?: 
   }, [active?.key, active?.operation])
   if (!active && !after) return null
   if (!active) {
-    return <g aria-hidden="true" data-ambio-activity-size={size} style={{ '--agent-activity-ink': after!.ink } as CSSProperties}>
+    return <g aria-hidden="true" data-ambio-activity-size={size} style={{ '--agent-activity-ink': canvasAccentInk(after!.ink) } as CSSProperties}>
       <path key={after!.key} className="ambio-agent-file-outline ambio-agent-file-outline--after" d={path} />
     </g>
   }
@@ -43,7 +44,7 @@ export function AgentFileActivityOutline({ mark, path, size, height }: { mark?: 
   // A slim band: an eighth of the card, never a slab.
   const band = Math.max(6, Math.min(16, height * 0.12))
   return <g aria-hidden="true" data-ambio-activity-size={size} data-surfaced={active.surfaced ? 'true' : undefined}
-    style={{ '--agent-activity-ink': activityInk(active), '--scan-band': `${band}px`, '--scan-travel': `${Math.max(0, height - band)}px` } as CSSProperties}>
+    style={{ '--agent-activity-ink': canvasAccentInk(activityInk(active)), '--scan-band': `${band}px`, '--scan-travel': `${Math.max(0, height - band)}px` } as CSSProperties}>
     {reading && <>
       <clipPath id={clipId}><path d={path} /></clipPath>
       <g clipPath={`url(#${clipId})`}>

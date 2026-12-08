@@ -27,7 +27,7 @@ function NoteNode({ id, data, selected, width, height }: NodeProps<Node<NoteNode
   const presentationScale = Math.min(worldScale, fitPresentationScale(width, height, NOTE_DEFAULT_WIDTH, NOTE_DEFAULT_HEIGHT, worldScale))
   return <>
     <AmbioNodeResizer nodeId={id} isVisible={!!selected && data.editable && !text.saving && !data.deleted}
-      presentationScale={presentationScale} nodeWidth={width} nodeHeight={height} color="#9a782d"
+      presentationScale={presentationScale} nodeWidth={width} nodeHeight={height} color="light-dark(#9a782d, var(--dark-gold))"
       minWidth={NOTE_MIN_SIZE * worldScale} minHeight={NOTE_MIN_SIZE * worldScale}
       maxWidth={NOTE_MAX_SIZE * worldScale} maxHeight={NOTE_MAX_SIZE * worldScale}
       onResizeStart={data.onResizeStart} onResizeEnd={data.onResizeEnd} />

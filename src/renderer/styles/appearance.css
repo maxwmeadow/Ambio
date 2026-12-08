@@ -1,0 +1,80 @@
+/* Shared dark workbench roles. Components pair their light paint with these
+   roles via light-dark(), so body portals use the same palette as the shell.
+   Graphite carries the surfaces. Teal is for interaction and the other hues
+   are reserved for map ink, stock and status. */
+:root {
+  --dark-surface-inset: #121214;
+  --dark-surface: #1c1c1f;
+  --dark-surface-raised: #242428;
+  --dark-surface-overlay: #222225;
+  --dark-surface-hover: #2c2c31;
+  --dark-surface-selected: #323635;
+  --dark-surface-blue: #262c30;
+  --dark-surface-gold: #302a22;
+  --dark-surface-green: #243229;
+  --dark-surface-red: #352728;
+  --dark-surface-purple: #302838;
+
+  --dark-ink: #ebebee;
+  --dark-ink-muted: #b9bac3;
+  --dark-rule: #3d3e44;
+  --dark-stroke: #7e8190;
+  --dark-focus: #aecdc3;
+  --dark-accent: #a0bdb3;
+  --dark-blue: #a9bcc8;
+  --dark-gold: #e4c787;
+  --dark-green: #a6d3a7;
+  --dark-red: #f0aaa7;
+  --dark-purple: #cfb6ed;
+
+  --dark-action: #374943;
+  --dark-action-hover: #43574f;
+  --dark-action-blue: #3b4a51;
+  --dark-action-gold: #594732;
+  --dark-action-red: #623c3f;
+  --dark-action-purple: #4d3f61;
+  --dark-shadow: rgb(0 0 0 / 55%);
+
+  --floor-card-head: light-dark(#e5e1d4, #303035);
+  --planned-card-head: light-dark(#ecd88f, #493f30);
+  --canvas-focus-ink: light-dark(#387769, var(--dark-focus));
+  --canvas-card-shadow: light-dark(rgba(86, 91, 85, 0.38), var(--dark-shadow));
+  --canvas-system-shadow: light-dark(rgba(76, 81, 75, 0.34), var(--dark-shadow));
+  --canvas-edge-ink: light-dark(#252b2c, #bcc2c1);
+  --minimap-mask: light-dark(rgba(49, 62, 58, 0.38), rgb(0 0 0 / 60%));
+
+  --sheet-paper-wash: light-dark(#faf6ea, #26262b);
+  --sheet-folder-wash: light-dark(#e8cf9a, #2c2925);
+  --sheet-infra-wash: light-dark(#f6f4ec, #262a2c);
+
+  --system-tint-strength: 1;
+  --change-add-ink: light-dark(#2fa35d, var(--dark-green));
+  --change-remove-ink: light-dark(#b6534b, var(--dark-red));
+  --change-update-ink: light-dark(#3c8f92, var(--dark-accent));
+  --runtime-warn-ink: light-dark(#f59e0b, var(--dark-gold));
+  --runtime-fail-ink: light-dark(#ef4444, var(--dark-red));
+  --runtime-pass-ink: light-dark(#22c55e, var(--dark-green));
+}
+
+@media (prefers-color-scheme: dark) {
+  :root { --system-tint-strength: .32; }
+  .ambio-sheet-texture-grain { opacity: .055; }
+  .ambio-settings__zoom input { accent-color: var(--dark-accent); }
+  ::selection { background: #3e5550; color: #f4f6f5; }
+}
+
+/* Preserve shape and focus cues when the desktop supplies its own colors. */
+@media (forced-colors: active) {
+  :where(button, input, select, textarea, [tabindex]):focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+
+  :root .react-flow__background { background-color: Canvas !important; background-image: none !important; }
+  .react-flow__node.selected :is(.ambio-shape-backdrop-path, .ambio-system-backdrop > path:first-child) {
+    stroke: Highlight;
+    stroke-width: 2px;
+  }
+  .react-flow__edge .react-flow__edge-path { stroke: CanvasText !important; }
+  .react-flow__edge.selected .react-flow__edge-path { stroke: Highlight !important; }
+}

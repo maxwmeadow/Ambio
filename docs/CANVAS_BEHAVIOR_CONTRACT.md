@@ -1012,8 +1012,13 @@ See [PRODUCT.md §2](PRODUCT.md). On the live Floor:
   sheet headers stayed Floor-grey while every other part of sheet mode worked.
 - Tokens the canvas does not redeclare (`--sheet-presence`, `--sheet-ink`)
   belong on the container, with the chrome that reads them.
-- The exit target for any token that changes with the mode must equal its Floor
-  value, or leaving fades to a colour the Floor never uses.
+- The exit target uses the same Floor stock token as the live canvas. It
+  resolves in the current desktop theme throughout the transition.
+- Light uses parchment and photographed blueprint. Dark uses graphite and
+  a cooler blueprint board, with distinct planned headers. In either theme,
+  live nodes use the same stock on both surfaces. The bin drag preview uses
+  Floor stock through its body portal. System tint and relationship ink adapt
+  at paint time. Theme changes keep scene geometry, selection, and camera state.
 
 ### Sheet mode enters and leaves symmetrically
 

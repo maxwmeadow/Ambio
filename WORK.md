@@ -220,8 +220,6 @@ Current state: [docs/INVESTIGATIONS.md](docs/INVESTIGATIONS.md). Old plan: [docs
 
 ## App, launcher and settings
 
-- 🚧 `desktop-dark-mode` **Desktop appearance.** System, Light and Dark in Settings, with first-paint and native chrome support and full workbench, canvas, review and editor coverage. **Done when** both appearances work without losing session or map state and the desktop regression matrix passes. (🚧 Codex, codex/desktop-dark-mode, 2026-12-08)
-
 - ⬜ `crash-opt-in` **First-run crash-report choice** (nothing pre-selected), and upload once there is a destination (Sentry/GlitchTip). PRIVACY.md updated first.
 - ⬜ `settings-specifics` **Settings from the design notes:** global exclude patterns, max file size, languages, docs indexing; canvas edge style, snap to grid; beta update channel; keep running in background.
 - ⬜ `rebind-shortcuts` **Rebindable shortcuts** (the command model already centralises them).
@@ -546,8 +544,11 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 - ⬜ `turn-details-presentation` Rework the expanded Turn details panel. Finished turns can still stack the sent-sheet revision, work sessions, and two structure comparisons under Work. Decide which evidence belongs in the main review flow and which belongs behind a disclosure. (2026-12-03, launch film review)
 
+- ⬜ `canvas-scale-windows-cold-input-recheck` Recheck the existing 50 ms input target in `canvas-scale-acceptance`. In one controlled saved 100k run per build, the Windows base revision and both desktop themes missed the input target while matching at 4.3 ms warm-frame p95. (2026-12-08, desktop appearance verification)
+
 ## Done log
 
+- 2026-12-08 `desktop-dark-mode` Added System, Light, and Dark desktop appearance with neutral graphite, muted Ambio teal, and separate Floor and sheet stock. The theme persists, paints at startup, and applies to live canvas, editor, and terminal sessions. Windows desktop regressions and Linux smoke tests pass. The native CI matrix runs the appearance and terminal checks. (`codex/desktop-dark-mode`)
 - 2026-12-04 `live-new-file-assignment-race` A file an agent places in a system while archd's watcher is still indexing it now appears there live instead of in Unsorted: the watcher broadcasts the file's membership as stored at broadcast time, and the graph store holds an assignment that arrives before its file. Verified with the medium watcher reproduction. (`claude/live-assignment-race-fix`)
 - 2026-12-03 `readme-screenshots`, `hero-video` Added a download-first README with a hero loop, an unsigned-build warning, a quick start and a 1:14 launch film shot in Ambio on its own repository, from mapping and a sheet sketch to a staged agent build and Review Changes. (`codex/release-readme`)
 - 2026-12-03 `hidden-tool-windows` Investigation toolchain probes, runs, taskkill and debugger adapters start with CREATE_NO_WINDOW on Windows, so a daemon an agent started (no console of its own) no longer flashes terminals. (`fix/hidden-tool-windows`)
