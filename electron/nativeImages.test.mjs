@@ -60,7 +60,7 @@ test('Codex gets attached images as local image paths in its turn', async t => {
   const { image } = attached()
   const sent = []
   const client = new CodexAppServer({
-    cwd: process.cwd(), prompt: 'Claim Ambio request', mode: 'ask', images: [image.path],
+    cwd: process.cwd(), prompt: 'Claim Ambio request', readOnly: true, images: [image.path],
     onEvent: () => {}, onSession: () => {},
     send: line => {
       const message = JSON.parse(line); sent.push(message)

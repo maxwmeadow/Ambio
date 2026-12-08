@@ -185,12 +185,12 @@ test(`a real ${host ?? 'host'} holds a conversation through Ambio`, { skip: !dri
   // Antigravity CLI's print mode refuses any command it cannot ask about and
   // ends the run there (agy 1.0.16). That is what the turn must say.
   if (host === 'antigravity-cli') {
-    const sent = await fetch(`${harness.apiBase}/api/canvas/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'live-build', workspaceId: harness.workspaceId, deliveryMode: 'addressed', threadId: 'live-ask', mode: 'build', note: 'Run the shell command `node -e "console.log(6*7)"` and reply with exactly what it prints.' }) })
+    const sent = await fetch(`${harness.apiBase}/api/canvas/send`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: 'live-build', workspaceId: harness.workspaceId, deliveryMode: 'addressed', threadId: 'live-ask', note: 'Run the shell command `node -e "console.log(6*7)"` and reply with exactly what it prints.' }) })
     assert.equal(sent.status, 200)
     const built = await heldTurn(fetch, harness.apiBase, harness.workspaceId, 'live-build', host, { projectName: 'harness', projectRoot: harness.projectDir })
     const prompt = built.prompt(true)
-    const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { mode: 'build', messageId: 'live-build', cwd: harness.projectDir })
-    const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'live-build', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt, ended: built.ended, args: plan.args, stdin: plan.stdin, threadId: 'live-ask', mode: 'build', driver })
+    const plan = deliveryPlan(host, mcp, harness.workspaceId, prompt, { readOnly: false, messageId: 'live-build', cwd: harness.projectDir })
+    const started = await runner.start({ workspaceId: harness.workspaceId, messageId: 'live-build', hostId: host, rootPath: harness.projectDir, revision: 'initial', launcher, prompt, ended: built.ended, args: plan.args, stdin: plan.stdin, threadId: 'live-ask', readOnly: false, driver })
     let run
     for (let waited = 0; waited < 420 && !['completed', 'failed'].includes(run?.state); waited++) {
       await new Promise(resolve => setTimeout(resolve, 1000))

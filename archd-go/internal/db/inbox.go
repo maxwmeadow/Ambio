@@ -79,7 +79,7 @@ type InboxItem struct {
 // in and whether or not that host remembers its own session.
 type ThreadTurn struct {
 	MessageID string `json:"messageId"`
-	Mode      string `json:"mode,omitempty"`
+	Plan      bool   `json:"plan,omitempty"`
 	Request   string `json:"request"`
 	SheetName string `json:"sheetName,omitempty"`
 	Status    string `json:"status"`
@@ -116,7 +116,7 @@ func InboxConversation(d *sql.DB, workspace, threadID, messageID string) ([]Thre
 	if threadID == "" {
 		return nil, 0, nil
 	}
-	rows, err := d.Query(`SELECT m.id,m.mode,m.note,
+	rows, err := d.Query(`SELECT m.id,m.plan,m.note,
  CASE WHEN json_valid(m.sheet_context) THEN CAST(COALESCE(json_extract(m.sheet_context,'$.sheet.name'),'') AS TEXT) ELSE '' END,
  m.status,m.created_at,COALESCE(r.body,''),COALESCE(r.agent,''),COALESCE(r.result_json,''),
  COALESCE(v.decision,''),COALESCE(v.note,'')
@@ -134,7 +134,7 @@ func InboxConversation(d *sql.DB, workspace, threadID, messageID string) ([]Thre
 	for rows.Next() {
 		var turn ThreadTurn
 		var resultJSON string
-		if err := rows.Scan(&turn.MessageID, &turn.Mode, &turn.Request, &turn.SheetName, &turn.Status, &turn.CreatedAt,
+		if err := rows.Scan(&turn.MessageID, &turn.Plan, &turn.Request, &turn.SheetName, &turn.Status, &turn.CreatedAt,
 			&turn.Reply, &turn.Agent, &resultJSON, &turn.Review, &turn.ReviewNote); err != nil {
 			return nil, 0, err
 		}
@@ -207,7 +207,7 @@ func migrateInbox(d *sql.DB) error {
 	return nil
 }
 
-const inboxColumns = `m.id,m.workspace_id,m.delivery_mode,m.thread_id,m.mode,m.target_host,m.sheet_id,m.note,m.selection,m.change_summary,
+const inboxColumns = `m.id,m.workspace_id,m.delivery_mode,m.thread_id,m.plan,m.target_host,m.sheet_id,m.note,m.selection,m.change_summary,
  CASE WHEN json_valid(m.sheet_context) THEN CAST(COALESCE(json_extract(m.sheet_context,'$.sheet.name'),'') AS TEXT) ELSE '' END,
  CASE WHEN json_valid(m.sheet_context) THEN CAST(COALESCE(json_extract(m.sheet_context,'$.sheet.revision'),0) AS INTEGER) ELSE 0 END,
  m.status,m.delivered_to,m.answer_annotation_id,m.created_at,m.delivered_at,m.answered_at,
@@ -226,7 +226,7 @@ func scanInbox(row inboxScanner, now int64) (*InboxItem, error) {
 	var reviewID sql.NullString
 	var review InboxReview
 	reply := &InboxReply{}
-	err := row.Scan(&item.ID, &item.WorkspaceID, &item.DeliveryMode, &item.ThreadID, &item.Mode, &item.TargetHost, &item.SheetID, &item.Note, &item.Selection, &item.ChangeSummary,
+	err := row.Scan(&item.ID, &item.WorkspaceID, &item.DeliveryMode, &item.ThreadID, &item.Plan, &item.TargetHost, &item.SheetID, &item.Note, &item.Selection, &item.ChangeSummary,
 		&item.SentSheetName, &item.SentSheetRevision,
 		&item.Status, &item.DeliveredTo, &item.AnswerAnnotationID, &item.CreatedAt, &item.DeliveredAt, &item.AnsweredAt,
 		&item.LeaseToken, &item.LeaseExpiresAt, &item.Agent, &body, &reply.Agent, &reply.CreatedAt, &resultJSON,

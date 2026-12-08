@@ -8,7 +8,7 @@ import { ipcMain, safeStorage, type BrowserWindow } from 'electron'
 import { join } from 'node:path'
 import { HostRuntime, type HostRuntimeOptions } from '../host/hostRuntime'
 import type { KeyVault } from '../host/remote/identity'
-import { CAPABILITY_ORDER } from '../host/policy/routes'
+import { CAPABILITY_ORDER } from '../src/shared/remote/routes'
 import type { EffectiveCapability } from '../src/shared/remote/changes'
 import type { RemoteGrantChange } from '../src/shared/remote/settings'
 

@@ -176,7 +176,7 @@ func TestMappingTurnsAndActionsSayTheyAreMapping(t *testing.T) {
 		return w
 	}
 	for _, id := range []string{"map-turn", "chat-turn"} {
-		if w := request("desktop-secret", "POST", "/api/canvas/send", map[string]any{"workspaceId": "ws", "id": id, "note": id, "mode": "propose", "threadId": id}); w.Code != 200 {
+		if w := request("desktop-secret", "POST", "/api/canvas/send", map[string]any{"workspaceId": "ws", "id": id, "note": id, "plan": true, "threadId": id}); w.Code != 200 {
 			t.Fatal(w.Body.String())
 		}
 	}

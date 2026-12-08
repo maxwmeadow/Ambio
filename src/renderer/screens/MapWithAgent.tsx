@@ -150,12 +150,12 @@ export async function startMapping({ choice, workspaceId, projectRoot, installer
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
     rememberMappingRun(run, workspaceId)
     try {
-      await window.ambio.sendChat({ conversationId: conversation.id, text: request, mode: 'propose', ...(model ? { model } : {}), ...(model && thinking ? { thinking } : {}) })
+      await window.ambio.sendChat({ conversationId: conversation.id, text: request, plan: true, ...(model ? { model } : {}), ...(model && thinking ? { thinking } : {}) })
     } catch (error) { await window.ambio.stopChat(conversation.id); throw error }
     run = { kind: 'chat', workspaceId, conversationId: conversation.id, label: choice.label, model, attemptId: attempt.id }
   } else {
     const messageId = crypto.randomUUID()
-    await useSheetStore.getState().sendToAgent(workspaceId, request, [], null, messageId, [], { threadId: messageId, mode: 'propose' })
+    await useSheetStore.getState().sendToAgent(workspaceId, request, [], null, messageId, [], { threadId: messageId, plan: true })
     const attempt = await createMappingAttempt(workspaceId, messageId)
     run = { kind: 'run', workspaceId, messageId, hostId: choice.host.id, label: choice.label, model, thinking, attemptId: attempt.id }
     rememberMappingRun(run, workspaceId)

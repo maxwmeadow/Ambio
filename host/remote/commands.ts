@@ -10,7 +10,8 @@ import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
-import { effectiveCapability, ROUTES } from '../policy/routes.ts'
+import { effectiveCapability, ROUTES } from '../../src/shared/remote/routes.ts'
+import { AGENT_ACCESS } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 
@@ -56,11 +57,12 @@ export class RemoteCommands {
           const send = input as unknown as SendArgs
           const command: HostCommand = {
             op: 'send', workspaceId: text(send.workspaceId, 'workspaceId'), text: text(send.text, 'text', 100_000),
-            mode: oneOf(send.mode, ['propose', 'build', 'ask'] as const, 'mode'), client: text(send.client, 'client'),
+            client: text(send.client, 'client'),
+            ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
             ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
             ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
             ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
-            ...(send.access !== undefined ? { access: oneOf(send.access, ['ask', 'edits', 'auto', 'full'] as const, 'access') } : {}),
+            ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
             ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
             effective: effectiveCapability(text(send.client, 'client'), send.access),
           }
@@ -131,6 +133,11 @@ const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false
 
 function text(value: unknown, name: string, max = 512): string {
   if (typeof value !== 'string' || !value || value.length > max) throw new InvalidInput(`${name} must be a string of 1 to ${max} characters`)
+  return value
+}
+
+function flag(value: unknown, name: string): boolean {
+  if (typeof value !== 'boolean') throw new InvalidInput(`${name} must be true or false`)
   return value
 }
 

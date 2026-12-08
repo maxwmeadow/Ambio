@@ -13,7 +13,8 @@ import { TITLE_INSTRUCTION } from '../src/shared/conversationTitle.ts'
 
 /** One earlier exchange in the conversation, as archd gives it (db.ThreadTurn). */
 export interface EarlierTurn {
-  mode?: string
+  /** The turn was sent with /plan. */
+  plan?: boolean
   request: string
   sheetName?: string
   status?: string
@@ -27,7 +28,8 @@ export interface EarlierTurn {
 /** The request as archd holds it, with what the agent needs from it. */
 export interface TurnRequest {
   note: string
-  mode?: string
+  /** Sent with /plan: the agent plans without changing files. */
+  plan?: boolean
   selection?: string
   sheetId?: string | null
   sentSheetName?: string
@@ -49,13 +51,9 @@ const CONTEXT_LIMIT = 60_000
 /**
  * A turn goes to the agent as the person wrote it, with nothing telling it
  * what kind of work it is: it works out whether to answer, plan or change
- * code (DECISIONS 2026-11-23). Only a /plan turn (mode 'propose') and
- * Codex's /review (mode 'ask') say anything first.
+ * code (DECISIONS 2026-11-23). Only a /plan turn says anything first.
  */
-const LEAD_INS: Record<string, string> = {
-  ask: 'Answer this without changing any files.',
-  propose: 'Plan this first, without changing any files. Draw the plan on an Ambio sheet when that helps them review it, then tell them what to look at and wait for their go-ahead.',
-}
+const PLAN_LEAD_IN = 'Plan this first, without changing any files. Draw the plan on an Ambio sheet when that helps them review it, then tell them what to look at and wait for their go-ahead.'
 
 /** What a reference on the map or from this computer says, as a line for the agent. */
 function describeTarget(reference: string): string {
@@ -87,7 +85,7 @@ function targets(selection?: string): string[] {
 
 function earlierTurns(turns: EarlierTurn[], omitted = 0): string {
   const lines = turns.map(turn => {
-    const asked = `They asked${turn.mode === 'propose' ? ' for a plan' : ''}: ${turn.request.trim()}`
+    const asked = `They asked${turn.plan ? ' for a plan' : ''}: ${turn.request.trim()}`
     const answered = turn.reply ? `\n${turn.agent ? `${turn.agent} answered` : 'Answered'}: ${turn.reply.trim()}${turn.replyTruncated ? ' [shortened]' : ''}` : '\n(No answer.)'
     const reviewed = turn.review === 'reopened' ? `\nThey asked for changes: ${turn.reviewNote ?? ''}` : turn.review === 'accepted' ? '\nThey accepted it.' : ''
     return `${asked}${answered}${reviewed}`
@@ -139,8 +137,7 @@ export function directTurnPrompt(request: TurnRequest, place: { withConversation
   if (request.review?.decision === 'reopened') {
     parts.push(`## Changes requested\n\nThe person reviewed the earlier answer to this request and asked for changes:\n\n${request.review.note}${request.priorReply ? `\n\nThe earlier answer was:\n\n${request.priorReply}` : ''}`)
   }
-  const lead = LEAD_INS[request.mode ?? '']
-  const asked = lead ? `${lead}\n\n${request.note.trim()}` : request.note.trim()
+  const asked = request.plan ? `${PLAN_LEAD_IN}\n\n${request.note.trim()}` : request.note.trim()
   // The request on its own reads as the person typed it. After earlier turns it
   // needs a heading, and so does one that starts with "/": a command the person
   // called has already gone first, and the request must not read as another.

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url'
 import { spawn } from 'node:child_process'
 import { DeliveryRunner, deliveryPlan, deliveryTargets, findDeliveryCli } from './agentDelivery.ts'
 import { claudeOpening } from './claudeAgentSdk.ts'
-import { agentDriver, codexSandbox, readClaudeMessage, thoughts, turnMode } from './agentDrivers.ts'
+import { agentDriver, codexSandbox, readClaudeMessage, thoughts } from './agentDrivers.ts'
 
 const mcp = { command: 'C:\\Ambio Install\\archd.exe', args: ['mcp-run', 'runtime', 'entry'] }
 const HOSTS = ['claude-code', 'codex', 'copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok', 'muse']
@@ -31,27 +31,27 @@ async function settled(runner, workspace, key) {
   assert.fail(`run did not settle: ${JSON.stringify(runner.list(workspace))}`)
 }
 
-test('agents Ambio runs get every permission they offer; a question or a proposal loses only file editing', () => {
+test('agents Ambio runs get every permission they offer; a read-only turn loses only file editing', () => {
   for (const host of HOSTS) {
-    for (const mode of ['ask', 'propose']) {
-      const { args, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode })
+    {
+      const { args, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { readOnly: true })
       if (host === 'claude-code') {
         assert.equal(sdk.options.permissionMode, 'bypassPermissions')
         assert.deepEqual(sdk.options.disallowedTools, ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'])
         assert.deepEqual(sdk.options.allowedTools, ['mcp__ambio'])
       }
       // Commands run; the sandbox stops writes where Codex can start one.
-      if (host === 'codex') assert.equal(args[args.indexOf('--sandbox') + 1], codexSandbox(mode))
+      if (host === 'codex') assert.equal(args[args.indexOf('--sandbox') + 1], codexSandbox(true))
       if (host === 'copilot-cli') {
         assert.ok(args.includes('--allow-all-tools') && !args.includes('--yolo'))
         assert.equal(args[args.indexOf('--deny-tool') + 1], 'write')
       }
-      if (host === 'cursor-cli') assert.equal(args[args.indexOf('--mode') + 1], mode === 'ask' ? 'ask' : 'plan')
+      if (host === 'cursor-cli') assert.equal(args[args.indexOf('--mode') + 1], 'plan')
       if (host === 'grok') assert.equal(args[args.indexOf('--sandbox') + 1], 'read-only')
       if (host === 'muse') assert.deepEqual(args, ['serve'])
       if (host === 'antigravity-cli') assert.ok(args.includes('--dangerously-skip-permissions'))
     }
-    const { args: build, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { mode: 'build' })
+    const { args: build, sdk } = deliveryPlan(host, mcp, 'ws', 'Claim work order x', { readOnly: false })
     if (host === 'claude-code') {
       assert.equal(sdk.options.permissionMode, 'bypassPermissions')
       assert.equal(sdk.options.disallowedTools, undefined)
@@ -64,11 +64,8 @@ test('agents Ambio runs get every permission they offer; a question or a proposa
     if (host === 'antigravity-cli') assert.ok(build.includes('--dangerously-skip-permissions'))
   }
   // A continued Codex session is given the same sandbox.
-  const resumed = deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'build', resume: 'thread-1' }).args
+  const resumed = deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: false, resume: 'thread-1' }).args
   assert.ok(resumed.includes('sandbox_mode="danger-full-access"'))
-  assert.equal(turnMode('ask'), 'ask')
-  assert.equal(turnMode(''), 'build')
-  assert.equal(turnMode(undefined), 'build')
 })
 
 test('every destination the picker can show explains how to use it', async () => {
@@ -112,17 +109,17 @@ test('a later turn continues the host session where the host can, and names a ne
   assert.equal(next.sdk.options.resume, 'session-1')
   assert.equal(next.sdk.options.sessionId, undefined)
 
-  const codex = deliveryPlan('codex', mcp, 'ws', 'p', { resume: 'thread-9', mode: 'ask' }).args
+  const codex = deliveryPlan('codex', mcp, 'ws', 'p', { resume: 'thread-9', readOnly: true }).args
   assert.deepEqual(codex.slice(0, 3), ['exec', 'resume', 'thread-9'])
   // resume takes no --sandbox; the same sandbox goes in as configuration.
   assert.ok(!codex.includes('--sandbox'))
-  assert.ok(codex.includes(`sandbox_mode="${codexSandbox('ask')}"`))
+  assert.ok(codex.includes(`sandbox_mode="${codexSandbox(true)}"`))
   assert.equal(codex.at(-1), '-')
   assert.ok(deliveryPlan('cursor-cli', mcp, 'ws', 'p', { resume: 'chat-3' }).args.includes('--resume=chat-3'))
 
   // Copilot's print mode reports no session; its ACP server keeps one, so
   // that is how a turn is started, with print mode behind it.
-  const acp = agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', mode: 'build', messageId: 'turn-1' })
+  const acp = agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', readOnly: false, messageId: 'turn-1' })
   assert.equal(acp[0], '--acp')
   // Its ACP server ignores MCP servers named in session/new, so Ambio's goes on the command line.
   const config = JSON.parse(acp[acp.indexOf('--additional-mcp-config') + 1])
@@ -164,26 +161,26 @@ test('Claude Code tool calls become one item each, completed by their result (2.
 })
 
 test('Claude SDK runs at the chosen access level and mapping keeps its scoped MCP configuration', () => {
-  const plan = access => deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-1', access }).sdk.options
-  assert.equal(plan('ask').permissionMode, 'default')
+  const plan = access => deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: false, messageId: 'turn-1', access }).sdk.options
+  assert.equal(plan('confirm').permissionMode, 'default')
   assert.equal(plan('edits').permissionMode, 'acceptEdits')
   assert.equal(plan('auto').permissionMode, 'auto')
   for (const access of ['full', undefined]) {
     assert.equal(plan(access).permissionMode, 'bypassPermissions')
     assert.equal(plan(access).allowDangerouslySkipPermissions, true)
   }
-  assert.deepEqual(plan('ask').allowedTools, ['mcp__ambio'])
-  assert.equal(plan('ask').strictMcpConfig, false)
-  const mapped = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', messageId: 'turn-7', access: 'ask', mapping: { attempt: { id: 'a1' }, token: 't' } }).sdk.options
+  assert.deepEqual(plan('confirm').allowedTools, ['mcp__ambio'])
+  assert.equal(plan('confirm').strictMcpConfig, false)
+  const mapped = deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: false, messageId: 'turn-7', access: 'confirm', mapping: { attempt: { id: 'a1' }, token: 't' } }).sdk.options
   assert.equal(mapped.strictMcpConfig, true)
   assert.equal(mapped.permissionMode, 'bypassPermissions')
   assert.equal(mapped.allowedTools, undefined)
   assert.equal(mapped.mcpServers.ambio.env.AMBIO_RUN_MESSAGE_ID, undefined)
-  assert.deepEqual(agentDriver('claude-code').access, ['ask', 'edits', 'auto', 'full'])
-  assert.deepEqual(agentDriver('codex').access, ['ask', 'auto', 'full'])
+  assert.deepEqual(agentDriver('claude-code').access, ['confirm', 'edits', 'auto', 'full'])
+  assert.deepEqual(agentDriver('codex').access, ['confirm', 'auto', 'full'])
   assert.equal(agentDriver('copilot-cli').access, undefined)
   // Cursor's headless run accepts the workspace and Ambio's MCP server itself.
-  const cursor = deliveryPlan('cursor-cli', mcp, 'ws', 'p', { mode: 'ask' }).args
+  const cursor = deliveryPlan('cursor-cli', mcp, 'ws', 'p', { readOnly: true }).args
   assert.ok(cursor.includes('--trust') && cursor.includes('--approve-mcps'))
 })
 
@@ -237,12 +234,12 @@ test('each host\'s output is read for its session and for what the agent is doin
 
 test('Antigravity\'s own CLI runs in print mode with every permission granted, and continues its conversation', t => {
   const driver = agentDriver('antigravity-cli')
-  const first = driver.plan({ hostId: 'antigravity-cli', mode: 'build', mcp, workspaceId: 'ws', prompt: 'Claim work order x' })
+  const first = driver.plan({ hostId: 'antigravity-cli', readOnly: false, mcp, workspaceId: 'ws', prompt: 'Claim work order x' })
   // Its print mode cannot ask, so every permission is granted up front.
   assert.deepEqual(first.args, ['-p', 'Claim work order x', '--output-format', 'stream-json', '--print-timeout', '24h', '--dangerously-skip-permissions'])
   assert.equal(driver.resumable, true)
   assert.equal(first.stdin, undefined)
-  const next = driver.plan({ hostId: 'antigravity-cli', mode: 'ask', mcp, workspaceId: 'ws', prompt: 'p', resume: 'conv-1' })
+  const next = driver.plan({ hostId: 'antigravity-cli', readOnly: true, mcp, workspaceId: 'ws', prompt: 'p', resume: 'conv-1' })
   assert.deepEqual(next.args.slice(-2), ['--conversation', 'conv-1'])
   assert.ok(next.args.includes('--dangerously-skip-permissions'))
   assert.equal(driver.read(JSON.stringify({ type: 'init', conversation_id: 'conv-1' })).sessionId, 'conv-1')
@@ -298,7 +295,7 @@ test('a host that exits cleanly after being stopped from using Ambio is a failed
   const started = await runner.start({
     workspaceId: 'ws', messageId: 'turn-agy', hostId: 'antigravity-cli', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [] }, args: ['-e', `console.error(${JSON.stringify(refusal)})`], stdin: undefined,
-    threadId: 'thread', mode: 'ask', driver,
+    threadId: 'thread', readOnly: true, driver,
   })
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'failed')
@@ -359,13 +356,12 @@ test('a run records what the agent said and did, and remembers its session for t
   const started = await runner.start({
     workspaceId: 'ws', messageId: 'turn-1', hostId: 'claude-code', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [] }, args: speak(lines), stdin: 'p',
-    threadId: 'thread', mode: 'ask', driver, sessionId: 'named-by-ambio',
+    threadId: 'thread', readOnly: true, driver, sessionId: 'named-by-ambio',
   })
   // The session Ambio named is usable before the host has said anything.
   assert.equal(runner.session('ws', 'thread', 'claude-code') !== undefined, true)
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed')
-  assert.equal(run.mode, 'ask')
   assert.equal(run.sessionId, 'host-session')
   assert.equal(runner.session('ws', 'thread', 'claude-code'), 'host-session')
   assert.equal(runner.session('ws', 'another-thread', 'claude-code'), undefined)
@@ -397,7 +393,7 @@ test('Claude streaming thinking, text, and pending tool starts settle cleanly in
   const started = await runner.start({
     workspaceId: 'ws', messageId: 'turn-stream', hostId: 'claude-code', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [] }, args: speak(lines), stdin: 'p',
-    threadId: 'thread-stream', mode: 'ask', driver, sessionId: 'named-by-ambio',
+    threadId: 'thread-stream', readOnly: true, driver, sessionId: 'named-by-ambio',
   })
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed')
@@ -424,7 +420,7 @@ function streamingTurn(root, messageId, prompt = 'p') {
   return {
     workspaceId: 'ws', messageId, hostId: 'claude-code', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [streamingHost] }, args: [], sdk: plan.sdk,
-    threadId: 'thread', mode: 'build', driver: agentDriver('claude-code'), sessionId: plan.sessionId,
+    threadId: 'thread', readOnly: false, driver: agentDriver('claude-code'), sessionId: plan.sessionId,
   }
 }
 
@@ -506,7 +502,7 @@ test('a session that cannot be continued starts the same turn fresh instead of f
     workspaceId: 'ws', messageId: 'turn-2', hostId: 'codex', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [] },
     // The continued session is refused: the host reports an error and exits.
-    args: speak([JSON.stringify({ type: 'error', message: 'no such session' })], 1), stdin: 'p', threadId: 'thread', mode: 'build', driver, sessionId: 'gone', resumed: true,
+    args: speak([JSON.stringify({ type: 'error', message: 'no such session' })], 1), stdin: 'p', threadId: 'thread', readOnly: false, driver, sessionId: 'gone', resumed: true,
     fresh: () => {
       freshStarts++
       return { args: speak([JSON.stringify({ type: 'thread.started', thread_id: 'new-thread' }), JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Built.' } })]), stdin: 'p' }
@@ -530,7 +526,7 @@ test('a continued session that fails after it has spoken is a failed run, not a 
     workspaceId: 'ws', messageId: 'turn-3', hostId: 'codex', rootPath: root, revision: 'initial', prompt: 'p',
     launcher: { command: process.execPath, args: [] },
     args: speak([JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: 'Halfway.' } })], 1),
-    stdin: 'p', threadId: 'thread', mode: 'build', driver: agentDriver('codex'), sessionId: 'live', resumed: true,
+    stdin: 'p', threadId: 'thread', readOnly: false, driver: agentDriver('codex'), sessionId: 'live', resumed: true,
     fresh: () => { freshStarts++; return { args: speak([]) } },
   })
   const run = await settled(runner, 'ws', started.key)
@@ -539,15 +535,15 @@ test('a continued session that fails after it has spoken is a failed run, not a 
 })
 
 test('Codex reads in a read-only sandbox, except on Windows where that sandbox cannot start a shell', () => {
-  assert.equal(codexSandbox('ask', 'linux'), 'read-only')
-  assert.equal(codexSandbox('propose', 'darwin'), 'read-only')
-  assert.equal(codexSandbox('ask', 'win32'), 'danger-full-access')
-  assert.equal(codexSandbox('build', 'linux'), 'danger-full-access')
+  assert.equal(codexSandbox(true, 'linux'), 'read-only')
+  assert.equal(codexSandbox(true, 'darwin'), 'read-only')
+  assert.equal(codexSandbox(true, 'win32'), 'danger-full-access')
+  assert.equal(codexSandbox(false, 'linux'), 'danger-full-access')
 })
 
 test('Codex is asked for reasoning summaries and they reach the turn as thinking', () => {
   const codex = agentDriver('codex')
-  assert.ok(deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask' }).args.includes('model_reasoning_summary="auto"'))
+  assert.ok(deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: true }).args.includes('model_reasoning_summary="auto"'))
   const line = JSON.stringify({ type: 'item.completed', item: { type: 'reasoning', text: '**Checking the map**\n\nSkill Execution already has both runtimes.' } })
   assert.deepEqual(codex.read(line).events, [{ kind: 'thinking', text: 'Checking the map — Skill Execution already has both runtimes.' }])
   // One item can carry several summary sections, some only a heading; each is its own thought.
@@ -580,7 +576,7 @@ test('each agent\'s reasoning reaches the turn as thinking, where the agent show
 test('direct driver plans retain the finite mapping credential', () => {
   const mapping = { attempt: { id: 'map-only' }, token: 'scoped-token' }
   for (const host of ['claude-code', 'codex', 'copilot-cli']) {
-    const plan = deliveryPlan(host, mcp, 'ws', 'Map only', { mode: 'propose', messageId: 'request', mapping })
+    const plan = deliveryPlan(host, mcp, 'ws', 'Map only', { readOnly: true, messageId: 'request', mapping })
     const serialized = plan.sdk ? JSON.stringify(plan.sdk.options.mcpServers) : plan.args.join(' ')
     assert.match(serialized, /AMBIO_MAPPING_ATTEMPT/)
     assert.match(serialized, /map-only/)
@@ -620,19 +616,19 @@ test('every agent Ambio runs gets Ambio tools beside Ambio, and a mapping turn d
   const mapping = { attempt: { id: 'a1' }, token: 't' }
   const flag = (args, name) => JSON.parse(args[args.indexOf(name) + 1]).mcpServers
   // Claude Code
-  assert.deepEqual(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).sdk.options.mcpServers['ambio-tools'],
+  assert.deepEqual(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true, cwd: '/proj', tools }).sdk.options.mcpServers['ambio-tools'],
     { command: 'node', args: ['ambio-tools.mjs', '--ambio-host=claude-code'], env: { AMBIO_TOOLS_CWD: '/proj' } })
-  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).sdk.options.mcpServers['ambio-tools'], undefined)
-  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).sdk.options.mcpServers['ambio-tools'], undefined)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: false, tools, mapping }).sdk.options.mcpServers['ambio-tools'], undefined)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true }).sdk.options.mcpServers['ambio-tools'], undefined)
   // Codex exec and App Server, without Ambio's own auto-approval.
-  const codex = deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask', cwd: '/proj', tools }).args
+  const codex = deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: true, cwd: '/proj', tools }).args
   assert.ok(codex.includes('mcp_servers.ambio-tools.command="node"'))
   assert.ok(codex.includes('mcp_servers.ambio-tools.env.AMBIO_TOOLS_CWD="/proj"'))
   assert.ok(!codex.some(arg => arg.includes('ambio-tools.default_tools_approval_mode')))
-  assert.ok(agentDriver('codex').appServerArgs({ hostId: 'codex', mcp, workspaceId: 'ws', prompt: 'p', mode: 'ask', cwd: '/proj', tools }).includes('mcp_servers.ambio-tools.enabled=true'))
-  assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'build', tools, mapping }).args.join(' ').includes('ambio-tools'))
+  assert.ok(agentDriver('codex').appServerArgs({ hostId: 'codex', mcp, workspaceId: 'ws', prompt: 'p', readOnly: true, cwd: '/proj', tools }).includes('mcp_servers.ambio-tools.enabled=true'))
+  assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: false, tools, mapping }).args.join(' ').includes('ambio-tools'))
   // Copilot CLI, over ACP and in print mode.
-  const copilot = agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', mode: 'build', tools })
+  const copilot = agentDriver('copilot-cli').acpArgs({ hostId: 'copilot-cli', mcp, workspaceId: 'ws', prompt: 'p', readOnly: false, tools })
   assert.deepEqual(flag(copilot, '--additional-mcp-config')['ambio-tools'].tools, ['*'])
   assert.ok(flag(deliveryPlan('copilot-cli', mcp, 'ws', 'p', { tools }).args, '--additional-mcp-config')['ambio-tools'])
   // ACP and Muse agents (Antigravity, Grok, Windsurf's Devin, Muse) get it in their session from main.ts through toolsServer.

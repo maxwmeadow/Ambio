@@ -6,7 +6,7 @@
  */
 import type { EffectiveCapability, Principal } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
-import { within } from './routes.ts'
+import { within } from '../../src/shared/remote/routes.ts'
 
 export type Grant = 'read' | 'converse' | 'approve' | 'git'
 

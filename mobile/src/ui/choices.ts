@@ -1,18 +1,10 @@
-import type { EffectiveCapability, TurnMode } from '@shared/remote/changes.ts'
+import { AGENT_ACCESS, type AgentAccess } from '@shared/agentDelivery.ts'
+import type { EffectiveCapability } from '@shared/remote/changes.ts'
+import { effectiveCapability, within } from '@shared/remote/routes.ts'
 
-export const MODES: { value: TurnMode; label: string }[] = [
-  { value: 'ask', label: 'Ask' }, { value: 'propose', label: 'Propose' }, { value: 'build', label: 'Build' },
-]
-
-/** Claude Code's access levels and what each lets it do (host/policy/routes.ts). */
-export const ACCESS: { value: 'ask' | 'edits' | 'auto' | 'full'; label: string; effective: EffectiveCapability }[] = [
-  { value: 'ask', label: 'Read only', effective: 'read-only' },
-  { value: 'edits', label: 'Edit files', effective: 'edits' },
-  { value: 'auto', label: 'Edit and run', effective: 'commands' },
-  { value: 'full', label: 'Full access', effective: 'full' },
-]
-
-const ORDER: EffectiveCapability[] = ['read-only', 'edits', 'commands', 'full']
+/** Claude Code's access levels, named as the desktop names them, with what each lets it do. */
+export const ACCESS: { value: AgentAccess; label: string; effective: EffectiveCapability }[] =
+  AGENT_ACCESS.map(level => ({ value: level.id, label: level.label, effective: effectiveCapability('claude-code', level.id) }))
 
 /** The levels a device's limit allows. */
-export const accessWithin = (ceiling: EffectiveCapability) => ACCESS.filter(level => ORDER.indexOf(level.effective) <= ORDER.indexOf(ceiling))
+export const accessWithin = (ceiling: EffectiveCapability) => ACCESS.filter(level => within(level.effective, ceiling))

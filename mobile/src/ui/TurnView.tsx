@@ -31,7 +31,7 @@ export function TurnView({ turn }: { turn: TurnState }) {
     <View style={styles.turn}>
       <View style={[styles.request, { backgroundColor: palette.accent }]}>
         <Text selectable style={{ color: palette.onAccent, fontSize: 16 }}>{turn.request.text}</Text>
-        <Text style={{ color: palette.onAccent, opacity: 0.7, fontSize: 12 }}>{[by, turn.request.mode].filter(Boolean).join(', ')}</Text>
+        <Text style={{ color: palette.onAccent, opacity: 0.7, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan' : ''].filter(Boolean).join(', ')}</Text>
       </View>
       {turn.items.map(item => item.kind === 'tool' ? <ToolRow key={item.id} item={item} palette={palette} />
         : item.kind === 'thinking' ? <Text key={item.id} numberOfLines={2} style={{ color: palette.muted, fontStyle: 'italic' }}>{item.text}</Text>

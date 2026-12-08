@@ -94,7 +94,7 @@ test('Antigravity mapping continues its live session and draft after a refused e
     assert.fail('Mapping did not pause with the expected transcript')
   }
   try {
-    const started = await runner.start(input(root, { hostId: 'antigravity-cli', args: [peer, 'acp'], mode: 'propose', transport: 'acp', acp: { mcpServers: [] }, mapping: { attempt, token: 'fixture' } }))
+    const started = await runner.start(input(root, { hostId: 'antigravity-cli', args: [peer, 'acp'], readOnly: true, transport: 'acp', acp: { mcpServers: [] }, mapping: { attempt, token: 'fixture' } }))
     const paused = await waitForPause(started.key, events => events.some(event => event.status === 'declined' && event.output?.includes('edit_systems')))
     assert.equal(attempt.state, 'mapping')
     assert.equal(runner.events('ws', paused.key).find(event => event.id === 'command')?.status, 'failed')

@@ -9,7 +9,7 @@ import { DeliveryRunner } from '../../electron/agentDelivery.ts'
 async function begin(h) {
   const messageId = `map-${Date.now()}`
   const post = (route, body) => harnessFetch(`${h.apiBase}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ...body, workspaceId: h.workspaceId }) })
-  assert.equal((await post('/api/canvas/send', { id: messageId, mode: 'propose', deliveryMode: 'addressed', note: 'This is a mapping request. Map only.' })).status, 200)
+  assert.equal((await post('/api/canvas/send', { id: messageId, plan: true, deliveryMode: 'addressed', note: 'This is a mapping request. Map only.' })).status, 200)
   const made = await post('/api/mapping-attempts', { messageId })
   assert.equal(made.status, 200, await made.clone().text())
   const binding = await made.json()

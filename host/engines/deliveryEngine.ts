@@ -12,7 +12,7 @@
  * Nothing here imports Electron; main passes the runner and archd in.
  */
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun } from '../../src/shared/agentDelivery.ts'
-import type { AgentQuestion, Attention, Principal, TurnItem, TurnMode } from '../../src/shared/remote/changes.ts'
+import type { AgentQuestion, Attention, Principal, TurnItem } from '../../src/shared/remote/changes.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { EffectInput, EffectOutcome } from '../conversations/decide.ts'
 import type { EffectHandler } from '../effects/effectWorker.ts'
@@ -245,11 +245,11 @@ export class DeliveryEngine {
   }
 
   private async saveWorkOrder(effect: OutboxEffect): Promise<EffectOutcome> {
-    const input = effect.input as EffectInput & { text: string; mode: TurnMode }
+    const input = effect.input as EffectInput & { text: string; plan: boolean }
     // The message id makes a retry after a lost response safe: archd returns the message it already has.
     const response = await this.options.archd('/api/canvas/send', {
       method: 'POST',
-      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId: input.conversationId, mode: input.mode, deliveryMode: 'addressed' }),
+      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId: input.conversationId, plan: input.plan, deliveryMode: 'addressed' }),
     })
     if (response.status !== 200 && response.status !== 201) {
       return { status: 'failed', error: typeof response.body?.error === 'string' ? `Ambio could not save the request: ${response.body.error}` : 'Ambio could not save the request.' }

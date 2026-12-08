@@ -169,7 +169,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     // The message box offers no Codex-only options.
     await expect(inbox.locator('.ambio-inbox__codex-options')).toHaveCount(0)
     // The qualified fixture version adds Auto to the shared access levels.
-    expect(await setAgentAccess(inbox, 'Codex CLI', 'Ask me')).toEqual(['ask', 'auto', 'full'])
+    expect(await setAgentAccess(inbox, 'Codex CLI', 'Ask me')).toEqual(['confirm', 'auto', 'full'])
     await composer.fill('Run the check'); await send.click()
     await expect.poll(() => captured().resumed).toBe(true)
     await expect.poll(async () => app.evaluate(() => !!(globalThis as any).codexPermission)).toBe(true)
@@ -259,7 +259,7 @@ test('native Codex streams, accepts corrections, stops, resumes, asks permission
     await inbox.getByRole('button', { name: 'New conversation', exact: true }).click()
     await app.evaluate(({ ipcMain }) => {
       ipcMain.removeHandler('agent:delivery-hosts')
-      ipcMain.handle('agent:delivery-hosts', () => [{ id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', access: ['ask', 'full'] }])
+      ipcMain.handle('agent:delivery-hosts', () => [{ id: 'codex', label: 'Codex CLI', route: 'run', available: true, detail: '', access: ['confirm', 'full'] }])
     })
     // Reload models the app reopening after its installed CLI was replaced.
     await page.reload()

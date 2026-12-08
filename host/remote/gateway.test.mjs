@@ -90,7 +90,7 @@ test('pair, start a turn, follow it, answer its approval and stop it from the ph
 
   let feed
   client.followFeed(view => { feed = view })
-  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Fix the login bug', mode: 'build', client: 'claude-code', access: 'edits' })
+  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Fix the login bug', client: 'claude-code', access: 'edits' })
   let view
   client.followConversation('ws1', conversationId, next => { view = next })
   await host.worker.drain()
@@ -116,20 +116,20 @@ test('pair, start a turn, follow it, answer its approval and stop it from the ph
 test('a duplicate request id returns the first result; the ceiling refuses what the phone may not start', async t => {
   const host = await startHost(t)
   const { client } = await pairedClient(t, host)
-  const args = { workspaceId: 'ws1', text: 'Once', mode: 'build', client: 'claude-code', access: 'edits' }
+  const args = { workspaceId: 'ws1', text: 'Once', client: 'claude-code', access: 'edits' }
   const first = await client.request('send', args, 'same-id')
   const again = await client.request('send', args, 'same-id')
   assert.deepEqual(again, first)
   assert.equal(host.store.listConversations('ws1').length, 1)
   await assert.rejects(client.request('send', { ...args, access: 'full' }), error => error.code === 'ceiling')
-  await assert.rejects(client.request('send', { ...args, client: 'copilot-cli', access: 'ask' }), error => error.code === 'ceiling')
+  await assert.rejects(client.request('send', { ...args, client: 'copilot-cli', access: 'confirm' }), error => error.code === 'ceiling')
   await assert.rejects(client.request('send', { ...args, workspaceId: 'ws2' }), error => error.code === 'forbidden')
 })
 
 test('after a lost connection the phone reconnects and catches up from its cursor', async t => {
   const host = await startHost(t)
   const { client } = await pairedClient(t, host)
-  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Work', mode: 'build', client: 'claude-code', access: 'edits' })
+  const { conversationId, turnId } = await client.request('send', { workspaceId: 'ws1', text: 'Work', client: 'claude-code', access: 'edits' })
   let view
   client.followConversation('ws1', conversationId, next => { view = next })
   await host.worker.drain()

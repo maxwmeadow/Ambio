@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- A turn sent with /plan is now recorded as a plan turn everywhere, the
+  desktop, the phone and the agents' history, instead of through the old
+  Ask, Propose and Build modes. Turns saved before this update are not
+  shown as plans.
 - An agent that asks for permission or asks you a question now waits until you
   answer, instead of taking no answer as a no after two minutes. Stopping the
   turn still ends the wait.

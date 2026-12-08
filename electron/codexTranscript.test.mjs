@@ -152,7 +152,7 @@ setTimeout(() => {
   const runner = new DeliveryRunner(path.join(root, 'runs'), testSpawn)
   const started = await runner.start({
     workspaceId: 'ws', messageId: 'turn', hostId: 'codex', rootPath: root, revision: 'initial', prompt: 'Map it',
-    launcher: { command: process.execPath, args: [] }, args: [agent], threadId: 'thread', mode: 'propose', driver: agentDriver('codex'),
+    launcher: { command: process.execPath, args: [] }, args: [agent], threadId: 'thread', readOnly: true, driver: agentDriver('codex'),
   })
   const run = await settled(runner, 'ws', started.key)
   assert.equal(run.state, 'completed', run.detail)

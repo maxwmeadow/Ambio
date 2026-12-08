@@ -90,10 +90,9 @@ type CanvasMessage struct {
 	// ThreadID groups conversation turns: the first turn's ID, or chat:<native
 	// session> for the work orders of a built-in conversation's turns.
 	ThreadID string `json:"threadId"`
-	// Mode is "build" for an ordinary turn and "propose" for one sent with
-	// /plan (DECISIONS 2026-11-23); "ask" is only on turns from before then,
-	// and on Codex's /review. Empty on messages from before turns carried it.
-	Mode string `json:"mode"`
+	// Plan marks a turn sent with /plan: the agent plans without changing
+	// files (DECISIONS 2026-11-23).
+	Plan bool `json:"plan"`
 	// TargetHost limits an open turn to sessions of one host (the one the
 	// user told to watch); empty means any watching session may take it.
 	TargetHost         string  `json:"targetHost,omitempty"`
@@ -858,7 +857,7 @@ func EnqueueCanvasMessage(db *sql.DB, m *CanvasMessage) error {
 	if m.ThreadID != m.ID {
 		// Native conversations live in Electron, so their first Build has no
 		// inbox turn yet. Only addressed Builds can start that reserved thread.
-		nativeBuild := m.DeliveryMode == "addressed" && m.Mode == "build" &&
+		nativeBuild := m.DeliveryMode == "addressed" && !m.Plan &&
 			strings.HasPrefix(m.ThreadID, "chat:") && strings.TrimSpace(strings.TrimPrefix(m.ThreadID, "chat:")) != ""
 		// Other turns can only continue an existing workspace conversation.
 		var known int
@@ -873,10 +872,10 @@ func EnqueueCanvasMessage(db *sql.DB, m *CanvasMessage) error {
 	m.CreatedAt = time.Now().UnixMilli()
 	result, err := db.Exec(`
 		INSERT INTO canvas_outbox (id, workspace_id, sheet_id, note, selection,
-		                           change_summary, sheet_context, build_spec, delivery_mode, thread_id, mode, target_host, status, created_at)
+		                           change_summary, sheet_context, build_spec, delivery_mode, thread_id, plan, target_host, status, created_at)
 		VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO NOTHING`,
 		m.ID, m.WorkspaceID, m.SheetID, m.Note, m.Selection, m.ChangeSummary, m.SheetContext, m.BuildSpec, m.DeliveryMode,
-		m.ThreadID, m.Mode, m.TargetHost, m.Status, m.CreatedAt)
+		m.ThreadID, m.Plan, m.TargetHost, m.Status, m.CreatedAt)
 	if err != nil {
 		return err
 	}
@@ -890,7 +889,7 @@ func EnqueueCanvasMessage(db *sql.DB, m *CanvasMessage) error {
 			return err
 		}
 		sameSheet := existing != nil && ((existing.SheetID == nil && m.SheetID == nil) || (existing.SheetID != nil && m.SheetID != nil && *existing.SheetID == *m.SheetID))
-		if existing == nil || existing.WorkspaceID != m.WorkspaceID || existing.Note != m.Note || existing.Selection != m.Selection || existing.DeliveryMode != m.DeliveryMode || existing.ThreadID != m.ThreadID || existing.Mode != m.Mode || !sameSheet {
+		if existing == nil || existing.WorkspaceID != m.WorkspaceID || existing.Note != m.Note || existing.Selection != m.Selection || existing.DeliveryMode != m.DeliveryMode || existing.ThreadID != m.ThreadID || existing.Plan != m.Plan || !sameSheet {
 			return ErrInboxConflict
 		}
 		*m = *existing
@@ -937,7 +936,7 @@ func DrainCanvasMessages(d *sql.DB, workspaceID, deliveredTo string) ([]CanvasMe
 
 func listCanvasMessages(db *sql.DB, workspaceID, status string) ([]CanvasMessage, error) {
 	rows, err := db.Query(`
-		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, mode, target_host, status,
+		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, plan, target_host, status,
 		       delivered_to, answer_annotation_id, created_at, delivered_at, answered_at
 		FROM canvas_outbox WHERE workspace_id=? AND status=? ORDER BY created_at`,
 		workspaceID, status)
@@ -949,7 +948,7 @@ func listCanvasMessages(db *sql.DB, workspaceID, status string) ([]CanvasMessage
 	for rows.Next() {
 		var m CanvasMessage
 		if err := rows.Scan(&m.ID, &m.WorkspaceID, &m.SheetID, &m.Note, &m.Selection,
-			&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Mode, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
+			&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Plan, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
 			&m.CreatedAt, &m.DeliveredAt, &m.AnsweredAt); err != nil {
 			return nil, err
 		}
@@ -963,7 +962,7 @@ func listCanvasMessages(db *sql.DB, workspaceID, status string) ([]CanvasMessage
 // history to decide whether an architectural claim was expected or drift.
 func GetCanvasMessages(db *sql.DB, workspaceID string) ([]CanvasMessage, error) {
 	rows, err := db.Query(`
-		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, mode, target_host, status,
+		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, plan, target_host, status,
 		       delivered_to, answer_annotation_id, created_at, delivered_at, answered_at
 		FROM canvas_outbox WHERE workspace_id=? ORDER BY created_at`,
 		workspaceID)
@@ -975,7 +974,7 @@ func GetCanvasMessages(db *sql.DB, workspaceID string) ([]CanvasMessage, error) 
 	for rows.Next() {
 		var m CanvasMessage
 		if err := rows.Scan(&m.ID, &m.WorkspaceID, &m.SheetID, &m.Note, &m.Selection,
-			&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Mode, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
+			&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Plan, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
 			&m.CreatedAt, &m.DeliveredAt, &m.AnsweredAt); err != nil {
 			return nil, err
 		}
@@ -995,7 +994,7 @@ func AnswerCanvasMessage(db *sql.DB, msgID, annotationID string) error {
 // GetCanvasMessage fetches one message by id.
 func GetCanvasMessage(db *sql.DB, id string) (*CanvasMessage, error) {
 	rows, err := db.Query(`
-		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, mode, target_host, status,
+		SELECT id, workspace_id, sheet_id, note, selection, change_summary, sheet_context, build_spec, delivery_mode, thread_id, plan, target_host, status,
 		       delivered_to, answer_annotation_id, created_at, delivered_at, answered_at
 		FROM canvas_outbox WHERE id=?`, id)
 	if err != nil {
@@ -1007,7 +1006,7 @@ func GetCanvasMessage(db *sql.DB, id string) (*CanvasMessage, error) {
 	}
 	var m CanvasMessage
 	if err := rows.Scan(&m.ID, &m.WorkspaceID, &m.SheetID, &m.Note, &m.Selection,
-		&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Mode, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
+		&m.ChangeSummary, &m.SheetContext, &m.BuildSpec, &m.DeliveryMode, &m.ThreadID, &m.Plan, &m.TargetHost, &m.Status, &m.DeliveredTo, &m.AnswerAnnotationID,
 		&m.CreatedAt, &m.DeliveredAt, &m.AnsweredAt); err != nil {
 		return nil, err
 	}

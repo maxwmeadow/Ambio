@@ -38,7 +38,7 @@ function setup(t, { file = ':memory:', handlers = {}, replayWindow } = {}) {
   return { store, service, worker, calls }
 }
 
-const send = (overrides = {}) => ({ op: 'send', workspaceId: 'ws1', text: 'Fix the login bug', mode: 'build', client: 'claude-code', effective: 'edits', ...overrides })
+const send = (overrides = {}) => ({ op: 'send', workspaceId: 'ws1', text: 'Fix the login bug', client: 'claude-code', effective: 'edits', ...overrides })
 
 test('a send starts a conversation and its effects carry the turn to running', async t => {
   const { service, worker, calls } = setup(t)

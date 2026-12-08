@@ -17,7 +17,7 @@ func mappingFixture(t *testing.T) *sql.DB {
 	for _, id := range []string{"a.go", "b.go"} {
 		must(t, UpsertFile(d, File{ID: id, RootID: "root", Path: id, RelPath: id, Language: "go"}))
 	}
-	must(t, EnqueueCanvasMessage(d, &CanvasMessage{ID: "request", WorkspaceID: "ws", Mode: "propose", DeliveryMode: "addressed", Note: "Map the project"}))
+	must(t, EnqueueCanvasMessage(d, &CanvasMessage{ID: "request", WorkspaceID: "ws", Plan: true, DeliveryMode: "addressed", Note: "Map the project"}))
 	_, err = StartMappingAttempt(d, "ws", "root", "map", "request", "hash")
 	must(t, err)
 	_, err = AddArchitectureProposalDraftChunk(d, "map", "ws", "first", []DraftSystem{{SystemKey: "a", Name: "A", Files: []string{"a.go"}}})

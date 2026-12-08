@@ -30,8 +30,6 @@ export function principalKey(principal: Principal): string {
 /** What a route will actually be able to do, whatever its access label says (plan §7.7). */
 export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'
 
-export type TurnMode = 'propose' | 'build' | 'ask'
-
 export interface TurnItem {
   id: string
   kind: 'text' | 'thinking' | 'tool' | 'error' | 'sent'
@@ -95,7 +93,8 @@ export type ConversationChange =
   | { kind: 'conversation.updated'; patch: Partial<Omit<ConversationSummary, 'id' | 'workspaceId'>> }
   | {
     kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
-    request: { text: string; mode: TurnMode }
+    /** plan: sent with /plan, so the agent plans without changing files. */
+    request: { text: string; plan: boolean }
     route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
     effective: EffectiveCapability; where?: 'here' | 'worktree'
   }

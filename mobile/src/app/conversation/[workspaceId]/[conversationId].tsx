@@ -1,14 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
+import { useRef, useState } from 'react'
 import { Stack, useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, TextInput, View, type ScrollViewInstance } from 'react-native'
-import type { TurnMode } from '@shared/remote/changes.ts'
 import { useConnection, useConversation, useRequest } from '../../../remote/connection'
 import { AttentionCard } from '../../../ui/AttentionCard'
 import { Button } from '../../../ui/Button'
 import { ConnectionBanner } from '../../../ui/ConnectionBanner'
-import { Segmented } from '../../../ui/Segmented'
 import { TurnView } from '../../../ui/TurnView'
-import { MODES } from '../../../ui/choices'
 import { usePalette } from '../../../ui/theme'
 
 /** One conversation, live: its turns, what the agent waits on, Stop, and the next message. */
@@ -19,11 +16,9 @@ export default function Conversation() {
   const { run, busy, error } = useRequest()
   const palette = usePalette()
   const [text, setText] = useState('')
-  const [mode, setMode] = useState<TurnMode>('build')
   const scroll = useRef<ScrollViewInstance>(null)
   const turns = state?.turns ?? []
   const last = turns.at(-1)
-  useEffect(() => { if (last) setMode(last.request.mode) }, [last?.id])
 
   if (!state) {
     return <View style={styles.center}><ConnectionBanner status={status} stale={stale} />{status.kind === 'online' && <ActivityIndicator />}</View>
@@ -35,7 +30,7 @@ export default function Conversation() {
 
   const followUp = async () => {
     const result = await run('send', {
-      workspaceId, conversationId, text: text.trim(), mode, client: state.summary.client,
+      workspaceId, conversationId, text: text.trim(), client: state.summary.client,
       ...(last?.access ? { access: last.access } : {}),
     })
     if (result) setText('')
@@ -59,7 +54,6 @@ export default function Conversation() {
           <Button label={state.summary.status === 'stopping' ? 'Stopping…' : 'Stop'} kind="danger" disabled={!online || !canConverse || busy || state.summary.status === 'stopping'}
             onPress={() => { void run('stop', { conversationId }) }} />
         ) : canConverse ? <>
-          <Segmented label="Kind of turn" value={mode} options={MODES} onChange={setMode} />
           <View style={styles.row}>
             <TextInput multiline placeholder="Reply" placeholderTextColor={palette.muted} value={text} onChangeText={setText}
               style={[styles.input, { color: palette.ink, borderColor: palette.line, backgroundColor: palette.surface }]} />

@@ -148,7 +148,7 @@ async function main() {
 
     const buildId = crypto.randomUUID()
     await api(apiBase, '/api/canvas/send', {
-      id: buildId, workspaceId, sheetId: loyaltySheetId, deliveryMode: 'addressed', mode: 'build', selection: '[]',
+      id: buildId, workspaceId, sheetId: loyaltySheetId, deliveryMode: 'addressed', selection: '[]',
       note: 'Build the Loyalty points sheet: award a point per dollar when an order is placed, and tell us when a free drink is ready.',
     })
 
@@ -192,7 +192,7 @@ async function main() {
     step('asking the agent a question')
     const askId = crypto.randomUUID()
     await api(apiBase, '/api/canvas/send', {
-      id: askId, workspaceId, deliveryMode: 'addressed', mode: 'ask', selection: '[]',
+      id: askId, workspaceId, deliveryMode: 'addressed', selection: '[]',
       note: 'How does checkout work, from the request to the receipt?',
     })
     await post('/api/canvas/reply', {

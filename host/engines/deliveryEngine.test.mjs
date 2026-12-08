@@ -7,7 +7,7 @@ import { DeliveryEngine, deskRequestHash } from './deliveryEngine.ts'
 
 const desktop = { kind: 'desktop' }
 const phone = { kind: 'device', deviceId: 'dev1', name: "Max's iPhone" }
-const send = (overrides = {}) => ({ op: 'send', workspaceId: 'ws1', text: 'Fix the login bug', mode: 'build', client: 'claude-code', effective: 'edits', ...overrides })
+const send = (overrides = {}) => ({ op: 'send', workspaceId: 'ws1', text: 'Fix the login bug', client: 'claude-code', effective: 'edits', ...overrides })
 
 /** archd, the delivery runner and main's deliver, in memory. */
 function fakes() {
@@ -72,11 +72,18 @@ test('a host turn is saved as a canvas message on its conversation and started t
   const message = messages.get(turnId)
   assert.equal(message.threadId, conversationId)
   assert.equal(message.note, 'Fix the login bug')
-  assert.equal(message.mode, 'build')
+  assert.equal(message.plan, false)
   assert.equal(message.deliveryMode, 'addressed')
   const delivered = calls.find(call => call[0] === 'deliver')[2]
   assert.deepEqual(delivered, { workspaceId: 'ws1', messageId: turnId, hostId: 'claude-code', model: 'opus', access: 'edits' })
   assert.equal(store.summary(conversationId).status, 'running')
+})
+
+test('a turn sent with /plan reaches archd as a plan turn', async t => {
+  const { service, worker, messages } = setup(t)
+  const { turnId } = service.execute(phone, 'r1', send({ plan: true })).result
+  await worker.drain()
+  assert.equal(messages.get(turnId).plan, true)
 })
 
 test('what the agent does becomes turn items, and its end ends the turn with the answer', async t => {

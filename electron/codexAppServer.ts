@@ -36,16 +36,16 @@ function qualifiedControls(userAgent: string): boolean {
   return !pre
 }
 export function codexAccessLevels(userAgent: string): AgentAccess[] {
-  return qualifiedControls(userAgent) ? ['ask', 'auto', 'full'] : ['ask', 'full']
+  return qualifiedControls(userAgent) ? ['confirm', 'auto', 'full'] : ['confirm', 'full']
 }
 
-export function codexAppServerPolicy(mode: DriverTurn['mode'], approval: CodexAppServerTurn['approval'], platform: NodeJS.Platform = process.platform, reviewer: CodexAppServerTurn['reviewer'] = 'user', userAgent = '') {
+export function codexAppServerPolicy(readOnly: boolean, approval: CodexAppServerTurn['approval'], platform: NodeJS.Platform = process.platform, reviewer: CodexAppServerTurn['reviewer'] = 'user', userAgent = '') {
   const ask = approval === 'on-request'
   if (ask && (platform === 'win32' || reviewer === 'auto_review') && !qualifiedControls(userAgent)) {
     throw new Error('This Codex version has not been qualified for the selected access level. Update to a qualified CLI; access was not widened.')
   }
   return {
-    sandbox: ask ? mode === 'build' ? 'workspace-write' : 'read-only' : codexSandbox(mode, platform),
+    sandbox: ask ? readOnly ? 'read-only' : 'workspace-write' : codexSandbox(readOnly, platform),
     approvalPolicy: approval ?? 'never',
     ...(ask ? { approvalsReviewer: reviewer } : {}),
     // The default elevated helper fails on the qualified Windows installation.
@@ -73,7 +73,7 @@ export function codexEffort(model: any): Pick<ModelOption, 'thinkingLevels' | 'd
 export interface CodexAppServerTurn {
   cwd: string
   prompt: string
-  mode: DriverTurn['mode']
+  readOnly: DriverTurn['readOnly']
   resume?: string
   model?: string
   /** A reasoning effort the model advertises; unset keeps the thread's own. */
@@ -182,12 +182,12 @@ export class CodexAppServer {
 
   async run(): Promise<{ stopReason: string; resumed: boolean }> {
     await this.initialize()
-    const policy = codexAppServerPolicy(this.turn.mode, this.turn.approval, process.platform, this.turn.reviewer, this.userAgent)
+    const policy = codexAppServerPolicy(this.turn.readOnly, this.turn.approval, process.platform, this.turn.reviewer, this.userAgent)
     const setup = { cwd: this.turn.cwd, ...policy, ...(this.turn.model ? { model: this.turn.model } : {}) }
     // Never silently replace a missing thread: the caller must decide whether to start fresh.
     const result = await this.request(this.turn.resume ? 'thread/resume' : 'thread/start', { ...setup, ...(this.turn.resume ? { threadId: this.turn.resume } : {}) }, 120000)
     if (!result.thread?.id) throw new Error('Codex returned no thread identity. Update Codex or select exec for a new conversation.')
-    if (this.turn.approval === 'on-request' && (result.approvalPolicy !== 'on-request' || result.approvalsReviewer !== (this.turn.reviewer ?? 'user') || result.sandbox?.type !== (this.turn.mode === 'build' ? 'workspaceWrite' : 'readOnly'))) {
+    if (this.turn.approval === 'on-request' && (result.approvalPolicy !== 'on-request' || result.approvalsReviewer !== (this.turn.reviewer ?? 'user') || result.sandbox?.type !== (this.turn.readOnly ? 'readOnly' : 'workspaceWrite'))) {
       throw new Error('Codex did not confirm the requested sandbox and approval reviewer. No prompt was sent and access was not widened.')
     }
     this.threadId = result.thread.id
@@ -428,7 +428,7 @@ export class CodexAppServer {
     if (method === 'item/commandExecution/requestApproval' || method === 'item/fileChange/requestApproval') {
       if (!owns) { reply({ decision: 'decline' }); return }
       const file = method.includes('fileChange')
-      if (file && this.turn.mode !== 'build') { reply({ decision: 'decline' }); return }
+      if (file && this.turn.readOnly) { reply({ decision: 'decline' }); return }
       const controller = new AbortController()
       if (this.approvals.has(id)) return
       this.approvals.set(id, controller)

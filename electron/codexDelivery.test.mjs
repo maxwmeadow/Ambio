@@ -25,7 +25,7 @@ function fixture(t, mode) {
     return spawn(command, args, { ...options, env })
   })
   t.after(async () => { await runner.stopAll(); fs.rmSync(root, { recursive: true, force: true }) })
-  return { root, directory, runner, input: { workspaceId: 'ws', messageId: 'message', hostId: 'codex', threadId: 'conversation', rootPath: root, revision: 'initial', launcher: { command: process.execPath, args: [] }, args: [peer], prompt: 'Claim this exact request', mode: 'build', codex: {}, codexTransport: 'app-server' }, captured: () => JSON.parse(fs.readFileSync(path.join(root, 'captured-codex.json'), 'utf8')) }
+  return { root, directory, runner, input: { workspaceId: 'ws', messageId: 'message', hostId: 'codex', threadId: 'conversation', rootPath: root, revision: 'initial', launcher: { command: process.execPath, args: [] }, args: [peer], prompt: 'Claim this exact request', readOnly: false, codex: {}, codexTransport: 'app-server' }, captured: () => JSON.parse(fs.readFileSync(path.join(root, 'captured-codex.json'), 'utf8')) }
 }
 
 test('native receipts, output snapshots, usage, steering and graceful Stop survive process boundaries', async t => {
@@ -63,7 +63,7 @@ test('native failure with exit zero stays failed and never runs a fallback', asy
 
 test('native reviewer output is handed back through a normal Ambio turn', async t => {
   const f = fixture(t)
-  const run = await f.runner.start({ ...f.input, mode: 'ask', codex: { review: true } })
+  const run = await f.runner.start({ ...f.input, readOnly: true, codex: { review: true } })
   await wait(f.runner, run.key, run => run.state === 'completed')
   assert.equal(f.captured().review.target.type, 'uncommittedChanges')
   assert.match(f.captured().prompt, /Fixture native review found no issues/)

@@ -142,7 +142,7 @@ async function openBuildConversation(): Promise<ShownDemo> {
   if (useSheetStore.getState().workspaceId !== workspaceId) await useSheetStore.getState().fetchSheets(workspaceId)
   await refreshInbox(workspaceId)
   if (workspaceId !== workspace()) return { undo: nothing, missing: true }
-  const message = useSheetStore.getState().messages.find(item => item.mode === 'build' && item.sentSheetName === TUTORIAL_SHEETS.built)
+  const message = useSheetStore.getState().messages.find(item => !item.plan && item.sentSheetName === TUTORIAL_SHEETS.built)
   if (!message) return { undo: nothing, missing: true }
   const undoSheets = await showOnly(workspaceId, null)
   emitCommand('agent.message')

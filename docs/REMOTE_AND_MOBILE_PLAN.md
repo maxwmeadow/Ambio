@@ -1513,7 +1513,7 @@ export type TurnItem = {
 
 export type ConversationChange =
   | { kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
-      request: { text: string; mode: 'propose' | 'build' | 'ask'; attachments: AttachmentRef[] }
+      request: { text: string; plan: boolean; attachments: AttachmentRef[] }
       route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
       effective: EffectiveCapability; where?: 'here' | 'worktree' }
   | { kind: 'item.settled'; turnId: string; item: TurnItem }           // created or updated; replaces by id

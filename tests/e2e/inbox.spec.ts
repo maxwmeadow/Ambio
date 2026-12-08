@@ -126,7 +126,7 @@ test('what an agent outside Ambio does shows in Message agent: a turn it took, a
     const call = (id: number, ts: number, extra: Record<string, unknown>) => ({ id, workspaceId: 'demo', ts, tool: 'get_architecture', kind: 'read', summary: 'overview', targets: [], durationMs: 3, status: 'ok', ...extra })
     // Cursor took a handoff and answered; Codex, in a terminal, used Ambio with no conversation.
     const message = { id: 'outside-1', workspaceId: 'demo', sheetId: null, note: 'How is the canvas drawn?', selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-      status: 'answered', mode: 'ask', threadId: 'outside-1', createdAt: now - 600_000, deliveredTo: null, answerAnnotationId: null,
+      status: 'answered', threadId: 'outside-1', createdAt: now - 600_000, deliveredTo: null, answerAnnotationId: null,
       reply: { agent: 'cursor', body: 'The canvas is drawn by **Canvas Renderer**.', createdAt: now - 400_000 },
       sessions: [{ id: 'sess-cursor', workspaceId: 'demo', agent: 'cursor', goal: 'Explain the canvas', notes: [], focusSystemIds: [], focusFileIds: [], startedAt: now - 590_000, endedAt: now - 400_000 }] }
     const actions = [

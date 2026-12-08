@@ -58,7 +58,7 @@ const BRANCH_MAPS = (fixture: Fixture) => ({
 const now = Date.now()
 const turn = (id: string, fields: Record<string, unknown>) => ({
   id, workspaceId: 'demo', sheetId: null, selection: '[]', changeSummary: '', sheetContext: '', buildSpec: '',
-  mode: 'build', threadId: id, deliveredTo: null, answerAnnotationId: null, ...fields,
+  threadId: id, deliveredTo: null, answerAnnotationId: null, ...fields,
 })
 // Three conversations: Codex finished in its worktree with a reply waiting,
 // one works on main, and one waits for the person to approve something.

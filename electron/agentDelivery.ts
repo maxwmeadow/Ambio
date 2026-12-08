@@ -7,7 +7,7 @@ import { StringDecoder } from 'node:string_decoder'
 import { detectEditors } from './fileAccess.ts'
 import { processStartIdentity, resolveNodeCommand } from './platformPaths.ts'
 import { CLI_CLIENTS, MAPPING_DRAFT_GUIDANCE, currentClientId, type AgentAccess, type DeliveryEvent, type DeliveryHost, type DeliveryRun } from '../src/shared/agentDelivery.ts'
-import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan, type TurnMode } from './agentDrivers.ts'
+import { ANTIGRAVITY_CLI_ENV, DRIVER_CLI_NAMES, PROSE_MAX, agentDriver, prose, type AgentDriver, type DriverOutput, type DriverPlan } from './agentDrivers.ts'
 import { AcpClient, type AcpOutcome, type AcpTurn } from './acpClient.ts'
 import { antigravityAcpSignInRequired, antigravityPrintSignInRequired, antigravitySignInError } from './antigravitySignIn.ts'
 import { terminateAgentProcess } from './agentProcess.ts'
@@ -240,15 +240,15 @@ export function selectedDeliveryCli(hostId: string, file: string, platform = pro
 }
 
 /** How one turn is started in a host: its arguments, stdin and session. */
-export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
+export function deliveryPlan(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess; attachments?: Attachment[]; command?: CommandCall; tools?: DeliveryLauncher; team?: { url: string; token: string } } = {}): DriverPlan {
   const driver = agentDriver(hostId)
   if (!driver) throw new Error('This host has no direct delivery route.')
-  return driver.plan({ hostId, mcp, workspaceId, prompt, mode: turn.mode ?? 'build', resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
+  return driver.plan({ hostId, mcp, workspaceId, prompt, readOnly: !!turn.readOnly, resume: turn.resume, messageId: turn.messageId, cwd: turn.cwd, model: turn.model, effort: turn.effort, mapping: turn.mapping, access: turn.access, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}), ...(turn.command ? { command: turn.command } : {}), ...(turn.tools ? { tools: turn.tools } : {}),
     // A team's lead: its Ambio server offers the team tool (AGENT_TEAMS_PLAN §7.2).
     ...(turn.team ? { team: turn.team } : {}) })
 }
 
-export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { mode?: TurnMode; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
+export function deliveryArguments(hostId: string, mcp: DeliveryLauncher, workspaceId: string, prompt: string, turn: { readOnly?: boolean; resume?: string; messageId?: string; cwd?: string; model?: string; effort?: string; mapping?: MappingBinding; access?: AgentAccess } = {}): string[] {
   return deliveryPlan(hostId, mcp, workspaceId, prompt, turn).args
 }
 
@@ -256,8 +256,10 @@ export interface RunInput {
   codex?: Pick<CodexAppServerTurn, 'resume' | 'model' | 'effort' | 'approval' | 'reviewer' | 'review' | 'images' | 'skill'>
   codexTransport?: DeliveryRun['codexTransport']
   workspaceId: string; messageId: string; hostId: string; rootPath: string; revision: string; launcher: DeliveryLauncher; args: string[]; prompt: string
-  /** The conversation and kind of turn, when the request carries them. */
-  threadId?: string; mode?: TurnMode
+  /** The conversation, when the request carries one. */
+  threadId?: string
+  /** The agent may not change files (DriverTurn.readOnly). */
+  readOnly?: boolean
   /** Reads the host's output for its session and what it is doing. */
   driver?: AgentDriver
   /** The session Ambio named for this run, or the one it continues. */
@@ -534,7 +536,7 @@ export class DeliveryRunner {
       ...(input.codexTransport ? { codexTransport: input.codexTransport } : {}),
       ...(input.codex ? { codexApproval: input.codex.approval ?? 'never', canSteer: false } : {}),
       key, workspaceId: input.workspaceId, messageId: input.messageId, revision: input.revision, hostId: input.hostId, rootPath, state: 'starting', detail: 'Starting agent…', logPath: join(this.directory, `${key}.log`), startedAt: Date.now(),
-      ...(input.threadId ? { threadId: input.threadId } : {}), ...(input.mode ? { mode: input.mode } : {}),
+      ...(input.threadId ? { threadId: input.threadId } : {}),
       ...(input.sessionId ? { sessionId: input.sessionId } : {}), ...(input.resumed ? { resumed: true } : {}),
       ...(input.mapping ? { mappingAttemptId: input.mapping.attempt.id } : {}),
       ...(input.transport ? { transport: input.transport } : {}),
@@ -567,7 +569,7 @@ export class DeliveryRunner {
   private launch(input: RunInput, run: DeliveryRun, attempt: { args: string[]; stdin?: string; sdk?: ClaudeSdkPlan; resumed: boolean; acp?: boolean }, settle: () => void, fail: (error: Error) => void): void {
     const key = run.key
     const rootPath = run.rootPath
-    const mode = input.mode ?? 'build'
+    const readOnly = !!input.readOnly
     const env = deliveryLauncherEnvironment(input.launcher, { ...process.env, AMBIO_WORKSPACE_ID: input.workspaceId, AMBIO_AGENT_HOST: input.hostId })
     if (input.mapping) Object.assign(env, { AMBIO_MAPPING_ATTEMPT: input.mapping.attempt.id, AMBIO_API_TOKEN: input.mapping.token })
     const launchFailed = (error: unknown) => {
@@ -717,7 +719,7 @@ export class DeliveryRunner {
       let acpError: string | undefined
       let startupError: string | undefined
       const protocolTurn = {
-        cwd: rootPath, prompt: input.prompt, mode,
+        cwd: rootPath, prompt: input.prompt, readOnly,
         send: (line: string) => {
           if (startupError) return
           try { child.stdin?.write(`${line}\n`) } catch { /* close reports the failure */ }
@@ -876,7 +878,7 @@ export class DeliveryRunner {
           const said = classifyFailure(line)
           if (said?.class === 'usage_limit') noteFailure(said)
           let output: DriverOutput | undefined
-          try { output = input.driver?.readError?.(line, mode) } catch { continue }
+          try { output = input.driver?.readError?.(line, readOnly) } catch { continue }
           if (!output) continue
           if (output.startupError) {
             startupError = output.startupError
@@ -1120,7 +1122,7 @@ export class DeliveryRunner {
       return { askPermission }
     }
     try {
-      input.driver?.preflight?.(mode, env, process.platform)
+      input.driver?.preflight?.(readOnly, env, process.platform)
       const startProtocol = input.driver?.startProtocol
       if (!attempt.sdk || !startProtocol) {
         attach(spawnChild(attempt.args, env), env)

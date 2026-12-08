@@ -11,7 +11,7 @@ import (
 // and today's features work on it. The fixtures were written by the older
 // versions' own code (testdata/schemagen).
 func TestMapsFromEarlierSchemasUpgrade(t *testing.T) {
-	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql", "schema-v20.sql", "schema-v21.sql"} {
+	for _, fixture := range []string{"schema-v0.sql", "schema-v1.sql", "schema-v2.sql", "schema-v4.sql", "schema-v5.sql", "schema-v6.sql", "schema-v7.sql", "schema-v8.sql", "schema-v9.sql", "schema-v10.sql", "schema-v11.sql", "schema-v12.sql", "schema-v13.sql", "schema-v14.sql", "schema-v15.sql", "schema-v15-hosts.sql", "schema-v17.sql", "schema-v18.sql", "schema-v19.sql", "schema-v20.sql", "schema-v21.sql", "schema-v22.sql"} {
 		t.Run(fixture, func(t *testing.T) {
 			dir := t.TempDir()
 			script, err := os.ReadFile(filepath.Join("testdata", fixture))
@@ -230,5 +230,36 @@ func TestUpgradeRetiresGuessesInSavedBranchMaps(t *testing.T) {
 	must(t, err)
 	if len(state.Pending) != 0 {
 		t.Fatalf("pending assignment would restore a guess: %#v", state.Pending)
+	}
+}
+
+func TestUpgradeTurnsProposeModeIntoPlanFlag(t *testing.T) {
+	dir := t.TempDir()
+	fixture, err := os.ReadFile(filepath.Join("testdata", "schema-v22.sql"))
+	must(t, err)
+	raw, err := sql.Open("sqlite3", filepath.Join(dir, "ambio.db"))
+	must(t, err)
+	_, err = raw.Exec(string(fixture))
+	must(t, err)
+	_, err = raw.Exec(`INSERT INTO canvas_outbox(id,workspace_id,note,status,created_at,thread_id,mode) VALUES
+		('planned','ws','Plan it','queued',1,'planned','propose'),
+		('asked','ws','Old question','queued',2,'asked','ask')`)
+	must(t, err)
+	must(t, raw.Close())
+
+	database, err := Open(dir)
+	must(t, err)
+	defer database.Close()
+	var modeColumns int
+	must(t, database.QueryRow(`SELECT count(*) FROM pragma_table_info('canvas_outbox') WHERE name='mode'`).Scan(&modeColumns))
+	if modeColumns != 0 {
+		t.Fatal("the mode column survived the upgrade")
+	}
+	for id, want := range map[string]bool{"planned": true, "asked": false, "order": false} {
+		message, err := GetCanvasMessage(database, id)
+		must(t, err)
+		if message.Plan != want {
+			t.Fatalf("%s plan = %v, want %v", id, message.Plan, want)
+		}
 	}
 }

@@ -4,8 +4,8 @@
  * A route not listed here is unqualified: it counts as full access, and a
  * device may start or answer it only with the full ceiling.
  */
-import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
-import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
+import type { AgentAccess } from '../agentDelivery.ts'
+import type { EffectiveCapability } from './changes.ts'
 
 export interface RouteCapabilities {
   client: string
@@ -33,9 +33,9 @@ export const ROUTES: readonly RouteCapabilities[] = [
   {
     client: 'claude-code',
     enforcesAccess: true,
-    // Ask me asks before edits and commands; Allow edits before commands; Auto
+    // Ask me (confirm) asks before edits and commands; Allow edits before commands; Auto
     // runs commands its own safety check allows; Full access asks for nothing.
-    levels: { ask: 'read-only', edits: 'edits', auto: 'commands', full: 'full' },
+    levels: { confirm: 'read-only', edits: 'edits', auto: 'commands', full: 'full' },
     unset: 'full',
     canSteer: true,
     canInterrupt: true,

@@ -43,7 +43,7 @@ function connect(t, cwd, args, options = {}) {
   const events = [], messages = []
   const env = { ...process.env }; delete env.ELECTRON_RUN_AS_NODE; delete env.NODE_TEST_CONTEXT
   const child = spawn(launcher.command, [...launcher.args, ...args], { cwd, env, windowsHide: true, shell: false, stdio: ['pipe', 'pipe', 'pipe'] })
-  const client = new CodexAppServer({ cwd, prompt: '', mode: 'build', send: line => child.stdin.write(`${line}\n`), onSession: () => {}, onEvent: event => events.push(event), ...options })
+  const client = new CodexAppServer({ cwd, prompt: '', readOnly: false, send: line => child.stdin.write(`${line}\n`), onSession: () => {}, onEvent: event => events.push(event), ...options })
   let pending = '', stderr = ''; const decoder = new StringDecoder('utf8')
   child.stdout.on('data', chunk => { pending += decoder.write(chunk); const lines = pending.split('\n'); pending = lines.pop() ?? ''; for (const line of lines) { try { messages.push(JSON.parse(line)) } catch {} client.receive(line) } })
   child.stderr.on('data', chunk => { stderr = (stderr + chunk.toString()).slice(-1000) })
@@ -67,7 +67,7 @@ test('installed Codex asks a structured question and receives the users answer o
   for (const deny of [false, true]) {
     let asked = 0
     const f = connect(t, cwd, ['app-server', '-c', 'mcp_servers={}', '-c', 'features.default_mode_request_user_input=true'], {
-      mode: 'ask', model: process.env.AMBIO_LIVE_CONVERSATION_MODEL || 'gpt-6-luna',
+      readOnly: true, model: process.env.AMBIO_LIVE_CONVERSATION_MODEL || 'gpt-6-luna',
       prompt: 'This is an interactive protocol test. Call request_user_input now with exactly one question: "Which marker should I report?" and choices ORCHID and AMBER. Wait for the actual answer. Do not use tools other than request_user_input, do not read or edit files, and do not guess the answer. After the answer, report it; if the user declines, report that they declined and stop.',
       approve: async question => {
         assert.equal(question.kind, 'question'); asked++
@@ -94,7 +94,7 @@ test('installed Codex questions wait on the real permission desk and are release
     delete process.env.ELECTRON_RUN_AS_NODE
     for (const decision of ['answer', 'deny']) {
       const messageId = `question-${decision}`
-      const run = await runner.start({ workspaceId: h.workspaceId, messageId, hostId: 'codex', rootPath: h.projectDir, revision: 'initial', launcher: findDeliveryCli('codex'), args: ['app-server', '-c', 'mcp_servers={}', '-c', 'features.default_mode_request_user_input=true'], mode: 'ask', codexTransport: 'app-server', codex: { model: process.env.AMBIO_LIVE_CONVERSATION_MODEL || 'gpt-6-luna' }, prompt: 'Call request_user_input exactly once with a question "Which marker?" and two choices ORCHID and AMBER. Wait for the answer. Do not call any other tools, or read or write files. Report the actual answer afterward; if there is no answer or the request fails, stop without guessing.' })
+      const run = await runner.start({ workspaceId: h.workspaceId, messageId, hostId: 'codex', rootPath: h.projectDir, revision: 'initial', launcher: findDeliveryCli('codex'), args: ['app-server', '-c', 'mcp_servers={}', '-c', 'features.default_mode_request_user_input=true'], readOnly: true, codexTransport: 'app-server', codex: { model: process.env.AMBIO_LIVE_CONVERSATION_MODEL || 'gpt-6-luna' }, prompt: 'Call request_user_input exactly once with a question "Which marker?" and two choices ORCHID and AMBER. Wait for the answer. Do not call any other tools, or read or write files. Report the actual answer afterward; if there is no answer or the request fails, stop without guessing.' })
       const requests = async () => (await (await harnessFetch(`${h.apiBase}/api/agent/permission?workspace=${h.workspaceId}`)).json()).requests
       let question
       for (let i = 0; i < 900; i++) {
@@ -125,7 +125,7 @@ test('installed Codex replaces inherited MCP for mapping and keeps it on ordinar
   fs.writeFileSync(peer, `const rl=require('node:readline').createInterface({input:process.stdin});rl.on('line',line=>{const m=JSON.parse(line);if(m.id===undefined)return;const result=m.method==='initialize'?{protocolVersion:'2024-11-05',capabilities:{tools:{}},serverInfo:{name:process.argv[2],version:'1'}}:m.method==='tools/list'?{tools:[]}:{};process.stdout.write(JSON.stringify({jsonrpc:'2.0',id:m.id,result})+'\\n')});`)
   const foreign = `mcp_servers={foreign={command=${JSON.stringify(process.execPath)},args=[${JSON.stringify(peer)},"foreign"]}}`
   for (const mapping of [false, true]) {
-    const turn = { hostId: 'codex', workspaceId: 'scratch', mode: 'build', cwd: root, prompt: '', mcp: { command: process.execPath, args: [peer, 'ambio'] }, ...(mapping ? { mapping: { attempt: { id: 'scratch-attempt' }, token: 'ambio-map.scratch-isolation-credential' }, messageId: 'mapping' } : {}) }
+    const turn = { hostId: 'codex', workspaceId: 'scratch', readOnly: false, cwd: root, prompt: '', mcp: { command: process.execPath, args: [peer, 'ambio'] }, ...(mapping ? { mapping: { attempt: { id: 'scratch-attempt' }, token: 'ambio-map.scratch-isolation-credential' }, messageId: 'mapping' } : {}) }
     const args = agentDriver('codex').appServerArgs(turn)
     const f = connect(t, root, [args[0], '-c', foreign, ...args.slice(1)])
     await f.client.initialize()
@@ -204,15 +204,15 @@ test('installed Codex submits a finite scoped mapping with only Ambio MCP enable
     delete process.env.ELECTRON_RUN_AS_NODE
     const post = (route, body) => harnessFetch(`${h.apiBase}${route}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ workspaceId: h.workspaceId, ...body }) })
     const id = 'native-mapping'
-    assert.equal((await post('/api/canvas/send', { id, mode: 'propose', deliveryMode: 'addressed', note: 'This is a mapping request. Map only.' })).status, 200)
+    assert.equal((await post('/api/canvas/send', { id, plan: true, deliveryMode: 'addressed', note: 'This is a mapping request. Map only.' })).status, 200)
     const made = await post('/api/mapping-attempts', { messageId: id }); assert.equal(made.status, 200)
     const mapping = await made.json()
     const mcp = { command: process.execPath, args: [fileURLToPath(new URL('../ambio-mcp.ts', import.meta.url))] }
     const driver = agentDriver('codex'), model = process.env.AMBIO_LIVE_CONVERSATION_MODEL || 'gpt-6-luna'
     const prompt = `This is a finite onboarding mapping session for workspace ${h.workspaceId}. Call get_architecture to find the six fixture source files. Use edit_systems begin_session, add_chunk and commit_session to map Storage (all storage/*.py files) and API (all api/*.py files), with short responsibilities. Read only; do not edit files, draw sheets, start work sessions or reply to a work order. Use the scoped mapping tools, not local databases or HTTP. Committing is the final action and closes the session automatically.`
-    const args = driver.appServerArgs({ hostId: 'codex', workspaceId: h.workspaceId, mode: 'propose', cwd: h.projectDir, prompt, messageId: id, mapping, mcp, model })
+    const args = driver.appServerArgs({ hostId: 'codex', workspaceId: h.workspaceId, readOnly: true, cwd: h.projectDir, prompt, messageId: id, mapping, mcp, model })
     args.push('-c', `mcp_servers.ambio.env.AMBIO_API_URL=${JSON.stringify(h.apiBase)}`, '-c', `mcp_servers.ambio.env.AMBIO_ACTIVE_PROJECT=${JSON.stringify(h.activeProjectPath)}`)
-    const run = await runner.start({ workspaceId: h.workspaceId, messageId: id, hostId: 'codex', revision: 'initial', rootPath: h.projectDir, launcher: findDeliveryCli('codex'), args, prompt, mode: 'propose', driver, mapping, codexTransport: 'app-server', codex: { model } })
+    const run = await runner.start({ workspaceId: h.workspaceId, messageId: id, hostId: 'codex', revision: 'initial', rootPath: h.projectDir, launcher: findDeliveryCli('codex'), args, prompt, readOnly: true, driver, mapping, codexTransport: 'app-server', codex: { model } })
     let final
     for (let i = 0; i < 2400; i++) {
       final = runner.list(h.workspaceId).find(item => item.key === run.key)

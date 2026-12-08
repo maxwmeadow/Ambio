@@ -42,7 +42,7 @@ test('native mapping stops its real runtime at submit and cannot resume as ordin
     const made = await (await post('/api/mapping-attempts', {})).json()
     manager = new AgentChat({ directory: path.join(directory, 'chat'), binary: path.join(ROOT, 'out', 'agent', process.platform === 'win32' ? 'opencode.exe' : 'opencode'), providers, proxy: new ChatProviderProxy(providers), project: id => ({ id, rootPath: h.projectDir, name: 'Mapping fixture' }), mcp: () => ({ command: process.execPath, args: [path.join(ROOT, 'mcp', 'ambio-mcp.ts')] }), assertExternalIdle: () => {}, mappingCredentials: async (_workspace, id) => (await post(`/api/mapping-attempts/${id}/credentials`, {})).json() })
     const conversation = await manager.create(h.workspaceId, profile.id, undefined, made.attempt.id)
-    await manager.send({ conversationId: conversation.id, text: 'Map the fixture. Submit the architecture as your final action.', mode: 'propose' })
+    await manager.send({ conversationId: conversation.id, text: 'Map the fixture. Submit the architecture as your final action.', plan: true })
     let attempt
     for (let i = 0; i < 150; i++) {
       await manager.snapshot(conversation.id)
@@ -56,7 +56,7 @@ test('native mapping stops its real runtime at submit and cannot resume as ordin
       const tools = request.tools?.map(tool => tool.function?.name) ?? []
       assert.ok(!tools.includes('write') && !tools.includes('bash') && !tools.includes('ambio_start_work') && !tools.includes('ambio_edit_sheet'), tools.join(','))
     }
-    await assert.rejects(manager.send({ conversationId: conversation.id, text: 'Continue working', mode: 'propose' }), /single finite turn/)
+    await assert.rejects(manager.send({ conversationId: conversation.id, text: 'Continue working', plan: true }), /single finite turn/)
     const before = requests.length
     await manager.snapshot(conversation.id)
     await manager.snapshot(conversation.id)

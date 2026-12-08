@@ -150,7 +150,7 @@ test('setup keeps every client visible and locates, persists, rechecks and clear
     expect(target?.executableOverride).toBe(script)
     // Start the default App Server route through the remembered executable.
     await app.evaluate(() => {
-      const order = { id: 'discovery-order', workspaceId: 'demo', deliveryMode: 'addressed', status: 'queued', mode: 'ask', note: 'Explain the discovery fixture.' }
+      const order = { id: 'discovery-order', workspaceId: 'demo', deliveryMode: 'addressed', status: 'queued', note: 'Explain the discovery fixture.' }
       // Ambio holds the turn for the agent it runs (DECISIONS 2026-11-16).
       ;(globalThis as any).fetch = async (input: string) => {
         const url = new URL(String(input))

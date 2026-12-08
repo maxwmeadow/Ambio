@@ -6,9 +6,9 @@ import { createServer } from 'node:http'
 import test from 'node:test'
 import { ChatProviders, providerUrl } from './chatProviders.ts'
 import { ChatProviderProxy } from './chatProviderProxy.ts'
-import { chatAgentConfig, chatInstructionFiles, chatSystemPrompt, chatTitle, modelVariants, normalizeChatMessages } from './agentChat.ts'
+import { chatAgentConfig, chatAgentName, chatInstructionFiles, chatSystemPrompt, chatTitle, modelVariants, normalizeChatMessages } from './agentChat.ts'
 import { catalogThinking } from './chatgptAuth.ts'
-import { CHAT_MODES, chatContextWindow, chatModelOptions, chatThinking } from '../src/shared/agentChat.ts'
+import { chatContextWindow, chatModelOptions, chatThinking } from '../src/shared/agentChat.ts'
 
 const secure = { available: () => true, encrypt: value => Buffer.from(`encrypted:${value}`), decrypt: value => value.toString().slice(10) }
 const ephemeral = { available: () => false, encrypt: () => { throw Error('Unavailable') }, decrypt: () => { throw Error('Unavailable') } }
@@ -73,11 +73,11 @@ test('credential proxy redacts upstream credential echoes across stream chunks',
 })
 
 test('a /plan turn denies shell, edits, delegation and unknown tools; any other turn asks before changing anything', () => {
-  const plan = chatAgentConfig('propose').permission
+  const plan = chatAgentConfig(true).permission
   assert.equal(plan['*'], 'deny'); assert.equal(plan.read, 'allow'); assert.equal(plan.ambio_get_architecture, 'allow')
   assert.equal(plan.bash, undefined); assert.equal(plan.edit, undefined); assert.equal(plan.task, undefined)
   assert.equal(plan.ambio_edit_sheet, 'allow')
-  const build = chatAgentConfig('build').permission
+  const build = chatAgentConfig(false).permission
   assert.equal(build['*'], 'ask'); assert.equal(build.external_directory, 'deny'); assert.equal(build.task, 'deny')
   // Ambio opens and closes each turn's work session; agents never declare it.
   assert.equal(build.ambio_start_work, undefined); assert.equal(build.ambio_update_work, undefined)
@@ -86,16 +86,16 @@ test('a /plan turn denies shell, edits, delegation and unknown tools; any other 
   // Any turn may plan on the map, which changes no code.
   assert.equal(build.ambio_edit_sheet, 'allow'); assert.equal(build.ambio_edit_systems, 'allow')
   // There is no Ask agent any more, and neither prompt tells the agent what kind of work it is.
-  assert.deepEqual(CHAT_MODES, ['propose', 'build'])
-  assert.equal(chatAgentConfig('build').prompt, undefined)
-  assert.doesNotMatch(chatSystemPrompt('build'), /Implement only|read-only discussion|This is a/)
+  assert.deepEqual([chatAgentName(true), chatAgentName(false)], ['ambio-plan', 'ambio-build'])
+  assert.equal(chatAgentConfig(false).prompt, undefined)
+  assert.doesNotMatch(chatSystemPrompt(false), /Implement only|read-only discussion|This is a/)
 })
 
 test('chat agents keep the OpenCode coding prompt and carry the Ambio rules per message', () => {
-  for (const [mode, mapping] of [['propose'], ['build'], ['propose', true]]) assert.equal(chatAgentConfig(mode, mapping).prompt, undefined)
-  assert.match(chatSystemPrompt('propose'), /They asked for a plan first\. Do not modify files/)
-  assert.match(chatSystemPrompt('build'), /Do what the person asks, whether that is an answer, a plan or a change/)
-  assert.match(chatSystemPrompt('propose', true), /FINAL action/)
+  for (const [plan, mapping] of [[true], [false], [true, true]]) assert.equal(chatAgentConfig(plan, mapping).prompt, undefined)
+  assert.match(chatSystemPrompt(true), /They asked for a plan first\. Do not modify files/)
+  assert.match(chatSystemPrompt(false), /Do what the person asks, whether that is an answer, a plan or a change/)
+  assert.match(chatSystemPrompt(true, true), /FINAL action/)
 })
 
 test('the project instruction file is the first OpenCode would read, by absolute path', t => {
@@ -121,7 +121,7 @@ test('every Ambio tool the chat agents pre-allow is one the MCP server advertise
   const team = source.match(/const TEAM_TOOL = \{\n  name: '([^']+)',/)
   assert.ok(team, 'the team tool is defined')
   advertised.add(`ambio_${team[1]}`)
-  for (const mode of CHAT_MODES) for (const name of Object.keys(chatAgentConfig(mode).permission).filter(key => key.startsWith('ambio_'))) assert.ok(advertised.has(name), `${mode}: ${name} is not an advertised tool`)
+  for (const plan of [true, false]) for (const name of Object.keys(chatAgentConfig(plan).permission).filter(key => key.startsWith('ambio_'))) assert.ok(advertised.has(name), `${chatAgentName(plan)}: ${name} is not an advertised tool`)
 })
 
 test('context windows default per provider and reject values the harness cannot use', t => {

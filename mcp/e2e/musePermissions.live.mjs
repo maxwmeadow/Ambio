@@ -26,8 +26,8 @@ test('native Muse denyUnmatched preserves the no-edit boundary and permits Ambio
     const mcp = { command: process.execPath, args: [fileURLToPath(new URL('../ambio-mcp.ts', import.meta.url)), '--ambio-host=muse'] }
     const binding = { AMBIO_API_URL: harness.apiBase, AMBIO_API_TOKEN: 'ambio-isolated-test-token-for-mcp-harness', AMBIO_ACTIVE_PROJECT: harness.activeProjectPath, AMBIO_WORKSPACE_ID: harness.workspaceId }
     const started = await runner.start({
-      workspaceId: harness.workspaceId, messageId: 'policy-probe', hostId: 'muse', rootPath: harness.projectDir, revision: 'initial', launcher, driver: agentDriver('muse'), prompt, mode: 'ask',
-      args: deliveryPlan('muse', mcp, harness.workspaceId, prompt, { mode: 'ask' }).args,
+      workspaceId: harness.workspaceId, messageId: 'policy-probe', hostId: 'muse', rootPath: harness.projectDir, revision: 'initial', launcher, driver: agentDriver('muse'), prompt, readOnly: true,
+      args: deliveryPlan('muse', mcp, harness.workspaceId, prompt, { readOnly: true }).args,
       muse: { approvalMode: 'denyUnmatched', mcpServers: [{ name: 'ambio', ...mcp, env: Object.entries(binding).map(([name, value]) => ({ name, value })) }] },
     })
     key = started.key

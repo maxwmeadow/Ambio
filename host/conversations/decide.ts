@@ -8,7 +8,7 @@
 import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
 import type { AgentFailure } from '../../src/shared/agentFailure.ts'
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
-import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnMode, TurnOutcome } from '../../src/shared/remote/changes.ts'
+import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
 
@@ -18,7 +18,9 @@ export type HostCommand =
     op: 'send'; workspaceId: string
     /** Absent: start a new conversation. */
     conversationId?: string
-    text: string; mode: TurnMode; client: string
+    text: string; client: string
+    /** Sent with /plan: the agent plans without changing files. */
+    plan?: boolean
     model?: string; thinking?: string; access?: AgentAccess
     /** What the route will actually be able to do; the gateway checks it against the principal's ceiling. */
     effective: EffectiveCapability
@@ -118,14 +120,14 @@ export function decideCommand(state: DecisionState | undefined, command: HostCom
       changes.push(
         {
           kind: 'turn.started', turnId, at: ctx.now, by: ctx.by, commandId: ctx.commandId,
-          request: { text: command.text, mode: command.mode }, route: { client: command.client },
+          request: { text: command.text, plan: !!command.plan }, route: { client: command.client },
           ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
           ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),
         },
         { kind: 'conversation.updated', patch: { status: 'starting', activeTurnId: turnId } },
       )
       const input: EffectInput = {
-        workspaceId: command.workspaceId, conversationId, turnId, text: command.text, mode: command.mode, client: command.client,
+        workspaceId: command.workspaceId, conversationId, turnId, text: command.text, plan: !!command.plan, client: command.client,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
       }
       return {

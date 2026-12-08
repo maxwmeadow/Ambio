@@ -1,11 +1,11 @@
 import type { AgentAccess, DeliveryRequest } from '../../shared/agentDelivery'
-import type { ChatMode } from '../../shared/agentChat'
 
 export interface ChatTurnDraft {
   conversationId: string | null
   providerId: string
   text: string
-  mode: ChatMode
+  /** Sent with /plan. */
+  plan: boolean
   selection: string[]
   sheetId: string | null
   codeFitFileIds: string[]
@@ -26,14 +26,15 @@ export interface DeliveryTurnDraft extends Pick<DeliveryRequest, 'codexTransport
   hostId?: string
   codeFitFileIds?: string[]
   threadId?: string
-  mode?: ChatMode
+  /** Sent with /plan. */
+  plan?: boolean
   model?: string
   thinking?: string
   where?: 'here' | 'worktree'
   access?: AgentAccess
 }
 
-type Destination = { kind: 'chat'; draft: ChatTurnDraft } | { kind: 'delivery'; draft: DeliveryTurnDraft; afterRun: string; mode: ChatMode }
+type Destination = { kind: 'chat'; draft: ChatTurnDraft } | { kind: 'delivery'; draft: DeliveryTurnDraft; afterRun: string; plan: boolean }
 
 export type QueuedAgentMessage = Destination & {
   id: string

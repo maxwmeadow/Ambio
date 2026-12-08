@@ -96,12 +96,15 @@ func StartMappingAttempt(database *sql.DB, workspaceID, rootID, id, messageID, t
 		return nil, err
 	}
 	if messageID != "" {
-		var mode, status string
-		if err = tx.QueryRow(`SELECT mode,status FROM canvas_outbox WHERE workspace_id=? AND id=?`, workspaceID, messageID).Scan(&mode, &status); err != nil {
+		// Mapping reads the code and writes only the map, so its request is
+		// a plan turn: one that may not change files.
+		var plan bool
+		var status string
+		if err = tx.QueryRow(`SELECT plan,status FROM canvas_outbox WHERE workspace_id=? AND id=?`, workspaceID, messageID).Scan(&plan, &status); err != nil {
 			return nil, err
 		}
-		if mode != "propose" || status != "queued" {
-			return nil, fmt.Errorf("mapping request must be a queued proposal")
+		if !plan || status != "queued" {
+			return nil, fmt.Errorf("mapping request must be a queued plan turn")
 		}
 	}
 	now := time.Now().UnixMilli()

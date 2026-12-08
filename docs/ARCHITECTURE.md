@@ -1293,7 +1293,13 @@ and model-service sources; bounded requests and generation guards retain the
 catalog and expose errors without letting late results overwrite newer scans.
 
 **Conversations** (`db/inbox.go`, `SendToAgentDialog.tsx`, `inboxModel.ts`):
-a request is a turn in a thread (`canvas_outbox.thread_id`, `mode`).
+a request is a turn in a thread (`canvas_outbox.thread_id`); `canvas_outbox.plan`
+marks one sent with /plan (schema 23 replaced the old `mode` column). Below
+archd nothing keeps a turn kind: drivers get `DriverTurn.readOnly`, true for a
+/plan turn, Codex's /review and Ambio's own probes, and Ambio chat picks
+`ambio-plan` or `ambio-build` from the same flag. The lowest access level is
+`confirm` (shown as Ask me); the routes table in `src/shared/remote/routes.ts`
+maps each client and level to what it can actually do, for the host and the phone.
 Built-in conversations used `chat:<native session ID>` for the work orders of
 their older Build turns; `db.EnqueueCanvasMessage` allows an addressed one to
 start that reserved thread. Chat turns now go to the chat directly

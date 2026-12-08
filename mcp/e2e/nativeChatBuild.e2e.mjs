@@ -12,7 +12,7 @@ test('native chat starts its first Build thread and retains subsequent work orde
   const threadId = 'chat:ses_nativeBuildSmoke'
   const send = (id, extra = {}) => fetch(`${apiBase}/api/canvas/send`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ id, workspaceId, threadId, mode: 'build', deliveryMode: 'addressed', note: `Implement ${id}`, ...extra }),
+    body: JSON.stringify({ id, workspaceId, threadId, deliveryMode: 'addressed', note: `Implement ${id}`, ...extra }),
   })
   const first = await send('native-build-first')
   assert.equal(first.status, 200, await first.clone().text())
@@ -39,11 +39,11 @@ test('native chat starts its first Build thread and retains subsequent work orde
   assert.equal(followup.messages[0].conversation[0].review, 'accepted')
 
   // The native exception does not let ordinary unknown threads, open requests,
-  // or non-Build messages invent a conversation they are supposed to continue.
+  // or /plan messages invent a conversation they are supposed to continue.
   for (const [index, extra] of [
     { threadId: 'missing-thread' },
     { threadId: 'chat:ses_open', deliveryMode: 'open' },
-    { threadId: 'chat:ses_ask', mode: 'ask' },
+    { threadId: 'chat:ses_plan', plan: true },
     { threadId: 'chat:' },
   ].entries()) {
     const rejected = await send(`invalid-native-${index}`, extra)

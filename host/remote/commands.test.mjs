@@ -7,7 +7,7 @@ import { HostStore } from '../store/hostStore.ts'
 import { ConversationService } from '../conversations/conversationService.ts'
 import { COMMAND_OPS } from '../conversations/decide.ts'
 import { OPERATIONS, DEFAULT_GRANTS, authorize } from '../policy/authorization.ts'
-import { effectiveCapability } from '../policy/routes.ts'
+import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { AuditLog, AUDIT_RETENTION_DAYS } from './audit.ts'
 import { RemoteCommands } from './commands.ts'
 
@@ -29,7 +29,7 @@ function setup(t, grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }) {
   return { store, service, audit, remote, current }
 }
 
-const sendArgs = (overrides = {}) => ({ workspaceId: 'ws1', text: 'Fix it', mode: 'build', client: 'claude-code', access: 'edits', ...overrides })
+const sendArgs = (overrides = {}) => ({ workspaceId: 'ws1', text: 'Fix it', client: 'claude-code', access: 'edits', ...overrides })
 
 test('every command and every operation declares the grant it needs', () => {
   for (const op of COMMAND_OPS) assert.ok(OPERATIONS[op], `${op} has no entry in OPERATIONS`)
@@ -38,11 +38,11 @@ test('every command and every operation declares the grant it needs', () => {
 })
 
 test('effective capability comes from the route, and unqualified routes count as full', () => {
-  assert.equal(effectiveCapability('claude-code', 'ask'), 'read-only')
+  assert.equal(effectiveCapability('claude-code', 'confirm'), 'read-only')
   assert.equal(effectiveCapability('claude-code', 'edits'), 'edits')
   assert.equal(effectiveCapability('claude-code', 'auto'), 'commands')
   assert.equal(effectiveCapability('claude-code'), 'full')
-  assert.equal(effectiveCapability('copilot-cli', 'ask'), 'full')
+  assert.equal(effectiveCapability('copilot-cli', 'confirm'), 'full')
   assert.equal(effectiveCapability('cursor-cli', 'edits'), 'full')
 })
 
@@ -55,7 +55,7 @@ test('a phone with the default grants can start an edits turn but not one that r
   const auto = remote.run(phone, 'r2', 'send', sendArgs({ access: 'auto', effective: 'read-only' }))
   assert.equal(auto.ok, false)
   assert.equal(auto.error.code, 'ceiling')
-  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'ask' })).error.code, 'ceiling')
+  assert.equal(remote.run(phone, 'r3', 'send', sendArgs({ client: 'copilot-cli', access: 'confirm' })).error.code, 'ceiling')
   assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: undefined })).error.code, 'ceiling')
 })
 
@@ -95,7 +95,8 @@ test('remote commands, refusals included, are audited; reads and the desktop are
 
 test('bad input is refused as invalid, not thrown', t => {
   const { remote } = setup(t)
-  assert.equal(remote.run(phone, 'r1', 'send', sendArgs({ mode: 'yolo' })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'r1', 'send', sendArgs({ plan: 'yes' })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'r4', 'send', sendArgs({ access: 'ask' })).error.code, 'invalid')
   assert.equal(remote.run(phone, 'r2', 'send', null).error.code, 'invalid')
   assert.equal(remote.run(phone, 'r3', 'shell.exec', {}).error.code, 'invalid')
 })

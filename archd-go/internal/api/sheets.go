@@ -1264,10 +1264,10 @@ func (s *Server) handleCanvasSend(w http.ResponseWriter, r *http.Request) {
 		Note         string  `json:"note"`
 		Selection    string  `json:"selection"`
 		DeliveryMode string  `json:"deliveryMode"`
-		// ThreadID continues a conversation; empty starts one. Mode is what
-		// this turn asks for.
+		// ThreadID continues a conversation; empty starts one. Plan asks the
+		// agent to plan without changing files (/plan).
 		ThreadID string `json:"threadId"`
-		Mode     string `json:"mode"`
+		Plan     bool   `json:"plan"`
 		// TargetHost leaves an open turn for the watching session of one host.
 		TargetHost string `json:"targetHost"`
 		// CodeFitFileIDs asks Ambio to verify, after the reply, that the code
@@ -1277,11 +1277,7 @@ func (s *Server) handleCanvasSend(w http.ResponseWriter, r *http.Request) {
 	if !decodeInbox(w, r, &input) {
 		return
 	}
-	m := db.CanvasMessage{ID: input.ID, WorkspaceID: input.WorkspaceID, SheetID: input.SheetID, Note: strings.TrimSpace(input.Note), Selection: input.Selection, DeliveryMode: input.DeliveryMode, ThreadID: input.ThreadID, Mode: input.Mode, TargetHost: input.TargetHost}
-	if m.Mode != "" && m.Mode != "ask" && m.Mode != "propose" && m.Mode != "build" {
-		jsonError(w, "mode must be ask, propose or build", 400)
-		return
-	}
+	m := db.CanvasMessage{ID: input.ID, WorkspaceID: input.WorkspaceID, SheetID: input.SheetID, Note: strings.TrimSpace(input.Note), Selection: input.Selection, DeliveryMode: input.DeliveryMode, ThreadID: input.ThreadID, Plan: input.Plan, TargetHost: input.TargetHost}
 	if len(m.ThreadID) > 128 || len(m.TargetHost) > 128 {
 		jsonError(w, "threadId or targetHost is too long", 400)
 		return
@@ -1321,7 +1317,7 @@ func (s *Server) handleCanvasSend(w http.ResponseWriter, r *http.Request) {
 		}
 		if previous != nil {
 			sameSheet := (previous.SheetID == nil && m.SheetID == nil) || (previous.SheetID != nil && m.SheetID != nil && *previous.SheetID == *m.SheetID)
-			if previous.WorkspaceID != m.WorkspaceID || previous.Note != m.Note || previous.Selection != m.Selection || previous.DeliveryMode != m.DeliveryMode || previous.ThreadID != m.ThreadID || previous.Mode != m.Mode || !sameSheet {
+			if previous.WorkspaceID != m.WorkspaceID || previous.Note != m.Note || previous.Selection != m.Selection || previous.DeliveryMode != m.DeliveryMode || previous.ThreadID != m.ThreadID || previous.Plan != m.Plan || !sameSheet {
 				inboxError(w, db.ErrInboxConflict)
 				return
 			}

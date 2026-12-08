@@ -75,10 +75,10 @@ export interface DeliveryHost {
  * How much an agent Ambio runs may do without asking, chosen per agent.
  * Questions go to the conversation's permission card; no answer is a no.
  */
-export type AgentAccess = 'ask' | 'edits' | 'auto' | 'full'
+export type AgentAccess = 'confirm' | 'edits' | 'auto' | 'full'
 
 export const AGENT_ACCESS: { id: AgentAccess; label: string; hint: string }[] = [
-  { id: 'ask', label: 'Ask me', hint: 'Reading runs freely; it asks you before it edits a file or runs a command.' },
+  { id: 'confirm', label: 'Ask me', hint: 'Reading runs freely; it asks you before it edits a file or runs a command.' },
   { id: 'edits', label: 'Allow edits', hint: 'It edits files in the project freely and asks before it runs a command.' },
   { id: 'auto', label: 'Auto', hint: 'The agent’s own safety check runs ordinary steps and refuses risky ones.' },
   { id: 'full', label: 'Full access', hint: 'Everything runs without asking. Use it on projects and computers you trust.' },
@@ -104,7 +104,7 @@ export function recommendedAgentAccess(levels: AgentAccess[]): AgentAccess | und
 /** Where an agent words a level its own way. */
 export function agentAccessDescriptions(hostId: string): Partial<Record<AgentAccess, string>> | undefined {
   return hostId === 'codex' ? {
-    ask: 'Codex works inside the project sandbox and asks here when an action needs more access. A /plan turn stays read-only.',
+    confirm: 'Codex works inside the project sandbox and asks here when an action needs more access. A /plan turn stays read-only.',
     auto: 'Codex keeps the same sandbox; its native safety reviewer decides requests for more access. Routine actions inside the sandbox run without review.',
   } : undefined
 }
@@ -127,9 +127,8 @@ export interface DeliveryRun {
   startedAt: number
   pid?: number
   processIdentity?: string | null
-  /** The conversation and the kind of turn this run answers. */
+  /** The conversation this run answers. */
   threadId?: string
-  mode?: 'ask' | 'propose' | 'build'
   /** The host's own session, kept so the conversation's next turn can continue it. */
   sessionId?: string
   /** Chosen once for an Antigravity conversation; older CLI receipts mean print. */

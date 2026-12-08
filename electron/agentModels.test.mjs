@@ -23,25 +23,25 @@ test('each agent’s own model list is read the way it publishes it', () => {
 
 test('a chosen model reaches each agent with its own flag, and none is passed by default', () => {
   const mcp = { command: 'node', args: ['mcp.js'] }
-  const turn = { mode: 'ask', model: 'opus' }
+  const turn = { readOnly: true, model: 'opus' }
   const args = host => deliveryPlan(host, mcp, 'ws', 'p', turn).args
   for (const host of ['copilot-cli', 'cursor-cli', 'antigravity-cli', 'grok']) assert.equal(args(host)[args(host).indexOf('--model') + 1], 'opus', host)
   assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', turn).sdk.options.model, 'opus')
-  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask' }).sdk.options.model, undefined)
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true }).sdk.options.model, undefined)
   assert.ok(args('codex').includes('model="opus"'))
   for (const host of ['codex', 'copilot-cli']) {
-    const plain = deliveryPlan(host, mcp, 'ws', 'p', { mode: 'ask' }).args
+    const plain = deliveryPlan(host, mcp, 'ws', 'p', { readOnly: true }).args
     assert.ok(!plain.includes('--model') && !plain.some(arg => arg.startsWith('model=')), host)
   }
 })
 
 test('a chosen effort reaches Claude Code and Codex with their own flags, and none is passed by default', () => {
   const mcp = { command: 'node', args: ['mcp.js'] }
-  const claude = deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus', effort: 'xhigh' }).sdk.options
+  const claude = deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true, model: 'opus', effort: 'xhigh' }).sdk.options
   assert.equal(claude.effort, 'xhigh')
-  assert.ok(deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask', model: 'gpt-6.1-sol', effort: 'high' }).args.includes('model_reasoning_effort="high"'))
-  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { mode: 'ask', model: 'opus' }).sdk.options.effort, undefined)
-  assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { mode: 'ask' }).args.some(arg => arg.startsWith('model_reasoning_effort=')))
+  assert.ok(deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: true, model: 'gpt-6.1-sol', effort: 'high' }).args.includes('model_reasoning_effort="high"'))
+  assert.equal(deliveryPlan('claude-code', mcp, 'ws', 'p', { readOnly: true, model: 'opus' }).sdk.options.effort, undefined)
+  assert.ok(!deliveryPlan('codex', mcp, 'ws', 'p', { readOnly: true }).args.some(arg => arg.startsWith('model_reasoning_effort=')))
 })
 
 // Captured from the official @xai-official/grok 1.0.67 native binary, without login.
@@ -52,22 +52,22 @@ test('Grok catalog excludes authentication notices and its default heading', () 
 test('Codex host access returns immediately while delayed discovery runs, then uses the qualified cache', async () => {
   const launcher = { command: process.execPath, args: ['-e', `require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.id===undefined)return;setTimeout(()=>console.log(JSON.stringify({id:m.id,result:m.method==='initialize'?{userAgent:'codex/0.163.0'}:{data:[]}})),150)})`] }
   const cold = codexAvailableAccess(launcher)
-  assert.deepEqual(cold, ['ask', 'full'])
+  assert.deepEqual(cold, ['confirm', 'full'])
   // The host list says its levels are still coming, so the inbox reads it again.
   assert.equal(codexAccessPending(launcher), true)
-  assert.deepEqual(codexAvailableAccess(launcher), ['ask', 'full'])
+  assert.deepEqual(codexAvailableAccess(launcher), ['confirm', 'full'])
   await inspectCodex(launcher)
-  assert.deepEqual(codexAvailableAccess(launcher), ['ask', 'auto', 'full'])
+  assert.deepEqual(codexAvailableAccess(launcher), ['confirm', 'auto', 'full'])
   assert.equal(codexAccessPending(launcher), false)
   const older = { command: process.execPath, args: ['-e', `require('node:readline').createInterface({input:process.stdin}).on('line',line=>{const m=JSON.parse(line);if(m.id!==undefined)console.log(JSON.stringify({id:m.id,result:m.method==='initialize'?{userAgent:'codex/0.162.0'}:{data:[]}}))})`] }
-  assert.deepEqual(codexAvailableAccess(older), ['ask', 'full'])
+  assert.deepEqual(codexAvailableAccess(older), ['confirm', 'full'])
   await inspectCodex(older)
-  assert.deepEqual(codexAvailableAccess(older), ['ask', 'full'])
+  assert.deepEqual(codexAvailableAccess(older), ['confirm', 'full'])
   // A server that will not start is not started again on every host-list read.
   const broken = { command: process.execPath, args: ['-e', 'process.exit(1)'] }
   const failed = inspectCodex(broken)
   assert.equal((await failed).userAgent, '')
   assert.equal(inspectCodex(broken), failed)
   assert.equal(codexAccessPending(broken), false)
-  assert.deepEqual(codexAvailableAccess(broken), ['ask', 'full'])
+  assert.deepEqual(codexAvailableAccess(broken), ['confirm', 'full'])
 })

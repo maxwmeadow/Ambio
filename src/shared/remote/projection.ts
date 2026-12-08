@@ -4,14 +4,14 @@
  * its tests check that a snapshot equals this fold (plan §7.4).
  */
 import type { AgentAccess } from '../agentDelivery.ts'
-import type { Attention, CommittedChange, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnMode } from './changes.ts'
+import type { Attention, CommittedChange, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem } from './changes.ts'
 
 export interface TurnState {
   id: string
   at: number
   by: Principal
   commandId: string
-  request: { text: string; mode: TurnMode }
+  request: { text: string; plan: boolean }
   route: { client: string; transport?: string }
   model?: string
   thinking?: string

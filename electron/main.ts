@@ -71,7 +71,7 @@ import { ChangeHistory } from './changeHistory'
 import { ConversationTitles } from './conversationTitles'
 import { TurnSessions } from './turnSessions'
 import type { HistorySource } from '../src/shared/changeHistory'
-import { agentDriver, mcpEnvironment, toolsServer, turnMode } from './agentDrivers'
+import { agentDriver, mcpEnvironment, toolsServer } from './agentDrivers'
 import { directTurnPrompt, turnAnswer, type TurnRequest } from './directTurn'
 import type { DeliveryEvent, DeliveryRequest, DeliveryRun, MappingBinding } from '../src/shared/agentDelivery'
 import {
@@ -1751,7 +1751,7 @@ function setupIPC(): void {
       offset = typeof page.body.nextOffset === 'number' ? page.body.nextOffset : -1
     }
     const request: TurnRequest = {
-      note: String(item.note ?? ''), mode: item.mode, selection: item.selection, sheetId: item.sheetId, sentSheetName: item.sentSheetName,
+      note: String(item.note ?? ''), plan: item.plan === true, selection: item.selection, sheetId: item.sheetId, sentSheetName: item.sentSheetName,
       context, conversation: item.conversation, conversationOmitted: item.conversationOmitted,
       ...(item.review?.decision === 'reopened' ? { review: item.review, priorReply: item.priorReplies?.at(-1)?.body } : {}),
     }
@@ -2164,7 +2164,7 @@ function setupIPC(): void {
   ipcMain.handle('agent:delivery-hosts', () => availableTargets().map(({ launcher, ...host }) => {
     // Antigravity CLI offers the levels of its ACP connection; a print conversation narrows them to none.
     const driver = host.route === 'run' ? agentDriver(host.id, 'acp') : undefined
-    if (host.id === 'codex') return { ...host, access: launcher && host.available ? codexAvailableAccess(launcher) : ['ask', 'full'], ...(launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
+    if (host.id === 'codex') return { ...host, access: launcher && host.available ? codexAvailableAccess(launcher) : ['confirm', 'full'], ...(launcher && host.available && codexAccessPending(launcher) ? { accessPending: true } : {}) }
     return { ...host, ...(driver?.access ? { access: driver.access } : {}) }
   }))
   ipcMain.handle('agent:locate-executable', async (_event, hostId: string) => {
@@ -2330,7 +2330,9 @@ function setupIPC(): void {
       // A turn continues the host session its conversation already has, when
       // the host can; the conversation itself reaches the agent through Ambio.
       const driver = agentDriver(request.hostId, chosen?.transport)
-      const mode = turnMode(body.mode)
+      // A /plan turn, and Codex's /review, may not change files.
+      const planTurn = body.plan === true
+      const readOnly = planTurn || !!request.codexReview
       const threadId = conversation
       const resume = !mapping && driver?.resumable ? deliveryRunner.session(project.id, threadId, request.hostId) : undefined
       // The turn itself: Ambio takes the request for the agent and gives it
@@ -2356,13 +2358,13 @@ function setupIPC(): void {
       const attachments = mapping ? [] : messageAttachments(body.selection)
       // One of the agent's own commands the message starts with runs before the request.
       const command = mapping ? undefined : validCommandCall(request.command)
-      const turn = { mode, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
+      const turn = { readOnly, messageId: request.messageId, threadId, cwd: workPath, mapping, ...(teamAccess ? { team: teamAccess } : {}), ...(ambioToolsLaunch() ? { tools: ambioToolsLaunch()! } : {}), ...(attachments.length ? { attachments } : {}), ...(command ? { command } : {}), ...(chosen?.model ? { model: chosen.model } : validModel(request.model) ? { model: request.model } : {}), ...(effort ? { effort } : {}), ...(request.access ? { access: request.access } : {}) }
       if (request.codexTransport !== undefined && !['app-server', 'exec'].includes(request.codexTransport)) throw new Error('Invalid Codex transport.')
       const pinnedCodex = request.hostId === 'codex' ? deliveryRunner.codexTransport(project.id, threadId) : undefined
       if (pinnedCodex && request.codexTransport && pinnedCodex !== request.codexTransport) throw new Error('This conversation keeps its Codex connection. Start a new conversation to change it.')
       const codexTransport = request.hostId === 'codex' ? pinnedCodex ?? request.codexTransport ?? 'app-server' : undefined
       const nativeCodex = codexTransport === 'app-server'
-      if (request.codexReview && (!nativeCodex || mapping || mode !== 'ask')) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
+      if (request.codexReview && (!nativeCodex || mapping || planTurn)) throw new Error('/review needs Codex over its App Server connection, in an ordinary conversation.')
       if (request.hostId === 'codex' && !nativeCodex && request.access !== undefined) throw new Error('Codex exec conversations offer no access level. Start a native conversation to choose one.')
       const printPlan = () => deliveryPlan(request.hostId, mcpLaunchSpec(), project.id, freshPrompt, turn)
       // An ACP agent is given Ambio's tools for the session and continues or
@@ -2410,11 +2412,11 @@ function setupIPC(): void {
       if (isAgentSignInHost(request.hostId) && signIn.isSigningOut(request.hostId)) throw new Error('Wait for sign-out to finish before starting a turn.')
       const run = await deliveryRunner.start({
         ...request, rootPath: workPath, revision, launcher: target.launcher!, prompt,
-        args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, mode, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
+        args: plan.args, stdin: plan.stdin, ...('sdk' in plan && plan.sdk ? { sdk: plan.sdk } : {}), threadId, readOnly, driver, mapping, sessionId: resume ?? plan.sessionId, resumed: !!resume,
         team: teamLink,
         codexTransport,
         ...(chosen ? { transport: chosen.transport, model: turn.model, thinking: chosen.thinking } : effort ? { thinking: effort } : {}),
-        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'ask' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
+        ...(nativeCodex ? { codex: { resume, model: turn.model, effort, images: attachments.filter(item => item.kind === 'image').map(item => item.path), ...(command?.path ? { skill: command } : {}), approval: request.access === 'confirm' || request.access === 'auto' ? 'on-request' : 'never', reviewer: request.access === 'auto' ? 'auto_review' : 'user', review: request.codexReview } } : {}),
         ...(acp ? driver?.muse ? { muse: { ...acp, model: turn.model } } : { acp } : {}),
         ...(antigravity || nativeCodex || driver?.acp || driver?.muse ? {} : { fresh: printPlan }),
         ...(held || historyId || opened.id ? { ended: (ended: DeliveryRun, events: DeliveryEvent[]) => {
@@ -2467,7 +2469,7 @@ function setupIPC(): void {
   const continueConversation = async (entry: ResumeEntry) => {
     if (entry.kind === 'chat') {
       ensureChatReady()
-      await agentChat!.send({ conversationId: entry.threadId.slice('chat:'.length), text: RESUME_MESSAGE, mode: 'build', ...(entry.model ? { model: entry.model } : {}) })
+      await agentChat!.send({ conversationId: entry.threadId.slice('chat:'.length), text: RESUME_MESSAGE, ...(entry.model ? { model: entry.model } : {}) })
       return
     }
     const messageId = resumeId()
@@ -2507,7 +2509,7 @@ function setupIPC(): void {
           id = (await agentChat!.create(input.workspaceId, member.connection, member.model)).id
           nameConversation({ workspaceId: input.workspaceId, threadId: id, title: input.text.split(/\r?\n/).find(line => line.trim())?.slice(0, 70) ?? 'Team task', source: 'agent' })
         }
-        await agentChat!.send({ conversationId: id, text: input.text, mode: 'build', ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
+        await agentChat!.send({ conversationId: id, text: input.text, ...(member.model ? { model: member.model } : {}), ...(member.model && member.thinking ? { thinking: member.thinking } : {}) })
         return { threadId: `chat:${id}` }
       }
       // A new conversation is named by its first message: archd takes a turn

@@ -23,12 +23,12 @@ export interface ClaudeSdkPlan {
 }
 
 export function claudeSdkOptions(
-  turn: { resume?: string; mode: string; access?: AgentAccess; mapping?: unknown; model?: string; effort?: string },
+  turn: { resume?: string; readOnly: boolean; access?: AgentAccess; mapping?: unknown; model?: string; effort?: string },
   sessionId: string | undefined,
   mcpServers: Options['mcpServers'],
 ): ClaudeOptions {
   const permissionMode = turn.mapping ? 'bypassPermissions'
-    : turn.access === 'ask' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
+    : turn.access === 'confirm' ? 'default' : turn.access === 'edits' ? 'acceptEdits' : turn.access === 'auto' ? 'auto' : 'bypassPermissions'
   const efforts: NonNullable<Options['effort']>[] = ['low', 'medium', 'high', 'xhigh', 'max']
   return {
     ...(turn.resume ? { resume: turn.resume } : { sessionId }),
@@ -38,7 +38,7 @@ export function claudeSdkOptions(
     permissionMode,
     ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
     ...(turn.mapping ? {} : { allowedTools: ['mcp__ambio'] }),
-    ...(turn.mode === 'build' ? {} : { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }),
+    ...(!turn.readOnly ? {} : { disallowedTools: ['Edit', 'Write', 'MultiEdit', 'NotebookEdit'] }),
     mcpServers,
     mcpServersDelivery: 'argv',
     strictMcpConfig: !!turn.mapping,

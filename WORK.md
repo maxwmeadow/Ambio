@@ -290,6 +290,9 @@ Plan: [docs/REMOTE_AND_MOBILE_PLAN.md](docs/REMOTE_AND_MOBILE_PLAN.md) (requeste
 
 ## Inbox
 
+- ⬜ `turn-presentation-shared` The desktop and the phone word the same failed turn differently: `AgentTurn.tsx` drops `run.detail` for a launch-failed run (the desktop never said Claude Code needed an update), and the phone's `TurnView` prints raw event text (separators, a duplicated error, no markdown). One presentation module in `src/shared/` both render from.
+- ⬜ `resume-after-failed-launch` After a launch failed, the next turn in the conversation tried to resume a session that never existed ("No conversation found with session ID"); a failed launch must not record a session to resume.
+- ⬜ `mobile-composer-parity` The phone's composer has no /plan or other commands; give it the desktop's command menu from the shared `agentCommands` model so a phone turn can be a plan turn.
 - `indexer-test-flake` `go test ./...` failed once in `internal/indexer` under full parallel load and passed three times alone (2026-12-06); find the race or the timing assumption.
 - ⬜ `cursor-landing-flake` `tests/e2e/canvas.spec.ts` "a hidden file's card opens only once the cursor has landed" fails about 1 run in 6 on Electron 31 and 45 alike: the cursor dot is still moving 2-4 px when measured. Find what still moves it after the card opens. (2026-12-05)
 - ⬜ `remote-live-check` Run a host turn end to end against a real Claude Code on Max's computer: start it from the Node client or the app, answer a permission request from the phone (the desktop card should say who decided), stop one. The host and its engine are tested against fixtures only (`host/engines/deliveryEngine.test.mjs`). (2026-12-05)
@@ -572,6 +575,7 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 
 ## Done log
 
+- 2026-12-08 `turn-plan-flag` The Ask, Propose and Build leftovers are gone (DECISIONS 2026-12-08): archd schema 23 stores `canvas_outbox.plan` and refuses `mode`; drivers, ACP, Codex and Claude SDK take `readOnly`; Ambio chat, the inbox, the remote protocol and the phone carry `plan`; access level `ask` is `confirm`; the routes table is shared (`src/shared/remote/routes.ts`) and the phone's access menu comes from `AGENT_ACCESS`.
 - 2026-12-06 `remote-wait-unbounded` Permission requests and questions wait until answered, stopped or the turn ends, on the desktop and the phone (D7). archd's desk drops the 110 s default and 10 min maximum, sends the status at once and a space every 30 s so Node's five-minute fetch timeouts do not end the wait, and sets `expiresAt` only for an asker's own `waitMs`; the runner's own timeouts and the paired-approver switch are gone; the phone shows how long a request has waited. Every current route asks through the desk (the Claude Agent SDK, Codex App Server, ACP), so no client timeout is left to raise. Go, unit, MCP end-to-end and the agent-delivery and native Codex e2e pass. (`claude/confident-cray-7fstv3`)
 - 2026-12-06 `apple-developer` Max's Apple Developer Program membership (individual) is active: unblocks `mac-signing`, the EAS development build of the iOS app, and the APNs key.
 - 2026-12-06 `remote-decisions` D2, D4 and D7 decided (DECISIONS): a content-blind, opt-in relay keeping metadata 7 days; an account for the hosted relay with a free data trial, then a subscription, and none for Tailscale or self-hosting; no time limit on waiting for an answer, desktop included.

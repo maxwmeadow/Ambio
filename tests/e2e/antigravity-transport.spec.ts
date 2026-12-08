@@ -72,7 +72,7 @@ test('Antigravity uses its reported model route, asks permission and finishes st
     await setup.chooseThinking('Low')
     await expect(setup.trigger).toHaveAccessibleName('Client and model: Antigravity CLI, Gemini Fixture, Low thinking')
     // The ACP connection offers the shared access levels; Ask me sends requests to the conversation.
-    expect(await setAgentAccess(panel, 'Antigravity CLI', 'Ask me')).toEqual(['ask', 'full'])
+    expect(await setAgentAccess(panel, 'Antigravity CLI', 'Ask me')).toEqual(['confirm', 'full'])
     // The message box says nothing about the connection or its access.
     await expect(panel.locator('.ambio-inbox__transport')).toHaveCount(0)
     // An attached image goes to Antigravity with its turn: it says it takes images.
