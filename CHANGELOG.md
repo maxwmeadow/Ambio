@@ -7,6 +7,9 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- The iPhone app has a redesigned Sessions screen, a project switcher, and an
+  agent picker with separate Agent, Model and Effort choices. Models and larger
+  project lists can be searched.
 - Closing Ambio ends remote access and stops its agents on all desktop platforms.
   Minimize the window to keep Ambio available.
 - On Windows and macOS, Settings > Devices can keep this computer awake while

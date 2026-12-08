@@ -11,6 +11,7 @@ import { AttentionCard } from './AttentionCard'
 import { ChangesCard } from './ChangesCard'
 import { Composer } from './Composer'
 import { ConnectionBanner } from './ConnectionBanner'
+import { Icon } from './Icon'
 import { Picker } from './Picker'
 import { TurnView } from './TurnView'
 import { type, usePalette } from './theme'
@@ -36,13 +37,13 @@ function useTurnChoice(agent: AgentRouteView | undefined, last: TurnState | unde
 }
 
 /** The title in the header: the conversation's name over where it runs. */
-function HeaderTitle({ title, subtitle, onPress }: { title: string; subtitle: string; onPress?: () => void }) {
+function HeaderTitle({ title, subtitle }: { title: string; subtitle: string }) {
   const palette = usePalette()
   return (
-    <Pressable accessibilityRole={onPress ? 'button' : 'header'} disabled={!onPress} onPress={onPress} style={styles.title}>
+    <View accessibilityRole="header" style={styles.title}>
       <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 16, fontWeight: '600' }}>{title}</Text>
-      <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>{subtitle}{onPress ? '  ▾' : ''}</Text>
-    </Pressable>
+      <Text numberOfLines={1} style={{ color: palette.muted, fontSize: 12 }}>{subtitle}</Text>
+    </View>
   )
 }
 
@@ -59,11 +60,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const insets = useSafeAreaInsets()
   const scroll = useRef<ScrollViewInstance>(null)
   const projects = paired?.grants.projects ?? []
-  const [workspaceId, setWorkspaceId] = useState(projects.find(item => item.id === initialWorkspace)?.id ?? projects[0]?.id ?? '')
+  const [draftProject, setDraftProject] = useState(initialWorkspace ?? projects[0]?.id)
   const [pickingProject, setPickingProject] = useState(false)
   const [draftClient, setDraftClient] = useState(wantedClient)
   const [text, setText] = useState('')
   const isNew = !conversationId
+  const requestedProject = draftProject ?? projects[0]?.id
+  const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
+  const canPickProject = projects.length > 1 || (!workspaceId && projects.length === 1)
   const turns = state?.turns ?? []
   const last = turns.at(-1)
   const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
@@ -72,7 +76,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const working = !!state && state.summary.status !== 'idle'
   const online = status.kind === 'online'
   const canConverse = !!paired?.grants.converse
-  const project = projects.find(item => item.id === workspaceId)?.name ?? 'No project'
+  const project = projects.find(item => item.id === workspaceId)?.name ?? (isNew && canPickProject ? 'Choose a project' : 'Project unavailable')
   const host = paired?.host.name ?? 'your computer'
 
   // The desktop may have changed a choice since the phone last asked.
@@ -106,11 +110,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }
 
   const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
-  const subtitle = isNew ? `${project} on ${host}` : [project, agent?.label].filter(Boolean).join(' with ')
+  const subtitle = isNew ? host : [project, agent?.label].filter(Boolean).join(' with ')
 
   return (
     <KeyboardAvoidingView style={[styles.screen, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} onPress={isNew && projects.length > 1 ? () => setPickingProject(true) : undefined} /> }} />
+      <Stack.Screen options={{ headerTitle: () => <HeaderTitle title={title} subtitle={subtitle} /> }} />
       {!isNew && (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
@@ -124,10 +128,22 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         <ConnectionBanner status={status} stale={!isNew && stale} />
         {isNew ? (
           <View style={styles.welcome}>
-            <Text style={[type.title, { color: palette.ink, textAlign: 'center' }]}>{project}</Text>
-            <Text style={[type.body, { color: palette.muted, textAlign: 'center' }]}>
-              {agent ? `${agent.label} works on ${host} while you follow it here.` : agentsProblem ?? (online ? 'Asking your computer which agents this phone may start.' : `Connect to ${host} to start a conversation.`)}
-            </Text>
+            <Pressable accessibilityRole={canPickProject ? 'button' : undefined}
+              accessibilityLabel={canPickProject ? `Choose project, ${project}` : undefined}
+              disabled={!canPickProject} onPress={() => setPickingProject(true)}
+              style={({ pressed }) => [styles.projectCard, { backgroundColor: pressed ? palette.surface : palette.accentSoft, borderColor: palette.line }]}>
+              <View style={[styles.projectIcon, { backgroundColor: palette.raised }]}>
+                <Icon name="folder" color={palette.accent} size={25} />
+              </View>
+              <View style={styles.projectBody}>
+                <Text style={[type.small, { color: palette.muted }]}>Project</Text>
+                <Text style={[type.title, styles.projectTitle, { color: palette.ink }]}>{project}</Text>
+              </View>
+              {canPickProject && <Icon name="down" color={palette.accent} size={16} />}
+            </Pressable>
+            {!agent && <Text style={[type.body, { color: palette.muted }]}>
+              {agentsProblem ?? (online ? 'Asking your computer which agents this phone may start.' : `Connect to ${host} to start a conversation.`)}
+            </Text>}
           </View>
         ) : !state ? (
           <View style={styles.loading}>{online && <ActivityIndicator />}</View>
@@ -150,12 +166,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
             <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
               text={text} onText={setText} onSend={sending => { void send(sending) }}
               working={working} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
-              busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew} autoFocus={isNew}
+              busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
               placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined} />
           )}
       </View>
-      {isNew && <Picker title="Project" open={pickingProject} value={workspaceId} options={projects.map(item => ({ value: item.id, label: item.name }))} onChoose={setWorkspaceId} onClose={() => setPickingProject(false)} />}
+      {isNew && <Picker title="Choose a project" open={pickingProject} value={workspaceId} searchLabel="Search projects"
+        options={projects.map(item => ({ value: item.id, label: item.name, icon: 'folder' }))}
+        onChoose={setDraftProject} onClose={() => setPickingProject(false)} />}
     </KeyboardAvoidingView>
   )
 }
@@ -164,7 +182,11 @@ const styles = StyleSheet.create({
   screen: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 20 },
   empty: { flexGrow: 1, justifyContent: 'center' },
-  welcome: { gap: 10, paddingHorizontal: 12 },
+  welcome: { gap: 12, width: '100%', maxWidth: 480, alignSelf: 'center' },
+  projectCard: { flexDirection: 'row', gap: 14, alignItems: 'center', borderRadius: 24, padding: 16, borderWidth: StyleSheet.hairlineWidth },
+  projectIcon: { width: 49, height: 49, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
+  projectBody: { flex: 1, gap: 2 },
+  projectTitle: { fontSize: 23 },
   loading: { paddingTop: 80, alignItems: 'center' },
   title: { alignItems: 'center', maxWidth: 240 },
   footer: { paddingHorizontal: 10, paddingTop: 6 },

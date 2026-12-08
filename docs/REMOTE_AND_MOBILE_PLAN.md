@@ -391,7 +391,7 @@ agents moving or to judge their work? Tiers are build order.
 | Notifications | attention center | Generic "Ambio needs you" at first; open the request in the app |
 | Usage and resume | `agent:usage`, `ResumeScheduler` | "Resumes at 3:40 PM", Continue now, Cancel |
 | Sign-in required | `DeliveryEvent.signIn` | "Sign in on your computer" |
-| Dictation | iOS keyboard | No Whisper port |
+| Dictation | iOS keyboard initially | An app microphone for editable, on-device transcription is proposed in §9.3 |
 
 ### 5.3 Tier 2: judging the work
 
@@ -1124,7 +1124,8 @@ entitlement problems early.
 ### 9.3 Screens
 
 1. Pair.
-2. Inbox (*Needs you*, *Working*, *Recent*; machine status).
+2. Sessions (machine status, all-project or single-project inbox, *Needs you*,
+   and new conversations in the selected project).
 3. Conversation (transcript, composer, attention cards with deadlines).
 4. Turn review (architecture claim first, then files and diffs).
 5. Proposals.
@@ -1132,6 +1133,38 @@ entitlement problems early.
 7. Settings.
 
 iPad three-column layout in Phase E.
+
+#### Proposed scope for a full iPhone app
+
+The everyday loop is **choose a project → start or continue work → respond when
+needed → review what changed**. Keep the project visible before a person sends
+a message. The composer needs photo and file attachments with a draft preview,
+and a microphone that transcribes on-device where supported. Make the transcript
+editable before sending and keep audio local. The keyboard remains available
+where on-device recognition is unavailable.
+
+The reference apps establish the baseline. Codex lets the phone switch hosts
+and chats, steer work, change models, and review evidence including diffs, tests,
+and screenshots. Claude Code's Remote Control carries local context and accepts
+photos and files, and its notifications open the ongoing work. T3 Code combines
+paired environments and threads with file picking, share-sheet import and
+editable on-device dictation. See [Codex Remote connections](https://learn.chatgpt.com/docs/remote-connections),
+[Codex mobile](https://openai.com/index/work-with-codex-from-anywhere/),
+[Claude Code Remote Control](https://code.claude.com/docs/en/remote-control),
+[T3 Code remote access](https://t3.codes/docs/remote-access),
+[T3 Code attachments](https://t3.codes/docs/composer) and
+[T3 Code voice input](https://t3.codes/docs/voice-input).
+
+| Surface | Proposed iPhone scope | Desktop scope |
+|---|---|---|
+| Review Changes | First architecture feature after the current turn review. Show project-level architectural claims by agent and turn, with source evidence and the relevant approve, request-revision or undo action when permitted. | Bulk review and spatial comparison on the Floor. |
+| Architecture | A searchable project outline with systems, key dependencies and recent changes. Open linked files and attach a system to a conversation. | Spatial Floor and sheet authoring, layout, and large dependency explorations. |
+| Infrastructure | Service details in a project, system or change where the service is relevant. Show what uses it and what changed. | The infrastructure canvas, topology editing and configuration. |
+| Investigations | Open a finding from its conversation or project. Show the current hypothesis, result and supporting evidence. Reply with a question or ask the agent to follow up. | Case authoring, instrumentation setup and full trace analysis. |
+
+Start with Review Changes and the outline. Try infrastructure and investigation
+details when a project already gives the person a reason to open them. Make a
+separate tab earn its place through repeated use on a real project.
 
 ### 9.4 Testing
 

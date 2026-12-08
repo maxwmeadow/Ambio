@@ -3,32 +3,39 @@ import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { AGENT_ACCESS, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
-import { Sheet, SheetOption, SheetSection } from './Picker'
+import { Icon, type IconName } from './Icon'
+import { NoPickerMatches, Sheet, SheetOption, SheetSearch } from './Picker'
 import { usePalette } from './theme'
 
 type Open = 'model' | 'access' | 'more' | undefined
+type ModelTab = 'agent' | 'model' | 'effort'
 
-function Pill({ label, detail, warn, onPress, accessibilityLabel }: { label: string; detail?: string; warn?: boolean; onPress: () => void; accessibilityLabel: string }) {
+function Pill({ label, detail, warn, icon, onPress, accessibilityLabel }: {
+  label: string; detail?: string; warn?: boolean; icon?: IconName; onPress: () => void; accessibilityLabel: string
+}) {
   const palette = usePalette()
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} onPress={onPress} hitSlop={6}
       style={({ pressed }) => [styles.pill, { backgroundColor: pressed ? palette.accentSoft : warn ? palette.warningSurface : palette.surface }]}>
-      <Text numberOfLines={1} style={{ color: warn ? palette.warning : palette.ink, fontSize: 15, fontWeight: '600' }}>
+      {!!icon && <Icon name={icon} color={palette.accent} size={14} />}
+      <Text numberOfLines={1} style={[styles.pillText, { color: warn ? palette.warning : palette.ink }]}>
         {label}{!!detail && <Text style={{ color: palette.muted, fontWeight: '400' }}>{` ${detail}`}</Text>}
       </Text>
     </Pressable>
   )
 }
 
-function Round({ glyph, label, filled, disabled, onPress }: { glyph: 'plus' | 'send' | 'stop'; label: string; filled?: boolean; disabled?: boolean; onPress: () => void }) {
+function Round({ icon, label, filled, active, disabled, onPress }: {
+  icon: IconName; label: string; filled?: boolean; active?: boolean; disabled?: boolean; onPress: () => void
+}) {
   const palette = usePalette()
-  const ink = filled ? palette.background : palette.ink
+  const ink = disabled ? palette.muted : filled ? palette.onAccent : active ? palette.accent : palette.ink
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled }} disabled={disabled} onPress={onPress} hitSlop={6}
-      style={({ pressed }) => [styles.round, { backgroundColor: filled ? (disabled ? palette.line : palette.ink) : pressed ? palette.accentSoft : palette.surface }]}>
-      {glyph === 'stop'
-        ? <View style={[styles.stop, { backgroundColor: ink }]} />
-        : <Text style={[styles.glyph, { color: ink, fontWeight: glyph === 'send' ? '700' : '300' }]}>{glyph === 'send' ? '↑' : '+'}</Text>}
+      style={({ pressed }) => [styles.round, {
+        backgroundColor: filled ? (disabled ? palette.line : palette.accent) : active || pressed ? palette.accentSoft : palette.surface,
+      }]}>
+      <Icon name={icon} color={ink} size={18} />
     </Pressable>
   )
 }
@@ -37,12 +44,12 @@ function Round({ glyph, label, filled, disabled, onPress }: { glyph: 'plus' | 's
  * The message box, as chat apps have it: a pill at rest that grows into a
  * box with the turn's choices inside it. The model pill switches agent and
  * model, the access pill says how much the agent may do (and asks the first
- * time, never preselected), + holds Plan first and a worktree of its own.
+ * time, never preselected), and the options button holds Plan first and worktree.
  * The screen remembers each choice on the computer, so the desktop starts
  * from it too.
  */
 export function Composer({
-  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote, autoFocus,
+  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote,
 }: {
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
@@ -61,11 +68,12 @@ export function Composer({
   placeholder: string
   isNew: boolean
   accessNote?: string
-  autoFocus?: boolean
 }) {
   const palette = usePalette()
-  const [focused, setFocused] = useState(!!autoFocus)
+  const [focused, setFocused] = useState(false)
   const [open, setOpen] = useState<Open>()
+  const [modelTab, setModelTab] = useState<ModelTab>('model')
+  const [modelQuery, setModelQuery] = useState('')
   const [sendAfterAccess, setSendAfterAccess] = useState(false)
   const agent = agents.find(item => item.client === choice?.client)
   const model = agent?.models.find(item => item.id === choice?.model)
@@ -89,69 +97,86 @@ export function Composer({
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
   const recommended = agent ? recommendedAccess(agent) : undefined
   const action = working
-    ? <Round glyph="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
-    : <Round glyph="send" label="Send" filled disabled={!canSend} onPress={send} />
+    ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
+    : <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
+  const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={choice?.plan} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
+    onPress={() => setOpen('more')} />
   const modelOptions = [
-    { id: '', label: 'Default', detail: agent?.models.length ? 'The model the agent uses on its own' : undefined },
+    { id: '', label: 'Agent default', detail: 'Use the default model on your computer' },
     ...(agent?.models ?? []).map(option => ({ id: option.id, label: option.label, detail: undefined })),
   ]
+  const tabs: { id: ModelTab; label: string }[] = [{ id: 'agent', label: 'Agent' }, { id: 'model', label: 'Model' }]
+  if (model?.thinkingLevels?.length) tabs.push({ id: 'effort', label: 'Effort' })
+  const pane = tabs.some(tab => tab.id === modelTab) ? modelTab : 'model'
+  const searchable = modelOptions.length > 5
+  const query = searchable ? modelQuery.trim().toLowerCase() : ''
+  const visibleModels = modelOptions.filter(item => item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query))
+  const closeModel = () => { setOpen(undefined); setModelQuery('') }
 
   return (
     <View style={[styles.box, expanded ? styles.boxOpen : styles.boxClosed, { backgroundColor: palette.raised, borderColor: palette.line }]}>
       <View style={styles.row}>
-        {!expanded && <Round glyph="plus" label="More choices" onPress={() => setOpen('more')} />}
-        <TextInput multiline autoFocus={autoFocus} placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
+        {!expanded && optionsButton}
+        <TextInput multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} editable={!disabled}
           style={[styles.input, expanded ? styles.inputOpen : styles.inputClosed, { color: palette.ink }]} />
         {!expanded && action}
       </View>
       {expanded && (
         <View style={styles.toolbar}>
-          <Round glyph="plus" label="More choices" onPress={() => setOpen('more')} />
+          {optionsButton}
           {!!agent && (
-            <Pill label={model?.label ?? agent.label} detail={effort?.label}
-              accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`} onPress={() => setOpen('model')} />
+            <Pill label={model?.label ?? agent.label} detail={effort?.label} icon="model"
+              accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`}
+              onPress={() => { setModelTab('model'); setOpen('model') }} />
           )}
           {!!agent?.access.length && (
             <Pill label={access?.label ?? 'Choose access'} warn={!access} accessibilityLabel={`What the agent may do: ${access?.label ?? 'not chosen yet'}`} onPress={() => setOpen('access')} />
           )}
-          {choice?.plan && <Pill label="Plan" accessibilityLabel="Plan first is on; tap to turn it off" onPress={() => onChange({ plan: false })} />}
           <View style={styles.spacer} />
           {action}
         </View>
       )}
 
-      <Sheet title="Agent and model" open={open === 'model'} onClose={() => setOpen(undefined)}>
-        {agents.map(item => {
-          const elsewhere = !!lockedClient && item.client !== lockedClient
-          if (item.client !== choice?.client) {
-            return (
-              <View key={item.client}>
-                <SheetSection label={item.label} detail={elsewhere ? 'Starts a new conversation in this project' : undefined} />
-                <SheetOption label={`Use ${item.label}`} onPress={() => { setOpen(undefined); onAgent(item.client) }} />
-              </View>
-            )
-          }
-          return (
-            <View key={item.client}>
-              <SheetSection label={item.label} />
-              {modelOptions.map(option => (
-                <SheetOption key={option.id || 'default'} label={option.label} detail={option.detail} selected={(choice?.model ?? '') === option.id}
-                  onPress={() => {
-                    const next = item.models.find(entry => entry.id === option.id)
-                    onChange({ model: option.id || undefined, thinking: next?.thinkingLevels?.some(level => level.id === choice?.thinking) ? choice?.thinking : next?.defaultThinking })
-                    if (!next?.thinkingLevels?.length) setOpen(undefined)
-                  }} />
-              ))}
-              {!!model?.thinkingLevels?.length && <>
-                <SheetSection label="Effort" />
-                {model.thinkingLevels.map(level => (
-                  <SheetOption key={level.id} label={level.label} selected={choice?.thinking === level.id} onPress={() => { onChange({ thinking: level.id }); setOpen(undefined) }} />
-                ))}
-              </>}
-            </View>
-          )
+      <Sheet title="Agent and model" subtitle={[agent?.label, model?.label, effort?.label].filter(Boolean).join(' / ')}
+        open={open === 'model'} onClose={closeModel}
+        controls={<>
+          <View style={[styles.tabs, { backgroundColor: palette.surface, borderColor: palette.line }]}>
+            {tabs.map(tab => (
+              <Pressable key={tab.id} accessibilityRole="tab" accessibilityState={{ selected: pane === tab.id }}
+                onPress={() => setModelTab(tab.id)}
+                style={[styles.tab, { backgroundColor: pane === tab.id ? palette.accentSoft : 'transparent' }]}>
+                <Text style={[styles.tabText, { color: pane === tab.id ? palette.accent : palette.muted }]}>{tab.label}</Text>
+              </Pressable>
+            ))}
+          </View>
+          {pane === 'model' && searchable && <SheetSearch label="Search models" value={modelQuery} onChange={setModelQuery} />}
+        </>}>
+        {pane === 'agent' && agents.map(item => {
+          const selected = item.client === choice?.client
+          const startsNew = !!lockedClient && item.client !== lockedClient
+          return <SheetOption key={item.client} icon="model" label={item.label} selected={selected}
+            detail={startsNew ? 'Starts a new conversation in this project' : undefined}
+            onPress={() => {
+              if (startsNew) closeModel()
+              else { setModelQuery(''); setModelTab('model') }
+              if (!selected) onAgent(item.client)
+            }} />
         })}
+        {pane === 'model' && visibleModels.map(option => (
+          <SheetOption key={option.id || 'default'} label={option.label} detail={option.detail} selected={(choice?.model ?? '') === option.id}
+            onPress={() => {
+              const next = agent?.models.find(entry => entry.id === option.id)
+              onChange({ model: option.id || undefined, thinking: next?.thinkingLevels?.some(level => level.id === choice?.thinking) ? choice?.thinking : next?.defaultThinking })
+              if (next?.thinkingLevels?.length) setModelTab('effort')
+              else closeModel()
+            }} />
+        ))}
+        {pane === 'model' && !visibleModels.length && <NoPickerMatches />}
+        {pane === 'effort' && model?.thinkingLevels?.map(level => (
+          <SheetOption key={level.id} label={level.label} selected={choice?.thinking === level.id}
+            onPress={() => { onChange({ thinking: level.id }); closeModel() }} />
+        ))}
       </Sheet>
 
       <Sheet title={agent ? `What may ${agent.label} do without asking?` : 'Access'} note={accessNote} open={open === 'access'} onClose={() => { setOpen(undefined); setSendAfterAccess(false) }}>
@@ -163,9 +188,9 @@ export function Composer({
       </Sheet>
 
       <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}>
-        <SheetOption label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
+        <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
           onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
-        {isNew && <SheetOption label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
+        {isNew && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
           onPress={() => { onChange({ where: choice?.where === 'worktree' ? 'here' : 'worktree' }); setOpen(undefined) }} />}
       </Sheet>
     </View>
@@ -182,8 +207,11 @@ const styles = StyleSheet.create({
   inputOpen: { minHeight: 44, maxHeight: 180, paddingHorizontal: 6, paddingTop: 4, paddingBottom: 4 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   spacer: { flex: 1 },
-  pill: { borderRadius: 999, paddingHorizontal: 12, height: 36, justifyContent: 'center', flexShrink: 1 },
-  round: { width: 38, height: 38, borderRadius: 19, alignItems: 'center', justifyContent: 'center' },
-  glyph: { fontSize: 22, lineHeight: 26 },
-  stop: { width: 13, height: 13, borderRadius: 3 },
+  pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, minHeight: 42, flexShrink: 1 },
+  pillText: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
+  round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
+  tabs: { flexDirection: 'row', gap: 3, marginHorizontal: 16, marginBottom: 12, padding: 4,
+    borderRadius: 15, borderWidth: StyleSheet.hairlineWidth },
+  tab: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: 40, borderRadius: 11 },
+  tabText: { fontSize: 14, fontWeight: '600' },
 })

@@ -40,12 +40,13 @@ export interface InboxSection {
 
 /**
  * Home's sections, as coding agents' apps group them: what waits on the
- * person first, from any project, then each project the device may use (even
- * with nothing in it yet, so a conversation can start there), newest first.
+ * person first, from any of the supplied projects, then each supplied project
+ * (even with nothing in it yet), newest first.
  */
 export function inboxSections(conversations: readonly ConversationSummary[], projects: readonly { id: string; name: string }[]): InboxSection[] {
   const newest = (a: ConversationSummary, b: ConversationSummary) => b.updatedAt - a.updatedAt
-  const needs = conversations.filter(item => (item.waiting ?? 0) > 0).sort(newest)
+  const visible = new Set(projects.map(project => project.id))
+  const needs = conversations.filter(item => visible.has(item.workspaceId) && (item.waiting ?? 0) > 0).sort(newest)
   const rest = conversations.filter(item => !(item.waiting ?? 0))
   return [
     ...(needs.length ? [{ key: 'needs-you', title: 'Needs you', conversations: needs }] : []),

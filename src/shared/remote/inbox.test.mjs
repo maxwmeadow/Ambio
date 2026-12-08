@@ -26,6 +26,19 @@ test('a conversation says how it stands in a word or two', () => {
   assert.deepEqual(standing(summary('a')), { tone: 'quiet', label: '' })
 })
 
+test('selecting a project scopes conversations and approval requests together', () => {
+  const feed = [
+    summary('waiting-here', { waiting: 1 }),
+    summary('working-here', { status: 'running' }),
+    summary('waiting-elsewhere', { workspaceId: 'ws2', waiting: 1 }),
+  ]
+  const sections = inboxSections(feed, [{ id: 'ws1', name: 'Ambio' }])
+  assert.deepEqual(sections.map(section => section.conversations.map(item => item.id)), [
+    ['waiting-here'], ['working-here'],
+  ])
+  assert.deepEqual(inboxSections(feed, []), [])
+})
+
 test('times read as a person says them', () => {
   const now = new Date(2026, 11, 8, 15, 0).getTime()
   assert.equal(ago(now - 20_000, now), 'just now')

@@ -1,0 +1,26 @@
+import { SymbolView } from 'expo-symbols'
+import type { ComponentProps } from 'react'
+
+const icons = {
+  check: { ios: 'checkmark', android: 'check', web: 'check' },
+  close: { ios: 'xmark', android: 'close', web: 'close' },
+  computer: { ios: 'laptopcomputer', android: 'laptop', web: 'laptop' },
+  down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },
+  folder: { ios: 'folder', android: 'folder', web: 'folder' },
+  folders: { ios: 'square.stack', android: 'folder_copy', web: 'folder_copy' },
+  model: { ios: 'cpu', android: 'memory', web: 'memory' },
+  new: { ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' },
+  next: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
+  options: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  plan: { ios: 'list.bullet.clipboard', android: 'assignment', web: 'assignment' },
+  search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
+  send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
+  stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
+  thread: { ios: 'bubble.left', android: 'chat_bubble_outline', web: 'chat_bubble_outline' },
+} as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>
+
+export type IconName = keyof typeof icons
+
+export function Icon({ name, color, size = 18 }: { name: IconName; color: string; size?: number }) {
+  return <SymbolView name={icons[name]} tintColor={color} size={size} />
+}

@@ -764,20 +764,19 @@ in the cloud; it is not part of the desktop package. It bundles code from
 code's packages from `mobile/node_modules`), and
 `src/shared/remote/portable.test.mjs` keeps every shared module it imports free
 of Node, DOM, Electron and package imports. It uses Expo Router
-(`mobile/src/app/`): pairing by QR (`pair.tsx`); home (`index.tsx`: the
-computer's status, then what needs you from any project, then each project
-with its conversations and a button to start one there, and a message box that
-opens a new chat); the computer (`machine.tsx`: projects, agents, what the phone
-may do, forget); and one screen for a chat, new or open (`ui/ChatScreen.tsx`,
-behind `new.tsx` and `conversation/`): a new conversation is a chat with no turns
-whose first message creates it, an open one shows its turns, approvals,
+(`mobile/src/app/`): pairing by QR (`pair.tsx`); Sessions (`index.tsx`: the
+computer's status, a picker for all or one granted project, and the matching
+attention and conversation lists); the computer (`machine.tsx`: projects, agents,
+what the phone may do, forget); and one screen for a chat, new or open
+(`ui/ChatScreen.tsx`, behind `new.tsx` and `conversation/`). The first message
+creates the conversation in the selected project. An open chat shows turns, approvals,
 questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
 from `review.open`), with Review and New conversation in the native header
 menu. The review (`review/`) shows architecture claims, the agents' notes, files
 and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
-a box with the agent and model, the access level, Plan first and a worktree of
-its own inside it; it offers every agent `routes.list` returns, and choosing
-another agent in an open conversation starts a new one, since a conversation
+a box with agent, model and effort in a segmented picker, and separate controls
+for access, Plan first and a worktree. It offers every agent `routes.list`
+returns. Choosing another agent in an open conversation starts a new one, since a conversation
 continues with its agent. The choices start from the person's **agent
 preferences** (`src/shared/remote/preferences.ts`, `turnChoice.ts`), which the
 host keeps (`host/preferences/agentPreferences.ts`, one meta value) and serves

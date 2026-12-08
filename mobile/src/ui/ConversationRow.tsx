@@ -1,6 +1,7 @@
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { ago, standing, type Standing } from '@shared/remote/inbox.ts'
+import { Icon } from './Icon'
 import { usePalette, type Palette } from './theme'
 
 export const toneColour = (tone: Standing['tone'], palette: Palette) =>
@@ -13,29 +14,33 @@ export function ConversationRow({ summary, project, now, onPress }: { summary: C
   const colour = toneColour(state.tone, palette)
   const title = summary.title ?? 'New conversation'
   const flagged = state.tone === 'attention' || state.tone === 'failed'
+  const background = state.tone === 'attention' ? palette.warningSurface : state.tone === 'failed' ? palette.dangerSurface : palette.accentSoft
   return (
     <Pressable accessibilityRole="button" accessibilityLabel={[title, state.label, project].filter(Boolean).join(', ')} onPress={onPress}
-      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.surface : 'transparent' }]}>
+      style={({ pressed }) => [styles.row, { backgroundColor: pressed ? palette.accentSoft : palette.raised, borderColor: palette.line }]}>
+      <View style={[styles.icon, { backgroundColor: background }]}>
+        {state.tone === 'working' ? <ActivityIndicator size="small" color={colour} />
+          : <Icon name="thread" color={flagged ? colour : palette.accent} size={17} />}
+      </View>
       <View style={styles.text}>
         <Text numberOfLines={1} style={[styles.title, { color: summary.title ? palette.ink : palette.muted }]}>{title}</Text>
-        {(flagged || !!project) && (
-          <Text numberOfLines={1} style={[styles.detail, { color: flagged ? colour : palette.muted }]}>
-            {[flagged ? state.label : '', project].filter(Boolean).join(' in ')}
+        {(state.tone !== 'quiet' || !!project) && (
+          <Text numberOfLines={1} style={[styles.detail, { color: state.tone !== 'quiet' ? colour : palette.muted }]}>
+            {[state.tone !== 'quiet' ? state.label : '', project].filter(Boolean).join(' in ')}
           </Text>
         )}
       </View>
-      {state.tone === 'working' ? <ActivityIndicator size="small" color={colour} />
-        : flagged ? <View style={[styles.dot, { backgroundColor: colour }]} />
-        : <Text style={[styles.when, { color: palette.faint }]}>{ago(summary.updatedAt, now)}</Text>}
+      {state.tone === 'quiet' && <Text style={[styles.when, { color: palette.faint }]}>{ago(summary.updatedAt, now)}</Text>}
+      <Icon name="next" color={palette.faint} size={13} />
     </Pressable>
   )
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingLeft: 40, paddingRight: 16, paddingVertical: 13, borderRadius: 14 },
-  text: { flex: 1, gap: 2 },
-  title: { fontSize: 17 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11, borderRadius: 17, minHeight: 62, borderWidth: StyleSheet.hairlineWidth },
+  icon: { width: 35, height: 35, borderRadius: 11, alignItems: 'center', justifyContent: 'center' },
+  text: { flex: 1, minWidth: 0, gap: 3 },
+  title: { fontSize: 16, fontWeight: '600' },
   detail: { fontSize: 13 },
   when: { fontSize: 13 },
-  dot: { width: 9, height: 9, borderRadius: 5 },
 })
