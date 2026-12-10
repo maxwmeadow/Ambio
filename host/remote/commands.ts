@@ -19,6 +19,7 @@ import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
+import { FileReferences } from './fileReferences.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
@@ -59,6 +60,7 @@ export class RemoteCommands {
   private readonly preferences: AgentPreferenceStore | undefined
   /** The commands last listed per project and agent, so a send names one without its path. */
   private readonly listed = new Map<string, AgentCommand[]>()
+  private readonly files: FileReferences | undefined
 
   constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}, preferences?: AgentPreferenceStore) {
     this.service = service
@@ -66,6 +68,7 @@ export class RemoteCommands {
     this.grantsFor = grantsFor
     this.computer = computer
     this.preferences = preferences
+    this.files = computer.archd ? new FileReferences(computer.archd) : undefined
   }
 
   /**
@@ -146,6 +149,18 @@ export class RemoteCommands {
             this.listed.set(key, [...commands, ...(this.listed.get(key) ?? []).filter(old => !commands.some(item => item.name === old.name))])
             return { ok: true as const, result: commands.map((command): AgentCommandView => { const { path: _path, ...view } = command; return { ...view, token: commandToken(command, client) } }) }
           }, () => ({ ok: true as const, result: [] }))
+        }
+        case 'files.resolve': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const reply = text(input.text, 'text', 200_000)
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          if (!this.files) return { ok: true, result: { paths: [] } }
+          // Where the agent worked, so absolute paths in its checkout or worktree count.
+          const rootPath = (this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.rootPath).filter(Boolean).at(-1)
+          return this.files.resolve(summary.workspaceId, reply, rootPath).then(paths => ({ ok: true as const, result: { paths } }))
         }
         case 'conversation.rename': {
           const conversationId = text(input.conversationId, 'conversationId')

@@ -4,8 +4,8 @@ import type { Nodes, Parents, Root, RootContent, PhrasingContent, Table } from '
 import { fromMarkdown } from 'mdast-util-from-markdown'
 import { gfmFromMarkdown } from 'mdast-util-gfm'
 import { gfm } from 'micromark-extension-gfm'
-import { fileLinkTarget, normalizeAgentText, safeMessageUrl } from '@shared/agentMessageFormat.ts'
-import { codeReferenceFromAmbioHref } from '@shared/codeReference.ts'
+import { fileLinkTarget, normalizeAgentText, remarkCodeReferences, safeMessageUrl } from '@shared/agentMessageFormat.ts'
+import { codeReferenceFromAmbioHref, describeLines, type CodeReference } from '@shared/codeReference.ts'
 import { mono, usePalette, type Palette } from './theme'
 
 /**
@@ -13,20 +13,30 @@ import { mono, usePalette, type Palette } from './theme'
  * (src/shared/agentMessageFormat.ts, which AgentMessageContent uses): the
  * same repairs to what agents get wrong, the same paths shortened to the
  * project, the same links allowed. Raw HTML is shown as text, never run.
+ * With `files`, the project files the computer found in the text
+ * (`files.resolve`) become links the desktop's way; those the conversation
+ * changed open their change.
  */
-export const Markdown = memo(function Markdown({ text, rootPath, size = 'body' }: { text: string; rootPath?: string; size?: 'body' | 'small' }) {
+export const Markdown = memo(function Markdown({ text, rootPath, size = 'body', files }: { text: string; rootPath?: string; size?: 'body' | 'small'; files?: FileLinks }) {
   const palette = usePalette()
-  const tree = useMemo(() => parse(text, rootPath), [text, rootPath])
+  const paths = files?.paths
+  const tree = useMemo(() => parse(text, rootPath, paths), [text, rootPath, paths])
   const base: TextStyle = size === 'body' ? { fontSize: 16, lineHeight: 23 } : { fontSize: 14, lineHeight: 20 }
-  const context: Context = { palette, base: { ...base, color: palette.ink }, rootPath }
+  const context: Context = { palette, base: { ...base, color: palette.ink }, rootPath, files }
   return <View style={styles.root}>{tree.children.map((node, index) => block(node, `${index}`, context))}</View>
 })
 
-interface Context { palette: Palette; base: TextStyle; rootPath?: string }
+/** Files a reply names: the indexed paths the computer found in it, and which of them open (the conversation changed them). */
+export interface FileLinks { paths: ReadonlySet<string>; opens: (relPath: string) => boolean; open: (reference: CodeReference) => void }
 
-function parse(text: string, rootPath?: string): Root {
+interface Context { palette: Palette; base: TextStyle; rootPath?: string; files?: FileLinks }
+
+function parse(text: string, rootPath?: string, paths?: ReadonlySet<string>): Root {
   try {
-    return fromMarkdown(normalizeAgentText(text, rootPath), { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+    const tree = fromMarkdown(normalizeAgentText(text, rootPath), { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
+    // The desktop's rule, given only the paths this reply names; a failure leaves the text as written.
+    if (paths?.size) try { remarkCodeReferences(paths, rootPath)()(tree as never) } catch { /* unlinked */ }
+    return tree
   } catch {
     // A parser failure must never hide what the agent said.
     return { type: 'root', children: [{ type: 'paragraph', children: [{ type: 'text', value: text }] }] }
@@ -107,9 +117,19 @@ function inline(nodes: PhrasingContent[], key: string, context: Context): ReactN
  * refuses is plain text.
  */
 function LinkText({ url, context, children }: { url: string; context: Context; children: ReactNode }) {
-  const { palette, rootPath } = context
+  const { palette, rootPath, files } = context
+  // A symbol: which definition it means needs the map, which is on the computer.
+  if (url.startsWith('ambio://symbol/')) return <Text style={[styles.inlineCode, { backgroundColor: palette.code }]}>{children}</Text>
   const safe = safeMessageUrl(url)
   const code = safe ? codeReferenceFromAmbioHref(safe) : null
+  if (code && files?.opens(code.relPath)) {
+    return (
+      <Text accessibilityRole="link" accessibilityHint={`Opens the change to ${code.relPath}${code.line ? `, ${describeLines(code)}` : ''}`}
+        style={[styles.inlineCode, { backgroundColor: palette.code, color: palette.accent, textDecorationLine: 'underline' }]} onPress={() => files.open(code)}>
+        {children}
+      </Text>
+    )
+  }
   if (code) return <Text style={[styles.inlineCode, { backgroundColor: palette.code }]}>{children}</Text>
   // A system or sheet the reply names reads as its name; the map is on the computer.
   if (safe && /^ambio:/i.test(safe)) return <Text style={styles.strong}>{children}</Text>

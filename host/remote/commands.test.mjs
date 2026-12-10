@@ -185,3 +185,15 @@ test('a phone lists an agent’s commands without their paths and sends one the 
   await remote.run(phone, 'c3', 'commands.list', { workspaceId: 'ws1', client: 'codex', conversationId: 'chat:x' })
   assert.deepEqual(asked.at(-1), ['ws1', 'codex', 'x'])
 })
+
+test('a phone learns which indexed files a reply names, and nothing else of the index', async t => {
+  const files = ['src/auth/login.ts', 'src/auth/session.ts', 'docs/README.md', 'a/util.ts', 'b/util.ts'].map(relPath => ({ relPath }))
+  const archd = async path => (path === '/api/snapshot/ws1' ? { status: 200, body: { files } } : { status: 404, body: {} })
+  const { remote } = setup(t, undefined, { archd })
+  const { conversationId } = remote.run(phone, 'r1', 'send', sendArgs()).result
+  const reply = 'Fixed `login.ts:12` and [session](src/auth/session.ts#L4). See docs/README.md, util.ts and nothing.py.'
+  const resolved = await remote.run(phone, 'f1', 'files.resolve', { conversationId, text: reply })
+  // util.ts ends two indexed paths, so it names neither.
+  assert.deepEqual(resolved.result.paths.sort(), ['docs/README.md', 'src/auth/login.ts', 'src/auth/session.ts'])
+  assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'f2', 'files.resolve', { conversationId, text: reply })).error.code, 'forbidden')
+})

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { activityBlocks } from '@shared/agentActivity.ts'
 import { normalizeThinkingText } from '@shared/agentChat.ts'
@@ -6,7 +6,8 @@ import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
 import { Icon } from './Icon'
-import { Markdown } from './Markdown'
+import { Markdown, type FileLinks } from './Markdown'
+import { useRead } from '../remote/connection'
 import { usePalette, type Palette } from './theme'
 
 /**
@@ -79,7 +80,20 @@ function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPa
 const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : ending.tone === 'usage' ? palette.warning : palette.muted
 
 /** One turn: what was asked, what the agent did, then its answer or how it ended. */
-export function TurnView({ turn }: { turn: TurnState }) {
+/** The files an ended reply names, asked of the computer once. */
+function useReplyFiles(conversationId: string | undefined, turnId: string, answer: string | undefined, links?: Omit<FileLinks, 'paths'>): FileLinks | undefined {
+  const read = useRead<{ paths: string[] }>('files.resolve', { conversationId, text: answer }, `${turnId}:${answer?.length ?? 0}`, !!conversationId && !!answer && !!links)
+  const found = read.data?.paths
+  const paths = useMemo(() => new Set(found ?? []), [found])
+  return links && paths.size ? { ...links, paths } : undefined
+}
+
+export function TurnView({ turn, conversationId, files: links }: {
+  turn: TurnState
+  conversationId?: string
+  /** Which files open, and how: the conversation's changed files open their change in review. */
+  files?: Omit<FileLinks, 'paths'>
+}) {
   const palette = usePalette()
   const working = !turn.ended
   // A clock, so a long turn reads as alive rather than as nothing.
@@ -91,6 +105,7 @@ export function TurnView({ turn }: { turn: TurnState }) {
   }, [working])
   const items = remoteWorkItems(turn.items)
   const answer = turn.ended?.answer?.trim() || undefined
+  const files = useReplyFiles(conversationId, turn.id, answer, links)
   const ending = turnEnding({
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
     failure: turn.ended?.failure, items, detail: turn.ended?.detail,
@@ -126,7 +141,7 @@ export function TurnView({ turn }: { turn: TurnState }) {
                   <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
                 </Disclosure>
               )}
-              <Markdown text={answer} rootPath={turn.rootPath} />
+              <Markdown text={answer} rootPath={turn.rootPath} files={files} />
             </>
           : <>
               <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />

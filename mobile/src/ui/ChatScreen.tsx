@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { router, Stack } from 'expo-router'
 import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
@@ -94,6 +94,15 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const review = useRead<ReviewView>('review.open', { conversationId }, `${conversationId}:${ended}`, !isNew && ended > 0)
   const showChanges = !isNew && !working && ended > 0 && !!review.data
 
+  // A file a reply names opens its change when this conversation changed it.
+  const changed = review.data?.files
+  const fileLinks = useMemo(() => changed && conversationId ? {
+    opens: (relPath: string) => changed.some(file => file.path === relPath),
+    open: ({ relPath }: { relPath: string }) => {
+      const file = changed.find(item => item.path === relPath)
+      router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
+    },
+  } : undefined, [changed, conversationId, workspaceId])
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: string) => {
     if (isNew) { setDraftClient(next); return }
@@ -160,7 +169,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         ) : !state ? (
           <View style={styles.loading}>{online && <ActivityIndicator />}</View>
         ) : <>
-          {turns.map(turn => <TurnView key={turn.id} turn={turn} />)}
+          {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks} />)}
           {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
             onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
           {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
