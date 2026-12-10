@@ -14,6 +14,9 @@ const bundleId = `com.maxwmeadow.ambio${suffix}`
 // dynamic config, so the id lives here.
 const EAS_PROJECT_ID = '680570be-9d16-4462-99d6-da7471a83aa8'
 
+// The camera and image picker plugins write the same keys, so each use is worded once for every plugin;
+// `false` would delete the microphone text dictation needs.
+const MICROPHONE_USE = 'Ambio uses the microphone while you dictate a message. Your voice is transcribed on this iPhone and not recorded.'
 const CAMERA_USE = 'Ambio uses the camera to read the pairing code your computer shows and to take photos you attach to a message.'
 
 export default ({ config }: ConfigContext): ExpoConfig => ({
@@ -49,10 +52,14 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-font',
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
     // The camera reads the pairing QR code and takes photos the person attaches; nothing is recorded.
-    // Both plugins write the same camera text, so it covers both uses.
-    ['expo-camera', { cameraPermission: CAMERA_USE, microphonePermission: false, recordAudioAndroid: false }],
-    ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: false }],
+    ['expo-camera', { cameraPermission: CAMERA_USE, microphonePermission: MICROPHONE_USE, recordAudioAndroid: false }],
+    ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: MICROPHONE_USE }],
     'expo-secure-store',
+    // Dictation asks for on-device recognition only, so the voice never leaves the phone and nothing is recorded.
+    ['expo-speech-recognition', {
+      microphonePermission: MICROPHONE_USE,
+      speechRecognitionPermission: 'Ambio turns what you dictate into text on this iPhone, for the message you are writing.',
+    }],
   ],
   extra: { eas: { projectId: EAS_PROJECT_ID } },
 })

@@ -10,6 +10,9 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app can attach photos and files to a message: tap the paperclip to
   choose from your photos, take a photo, or pick a file. Each one uploads to your
   computer while you write, and the agent receives it like an attachment from the desktop.
+- The iPhone app has dictation: tap the microphone in the message box and speak.
+  Your words appear in the draft as you talk, transcribed on the iPhone itself, and
+  nothing is sent until you tap Send.
 - The iPhone app has a redesigned Sessions screen, a project switcher, and an
   agent picker with separate Agent, Model and Effort choices. Models and larger
   project lists can be searched.

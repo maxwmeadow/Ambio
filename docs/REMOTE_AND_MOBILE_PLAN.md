@@ -391,7 +391,7 @@ agents moving or to judge their work? Tiers are build order.
 | Notifications | attention center | Generic "Ambio needs you" at first; open the request in the app |
 | Usage and resume | `agent:usage`, `ResumeScheduler` | "Resumes at 3:40 PM", Continue now, Cancel |
 | Sign-in required | `DeliveryEvent.signIn` | "Sign in on your computer" |
-| Dictation | iOS keyboard initially | An app microphone for editable, on-device transcription is proposed in §9.3 |
+| Dictation | The composer's microphone, on-device recognition only | Live, editable text at the cursor; never sent by itself. Languages the phone cannot transcribe itself are refused rather than sent to a server |
 
 ### 5.3 Tier 2: judging the work
 

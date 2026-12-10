@@ -46,27 +46,15 @@ import { emitCommand } from '../app/commands'
 import { readAgentQueue, type ChatTurnDraft, type DeliveryTurnDraft, type QueuedAgentMessage } from './agentMessageQueue'
 import { useAgentSessionStore } from '../store/agentSessionStore'
 import { onStrip, type SessionInput } from './sessionStripModel'
-import { useComposerDictation, type DictationSelection } from './useComposerDictation'
+import { useComposerDictation } from './useComposerDictation'
+import { DRAFT_LIMIT as NOTE_LIMIT, dictatedDraft } from '../../shared/dictation'
 import { DictationWaveform } from './DictationWaveform'
 import { TUTORIAL_QUESTION } from '../../shared/tutorial'
 import { useTutorialChat } from './useTutorialChat'
 import '../styles/inbox.css'
 
 const NO_TITLES: Record<string, string> = {}
-const NOTE_LIMIT = 16_000
 const sendError = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-
-function dictatedDraft(draft: string, transcript: string, selection: DictationSelection) {
-  const sameDraft = draft === selection.text
-  const before = draft.slice(0, sameDraft ? selection.start : draft.length)
-  const after = sameDraft ? draft.slice(selection.end) : ''
-  const prefix = before && !/\s$/.test(before) ? ' ' : ''
-  const suffix = after && !/^[\s.,!?;:)]/.test(after) ? ' ' : ''
-  const available = NOTE_LIMIT - before.length - after.length - prefix.length - suffix.length
-  if (available <= 0) return
-  const inserted = prefix + transcript.slice(0, available).trimEnd() + suffix
-  return { value: before + inserted + after, caret: before.length + inserted.length, truncated: transcript.length > available }
-}
 
 export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnections, resize, tutorial = false }: {
   isOpen: boolean; visible: boolean; onClose: () => void; onManageConnections?: () => void; resize: SidebarResize; tutorial?: boolean

@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react'
 import {
-  DICTATION_MAX_HINT_LENGTH, DICTATION_MAX_SAMPLES, DICTATION_SAMPLE_RATE,
+  DICTATION_MAX_HINT_LENGTH, DICTATION_MAX_SAMPLES, DICTATION_SAMPLE_RATE, type DictationSelection,
 } from '../../shared/dictation'
 import captureModule from './dictationCapture.worklet.js?worker&url'
 
-export type DictationSelection = { text: string; start: number; end: number }
+export type { DictationSelection }
 type CaptureRequest = 'preview' | 'finish'
 type AudioCapture = { analyser: AnalyserNode; request(kind: CaptureRequest): Promise<Int16Array> }
 type Run = {

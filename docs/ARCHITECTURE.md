@@ -787,6 +787,12 @@ a box with agent, model and effort in a segmented picker, and separate controls
 for access, Plan first and a worktree. Its paperclip opens the photo library,
 the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
 once, its preview shows progress, and Send waits until every upload is done.
+Its microphone dictates (`ui/useDictation.ts`, `expo-speech-recognition`) with
+`requiresOnDeviceRecognition`, so the voice stays on the phone and nothing is
+recorded; the mic shows only where on-device recognition is available, and a
+language the phone cannot transcribe itself is refused rather than sent to
+Apple. Words go in live at the cursor with the desktop's rules
+(`dictatedDraft` in `src/shared/dictation.ts`) and stay an editable draft.
 It offers every agent `routes.list`
 returns. Choosing another agent in an open conversation starts a new one, since a conversation
 continues with its agent. The choices start from the person's **agent

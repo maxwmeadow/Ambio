@@ -11,6 +11,7 @@ const icons = {
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },
   folder: { ios: 'folder', android: 'folder', web: 'folder' },
   folders: { ios: 'square.stack', android: 'folder_copy', web: 'folder_copy' },
+  mic: { ios: 'mic', android: 'mic', web: 'mic' },
   model: { ios: 'cpu', android: 'memory', web: 'memory' },
   new: { ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' },
   next: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
@@ -22,6 +23,7 @@ const icons = {
   send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
   stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
   thread: { ios: 'bubble.left', android: 'chat_bubble_outline', web: 'chat_bubble_outline' },
+  waveform: { ios: 'waveform', android: 'graphic_eq', web: 'graphic_eq' },
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>
 
 export type IconName = keyof typeof icons

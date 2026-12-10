@@ -8,6 +8,7 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { Icon, type IconName } from './Icon'
 import { NoPickerMatches, Sheet, SheetOption, SheetSearch } from './Picker'
 import { usePalette } from './theme'
+import { useDictation } from './useDictation'
 
 type Open = 'model' | 'access' | 'more' | 'attach' | undefined
 type ModelTab = 'agent' | 'model' | 'effort'
@@ -47,7 +48,8 @@ function Round({ icon, label, filled, active, disabled, onPress }: {
  * box with the turn's choices inside it. The model pill switches agent and
  * model, the access pill says how much the agent may do (and asks the first
  * time, never preselected), and the options button holds Plan first and worktree.
- * The paperclip adds photos and files, which upload while the person writes.
+ * The paperclip adds photos and files, which upload while the person writes;
+ * the microphone dictates into the draft, transcribed on the phone.
  * The screen remembers each choice on the computer, so the desktop starts
  * from it too.
  */
@@ -87,9 +89,10 @@ export function Composer({
   const effort = model?.thinkingLevels?.find(level => level.id === choice?.thinking)
   const access = AGENT_ACCESS.find(level => level.id === choice?.access)
   const attached = attachments?.items ?? []
-  const expanded = focused || !!text || isNew || attached.length > 0
+  const dictation = useDictation(text, onText)
+  const expanded = focused || !!text || isNew || attached.length > 0 || dictation.listening || !!dictation.problem
   // Uploads finish before the message goes; a failed one is retried or removed first.
-  const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent && !attachments?.uploading && !attachments?.failed
+  const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent && !attachments?.uploading && !attachments?.failed && !dictation.listening
 
   const send = () => {
     if (!canSend || !choice || !agent) return
@@ -108,6 +111,9 @@ export function Composer({
   const action = working
     ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
     : <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
+  const micButton = dictation.available && !working
+    ? <Round icon={dictation.listening ? 'waveform' : 'mic'} active={dictation.listening} label={dictation.listening ? 'Stop dictation' : 'Dictate'} disabled={disabled} onPress={dictation.toggle} />
+    : null
   const attachButton = attachments ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
   const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={choice?.plan} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
     onPress={() => setOpen('more')} />
@@ -127,13 +133,17 @@ export function Composer({
     <View style={[styles.box, expanded ? styles.boxOpen : styles.boxClosed, { backgroundColor: palette.raised, borderColor: palette.line }]}>
       {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
       {!!attachments?.notice && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{attachments.notice}</Text>}
+      {!!dictation.problem && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{dictation.problem}</Text>}
+      {dictation.listening && <Text accessibilityLiveRegion="polite" style={[styles.notice, { color: palette.accent }]}>Listening. Transcribed on this iPhone; tap the waveform to stop.</Text>}
       <View style={styles.row}>
         {!expanded && attachButton}
         {!expanded && optionsButton}
         <TextInput multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
-          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} editable={!disabled}
+          onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} editable={!disabled && !dictation.listening}
+          onSelectionChange={event => dictation.select(event.nativeEvent.selection.start, event.nativeEvent.selection.end)}
           style={[styles.input, expanded ? styles.inputOpen : styles.inputClosed, { color: palette.ink }]} />
-        {!expanded && action}
+        {/* At rest the box is empty, so the mic stands where Send would. */}
+        {!expanded && (micButton ?? action)}
       </View>
       {expanded && (
         <View style={styles.toolbar}>
@@ -148,6 +158,7 @@ export function Composer({
             <Pill label={access?.label ?? 'Choose access'} warn={!access} accessibilityLabel={`What the agent may do: ${access?.label ?? 'not chosen yet'}`} onPress={() => setOpen('access')} />
           )}
           <View style={styles.spacer} />
+          {micButton}
           {action}
         </View>
       )}
