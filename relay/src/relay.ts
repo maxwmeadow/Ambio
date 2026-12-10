@@ -93,6 +93,14 @@ export const CLOSE = {
   tooLarge: 1009,
   notSealed: 4400,
   unauthenticated: 4401,
+  /** The hosted relay: the phone must sign in to an account. */
+  accountRequired: 4410,
+  /** The account's free allowance is used and it has no subscription, or it is blocked. */
+  allowanceUsed: 4412,
+  /** The relay reached its daily spending limit; new sessions wait for tomorrow. */
+  capacity: 4503,
+  /** Too many connections from one address. */
+  rateLimited: 4429,
 } as const
 
 export class Relay {

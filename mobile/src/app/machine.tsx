@@ -132,6 +132,12 @@ function MachineScreen() {
         <Row label="Pair another computer" value="Scan its code" onPress={() => router.push('/pair')} />
       </Section>
 
+      {paired.routes.some(route => isRelayRoute(route)) && (
+        <Section title="Away from home">
+          <Row label="Relay account" value="Sign in, usage" onPress={() => router.push('/account')} />
+        </Section>
+      )}
+
       <Button label={`Forget ${paired.host.name}`} kind="danger" onPress={() => Alert.alert('Forget this computer?', 'You will need a new pairing code from the computer to connect again.', [
         { text: 'Cancel', style: 'cancel' },
         { text: 'Forget', style: 'destructive', onPress: () => { void forget().then(() => router.dismissTo(computers.length > 1 ? '/' : '/pair')) } },

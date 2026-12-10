@@ -36,6 +36,8 @@ export interface ClientPlatform {
   verify(publicKey: string, message: string, signature: string): Promise<boolean>
   hmacSha256(key: string, message: string): Promise<string>
   newId(): string
+  /** The URL to open for a route: the phone adds its relay account token to relay routes. */
+  routeUrl?: (route: string) => string
   /** Noise primitives and this device's static key, for end-to-end sessions. Without them only plain routes work. */
   noise?: { crypto: NoiseCrypto; keyPair: KeyPair }
   now?: () => number
@@ -113,7 +115,7 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
   for (const route of link.routes.filter(route => secureCapable || !isRelayRoute(route))) {
     try {
       return await new Promise((resolve, reject) => {
-        const raw = new platform.WebSocket(route)
+        const raw = new platform.WebSocket(platform.routeUrl?.(route) ?? route)
         const timer = (platform.setTimeout ?? setTimeout)(() => done(new RemoteError('unavailable', `Could not reach ${route}`)), CONNECT_TIMEOUT_MS)
         // End to end when both sides can: the QR code's secret is the PSK, and the computer must hold the key the code names.
         const secure = link.noiseKey && platform.noise
@@ -124,7 +126,7 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
         const done = (error?: Error) => { (platform.clearTimeout ?? (handle => clearTimeout(handle as ReturnType<typeof setTimeout>)))(timer); socket.onmessage = null; socket.onclose = null; if (error) { reject(error); try { socket.close() } catch { /* closed */ } } }
         socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] } satisfies ClientFrame))
         socket.onerror = () => done(new RemoteError('unavailable', `Could not reach ${route}`))
-        socket.onclose = event => done(new RemoteError('unavailable', event.reason || `Could not reach ${route}`))
+        socket.onclose = event => done(new RemoteError(relayRefusal(event.code) ?? 'unavailable', event.reason || `Could not reach ${route}`))
         socket.onmessage = async event => {
           const frame = parse(event.data)
           if (!frame) return done(new RemoteError('invalid', 'The computer sent something unreadable'))
@@ -164,6 +166,8 @@ export class RemoteClient {
   private connectTimer?: unknown
   /** Routes tried since the last success or backoff: the next is tried at once until all have been. */
   private triedThisRound = 0
+  /** Why the relay last refused, until a connection succeeds. */
+  private relayProblem: { code: ErrorCode; message: string } | undefined
   private socket?: WebSocketLike
   private status: ConnectionStatus = { kind: 'offline' }
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>()
@@ -304,7 +308,7 @@ export class RemoteClient {
     this.setStatus({ kind: 'connecting', attempt: this.attempt })
     let socket: WebSocketLike
     try {
-      const raw = new this.platform.WebSocket(route)
+      const raw = new this.platform.WebSocket(this.platform.routeUrl?.(route) ?? route)
       const noise = this.platform.noise
       socket = this.paired.noiseKey && noise
         ? new SecureSocket(raw, { crypto: noise.crypto, s: noise.keyPair, pattern: 'IK', remoteKey: fromBase64url(this.paired.noiseKey) })
@@ -347,6 +351,7 @@ export class RemoteClient {
       case 'welcome': {
         if (this.connectTimer) this.clearTimer(this.connectTimer)
         this.triedThisRound = 0
+        this.relayProblem = undefined
         const update: PairingUpdate = {}
         if (!this.paired.noiseKey && typeof frame.host.noise === 'string' && /^[A-Za-z0-9_-]{43}$/.test(frame.host.noise)) {
           this.paired.noiseKey = update.noiseKey = frame.host.noise
@@ -440,6 +445,9 @@ export class RemoteClient {
     }
     if (this.connectTimer) this.clearTimer(this.connectTimer)
     this.routeIndex++
+    // The hosted relay said why it refused: keep the reason for the person while trying the other routes.
+    const refusal = relayRefusal(code)
+    if (refusal) this.relayProblem = { code: refusal, message: reason || 'The relay refused the connection' }
     // Another route not yet tried this round (cellular after Tailscale, say): try it now.
     if (this.triedThisRound < this.usableRoutes().length) {
       this.setStatus({ kind: 'connecting', attempt: this.attempt })
@@ -465,7 +473,7 @@ export class RemoteClient {
     const ceiling = Math.min(BACKOFF_MAX_MS, BACKOFF_MIN_MS * 2 ** Math.min(this.attempt, 10))
     const delay = Math.round(ceiling / 2 + (this.platform.random ?? Math.random)() * (ceiling / 2))
     const retryAt = this.now() + delay
-    this.setStatus({ kind: 'offline', retryAt })
+    this.setStatus({ kind: 'offline', retryAt, ...(this.relayProblem ? { error: this.relayProblem } : {}) })
     this.retryTimer = this.setTimer(() => this.open(), delay)
   }
 
@@ -503,4 +511,9 @@ function parse(data: unknown): HostFrame | undefined {
   } catch {
     return undefined
   }
+}
+
+/** The hosted relay's close codes (relay/src/relay.ts CLOSE) as errors the app can explain. */
+function relayRefusal(code: number | undefined): ErrorCode | undefined {
+  return code === 4410 ? 'account-required' : code === 4412 ? 'allowance-used' : code === 4503 || code === 4429 ? 'relay-busy' : undefined
 }

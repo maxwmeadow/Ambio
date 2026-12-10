@@ -740,7 +740,19 @@ Its core (`relay/src/relay.ts`) is portable, with a Node adapter
 Durable Object named by its host id, using WebSocket Hibernation: what it must
 remember about a socket (role, channel, whether the computer signed in) lives
 in the socket's attachment, an alarm closes computers that never sign in, and
-the day's usage counts are its only storage. `relay/` has its own
+the day's usage counts are its only storage. The hosted relay needs an
+account (`accounts.ts`, D4): the phone signs in with Apple at
+`/v1/account/apple`, the relay checks Apple's token and returns its own
+(`v1.<payload>.<HMAC>`), and the phone adds it to relay routes
+(`ClientPlatform.routeUrl`, `mobile/src/remote/relayAccounts.ts`). The worker
+checks the token and passes the account to the host object, which asks the
+`Ledger` object (the daily frame limit) and the `Account` object (the free
+allowance, a subscription) before opening the session. Usage rides on each
+socket's attachment, which survives hibernation, and is written every five
+minutes and on close; an account past its allowance loses its sessions then.
+Refusals close with codes the client turns into `account-required`,
+`allowance-used` and `relay-busy`. Workers rate limiting caps connections per
+address. `relay/` has its own
 `package.json` (wrangler); `npm run test:cloudflare` there runs a gateway and a
 phone through it in workerd. A computer links out to `/v1/host/<hostId>` and signs the relay's
 challenge with its identity key; a phone connects to `/v1/connect/<hostId>` and

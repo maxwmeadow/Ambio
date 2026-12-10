@@ -1,4 +1,5 @@
-import { StyleSheet, Text, View } from 'react-native'
+import { Pressable, StyleSheet, Text, View } from 'react-native'
+import { router } from 'expo-router'
 import type { ConnectionStatus } from '@shared/remote/client/remoteClient.ts'
 import { usePalette } from './theme'
 
@@ -10,11 +11,18 @@ export function ConnectionBanner({ status, stale }: { status: ConnectionStatus; 
     : status.kind === 'unpaired' ? status.message
     : status.kind === 'offline' ? `Can't reach your computer${status.error ? `: ${status.error.message}` : '.'} Check that Ambio is open on it.`
     : 'Catching up.'
+  // The hosted relay needs this phone's account: say so where it can be fixed.
+  const account = status.kind === 'offline' && (status.error?.code === 'account-required' || status.error?.code === 'allowance-used')
   return (
     <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: palette.warningSurface }]}>
       <Text style={{ color: palette.warning }}>{text}{status.kind !== 'online' && stale ? ' Showing what was last received.' : ''}</Text>
+      {account && (
+        <Pressable accessibilityRole="button" onPress={() => router.push('/account')} style={styles.action}>
+          <Text style={{ color: palette.warning, fontWeight: '600' }}>{status.error?.code === 'account-required' ? 'Sign in' : 'Relay account'}</Text>
+        </Pressable>
+      )}
     </View>
   )
 }
 
-const styles = StyleSheet.create({ banner: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10 } })
+const styles = StyleSheet.create({ banner: { borderRadius: 14, paddingHorizontal: 14, paddingVertical: 10, gap: 6 }, action: { alignSelf: 'flex-start', paddingVertical: 4 } })

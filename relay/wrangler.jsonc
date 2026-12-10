@@ -1,8 +1,11 @@
 // The hosted relay on Cloudflare Workers: one Durable Object per computer
-// (src/cloudflare/worker.ts), with SQLite storage and WebSocket Hibernation.
-// Needs the Workers paid plan for Durable Objects. To deploy, in relay/:
+// (src/cloudflare/worker.ts), with SQLite storage and WebSocket Hibernation,
+// plus one per account and a ledger for the daily spending limit
+// (src/cloudflare/accounts.ts). Needs the Workers paid plan. To deploy, in
+// relay/:
 //   npm install
 //   npx wrangler login
+//   npx wrangler secret put ACCOUNT_SECRET   (once: 32+ random characters)
 //   npm run deploy
 // Then set wss://ambio-relay.<your subdomain>.workers.dev (or a custom domain
 // routed to it) in Ambio's Settings, Devices. Test locally first with
@@ -12,8 +15,25 @@
   "main": "src/cloudflare/worker.ts",
   "compatibility_date": "2026-12-01",
   "durable_objects": {
-    "bindings": [{ "name": "HOSTS", "class_name": "HostRelay" }]
+    "bindings": [
+      { "name": "HOSTS", "class_name": "HostRelay" },
+      { "name": "ACCOUNTS", "class_name": "Account" },
+      { "name": "LEDGER", "class_name": "Ledger" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HostRelay"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["HostRelay"] },
+    { "tag": "v2", "new_sqlite_classes": ["Account", "Ledger"] }
+  ],
+  // New connections per address each minute, computers and phones alike.
+  "ratelimits": [{ "name": "CONNECTS", "namespace_id": "1001", "simple": { "limit": 60, "period": 60 } }],
+  "vars": {
+    "REQUIRE_ACCOUNT": "1",
+    "APPLE_AUDIENCES": "com.maxwmeadow.ambio,com.maxwmeadow.ambio.preview,com.maxwmeadow.ambio.dev",
+    // The one-time free allowance: 500 MiB of relayed data, until the pilot sets it.
+    "TRIAL_BYTES": "524288000",
+    // About $0.15 of Durable Object messages a day at Cloudflare's price; past it, new sessions are refused until tomorrow.
+    "DAILY_FRAME_LIMIT": "20000000"
+  },
   "observability": { "enabled": false }
 }

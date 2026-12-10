@@ -39,6 +39,12 @@ export type ErrorCode =
   | 'rate-limited'
   | 'presence-required'
   | 'unauthenticated'
+  /** The hosted relay: sign in on the phone first. */
+  | 'account-required'
+  /** The hosted relay: the account's free allowance is used and it has no subscription. */
+  | 'allowance-used'
+  /** The hosted relay is at its daily limit, or this address connected too often. */
+  | 'relay-busy'
 
 export interface HostInfo {
   /** The host's id: a hash of its identity key. */

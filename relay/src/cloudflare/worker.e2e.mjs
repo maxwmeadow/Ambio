@@ -2,8 +2,8 @@
 // through wrangler): a real gateway links out to it and a phone pairs, works,
 // sees the computer go and come back, all through the Durable Object.
 // Run: npm run test:cloudflare (in relay/). Not in the main suite: it needs
-// relay/'s own dependencies. RELAY_URL=wss://… runs it against a deployed
-// relay instead.
+// relay/'s own dependencies. RELAY_URL=wss://… checks a deployed relay
+// instead: what can be checked without a real Sign in with Apple.
 import assert from 'node:assert/strict'
 import { createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import fs from 'node:fs'
@@ -50,15 +50,36 @@ async function waitFor(check, what, ms = 10_000) {
   assert.fail(`Timed out waiting for ${what}`)
 }
 
-test('a phone reaches the computer through the Cloudflare relay alone', { timeout: 120_000 }, async t => {
-  let relayUrl = process.env.RELAY_URL?.replace(/\/+$/, '')
-  if (!relayUrl) {
-    const worker = await unstable_startWorker({ config: path.join(here, '..', '..', 'wrangler.jsonc'), dev: { server: { port: 0 }, inspector: false, persist: false } })
-    t.after(() => worker.dispose())
-    relayUrl = (await worker.url).origin.replace(/^http/, 'ws')
-  }
-  assert.equal(await (await fetch(`${relayUrl.replace(/^ws/, 'http')}/health`)).text(), 'ok')
+// A stand-in for Apple's signing key: the local relay is told to trust it (APPLE_JWKS).
+const apple = generateKeyPairSync('rsa', { modulusLength: 2048 })
+const appleJwks = JSON.stringify({ keys: [{ ...apple.publicKey.export({ format: 'jwk' }), kid: 'test-key', alg: 'RS256', use: 'sig' }] })
+function appleToken(sub, aud = 'com.maxwmeadow.ambio.dev') {
+  const part = value => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const body = `${part({ alg: 'RS256', kid: 'test-key' })}.${part({ iss: 'https://appleid.apple.com', aud, sub, exp: Math.floor(Date.now() / 1000) + 600, iat: Math.floor(Date.now() / 1000) })}`
+  return `${body}.${sign('sha256', Buffer.from(body), apple.privateKey).toString('base64url')}`
+}
 
+/** The relay: deployed (RELAY_URL, accounts as configured there) or a local one in workerd with test settings. */
+async function startRelay(t, vars = {}) {
+  const deployed = process.env.RELAY_URL?.replace(/\/+$/, '')
+  if (deployed) return deployed
+  const bindings = Object.fromEntries(Object.entries({ ACCOUNT_SECRET: 'test-secret-that-is-long-enough-0123456789', APPLE_JWKS: appleJwks, ...vars }).map(([name, value]) => [name, { type: name === 'ACCOUNT_SECRET' ? 'secret_text' : 'plain_text', value }]))
+  const worker = await unstable_startWorker({ config: path.join(here, '..', '..', 'wrangler.jsonc'), bindings, dev: { server: { port: 0 }, inspector: false, persist: false } })
+  t.after(() => worker.dispose())
+  return (await worker.url).origin.replace(/^http/, 'ws')
+}
+
+/** Signs in with Apple at the relay; returns the account token. */
+async function signIn(relayUrl, sub = `user-${randomUUID()}`) {
+  const response = await fetch(`${relayUrl.replace(/^ws/, 'http')}/v1/account/apple`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ identityToken: appleToken(sub) }) })
+  assert.equal(response.status, 200, await response.clone().text())
+  return response.json()
+}
+
+/** A phone platform that adds its account token to relay routes, as the app does. */
+const withToken = (platform, token) => ({ ...platform, routeUrl: route => (route.includes('/v1/connect/') && token ? `${route}?token=${encodeURIComponent(token)}` : route) })
+
+async function startComputer(t, relayUrl) {
   const store = new HostStore(':memory:')
   const service = new ConversationService(store)
   const effects = new EffectWorker(service, {
@@ -72,13 +93,39 @@ test('a phone reaches the computer through the Cloudflare relay alone', { timeou
   const commands = new RemoteCommands(service, new AuditLog(auditDir), devices.grantsFor)
   const identity = await HostIdentity.load(store, { seal: async text => text, open: async text => text })
   const options = { service, commands, devices, identity, hostName: 'Cloud PC', projectName: id => `Project ${id}`, addresses: [], relay: relayUrl }
-  let gateway = new RemoteGateway(options)
-  await gateway.start()
-  t.after(async () => { effects.close(); await gateway.stop(); store.close(); fs.rmSync(auditDir, { recursive: true, force: true }) })
-  await waitFor(() => gateway.relayState.kind === 'online', 'the computer signed in to the relay')
+  const computer = { gateway: new RemoteGateway(options), options, identity }
+  await computer.gateway.start()
+  t.after(async () => { effects.close(); await computer.gateway.stop(); store.close(); fs.rmSync(auditDir, { recursive: true, force: true }) })
+  await waitFor(() => computer.gateway.relayState.kind === 'online', 'the computer signed in to the relay')
+  return computer
+}
 
-  // A phone pairs and works through the relay.
-  const platform = phone()
+test('a deployed relay links the computer, refuses a phone without an account and any token it did not issue', { timeout: 120_000, skip: !process.env.RELAY_URL }, async t => {
+  const relayUrl = process.env.RELAY_URL.replace(/\/+$/, '')
+  const http = relayUrl.replace(/^ws/, 'http')
+  assert.equal(await (await fetch(`${http}/health`)).text(), 'ok')
+  const { gateway } = await startComputer(t, relayUrl)
+  await assert.rejects(pairWithHost(phone(), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-required')
+  await assert.rejects(pairWithHost(withToken(phone(), 'v1.forged.token'), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-required')
+  assert.equal((await fetch(`${http}/v1/account/apple`, { method: 'POST', body: JSON.stringify({ identityToken: appleToken('someone') }) })).status, 401)
+  assert.equal((await fetch(`${http}/v1/account`, { headers: { Authorization: 'Bearer v1.forged.token' } })).status, 401)
+})
+
+test('a phone reaches the computer through the Cloudflare relay alone', { timeout: 120_000, skip: !!process.env.RELAY_URL }, async t => {
+  const relayUrl = await startRelay(t)
+  assert.equal(await (await fetch(`${relayUrl.replace(/^ws/, 'http')}/health`)).text(), 'ok')
+  const computer = await startComputer(t, relayUrl)
+  const { options, identity } = computer
+  let gateway = computer.gateway
+
+  // Without an account the hosted relay refuses the phone, and says why.
+  await assert.rejects(pairWithHost(phone(), gateway.createPairing(['ws1']).link, 'Phone'), error => error.code === 'account-required')
+
+  // A phone signed in pairs and works through the relay.
+  const { token, account } = await signIn(relayUrl)
+  assert.equal(account.allowed, true)
+  assert.equal(account.used, 0)
+  const platform = withToken(phone(), token)
   const paired = await pairWithHost(platform, gateway.createPairing(['ws1']).link, 'Cellular phone')
   const client = new RemoteClient(platform, paired)
   t.after(() => client.close())
@@ -109,5 +156,49 @@ test('a phone reaches the computer through the Cloudflare relay alone', { timeou
   await waitFor(() => client.connection.kind !== 'online', 'the phone told the computer left')
   gateway = new RemoteGateway(options)
   await gateway.start()
+  t.after(() => gateway.stop())
   await waitFor(() => client.connection.kind === 'online', 'the phone back online', 60_000)
+})
+
+test('sign-in is checked, and an account past its free allowance is cut off with a reason', { timeout: 120_000, skip: !!process.env.RELAY_URL }, async t => {
+  const relayUrl = await startRelay(t, { TRIAL_BYTES: '150000', FLUSH_SECONDS: '1' })
+  const http = relayUrl.replace(/^ws/, 'http')
+  // A token for another app, or none, is refused.
+  const wrongApp = await fetch(`${http}/v1/account/apple`, { method: 'POST', body: JSON.stringify({ identityToken: appleToken('someone', 'com.example.other') }) })
+  assert.equal(wrongApp.status, 401)
+  assert.equal((await fetch(`${http}/v1/account`)).status, 401)
+  // Signing in again is the same account.
+  const sub = `user-${randomUUID()}`
+  const first = await signIn(relayUrl, sub)
+  const again = await signIn(relayUrl, sub)
+  assert.equal(again.account.id, first.account.id)
+
+  const { gateway } = await startComputer(t, relayUrl)
+  const platform = withToken(phone(), first.token)
+  const paired = await pairWithHost(platform, gateway.createPairing(['ws1']).link, 'Phone')
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Hi', client: 'claude-code', access: 'edits' })
+  await client.request('send', { workspaceId: 'ws1', conversationId, text: 'y'.repeat(200_000), client: 'claude-code', access: 'edits' }).catch(() => {})
+  await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'allowance-used', 'cut off at the allowance', 30_000)
+  const status = await (await fetch(`${http}/v1/account`, { headers: { Authorization: `Bearer ${first.token}` } })).json()
+  assert.equal(status.allowed, false)
+  assert.equal(status.reason, 'allowance')
+  assert.ok(status.used >= 150000)
+})
+
+test('past the daily spending limit, new sessions are refused until tomorrow', { timeout: 120_000, skip: !!process.env.RELAY_URL }, async t => {
+  const relayUrl = await startRelay(t, { DAILY_FRAME_LIMIT: '3', FLUSH_SECONDS: '1' })
+  const { gateway } = await startComputer(t, relayUrl)
+  const { token } = await signIn(relayUrl)
+  const platform = withToken(phone(), token)
+  const paired = await pairWithHost(platform, gateway.createPairing(['ws1']).link, 'Phone')
+  // Pairing alone sent more than three frames; once counted, the relay is closed for the day.
+  await new Promise(resolve => setTimeout(resolve, 1500))
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'offline' && client.connection.error?.code === 'relay-busy', 'refused at the limit', 30_000)
 })

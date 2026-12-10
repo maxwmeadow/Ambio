@@ -11,6 +11,9 @@ in the app as "What's New" after updating, so write it for users.
   Settings, Devices. Sessions between the phone and the computer are now
   encrypted end to end, so the relay cannot read them. The relay can be
   self-hosted (`relay/`).
+- The hosted relay needs a free account: sign in with Apple on the phone, from
+  the connection banner or the computer screen. It includes a free allowance of
+  relayed data; Tailscale and self-hosted relays need no account.
 - The iPhone app can attach photos and files to a message: tap the paperclip to
   choose from your photos, take a photo, or pick a file. Each one uploads to your
   computer while you write, and the agent receives it like an attachment from the desktop.

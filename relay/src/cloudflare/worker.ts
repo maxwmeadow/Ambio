@@ -13,6 +13,9 @@
  */
 import { CLOSE, DEFAULT_LIMITS, RELAY_VERSION, hostAuthTranscript, sealedOnly, validCode, type HostToRelay, type RelayToHost } from '../relay.ts'
 import { webRelayCrypto } from '../webcrypto.ts'
+import { accountRoute, accountStub, ledgerStub, readAccountToken, type AccountEnv, type AccountStatus } from './accounts.ts'
+
+export { Account, Ledger } from './accounts.ts'
 
 /** The Workers types this file needs, declared here so the repository's own type check does not need @cloudflare/workers-types. */
 interface DurableObjectState {
@@ -25,7 +28,6 @@ interface DurableObjectState {
     getAlarm(): Promise<number | null>
   }
 }
-interface DurableObjectNamespace { idFromName(name: string): unknown; get(id: unknown): { fetch(request: Request): Promise<Response> } }
 interface CloudflareSocket extends WebSocket {
   accept(): void
   serializeAttachment(value: unknown): void
@@ -33,17 +35,30 @@ interface CloudflareSocket extends WebSocket {
 }
 declare const WebSocketPair: { new (): { 0: WebSocket; 1: WebSocket } }
 
-export interface Env {
-  HOSTS: DurableObjectNamespace
+export interface Env extends AccountEnv {
+  HOSTS: AccountEnv['ACCOUNTS']
+  /** Workers rate limiting, per address. */
+  CONNECTS?: { limit(options: { key: string }): Promise<{ success: boolean }> }
+  /** '1' on the hosted relay: phones need an account. */
+  REQUIRE_ACCOUNT?: string
   /** Phone sessions one computer may have at once; default 16. */
   MAX_CHANNELS?: string
+  /** Tests only: how often usage is written while phones are connected. */
+  FLUSH_SECONDS?: string
 }
+
+/** Usage is written to the account and the ledger at least this often while phones are connected. */
+const FLUSH_MS = 5 * 60_000
+/** How long a host object trusts the ledger's answer about the daily limit. */
+const LEDGER_CACHE_MS = 60_000
 
 const ID = /^[A-Za-z0-9_-]{16,64}$/
 const AUTH_MS = DEFAULT_LIMITS.authSeconds * 1000
 
-type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean }
-type DeviceAttachment = { role: 'device'; c: number; a: string }
+/** Usage not yet written. Kept on the sockets: an object's memory is lost when it hibernates, their attachments are not. */
+interface Unflushed { framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
+type HostAttachment = { role: 'host'; hostId: string; nonce: string; since: number; authed: boolean; sessions?: number }
+type DeviceAttachment = { role: 'device'; c: number; a: string; account?: string; usage?: Unflushed }
 type Attachment = HostAttachment | DeviceAttachment
 
 interface DayUsage { day: string; sessions: number; framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
@@ -52,19 +67,28 @@ export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url)
     if (url.pathname === '/health') return new Response('ok')
+    if (url.pathname.startsWith('/v1/account')) return accountRoute(request, env, url.pathname)
     const match = /^\/v1\/(host|connect)\/([^/]+)$/.exec(url.pathname)
     if (!match || !ID.test(match[2]!)) return new Response('Not found', { status: 404 })
     if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') return new Response('Expected a WebSocket', { status: 426 })
-    // Every connection for a computer reaches that computer's object.
-    return env.HOSTS.get(env.HOSTS.idFromName(match[2]!)).fetch(request)
+    const address = request.headers.get('CF-Connecting-IP') ?? 'unknown'
+    if (env.CONNECTS && !(await env.CONNECTS.limit({ key: address })).success) return refusal(CLOSE.rateLimited, 'Too many connections. Try again shortly.')
+    const headers = new Headers(request.headers)
+    headers.delete('X-Ambio-Account')
+    if (match[1] === 'connect') {
+      const account = env.ACCOUNT_SECRET ? await readAccountToken(env.ACCOUNT_SECRET, url.searchParams.get('token')) : undefined
+      if (env.REQUIRE_ACCOUNT === '1' && !account) return refusal(CLOSE.accountRequired, 'Sign in on this phone to use the relay.')
+      if (account) headers.set('X-Ambio-Account', account)
+    }
+    // Every connection for a computer reaches that computer's object; the token stays here.
+    return env.HOSTS.get(env.HOSTS.idFromName(match[2]!)).fetch(new Request(`${url.origin}${url.pathname}`, { headers }))
   },
 }
 
 export class HostRelay {
   private readonly ctx: DurableObjectState
   private readonly env: Env
-  /** Counts in memory between flushes; lost frames of metering on eviction are acceptable for a pilot. */
-  private pending: Omit<DayUsage, 'day'> = { sessions: 0, framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
+  private ledgerOpen: { at: number; open: boolean } | undefined
 
   constructor(ctx: DurableObjectState, env: Env) {
     this.ctx = ctx
@@ -90,11 +114,21 @@ export class HostRelay {
     if (!host) return this.refuse(server, client, CLOSE.hostOffline, 'The computer is not connected to the relay')
     const max = Number(this.env.MAX_CHANNELS) || DEFAULT_LIMITS.maxChannelsPerHost
     if (this.ctx.getWebSockets('device').length >= max) return this.refuse(server, client, CLOSE.busy, 'Too many connections to this computer')
+    const account = request.headers.get('X-Ambio-Account') ?? undefined
+    if (account || this.env.REQUIRE_ACCOUNT === '1') {
+      if (!account) return this.refuse(server, client, CLOSE.accountRequired, 'Sign in on this phone to use the relay.')
+      if (!await this.relayOpen()) return this.refuse(server, client, CLOSE.capacity, 'The relay is at capacity today. Try again tomorrow, or use Tailscale.')
+      const status = await this.accountStatus(account)
+      if (!status?.allowed) return this.refuse(server, client, CLOSE.allowanceUsed, status?.reason === 'blocked' ? 'This account cannot use the relay.' : 'Your free relay allowance is used. Subscribe in the app to keep using the relay.')
+    }
     const c = this.freeChannel()
     const a = await addressTag(request, hostId!)
-    this.ctx.acceptWebSocket(server, ['device', `c:${c}`])
-    server.serializeAttachment({ role: 'device', c, a } satisfies DeviceAttachment)
-    this.pending.sessions++
+    this.ctx.acceptWebSocket(server, ['device', `c:${c}`, ...(account ? [`a:${account}`] : [])])
+    server.serializeAttachment({ role: 'device', c, a, ...(account ? { account } : {}) } satisfies DeviceAttachment)
+    const alarm = await this.ctx.storage.getAlarm()
+    if (!alarm || alarm > Date.now() + this.flushMs) await this.ctx.storage.setAlarm(Date.now() + this.flushMs)
+    const hostAttachment = (host as CloudflareSocket).deserializeAttachment() as HostAttachment
+    ;(host as CloudflareSocket).serializeAttachment({ ...hostAttachment, sessions: (hostAttachment.sessions ?? 0) + 1 } satisfies HostAttachment)
     host.send(JSON.stringify({ t: 'open', c, a } satisfies RelayToHost))
     return new Response(null, { status: 101, webSocket: client } as ResponseInit)
   }
@@ -111,8 +145,7 @@ export class HostRelay {
         ws.close(CLOSE.notSealed, 'The relay carries only end-to-end encrypted sessions')
         return host.send(JSON.stringify({ t: 'close', c: attachment.c } satisfies RelayToHost))
       }
-      this.pending.framesIn++
-      this.pending.bytesIn += message.length
+      count(ws, attachment, 'in', message.length)
       return host.send(JSON.stringify({ t: 'data', c: attachment.c, d: message } satisfies RelayToHost))
     }
     let frame: HostToRelay
@@ -133,8 +166,7 @@ export class HostRelay {
         if (typeof frame.d !== 'string') return
         const device = this.device(frame.c)
         if (!device) return
-        this.pending.framesOut++
-        this.pending.bytesOut += frame.d.length
+        count(device as CloudflareSocket, (device as CloudflareSocket).deserializeAttachment() as DeviceAttachment, 'out', frame.d.length)
         return device.send(frame.d)
       }
       case 'close': return this.device(frame.c)?.close(validCode(frame.code), typeof frame.reason === 'string' ? frame.reason.slice(0, 120) : '')
@@ -150,7 +182,7 @@ export class HostRelay {
     } else if (attachment.authed && !this.host(socket)) {
       for (const device of this.ctx.getWebSockets('device')) device.close(CLOSE.hostOffline, 'The computer disconnected from the relay')
     }
-    await this.flush()
+    await this.flush(socket as CloudflareSocket)
   }
 
   async webSocketError(socket: WebSocket) { await this.webSocketClose(socket) }
@@ -167,13 +199,72 @@ export class HostRelay {
     }
     await this.flush()
     if (waiting) await this.ctx.storage.setAlarm(now + AUTH_MS)
+    else if (this.ctx.getWebSockets('device').length) await this.ctx.storage.setAlarm(now + this.flushMs)
   }
 
-  /** Today's counts for this computer, for the metered pilot. */
-  private async flush() {
-    const counts = this.pending
+  private get flushMs() { return Number(this.env.FLUSH_SECONDS) * 1000 || FLUSH_MS }
+
+  /** Whether the relay is under today's spending limit, asked of the ledger at most once a minute. */
+  private async relayOpen(): Promise<boolean> {
+    const now = Date.now()
+    if (this.ledgerOpen && now - this.ledgerOpen.at < LEDGER_CACHE_MS) return this.ledgerOpen.open
+    try {
+      const today = await (await ledgerStub(this.env).fetch('https://ledger/today')).json() as { open: boolean }
+      this.ledgerOpen = { at: now, open: today.open }
+    } catch {
+      // The ledger unreachable: keep the last answer, or stay open.
+      this.ledgerOpen = { at: now, open: this.ledgerOpen?.open ?? true }
+    }
+    return this.ledgerOpen.open
+  }
+
+  private async accountStatus(id: string): Promise<AccountStatus | undefined> {
+    try {
+      const response = await accountStub(this.env, id).fetch(`https://account/status?id=${encodeURIComponent(id)}`)
+      return response.ok ? await response.json() as AccountStatus : undefined
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Writes usage: today's counts for this computer (the metered pilot), the
+   * relay's total (the spending limit) and each account's bytes (its
+   * allowance). An account past its allowance loses its sessions here.
+   */
+  private async flush(closing?: CloudflareSocket) {
+    const counts = { sessions: 0, framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
+    const charges = new Map<string, number>()
+    const devices = this.ctx.getWebSockets('device') as CloudflareSocket[]
+    if (closing && !devices.includes(closing)) devices.push(closing)
+    for (const device of devices) {
+      const attachment = device.deserializeAttachment() as Attachment
+      if (attachment.role !== 'device' || !attachment.usage) continue
+      const usage = attachment.usage
+      counts.framesIn += usage.framesIn
+      counts.framesOut += usage.framesOut
+      counts.bytesIn += usage.bytesIn
+      counts.bytesOut += usage.bytesOut
+      if (attachment.account) charges.set(attachment.account, (charges.get(attachment.account) ?? 0) + usage.bytesIn + usage.bytesOut)
+      if (device !== closing) device.serializeAttachment({ ...attachment, usage: undefined })
+    }
+    for (const host of this.ctx.getWebSockets('host') as CloudflareSocket[]) {
+      const attachment = host.deserializeAttachment() as HostAttachment
+      if (!attachment.sessions) continue
+      counts.sessions += attachment.sessions
+      host.serializeAttachment({ ...attachment, sessions: 0 })
+    }
     if (!counts.sessions && !counts.framesIn && !counts.framesOut) return
-    this.pending = { sessions: 0, framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
+    await Promise.all([
+      ledgerStub(this.env).fetch('https://ledger/charge', { method: 'POST', body: JSON.stringify({ frames: counts.framesIn, bytes: counts.bytesIn + counts.bytesOut, sessions: counts.sessions }) })
+        .then(response => response.json() as Promise<{ open: boolean }>).then(today => { this.ledgerOpen = { at: Date.now(), open: today.open } }).catch(() => {}),
+      ...[...charges].map(async ([account, bytes]) => {
+        try {
+          const status = await (await accountStub(this.env, account).fetch(`https://account/charge?id=${encodeURIComponent(account)}`, { method: 'POST', body: JSON.stringify({ bytes }) })).json() as AccountStatus
+          if (!status.allowed) for (const device of this.ctx.getWebSockets(`a:${account}`)) device.close(CLOSE.allowanceUsed, 'Your free relay allowance is used. Subscribe in the app to keep using the relay.')
+        } catch { /* charged at the next flush */ }
+      }),
+    ])
     const day = new Date().toISOString().slice(0, 10)
     const stored = await this.ctx.storage.get<DayUsage>('usage')
     const base = stored?.day === day ? stored : { day, sessions: 0, framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
@@ -220,4 +311,24 @@ async function addressTag(request: Request, hostId: string): Promise<string> {
   const address = request.headers.get('CF-Connecting-IP') ?? 'unknown'
   const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`${hostId}:${address}`)))
   return btoa(String.fromCharCode(...digest.subarray(0, 12))).replace(/\+/g, '-').replace(/\//g, '_')
+}
+
+/** An upgrade accepted only to say why it is refused: a refused upgrade gives the phone no reason. */
+function refusal(code: number, reason: string): Response {
+  const pair = new WebSocketPair()
+  const server = pair[1] as CloudflareSocket
+  server.accept()
+  server.close(code, reason)
+  return new Response(null, { status: 101, webSocket: pair[0] } as ResponseInit)
+}
+
+/** Adds a frame to a phone session's unflushed usage. */
+function count(socket: CloudflareSocket, attachment: DeviceAttachment, direction: 'in' | 'out', bytes: number) {
+  const usage = attachment.usage ?? { framesIn: 0, framesOut: 0, bytesIn: 0, bytesOut: 0 }
+  socket.serializeAttachment({
+    ...attachment,
+    usage: direction === 'in'
+      ? { ...usage, framesIn: usage.framesIn + 1, bytesIn: usage.bytesIn + bytes }
+      : { ...usage, framesOut: usage.framesOut + 1, bytesOut: usage.bytesOut + bytes },
+  } satisfies DeviceAttachment)
 }
