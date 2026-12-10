@@ -13,6 +13,8 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app has dictation: tap the microphone in the message box and speak.
   Your words appear in the draft as you talk, transcribed on the iPhone itself, and
   nothing is sent until you tap Send.
+- The iPhone app can be paired with several computers: switch between them on the
+  Computer screen, which shows when each was last connected.
 - The iPhone app can start and continue Ambio chat conversations, choosing the
   connection and model; they show on the desktop like any other.
 - While an agent works, the iPhone app can send it a message straight away (for agents

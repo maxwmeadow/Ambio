@@ -3,6 +3,7 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-nati
 import { router } from 'expo-router'
 import { CAPABILITY_LIMITS, ROUTES } from '@shared/remote/routes.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
+import { ago } from '@shared/remote/inbox.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage, type UsageWindow } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { useConnection, useRead } from '../remote/connection'
@@ -47,11 +48,12 @@ const waitingWords = (entry: ResumeEntry) => entry.state === 'gave-up' ? 'No res
 /**
  * The paired computer (plan §9.3, Machine): whether the phone reaches it, the
  * projects and agents it may use there, the agents' usage and the
- * conversations waiting for it to reset, what it may do, and forgetting it.
+ * conversations waiting for it to reset, what it may do, and forgetting it;
+ * then the other computers this phone is paired with, to switch to, and pairing another.
  * What the phone may do is changed on the computer, in Settings, Devices.
  */
 export default function Machine() {
-  const { paired, status, forget } = useConnection()
+  const { paired, status, forget, computers, switchTo } = useConnection()
   const palette = usePalette()
   const usage = useRead<ClientUsage[]>('usage.read', {}, 'usage', !!paired)
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, 'resume', !!paired)
@@ -71,7 +73,9 @@ export default function Machine() {
     <ScrollView contentContainerStyle={styles.content}>
       <View style={styles.hero}>
         <Text style={[type.title, { color: palette.ink }]}>{paired.host.name}</Text>
-        <Text style={[type.small, { color: live ? palette.success : palette.warning }]}>{word}{route ? ` over Tailscale, ${route}` : ''}</Text>
+        <Text style={[type.small, { color: live ? palette.success : palette.warning }]}>
+          {word}{route ? ` over Tailscale, ${route}` : !live && paired.lastSeen ? `, last connected ${ago(paired.lastSeen, Date.now())}` : ''}
+        </Text>
       </View>
 
       <Section title="Projects">
@@ -115,9 +119,17 @@ export default function Machine() {
       </Section>
       <Text style={[type.small, { color: palette.muted }]}>Change what this phone may do on the computer, in Settings, Devices.</Text>
 
+      <Section title={computers.length > 1 ? 'Other computers' : 'Computers'}>
+        {computers.filter(item => item.host.id !== paired.host.id).map(item => (
+          <Row key={item.host.id} label={item.host.name} value={item.lastSeen ? `Last connected ${ago(item.lastSeen, Date.now())}` : 'Not connected yet'}
+            onPress={() => { switchTo(item.host.id); router.dismissTo('/') }} />
+        ))}
+        <Row label="Pair another computer" value="Scan its code" onPress={() => router.push('/pair')} />
+      </Section>
+
       <Button label={`Forget ${paired.host.name}`} kind="danger" onPress={() => Alert.alert('Forget this computer?', 'You will need a new pairing code from the computer to connect again.', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Forget', style: 'destructive', onPress: () => { void forget().then(() => router.replace('/pair')) } },
+        { text: 'Forget', style: 'destructive', onPress: () => { void forget().then(() => router.replace(computers.length > 1 ? '/' : '/pair')) } },
       ])} />
     </ScrollView>
   )

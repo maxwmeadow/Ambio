@@ -1,8 +1,10 @@
 /**
- * The phone's one connection to its paired computer, shared by every screen.
- * What pairing returned (the pinned host, this device's id, the routes) is kept
- * in the Keychain; the RemoteClient reconnects by itself and resubscribes from
- * its cursors (src/shared/remote/client/remoteClient.ts).
+ * The phone's connection to the computer it is using, shared by every screen.
+ * It may be paired with several computers and uses one at a time: what each
+ * pairing returned (the pinned host, this device's id, the routes), when it
+ * was last connected, and which is in use are kept in the Keychain. The
+ * RemoteClient reconnects by itself and resubscribes from its cursors
+ * (src/shared/remote/client/remoteClient.ts).
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
@@ -17,15 +19,47 @@ import { parseAgentRoutes, type AgentRouteView } from '@shared/remote/routes.ts'
 import { EMPTY_PREFERENCES, readPreferences, type AgentPreferences, type PreferencesPatch } from '@shared/remote/preferences.ts'
 import { createPlatform } from './platform'
 
+/** The single pairing kept before several computers: read once, then moved into the list. */
 const PAIRED_ITEM = 'ambio.paired-host'
+const COMPUTERS_ITEM = 'ambio.paired-computers'
 const keychain: SecureStore.SecureStoreOptions = { keychainAccessible: SecureStore.AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY }
 
-interface Paired extends PairedHost { grants: DeviceGrantsView }
+export interface Paired extends PairedHost {
+  grants: DeviceGrantsView
+  /** When this phone was last connected to it. */
+  lastSeen?: number
+}
+
+interface Computers { active?: string; hosts: Paired[] }
+
+async function readComputers(): Promise<Computers> {
+  try {
+    const stored = await SecureStore.getItemAsync(COMPUTERS_ITEM, keychain)
+    if (stored) {
+      const parsed = JSON.parse(stored) as Computers
+      if (Array.isArray(parsed.hosts)) return parsed
+    }
+    const single = await SecureStore.getItemAsync(PAIRED_ITEM, keychain)
+    if (single) {
+      const host = JSON.parse(single) as Paired
+      const moved = { active: host.host.id, hosts: [host] }
+      await SecureStore.setItemAsync(COMPUTERS_ITEM, JSON.stringify(moved), keychain)
+      await SecureStore.deleteItemAsync(PAIRED_ITEM, keychain)
+      return moved
+    }
+  } catch { /* pair again */ }
+  return { hosts: [] }
+}
 
 interface Connection {
   /** Still reading the Keychain. */
   loading: boolean
+  /** The computer in use. */
   paired?: Paired
+  /** Every computer this phone is paired with, the one in use among them. */
+  computers: Paired[]
+  /** Uses another paired computer. */
+  switchTo(hostId: string): void
   status: ConnectionStatus
   client?: RemoteClient
   /** The agents this phone may start, with their models and the levels within its limit, as the computer last said. */
@@ -38,7 +72,9 @@ interface Connection {
   savePreferences(patch: PreferencesPatch): Promise<void>
   /** Reads the choices again: the desktop may have changed them. */
   refreshPreferences(): void
+  /** Pairs with a computer, which becomes the one in use; pairing again with one already paired replaces it. */
   pair(link: PairingLink): Promise<void>
+  /** Forgets the computer in use; the phone moves to another paired one, if any. */
   forget(): Promise<void>
 }
 
@@ -46,7 +82,19 @@ const ConnectionContext = createContext<Connection | undefined>(undefined)
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [platform, setPlatform] = useState<ClientPlatform>()
-  const [paired, setPaired] = useState<Paired>()
+  const [computers, setComputers] = useState<Computers>({ hosts: [] })
+  const paired = computers.hosts.find(item => item.host.id === computers.active) ?? computers.hosts[0]
+  // Every change is kept, so the next start uses the same computer.
+  const update = useCallback((change: (current: Computers) => Computers) => {
+    setComputers(current => {
+      const next = change(current)
+      void SecureStore.setItemAsync(COMPUTERS_ITEM, JSON.stringify(next), keychain).catch(() => {})
+      return next
+    })
+  }, [])
+  const touch = useCallback((hostId: string, patch: Partial<Paired>) => update(current => ({
+    ...current, hosts: current.hosts.map(item => (item.host.id === hostId ? { ...item, ...patch } : item)),
+  })), [update])
   const [loading, setLoading] = useState(true)
   const [client, setClient] = useState<RemoteClient>()
   const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
@@ -59,25 +107,33 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     void (async () => {
       const next = await createPlatform()
       setPlatform(next)
-      const stored = await SecureStore.getItemAsync(PAIRED_ITEM, keychain)
-      if (stored) { try { setPaired(JSON.parse(stored) as Paired) } catch { /* pair again */ } }
+      setComputers(await readComputers())
       setLoading(false)
     })()
   }, [])
 
   useEffect(() => {
     if (!platform || !paired) return
+    const hostId = paired.host.id
     const next = new RemoteClient(platform, paired)
+    let wasOnline = false
     const off = next.onStatus(current => {
       setStatus(current)
-      if (current.kind === 'online') setPaired(previous => previous ? { ...previous, grants: current.grants } : previous)
+      // Last seen: when it connected, and when it stopped being connected.
+      if (current.kind === 'online') { wasOnline = true; touch(hostId, { grants: current.grants, lastSeen: Date.now() }) }
+      else if (wasOnline) { wasOnline = false; touch(hostId, { lastSeen: Date.now() }) }
     })
     next.connect()
     setClient(next)
     // Back in the foreground: check the connection now rather than at the next heartbeat.
     const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
-    return () => { foreground.remove(); off(); next.close(); setClient(undefined) }
-  }, [platform, paired?.deviceId, paired?.host.id])
+    return () => {
+      foreground.remove(); off(); next.close(); setClient(undefined)
+      if (wasOnline) touch(hostId, { lastSeen: Date.now() })
+      // What one computer said is not another's.
+      setStatus({ kind: 'offline' }); setAgents([]); setAgentsProblem(undefined); setPreferences(EMPTY_PREFERENCES)
+    }
+  }, [platform, paired?.deviceId, paired?.host.id, touch])
 
   // Asked again on every connection: the computer's agents, models and this phone's limit can change while away.
   const online = status.kind === 'online'
@@ -119,22 +175,22 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const pair = useCallback(async (link: PairingLink) => {
     if (!platform) throw new Error('The app is still starting.')
     const name = Constants.deviceName ?? 'iPhone'
-    const result = await pairWithHost(platform, link, name)
-    await SecureStore.setItemAsync(PAIRED_ITEM, JSON.stringify(result), keychain)
-    setPaired(result)
-  }, [platform])
+    const result: Paired = { ...await pairWithHost(platform, link, name), lastSeen: Date.now() }
+    update(current => ({ active: result.host.id, hosts: [...current.hosts.filter(item => item.host.id !== result.host.id), result] }))
+  }, [platform, update])
 
   const forget = useCallback(async () => {
-    await SecureStore.deleteItemAsync(PAIRED_ITEM, keychain)
-    setPaired(undefined)
-    setAgents([])
-    setAgentsProblem(undefined)
-    setPreferences(EMPTY_PREFERENCES)
-    setStatus({ kind: 'offline' })
-  }, [])
+    const hostId = paired?.host.id
+    update(current => {
+      const hosts = current.hosts.filter(item => item.host.id !== hostId)
+      return { active: hosts[0]?.host.id, hosts }
+    })
+  }, [paired?.host.id, update])
 
-  const value = useMemo(() => ({ loading, paired, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget }),
-    [loading, paired, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget])
+  const switchTo = useCallback((hostId: string) => update(current => ({ ...current, active: hostId })), [update])
+
+  const value = useMemo(() => ({ loading, paired, computers: computers.hosts, switchTo, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget }),
+    [loading, paired, computers.hosts, switchTo, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget])
   return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
 }
 
