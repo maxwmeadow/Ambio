@@ -20,6 +20,7 @@ export default function RootLayout() {
         <Stack.Screen name="new" options={chat} />
         <Stack.Screen name="machine" options={{ title: 'Computer' }} />
         <Stack.Screen name="conversation/[workspaceId]/[conversationId]" options={chat} />
+        <Stack.Screen name="plan/[workspaceId]/[sheetId]" options={{ title: 'Plan' }} />
         <Stack.Screen name="review/[workspaceId]/[conversationId]/index" options={{ title: 'Review' }} />
         <Stack.Screen name="review/[workspaceId]/[conversationId]/file" options={{ title: '' }} />
       </Stack>

@@ -3,7 +3,8 @@ import { Redirect, router } from 'expo-router'
 import { ActivityIndicator, Image, Pressable, SectionList, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { inboxSections } from '@shared/remote/inbox.ts'
-import { useComputers, useFeeds } from '../remote/connection'
+import { ComputerScope, useComputers, useFeeds } from '../remote/connection'
+import { PlansToReview } from '../ui/PlansToReview'
 import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { ConnectionBanner } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
@@ -100,6 +101,13 @@ export default function Home() {
             </View>
             {/* With several computers each one's chip says how it stands. */}
             {!several && <ConnectionBanner status={first.state.status} stale={stale} />}
+            {/* Plans agents wait on, from every computer: asked again as conversations change, and every half minute. */}
+            {computers.map(({ paired }) => (
+              <ComputerScope key={paired.host.id} hostId={paired.host.id}>
+                <PlansToReview computer={several ? paired.host.name : undefined}
+                  refresh={`${now}:${feeds.find(feed => feed.hostId === paired.host.id)?.view.conversations.reduce((latest, item) => Math.max(latest, item.updatedAt), 0) ?? 0}`} />
+              </ComputerScope>
+            ))}
             {!!projects.length && (
               <Pressable accessibilityRole={projects.length > 1 ? 'button' : undefined}
                 accessibilityLabel={projects.length > 1 ? `Switch project, ${project?.name ?? 'All projects'}` : undefined}

@@ -781,7 +781,10 @@ turn as the sender's. Teams come to devices as choices in `routes.list`
 limit at the person's level for it); `RemoteCommands.teamCommand` sends a team
 choice to its lead with `team` and `teamAccess`, which main binds as it does the
 desktop's, and `team.state` / `team.stop` read the team engine's session for a
-lead conversation. A lead's summary carries `teamWaiting`, the requests waiting in
+lead conversation. `plans.list`, `plan.open` and `plan.decide` (`host/remote/plans.ts`)
+read agents' plan sheets from archd and decide their pending changes through
+the desktop's own archd endpoints, so the desktop's sheet updates from archd's
+broadcast. A lead's summary carries `teamWaiting`, the requests waiting in
 its tasks' conversations, and the gateway resends it when a task's summary
 changes. Removing a device
 closes its connections at once. The phone uses the shared client runtime

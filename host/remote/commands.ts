@@ -20,6 +20,7 @@ import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { FileReferences } from './fileReferences.ts'
+import { PlanProblem, Plans } from './plans.ts'
 import type { ChatEngine } from '../engines/chatEngine.ts'
 import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
@@ -99,6 +100,7 @@ export class RemoteCommands {
   /** The commands last listed per project and agent, so a send names one without its path. */
   private readonly listed = new Map<string, AgentCommand[]>()
   private readonly files: FileReferences | undefined
+  private readonly plans: Plans | undefined
   /** Ambio chat sends under way or answered, by principal and request, so a repeat gets the same answer. */
   private readonly chatSends = new Map<string, Promise<RemoteResult>>()
 
@@ -109,6 +111,7 @@ export class RemoteCommands {
     this.computer = computer
     this.preferences = preferences
     this.files = computer.archd ? new FileReferences(computer.archd) : undefined
+    this.plans = computer.archd ? new Plans(computer.archd) : undefined
     // A conversation that went idle sends the first message queued in it.
     this.service.subscribe(committed => {
       const idle = new Set(committed.filter(item => item.change.kind === 'conversation.updated' && item.change.patch.status === 'idle'
@@ -223,6 +226,41 @@ export class RemoteCommands {
           if (!allowed.ok) return refused(allowed.code, allowed.message)
           const usage = this.computer.usage
           return usage ? usage().then(result => ({ ok: true as const, result }), () => ({ ok: true as const, result: [] })) : { ok: true, result: [] }
+        }
+        case 'plans.list': {
+          const plans = this.plans
+          if (!plans) return refused('unavailable', 'This computer cannot show plans')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          // Only the projects this device may see.
+          const projects = this.grantsFor(principal)?.projects ?? []
+          return plans.list(projects).then(result => ({ ok: true as const, result }), () => refused('unavailable', 'The plans could not be read'))
+        }
+        case 'plan.open':
+        case 'plan.decide': {
+          const plans = this.plans
+          if (!plans) return refused('unavailable', 'This computer cannot show plans')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const sheetId = text(input.sheetId, 'sheetId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) {
+            if (operation === 'plan.decide') this.record(principal, operation, workspaceId, undefined, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          const answer = (run: Promise<unknown>) => run.then(result => ({ ok: true as const, result }), error => {
+            const problem = error instanceof PlanProblem ? error : new PlanProblem('The plan could not be read', 'unavailable')
+            if (operation === 'plan.decide') this.record(principal, operation, workspaceId, undefined, undefined, 'rejected', problem.message)
+            return refused(problem.code, problem.message)
+          })
+          if (operation === 'plan.open') return answer(plans.open(workspaceId, sheetId))
+          const keys = list(input.keys, 'keys').map(key => text(key, 'keys'))
+          const decision = oneOf(input.decision, ['approved', 'rejected'] as const, 'decision')
+          if (typeof input.revision !== 'number') throw new InvalidInput('revision must be the plan revision reviewed')
+          if (input.reason !== undefined && (typeof input.reason !== 'string' || input.reason.length > 2000)) throw new InvalidInput('reason must be up to 2000 characters')
+          return answer(plans.decide(workspaceId, sheetId, input.revision, keys, decision, input.reason as string | undefined).then(view => {
+            this.record(principal, operation, workspaceId, undefined, undefined, 'accepted')
+            return view
+          }))
         }
         case 'team.state': {
           const workspaceId = text(input.workspaceId, 'workspaceId')

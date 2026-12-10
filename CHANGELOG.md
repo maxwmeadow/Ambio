@@ -16,6 +16,8 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app can start a conversation with a team and follow its tasks: who
   does each, how it stands, open it, or stop it. A task waiting on you says so,
   on its row and on the team's conversation in the list.
+- The iPhone app shows plans agents drew that wait for you; approve them, or say
+  what should change, and the agent goes on.
 - The iPhone app can be paired with several computers and shows all their
   conversations in one list, each project named with its computer. Start a
   conversation in any computer's project; the Computer screen shows each one and
