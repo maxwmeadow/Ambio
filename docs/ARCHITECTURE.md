@@ -735,8 +735,14 @@ work over Tailscale; through the relay only sealed ones.
 
 The relay (`relay/`, plan §7.12) lets a phone reach a computer behind a router.
 Its core (`relay/src/relay.ts`) is portable, with a Node adapter
-(`relay/src/node.ts`) and WebCrypto (`webcrypto.ts`); a Cloudflare adapter comes
-with hosting. A computer links out to `/v1/host/<hostId>` and signs the relay's
+(`relay/src/node.ts`) and WebCrypto (`webcrypto.ts`). On Cloudflare
+(`relay/src/cloudflare/worker.ts`, `relay/wrangler.jsonc`) each computer is one
+Durable Object named by its host id, using WebSocket Hibernation: what it must
+remember about a socket (role, channel, whether the computer signed in) lives
+in the socket's attachment, an alarm closes computers that never sign in, and
+the day's usage counts are its only storage. `relay/` has its own
+`package.json` (wrangler); `npm run test:cloudflare` there runs a gateway and a
+phone through it in workerd. A computer links out to `/v1/host/<hostId>` and signs the relay's
 challenge with its identity key; a phone connects to `/v1/connect/<hostId>` and
 becomes a channel on that link. The relay forwards only Noise and sealed frames
 from phones, stores nothing, and counts frames and bytes per computer for the

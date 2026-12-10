@@ -1,0 +1,19 @@
+// The hosted relay on Cloudflare Workers: one Durable Object per computer
+// (src/cloudflare/worker.ts), with SQLite storage and WebSocket Hibernation.
+// Needs the Workers paid plan for Durable Objects. To deploy, in relay/:
+//   npm install
+//   npx wrangler login
+//   npm run deploy
+// Then set wss://ambio-relay.<your subdomain>.workers.dev (or a custom domain
+// routed to it) in Ambio's Settings, Devices. Test locally first with
+// `npm run test:cloudflare`.
+{
+  "name": "ambio-relay",
+  "main": "src/cloudflare/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "durable_objects": {
+    "bindings": [{ "name": "HOSTS", "class_name": "HostRelay" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["HostRelay"] }],
+  "observability": { "enabled": false }
+}

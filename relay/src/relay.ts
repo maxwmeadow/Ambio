@@ -74,7 +74,7 @@ export const hostAuthTranscript = (hostId: string, nonce: string) => `ambio-rela
 export const relayRoute = (relayUrl: string, hostId: string) => `${relayUrl.replace(/\/+$/, '')}/v1/connect/${hostId}`
 
 /** Frames a phone may send: Noise handshake messages and sealed frames, nothing readable. */
-const sealedOnly = (text: string) => text.startsWith('{"t":"noise"') || text.startsWith('{"t":"sealed"')
+export const sealedOnly = (text: string) => text.startsWith('{"t":"noise"') || text.startsWith('{"t":"sealed"')
 
 /** Counts only: what the metered pilot needs to price the relay, nothing about content. */
 export interface HostUsage { sessions: number; framesIn: number; framesOut: number; bytesIn: number; bytesOut: number }
@@ -224,4 +224,4 @@ export class Relay {
 }
 
 /** Close codes a computer may ask for: the normal one and the application range. */
-const validCode = (code: unknown) => (typeof code === 'number' && (code === 1000 || (code >= 4000 && code < 5000)) ? code : 1000)
+export const validCode = (code: unknown) => (typeof code === 'number' && (code === 1000 || (code >= 4000 && code < 5000)) ? code : 1000)
