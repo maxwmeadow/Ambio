@@ -152,3 +152,18 @@ test('a phone reads and changes the agent choices the desktop made, only up to i
   // Kept across a restart of the host.
   assert.equal(new AgentPreferenceStore(store).get().lastClient, 'claude-code')
 })
+
+test('a phone renames a conversation in its project through the desktop’s names; a chat by its own id', t => {
+  const renamed = []
+  const { remote, service } = setup(t, undefined, { rename: (...args) => renamed.push(args) })
+  const { conversationId } = remote.run(phone, 'r1', 'send', sendArgs()).result
+  assert.equal(remote.run(phone, 'n1', 'conversation.rename', { conversationId, title: 'Login bug' }).ok, true)
+  assert.equal(remote.run(phone, 'n2', 'conversation.rename', { conversationId, title: '' }).ok, true)
+  service.report({ kind: 'engine.observed', conversationId: 'chat:abc', workspaceId: 'ws1', turnId: 't1', at: 1, by: { kind: 'desktop' }, client: 'ambio-chat', request: { text: 'Hi', plan: false }, effective: 'full', running: false })
+  assert.equal(remote.run(phone, 'n3', 'conversation.rename', { conversationId: 'chat:abc', title: 'Chat' }).ok, true)
+  assert.deepEqual(renamed, [['ws1', conversationId, 'Login bug'], ['ws1', conversationId, ''], ['ws1', 'abc', 'Chat']])
+  assert.equal(remote.run(phone, 'n4', 'conversation.rename', { conversationId, title: 'x'.repeat(201) }).error.code, 'invalid')
+  assert.equal(remote.run(phone, 'n5', 'conversation.rename', { conversationId: 'missing', title: 'x' }).error.code, 'not-found')
+  assert.equal(remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'n6', 'conversation.rename', { conversationId, title: 'x' }).error.code, 'forbidden')
+  assert.equal(renamed.length, 3)
+})

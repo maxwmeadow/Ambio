@@ -5,7 +5,7 @@
  * The effective capability of a new turn is computed here from its route,
  * never taken from the client.
  */
-import type { CommittedChange, ConversationSummary, Principal } from '../../src/shared/remote/changes.ts'
+import { deskConversationId, type CommittedChange, type ConversationSummary, type Principal } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
@@ -40,6 +40,8 @@ export interface ComputerReads {
   available?: (client: string) => boolean
   /** Where photos and files from phones are kept until a message names them. */
   uploads?: AttachmentUploads
+  /** Keeps the name the person gave a conversation (by its desktop id); empty clears it. Every client hears it. */
+  rename?: (workspaceId: string, conversationId: string, title: string) => void
 }
 
 /** What a client sends for `send`: the host decides `effective`, and resolves the uploads it names. */
@@ -124,6 +126,22 @@ export class RemoteCommands {
           const previousPath = input.previousPath === undefined ? undefined : text(input.previousPath, 'previousPath', 4096)
           return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
             .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
+        }
+        case 'conversation.rename': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          if (typeof input.title !== 'string' || input.title.length > 200) throw new InvalidInput('title must be a name of up to 200 characters, or empty to clear it')
+          const rename = this.computer.rename
+          if (!rename) return refused('unavailable', 'This computer cannot rename conversations')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, summary.workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          rename(summary.workspaceId, deskConversationId(conversationId), input.title)
+          this.record(principal, operation, summary.workspaceId, conversationId, undefined, 'accepted')
+          return { ok: true, result: {} }
         }
         case 'attachment.put': {
           const uploads = this.computer.uploads

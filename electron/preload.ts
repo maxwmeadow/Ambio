@@ -83,6 +83,8 @@ contextBridge.exposeInMainWorld('ambio', {
   changeHistoryFiles: (workspaceId: string, source: HistorySource): Promise<ChangedFile[]> => ipcRenderer.invoke('history:files', workspaceId, source),
   changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string): Promise<HistoryFileVersions> => ipcRenderer.invoke('history:versions', workspaceId, source, path, previousPath),
   conversationTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:conversation-titles', workspaceId),
+  personTitles: (workspaceId: string): Promise<Record<string, string>> => ipcRenderer.invoke('agent:person-titles', workspaceId),
+  renameConversation: (workspaceId: string, conversationId: string, title: string): Promise<void> => ipcRenderer.invoke('agent:rename-conversation', workspaceId, conversationId, title),
   onConversationTitles: (callback: (workspaceId: string) => void) => {
     const listener = (_event: Electron.IpcRendererEvent, workspaceId: string) => callback(workspaceId)
     ipcRenderer.on('agent:conversation-titles', listener)
@@ -564,6 +566,8 @@ declare global {
       changeHistoryVersions: (workspaceId: string, source: HistorySource, path: string, previousPath?: string) => Promise<HistoryFileVersions>
       /** What agents named this project's conversations, by conversation id. */
       conversationTitles: (workspaceId: string) => Promise<Record<string, string>>
+      personTitles: (workspaceId: string) => Promise<Record<string, string>>
+      renameConversation: (workspaceId: string, conversationId: string, title: string) => Promise<void>
       /** An agent named one of this project's conversations. */
       onConversationTitles: (callback: (workspaceId: string) => void) => () => void
       deleteChat: (id: string) => Promise<void>

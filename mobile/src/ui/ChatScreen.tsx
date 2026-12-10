@@ -14,6 +14,7 @@ import { Composer } from './Composer'
 import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
 import { Picker } from './Picker'
+import { RenameSheet } from './RenameSheet'
 import { TurnView } from './TurnView'
 import { type, usePalette } from './theme'
 
@@ -65,6 +66,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const [pickingProject, setPickingProject] = useState(false)
   const [draftClient, setDraftClient] = useState(wantedClient)
   const [text, setText] = useState('')
+  const [renaming, setRenaming] = useState(false)
   const isNew = !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
@@ -123,6 +125,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
             <Stack.Toolbar.MenuAction icon="doc.text.magnifyingglass" disabled={!ended} onPress={openReview}>Review changes</Stack.Toolbar.MenuAction>
+            {canConverse && <Stack.Toolbar.MenuAction icon="pencil" disabled={!online} onPress={() => setRenaming(true)}>Rename</Stack.Toolbar.MenuAction>}
             <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
@@ -176,6 +179,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               attachments={workspaceId ? attachments : undefined} />
           )}
       </View>
+      {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
+        onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
       {isNew && <Picker title="Choose a project" open={pickingProject} value={workspaceId} searchLabel="Search projects"
         options={projects.map(item => ({ value: item.id, label: item.name, icon: 'folder' }))}
         onChoose={setDraftProject} onClose={() => setPickingProject(false)} />}

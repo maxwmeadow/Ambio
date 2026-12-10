@@ -31,6 +31,8 @@ export function principalKey(principal: Principal): string {
 /** Ambio chat conversations are named `chat:<id>` in the host, as everywhere else (plan §7.3). */
 export const CHAT_CONVERSATION_PREFIX = 'chat:'
 export const isChatConversation = (conversationId: string) => conversationId.startsWith(CHAT_CONVERSATION_PREFIX)
+/** The id the desktop knows a conversation by: an Ambio chat's own id, without the host's prefix. */
+export const deskConversationId = (conversationId: string) => (isChatConversation(conversationId) ? conversationId.slice(CHAT_CONVERSATION_PREFIX.length) : conversationId)
 
 /** What a route will actually be able to do, whatever its access label says (plan §7.7). */
 export type EffectiveCapability = 'read-only' | 'edits' | 'commands' | 'full'

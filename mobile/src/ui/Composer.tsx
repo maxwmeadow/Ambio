@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { AGENT_ACCESS, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
-import { recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
+import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { DraftAttachments, PickSource } from '../remote/attachments'
 import { AttachmentStrip } from './AttachmentStrip'
 import { Icon, type IconName } from './Icon'
@@ -108,6 +108,7 @@ export function Composer({
 
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
   const recommended = agent ? recommendedAccess(agent) : undefined
+  const fixed = agent ? fixedAccess(agent) : undefined
   const action = working
     ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
     : <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
@@ -157,6 +158,9 @@ export function Composer({
           {!!agent?.access.length && (
             <Pill label={access?.label ?? 'Choose access'} warn={!access} accessibilityLabel={`What the agent may do: ${access?.label ?? 'not chosen yet'}`} onPress={() => setOpen('access')} />
           )}
+          {!!fixed && (
+            <Pill label={fixed.label} warn={fixed.warn} accessibilityLabel={`What the agent may do: ${fixed.label}, set by the agent`} onPress={() => setOpen('access')} />
+          )}
           <View style={styles.spacer} />
           {micButton}
           {action}
@@ -204,7 +208,7 @@ export function Composer({
         ))}
       </Sheet>
 
-      <Sheet title={agent ? `What may ${agent.label} do without asking?` : 'Access'} note={accessNote} open={open === 'access'} onClose={() => { setOpen(undefined); setSendAfterAccess(false) }}>
+      <Sheet title={agent ? `What may ${agent.label} do without asking?` : 'Access'} note={fixed?.detail ?? accessNote} open={open === 'access'} onClose={() => { setOpen(undefined); setSendAfterAccess(false) }}>
         {(agent?.access ?? []).map(level => (
           <SheetOption key={level.id} label={level.label} badge={level.id === recommended ? 'Recommended' : undefined}
             detail={descriptions?.[level.id] ?? AGENT_ACCESS.find(item => item.id === level.id)?.hint} selected={choice?.access === level.id}

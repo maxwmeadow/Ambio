@@ -11,7 +11,7 @@ import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
-import { ChatEngine, type ChatSource } from './engines/chatEngine.ts'
+import { ChatEngine, chatConversationId, type ChatSource } from './engines/chatEngine.ts'
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
@@ -78,12 +78,22 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}) }, this.preferences)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}) }, this.preferences)
+  }
+
+  /**
+   * The person renamed a conversation (desktop id: a chat's own id): every
+   * client hears its new name, or the agent's again when the name was cleared.
+   */
+  retitle(workspaceId: string, conversationId: string) {
+    const id = [conversationId, chatConversationId(conversationId)].find(candidate => this.store.summary(candidate)?.workspaceId === workspaceId)
+    const title = id ? this.options.title?.(workspaceId, conversationId) : undefined
+    if (id && title) this.service.report({ kind: 'engine.titled', conversationId: id, title })
   }
 
   /** Opens the host and settles what the last run left unfinished. */

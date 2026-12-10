@@ -40,6 +40,8 @@ export interface ChatEngineOptions {
   /** How far back the start reads conversations. Default: 14 days. */
   backfillMs?: number
   now?: () => number
+  /** The name the person gave a conversation, by its desktop id, which wins over the chat's own. */
+  title?: (workspaceId: string, conversationId: string) => string | undefined
 }
 
 const WORKING: ReadonlySet<ChatConversation['state']> = new Set(['working', 'waiting'])
@@ -83,6 +85,10 @@ export class ChatEngine {
     this.service = service
     this.options = options
     this.now = options.now ?? Date.now
+  }
+
+  private titleOf(conversation: { id: string; workspaceId: string; title?: string }): string | undefined {
+    return this.options.title?.(conversation.workspaceId, conversation.id) || conversation.title || undefined
   }
 
   handlers(): Partial<Record<EffectKind, EffectHandler>> {
@@ -167,7 +173,7 @@ export class ChatEngine {
           request: { text: turn.request.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n\n'), plan: !!turn.request.plan },
           // The conversation keeps only the model and level its last turn ran with.
           ...(last && conversation.model ? { model: conversation.model } : {}), ...(last && conversation.thinking ? { thinking: conversation.thinking } : {}),
-          effective: effectiveCapability(CHAT_DELIVERY), title: conversation.title, rootPath: conversation.rootPath, running,
+          effective: effectiveCapability(CHAT_DELIVERY), title: this.titleOf(conversation), rootPath: conversation.rootPath, running,
         })
       }
       for (const reply of turn.replies) {
@@ -192,7 +198,8 @@ export class ChatEngine {
         })
       }
     })
-    if (conversation.title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title: conversation.title })
+    const title = this.titleOf(conversation)
+    if (title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title })
     if (live && working) reports.push(...this.attentionReports(snapshot, conversationId))
     this.service.reportAll(reports)
   }

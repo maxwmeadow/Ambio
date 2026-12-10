@@ -35,7 +35,7 @@ import { ChatTranscript, chatThreadId, useAgentChat } from './AgentChatPanel'
 import { openAgentSettings, openModelServices, openTeamSettings } from '../modelServiceNavigation'
 import { rememberChatConnection, rememberedChatConnection } from '../projectLocalState'
 import { conversationKey, useConversationPreferences } from '../store/conversationPreferences'
-import { useConversationTitles } from '../store/conversationTitles'
+import { renameConversation, useConversationTitles } from '../store/conversationTitles'
 import { ConversationMenu, type ConversationEntry } from './ConversationMenu'
 import { ConversationClientIcon, conversationClients } from './ConversationClientIcon'
 import { attachesPaste, attachmentOf, attachmentReference, imageDeliveryHint, type Attachment } from '../../shared/attachments'
@@ -929,7 +929,7 @@ export function SendToAgentDialog({ isOpen, visible, onClose, onManageConnection
         const choice = preferences[conversationKey(graph.workspaceId, id)]
         return { pinned: choice?.rail === 'pinned', onStrip: !!input && onStrip(input, choice, Date.now()) }
       }} onRail={(id, choice) => useConversationPreferences.getState().setRail(graph.workspaceId, id, choice)}
-      onRename={(id, title) => updatePreference(graph.workspaceId, id, { title })} onDelete={async id => {
+      onRename={(id, title) => { void renameConversation(graph.workspaceId, id, title) }} onDelete={async id => {
         const entry = entries.find(item => item.id === id)
         if (!entry || entry.active || queueRef.current.some(item => item.threadId === id && item.id === queueLock.current)) throw new Error('Stop this conversation before deleting it.')
         // Pin the current selection before the deletion broadcast changes the

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { accessNote, choiceFor, rememberedPatch, startingAgent } from './turnChoice.ts'
+import { accessNote, choiceFor, fixedAccess, rememberedPatch, startingAgent } from './turnChoice.ts'
 
 const claude = {
   client: 'claude-code', label: 'Claude Code CLI', canSteer: true,
@@ -32,4 +32,13 @@ test('the agent last started comes first, and a change is remembered for the des
   assert.deepEqual(rememberedPatch(choice, { thinking: 'high' }), { thinking: { 'claude-code#opus': 'high' } })
   assert.deepEqual(rememberedPatch(choice, { model: undefined }), { models: { 'claude-code': null } })
   assert.deepEqual(rememberedPatch(choice, { plan: true }), {})
+})
+
+test('an agent with no levels says what it always does; one with levels says nothing', () => {
+  const copilot = { client: 'copilot-cli', label: 'Copilot CLI', models: [], access: [], unset: 'full', canSteer: false }
+  assert.deepEqual(fixedAccess(copilot).label, 'Full access')
+  assert.equal(fixedAccess(copilot).warn, true)
+  assert.match(fixedAccess(copilot).detail, /^Copilot CLI always runs with full access/)
+  assert.equal(fixedAccess({ ...copilot, unset: 'read-only' }).warn, false)
+  assert.equal(fixedAccess({ ...copilot, access: [{ id: 'edits', label: 'Edits', effective: 'edits' }] }), undefined)
 })

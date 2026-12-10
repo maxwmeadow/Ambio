@@ -196,6 +196,18 @@ function sendDeliveryUpdated(workspaceId: string, key: string): void {
   const contents = mainWindow?.webContents
   if (contents && !contents.isDestroyed()) contents.send('agent:delivery-updated', { workspaceId, key })
 }
+/**
+ * Keeps the name the person gave a conversation, from the desktop or a phone,
+ * and tells the window and the host, so every client shows it.
+ */
+function renameConversation(workspaceId: string, conversationId: string, title: string): void {
+  if (!conversationTitles.rename(workspaceId, conversationId, title)) return
+  hostRuntime?.retitle(workspaceId, conversationId)
+  const contents = mainWindow?.webContents
+  if (!contents || contents.isDestroyed()) return
+  contents.send('agent:conversation-titles', workspaceId)
+  contents.send('history:changed', workspaceId)
+}
 /** Keeps a name an agent gave its conversation, and tells the window when one changes. */
 function nameConversation({ workspaceId, threadId, title, source }: ConversationTitle): void {
   if (!conversationTitles.set(workspaceId, threadId, title, source)) return
@@ -1236,7 +1248,15 @@ function setupIPC(): void {
   // Review Changes: every agent turn Ambio runs, with the checkout before and after it.
   ipcMain.handle('agent:conversation-titles', (_event, workspaceId: unknown) => {
     if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
-    return Object.fromEntries(Object.entries(conversationTitles.all(workspaceId)).map(([id, stored]) => [id, stored.title]))
+    return conversationTitles.names(workspaceId)
+  })
+  ipcMain.handle('agent:person-titles', (_event, workspaceId: unknown) => {
+    if (typeof workspaceId !== 'string') throw new Error('Invalid workspace.')
+    return conversationTitles.people(workspaceId)
+  })
+  ipcMain.handle('agent:rename-conversation', (_event, workspaceId: unknown, conversationId: unknown, title: unknown) => {
+    if (typeof workspaceId !== 'string' || typeof conversationId !== 'string' || typeof title !== 'string' || title.length > 1000) throw new Error('Invalid name.')
+    renameConversation(workspaceId, conversationId, title)
   })
   const changeHistory = new ChangeHistory(join(CONFIG_DIR, 'history'), {
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
@@ -2737,6 +2757,7 @@ function setupIPC(): void {
     runs: deliveryRunner,
     models: modelsFor,
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
+    rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
     history: {
       conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),
       // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.

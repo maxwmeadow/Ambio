@@ -34,6 +34,7 @@ export const OPERATIONS = {
   'preferences.get': { grant: 'read' },
   'preferences.set': { grant: 'converse' },
   'attachment.put': { grant: 'converse' },
+  'conversation.rename': { grant: 'converse' },
   send: { grant: 'converse', checksCeiling: true },
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },
