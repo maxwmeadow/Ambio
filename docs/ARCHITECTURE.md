@@ -721,7 +721,17 @@ Remote access (Settings, Devices) starts `RemoteGateway`
 addresses only (port 7750 when free). The host's Ed25519 key is sealed with
 the system keychain (`safeStorage`'s async calls) and pinned by the phone at
 pairing; a one-time QR secret (five minutes) and the device's own signature
-pair it, and the device signs a fresh challenge on every connection. Each
+pair it, and the device signs a fresh challenge on every connection.
+Sessions run end to end when both sides can (`src/shared/remote/secure.ts`,
+over `noise.ts`): the device opens with a Noise handshake, `XXpsk3` with the
+QR secret as the PSK when pairing (the QR's `nk` names the computer's Noise
+key, which the phone checks) and `IK` with the pinned key after, then every
+protocol frame travels sealed, split below Noise's 64 KiB message limit. The
+protocol inside is unchanged, so grants and signatures are checked the same
+way. The computer's X25519 key is derived from its identity key; the device's
+is recorded at pairing, or on its first end-to-end session for a phone paired
+before, which learns the computer's key from `welcome`. Plain frames still
+work over Tailscale; the relay will accept only sealed ones. Each
 request goes through `RemoteCommands` (`host/remote/commands.ts`), which
 checks the device's grants (projects, converse, approve, and a ceiling on
 what an agent it starts may do, `host/policy/`) against the route's effective

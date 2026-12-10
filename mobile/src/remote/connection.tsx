@@ -133,6 +133,8 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
   useEffect(() => {
     const next = new RemoteClient(platform, paired)
     let wasOnline = false
+    // A computer paired before end-to-end sessions names its key once; kept, later connections are end to end.
+    const offKey = next.onHostKey(noiseKey => touch(hostId, { noiseKey }))
     const off = next.onStatus(current => {
       report(hostId, state => ({ ...state, status: current }))
       setOnline(current.kind === 'online')
@@ -146,7 +148,7 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
     // Back in the foreground: check the connection now rather than at the next heartbeat.
     const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
     return () => {
-      foreground.remove(); off(); next.close()
+      foreground.remove(); off(); offKey(); next.close()
       setClient(undefined); opened(hostId, undefined)
       if (wasOnline) touch(hostId, { lastSeen: Date.now() })
       report(hostId, () => EMPTY_HOST)

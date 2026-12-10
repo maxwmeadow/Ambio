@@ -5,7 +5,9 @@
  * kept in the host store.
  */
 import { createHash, createPrivateKey, createPublicKey, generateKeyPairSync, sign, verify, type KeyObject } from 'node:crypto'
+import type { KeyPair } from '../../src/shared/remote/noise.ts'
 import type { HostStore } from '../store/hostStore.ts'
+import { x25519PublicKey } from './noiseCrypto.ts'
 
 /** Seals secrets at rest. Electron main implements it with safeStorage. */
 export interface KeyVault {
@@ -39,6 +41,10 @@ export class HostIdentity {
   readonly id: string
   /** Raw public key, base64url. */
   readonly publicKey: string
+  /** The static Noise key (X25519) for end-to-end sessions, derived from the identity key so one secret is sealed. */
+  readonly noise: KeyPair
+  /** Its public half, base64url. */
+  readonly noiseKey: string
   private readonly privateKey: KeyObject
 
   private constructor(privateKey: KeyObject) {
@@ -46,6 +52,10 @@ export class HostIdentity {
     const jwk = createPublicKey(privateKey).export({ format: 'jwk' })
     this.publicKey = jwk.x as string
     this.id = keyId(this.publicKey)
+    const seed = fromBase64url(privateKey.export({ format: 'jwk' }).d as string)
+    const secretKey = new Uint8Array(createHash('sha256').update('ambio-noise-static:').update(seed).digest())
+    this.noise = { secretKey, publicKey: x25519PublicKey(secretKey) }
+    this.noiseKey = base64url(this.noise.publicKey)
   }
 
   sign(message: string): string {

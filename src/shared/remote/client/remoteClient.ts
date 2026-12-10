@@ -22,6 +22,9 @@ import {
   PROTOCOL_VERSION, authTranscript, challengeTranscript, pairingTranscript,
   type ClientFrame, type DeviceGrantsView, type ErrorCode, type FeedChange, type FeedState, type HostFrame, type HostInfo, type PairingLink, type StreamRef,
 } from '../protocol.ts'
+import type { KeyPair, NoiseCrypto } from '../noise.ts'
+import { fromBase64url, pairingPsk, pairingTag, toBase64url } from '../secure.ts'
+import { SecureSocket } from './secureSocket.ts'
 
 /** What the client needs from the platform. */
 export interface ClientPlatform {
@@ -33,6 +36,8 @@ export interface ClientPlatform {
   verify(publicKey: string, message: string, signature: string): Promise<boolean>
   hmacSha256(key: string, message: string): Promise<string>
   newId(): string
+  /** Noise primitives and this device's static key, for end-to-end sessions. Without them only plain routes work. */
+  noise?: { crypto: NoiseCrypto; keyPair: KeyPair }
   now?: () => number
   setTimeout?: (fn: () => void, ms: number) => unknown
   clearTimeout?: (handle: unknown) => void
@@ -54,6 +59,8 @@ export interface PairedHost {
   host: HostInfo
   deviceId: string
   routes: string[]
+  /** The host's static Noise key, base64url: reconnects run end to end (IK) when it is known. */
+  noiseKey?: string
 }
 
 export type ConnectionStatus =
@@ -96,7 +103,12 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
   for (const route of link.routes) {
     try {
       return await new Promise((resolve, reject) => {
-        const socket = new platform.WebSocket(route)
+        const raw = new platform.WebSocket(route)
+        // End to end when both sides can: the QR code's secret is the PSK, and the computer must hold the key the code names.
+        const secure = link.noiseKey && platform.noise
+          ? new SecureSocket(raw, { crypto: platform.noise.crypto, s: platform.noise.keyPair, pattern: 'XXpsk3', psk: pairingPsk(link.secret), tag: pairingTag(platform.noise.crypto, link.secret), remoteKey: fromBase64url(link.noiseKey) })
+          : undefined
+        const socket: WebSocketLike = secure ?? raw
         let grants: DeviceGrantsView | undefined
         const done = (error?: Error) => { socket.onmessage = null; socket.onclose = null; if (error) { reject(error); try { socket.close() } catch { /* closed */ } } }
         socket.onopen = () => socket.send(JSON.stringify({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] } satisfies ClientFrame))
@@ -120,7 +132,8 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
           if (frame.t === 'welcome') {
             done()
             socket.close(1000, 'Paired')
-            resolve({ host: frame.host, deviceId: frame.deviceId, routes: link.routes, grants: grants ?? frame.grants })
+            const noiseKey = secure?.remoteStatic ? toBase64url(secure.remoteStatic) : undefined
+            resolve({ host: frame.host, deviceId: frame.deviceId, routes: link.routes, grants: grants ?? frame.grants, ...(noiseKey ? { noiseKey } : {}) })
           }
         }
       })
@@ -136,6 +149,7 @@ export async function pairWithHost(platform: ClientPlatform, link: PairingLink, 
 export class RemoteClient {
   private readonly platform: ClientPlatform
   private readonly paired: PairedHost
+  private readonly hostKeyListeners = new Set<(noiseKey: string) => void>()
   private socket?: WebSocketLike
   private status: ConnectionStatus = { kind: 'offline' }
   private readonly statusListeners = new Set<(status: ConnectionStatus) => void>()
@@ -166,6 +180,16 @@ export class RemoteClient {
     this.statusListeners.add(listener)
     listener(this.status)
     return () => this.statusListeners.delete(listener)
+  }
+
+  /**
+   * The host's Noise key, learned over a plain route from a device paired
+   * before end-to-end sessions: keep it with the pairing, so later
+   * connections, the relay's included, run end to end.
+   */
+  onHostKey(listener: (noiseKey: string) => void): () => void {
+    this.hostKeyListeners.add(listener)
+    return () => this.hostKeyListeners.delete(listener)
   }
 
   connect() {
@@ -256,7 +280,13 @@ export class RemoteClient {
     this.attempt++
     this.setStatus({ kind: 'connecting', attempt: this.attempt })
     let socket: WebSocketLike
-    try { socket = new this.platform.WebSocket(route) } catch { return this.scheduleRetry() }
+    try {
+      const raw = new this.platform.WebSocket(route)
+      const noise = this.platform.noise
+      socket = this.paired.noiseKey && noise
+        ? new SecureSocket(raw, { crypto: noise.crypto, s: noise.keyPair, pattern: 'IK', remoteKey: fromBase64url(this.paired.noiseKey) })
+        : raw
+    } catch { return this.scheduleRetry() }
     this.socket = socket
     socket.onopen = () => this.sendFrame({ t: 'hello', v: PROTOCOL_VERSION, app: 'ambio-mobile', capabilities: [] })
     socket.onerror = () => { /* the close event follows */ }
@@ -284,6 +314,10 @@ export class RemoteClient {
         return
       }
       case 'welcome':
+        if (!this.paired.noiseKey && typeof frame.host.noise === 'string' && /^[A-Za-z0-9_-]{43}$/.test(frame.host.noise)) {
+          this.paired.noiseKey = frame.host.noise
+          for (const listener of this.hostKeyListeners) listener(frame.host.noise)
+        }
         this.setStatus({ kind: 'online', route, grants: frame.grants })
         this.stableTimer = this.setTimer(() => { this.attempt = 0 }, STABLE_MS)
         // Resume every followed stream from its cursor.

@@ -62,6 +62,13 @@ export class DeviceRegistry {
     return next
   }
 
+  /** Records the device's static Noise key, from its first end-to-end session. */
+  setNoiseKey(id: string, noise: string) {
+    const record = this.store.device<DeviceRecord>(id)
+    if (!record || record.revokedAt || record.keys.noise === noise) return
+    this.store.transaction(() => this.store.saveDevice(id, { ...record, keys: { ...record.keys, noise } }, record.pairedAt))
+  }
+
   revoke(id: string): boolean {
     const record = this.store.device<DeviceRecord>(id)
     if (!record || record.revokedAt) return false

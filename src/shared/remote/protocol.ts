@@ -46,6 +46,8 @@ export interface HostInfo {
   name: string
   /** The host's Ed25519 identity key, base64url. */
   key: string
+  /** The host's static Noise key (X25519), base64url, for end-to-end sessions (secure.ts). */
+  noise?: string
 }
 
 export interface DeviceGrantsView {
@@ -106,6 +108,8 @@ export interface PairingLink {
   routes: string[]
   expiresAt: number
   secret: string
+  /** The host's static Noise key: when present, pairing runs end to end (secure.ts). */
+  noiseKey?: string
 }
 
 // Hand-rolled query handling: React Native's URLSearchParams has been incomplete.
@@ -113,6 +117,7 @@ const pairs = (entries: [string, string][]) => entries.map(([key, value]) => `${
 
 export function pairingUrl(link: PairingLink): string {
   const entries: [string, string][] = [['v', String(link.version)], ['h', link.hostId], ['ik', link.hostKey], ['n', link.hostName], ['e', String(link.expiresAt)]]
+  if (link.noiseKey) entries.push(['nk', link.noiseKey])
   for (const route of link.routes) entries.push(['r', route])
   return `ambio://pair?${pairs(entries)}#s=${link.secret}`
 }
@@ -137,5 +142,6 @@ export function parsePairingUrl(url: string): PairingLink | undefined {
   const hostName = one('n')
   const routes = (values.get('r') ?? []).filter(route => /^wss?:\/\//.test(route))
   if (!Number.isFinite(version) || !Number.isFinite(expiresAt) || !hostId || !hostKey || !hostName || !routes.length) return undefined
-  return { version, hostId, hostKey, hostName, routes, expiresAt, secret: match[2] }
+  const noiseKey = one('nk')
+  return { version, hostId, hostKey, hostName, routes, expiresAt, secret: match[2], ...(noiseKey && /^[A-Za-z0-9_-]{43}$/.test(noiseKey) ? { noiseKey } : {}) }
 }

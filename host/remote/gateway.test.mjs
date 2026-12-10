@@ -18,6 +18,7 @@ import { RemoteGateway } from './gateway.ts'
 import { tailscaleAddresses } from './tailscale.ts'
 import { RemoteClient, pairWithHost } from '../../src/shared/remote/client/remoteClient.ts'
 import { parsePairingUrl } from '../../src/shared/remote/protocol.ts'
+import { nodeNoiseCrypto } from './noiseCrypto.ts'
 
 const dirs = []
 after(() => { for (const dir of dirs) fs.rmSync(dir, { recursive: true, force: true }) })
@@ -35,6 +36,20 @@ function devicePlatform() {
     verify: async (key, message, signature) => verify(null, Buffer.from(message), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: key }, format: 'jwk' }), Buffer.from(signature, 'base64url')),
     hmacSha256: async (key, message) => createHmac('sha256', key).update(message).digest('base64url'),
     newId: () => randomUUID(),
+  }
+}
+
+/** A phone that can run end-to-end sessions. */
+const securePlatform = () => ({ ...devicePlatform(), noise: { crypto: nodeNoiseCrypto, keyPair: nodeNoiseCrypto.generateKeyPair() } })
+
+/** A raw socket that records every frame on the wire, as a relay would see them. */
+function tappedWebSocket(wire) {
+  return class extends WebSocketImpl {
+    constructor(url) {
+      super(url)
+      this.addEventListener('message', event => wire.push(String(event.data)))
+    }
+    send(data) { wire.push(String(data)); super.send(data) }
   }
 }
 
@@ -213,4 +228,85 @@ test('the gateway listens on Tailscale addresses only', () => {
   }
   assert.deepEqual(tailscaleAddresses(interfaces), ['100.101.102.103', 'fd7a:115c:a1e0::1234'])
   assert.deepEqual(tailscaleAddresses({}), [])
+})
+
+test('pairing and reconnecting run end to end: the wire carries no protocol frame in the clear', async t => {
+  const host = await startHost(t)
+  const wire = []
+  const platform = { ...securePlatform(), WebSocket: tappedWebSocket(wire) }
+  const { link } = host.gateway.createPairing(['ws1'])
+  assert.equal(parsePairingUrl(host.gateway.createPairing(['ws1']).url).noiseKey, host.identity.noiseKey)
+  const paired = await pairWithHost(platform, link, 'Secure phone')
+  assert.equal(paired.noiseKey, host.identity.noiseKey)
+  assert.equal(host.devices.active(paired.deviceId).keys.noise, Buffer.from(platform.noise.keyPair.publicKey).toString('base64url'))
+
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'A secret plan for Project ws1', client: 'claude-code', access: 'edits' })
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => view?.state, 'conversation')
+
+  const frames = wire.map(text => JSON.parse(text))
+  assert.ok(frames.length > 6)
+  assert.deepEqual([...new Set(frames.map(frame => frame.t))].sort(), ['noise', 'sealed'])
+  for (const text of wire) assert.doesNotMatch(text, /secret plan|Project ws1|Secure phone|challenge|welcome/)
+})
+
+test('an end-to-end reconnect refuses another device key, and a phone paired in the clear learns the computer’s key', async t => {
+  const host = await startHost(t)
+  // Paired before end-to-end sessions: it learns the key from its welcome.
+  const platform = securePlatform()
+  const { link } = host.gateway.createPairing(['ws1'])
+  const paired = await pairWithHost({ ...platform, noise: undefined }, { ...link, noiseKey: undefined }, 'Old phone')
+  assert.equal(paired.noiseKey, undefined)
+  const plain = new RemoteClient(platform, paired)
+  const learned = []
+  plain.onHostKey(key => learned.push(key))
+  plain.connect()
+  await waitFor(() => plain.connection.kind === 'online', 'online in the clear')
+  plain.close()
+  assert.deepEqual(learned, [host.identity.noiseKey])
+
+  // Now end to end; the first session records the device's Noise key.
+  const secure = new RemoteClient(platform, { ...paired, noiseKey: learned[0] })
+  t.after(() => secure.close())
+  secure.connect()
+  await waitFor(() => secure.connection.kind === 'online', 'online end to end')
+  secure.close()
+  assert.equal(host.devices.active(paired.deviceId).keys.noise, Buffer.from(platform.noise.keyPair.publicKey).toString('base64url'))
+
+  // The same device signature from a different Noise key is refused.
+  const impostor = new RemoteClient({ ...platform, noise: { crypto: nodeNoiseCrypto, keyPair: nodeNoiseCrypto.generateKeyPair() } }, { ...paired, noiseKey: learned[0] })
+  t.after(() => impostor.close())
+  impostor.connect()
+  await waitFor(() => impostor.connection.kind === 'unpaired', 'refused')
+
+  // A phone that expects another computer's key never opens the session.
+  const wrongHost = new RemoteClient(platform, { ...paired, noiseKey: Buffer.from(nodeNoiseCrypto.generateKeyPair().publicKey).toString('base64url') })
+  t.after(() => wrongHost.close())
+  wrongHost.connect()
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.notEqual(wrongHost.connection.kind, 'online')
+})
+
+test('an end-to-end pairing needs the code’s secret, and a sealed session refuses frames in the clear', async t => {
+  const host = await startHost(t)
+  const { link } = host.gateway.createPairing(['ws1'])
+  const wrong = Buffer.alloc(32, 7).toString('base64url')
+  await assert.rejects(pairWithHost(securePlatform(), { ...link, secret: wrong }, 'Phone'), error => error.code === 'unauthenticated')
+  // A code whose computer key is not this computer's is refused by the phone.
+  const { link: other } = host.gateway.createPairing(['ws1'])
+  await assert.rejects(pairWithHost(securePlatform(), { ...other, noiseKey: Buffer.from(nodeNoiseCrypto.generateKeyPair().publicKey).toString('base64url') }, 'Phone'))
+  assert.equal(host.devices.list().length, 0)
+
+  const paired = await pairWithHost(securePlatform(), host.gateway.createPairing(['ws1']).link, 'Phone')
+  assert.ok(paired.noiseKey)
+  const socket = new WebSocketImpl(host.gateway.routes[0])
+  await new Promise(resolve => { socket.onopen = resolve })
+  const closed = new Promise(resolve => { socket.onclose = event => resolve(event.code) })
+  socket.send(JSON.stringify({ t: 'noise', p: 'IK', m: 'AAAA' }))
+  assert.equal(await closed, 4003)
 })

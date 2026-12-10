@@ -21,6 +21,9 @@ import type { RemoteCommands, RemoteResult } from './commands.ts'
 import type { DeviceRecord, DeviceRegistry } from './devices.ts'
 import { base64url, ed25519PublicKey, keyId, verifyEd25519, type HostIdentity } from './identity.ts'
 import { wsRoute } from './tailscale.ts'
+import { Handshake, type NoiseTransport } from '../../src/shared/remote/noise.ts'
+import { Unsealer, fromBase64url as fromB64, isSecureFrame, noisePrologue, pairingPsk, pairingTag, sealFrame, toBase64url, type SecureFrame } from '../../src/shared/remote/secure.ts'
+import { nodeNoiseCrypto } from './noiseCrypto.ts'
 
 export const GATEWAY_PORT = 7750
 const PAIRING_TTL_MS = 5 * 60 * 1000
@@ -72,6 +75,11 @@ interface Connection {
   uploadRefilledAt: number
   refilledAt: number
   alive: boolean
+  /** An end-to-end session (secure.ts): its handshake while it runs, then its transport. */
+  handshake?: Handshake
+  secure?: { transport: NoiseTransport; unsealer: Unsealer; remoteStatic: string }
+  /** The pairing code an XXpsk3 handshake proved. */
+  offerSecret?: string
 }
 
 const streamKey = (stream: StreamRef) => (stream.kind === 'feed' ? 'feed' : `conversation:${stream.conversationId}`)
@@ -93,7 +101,7 @@ export class RemoteGateway {
   }
 
   get host(): HostInfo {
-    return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey }
+    return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey, noise: this.options.identity.noiseKey }
   }
 
   /** The routes a device can reach this host on, in order. */
@@ -138,7 +146,7 @@ export class RemoteGateway {
     const secret = base64url(randomBytes(32))
     const expiresAt = this.now() + PAIRING_TTL_MS
     this.offers.set(secret, { secret, expiresAt, grants: { ...DEFAULT_GRANTS, ...grants, read: true, projects: [...new Set(projects)] } })
-    const link: PairingLink = { version: PROTOCOL_VERSION, hostId: this.host.id, hostKey: this.host.key, hostName: this.host.name, routes: this.routes, expiresAt, secret }
+    const link: PairingLink = { version: PROTOCOL_VERSION, hostId: this.host.id, hostKey: this.host.key, hostName: this.host.name, routes: this.routes, expiresAt, secret, noiseKey: this.options.identity.noiseKey }
     return { link, url: pairingUrl(link) }
   }
 
@@ -193,10 +201,58 @@ export class RemoteGateway {
     socket.on('error', () => socket.close())
     socket.on('message', (data, isBinary) => {
       if (isBinary) return this.fail(connection, 'invalid', 'Frames are JSON text')
-      let frame: ClientFrame
+      let frame: ClientFrame | SecureFrame
       try { frame = JSON.parse(String(data)) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
-      this.handle(connection, frame)
+      if (frame && typeof frame === 'object' && isSecureFrame(frame)) return this.secureFrame(connection, frame)
+      // Once a session is end to end, everything must be sealed.
+      if (connection.secure || connection.handshake) return this.fail(connection, 'invalid', 'Frames must be sealed', true)
+      this.handle(connection, frame as ClientFrame)
     })
+  }
+
+  /** A Noise handshake message, or a sealed protocol frame (secure.ts). */
+  private secureFrame(connection: Connection, frame: SecureFrame) {
+    if (frame.t === 'sealed') {
+      if (!connection.secure) return this.fail(connection, 'invalid', 'Start a secure session first', true)
+      let text: string | undefined
+      try { text = connection.secure.unsealer.open(frame) } catch { return connection.socket.close(4003, 'The secure session broke') }
+      if (text === undefined) return
+      let inner: ClientFrame
+      try { inner = JSON.parse(text) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
+      return this.handle(connection, inner)
+    }
+    if (connection.secure || connection.nonce) return this.fail(connection, 'invalid', 'The session has already started', true)
+    try {
+      if (!connection.handshake) {
+        const options = { initiator: false, prologue: noisePrologue(), s: this.options.identity.noise }
+        if (frame.p === 'IK') connection.handshake = new Handshake(nodeNoiseCrypto, { ...options, pattern: 'IK' })
+        else if (frame.p === 'XXpsk3') {
+          const now = this.now()
+          const offer = [...this.offers.values()].find(candidate => candidate.expiresAt >= now && typeof frame.o === 'string' && pairingTag(nodeNoiseCrypto, candidate.secret) === frame.o)
+          if (!offer) {
+            this.failed(connection.address)
+            return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
+          }
+          connection.offerSecret = offer.secret
+          connection.handshake = new Handshake(nodeNoiseCrypto, { ...options, pattern: 'XXpsk3', psk: pairingPsk(offer.secret) })
+        } else return this.fail(connection, 'invalid', 'Unknown secure session pattern', true)
+      }
+      const handshake = connection.handshake
+      if (typeof frame.m !== 'string') throw new Error('malformed')
+      handshake.readMessage(fromB64(frame.m))
+      if (!handshake.done) this.sendRaw(connection, { t: 'noise', m: toBase64url(handshake.writeMessage()) })
+      if (!handshake.done) return
+      const transport = handshake.transport()
+      connection.secure = { transport, unsealer: new Unsealer(transport, MAX_FRAME_BYTES), remoteStatic: toBase64url(transport.remoteStatic) }
+      connection.handshake = undefined
+    } catch {
+      this.failed(connection.address)
+      connection.socket.close(4003, 'The secure session could not start')
+    }
+  }
+
+  private sendRaw(connection: Connection, frame: SecureFrame) {
+    if (connection.socket.readyState === connection.socket.OPEN) connection.socket.send(JSON.stringify(frame))
   }
 
   private handle(connection: Connection, frame: ClientFrame) {
@@ -238,11 +294,16 @@ export class RemoteGateway {
       this.failed(connection.address)
       return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
     }
+    if (connection.offerSecret && connection.offerSecret !== offer.secret) {
+      this.failed(connection.address)
+      return this.fail(connection, 'unauthenticated', 'This pairing code is wrong or has expired. Show a new one on the computer.', true)
+    }
     // The secret is consumed: the code works once.
     this.offers.delete(offer.secret)
     const existing = this.options.devices.active(keyId(key))
     const device = existing ?? this.options.devices.add(typeof frame.name === 'string' ? frame.name : 'Phone', key, offer.grants)
     if (existing) this.options.devices.setGrants(existing.id, offer.grants)
+    if (connection.secure) this.options.devices.setNoiseKey(device.id, connection.secure.remoteStatic)
     this.bind(connection, this.options.devices.active(device.id)!)
     this.send(connection, { t: 'paired', deviceId: device.id, grants: this.grantsView(offer.grants) })
     this.welcome(connection)
@@ -254,6 +315,17 @@ export class RemoteGateway {
     if (!device || typeof frame.signature !== 'string' || !verifyEd25519(device.keys.pairing, authTranscript(connection.nonce!, this.host.id, device.id, PROTOCOL_VERSION), frame.signature)) {
       this.failed(connection.address)
       return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
+    }
+    if (connection.secure) {
+      // The session's key must be the one this device uses. A device paired
+      // before end-to-end sessions records its key on its first one: its
+      // signature above, inside a session only the real computer can answer,
+      // proves the key is the device's.
+      if (device.keys.noise && device.keys.noise !== connection.secure.remoteStatic) {
+        this.failed(connection.address)
+        return this.fail(connection, 'unauthenticated', 'This device is not paired with this computer. Pair it again.', true)
+      }
+      this.options.devices.setNoiseKey(device.id, connection.secure.remoteStatic)
     }
     this.bind(connection, device)
     this.welcome(connection)
@@ -371,11 +443,17 @@ export class RemoteGateway {
     if (socket.readyState !== socket.OPEN) return
     if (socket.bufferedAmount > SUBSCRIBER_BUDGET_BYTES && (frame.t === 'change' || frame.t === 'snapshot' || frame.t === 'append')) {
       // Too far behind: drop the subscriptions and say so; the client reopens from its cursors.
-      for (const sub of connection.subscriptions.values()) socket.send(JSON.stringify({ t: 'reset', stream: sub.stream, reason: 'budget' } satisfies HostFrame))
+      for (const sub of connection.subscriptions.values()) this.write(connection, JSON.stringify({ t: 'reset', stream: sub.stream, reason: 'budget' } satisfies HostFrame))
       connection.subscriptions.clear()
       return
     }
-    socket.send(JSON.stringify(frame))
+    this.write(connection, JSON.stringify(frame))
+  }
+
+  /** Sends a frame's text, sealed when the session is end to end. */
+  private write(connection: Connection, text: string) {
+    if (connection.secure) for (const part of sealFrame(connection.secure.transport, text)) connection.socket.send(part)
+    else connection.socket.send(text)
   }
 
   private fail(connection: Connection, code: ErrorCode, message: string, close = false) {
