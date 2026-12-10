@@ -761,7 +761,18 @@ and answers with only the indexed paths a reply resolves to, by
 `src/shared/codeReference.ts`; the phone links them with the desktop's
 `remarkCodeReferences`. `usage.read` serves the desktop's usage numbers, and
 `resume.list`, `resume.now` and `resume.cancel` the `ResumeScheduler`'s entries
-in the device's projects. Removing a device
+in the device's projects. `steer` puts a message into a running turn of an
+agent that takes one (a steer effect the delivery engine passes to
+`DeliveryRunner.steer`; the agent's own `sent` event shows it, and one that
+never arrived settles an error item). `queue` keeps a message on the
+conversation's summary (`queued`, up to five) and the send's details, paths
+included, in host meta; once a turn completes, `RemoteCommands` sends the first
+as whoever queued it with their grants checked again, and holds it with a reason
+when the turn did not finish or the policy refuses. `unqueue` and `queue.send`
+remove one or send it now. The host keeps what each reader has seen (`reads`,
+host schema 3; a device has seen what ended before it was paired): lists and the
+gateway's feed mark summaries `unread` for their reader, and `conversation.read`
+moves the mark. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.

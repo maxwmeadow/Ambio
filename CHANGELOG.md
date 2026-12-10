@@ -13,6 +13,13 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app has dictation: tap the microphone in the message box and speak.
   Your words appear in the draft as you talk, transcribed on the iPhone itself, and
   nothing is sent until you tap Send.
+- While an agent works, the iPhone app can send it a message straight away (for agents
+  that take one, such as Claude Code) or queue it for when the agent finishes. Your
+  computer sends queued messages itself, and holds them if the turn was stopped or failed.
+- The iPhone app marks conversations with something new since you last looked.
+- When an agent is signed out, the iPhone app says to sign in on your computer.
+- A chat permission answered on the computer now shows on the iPhone as allowed or
+  denied rather than cancelled.
 - In the iPhone app you can rename a conversation from its menu, and the name shows
   on the desktop too (and a desktop rename shows on the phone).
 - Typing / in the iPhone app's message box lists the agent's own commands and skills
