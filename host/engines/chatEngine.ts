@@ -31,6 +31,8 @@ export interface ChatSource {
   stop(id: string): Promise<unknown>
   approve(id: string, requestId: string, allow: boolean): Promise<unknown>
   answer(id: string, requestId: string, answers: string[][] | null): Promise<unknown>
+  /** How a request no longer pending was answered, when AgentChat answered it. */
+  decision?(requestId: string): 'allowed' | 'denied' | 'answered' | 'cancelled' | undefined
 }
 
 export interface ChatEngineOptions {
@@ -200,7 +202,12 @@ export class ChatEngine {
     })
     const title = this.titleOf(conversation)
     if (title && turns.length) reports.push({ kind: 'engine.titled', conversationId, title })
-    if (live && working) reports.push(...this.attentionReports(snapshot, conversationId))
+    if (live) {
+      // How the computer answered goes first, before a turn's end cancels what is still open.
+      const attention = this.attentionReports(snapshot, conversationId)
+      reports.unshift(...attention.filter(report => report.kind === 'engine.attention-closed'))
+      if (working) reports.push(...attention.filter(report => report.kind !== 'engine.attention-closed'))
+    }
     this.service.reportAll(reports)
   }
 
@@ -226,8 +233,9 @@ export class ChatEngine {
     const still = new Set(waiting.map(item => item.id))
     for (const item of open.values()) {
       if ((item.kind !== 'permission' && item.kind !== 'question') || still.has(item.id)) continue
-      // Answered on the computer: AgentChat does not say how, so a permission is recorded as ended, a question as answered.
-      reports.push({ kind: 'engine.attention-closed', conversationId, attentionId: item.id, outcome: item.kind === 'question' ? 'answered' : 'cancelled' })
+      // Answered on the computer: as AgentChat answered it; one it did not answer (it ended, or the harness gave up) is cancelled.
+      const decided = this.options.chat.decision?.(item.id)
+      reports.push({ kind: 'engine.attention-closed', conversationId, attentionId: item.id, outcome: decided ?? (item.kind === 'question' ? 'answered' : 'cancelled') })
     }
     return reports
   }

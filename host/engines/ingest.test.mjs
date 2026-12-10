@@ -200,6 +200,7 @@ function chat() {
   const conversations = new Map()
   const calls = []
   const snapshots = new Map()
+  const decisions = new Map()
   const source = {
     list: workspaceId => [...conversations.values()].filter(item => item.workspaceId === workspaceId),
     cached: id => ({ ...snapshots.get(id), approvals: [], questions: [] }),
@@ -207,9 +208,10 @@ function chat() {
     stop: async id => { calls.push(['stop', id]); snapshots.get(id).conversation.state = 'interrupted' },
     approve: async (id, requestId, allow) => { calls.push(['approve', id, requestId, allow]) },
     answer: async (id, requestId, answers) => { calls.push(['answer', id, requestId, answers]) },
+    decision: requestId => decisions.get(requestId),
   }
   const put = snapshot => { conversations.set(snapshot.conversation.id, snapshot.conversation); snapshots.set(snapshot.conversation.id, snapshot); return snapshot }
-  return { source, put, calls }
+  return { source, put, calls, decisions }
 }
 
 const conversation = (overrides = {}) => ({ id: 'c1', workspaceId: 'ws1', rootPath: '/p', providerId: 'openai', model: 'gpt-5', title: 'Explain the map', plan: false, createdAt: 1, updatedAt: NOW, state: 'working', ...overrides })
@@ -250,7 +252,9 @@ test('Ambio chat conversations are ingested: turns per request, settled parts, w
   engine.snapshotted(snapshot)
   assert.equal(store.rev(id), rev)
 
-  // Approved on the computer, then done.
+  // Approved on the computer, then done: closed as allowed, the way AgentChat answered it.
+  c.decisions.set('perm1', 'allowed')
+  const before = store.rev(id)
   snapshot.approvals = []
   snapshot.messages[3] = { ...snapshot.messages[3], completedAt: 9, parts: [{ id: 'p3', kind: 'tool', tool: 'edit', state: 'completed', text: 'ok' }, { id: 'p4', kind: 'text', text: 'Edited.' }] }
   snapshot.conversation.state = 'idle'
@@ -260,6 +264,8 @@ test('Ambio chat conversations are ingested: turns per request, settled parts, w
   assert.equal(state.summary.waiting, 0)
   assert.equal(state.turns[1].ended.answer, 'Edited.')
   assert.equal(state.turns[1].items.length, 2)
+  const closed = store.open(id, before).changes.find(item => item.change.kind === 'attention.closed')
+  assert.equal(closed.change.outcome, 'allowed')
 })
 
 test('a decision on a chat conversation goes to AgentChat, not the permission desk', async t => {

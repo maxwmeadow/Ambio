@@ -220,6 +220,9 @@ function retainStoppedTurns(previous: ChatMessage[], fresh: ChatMessage[]): Chat
 
 /** Durable conversation metadata is separate from work-order status. The
  * harness persists history; crash recovery never resubmits a prompt. */
+/** How a person answered an approval or a question. */
+export type ChatDecision = 'allowed' | 'denied' | 'answered' | 'cancelled'
+
 export class AgentChat {
   private conversations: ChatConversation[] = []
   private history = new Map<string, ChatMessage[]>()
@@ -230,6 +233,16 @@ export class AgentChat {
   private monitor?: ReturnType<typeof setInterval>
   /** Conversations whose running turn Ambio records (Review Changes and its work session). */
   private recordedTurns = new Set<string>()
+  /** How recent approvals and questions were answered, by request id, for the host (WORK.md remote-chat-approval-outcome). */
+  private decisions = new Map<string, ChatDecision>()
+  private decided(requestId: string, outcome: ChatDecision) {
+    this.decisions.set(requestId, outcome)
+    for (const old of this.decisions.keys()) { if (this.decisions.size <= 200) break; this.decisions.delete(old) }
+  }
+  /** How a request that is no longer pending was answered, when it was answered here. */
+  decision(requestId: string): ChatDecision | undefined {
+    return this.decisions.get(requestId)
+  }
   private endRecordedTurn(conversation: ChatConversation, outcome: 'completed' | 'stopped' | 'failed') {
     if (!this.recordedTurns.delete(conversation.id)) return
     const last = [...(this.history.get(conversation.id) ?? [])].reverse().find(message => message.role === 'assistant')
@@ -832,6 +845,7 @@ export class AgentChat {
     if (!request) throw new Error('This approval is no longer pending.')
     if (allow && snapshot.conversation.plan && !isAmbioToolsPermission(String(request.permission))) throw new Error('A /plan turn cannot approve changes to the project.')
     await this.call(await this.runtime(snapshot.conversation.workspaceId), `/permission/${encodeURIComponent(requestId)}/reply`, { reply: allow ? 'once' : 'reject' })
+    this.decided(requestId, allow ? 'allowed' : 'denied')
   }
   async answer(id: string, requestId: string, answers: string[][] | null) {
     const snapshot = await this.snapshot(id)
@@ -839,6 +853,7 @@ export class AgentChat {
     if (!question) throw new Error('This question is no longer pending.')
     if (answers && (answers.length !== question.questions.length || answers.some(answer => !Array.isArray(answer) || answer.some(value => typeof value !== 'string' || value.length > 4000)))) throw new Error('Answer each question before continuing.')
     await this.call(await this.runtime(snapshot.conversation.workspaceId), `/question/${encodeURIComponent(requestId)}/${answers ? 'reply' : 'reject'}`, answers ? { answers } : {})
+    this.decided(requestId, answers ? 'answered' : 'cancelled')
   }
   /** Reap an interrupted mapping even if startup never created a conversation. */
   async recoverMapping(workspaceId: string, attemptId: string): Promise<boolean> {
