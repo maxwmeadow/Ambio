@@ -81,3 +81,32 @@ test('the X25519 public key comes from its secret', () => {
   assert.deepEqual(x25519PublicKey(pair.secretKey), pair.publicKey)
   assert.throws(() => crypto.dh(pair.secretKey, new Uint8Array(32)))
 })
+
+test('the handshakes and transport match the published cacophony vectors', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const { vectors } = JSON.parse(await readFile(new URL('./testdata/noise-vectors.json', import.meta.url), 'utf8'))
+  const hex = value => Uint8Array.from(Buffer.from(value, 'hex'))
+  const pair = secret => ({ secretKey: hex(secret), publicKey: x25519PublicKey(hex(secret)) })
+  assert.deepEqual(vectors.map(vector => vector.protocol_name).sort(), ['Noise_IK_25519_ChaChaPoly_SHA256', 'Noise_XXpsk3_25519_ChaChaPoly_SHA256'])
+  for (const vector of vectors) {
+    const pattern = vector.protocol_name.split('_')[1]
+    const initiator = new Handshake(crypto, {
+      pattern, initiator: true, prologue: hex(vector.init_prologue), s: pair(vector.init_static), e: pair(vector.init_ephemeral),
+      ...(vector.init_remote_static ? { rs: hex(vector.init_remote_static) } : {}), ...(vector.init_psks ? { psk: hex(vector.init_psks[0]) } : {}),
+    })
+    const responder = new Handshake(crypto, {
+      pattern, initiator: false, prologue: hex(vector.resp_prologue), s: pair(vector.resp_static), e: pair(vector.resp_ephemeral),
+      ...(vector.resp_psks ? { psk: hex(vector.resp_psks[0]) } : {}),
+    })
+    vector.messages.forEach((message, index) => {
+      const fromInitiator = index % 2 === 0
+      const [sender, receiver] = fromInitiator ? [initiator, responder] : [responder, initiator]
+      const payload = hex(message.payload)
+      const sent = sender.done ? sealMessage(sender.transport(), payload) : sender.writeMessage(payload)
+      assert.equal(Buffer.from(sent).toString('hex'), message.ciphertext, `${vector.protocol_name} message ${index}`)
+      const got = receiver.done ? openMessage(receiver.transport(), sent) : receiver.readMessage(sent)
+      assert.deepEqual(got, payload)
+    })
+    assert.equal(Buffer.from(initiator.transport().handshakeHash).toString('hex'), vector.handshake_hash)
+  }
+})
