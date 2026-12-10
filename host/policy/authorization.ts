@@ -45,6 +45,10 @@ export const OPERATIONS = {
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },
   answer: { grant: 'approve', checksCeiling: true },
+  steer: { grant: 'converse', checksCeiling: true },
+  queue: { grant: 'converse', checksCeiling: true },
+  unqueue: { grant: 'converse' },
+  'queue.send': { grant: 'converse', checksCeiling: true },
 } as const satisfies Record<string, { grant: Grant; checksCeiling?: boolean }>
 
 export type Operation = keyof typeof OPERATIONS

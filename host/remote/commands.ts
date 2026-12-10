@@ -20,6 +20,7 @@ import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { FileReferences } from './fileReferences.ts'
+import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
@@ -75,6 +76,12 @@ export class RemoteCommands {
     this.computer = computer
     this.preferences = preferences
     this.files = computer.archd ? new FileReferences(computer.archd) : undefined
+    // A conversation that went idle sends the first message queued in it.
+    this.service.subscribe(committed => {
+      const idle = new Set(committed.filter(item => item.change.kind === 'conversation.updated' && item.change.patch.status === 'idle'
+        && !!this.service.store.summary(item.conversationId)?.queued?.length).map(item => item.conversationId))
+      if (idle.size) setImmediate(() => { for (const id of idle) this.dispatchQueued(id) })
+    })
   }
 
   /**
@@ -225,25 +232,56 @@ export class RemoteCommands {
           return { ok: true, result }
         }
         case 'send': {
-          const send = input as unknown as SendArgs
-          const workspaceId = text(send.workspaceId, 'workspaceId')
-          const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
-          // Names only this device's uploads in this project; authorization below still checks the project.
-          const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
-          const command: HostCommand = {
-            op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
-            ...(attachments.length ? { attachments } : {}),
-            ...(send.command !== undefined ? { command: this.commandFor(workspaceId, text(send.client, 'client'), send.command) } : {}),
-            client: text(send.client, 'client'),
-            ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
-            ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
-            ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
-            ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
-            ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
-            ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
-            effective: effectiveCapability(text(send.client, 'client'), send.access),
-          }
+          const command = this.sendCommand(principal, input as unknown as SendArgs)
           return this.command(principal, requestId, command, command.workspaceId, command.effective)
+        }
+        case 'steer': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          if (summary.status !== 'running') return refused('conflict', 'The agent is not working now; send the message instead')
+          return this.command(principal, requestId, { op: 'steer', conversationId, text: text(input.text, 'text', STEER_MAX) }, summary.workspaceId, this.turnCapability(summary))
+        }
+        case 'queue': {
+          const send = this.sendCommand(principal, input as unknown as SendArgs)
+          const conversationId = send.conversationId
+          if (!conversationId) throw new InvalidInput('conversationId names the conversation to queue in')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          if (summary.client !== send.client) throw new InvalidInput('A conversation continues with the agent it started with')
+          const queued = this.command(principal, requestId, {
+            op: 'queue', conversationId, text: send.text, ...(send.plan ? { plan: true } : {}),
+            ...(send.attachments?.length ? { attachments: send.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}),
+          }, summary.workspaceId, send.effective)
+          // What the turn will need, paths included, stays on the computer.
+          const queueId = queued.ok ? (queued.result as { queueId?: string } | undefined)?.queueId : undefined
+          if (queueId) this.service.store.setMeta(queueKey(queueId), JSON.stringify(send))
+          return queued
+        }
+        case 'unqueue': {
+          const conversationId = text(input.conversationId, 'conversationId')
+          const queueId = text(input.queueId, 'queueId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const removed = this.command(principal, requestId, { op: 'unqueue', conversationId, queueId }, summary.workspaceId, undefined)
+          if (removed.ok) this.service.store.deleteMeta(queueKey(queueId))
+          return removed
+        }
+        case 'queue.send': {
+          // Now, not when the turn ends: into the running turn where the agent takes one, else as the next turn.
+          const conversationId = text(input.conversationId, 'conversationId')
+          const queueId = text(input.queueId, 'queueId')
+          const summary = this.service.store.summary(conversationId)
+          if (!summary) return refused('not-found', 'No such conversation')
+          const item = summary.queued?.find(queued => queued.id === queueId)
+          if (!item) return refused('conflict', 'That message has left the queue')
+          if (summary.status === 'idle') return this.sendQueued(principal, requestId, conversationId, queueId)
+          if (item.attachments?.length) return refused('conflict', 'A message with attachments waits for the turn to end')
+          const steered = this.command(principal, requestId, { op: 'steer', conversationId, text: item.text }, summary.workspaceId, this.turnCapability(summary))
+          if (!steered.ok) return steered
+          this.service.execute(principal, `${requestId}:unqueue`, { op: 'unqueue', conversationId, queueId })
+          this.service.store.deleteMeta(queueKey(queueId))
+          return steered
         }
         case 'stop':
         case 'decide':
@@ -311,6 +349,54 @@ export class RemoteCommands {
     return this.service.subscribe(listener)
   }
 
+  /** A send as a client asks for it: the uploads it names resolved, the command's path added, what the route can do decided. */
+  private sendCommand(principal: Principal, send: SendArgs): Extract<HostCommand, { op: 'send' }> {
+    const workspaceId = text(send.workspaceId, 'workspaceId')
+    const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
+    // Names only this device's uploads in this project; authorization below still checks the project.
+    const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
+    const command: HostCommand = {
+      op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
+      ...(attachments.length ? { attachments } : {}),
+      ...(send.command !== undefined ? { command: this.commandFor(workspaceId, text(send.client, 'client'), send.command) } : {}),
+      client: text(send.client, 'client'),
+      ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
+      ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
+      ...(send.model !== undefined ? { model: text(send.model, 'model') } : {}),
+      ...(send.thinking !== undefined ? { thinking: text(send.thinking, 'thinking') } : {}),
+      ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
+      ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
+      effective: effectiveCapability(text(send.client, 'client'), send.access),
+    }
+    return command as Extract<HostCommand, { op: 'send' }>
+  }
+
+  /** Sends a queued message as the next turn, as `principal`, with what was kept for it. */
+  private sendQueued(principal: Principal, requestId: string, conversationId: string, queueId: string): RemoteResult {
+    const kept = this.service.store.meta(queueKey(queueId))
+    if (!kept) return refused('not-found', 'This message can no longer be sent from the queue; write it again')
+    const send = JSON.parse(kept) as Extract<HostCommand, { op: 'send' }>
+    const sent = this.command(principal, requestId, { ...send, conversationId, fromQueue: queueId }, send.workspaceId, send.effective)
+    if (sent.ok) this.service.store.deleteMeta(queueKey(queueId))
+    return sent
+  }
+
+  /**
+   * The first queued message, once its conversation is idle: sent as whoever
+   * queued it, with their grants checked again now. A turn that did not
+   * finish holds the queue, as does a send the policy refuses; the person
+   * sends or removes it.
+   */
+  private dispatchQueued(conversationId: string) {
+    const summary = this.service.store.summary(conversationId)
+    const first = summary?.queued?.[0]
+    if (!summary || summary.status !== 'idle' || !first || first.held) return
+    const hold = (why: string) => { this.service.execute({ kind: 'scheduler' }, `hold:${first.id}:${summary.updatedAt}`, { op: 'unqueue', conversationId, queueId: first.id, hold: why }) }
+    if (summary.lastOutcome !== 'completed') return hold('The last turn did not finish, so this waits for you to send it')
+    const sent = this.sendQueued(first.by, `queue:${first.id}`, conversationId, first.id)
+    if (!sent.ok) hold(sent.error.message)
+  }
+
   private turnCapability(summary: ConversationSummary) {
     const turnId = summary.activeTurnId
     return turnId ? this.service.store.turn(summary.id, turnId)?.effective : undefined
@@ -348,6 +434,9 @@ export class RemoteCommands {
 class InvalidInput extends Error {}
 
 const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false, error: { code, message } })
+
+/** Where a queued message's turn is kept until it is sent. */
+const queueKey = (queueId: string) => `queue:${queueId}`
 
 function text(value: unknown, name: string, max = 512): string {
   if (typeof value !== 'string' || !value || value.length > max) throw new InvalidInput(`${name} must be a string of 1 to ${max} characters`)

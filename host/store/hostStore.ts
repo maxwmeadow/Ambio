@@ -354,6 +354,10 @@ export class HostStore {
     return row?.value as string | undefined
   }
 
+  deleteMeta(key: string) {
+    this.db.prepare('DELETE FROM meta WHERE key = ?').run(key)
+  }
+
   setMeta(key: string, value: string) {
     this.db.prepare('INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value').run(key, value)
   }

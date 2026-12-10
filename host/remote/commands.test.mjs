@@ -216,3 +216,75 @@ test('a phone sees usage and its projects’ waiting conversations, and continue
   assert.equal(remote.run(phone, 'c2', 'resume.cancel', { id: 'r2' }).error.code, 'forbidden')
   assert.deepEqual(acted, [['now', 'r1'], ['cancel', 'r1']])
 })
+
+const tick = () => new Promise(resolve => setImmediate(resolve))
+/** A sent turn the agent has started on. */
+function running(remote, service, overrides = {}) {
+  const { conversationId, turnId } = remote.run(phone, `r${Math.random()}`, 'send', sendArgs(overrides)).result
+  service.report({ kind: 'engine.started', conversationId, turnId })
+  return { conversationId, turnId }
+}
+
+test('a phone steers a running turn of an agent that takes messages, and only then', t => {
+  const { remote, service, store } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ceiling: 'full' })
+  const { conversationId, turnId } = running(remote, service)
+  assert.equal(remote.run(phone, 's1', 'steer', { conversationId, text: 'Also the tests' }).ok, true)
+  const effect = store.effects().find(item => item.kind === 'steer')
+  assert.deepEqual([effect.input.turnId, effect.input.text], [turnId, 'Also the tests'])
+  // Codex takes no message while it works.
+  const codex = running(remote, service, { client: 'codex', access: 'confirm' })
+  assert.equal(remote.run(phone, 's2', 'steer', { conversationId: codex.conversationId, text: 'x' }).error.code, 'invalid')
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  assert.equal(remote.run(phone, 's3', 'steer', { conversationId, text: 'late' }).error.code, 'conflict')
+})
+
+test('a queued message goes as the next turn once the turn finishes, and waits when it did not', async t => {
+  const { remote, service, store } = setup(t)
+  const { conversationId, turnId } = running(remote, service)
+  const queued = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Then update the docs', plan: true }))
+  assert.equal(queued.ok, true)
+  const summary = store.summary(conversationId)
+  assert.deepEqual(summary.queued.map(item => [item.text, item.plan, item.by.deviceId]), [['Then update the docs', true, 'dev1']])
+  assert.equal(remote.run(phone, 'q2', 'queue', sendArgs({ conversationId, client: 'codex' })).error.code, 'invalid')
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  await tick()
+  const after = store.snapshot(conversationId)
+  assert.equal(after.summary.queued.length, 0)
+  assert.equal(after.turns.length, 2)
+  assert.deepEqual(after.turns[1].request, { text: 'Then update the docs', plan: true })
+  assert.equal(after.turns[1].by.deviceId, 'dev1')
+
+  // A stopped turn holds the queue until the person sends it.
+  service.report({ kind: 'engine.started', conversationId, turnId: after.turns[1].id })
+  const held = remote.run(phone, 'q3', 'queue', sendArgs({ conversationId, text: 'And release' })).result.queueId
+  service.report({ kind: 'engine.ended', conversationId, turnId: after.turns[1].id, outcome: 'stopped' })
+  await tick()
+  assert.match(store.summary(conversationId).queued[0].held, /did not finish/)
+  assert.equal(store.snapshot(conversationId).turns.length, 2)
+  assert.equal(remote.run(phone, 'q4', 'queue.send', { conversationId, queueId: held }).ok, true)
+  assert.equal(store.snapshot(conversationId).turns.length, 3)
+  assert.equal(store.summary(conversationId).queued.length, 0)
+})
+
+test('a queued message whose sender lost the project is held, and can be removed', async t => {
+  const { remote, service, store, current } = setup(t)
+  const { conversationId, turnId } = running(remote, service)
+  const { queueId } = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Later' })).result
+  current.grants = { ...DEFAULT_GRANTS, projects: [] }
+  service.report({ kind: 'engine.ended', conversationId, turnId, outcome: 'completed' })
+  await tick()
+  assert.match(store.summary(conversationId).queued[0].held, /project/)
+  current.grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  assert.equal(remote.run(phone, 'u1', 'unqueue', { conversationId, queueId }).ok, true)
+  assert.deepEqual(store.summary(conversationId).queued, [])
+  assert.equal(store.meta(`queue:${queueId}`), undefined)
+})
+
+test('Send now steers a queued message into the running turn', t => {
+  const { remote, service, store } = setup(t)
+  const { conversationId } = running(remote, service)
+  const { queueId } = remote.run(phone, 'q1', 'queue', sendArgs({ conversationId, text: 'Use the new API' })).result
+  assert.equal(remote.run(phone, 'n1', 'queue.send', { conversationId, queueId }).ok, true)
+  assert.equal(store.effects().filter(item => item.kind === 'steer').at(-1).input.text, 'Use the new API')
+  assert.deepEqual(store.summary(conversationId).queued, [])
+})

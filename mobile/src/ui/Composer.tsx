@@ -56,7 +56,7 @@ function Round({ icon, label, filled, active, disabled, onPress }: {
  * from it too.
  */
 export function Composer({
-  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote, attachments, commands,
+  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, onSteer, onQueue, busy, disabled, placeholder, isNew, accessNote, attachments, commands,
 }: {
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
@@ -70,6 +70,10 @@ export function Composer({
   onSend: (choice: TurnChoice) => void
   working?: boolean
   onStop?: () => void
+  /** While the agent works: the message into the turn under way, where the agent takes one. */
+  onSteer?: () => void
+  /** While the agent works: the message for when the turn ends. */
+  onQueue?: (choice: TurnChoice) => void
   busy: boolean
   disabled?: boolean
   placeholder: string
@@ -119,9 +123,16 @@ export function Composer({
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
   const recommended = agent ? recommendedAccess(agent) : undefined
   const fixed = agent ? fixedAccess(agent) : undefined
-  const action = working
-    ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
-    : <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
+  // While the agent works, a written message goes into the turn (agents that take one; not with attachments) or waits for its end.
+  const steers = !!onSteer && !!agent?.canSteer && !attached.length
+  const later = <Round icon="later" label="Queue for when the agent finishes" filled={!steers} disabled={!canSend || !onQueue} onPress={() => { if (choice) onQueue?.(choice) }} />
+  const action = !working
+    ? <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
+    : !text.trim() && !attached.length
+      ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
+      : steers
+        ? <>{later}<Round icon="send" label="Send now, while the agent works" filled disabled={!canSend} onPress={() => onSteer?.()} /></>
+        : later
   const micButton = dictation.available && !working
     ? <Round icon={dictation.listening ? 'waveform' : 'mic'} active={dictation.listening} label={dictation.listening ? 'Stop dictation' : 'Dictate'} disabled={disabled} onPress={dictation.toggle} />
     : null

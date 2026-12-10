@@ -22,6 +22,7 @@ const icons = {
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
   stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
+  later: { ios: 'clock', android: 'schedule', web: 'schedule' },
   thread: { ios: 'bubble.left', android: 'chat_bubble_outline', web: 'chat_bubble_outline' },
   waveform: { ios: 'waveform', android: 'graphic_eq', web: 'graphic_eq' },
 } as const satisfies Record<string, ComponentProps<typeof SymbolView>['name']>

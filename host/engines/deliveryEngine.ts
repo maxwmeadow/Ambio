@@ -37,6 +37,8 @@ export interface RunSource {
   list(workspaceId: string): DeliveryRun[]
   events(workspaceId: string, key: string, after?: number): DeliveryEvent[]
   stop(workspaceId: string, key: string): Promise<unknown>
+  /** A message into a running turn (DeliveryRunner.steer). */
+  steer?(workspaceId: string, key: string, text: string): Promise<void>
 }
 
 export interface DeliveryEngineOptions {
@@ -145,6 +147,7 @@ export class DeliveryEngine {
       'save-work-order': effect => this.saveWorkOrder(effect),
       launch: effect => this.launch(effect),
       stop: effect => this.stop(effect),
+      steer: effect => this.steer(effect),
       decide: effect => this.decide(effect),
     }
   }
@@ -424,6 +427,19 @@ export class DeliveryEngine {
     }
     this.runUpdated(run.workspaceId, run.key)
     return { status: 'done', result: { ended: false } }
+  }
+
+  private async steer(effect: OutboxEffect): Promise<EffectOutcome> {
+    const input = effect.input as EffectInput & { text: string }
+    const run = this.runFor(input.workspaceId, input.turnId!, item => ACTIVE.has(item.state))
+    if (!run || !this.options.runs.steer) return { status: 'failed', error: 'The agent had stopped' }
+    try {
+      await this.options.runs.steer(input.workspaceId, run.key, input.text)
+    } catch (error) {
+      return { status: 'failed', error: message(error) }
+    }
+    this.runUpdated(run.workspaceId, run.key)
+    return { status: 'done' }
   }
 
   private async decide(effect: OutboxEffect): Promise<EffectOutcome> {

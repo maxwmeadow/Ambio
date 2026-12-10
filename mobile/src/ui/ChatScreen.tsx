@@ -19,6 +19,7 @@ import { Picker } from './Picker'
 import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { TurnView } from './TurnView'
+import { QueuedMessages } from './QueuedMessages'
 import { type, usePalette } from './theme'
 
 /**
@@ -135,6 +136,26 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     }
   }
 
+  // While the agent works: into the turn, or for when it ends.
+  const steer = async () => {
+    if (await run('steer', { conversationId, text: text.trim() })) setText('')
+  }
+  const queue = async (sending: TurnChoice) => {
+    const { model, thinking, access, plan } = sending
+    const command = remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
+    const result = await run('queue', {
+      workspaceId, conversationId, text: text.trim(), client: sending.client, plan,
+      ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
+      ...(command ? { command } : {}),
+      ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}),
+    })
+    if (!result) return
+    setText('')
+    attachments.clear()
+    change({ plan: false })
+  }
+  const queued = state?.summary.queued ?? []
+
   const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
   const subtitle = isNew ? host : [project, agent?.label].filter(Boolean).join(' with ')
 
@@ -194,14 +215,20 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         {!!error && <Text accessibilityRole="alert" style={{ color: palette.danger }}>{error}</Text>}
       </ScrollView>
       <View style={[styles.footer, { paddingBottom: Math.max(insets.bottom, 10) }]}>
+        {!isNew && canConverse && (
+          <QueuedMessages queued={queued} busy={busy || !online}
+            canSendNow={item => !working || (!!agent?.canSteer && !item.attachments?.length && state?.summary.status === 'running')}
+            onSendNow={item => { void run('queue.send', { conversationId, queueId: item.id }) }}
+            onRemove={item => { void run('unqueue', { conversationId, queueId: item.id }) }} />
+        )}
         {!canConverse ? <Text style={[type.small, { color: palette.muted, textAlign: 'center' }]}>This phone may follow conversations but not send to them.</Text>
           : !isNew && agentsProblem ? <Text style={[type.small, { color: palette.warning }]}>{agentsProblem}</Text>
           : (
             <Composer agents={agents} choice={choice} onChange={change} onAgent={switchAgent} lockedClient={isNew ? undefined : client}
               text={text} onText={setText} onSend={sending => { void send(sending) }}
-              working={working} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
+              working={working} onSteer={() => { void steer() }} onQueue={sending => { void queue(sending) }} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
-              placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
+              placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? (agent?.canSteer ? 'Message the agent while it works' : 'Queue a message for when it finishes') : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
               attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}
@@ -227,5 +254,5 @@ const styles = StyleSheet.create({
   projectTitle: { fontSize: 23 },
   loading: { paddingTop: 80, alignItems: 'center' },
   title: { alignItems: 'center', maxWidth: 240 },
-  footer: { paddingHorizontal: 10, paddingTop: 6 },
+  footer: { paddingHorizontal: 10, paddingTop: 6, gap: 8 },
 })
