@@ -37,7 +37,7 @@ export default function Pair() {
   return (
     <View style={styles.screen}>
       <Text style={[styles.text, { color: palette.ink }]}>
-        On your computer, open Ambio's Settings, Devices, turn on remote access and choose Show pairing code. This phone and the computer must both be on your Tailscale network.
+        On your computer, open Ambio's Settings, Devices, turn on remote access and choose Show pairing code. The phone reaches it through the computer's relay, or over Tailscale when both are on it.
       </Text>
       {!permission ? <ActivityIndicator />
         : !permission.granted ? (

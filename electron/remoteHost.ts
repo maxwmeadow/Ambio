@@ -88,6 +88,10 @@ export function startRemoteHost(options: Omit<HostRuntimeOptions, 'directory' | 
     updateSleepBlocker(status)
     return status
   })
+  ipcMain.handle('remote:set-relay', async (_event, url: unknown) => {
+    if (url !== null && typeof url !== 'string') throw new Error('Enter the relay’s address.')
+    return (await ready).setRelay(url ?? undefined)
+  })
   ipcMain.handle('remote:set-keep-awake', async (_event, enabled: unknown) => {
     if (typeof enabled !== 'boolean') throw new Error('Choose whether to keep this computer awake.')
     const status = (await ready).setKeepAwakeWhilePluggedIn(enabled)

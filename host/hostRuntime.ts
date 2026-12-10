@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
-import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
+import { relayUrlProblem, type RemoteGrantChange, type RemotePairing, type RemoteStatus } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
 import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource } from './engines/chatEngine.ts'
@@ -21,6 +21,7 @@ import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
 import { AttachmentUploads } from './remote/uploads.ts'
 import { RemoteGateway } from './remote/gateway.ts'
+import type { RelayState } from './remote/relayLink.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
@@ -60,6 +61,7 @@ function byConversation(delivery: Partial<Record<EffectKind, EffectHandler>>, ch
 
 const ENABLED_KEY = 'remote-enabled'
 const KEEP_AWAKE_KEY = 'remote-keep-awake-while-plugged-in'
+const RELAY_KEY = 'remote-relay-url'
 
 export class HostRuntime {
   readonly store: HostStore
@@ -125,9 +127,10 @@ export class HostRuntime {
     return {
       enabled: this.enabled,
       keepAwakeWhilePluggedIn: this.store.meta(KEEP_AWAKE_KEY) === 'true',
-      listening: !!this.gateway?.port,
+      listening: !!this.gateway?.running,
       routes: this.gateway?.routes ?? [],
       ...(this.problem ? { problem: this.problem } : {}),
+      ...(this.relayUrl ? { relay: { url: this.relayUrl, ...relayView(this.gateway?.relayState) } } : {}),
       devices: this.devices.list().filter(device => !device.revokedAt && this.devices.active(device.id)).map(device => ({
         id: device.id, name: device.name, grants: device.grants, pairedAt: device.pairedAt,
         ...(device.lastSeenAt ? { lastSeenAt: device.lastSeenAt } : {}), connected: connected.has(device.id),
@@ -143,6 +146,19 @@ export class HostRuntime {
     return this.status()
   }
 
+  get relayUrl(): string | undefined { return this.store.meta(RELAY_KEY) || undefined }
+
+  /** Sets or clears the relay; remote access restarts to use it. */
+  async setRelay(url: string | undefined): Promise<RemoteStatus> {
+    const next = url?.trim().replace(/\/+$/, '') || undefined
+    const problem = next ? relayUrlProblem(next) : undefined
+    if (problem) throw new Error(problem)
+    this.store.transaction(() => this.store.setMeta(RELAY_KEY, next ?? ''))
+    if (this.enabled) { await this.stopGateway(); await this.startGateway() }
+    this.options.onChange?.()
+    return this.status()
+  }
+
   setKeepAwakeWhilePluggedIn(enabled: boolean): RemoteStatus {
     this.store.transaction(() => this.store.setMeta(KEEP_AWAKE_KEY, String(enabled)))
     this.options.onChange?.()
@@ -151,7 +167,7 @@ export class HostRuntime {
 
   /** A one-time pairing link for the QR code. */
   pair(projects: string[], ceiling: EffectiveCapability): RemotePairing {
-    if (!this.gateway?.port) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
+    if (!this.gateway?.running) throw new Error(this.problem ?? 'Turn remote access on before pairing a device.')
     const { link, url } = this.gateway.createPairing(projects, { ceiling })
     return { url, expiresAt: link.expiresAt }
   }
@@ -183,11 +199,12 @@ export class HostRuntime {
   }
 
   private async startGateway() {
-    if (this.gateway?.port) return
+    if (this.gateway?.running) return
     this.problem = undefined
     const addresses = (this.options.addresses ?? (() => tailscaleAddresses()))()
-    if (!addresses.length) {
-      this.problem = 'Tailscale is not running on this computer. Install it and sign in, then turn remote access on again.'
+    const relay = this.relayUrl
+    if (!addresses.length && !relay) {
+      this.problem = 'Tailscale is not running on this computer. Install it and sign in, or set a relay, then turn remote access on again.'
       return
     }
     try {
@@ -200,6 +217,7 @@ export class HostRuntime {
       service: this.service, commands: this.commands, devices: this.devices, identity: this.identity,
       hostName: this.options.hostName ?? os.hostname(), projectName: this.options.projectName,
       addresses, ...(this.options.port ? { port: this.options.port } : {}),
+      ...(relay ? { relay, onRelayState: () => this.options.onChange?.() } : {}),
       onPaired: () => this.options.onChange?.(),
     })
     try {
@@ -217,4 +235,9 @@ export class HostRuntime {
     this.problem = undefined
     await gateway?.stop()
   }
+}
+
+function relayView(state: RelayState | undefined): { state: 'off' | 'connecting' | 'online' | 'offline'; error?: string } {
+  if (!state) return { state: 'off' }
+  return state.kind === 'offline' && state.error ? { state: 'offline', error: state.error } : { state: state.kind }
 }

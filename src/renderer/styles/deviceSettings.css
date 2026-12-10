@@ -72,3 +72,24 @@
   color: #824139;
   font-size: 13px;
 }
+
+.ambio-devices__relay {
+  margin: 14px 0 0;
+}
+
+.ambio-devices__relay-form {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.ambio-devices__relay-form input {
+  flex: 1;
+  min-width: 0;
+}
+
+.ambio-devices__relay-problem {
+  display: block;
+  margin-top: 6px;
+  color: light-dark(#824139, var(--dark-red));
+}

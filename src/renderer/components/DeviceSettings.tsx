@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import qrcode from 'qrcode-generator'
 import { Select } from './ui/Select'
+import { DisclosureSummary } from './ui/Chevron'
 import type { EffectiveCapability } from '../../shared/remote/changes'
 import { CAPABILITY_LIMITS } from '../../shared/remote/routes'
-import type { RemoteDeviceView, RemotePairing, RemoteStatus } from '../../shared/remote/settings'
+import { relayUrlProblem, type RemoteDeviceView, type RemotePairing, type RemoteStatus } from '../../shared/remote/settings'
+import { isRelayRoute } from '../../shared/remote/protocol'
 import '../styles/deviceSettings.css'
 
 /**
@@ -123,7 +125,7 @@ export function DeviceSettings() {
           <small>
             {!status ? 'Loading.'
               : status.problem ? status.problem
-              : status.listening ? `On. Listening on Tailscale at ${status.routes.map(route => route.replace(/^ws:\/\//, '')).join(' and ')}.`
+              : status.listening ? listeningText(status)
               : 'Off. Paired devices cannot connect.'}
           </small>
         </div>
@@ -145,6 +147,8 @@ export function DeviceSettings() {
             }} />
         </label>
       )}
+
+      <RelaySetting status={status} busy={busy} act={act} />
 
       {status?.listening && !pairing && (
         <fieldset className="ambio-devices__pair" disabled={busy}>
@@ -187,5 +191,37 @@ export function DeviceSettings() {
         </section>
       )}
     </div>
+  )
+}
+
+function listeningText(status: RemoteStatus): string {
+  const direct = status.routes.filter(route => !isRelayRoute(route)).map(route => route.replace(/^ws:\/\//, ''))
+  const parts = [
+    direct.length ? `listening on Tailscale at ${direct.join(' and ')}` : '',
+    status.relay ? (status.relay.state === 'online' ? 'reachable through the relay' : status.relay.state === 'connecting' ? 'connecting to the relay' : `the relay is unreachable${status.relay.error ? ` (${status.relay.error})` : ''}`) : '',
+  ].filter(Boolean)
+  return `On, ${parts.join(', and ')}.`
+}
+
+/** Where phones reach this computer without Tailscale: a relay it links out to. */
+function RelaySetting({ status, busy, act }: { status: RemoteStatus | undefined; busy: boolean; act: (work: () => Promise<RemoteStatus | void>) => Promise<void> }) {
+  const [draft, setDraft] = useState('')
+  useEffect(() => { setDraft(status?.relay?.url ?? '') }, [status?.relay?.url])
+  const problem = draft.trim() ? relayUrlProblem(draft.trim()) : undefined
+  const changed = draft.trim().replace(/\/+$/, '') !== (status?.relay?.url ?? '')
+  return (
+    <details className="ambio-devices__relay" open={!!status?.relay}>
+      <DisclosureSummary>Reach this computer without Tailscale</DisclosureSummary>
+      <p className="ambio-settings__text">
+        Phones connect through a relay on Wi-Fi or cellular. Sessions are encrypted end to end between the phone and this
+        computer, so the relay cannot read them. Phones paired before you set a relay learn it the next time they connect.
+      </p>
+      <form className="ambio-devices__relay-form" onSubmit={event => { event.preventDefault(); if (!problem && changed) void act(() => window.ambio.remote.setRelay(draft.trim() || null)) }}>
+        <input className="ambio-inspector-input" type="url" aria-label="Relay address" placeholder="wss://relay.example.com" value={draft}
+          disabled={!status || busy} onChange={event => setDraft(event.target.value)} />
+        <button type="submit" className="ambio-settings__button" disabled={!status || busy || !!problem || !changed}>{draft.trim() ? 'Use relay' : 'Remove relay'}</button>
+      </form>
+      {problem && <small className="ambio-devices__relay-problem">{problem}</small>}
+    </details>
   )
 }

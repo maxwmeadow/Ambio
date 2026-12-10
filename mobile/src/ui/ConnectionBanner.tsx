@@ -8,7 +8,7 @@ export function ConnectionBanner({ status, stale }: { status: ConnectionStatus; 
   if (status.kind === 'online' && !stale) return null
   const text = status.kind === 'connecting' ? (status.attempt > 1 ? 'Reconnecting to your computer.' : 'Connecting to your computer.')
     : status.kind === 'unpaired' ? status.message
-    : status.kind === 'offline' ? `Can't reach your computer${status.error ? `: ${status.error.message}` : '.'} Check that Ambio is open and Tailscale is on.`
+    : status.kind === 'offline' ? `Can't reach your computer${status.error ? `: ${status.error.message}` : '.'} Check that Ambio is open on it.`
     : 'Catching up.'
   return (
     <View accessibilityRole="alert" style={[styles.banner, { backgroundColor: palette.warningSurface }]}>

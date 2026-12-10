@@ -264,7 +264,7 @@ test('an end-to-end reconnect refuses another device key, and a phone paired in 
   assert.equal(paired.noiseKey, undefined)
   const plain = new RemoteClient(platform, paired)
   const learned = []
-  plain.onHostKey(key => learned.push(key))
+  plain.onLearned(update => { if (update.noiseKey) learned.push(update.noiseKey) })
   plain.connect()
   await waitFor(() => plain.connection.kind === 'online', 'online in the clear')
   plain.close()
@@ -309,4 +309,85 @@ test('an end-to-end pairing needs the code’s secret, and a sealed session refu
   const closed = new Promise(resolve => { socket.onclose = event => resolve(event.code) })
   socket.send(JSON.stringify({ t: 'noise', p: 'IK', m: 'AAAA' }))
   assert.equal(await closed, 4003)
+})
+
+test('through a relay only: the phone pairs, works and reconnects end to end; the relay forwards what it cannot read', async t => {
+  const { startNodeRelay } = await import('../../relay/src/node.ts')
+  const relay = await startNodeRelay({ port: 0, host: '127.0.0.1' })
+  t.after(() => relay.close())
+  const host = await startHost(t)
+  await host.gateway.stop()
+  // No direct address at all: like a computer behind a router, reached from cellular.
+  const gateway = new RemoteGateway({ ...host.gateway.options, addresses: [], relay: relay.url })
+  await gateway.start()
+  t.after(() => gateway.stop())
+  await waitFor(() => gateway.relayState.kind === 'online', 'linked to the relay')
+  assert.deepEqual(gateway.routes, [`${relay.url}/v1/connect/${host.identity.id}`])
+
+  const wire = []
+  const platform = { ...securePlatform(), WebSocket: tappedWebSocket(wire) }
+  const { link } = gateway.createPairing(['ws1'])
+  const paired = await pairWithHost(platform, link, 'Cellular phone')
+  const client = new RemoteClient(platform, paired)
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online through the relay')
+  const { conversationId } = await client.request('send', { workspaceId: 'ws1', text: 'Private words about Project ws1', client: 'claude-code', access: 'edits' })
+  let view
+  client.followConversation('ws1', conversationId, next => { view = next })
+  await waitFor(() => view?.state, 'conversation through the relay')
+  for (const text of wire) assert.doesNotMatch(text, /Private words|Project ws1|Cellular phone/)
+
+  // The relay restarts on the same port; both sides come back on their own.
+  const usage = relay.relay.usage()[host.identity.id]
+  assert.ok(usage.framesIn > 3 && usage.framesOut > 3)
+  await relay.close()
+  await waitFor(() => client.connection.kind !== 'online', 'offline while the relay is down')
+  const again = await startNodeRelay({ port: relay.port, host: '127.0.0.1' })
+  t.after(() => again.close())
+  await waitFor(() => client.connection.kind === 'online', 'back online', 60_000)
+  assert.equal((await client.request('conversation.read', { workspaceId: 'ws1', conversationId }).catch(error => error)).code !== 'unavailable', true)
+
+  // A phone that would speak in the clear is refused by the relay.
+  const plain = new RemoteClient({ ...devicePlatform() }, { ...paired, noiseKey: undefined })
+  t.after(() => plain.close())
+  plain.connect()
+  await new Promise(resolve => setTimeout(resolve, 300))
+  assert.notEqual(plain.connection.kind, 'online')
+})
+
+test('a phone falls through a dead direct route to the relay at once, and learns the relay when it is added', async t => {
+  const { startNodeRelay } = await import('../../relay/src/node.ts')
+  const relay = await startNodeRelay({ port: 0, host: '127.0.0.1' })
+  t.after(() => relay.close())
+  const host = await startHost(t)
+  const { link } = host.gateway.createPairing(['ws1'])
+  const platform = securePlatform()
+  const paired = await pairWithHost(platform, link, 'Phone')
+  assert.equal(paired.routes.length, 1)
+
+  // The computer turns the relay on: a connected phone learns the new route.
+  const options = host.gateway.options
+  await host.gateway.stop()
+  const gateway = new RemoteGateway({ ...options, port: 0, relay: relay.url })
+  await gateway.start()
+  t.after(() => gateway.stop())
+  await waitFor(() => gateway.relayState.kind === 'online', 'linked')
+  const learned = []
+  const client = new RemoteClient(platform, { ...paired, routes: gateway.routes.slice(0, 1) })
+  client.onLearned(update => learned.push(update))
+  t.after(() => client.close())
+  client.connect()
+  await waitFor(() => client.connection.kind === 'online', 'online directly')
+  assert.deepEqual(learned.at(-1).routes, gateway.routes)
+  client.close()
+
+  // Off home wifi: the direct address is gone, and the relay answers next, without a backoff.
+  const away = new RemoteClient(platform, { ...paired, routes: ['ws://127.0.0.1:1', gateway.routes.at(-1)] })
+  t.after(() => away.close())
+  const started = Date.now()
+  away.connect()
+  await waitFor(() => away.connection.kind === 'online', 'online through the relay', 5000)
+  assert.equal(away.connection.route, gateway.routes.at(-1))
+  assert.ok(Date.now() - started < 3000)
 })

@@ -1,0 +1,16 @@
+{
+  "name": "ambio-relay",
+  "private": true,
+  "description": "The content-blind relay between Ambio's phone app and a computer: it forwards end-to-end encrypted sessions it cannot read.",
+  "license": "MPL-2.0",
+  "type": "module",
+  "scripts": {
+    "start": "node src/node.ts"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

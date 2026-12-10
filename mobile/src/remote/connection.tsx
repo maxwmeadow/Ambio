@@ -133,8 +133,8 @@ function HostLink({ platform, paired, round, report, touch, opened }: {
   useEffect(() => {
     const next = new RemoteClient(platform, paired)
     let wasOnline = false
-    // A computer paired before end-to-end sessions names its key once; kept, later connections are end to end.
-    const offKey = next.onHostKey(noiseKey => touch(hostId, { noiseKey }))
+    // The computer's Noise key (for a phone paired before end-to-end sessions) and its current routes, the relay's included.
+    const offKey = next.onLearned(update => touch(hostId, update))
     const off = next.onStatus(current => {
       report(hostId, state => ({ ...state, status: current }))
       setOnline(current.kind === 'online')

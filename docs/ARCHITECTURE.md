@@ -731,7 +731,23 @@ protocol inside is unchanged, so grants and signatures are checked the same
 way. The computer's X25519 key is derived from its identity key; the device's
 is recorded at pairing, or on its first end-to-end session for a phone paired
 before, which learns the computer's key from `welcome`. Plain frames still
-work over Tailscale; the relay will accept only sealed ones. Each
+work over Tailscale; through the relay only sealed ones.
+
+The relay (`relay/`, plan §7.12) lets a phone reach a computer behind a router.
+Its core (`relay/src/relay.ts`) is portable, with a Node adapter
+(`relay/src/node.ts`) and WebCrypto (`webcrypto.ts`); a Cloudflare adapter comes
+with hosting. A computer links out to `/v1/host/<hostId>` and signs the relay's
+challenge with its identity key; a phone connects to `/v1/connect/<hostId>` and
+becomes a channel on that link. The relay forwards only Noise and sealed frames
+from phones, stores nothing, and counts frames and bytes per computer for the
+pilot. On the computer, `RelayLink` (`host/remote/relayLink.ts`) turns each
+channel into a socket the gateway accepts as `relayed`, which must run end to
+end. The relay URL is set in Settings, Devices and kept in the host store
+(`remote-relay-url`); remote access then runs without Tailscale if need be.
+The gateway's routes list direct addresses first, then the relay; `welcome`
+carries them, so paired phones learn a relay set later. The client tries each
+route in turn with an 8-second connect timeout, falling through to the next at
+once, and backs off only after all have failed. Each
 request goes through `RemoteCommands` (`host/remote/commands.ts`), which
 checks the device's grants (projects, converse, approve, and a ceiling on
 what an agent it starts may do, `host/policy/`) against the route's effective

@@ -4,6 +4,7 @@ import { router, useLocalSearchParams } from 'expo-router'
 import { CAPABILITY_LIMITS, ROUTES } from '@shared/remote/routes.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import { ago } from '@shared/remote/inbox.ts'
+import { isRelayRoute } from '@shared/remote/protocol.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage, type UsageWindow } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
 import { ComputerScope, useComputers, useConnection, useHostParam, useRead } from '../remote/connection'
@@ -64,6 +65,7 @@ function MachineScreen() {
   const limit = CAPABILITY_LIMITS.find(item => item.value === grants.ceiling)
   const { word, live } = connectionWord(status)
   const route = status.kind === 'online' ? status.route.replace(/^wss?:\/\//, '') : undefined
+  const relayed = status.kind === 'online' && isRelayRoute(status.route)
   const may = [
     ['Follow conversations', true],
     ['Start and stop agents', grants.converse],
@@ -76,7 +78,7 @@ function MachineScreen() {
       <View style={styles.hero}>
         <Text style={[type.title, { color: palette.ink }]}>{paired.host.name}</Text>
         <Text style={[type.small, { color: live ? palette.success : palette.warning }]}>
-          {word}{route ? ` over Tailscale, ${route}` : !live && paired.lastSeen ? `, last connected ${ago(paired.lastSeen, Date.now())}` : ''}
+          {word}{route ? (relayed ? ' through the relay, encrypted end to end' : ` directly, ${route}`) : !live && paired.lastSeen ? `, last connected ${ago(paired.lastSeen, Date.now())}` : ''}
         </Text>
       </View>
 

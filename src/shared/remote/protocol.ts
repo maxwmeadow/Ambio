@@ -74,7 +74,8 @@ export type HostFrame =
   /** `signature`: the host key's signature over challengeTranscript(nonce, host.id, v). */
   | { t: 'challenge'; v: number; host: HostInfo; nonce: string; signature: string }
   | { t: 'paired'; deviceId: string; grants: DeviceGrantsView }
-  | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[] }
+  /** `routes`: how to reach the host now, so a device keeps up as routes change (a relay set, a new address). */
+  | { t: 'welcome'; v: number; host: HostInfo; deviceId: string; grants: DeviceGrantsView; capabilities: string[]; routes?: string[] }
   | { t: 'res'; id: string; ok: true; result: unknown }
   | { t: 'res'; id: string; ok: false; error: { code: ErrorCode; message: string } }
   | { t: 'snapshot'; stream: StreamRef; rev: number; state: ConversationState | FeedState }
@@ -98,13 +99,16 @@ export const authTranscript = (nonce: string, hostId: string, deviceId: string, 
 /** What the pairing proof covers: both keys, the nonce and the version (plan §8.2). */
 export const pairingTranscript = (nonce: string, hostKey: string, deviceKey: string, version: number) => `ambio-remote-pair:${version}:${hostKey}:${deviceKey}:${nonce}`
 
+/** A route through a relay (relay/src/relay.ts relayRoute): usable only end to end. */
+export const isRelayRoute = (route: string) => /^wss?:\/\/[^?#]+\/v1\/connect\/[A-Za-z0-9_-]+$/.test(route)
+
 /** The QR code's link. The secret rides in the fragment, so it never reaches a server if opened on the web. */
 export interface PairingLink {
   version: number
   hostId: string
   hostKey: string
   hostName: string
-  /** Routes to try, in order: `ws://<tailscale address>:<port>` in Phases A-B. */
+  /** Routes to try, in order: `ws://<tailscale address>:<port>`, then the relay's `wss://…/v1/connect/<hostId>`. */
   routes: string[]
   expiresAt: number
   secret: string

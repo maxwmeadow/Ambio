@@ -7,6 +7,10 @@ in the app as "What's New" after updating, so write it for users.
 
 ## [Unreleased]
 
+- Phones can reach your computer without Tailscale, through a relay you set in
+  Settings, Devices. Sessions between the phone and the computer are now
+  encrypted end to end, so the relay cannot read them. The relay can be
+  self-hosted (`relay/`).
 - The iPhone app can attach photos and files to a message: tap the paperclip to
   choose from your photos, take a photo, or pick a file. Each one uploads to your
   computer while you write, and the agent receives it like an attachment from the desktop.

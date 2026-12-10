@@ -1,7 +1,9 @@
 /**
  * The remote gateway (docs/REMOTE_AND_MOBILE_PLAN.md §7.8): a WebSocket
- * listener on the Tailscale interface only, while remote access is on.
- * Tailscale encrypts and authenticates the machines; the gateway
+ * listener on the Tailscale interface only, and a link out to a relay when
+ * one is set (relayLink.ts), while remote access is on. Tailscale encrypts
+ * and authenticates the machines; through the relay every session must be
+ * end to end (secure.ts). Either way the gateway
  * authenticates the device by a signature with the key it registered at
  * pairing and binds the connection to it. Every request then goes through
  * RemoteCommands, which authorizes, runs and audits it.
@@ -24,6 +26,8 @@ import { wsRoute } from './tailscale.ts'
 import { Handshake, type NoiseTransport } from '../../src/shared/remote/noise.ts'
 import { Unsealer, fromBase64url as fromB64, isSecureFrame, noisePrologue, pairingPsk, pairingTag, sealFrame, toBase64url, type SecureFrame } from '../../src/shared/remote/secure.ts'
 import { nodeNoiseCrypto } from './noiseCrypto.ts'
+import { RelayLink, type GatewaySocket, type RelayState } from './relayLink.ts'
+import { relayRoute } from '../../relay/src/relay.ts'
 
 export const GATEWAY_PORT = 7750
 const PAIRING_TTL_MS = 5 * 60 * 1000
@@ -49,8 +53,11 @@ export interface GatewayOptions {
   hostName: string
   /** The project names a device's grants show it. */
   projectName: (workspaceId: string) => string | undefined
-  /** Where to listen: Tailscale's addresses (tailscale.ts); tests pass loopback. */
+  /** Where to listen: Tailscale's addresses (tailscale.ts); tests pass loopback. May be empty when a relay is set. */
   addresses: string[]
+  /** A relay's base URL (`wss://…`): phones reach this computer through it as well. */
+  relay?: string
+  onRelayState?: (state: RelayState) => void
   /** The port to try first; another is chosen when it is taken. */
   port?: number
   onPaired?: (device: DeviceRecord) => void
@@ -62,8 +69,10 @@ interface PairingOffer { secret: string; grants: DeviceGrants; expiresAt: number
 interface Subscription { stream: StreamRef; feedRev: number }
 
 interface Connection {
-  socket: WebSocket
+  socket: GatewaySocket
   address: string
+  /** Through the relay: only end-to-end sessions are accepted. */
+  relayed: boolean
   nonce?: string
   deviceId?: string
   principal?: Principal
@@ -93,6 +102,8 @@ export class RemoteGateway {
   private unsubscribe?: () => void
   private heartbeat?: ReturnType<typeof setInterval>
   private boundPort = 0
+  private started = false
+  private relayLink: RelayLink | undefined
   private readonly now: () => number
 
   constructor(options: GatewayOptions) {
@@ -104,24 +115,37 @@ export class RemoteGateway {
     return { id: this.options.identity.id, name: this.options.hostName, key: this.options.identity.publicKey, noise: this.options.identity.noiseKey }
   }
 
-  /** The routes a device can reach this host on, in order. */
+  /** The routes a device can reach this host on, in order: direct ones first, then the relay. */
   get routes(): string[] {
-    return this.boundPort ? this.options.addresses.map(address => wsRoute(address, this.boundPort)) : []
+    const direct = this.boundPort ? this.options.addresses.map(address => wsRoute(address, this.boundPort)) : []
+    return this.started && this.options.relay ? [...direct, relayRoute(this.options.relay, this.host.id)] : direct
   }
+
+  /** Whether remote access is running: listening, or linked to a relay. */
+  get running() { return this.started }
+
+  get relayState(): RelayState { return this.relayLink?.state ?? { kind: 'off' } }
 
   get port() { return this.boundPort }
 
   async start(): Promise<string[]> {
-    if (this.servers.length) return this.routes
-    if (!this.options.addresses.length) throw new Error('Tailscale is not running on this computer. Start Tailscale, then turn remote access on.')
-    let port = this.options.port ?? GATEWAY_PORT
-    try {
-      await this.listenAll(port)
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
-      port = 0
-      await this.listenAll(port)
+    if (this.started) return this.routes
+    if (!this.options.addresses.length && !this.options.relay) throw new Error('Tailscale is not running on this computer. Start Tailscale, or set a relay, then turn remote access on.')
+    if (this.options.addresses.length) {
+      let port = this.options.port ?? GATEWAY_PORT
+      try {
+        await this.listenAll(port)
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'EADDRINUSE') throw error
+        port = 0
+        await this.listenAll(port)
+      }
     }
+    if (this.options.relay) {
+      this.relayLink = new RelayLink({ url: this.options.relay, identity: this.options.identity, accept: (socket, address) => this.accept(socket, address, true), onState: state => this.options.onRelayState?.(state) })
+      this.relayLink.start()
+    }
+    this.started = true
     this.unsubscribe = this.options.service.subscribe(changes => this.forward(changes))
     this.heartbeat = setInterval(() => this.beat(), HEARTBEAT_MS)
     this.heartbeat.unref?.()
@@ -131,6 +155,9 @@ export class RemoteGateway {
   async stop() {
     this.unsubscribe?.()
     if (this.heartbeat) clearInterval(this.heartbeat)
+    this.relayLink?.stop()
+    this.relayLink = undefined
+    this.started = false
     for (const connection of this.connections) connection.socket.close(1001, 'Remote access was turned off')
     await Promise.all(this.servers.map(server => new Promise<void>(resolve => server.close(() => resolve()))))
     this.servers.length = 0
@@ -141,7 +168,7 @@ export class RemoteGateway {
 
   /** A one-time pairing link for the QR code. The projects and limit are chosen on the desktop. */
   createPairing(projects: string[], grants: Partial<Omit<DeviceGrants, 'projects'>> = {}): { link: PairingLink; url: string } {
-    if (!this.servers.length) throw new Error('Turn remote access on before pairing a device.')
+    if (!this.started) throw new Error('Turn remote access on before pairing a device.')
     if (!projects.length) throw new Error('Choose at least one project the device may use.')
     const secret = base64url(randomBytes(32))
     const expiresAt = this.now() + PAIRING_TTL_MS
@@ -182,18 +209,17 @@ export class RemoteGateway {
       throw error
     }
     for (const server of opened) {
-      server.on('connection', (socket, request) => this.accept(socket, request))
+      server.on('connection', (socket, request) => this.accept(socket as WebSocket & GatewaySocket, request.socket.remoteAddress ?? 'unknown', false))
       this.servers.push(server)
     }
   }
 
-  private accept(socket: WebSocket, request: IncomingMessage) {
-    const address = request.socket.remoteAddress ?? 'unknown'
+  private accept(socket: GatewaySocket, address: string, relayed: boolean) {
     if (this.blocked(address)) {
       socket.close(4029, 'Too many failed attempts. Try again later.')
       return
     }
-    const connection: Connection = { socket, address, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), uploadTokens: UPLOAD_BURST, uploadRefilledAt: this.now(), alive: true }
+    const connection: Connection = { socket, address, relayed, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), uploadTokens: UPLOAD_BURST, uploadRefilledAt: this.now(), alive: true }
     this.connections.add(connection)
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
@@ -204,7 +230,8 @@ export class RemoteGateway {
       let frame: ClientFrame | SecureFrame
       try { frame = JSON.parse(String(data)) } catch { return this.fail(connection, 'invalid', 'Frames are JSON text') }
       if (frame && typeof frame === 'object' && isSecureFrame(frame)) return this.secureFrame(connection, frame)
-      // Once a session is end to end, everything must be sealed.
+      // Once a session is end to end, everything must be sealed; through the relay, from the start.
+      if (connection.relayed) return this.fail(connection, 'unauthenticated', 'The relay carries only end-to-end sessions. Update Ambio on this device.', true)
       if (connection.secure || connection.handshake) return this.fail(connection, 'invalid', 'Frames must be sealed', true)
       this.handle(connection, frame as ClientFrame)
     })
@@ -339,7 +366,7 @@ export class RemoteGateway {
 
   private welcome(connection: Connection) {
     const device = this.options.devices.active(connection.deviceId!)!
-    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'] })
+    this.send(connection, { t: 'welcome', v: PROTOCOL_VERSION, host: this.host, deviceId: device.id, grants: this.grantsView(device.grants), capabilities: ['conversations', 'decisions'], routes: this.routes })
   }
 
   private grantsView(grants: DeviceGrants): DeviceGrantsView {
