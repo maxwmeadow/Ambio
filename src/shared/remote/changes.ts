@@ -7,6 +7,7 @@
 import type { AgentAccess, DeliveryRun, DeliveryUsage } from '../agentDelivery.ts'
 import type { AgentFailure } from '../agentFailure.ts'
 import type { AgentFileTarget } from '../agentFileActivity.ts'
+import type { SentAttachment } from './attachments.ts'
 
 /** Who asked for something. Every command and decision records one (plan §14.4). */
 export type Principal =
@@ -99,8 +100,8 @@ export type ConversationChange =
   | { kind: 'conversation.updated'; patch: Partial<Omit<ConversationSummary, 'id' | 'workspaceId'>> }
   | {
     kind: 'turn.started'; turnId: string; at: number; by: Principal; commandId: string
-    /** plan: sent with /plan, so the agent plans without changing files. */
-    request: { text: string; plan: boolean }
+    /** plan: sent with /plan, so the agent plans without changing files. attachments: what the message carried, without paths. */
+    request: { text: string; plan: boolean; attachments?: SentAttachment[] }
     route: { client: string; transport?: string }; model?: string; thinking?: string; access?: AgentAccess
     effective: EffectiveCapability; where?: 'here' | 'worktree'
   }

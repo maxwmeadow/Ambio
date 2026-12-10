@@ -5,6 +5,7 @@ import { normalizeThinkingText } from '@shared/agentChat.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
+import { Icon } from './Icon'
 import { Markdown } from './Markdown'
 import { usePalette, type Palette } from './theme'
 
@@ -100,6 +101,17 @@ export function TurnView({ turn }: { turn: TurnState }) {
     <View style={styles.turn}>
       <View style={[styles.request, { backgroundColor: palette.raised }]}>
         <Text selectable style={{ color: palette.ink, fontSize: 16, lineHeight: 22 }}>{turn.request.text}</Text>
+        {!!turn.request.attachments?.length && (
+          <View style={styles.attachments}>
+            {turn.request.attachments.map((attachment, index) => (
+              <View key={`${index}:${attachment.label}`} accessibilityLabel={`Attached ${attachment.kind === 'image' ? 'photo' : 'file'}, ${attachment.label}`}
+                style={[styles.attachment, { backgroundColor: palette.surface, borderColor: palette.line }]}>
+                <Icon name={attachment.kind === 'image' ? 'photo' : 'document'} color={palette.accent} size={13} />
+                <Text numberOfLines={1} style={{ color: palette.ink, fontSize: 13, flexShrink: 1 }}>{attachment.label}</Text>
+              </View>
+            ))}
+          </View>
+        )}
         {(!!by || turn.request.plan) && <Text style={{ color: palette.muted, fontSize: 12 }}>{[by, turn.request.plan ? 'Plan first' : ''].filter(Boolean).join(', ')}</Text>}
       </View>
       {working
@@ -127,6 +139,8 @@ export function TurnView({ turn }: { turn: TurnState }) {
 const styles = StyleSheet.create({
   turn: { gap: 10 },
   request: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 10, gap: 4 },
+  attachments: { flexDirection: 'row', flexWrap: 'wrap', gap: 6, paddingTop: 2 },
+  attachment: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth, paddingHorizontal: 8, paddingVertical: 4, maxWidth: '100%' },
   work: { gap: 8 },
   group: { gap: 6 },
   groupToggle: { flexDirection: 'row', alignItems: 'center', gap: 6 },

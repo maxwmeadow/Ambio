@@ -10,6 +10,7 @@ import { failureFrom, type AgentFailure } from '../../src/shared/agentFailure.ts
 import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
+import type { Attachment } from '../../src/shared/attachments.ts'
 import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
 
 /** What a principal can ask for. */
@@ -25,6 +26,8 @@ export type HostCommand =
     /** What the route will actually be able to do; the gateway checks it against the principal's ceiling. */
     effective: EffectiveCapability
     where?: 'here' | 'worktree'
+    /** Photos and files the host keeps for this message (host/remote/uploads.ts). */
+    attachments?: Attachment[]
   }
   | { op: 'stop'; conversationId: string }
   | { op: 'decide'; conversationId: string; attentionId: string; allow: boolean; requestHash?: string }
@@ -169,7 +172,8 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       changes.push(
         {
           kind: 'turn.started', turnId, at: ctx.now, by: ctx.by, commandId: ctx.commandId,
-          request: { text: command.text, plan: !!command.plan }, route: { client: command.client },
+          request: { text: command.text, plan: !!command.plan, ...(command.attachments?.length ? { attachments: command.attachments.map(({ kind, label }) => ({ kind: kind === 'image' ? 'image' as const : 'file' as const, label })) } : {}) },
+          route: { client: command.client },
           ...(command.model ? { model: command.model } : {}), ...(command.thinking ? { thinking: command.thinking } : {}),
           ...(command.access ? { access: command.access } : {}), effective: command.effective, ...(command.where ? { where: command.where } : {}),
         },
@@ -178,6 +182,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       const input: EffectInput = {
         workspaceId: command.workspaceId, conversationId, turnId, text: command.text, plan: !!command.plan, client: command.client,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
+        ...(command.attachments?.length ? { attachments: command.attachments } : {}),
       }
       return {
         conversationId, changes,

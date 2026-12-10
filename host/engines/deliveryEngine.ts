@@ -22,6 +22,7 @@ import { currentClientId } from '../../src/shared/agentDelivery.ts'
 import { isChatConversation, type AgentQuestion, type Attention, type Principal, type TurnItem } from '../../src/shared/remote/changes.ts'
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import { eventKind } from '../../src/shared/turnPresentation.ts'
+import { attachmentReference, type Attachment } from '../../src/shared/attachments.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { EffectInput, EffectOutcome, EngineReport } from '../conversations/decide.ts'
 import type { EffectHandler } from '../effects/effectWorker.ts'
@@ -376,11 +377,13 @@ export class DeliveryEngine {
   }
 
   private async saveWorkOrder(effect: OutboxEffect): Promise<EffectOutcome> {
-    const input = effect.input as EffectInput & { text: string; plan: boolean }
+    const input = effect.input as EffectInput & { text: string; plan: boolean; attachments?: Attachment[] }
+    // Attachments travel as the desktop's do: references in the message's selection (src/shared/attachments.ts).
+    const selection = JSON.stringify((input.attachments ?? []).map(attachmentReference))
     // The message id makes a retry after a lost response safe: archd returns the message it already has.
     const response = await this.options.archd('/api/canvas/send', {
       method: 'POST',
-      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection: '[]', threadId: input.conversationId, plan: input.plan, deliveryMode: 'addressed' }),
+      body: JSON.stringify({ id: input.turnId, workspaceId: input.workspaceId, note: input.text, selection, threadId: input.conversationId, plan: input.plan, deliveryMode: 'addressed' }),
     })
     if (response.status !== 200 && response.status !== 201) {
       return { status: 'failed', error: typeof response.body?.error === 'string' ? `Ambio could not save the request: ${response.body.error}` : 'Ambio could not save the request.' }

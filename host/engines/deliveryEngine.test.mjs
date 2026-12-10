@@ -86,6 +86,14 @@ test('a turn sent with /plan reaches archd as a plan turn', async t => {
   assert.equal(messages.get(turnId).plan, true)
 })
 
+test('a phone’s attachments reach archd as the message’s references, as the desktop sends them', async t => {
+  const { service, worker, messages } = setup(t)
+  const attachments = [{ path: '/data/attachments/ws1/phone-1/photo.jpg', kind: 'image', label: 'photo.jpg' }]
+  const { turnId } = service.execute(phone, 'r1', send({ attachments })).result
+  await worker.drain()
+  assert.deepEqual(JSON.parse(messages.get(turnId).selection), [`ambio://path/${encodeURIComponent(attachments[0].path)}?label=photo.jpg&kind=image`])
+})
+
 test('what the agent does becomes turn items, and its end ends the turn with the answer', async t => {
   const { service, worker, engine, runs, events, store } = setup(t)
   const { conversationId, turnId } = service.execute(desktop, 'r1', send()).result

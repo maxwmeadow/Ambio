@@ -6,6 +6,7 @@ import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
+import { useDraftAttachments } from '../remote/attachments'
 import { useConnection, useConversation, useRead, useRequest } from '../remote/connection'
 import { AttentionCard } from './AttentionCard'
 import { ChangesCard } from './ChangesCard'
@@ -73,6 +74,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
   const agent = agents.find(item => item.client === client)
   const { choice, change } = useTurnChoice(agent, isNew ? undefined : last)
+  const attachments = useDraftAttachments(workspaceId)
   const working = !!state && state.summary.status !== 'idle'
   const online = status.kind === 'online'
   const canConverse = !!paired?.grants.converse
@@ -97,11 +99,13 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     const { model, thinking, access, plan, where } = sending
     const result = await run<{ conversationId: string }>('send', {
       workspaceId, text: text.trim(), client: sending.client, plan,
+      ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
     if (!result) return
     setText('')
+    attachments.clear()
     change({ plan: false })
     if (isNew) {
       void savePreferences({ lastClient: sending.client }).catch(() => {})
@@ -168,7 +172,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               working={working} onStop={state?.summary.status === 'stopping' ? undefined : () => { void run('stop', { conversationId }) }}
               busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
               placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
-              accessNote={agent ? accessNote(agent, preferences) : undefined} />
+              accessNote={agent ? accessNote(agent, preferences) : undefined}
+              attachments={workspaceId ? attachments : undefined} />
           )}
       </View>
       {isNew && <Picker title="Choose a project" open={pickingProject} value={workspaceId} searchLabel="Search projects"

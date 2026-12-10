@@ -7,13 +7,16 @@ import { type, usePalette } from './theme'
 export interface PickerOption<T extends string> { value: T; label: string; detail?: string; badge?: string; icon?: IconName }
 
 /** A sheet from the bottom of the screen; tapping outside closes it. */
-export function Sheet({ title, subtitle, note, open, onClose, controls, children }: {
-  title: string; subtitle?: string; note?: string; open: boolean; onClose: () => void; controls?: ReactNode; children: ReactNode
+export function Sheet({ title, subtitle, note, open, onClose, onDismiss, controls, children }: {
+  title: string; subtitle?: string; note?: string; open: boolean; onClose: () => void
+  /** The sheet has gone (iOS): only then can another screen, such as a system picker, be shown. */
+  onDismiss?: () => void
+  controls?: ReactNode; children: ReactNode
 }) {
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   return (
-    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={open} transparent animationType="slide" onRequestClose={onClose} onDismiss={onDismiss}>
       <KeyboardAvoidingView style={styles.overlay} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
         <Pressable accessible={false} style={styles.scrim} onPress={onClose} />
         <View accessibilityViewIsModal style={[styles.sheet, { backgroundColor: palette.raised, paddingBottom: Math.max(insets.bottom, 16) }]}>

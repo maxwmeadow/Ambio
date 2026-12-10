@@ -739,7 +739,16 @@ conversation's summary carries `waiting` (open permission requests and
 questions, committed as a patch with every attention change) and the title the
 desktop keeps for it (`ConversationTitles`, read by the delivery engine), so
 lists need not open conversations; `src/shared/remote/inbox.ts` sorts and words
-them for every client. Removing a device
+them for every client. A phone's photos and files go up with `attachment.put`
+(`src/shared/remote/attachments.ts`): base64 chunks of 36 KiB, below the
+end-to-end frame limit of plan §8.2, with their own rate budget in the gateway.
+`AttachmentUploads` (`host/remote/uploads.ts`) appends them to a part file and,
+at the last chunk, moves the file into a folder of its own in the project's
+attachments directory (`electron/attachments.ts`), keeping the person's file
+name. `send` names uploads by id, and only the device's own finished ones in
+the same project resolve, so a device never names a path; the work order
+carries them as attachment references in its selection, as the desktop's
+composer does, and the turn records only their kinds and labels. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
@@ -775,7 +784,10 @@ from `review.open`), with Review and New conversation in the native header
 menu. The review (`review/`) shows architecture claims, the agents' notes, files
 and each file's diff. The composer (`ui/Composer.tsx`) is a pill that grows into
 a box with agent, model and effort in a segmented picker, and separate controls
-for access, Plan first and a worktree. It offers every agent `routes.list`
+for access, Plan first and a worktree. Its paperclip opens the photo library,
+the camera or Files (`mobile/src/remote/attachments.ts`); each pick uploads at
+once, its preview shows progress, and Send waits until every upload is done.
+It offers every agent `routes.list`
 returns. Choosing another agent in an open conversation starts a new one, since a conversation
 continues with its agent. The choices start from the person's **agent
 preferences** (`src/shared/remote/preferences.ts`, `turnChoice.ts`), which the

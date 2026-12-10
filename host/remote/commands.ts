@@ -18,6 +18,7 @@ import type { ArchdCall } from '../engines/deliveryEngine.ts'
 import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
+import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -37,10 +38,12 @@ export interface ComputerReads {
   archd?: ArchdCall
   /** Whether this computer can run an agent now (installed, found). Default: every route. */
   available?: (client: string) => boolean
+  /** Where photos and files from phones are kept until a message names them. */
+  uploads?: AttachmentUploads
 }
 
-/** What a client sends for `send`: the host decides `effective`. */
-export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective'>
+/** What a client sends for `send`: the host decides `effective`, and resolves the uploads it names. */
+export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments'> & { attachments?: string[] }
 
 export class RemoteCommands {
   private readonly service: ConversationService
@@ -122,10 +125,25 @@ export class RemoteCommands {
           return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
             .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
         }
+        case 'attachment.put': {
+          const uploads = this.computer.uploads
+          if (!uploads) return refused('unavailable', 'This computer cannot take attachments')
+          const chunk = parseChunk(input)
+          const allowed = authorize(principal, this.grantsFor(principal), operation, chunk.workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const result = uploads.put(ownerOf(principal), chunk)
+          if (result.done) this.record(principal, operation, chunk.workspaceId, undefined, chunk.uploadId, 'accepted', `${chunk.size} bytes`)
+          return { ok: true, result }
+        }
         case 'send': {
           const send = input as unknown as SendArgs
+          const workspaceId = text(send.workspaceId, 'workspaceId')
+          const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
+          // Names only this device's uploads in this project; authorization below still checks the project.
+          const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
           const command: HostCommand = {
-            op: 'send', workspaceId: text(send.workspaceId, 'workspaceId'), text: text(send.text, 'text', 100_000),
+            op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
+            ...(attachments.length ? { attachments } : {}),
             client: text(send.client, 'client'),
             ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
             ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
@@ -152,7 +170,7 @@ export class RemoteCommands {
         }
       }
     } catch (error) {
-      if (error instanceof InvalidInput) return refused('invalid', error.message)
+      if (error instanceof InvalidInput || error instanceof UploadProblem) return refused('invalid', error.message)
       throw error
     }
   }
@@ -180,6 +198,12 @@ export class RemoteCommands {
       return { client: route.client, label: clientLabel(route.client), models, access, ...(offered ? {} : { unset: route.unset }), canSteer: route.canSteer }
     }))
     return views.filter((view): view is AgentRouteView => !!view)
+  }
+
+  private attachments(principal: Principal, workspaceId: string, uploadIds: string[]) {
+    const uploads = this.computer.uploads
+    if (!uploads) throw new UploadProblem('This computer cannot take attachments')
+    return uploads.resolve(ownerOf(principal), workspaceId, uploadIds)
   }
 
   /** Hears committed changes, for subscriptions. */
@@ -228,6 +252,16 @@ const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false
 function text(value: unknown, name: string, max = 512): string {
   if (typeof value !== 'string' || !value || value.length > max) throw new InvalidInput(`${name} must be a string of 1 to ${max} characters`)
   return value
+}
+
+function list(value: unknown, name: string): string[] {
+  if (!Array.isArray(value) || value.some(item => typeof item !== 'string' || !item || item.length > 64)) throw new InvalidInput(`${name} must be a list of upload ids`)
+  return value as string[]
+}
+
+/** Whose uploads these are: one device's, never another's. */
+function ownerOf(principal: Principal): string {
+  return principal.kind === 'device' || principal.kind === 'member' ? `device:${principal.deviceId}` : principal.kind
 }
 
 function flag(value: unknown, name: string): boolean {

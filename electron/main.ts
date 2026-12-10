@@ -2736,6 +2736,7 @@ function setupIPC(): void {
     deliver: request => deliver(request),
     runs: deliveryRunner,
     models: modelsFor,
+    attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     history: {
       conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),
       // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.

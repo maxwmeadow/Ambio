@@ -14,6 +14,8 @@ const bundleId = `com.maxwmeadow.ambio${suffix}`
 // dynamic config, so the id lives here.
 const EAS_PROJECT_ID = '680570be-9d16-4462-99d6-da7471a83aa8'
 
+const CAMERA_USE = 'Ambio uses the camera to read the pairing code your computer shows and to take photos you attach to a message.'
+
 export default ({ config }: ConfigContext): ExpoConfig => ({
   ...config,
   name: label,
@@ -46,8 +48,10 @@ export default ({ config }: ConfigContext): ExpoConfig => ({
     'expo-router',
     'expo-font',
     ['expo-splash-screen', { image: './assets/splash-icon.png', imageWidth: 160, backgroundColor: '#244b45' }],
-    // The camera reads the pairing QR code; nothing is recorded.
-    ['expo-camera', { cameraPermission: 'Ambio uses the camera to read the pairing code your computer shows.', microphonePermission: false, recordAudioAndroid: false }],
+    // The camera reads the pairing QR code and takes photos the person attaches; nothing is recorded.
+    // Both plugins write the same camera text, so it covers both uses.
+    ['expo-camera', { cameraPermission: CAMERA_USE, microphonePermission: false, recordAudioAndroid: false }],
+    ['expo-image-picker', { cameraPermission: CAMERA_USE, photosPermission: 'Ambio opens your photos so you can attach them to a message for your agent.', microphonePermission: false }],
     'expo-secure-store',
   ],
   extra: { eas: { projectId: EAS_PROJECT_ID } },

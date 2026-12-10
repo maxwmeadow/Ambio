@@ -33,6 +33,9 @@ const HEARTBEAT_MS = 30_000
 const CLOSE_TIMEOUT_MS = 1_000
 /** Failed pairing or sign-in attempts allowed per address in ten minutes. */
 const FAILURE_LIMIT = 5
+/** Attachment chunks per second (about 2 MB/s of 36 KiB chunks), and the burst allowed. */
+const UPLOAD_PER_SECOND = 60
+const UPLOAD_BURST = 60
 const FAILURE_WINDOW_MS = 10 * 60 * 1000
 
 export interface GatewayOptions {
@@ -64,6 +67,9 @@ interface Connection {
   subscriptions: Map<string, Subscription>
   /** Token bucket for requests. */
   tokens: number
+  /** Attachment chunks draw on their own budget: a photo is dozens of them. */
+  uploadTokens: number
+  uploadRefilledAt: number
   refilledAt: number
   alive: boolean
 }
@@ -179,7 +185,7 @@ export class RemoteGateway {
       socket.close(4029, 'Too many failed attempts. Try again later.')
       return
     }
-    const connection: Connection = { socket, address, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), alive: true }
+    const connection: Connection = { socket, address, subscriptions: new Map(), tokens: 20, refilledAt: this.now(), uploadTokens: UPLOAD_BURST, uploadRefilledAt: this.now(), alive: true }
     this.connections.add(connection)
     const helloTimer = setTimeout(() => { if (!connection.nonce) socket.close(4000, 'No hello') }, HELLO_TIMEOUT_MS)
     socket.on('pong', () => { connection.alive = true })
@@ -273,7 +279,7 @@ export class RemoteGateway {
 
   private request(connection: Connection, frame: Extract<ClientFrame, { t: 'req' }>) {
     if (typeof frame.id !== 'string' || !frame.id || frame.id.length > 128 || typeof frame.op !== 'string') return this.fail(connection, 'invalid', 'A request needs an id and an op')
-    if (!this.take(connection)) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
+    if (!(frame.op === 'attachment.put' ? this.takeUpload(connection) : this.take(connection))) return this.send(connection, { t: 'res', id: frame.id, ok: false, error: { code: 'rate-limited', message: 'Too many requests. Slow down.' } })
     const answer = (result: RemoteResult) => this.send(connection, result.ok ? { t: 'res', id: frame.id, ok: true, result: result.result } : { t: 'res', id: frame.id, ok: false, error: result.error })
     // Reads that ask the computer answer later; a closed connection just drops the answer.
     void Promise.resolve(this.options.commands.run(connection.principal!, frame.id, frame.op, frame.args)).then(answer, error => {
@@ -353,6 +359,15 @@ export class RemoteGateway {
     connection.refilledAt = now
     if (connection.tokens < 1) return false
     connection.tokens--
+    return true
+  }
+
+  private takeUpload(connection: Connection): boolean {
+    const now = this.now()
+    connection.uploadTokens = Math.min(UPLOAD_BURST, connection.uploadTokens + ((now - connection.uploadRefilledAt) / 1000) * UPLOAD_PER_SECOND)
+    connection.uploadRefilledAt = now
+    if (connection.uploadTokens < 1) return false
+    connection.uploadTokens--
     return true
   }
 

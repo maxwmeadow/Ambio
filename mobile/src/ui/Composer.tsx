@@ -1,13 +1,15 @@
-import { useState } from 'react'
-import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { useRef, useState } from 'react'
+import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
 import { AGENT_ACCESS, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
+import type { DraftAttachments, PickSource } from '../remote/attachments'
+import { AttachmentStrip } from './AttachmentStrip'
 import { Icon, type IconName } from './Icon'
 import { NoPickerMatches, Sheet, SheetOption, SheetSearch } from './Picker'
 import { usePalette } from './theme'
 
-type Open = 'model' | 'access' | 'more' | undefined
+type Open = 'model' | 'access' | 'more' | 'attach' | undefined
 type ModelTab = 'agent' | 'model' | 'effort'
 
 function Pill({ label, detail, warn, icon, onPress, accessibilityLabel }: {
@@ -45,11 +47,12 @@ function Round({ icon, label, filled, active, disabled, onPress }: {
  * box with the turn's choices inside it. The model pill switches agent and
  * model, the access pill says how much the agent may do (and asks the first
  * time, never preselected), and the options button holds Plan first and worktree.
+ * The paperclip adds photos and files, which upload while the person writes.
  * The screen remembers each choice on the computer, so the desktop starts
  * from it too.
  */
 export function Composer({
-  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote,
+  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote, attachments,
 }: {
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
@@ -68,6 +71,8 @@ export function Composer({
   placeholder: string
   isNew: boolean
   accessNote?: string
+  /** The photos and files going with the message. */
+  attachments?: DraftAttachments
 }) {
   const palette = usePalette()
   const [focused, setFocused] = useState(false)
@@ -75,12 +80,16 @@ export function Composer({
   const [modelTab, setModelTab] = useState<ModelTab>('model')
   const [modelQuery, setModelQuery] = useState('')
   const [sendAfterAccess, setSendAfterAccess] = useState(false)
+  // iOS shows a system picker only once the sheet has gone.
+  const pickAfterSheet = useRef<PickSource>(undefined)
   const agent = agents.find(item => item.client === choice?.client)
   const model = agent?.models.find(item => item.id === choice?.model)
   const effort = model?.thinkingLevels?.find(level => level.id === choice?.thinking)
   const access = AGENT_ACCESS.find(level => level.id === choice?.access)
-  const expanded = focused || !!text || isNew
-  const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent
+  const attached = attachments?.items ?? []
+  const expanded = focused || !!text || isNew || attached.length > 0
+  // Uploads finish before the message goes; a failed one is retried or removed first.
+  const canSend = !busy && !disabled && !!text.trim() && !!choice && !!agent && !attachments?.uploading && !attachments?.failed
 
   const send = () => {
     if (!canSend || !choice || !agent) return
@@ -99,6 +108,7 @@ export function Composer({
   const action = working
     ? <Round icon="stop" label="Stop the agent" filled disabled={!onStop || busy} onPress={() => onStop?.()} />
     : <Round icon="send" label="Send" filled disabled={!canSend} onPress={send} />
+  const attachButton = attachments ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
   const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={choice?.plan} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
     onPress={() => setOpen('more')} />
   const modelOptions = [
@@ -115,7 +125,10 @@ export function Composer({
 
   return (
     <View style={[styles.box, expanded ? styles.boxOpen : styles.boxClosed, { backgroundColor: palette.raised, borderColor: palette.line }]}>
+      {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
+      {!!attachments?.notice && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{attachments.notice}</Text>}
       <View style={styles.row}>
+        {!expanded && attachButton}
         {!expanded && optionsButton}
         <TextInput multiline placeholder={placeholder} placeholderTextColor={palette.faint} value={text} onChangeText={onText}
           onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} editable={!disabled}
@@ -124,6 +137,7 @@ export function Composer({
       </View>
       {expanded && (
         <View style={styles.toolbar}>
+          {attachButton}
           {optionsButton}
           {!!agent && (
             <Pill label={model?.label ?? agent.label} detail={effort?.label} icon="model"
@@ -187,6 +201,17 @@ export function Composer({
         ))}
       </Sheet>
 
+      <Sheet title="Attach to this message" open={open === 'attach'} onClose={() => setOpen(undefined)}
+        onDismiss={() => { const source = pickAfterSheet.current; pickAfterSheet.current = undefined; if (source) void attachments?.pick(source) }}>
+        {([['library', 'photo', 'Photo Library'], ['camera', 'camera', 'Take Photo'], ['files', 'document', 'Files']] as const).map(([source, icon, label]) => (
+          <SheetOption key={source} icon={icon} label={label} onPress={() => {
+            setOpen(undefined)
+            if (Platform.OS === 'ios') pickAfterSheet.current = source
+            else void attachments?.pick(source)
+          }} />
+        ))}
+      </Sheet>
+
       <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}>
         <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
           onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
@@ -207,6 +232,7 @@ const styles = StyleSheet.create({
   inputOpen: { minHeight: 44, maxHeight: 180, paddingHorizontal: 6, paddingTop: 4, paddingBottom: 4 },
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   spacer: { flex: 1 },
+  notice: { fontSize: 13, paddingHorizontal: 6 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, minHeight: 42, flexShrink: 1 },
   pillText: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

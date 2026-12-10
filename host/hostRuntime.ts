@@ -19,13 +19,16 @@ import { isChatConversation } from '../src/shared/remote/changes.ts'
 import { AuditLog } from './remote/audit.ts'
 import { RemoteCommands, type ComputerReads } from './remote/commands.ts'
 import { DeviceRegistry } from './remote/devices.ts'
+import { AttachmentUploads } from './remote/uploads.ts'
 import { RemoteGateway } from './remote/gateway.ts'
 import { HostIdentity, type KeyVault } from './remote/identity.ts'
 import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd'> {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads'> {
+  /** Where a project's attachments are kept (electron/attachments.ts); without it, phones cannot attach files. */
+  attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
   directory: string
   /** Holds the audit log. */
@@ -80,7 +83,7 @@ export class HostRuntime {
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}) }, this.preferences)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}) }, this.preferences)
   }
 
   /** Opens the host and settles what the last run left unfinished. */

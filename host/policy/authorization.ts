@@ -33,6 +33,7 @@ export const OPERATIONS = {
   'review.file': { grant: 'read' },
   'preferences.get': { grant: 'read' },
   'preferences.set': { grant: 'converse' },
+  'attachment.put': { grant: 'converse' },
   send: { grant: 'converse', checksCeiling: true },
   stop: { grant: 'converse', checksCeiling: true },
   decide: { grant: 'approve', checksCeiling: true },

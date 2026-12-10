@@ -2,9 +2,12 @@ import { SymbolView } from 'expo-symbols'
 import type { ComponentProps } from 'react'
 
 const icons = {
+  attach: { ios: 'paperclip', android: 'attach_file', web: 'attach_file' },
+  camera: { ios: 'camera', android: 'photo_camera', web: 'photo_camera' },
   check: { ios: 'checkmark', android: 'check', web: 'check' },
   close: { ios: 'xmark', android: 'close', web: 'close' },
   computer: { ios: 'laptopcomputer', android: 'laptop', web: 'laptop' },
+  document: { ios: 'doc', android: 'description', web: 'description' },
   down: { ios: 'chevron.down', android: 'keyboard_arrow_down', web: 'keyboard_arrow_down' },
   folder: { ios: 'folder', android: 'folder', web: 'folder' },
   folders: { ios: 'square.stack', android: 'folder_copy', web: 'folder_copy' },
@@ -12,7 +15,9 @@ const icons = {
   new: { ios: 'square.and.pencil', android: 'edit_square', web: 'edit_square' },
   next: { ios: 'chevron.right', android: 'chevron_right', web: 'chevron_right' },
   options: { ios: 'slider.horizontal.3', android: 'tune', web: 'tune' },
+  photo: { ios: 'photo.on.rectangle', android: 'image', web: 'image' },
   plan: { ios: 'list.bullet.clipboard', android: 'assignment', web: 'assignment' },
+  retry: { ios: 'arrow.clockwise', android: 'refresh', web: 'refresh' },
   search: { ios: 'magnifyingglass', android: 'search', web: 'search' },
   send: { ios: 'arrow.up', android: 'arrow_upward', web: 'arrow_upward' },
   stop: { ios: 'stop.fill', android: 'stop', web: 'stop' },
