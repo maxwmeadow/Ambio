@@ -134,6 +134,7 @@ let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 /** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
 let hostRuntime: HostRuntime | undefined
+let agentCommandsFor: ((workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>) | undefined
 let hostStartup: Promise<void> | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
 const WINDOW_STATE_FILE = join(CONFIG_DIR, 'window-state.json')
@@ -2221,7 +2222,9 @@ function setupIPC(): void {
     return runs.filter(run => run.rootPath !== canonical && fs.existsSync(run.rootPath))
       .sort((a, b) => b.startedAt - a.startedAt)[0]?.rootPath ?? root
   }
-  ipcMain.handle('agent:commands', async (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => {
+  // The chosen agent's own commands and skills for a project's conversation, for the
+  // desktop's message box and, through the host, the phone's.
+  agentCommandsFor = async (workspaceId: string, hostId: string, scope: AgentCommandScope = {}): Promise<AgentCommand[]> => {
     const project = loadRecentProjects().find(item => item.id === workspaceId)
     const target = availableTargets().find(host => host.id === hostId && host.route === 'run' && host.available)
     if (!project || !target?.launcher) return []
@@ -2249,7 +2252,8 @@ function setupIPC(): void {
       initial: hostId === 'antigravity-cli' && root === project.rootPath ? antigravityCatalog.read(target.launcher).commands : undefined,
     })
     return [...nativeMaintenance(connection, !!session), ...commands]
-  })
+  }
+  ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => agentCommandsFor!(workspaceId, hostId, scope))
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
   ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
@@ -2758,6 +2762,7 @@ function setupIPC(): void {
     models: modelsFor,
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
+    commands: (workspaceId, client, conversationId) => agentCommandsFor?.(workspaceId, client, conversationId ? { threadId: conversationId } : {}) ?? Promise.resolve([]),
     history: {
       conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),
       // A conversation's versions come from its own snapshots, wherever it worked; the root is not used.

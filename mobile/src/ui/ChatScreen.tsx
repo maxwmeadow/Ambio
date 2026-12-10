@@ -4,6 +4,7 @@ import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollVie
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
+import { remoteCommandCall, type AgentCommandView } from '@shared/agentCommands.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { useDraftAttachments } from '../remote/attachments'
@@ -77,6 +78,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const agent = agents.find(item => item.client === client)
   const { choice, change } = useTurnChoice(agent, isNew ? undefined : last)
   const attachments = useDraftAttachments(workspaceId)
+  const commands = useRead<AgentCommandView[]>('commands.list', { workspaceId, client, ...(conversationId ? { conversationId } : {}) },
+    `${workspaceId}:${client}:${conversationId ?? ''}`, !!workspaceId && !!client && !!paired?.grants.converse)
   const working = !!state && state.summary.status !== 'idle'
   const online = status.kind === 'online'
   const canConverse = !!paired?.grants.converse
@@ -99,9 +102,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 
   const send = async (sending: TurnChoice) => {
     const { model, thinking, access, plan, where } = sending
+    const command = remoteCommandCall(text.trim(), commands.data ?? [], sending.client)
     const result = await run<{ conversationId: string }>('send', {
       workspaceId, text: text.trim(), client: sending.client, plan,
       ...(attachments.ready.length ? { attachments: attachments.ready } : {}),
+      ...(command ? { command } : {}),
       ...(conversationId ? { conversationId } : {}),
       ...(model ? { model } : {}), ...(thinking ? { thinking } : {}), ...(access ? { access } : {}), ...(isNew && where ? { where } : {}),
     })
@@ -176,7 +181,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               busy={busy} disabled={!online || !agent || !workspaceId} isNew={isNew}
               placeholder={isNew ? (agent ? `Ask ${agent.label}` : 'What should the agent do?') : working ? 'The agent is working' : `Work on ${host}`}
               accessNote={agent ? accessNote(agent, preferences) : undefined}
-              attachments={workspaceId ? attachments : undefined} />
+              attachments={workspaceId ? attachments : undefined} commands={commands.data} />
           )}
       </View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}

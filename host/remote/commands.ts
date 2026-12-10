@@ -19,6 +19,7 @@ import { readReview, readReviewFile, type ReviewHistory } from './review.ts'
 import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
+import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
   | { ok: true; result: unknown }
@@ -42,10 +43,13 @@ export interface ComputerReads {
   uploads?: AttachmentUploads
   /** Keeps the name the person gave a conversation (by its desktop id); empty clears it. Every client hears it. */
   rename?: (workspaceId: string, conversationId: string, title: string) => void
+  /** The agent's own slash commands and skills for a project (and conversation, by its desktop id). */
+  commands?: (workspaceId: string, client: string, conversationId?: string) => Promise<AgentCommand[]>
 }
 
+
 /** What a client sends for `send`: the host decides `effective`, and resolves the uploads it names. */
-export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments'> & { attachments?: string[] }
+export type SendArgs = Omit<Extract<HostCommand, { op: 'send' }>, 'op' | 'effective' | 'attachments' | 'command'> & { attachments?: string[]; command?: unknown }
 
 export class RemoteCommands {
   private readonly service: ConversationService
@@ -53,6 +57,8 @@ export class RemoteCommands {
   private readonly grantsFor: (principal: Principal) => DeviceGrants | undefined
   private readonly computer: ComputerReads
   private readonly preferences: AgentPreferenceStore | undefined
+  /** The commands last listed per project and agent, so a send names one without its path. */
+  private readonly listed = new Map<string, AgentCommand[]>()
 
   constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}, preferences?: AgentPreferenceStore) {
     this.service = service
@@ -127,6 +133,20 @@ export class RemoteCommands {
           return readReviewFile(history, summary.workspaceId, conversationId, path, previousPath)
             .then(result => ({ ok: true as const, result }), error => refused('not-found', error instanceof Error ? error.message : 'That file could not be read'))
         }
+        case 'commands.list': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const client = text(input.client, 'client')
+          const conversationId = input.conversationId === undefined ? undefined : text(input.conversationId, 'conversationId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const list = this.computer.commands
+          if (!list) return { ok: true, result: [] }
+          return list(workspaceId, client, conversationId && deskConversationId(conversationId)).then(commands => {
+            const key = JSON.stringify([workspaceId, client])
+            this.listed.set(key, [...commands, ...(this.listed.get(key) ?? []).filter(old => !commands.some(item => item.name === old.name))])
+            return { ok: true as const, result: commands.map((command): AgentCommandView => { const { path: _path, ...view } = command; return { ...view, token: commandToken(command, client) } }) }
+          }, () => ({ ok: true as const, result: [] }))
+        }
         case 'conversation.rename': {
           const conversationId = text(input.conversationId, 'conversationId')
           if (typeof input.title !== 'string' || input.title.length > 200) throw new InvalidInput('title must be a name of up to 200 characters, or empty to clear it')
@@ -162,6 +182,7 @@ export class RemoteCommands {
           const command: HostCommand = {
             op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
             ...(attachments.length ? { attachments } : {}),
+            ...(send.command !== undefined ? { command: this.commandFor(workspaceId, text(send.client, 'client'), send.command) } : {}),
             client: text(send.client, 'client'),
             ...(send.plan !== undefined ? { plan: flag(send.plan, 'plan') } : {}),
             ...(send.conversationId !== undefined ? { conversationId: text(send.conversationId, 'conversationId') } : {}),
@@ -216,6 +237,16 @@ export class RemoteCommands {
       return { client: route.client, label: clientLabel(route.client), models, access, ...(offered ? {} : { unset: route.unset }), canSteer: route.canSteer }
     }))
     return views.filter((view): view is AgentRouteView => !!view)
+  }
+
+  /** A command a phone sends, with the path the host listed for it: a device never names one. */
+  private commandFor(workspaceId: string, client: string, value: unknown): CommandCall {
+    const call = validCommandCall(value)
+    if (!call || (call.hostId && call.hostId !== client)) throw new InvalidInput('command must be one of the agent’s commands')
+    const known = this.listed.get(JSON.stringify([workspaceId, client]))?.find(item => item.name === call.name)
+    if (!known) throw new InvalidInput(`/${call.name} is not one of this agent’s commands here; open the command list again`)
+    const { path: _path, ...rest } = call
+    return { ...rest, hostId: client, ...(known.path ? { path: known.path } : {}) }
   }
 
   private attachments(principal: Principal, workspaceId: string, uploadIds: string[]) {

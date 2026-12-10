@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react'
-import { Platform, Pressable, StyleSheet, Text, TextInput, View } from 'react-native'
+import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
+import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
 import { AGENT_ACCESS, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
@@ -49,12 +50,13 @@ function Round({ icon, label, filled, active, disabled, onPress }: {
  * model, the access pill says how much the agent may do (and asks the first
  * time, never preselected), and the options button holds Plan first and worktree.
  * The paperclip adds photos and files, which upload while the person writes;
- * the microphone dictates into the draft, transcribed on the phone.
+ * the microphone dictates into the draft, transcribed on the phone. Typing /
+ * (or $ for a Codex skill) lists the agent's own commands and skills.
  * The screen remembers each choice on the computer, so the desktop starts
  * from it too.
  */
 export function Composer({
-  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote, attachments,
+  agents, choice, onChange, onAgent, lockedClient, text, onText, onSend, working, onStop, busy, disabled, placeholder, isNew, accessNote, attachments, commands,
 }: {
   agents: AgentRouteView[]
   choice: TurnChoice | undefined
@@ -75,6 +77,8 @@ export function Composer({
   accessNote?: string
   /** The photos and files going with the message. */
   attachments?: DraftAttachments
+  /** The agent's own commands and skills, as the computer listed them. */
+  commands?: AgentCommandView[]
 }) {
   const palette = usePalette()
   const [focused, setFocused] = useState(false)
@@ -106,6 +110,12 @@ export function Composer({
     if (sendAfterAccess && choice) { setSendAfterAccess(false); onSend({ ...choice, access: level }) }
   }
 
+  // A command being typed at the start of the box: the agent's commands that match it.
+  const typed = /^([/$])([\w:.-]*)$/.exec(text)
+  const suggestions = typed && commands?.length
+    ? matchCommands(typed[2], commands.filter(item => item.token.startsWith(typed[1])).map(item => ({ ...item, name: item.token.slice(1) }))).slice(0, 8)
+    : []
+
   const descriptions = agent ? agentAccessDescriptions(agent.client) : undefined
   const recommended = agent ? recommendedAccess(agent) : undefined
   const fixed = agent ? fixedAccess(agent) : undefined
@@ -132,6 +142,18 @@ export function Composer({
 
   return (
     <View style={[styles.box, expanded ? styles.boxOpen : styles.boxClosed, { backgroundColor: palette.raised, borderColor: palette.line }]}>
+      {suggestions.length > 0 && (
+        <ScrollView style={styles.suggestions} keyboardShouldPersistTaps="always" accessibilityLabel="Agent commands">
+          {suggestions.map(item => (
+            <Pressable key={item.token} accessibilityRole="button" accessibilityLabel={`${item.token}, ${item.description}`}
+              onPress={() => onText(`${item.token} `)}
+              style={({ pressed }) => [styles.suggestion, { backgroundColor: pressed ? palette.accentSoft : 'transparent' }]}>
+              <Text numberOfLines={1} style={[styles.suggestionName, { color: palette.ink }]}>{item.token}{!!item.inputHint && <Text style={{ color: palette.muted, fontWeight: '400' }}>{` ${item.inputHint}`}</Text>}</Text>
+              {!!item.description && <Text numberOfLines={2} style={[styles.suggestionDetail, { color: palette.muted }]}>{item.description}</Text>}
+            </Pressable>
+          ))}
+        </ScrollView>
+      )}
       {attached.length > 0 && <AttachmentStrip items={attached} onRemove={id => attachments!.remove(id)} onRetry={id => attachments!.retry(id)} />}
       {!!attachments?.notice && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{attachments.notice}</Text>}
       {!!dictation.problem && <Text accessibilityRole="alert" style={[styles.notice, { color: palette.warning }]}>{dictation.problem}</Text>}
@@ -248,6 +270,10 @@ const styles = StyleSheet.create({
   toolbar: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   spacer: { flex: 1 },
   notice: { fontSize: 13, paddingHorizontal: 6 },
+  suggestions: { maxHeight: 240 },
+  suggestion: { paddingHorizontal: 8, paddingVertical: 8, borderRadius: 12, gap: 2 },
+  suggestionName: { fontSize: 15, fontWeight: '600', fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
+  suggestionDetail: { fontSize: 13 },
   pill: { flexDirection: 'row', alignItems: 'center', gap: 5, borderRadius: 12, paddingHorizontal: 10, minHeight: 42, flexShrink: 1 },
   pillText: { fontSize: 14, fontWeight: '600', flexShrink: 1 },
   round: { width: 44, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },

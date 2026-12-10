@@ -11,6 +11,7 @@ import type { DeliveryUsage } from '../../src/shared/agentDelivery.ts'
 import type { Attention, ConversationChange, ConversationSummary, EffectiveCapability, Principal, TurnItem, TurnOutcome } from '../../src/shared/remote/changes.ts'
 import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { Attachment } from '../../src/shared/attachments.ts'
+import type { CommandCall } from '../../src/shared/agentCommands.ts'
 import type { EffectKind, OutboxEffect } from '../store/hostStore.ts'
 
 /** What a principal can ask for. */
@@ -28,6 +29,8 @@ export type HostCommand =
     where?: 'here' | 'worktree'
     /** Photos and files the host keeps for this message (host/remote/uploads.ts). */
     attachments?: Attachment[]
+    /** The agent command the text starts with, as the desktop sends one (src/shared/agentCommands.ts). */
+    command?: CommandCall
   }
   | { op: 'stop'; conversationId: string }
   | { op: 'decide'; conversationId: string; attentionId: string; allow: boolean; requestHash?: string }
@@ -183,6 +186,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         workspaceId: command.workspaceId, conversationId, turnId, text: command.text, plan: !!command.plan, client: command.client,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
         ...(command.attachments?.length ? { attachments: command.attachments } : {}),
+        ...(command.command ? { command: command.command } : {}),
       }
       return {
         conversationId, changes,

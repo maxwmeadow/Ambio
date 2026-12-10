@@ -392,13 +392,14 @@ export class DeliveryEngine {
   }
 
   private async launch(effect: OutboxEffect): Promise<EffectOutcome> {
-    const input = effect.input as EffectInput & { client: string; model?: string; thinking?: string; access?: DeliveryRequest['access']; where?: DeliveryRequest['where'] }
+    const input = effect.input as EffectInput & { client: string; model?: string; thinking?: string; access?: DeliveryRequest['access']; where?: DeliveryRequest['where']; command?: DeliveryRequest['command'] }
     const turnId = input.turnId!
     try {
       const { run } = await this.options.deliver({
         workspaceId: input.workspaceId, messageId: turnId, hostId: input.client,
         ...(input.model ? { model: input.model } : {}), ...(input.thinking ? { thinking: input.thinking } : {}),
         ...(input.access ? { access: input.access } : {}), ...(input.where ? { where: input.where } : {}),
+        ...(input.command ? { command: input.command } : {}),
       })
       if (run.state === 'launch-failed') return { status: 'failed', error: run.failure?.message || run.detail || 'The agent did not start.' }
       void this.ingest(run)

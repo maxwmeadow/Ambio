@@ -167,3 +167,21 @@ test('a phone renames a conversation in its project through the desktop’s name
   assert.equal(remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'n6', 'conversation.rename', { conversationId, title: 'x' }).error.code, 'forbidden')
   assert.equal(renamed.length, 3)
 })
+
+test('a phone lists an agent’s commands without their paths and sends one the host resolves', async t => {
+  const asked = []
+  const commands = async (...args) => { asked.push(args); return [{ name: 'review', description: 'Review' }, { name: 'deploy', description: 'Ship it', path: '/home/me/.codex/skills/deploy/SKILL.md' }] }
+  const { remote, store } = setup(t, { ...DEFAULT_GRANTS, projects: ['ws1'], ceiling: 'full' }, { commands })
+  const listed = await remote.run(phone, 'c1', 'commands.list', { workspaceId: 'ws1', client: 'codex' })
+  assert.deepEqual(listed.result, [{ name: 'review', description: 'Review', token: '/review' }, { name: 'deploy', description: 'Ship it', token: '$deploy' }])
+  assert.equal((await remote.run(phone, 'c2', 'commands.list', { workspaceId: 'ws9', client: 'codex' })).error.code, 'forbidden')
+  const sent = remote.run(phone, 's1', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '$deploy staging', command: { name: 'deploy', args: 'staging', path: '/etc/passwd' } }))
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  const effect = store.effects().find(item => item.kind === 'save-work-order' && item.input.conversationId === sent.result.conversationId)
+  assert.deepEqual(effect.input.command, { name: 'deploy', args: 'staging', hostId: 'codex', path: '/home/me/.codex/skills/deploy/SKILL.md' })
+  assert.equal(remote.run(phone, 's2', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '/unknown', command: { name: 'unknown', args: '' } })).error.code, 'invalid')
+  assert.equal(remote.run(phone, 's3', 'send', sendArgs({ client: 'codex', access: 'confirm', text: '/review', command: { name: 'review', args: '', hostId: 'claude-code' } })).error.code, 'invalid')
+  // A conversation's commands are asked by its desktop id.
+  await remote.run(phone, 'c3', 'commands.list', { workspaceId: 'ws1', client: 'codex', conversationId: 'chat:x' })
+  assert.deepEqual(asked.at(-1), ['ws1', 'codex', 'x'])
+})

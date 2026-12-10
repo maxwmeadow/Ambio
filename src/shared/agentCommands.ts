@@ -14,6 +14,21 @@ export interface AgentCommand {
   path?: string
 }
 
+/** An agent command as a remote client sees it: what to type for it, and no path, which stays on the computer. */
+export interface AgentCommandView extends Omit<AgentCommand, 'path'> {
+  token: string
+}
+
+/**
+ * The agent command a remote client's message starts with, by the token the
+ * host listed for it; the host adds the path.
+ */
+export function remoteCommandCall(text: string, commands: readonly AgentCommandView[], hostId: string): CommandCall | null {
+  const found = commandInput(text)
+  const command = found && commands.find(item => item.token === found.prefix + found.name)
+  return found && command ? { name: command.name, args: found.args, standalone: !found.remainder, hostId } : null
+}
+
 /** A command a message starts with, and what follows it on that line. */
 export interface CommandCall {
   name: string
