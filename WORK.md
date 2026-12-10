@@ -589,7 +589,6 @@ Context, current-code audit, dependencies and release gates: [AGENT_WORKSPACE_RO
 - ⬜ `node26-recorder-transform-test` The Node adapter's enum recorder fixture uses `--experimental-transform-types`, which Node 26 rejects even though the package allows Node 24 and later. Update the fixture or supported runtime range. (2026-12-08, remote settings verification)
 - ⬜ `node-recorder-ts-enum-node26` `adapters/node/recorder.test.mjs` "TypeScript that needs transforming (enums, parameter properties)" fails under Node 26.14 (no `.evidence` directory written); it fails the same without the attachments change. (2026-12-10, mobile-attachments)
 - ⬜ `desktop-shows-host-queue` Messages queued from the phone are kept by the host and sent by it, but the desktop's message box does not list them (it has its own queue); show the host's queue there, with remove and send now, until `renderer-on-host-protocol` makes them one. (2026-12-10)
-- ⬜ `remote-chat-send-resume` A follow-up the phone sends into an Ambio chat conversation does not cancel a planned usage resume for it, as the desktop's `chat:send` does (`resumeScheduler.cancelThread`); give the host's chat source the same hook. (2026-12-10)
 - ⬜ `expo-58-patches` `npx expo-doctor` now flags six SDK 58 patch updates (expo 58.1.2, expo-router 58.0.35, react-native 0.88.2, react-native-screens 4.31.0, expo-secure-store, expo-status-bar); run `npx expo install --fix` in `mobile/` before the next device build. (2026-12-10, mobile-attachments)
 
 ## Done log

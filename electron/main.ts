@@ -2785,6 +2785,8 @@ function setupIPC(): void {
       ? !!agentChat && !changingChatGPT && chatProviders.list().some(chatProviderUsable)
       : availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
     chat: agentChat!,
+    // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
+    chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),
     window: () => mainWindow ?? undefined,

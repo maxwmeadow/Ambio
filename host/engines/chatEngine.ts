@@ -48,6 +48,12 @@ export interface ChatEngineOptions {
   now?: () => number
   /** The name the person gave a conversation, by its desktop id, which wins over the chat's own. */
   title?: (workspaceId: string, conversationId: string) => string | undefined
+  /**
+   * Before another device sends (into the conversation by its chat id, or a
+   * new one): what the desktop's own send does first, such as refusing while a
+   * connection changes and dropping a planned usage resume. Throws to refuse.
+   */
+  sending?: (chatId?: string) => void
 }
 
 const WORKING: ReadonlySet<ChatConversation['state']> = new Set(['working', 'waiting'])
@@ -144,6 +150,7 @@ export class ChatEngine {
     const { chat } = this.options
     if (!chat.create || !chat.send) throw new Error('This computer cannot send Ambio chat messages from other devices')
     let chatId: string
+    this.options.sending?.(input.conversationId ? chatIdOf(input.conversationId) : undefined)
     if (input.conversationId) {
       chatId = chatIdOf(input.conversationId)
       const current = chat.cached(chatId).conversation

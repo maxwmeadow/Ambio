@@ -43,6 +43,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   onChange?: () => void
   /** Ambio chat, whose conversations are ingested like every other. */
   chat?: ChatSource
+  /** Before another device sends into Ambio chat (ChatEngineOptions.sending). */
+  chatSending?: (chatId?: string) => void
 }
 
 /** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
@@ -78,7 +80,7 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)

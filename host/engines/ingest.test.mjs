@@ -327,7 +327,8 @@ test('a phone starts and continues an Ambio chat conversation, its turns its own
   const store = new HostStore(':memory:')
   const service = new ConversationService(store, { now: () => NOW })
   const c = chat()
-  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW })
+  const sending = []
+  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, sending: id => sending.push(id ?? 'new') })
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-'))
   t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }) })
   const device = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
@@ -364,4 +365,6 @@ test('a phone starts and continues an Ambio chat conversation, its turns its own
   state = store.snapshot(id)
   assert.equal(state.turns.length, 2)
   assert.equal(state.turns[1].by.deviceId, 'dev1')
+  // The desktop's checks ran before each send: a new conversation, then this one.
+  assert.deepEqual([sending[0], sending.at(-1)], ['new', id.slice('chat:'.length)])
 })
