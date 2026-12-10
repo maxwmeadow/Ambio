@@ -197,3 +197,22 @@ test('a phone learns which indexed files a reply names, and nothing else of the 
   assert.deepEqual(resolved.result.paths.sort(), ['docs/README.md', 'src/auth/login.ts', 'src/auth/session.ts'])
   assert.equal((await remote.run({ kind: 'device', deviceId: 'other', name: 'X' }, 'f2', 'files.resolve', { conversationId, text: reply })).error.code, 'forbidden')
 })
+
+test('a phone sees usage and its projects’ waiting conversations, and continues or cancels one', async t => {
+  const entries = [
+    { id: 'r1', workspaceId: 'ws1', kind: 'cli', threadId: 't1', client: 'codex', nextCheckAt: 1, attempts: 0, createdAt: 1, failedTurn: 'm1', state: 'scheduled', resetAt: '2026-12-10T15:40:00Z', lastError: 'secret' },
+    { id: 'r2', workspaceId: 'ws9', kind: 'cli', threadId: 't2', client: 'codex', nextCheckAt: 1, attempts: 0, createdAt: 1, failedTurn: 'm2', state: 'scheduled' },
+  ]
+  const acted = []
+  const resume = { list: () => entries, now: async id => { acted.push(['now', id]) }, cancel: id => acted.push(['cancel', id]) }
+  const usage = async () => [{ hostId: 'codex', label: 'Codex', state: 'read', windows: [{ label: 'Weekly', usedPercent: 40 }], note: '' }]
+  const { remote } = setup(t, undefined, { resume, usage })
+  assert.equal((await remote.run(phone, 'u1', 'usage.read', {})).result[0].windows[0].usedPercent, 40)
+  const listed = remote.run(phone, 'l1', 'resume.list', {}).result
+  assert.deepEqual(listed.map(entry => entry.id), ['r1'])
+  assert.equal('lastError' in listed[0], false)
+  assert.equal((await remote.run(phone, 'n1', 'resume.now', { id: 'r1' })).ok, true)
+  assert.equal(remote.run(phone, 'c1', 'resume.cancel', { id: 'r1' }).ok, true)
+  assert.equal(remote.run(phone, 'c2', 'resume.cancel', { id: 'r2' }).error.code, 'forbidden')
+  assert.deepEqual(acted, [['now', 'r1'], ['cancel', 'r1']])
+})

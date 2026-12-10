@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import type { ReviewView } from '@shared/remote/review.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { remoteCommandCall, type AgentCommandView } from '@shared/agentCommands.ts'
+import type { ResumeEntry } from '@shared/agentResume.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { useDraftAttachments } from '../remote/attachments'
@@ -16,6 +17,7 @@ import { ConnectionBanner } from './ConnectionBanner'
 import { Icon } from './Icon'
 import { Picker } from './Picker'
 import { RenameSheet } from './RenameSheet'
+import { Button } from './Button'
 import { TurnView } from './TurnView'
 import { type, usePalette } from './theme'
 
@@ -103,6 +105,10 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
     },
   } : undefined, [changed, conversationId, workspaceId])
+  // A conversation that ran out of usage, and when Ambio continues it.
+  const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !isNew)
+  const resume = waiting.data?.find(entry => entry.threadId === conversationId)
+  const resumeAct = async (op: 'resume.now' | 'resume.cancel') => { if (resume && await run(op, { id: resume.id })) waiting.reload() }
   const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: string) => {
     if (isNew) { setDraftClient(next); return }
@@ -169,7 +175,14 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
         ) : !state ? (
           <View style={styles.loading}>{online && <ActivityIndicator />}</View>
         ) : <>
-          {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks} />)}
+          {turns.map(turn => <TurnView key={turn.id} turn={turn} conversationId={conversationId} files={fileLinks}
+            resume={turn === last && turn.ended?.failure?.class === 'usage_limit' ? resume : undefined} />)}
+          {!!resume && !working && last?.ended?.failure?.class === 'usage_limit' && !!paired?.grants.converse && (
+            <View style={styles.resume}>
+              <Button label="Continue now" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.now') }} />
+              {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
+            </View>
+          )}
           {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
             onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
           {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
@@ -203,6 +216,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
 }
 
 const styles = StyleSheet.create({
+  resume: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   screen: { flex: 1 },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 16, gap: 20 },
   empty: { flexGrow: 1, justifyContent: 'center' },

@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
-import { Alert, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { router } from 'expo-router'
 import { CAPABILITY_LIMITS, ROUTES } from '@shared/remote/routes.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
-import { useConnection } from '../remote/connection'
+import { USAGE_WARNING_PERCENT, type ClientUsage, type UsageWindow } from '@shared/agentUsage.ts'
+import type { ResumeEntry } from '@shared/agentResume.ts'
+import { useConnection, useRead } from '../remote/connection'
 import { Button } from '../ui/Button'
 import { connectionWord } from '../ui/MachineStatus'
 import { type, usePalette } from '../ui/theme'
@@ -18,24 +20,41 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   )
 }
 
-function Row({ label, value, tone }: { label: string; value?: string; tone?: string }) {
+function Row({ label, value, tone, onPress }: { label: string; value?: string; tone?: string; onPress?: () => void }) {
   const palette = usePalette()
+  const Box = onPress ? Pressable : View
   return (
-    <View style={[styles.row, { borderColor: palette.line }]}>
+    <Box accessibilityRole={onPress ? 'button' : undefined} onPress={onPress} style={[styles.row, { borderColor: palette.line }]}>
       <Text style={[type.body, { color: palette.ink, flex: 1 }]}>{label}</Text>
       {!!value && <Text style={[type.small, { color: tone ?? palette.muted }]}>{value}</Text>}
-    </View>
+    </Box>
   )
 }
 
+const time = (iso: string) => { const at = new Date(iso); return Number.isNaN(at.getTime()) ? undefined : at.toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) }
+
+/** "40% used, resets Fri 3:40 PM". */
+const windowWords = (window: UsageWindow) => {
+  const resets = (window.resetsAt && time(window.resetsAt)) || window.resetsText
+  return `${Math.round(window.usedPercent)}% used${resets ? `, resets ${resets}` : ''}`
+}
+
+/** When a waiting conversation continues. */
+const waitingWords = (entry: ResumeEntry) => entry.state === 'gave-up' ? 'No reset in a day'
+  : entry.state === 'off' ? 'Continue it by hand'
+  : entry.resetAt && time(entry.resetAt) ? `Continues ${time(entry.resetAt)}` : 'Continues when it resets'
+
 /**
  * The paired computer (plan §9.3, Machine): whether the phone reaches it, the
- * projects and agents it may use there, what it may do, and forgetting it.
+ * projects and agents it may use there, the agents' usage and the
+ * conversations waiting for it to reset, what it may do, and forgetting it.
  * What the phone may do is changed on the computer, in Settings, Devices.
  */
 export default function Machine() {
   const { paired, status, forget } = useConnection()
   const palette = usePalette()
+  const usage = useRead<ClientUsage[]>('usage.read', {}, 'usage', !!paired)
+  const waiting = useRead<ResumeEntry[]>('resume.list', {}, 'resume', !!paired)
   if (!paired) return null
   const grants = paired.grants
   const limit = CAPABILITY_LIMITS.find(item => item.value === grants.ceiling)
@@ -64,6 +83,28 @@ export default function Machine() {
       <Section title="Agents">
         {ROUTES.map(route => <Row key={route.client} label={clientLabel(route.client)} value={route.canSteer ? 'Follow, stop, answer' : 'Follow, stop'} />)}
       </Section>
+
+      {(usage.loading && !usage.data) ? null : (
+        <Section title="Usage">
+          {(usage.data ?? []).filter(item => item.state !== 'none').length
+            ? (usage.data ?? []).filter(item => item.state !== 'none').flatMap(item => item.windows.length
+              ? item.windows.map(window => <Row key={`${item.hostId}:${window.label}`} label={`${item.label}, ${window.label}`} value={windowWords(window)}
+                tone={window.usedPercent >= USAGE_WARNING_PERCENT ? palette.warning : undefined} />)
+              : [<Row key={item.hostId} label={item.label} value={item.state === 'error' ? 'Could not read' : 'See the computer'} />])
+            : <Row label="No usage to show" value={usage.error ? 'Could not read' : undefined} />}
+        </Section>
+      )}
+
+      {!!waiting.data?.length && (
+        <Section title="Waiting for usage">
+          {waiting.data.map(entry => (
+            <Row key={entry.id} label={`${entry.clientLabel ?? clientLabel(entry.client)}, ${grants.projects.find(project => project.id === entry.workspaceId)?.name ?? 'a project'}`}
+              value={waitingWords(entry)} tone={entry.state === 'scheduled' ? undefined : palette.warning}
+              // A team's lead or task is followed on the computer.
+              onPress={entry.kind === 'cli' || entry.kind === 'chat' ? () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId: entry.workspaceId, conversationId: entry.threadId } }) : undefined} />
+          ))}
+        </Section>
+      )}
 
       <Section title="This phone may">
         {may.map(([label, allowed]) => <Row key={label} label={label} value={allowed ? 'Yes' : 'No'} tone={allowed ? palette.success : palette.muted} />)}

@@ -61,6 +61,7 @@ import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, insta
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
+import type { ClientUsage } from '../src/shared/agentUsage'
 import { commandCall, commandConnection, commandInput, nativeMaintenance, validCommandCall, type AgentCommand, type AgentCommandScope } from '../src/shared/agentCommands'
 import { discoverAppClients } from './agentClientDiscovery'
 import { readExecutableOverrides, setExecutableOverride, clearExecutableOverride } from './agentExecutableOverrides'
@@ -134,6 +135,7 @@ let teamResume: ((entry: ResumeEntry) => Promise<void> | undefined) | undefined
 let agentSignIn: AgentSignIn | undefined
 /** The host core: conversations a phone can follow and drive (docs/REMOTE_AND_MOBILE_PLAN.md). */
 let hostRuntime: HostRuntime | undefined
+let agentUsageFor: ((hostId?: string) => Promise<ClientUsage[]>) | undefined
 let agentCommandsFor: ((workspaceId: string, hostId: string, scope?: AgentCommandScope) => Promise<AgentCommand[]>) | undefined
 let hostStartup: Promise<void> | undefined
 deliveryRunner.changed = (workspaceId, key) => hostRuntime?.engine.runChanged(workspaceId, key)
@@ -2256,9 +2258,10 @@ function setupIPC(): void {
   ipcMain.handle('agent:commands', (_event, workspaceId: string, hostId: string, scope: AgentCommandScope = {}) => agentCommandsFor!(workspaceId, hostId, scope))
   // How much of an agent's plan limits is used: the one asked for (/usage), or
   // every agent Ambio can start (/usage-all). Asking starts each client once.
-  ipcMain.handle('agent:usage', (_event, hostId?: string) => Promise.all(availableTargets()
+  agentUsageFor = (hostId?: string) => Promise.all(availableTargets()
     .filter(host => host.route === 'run' && host.available && (typeof hostId !== 'string' || host.id === hostId))
-    .map(host => clientUsage(host.id, host.label, host.launcher))))
+    .map(host => clientUsage(host.id, host.label, host.launcher)))
+  ipcMain.handle('agent:usage', (_event, hostId?: string) => agentUsageFor!(hostId))
   ipcMain.handle('agent:models', (_event, hostId: string) => modelsFor(hostId))
   // The user's Refresh models: ask the agent itself now, past every cache, so
   // an updated CLI's list shows at once (or plainly comes from the CLI).
@@ -2762,6 +2765,12 @@ function setupIPC(): void {
     models: modelsFor,
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
+    usage: () => agentUsageFor?.() ?? Promise.resolve([]),
+    resume: {
+      list: () => resumeScheduler?.list() ?? [],
+      now: id => resumeScheduler?.continueNow(id) ?? Promise.resolve(),
+      cancel: id => resumeScheduler?.cancelId(id),
+    },
     commands: (workspaceId, client, conversationId) => agentCommandsFor?.(workspaceId, client, conversationId ? { threadId: conversationId } : {}) ?? Promise.resolve([]),
     history: {
       conversation: (workspaceId, conversationId) => changeHistory.conversation(workspaceId, conversationId),

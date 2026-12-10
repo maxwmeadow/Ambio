@@ -7,6 +7,7 @@ import type { TurnState } from '@shared/remote/projection.ts'
 import { elapsed, errorLine, remoteWorkItems, stepGroup, stepView, turnEnding, turnWork, workSummary, type TurnEnding, type WorkItem } from '@shared/turnPresentation.ts'
 import { Icon } from './Icon'
 import { Markdown, type FileLinks } from './Markdown'
+import type { ResumeEntry } from '@shared/agentResume.ts'
 import { useRead } from '../remote/connection'
 import { usePalette, type Palette } from './theme'
 
@@ -79,7 +80,6 @@ function Work({ items, rootPath, working, palette }: { items: WorkItem[]; rootPa
 
 const endingColour = (ending: TurnEnding, palette: Palette) => ending.tone === 'failed' ? palette.danger : ending.tone === 'usage' ? palette.warning : palette.muted
 
-/** One turn: what was asked, what the agent did, then its answer or how it ended. */
 /** The files an ended reply names, asked of the computer once. */
 function useReplyFiles(conversationId: string | undefined, turnId: string, answer: string | undefined, links?: Omit<FileLinks, 'paths'>): FileLinks | undefined {
   const read = useRead<{ paths: string[] }>('files.resolve', { conversationId, text: answer }, `${turnId}:${answer?.length ?? 0}`, !!conversationId && !!answer && !!links)
@@ -88,11 +88,14 @@ function useReplyFiles(conversationId: string | undefined, turnId: string, answe
   return links && paths.size ? { ...links, paths } : undefined
 }
 
-export function TurnView({ turn, conversationId, files: links }: {
+/** One turn: what was asked, what the agent did, then its answer or how it ended. */
+export function TurnView({ turn, conversationId, files: links, resume }: {
   turn: TurnState
   conversationId?: string
   /** Which files open, and how: the conversation's changed files open their change in review. */
   files?: Omit<FileLinks, 'paths'>
+  /** The planned continuation, when this turn ran out of usage. */
+  resume?: ResumeEntry
 }) {
   const palette = usePalette()
   const working = !turn.ended
@@ -108,7 +111,7 @@ export function TurnView({ turn, conversationId, files: links }: {
   const files = useReplyFiles(conversationId, turn.id, answer, links)
   const ending = turnEnding({
     agent: clientLabel(turn.route.client), outcome: turn.ended?.outcome, answered: !!answer,
-    failure: turn.ended?.failure, items, detail: turn.ended?.detail,
+    failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
   })
   const work = turnWork(items, { answer, ending, settling: working })
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''

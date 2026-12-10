@@ -20,6 +20,8 @@ import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { FileReferences } from './fileReferences.ts'
+import type { ClientUsage } from '../../src/shared/agentUsage.ts'
+import type { ResumeEntry } from '../../src/shared/agentResume.ts'
 import { commandToken, validCommandCall, type AgentCommand, type AgentCommandView, type CommandCall } from '../../src/shared/agentCommands.ts'
 
 export type RemoteResult =
@@ -46,6 +48,10 @@ export interface ComputerReads {
   rename?: (workspaceId: string, conversationId: string, title: string) => void
   /** The agent's own slash commands and skills for a project (and conversation, by its desktop id). */
   commands?: (workspaceId: string, client: string, conversationId?: string) => Promise<AgentCommand[]>
+  /** How much of each agent's plan limits is used (the desktop's /usage). */
+  usage?: () => Promise<ClientUsage[]>
+  /** Conversations waiting for their usage to reset (electron/resumeScheduler.ts). */
+  resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
 }
 
 
@@ -161,6 +167,36 @@ export class RemoteCommands {
           // Where the agent worked, so absolute paths in its checkout or worktree count.
           const rootPath = (this.service.store.snapshot(conversationId)?.turns ?? []).map(turn => turn.rootPath).filter(Boolean).at(-1)
           return this.files.resolve(summary.workspaceId, reply, rootPath).then(paths => ({ ok: true as const, result: { paths } }))
+        }
+        case 'usage.read': {
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          const usage = this.computer.usage
+          return usage ? usage().then(result => ({ ok: true as const, result }), () => ({ ok: true as const, result: [] })) : { ok: true, result: [] }
+        }
+        case 'resume.list': {
+          const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
+          if (!allowed.ok) return refused(allowed.code, allowed.message)
+          // Only the projects this device may see; the error text stays on the computer.
+          const projects = this.grantsFor(principal)?.projects ?? []
+          const entries = (this.computer.resume?.list() ?? []).filter(entry => projects.includes(entry.workspaceId))
+          return { ok: true, result: entries.map(({ lastError: _error, ...entry }) => entry) }
+        }
+        case 'resume.now':
+        case 'resume.cancel': {
+          const resume = this.computer.resume
+          if (!resume) return refused('unavailable', 'This computer does not continue conversations by itself')
+          const id = text(input.id, 'id')
+          const entry = resume.list().find(item => item.id === id)
+          if (!entry) return refused('not-found', 'That conversation is no longer waiting')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, entry.workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, entry.workspaceId, entry.threadId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          this.record(principal, operation, entry.workspaceId, entry.threadId, undefined, 'accepted')
+          if (operation === 'resume.cancel') { resume.cancel(id); return { ok: true, result: {} } }
+          return resume.now(id).then(() => ({ ok: true as const, result: {} }), error => refused('unavailable', error instanceof Error ? error.message : 'It could not continue'))
         }
         case 'conversation.rename': {
           const conversationId = text(input.conversationId, 'conversationId')
