@@ -748,7 +748,20 @@ attachments directory (`electron/attachments.ts`), keeping the person's file
 name. `send` names uploads by id, and only the device's own finished ones in
 the same project resolve, so a device never names a path; the work order
 carries them as attachment references in its selection, as the desktop's
-composer does, and the turn records only their kinds and labels. Removing a device
+composer does, and the turn records only their kinds and labels.
+`conversation.rename` sets the person's name for a conversation in main's
+`ConversationTitles`, which keeps the person's names apart from the agent's and
+answers with the person's first (the renderer imports its old local names once);
+the chat engine reads the same names. `commands.list` serves the desktop's
+per-project command list (`agentCommandsFor` in main) with each command's typed
+token and without its path; the host remembers what it listed, so a `send` names
+a command and the host adds the path. `files.resolve` reads the project's file
+index from archd's snapshot (cached for 30 seconds, `host/remote/fileReferences.ts`)
+and answers with only the indexed paths a reply resolves to, by
+`src/shared/codeReference.ts`; the phone links them with the desktop's
+`remarkCodeReferences`. `usage.read` serves the desktop's usage numbers, and
+`resume.list`, `resume.now` and `resume.cancel` the `ResumeScheduler`'s entries
+in the device's projects. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
@@ -776,7 +789,7 @@ of Node, DOM, Electron and package imports. It uses Expo Router
 (`mobile/src/app/`): pairing by QR (`pair.tsx`); Sessions (`index.tsx`: the
 computer's status, a picker for all or one granted project, and the matching
 attention and conversation lists); the computer (`machine.tsx`: projects, agents,
-what the phone may do, forget); and one screen for a chat, new or open
+usage, conversations waiting for usage, what the phone may do, forget); and one screen for a chat, new or open
 (`ui/ChatScreen.tsx`, behind `new.tsx` and `conversation/`). The first message
 creates the conversation in the selected project. An open chat shows turns, approvals,
 questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,
@@ -793,6 +806,7 @@ recorded; the mic shows only where on-device recognition is available, and a
 language the phone cannot transcribe itself is refused rather than sent to
 Apple. Words go in live at the cursor with the desktop's rules
 (`dictatedDraft` in `src/shared/dictation.ts`) and stay an editable draft.
+Typing `/` (or `$`) at the start lists the agent's commands from `commands.list`.
 It offers every agent `routes.list`
 returns. Choosing another agent in an open conversation starts a new one, since a conversation
 continues with its agent. The choices start from the person's **agent

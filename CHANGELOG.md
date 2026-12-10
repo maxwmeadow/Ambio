@@ -13,6 +13,14 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app has dictation: tap the microphone in the message box and speak.
   Your words appear in the draft as you talk, transcribed on the iPhone itself, and
   nothing is sent until you tap Send.
+- In the iPhone app you can rename a conversation from its menu, and the name shows
+  on the desktop too (and a desktop rename shows on the phone).
+- Typing / in the iPhone app's message box lists the agent's own commands and skills
+  (Codex skills with $), as on the desktop.
+- File names in an agent's reply on the iPhone link to that file's change.
+- The iPhone app's Computer screen shows each agent's usage and the conversations
+  waiting for it to reset; a waiting conversation offers Continue now and Don't continue.
+- The iPhone app shows what an agent without access levels may do, such as full access.
 - The iPhone app has a redesigned Sessions screen, a project switcher, and an
   agent picker with separate Agent, Model and Effort choices. Models and larger
   project lists can be searched.

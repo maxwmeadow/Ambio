@@ -33,7 +33,7 @@ export interface ClientUsage {
 /** A window this full is called out. */
 export const USAGE_WARNING_PERCENT = 80
 
-export const usageWarning = (usage: ClientUsage) => usage.windows.some(window => window.usedPercent >= USAGE_WARNING_PERCENT)
+export const usageWarning = (usage: ClientUsage) => usage.windows.some(limit => limit.usedPercent >= USAGE_WARNING_PERCENT)
 
 const clamp = (value: number) => Math.max(0, Math.min(100, Math.round(value * 10) / 10))
 
@@ -63,8 +63,8 @@ export function parseAntigravityUsage(output: string): UsageWindow[] {
     if (!Array.isArray(data?.groups)) continue
     return data.groups.flatMap((group: any) => (Array.isArray(group?.buckets) ? group.buckets : []).flatMap((bucket: any) => {
       if (typeof bucket?.remaining_fraction !== 'number') return []
-      const window = bucket.window === '5h' ? '5-hour' : bucket.window === 'weekly' ? 'Weekly' : String(bucket.name ?? bucket.window ?? 'Limit')
-      return [{ label: `${window} (${String(group.name ?? 'models')})`, usedPercent: clamp((1 - bucket.remaining_fraction) * 100), ...(typeof bucket.reset_time === 'string' ? { resetsAt: bucket.reset_time } : {}) }]
+      const span = bucket.window === '5h' ? '5-hour' : bucket.window === 'weekly' ? 'Weekly' : String(bucket.name ?? bucket.window ?? 'Limit')
+      return [{ label: `${span} (${String(group.name ?? 'models')})`, usedPercent: clamp((1 - bucket.remaining_fraction) * 100), ...(typeof bucket.reset_time === 'string' ? { resetsAt: bucket.reset_time } : {}) }]
     }))
   }
   return []
@@ -74,14 +74,14 @@ export function parseAntigravityUsage(output: string): UsageWindow[] {
 export function parseCodexUsage(result: any): { windows: UsageWindow[]; plan?: string } {
   const limits = result?.rateLimits
   if (!limits) return { windows: [] }
-  const window = (entry: any): UsageWindow[] => {
+  const windowsOf = (entry: any): UsageWindow[] => {
     if (typeof entry?.usedPercent !== 'number') return []
     const minutes = Number(entry.windowDurationMins)
     const label = minutes === 300 ? '5-hour' : minutes === 10080 ? 'Weekly' : minutes ? `${Math.round(minutes / 60)}-hour` : 'Limit'
     return [{ label, usedPercent: clamp(entry.usedPercent), ...(typeof entry.resetsAt === 'number' ? { resetsAt: new Date(entry.resetsAt * 1000).toISOString() } : {}) }]
   }
   const plan = typeof limits.planType === 'string' && limits.planType ? limits.planType.charAt(0).toUpperCase() + limits.planType.slice(1) : undefined
-  return { windows: [...window(limits.primary), ...window(limits.secondary)], ...(plan ? { plan } : {}) }
+  return { windows: [...windowsOf(limits.primary), ...windowsOf(limits.secondary)], ...(plan ? { plan } : {}) }
 }
 
 /** Where a client keeps its limits when it gives Ambio no numbers. */
