@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react'
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'
-import { router } from 'expo-router'
+import { router, useLocalSearchParams } from 'expo-router'
 import { CAPABILITY_LIMITS, ROUTES } from '@shared/remote/routes.ts'
 import { clientLabel } from '@shared/agentDelivery.ts'
 import { ago } from '@shared/remote/inbox.ts'
 import { USAGE_WARNING_PERCENT, type ClientUsage, type UsageWindow } from '@shared/agentUsage.ts'
 import type { ResumeEntry } from '@shared/agentResume.ts'
-import { useConnection, useRead } from '../remote/connection'
+import { ComputerScope, useComputers, useConnection, useHostParam, useRead } from '../remote/connection'
 import { Button } from '../ui/Button'
 import { connectionWord } from '../ui/MachineStatus'
 import { type, usePalette } from '../ui/theme'
@@ -52,8 +52,10 @@ const waitingWords = (entry: ResumeEntry) => entry.state === 'gave-up' ? 'No res
  * then the other computers this phone is paired with, to switch to, and pairing another.
  * What the phone may do is changed on the computer, in Settings, Devices.
  */
-export default function Machine() {
-  const { paired, status, forget, computers, switchTo } = useConnection()
+function MachineScreen() {
+  const hostParam = useHostParam()
+  const { computers: links } = useComputers()
+  const { paired, status, forget, computers } = useConnection()
   const palette = usePalette()
   const usage = useRead<ClientUsage[]>('usage.read', {}, 'usage', !!paired)
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, 'resume', !!paired)
@@ -105,7 +107,7 @@ export default function Machine() {
             <Row key={entry.id} label={`${entry.clientLabel ?? clientLabel(entry.client)}, ${grants.projects.find(project => project.id === entry.workspaceId)?.name ?? 'a project'}`}
               value={waitingWords(entry)} tone={entry.state === 'scheduled' ? undefined : palette.warning}
               // A team's lead or task is followed on the computer.
-              onPress={entry.kind === 'cli' || entry.kind === 'chat' ? () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId: entry.workspaceId, conversationId: entry.threadId } }) : undefined} />
+              onPress={entry.kind === 'cli' || entry.kind === 'chat' ? () => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId: entry.workspaceId, conversationId: entry.threadId } }) : undefined} />
           ))}
         </Section>
       )}
@@ -120,19 +122,26 @@ export default function Machine() {
       <Text style={[type.small, { color: palette.muted }]}>Change what this phone may do on the computer, in Settings, Devices.</Text>
 
       <Section title={computers.length > 1 ? 'Other computers' : 'Computers'}>
-        {computers.filter(item => item.host.id !== paired.host.id).map(item => (
-          <Row key={item.host.id} label={item.host.name} value={item.lastSeen ? `Last connected ${ago(item.lastSeen, Date.now())}` : 'Not connected yet'}
-            onPress={() => { switchTo(item.host.id); router.dismissTo('/') }} />
+        {links.filter(item => item.paired.host.id !== paired.host.id).map(({ paired: item, state }) => (
+          <Row key={item.host.id} label={item.host.name}
+            value={state.status.kind === 'online' ? 'Connected' : item.lastSeen ? `Last connected ${ago(item.lastSeen, Date.now())}` : 'Not connected yet'}
+            onPress={() => router.push({ pathname: '/machine', params: { host: item.host.id } })} />
         ))}
         <Row label="Pair another computer" value="Scan its code" onPress={() => router.push('/pair')} />
       </Section>
 
       <Button label={`Forget ${paired.host.name}`} kind="danger" onPress={() => Alert.alert('Forget this computer?', 'You will need a new pairing code from the computer to connect again.', [
         { text: 'Cancel', style: 'cancel' },
-        { text: 'Forget', style: 'destructive', onPress: () => { void forget().then(() => router.replace(computers.length > 1 ? '/' : '/pair')) } },
+        { text: 'Forget', style: 'destructive', onPress: () => { void forget().then(() => router.dismissTo(computers.length > 1 ? '/' : '/pair')) } },
       ])} />
     </ScrollView>
   )
+}
+
+/** On the computer the route names (`host`), else the one used last. */
+export default function Machine() {
+  const { host } = useLocalSearchParams<{ host?: string }>()
+  return <ComputerScope hostId={host}><MachineScreen /></ComputerScope>
 }
 
 const styles = StyleSheet.create({

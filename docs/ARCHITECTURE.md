@@ -812,8 +812,10 @@ of Node, DOM, Electron and package imports. It uses Expo Router
 computer's status, a picker for all or one granted project, and the matching
 attention and conversation lists); the computer (`machine.tsx`: projects, agents,
 usage, conversations waiting for usage, what the phone may do, forget, and the
-other paired computers to switch to; the phone keeps them all in the Keychain and
-connects to one at a time, `remote/connection.tsx`); and one screen for a chat, new or open
+other paired computers; the phone keeps them all in the Keychain and stays
+connected to every one, `remote/connection.tsx`, merging their feeds on Sessions
+and scoping each screen to one computer by its `host` route parameter and
+`ComputerScope`); and one screen for a chat, new or open
 (`ui/ChatScreen.tsx`, behind `new.tsx` and `conversation/`). The first message
 creates the conversation in the selected project. An open chat shows turns, approvals,
 questions and, under the last answer, what it changed (`ui/ChangesCard.tsx`,

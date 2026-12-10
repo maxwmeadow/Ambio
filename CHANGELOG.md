@@ -16,8 +16,10 @@ in the app as "What's New" after updating, so write it for users.
 - The iPhone app can start a conversation with a team and follow its tasks: who
   does each, how it stands, open it, or stop it. A task waiting on you says so,
   on its row and on the team's conversation in the list.
-- The iPhone app can be paired with several computers: switch between them on the
-  Computer screen, which shows when each was last connected.
+- The iPhone app can be paired with several computers and shows all their
+  conversations in one list, each project named with its computer. Start a
+  conversation in any computer's project; the Computer screen shows each one and
+  when it was last connected.
 - The iPhone app can start and continue Ambio chat conversations, choosing the
   connection and model; they show on the desktop like any other.
 - While an agent works, the iPhone app can send it a message straight away (for agents

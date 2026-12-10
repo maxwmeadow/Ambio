@@ -1,10 +1,14 @@
 /**
- * The phone's connection to the computer it is using, shared by every screen.
- * It may be paired with several computers and uses one at a time: what each
- * pairing returned (the pinned host, this device's id, the routes), when it
- * was last connected, and which is in use are kept in the Keychain. The
- * RemoteClient reconnects by itself and resubscribes from its cursors
- * (src/shared/remote/client/remoteClient.ts).
+ * The phone's connections to its paired computers, shared by every screen.
+ * It stays connected to every paired computer at once (one inbox, plan §5.2):
+ * what each pairing returned (the pinned host, this device's id, the routes),
+ * when it was last connected, and which was used last are kept in the
+ * Keychain. Each RemoteClient reconnects by itself and resubscribes from its
+ * cursors (src/shared/remote/client/remoteClient.ts).
+ *
+ * A screen about one computer's things sits in a `ComputerScope`; there
+ * `useConnection` and the hooks below speak to that computer. Elsewhere they
+ * speak to the computer used last.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AppState } from 'react-native'
@@ -51,40 +55,148 @@ async function readComputers(): Promise<Computers> {
   return { hosts: [] }
 }
 
-interface Connection {
-  /** Still reading the Keychain. */
-  loading: boolean
-  /** The computer in use. */
-  paired?: Paired
-  /** Every computer this phone is paired with, the one in use among them. */
-  computers: Paired[]
-  /** Uses another paired computer. */
-  switchTo(hostId: string): void
+/** What one computer said, as the phone last heard it. */
+interface HostState {
   status: ConnectionStatus
-  client?: RemoteClient
-  /** The agents this phone may start, with their models and the levels within its limit, as the computer last said. */
+  /** The agents this phone may start there, with their models and the levels within its limit. */
   agents: AgentRouteView[]
   /** Why the phone cannot offer agents, when the computer's answer could not be used. */
   agentsProblem?: string
-  /** The person's agent choices, kept by the computer and shared with the desktop. */
+  /** The person's agent choices, kept by that computer and shared with its desktop. */
   preferences: AgentPreferences
-  /** Remembers a choice on the computer; the desktop shows it too. */
+}
+const EMPTY_HOST: HostState = { status: { kind: 'offline' }, agents: [], preferences: EMPTY_PREFERENCES }
+
+interface Hub {
+  /** Still reading the Keychain. */
+  loading: boolean
+  computers: Paired[]
+  /** The computer used last: where a new conversation starts unless another is chosen. */
+  active?: string
+  states: Record<string, HostState>
+  clients: Record<string, RemoteClient>
+  setActive(hostId: string): void
+  pair(link: PairingLink): Promise<void>
+  forget(hostId: string): void
+  savePreferences(hostId: string, patch: PreferencesPatch): Promise<void>
+  refreshPreferences(hostId: string): void
+}
+
+interface Connection {
+  loading: boolean
+  /** The computer this connection speaks to. */
+  paired?: Paired
+  /** Every computer this phone is paired with. */
+  computers: Paired[]
+  /** Makes another computer the one used last. */
+  switchTo(hostId: string): void
+  status: ConnectionStatus
+  client?: RemoteClient
+  agents: AgentRouteView[]
+  agentsProblem?: string
+  preferences: AgentPreferences
+  /** Remembers a choice on the computer; its desktop shows it too. */
   savePreferences(patch: PreferencesPatch): Promise<void>
   /** Reads the choices again: the desktop may have changed them. */
   refreshPreferences(): void
-  /** Pairs with a computer, which becomes the one in use; pairing again with one already paired replaces it. */
+  /** Pairs with a computer, which becomes the one used last; pairing again with one already paired replaces it. */
   pair(link: PairingLink): Promise<void>
-  /** Forgets the computer in use; the phone moves to another paired one, if any. */
+  /** Forgets this computer. */
   forget(): Promise<void>
 }
 
-const ConnectionContext = createContext<Connection | undefined>(undefined)
+const HubContext = createContext<Hub | undefined>(undefined)
+const ScopeContext = createContext<string | undefined>(undefined)
+
+/** Screens inside speak to this computer (by its host id); unset or unknown: the one used last. */
+export function ComputerScope({ hostId, children }: { hostId?: string; children: ReactNode }) {
+  return <ScopeContext.Provider value={hostId || undefined}>{children}</ScopeContext.Provider>
+}
+
+/**
+ * One paired computer's connection: made when it is paired, closed when it is
+ * forgotten. What it hears goes to the hub.
+ */
+function HostLink({ platform, paired, round, report, touch, opened }: {
+  platform: ClientPlatform
+  paired: Paired
+  round: number
+  report: (hostId: string, change: (state: HostState) => HostState) => void
+  touch: (hostId: string, patch: Partial<Paired>) => void
+  opened: (hostId: string, client: RemoteClient | undefined) => void
+}) {
+  const hostId = paired.host.id
+  const [client, setClient] = useState<RemoteClient>()
+  const [online, setOnline] = useState(false)
+  const [ceiling, setCeiling] = useState<string>()
+
+  useEffect(() => {
+    const next = new RemoteClient(platform, paired)
+    let wasOnline = false
+    const off = next.onStatus(current => {
+      report(hostId, state => ({ ...state, status: current }))
+      setOnline(current.kind === 'online')
+      // Last seen: when it connected, and when it stopped being connected.
+      if (current.kind === 'online') { wasOnline = true; setCeiling(current.grants.ceiling); touch(hostId, { grants: current.grants, lastSeen: Date.now() }) }
+      else if (wasOnline) { wasOnline = false; touch(hostId, { lastSeen: Date.now() }) }
+    })
+    next.connect()
+    setClient(next)
+    opened(hostId, next)
+    // Back in the foreground: check the connection now rather than at the next heartbeat.
+    const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
+    return () => {
+      foreground.remove(); off(); next.close()
+      setClient(undefined); opened(hostId, undefined)
+      if (wasOnline) touch(hostId, { lastSeen: Date.now() })
+      report(hostId, () => EMPTY_HOST)
+    }
+    // A new pairing with the same computer is a new device id.
+  }, [platform, hostId, paired.deviceId])
+
+  // Asked again on every connection: the computer's agents, models and this phone's limit can change while away.
+  useEffect(() => {
+    if (!client || !online) return
+    let current = true
+    client.request('routes.list', {}).then(result => {
+      if (!current) return
+      const parsed = parseAgentRoutes(result)
+      report(hostId, state => ({
+        ...state, agents: parsed ?? [],
+        agentsProblem: parsed ? undefined : 'This computer runs an older Ambio. Update it, or restart it, to start conversations from this phone.',
+      }))
+    }, () => { /* kept from the last answer */ })
+    return () => { current = false }
+  }, [client, online, ceiling, hostId, report])
+
+  useEffect(() => {
+    if (!client || !online) return
+    let current = true
+    // An older computer has no preferences.get; the phone then remembers nothing between conversations.
+    client.request('preferences.get', {}).then(result => { if (current) report(hostId, state => ({ ...state, preferences: readPreferences(result) })) }, () => {})
+    return () => { current = false }
+  }, [client, online, round, hostId, report])
+
+  return null
+}
 
 export function ConnectionProvider({ children }: { children: ReactNode }) {
   const [platform, setPlatform] = useState<ClientPlatform>()
+  const [loading, setLoading] = useState(true)
   const [computers, setComputers] = useState<Computers>({ hosts: [] })
-  const paired = computers.hosts.find(item => item.host.id === computers.active) ?? computers.hosts[0]
-  // Every change is kept, so the next start uses the same computer.
+  const [states, setStates] = useState<Record<string, HostState>>({})
+  const [clients, setClients] = useState<Record<string, RemoteClient>>({})
+  const [rounds, setRounds] = useState<Record<string, number>>({})
+
+  useEffect(() => {
+    void (async () => {
+      setPlatform(await createPlatform())
+      setComputers(await readComputers())
+      setLoading(false)
+    })()
+  }, [])
+
+  // Every change is kept, so the next start knows the same computers.
   const update = useCallback((change: (current: Computers) => Computers) => {
     setComputers(current => {
       const next = change(current)
@@ -95,82 +207,17 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   const touch = useCallback((hostId: string, patch: Partial<Paired>) => update(current => ({
     ...current, hosts: current.hosts.map(item => (item.host.id === hostId ? { ...item, ...patch } : item)),
   })), [update])
-  const [loading, setLoading] = useState(true)
-  const [client, setClient] = useState<RemoteClient>()
-  const [status, setStatus] = useState<ConnectionStatus>({ kind: 'offline' })
-  const [agents, setAgents] = useState<AgentRouteView[]>([])
-  const [agentsProblem, setAgentsProblem] = useState<string>()
-  const [preferences, setPreferences] = useState<AgentPreferences>(EMPTY_PREFERENCES)
-  const [preferencesRound, setPreferencesRound] = useState(0)
-
-  useEffect(() => {
-    void (async () => {
-      const next = await createPlatform()
-      setPlatform(next)
-      setComputers(await readComputers())
-      setLoading(false)
-    })()
+  const report = useCallback((hostId: string, change: (state: HostState) => HostState) => {
+    setStates(current => ({ ...current, [hostId]: change(current[hostId] ?? EMPTY_HOST) }))
   }, [])
-
-  useEffect(() => {
-    if (!platform || !paired) return
-    const hostId = paired.host.id
-    const next = new RemoteClient(platform, paired)
-    let wasOnline = false
-    const off = next.onStatus(current => {
-      setStatus(current)
-      // Last seen: when it connected, and when it stopped being connected.
-      if (current.kind === 'online') { wasOnline = true; touch(hostId, { grants: current.grants, lastSeen: Date.now() }) }
-      else if (wasOnline) { wasOnline = false; touch(hostId, { lastSeen: Date.now() }) }
+  const opened = useCallback((hostId: string, client: RemoteClient | undefined) => {
+    setClients(current => {
+      const next = { ...current }
+      if (client) next[hostId] = client
+      else delete next[hostId]
+      return next
     })
-    next.connect()
-    setClient(next)
-    // Back in the foreground: check the connection now rather than at the next heartbeat.
-    const foreground = AppState.addEventListener('change', state => { if (state === 'active') next.probe() })
-    return () => {
-      foreground.remove(); off(); next.close(); setClient(undefined)
-      if (wasOnline) touch(hostId, { lastSeen: Date.now() })
-      // What one computer said is not another's.
-      setStatus({ kind: 'offline' }); setAgents([]); setAgentsProblem(undefined); setPreferences(EMPTY_PREFERENCES)
-    }
-  }, [platform, paired?.deviceId, paired?.host.id, touch])
-
-  // Asked again on every connection: the computer's agents, models and this phone's limit can change while away.
-  const online = status.kind === 'online'
-  const ceiling = status.kind === 'online' ? status.grants.ceiling : undefined
-  useEffect(() => {
-    if (!client || !online) return
-    let current = true
-    client.request('routes.list', {}).then(result => {
-      if (!current) return
-      const parsed = parseAgentRoutes(result)
-      setAgents(parsed ?? [])
-      setAgentsProblem(parsed ? undefined : 'Your computer runs an older Ambio. Update it, or restart it, to start conversations from this phone.')
-    }, () => { /* kept from the last answer */ })
-    return () => { current = false }
-  }, [client, online, ceiling])
-
-  useEffect(() => {
-    if (!client || !online) return
-    let current = true
-    // An older computer has no preferences.get; the phone then remembers nothing between conversations.
-    client.request('preferences.get', {}).then(result => { if (current) setPreferences(readPreferences(result)) }, () => {})
-    return () => { current = false }
-  }, [client, online, preferencesRound])
-  const refreshPreferences = useCallback(() => setPreferencesRound(round => round + 1), [])
-
-  const savePreferences = useCallback(async (patch: PreferencesPatch) => {
-    if (!client) throw new Error('Not connected to your computer.')
-    setPreferences(previous => ({
-      ...previous,
-      access: { ...previous.access, ...Object.fromEntries(Object.entries(patch.access ?? {}).filter(([, value]) => value)) } as AgentPreferences['access'],
-      models: { ...previous.models, ...Object.fromEntries(Object.entries(patch.models ?? {}).filter(([, value]) => value)) } as AgentPreferences['models'],
-      thinking: { ...previous.thinking, ...Object.fromEntries(Object.entries(patch.thinking ?? {}).filter(([, value]) => value)) } as AgentPreferences['thinking'],
-      ...(patch.lastClient ? { lastClient: patch.lastClient } : {}),
-    }))
-    const saved = await client.request('preferences.set', { patch })
-    setPreferences(readPreferences(saved))
-  }, [client])
+  }, [])
 
   const pair = useCallback(async (link: PairingLink) => {
     if (!platform) throw new Error('The app is still starting.')
@@ -179,32 +226,96 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
     update(current => ({ active: result.host.id, hosts: [...current.hosts.filter(item => item.host.id !== result.host.id), result] }))
   }, [platform, update])
 
-  const forget = useCallback(async () => {
-    const hostId = paired?.host.id
-    update(current => {
-      const hosts = current.hosts.filter(item => item.host.id !== hostId)
-      return { active: hosts[0]?.host.id, hosts }
+  const forget = useCallback((hostId: string) => update(current => {
+    const hosts = current.hosts.filter(item => item.host.id !== hostId)
+    return { active: current.active === hostId ? hosts[0]?.host.id : current.active, hosts }
+  }), [update])
+
+  const setActive = useCallback((hostId: string) => update(current => (current.active === hostId ? current : { ...current, active: hostId })), [update])
+
+  const savePreferences = useCallback(async (hostId: string, patch: PreferencesPatch) => {
+    const client = clients[hostId]
+    if (!client) throw new Error('Not connected to this computer.')
+    report(hostId, state => {
+      const previous = state.preferences
+      return {
+        ...state, preferences: {
+          ...previous,
+          access: { ...previous.access, ...Object.fromEntries(Object.entries(patch.access ?? {}).filter(([, value]) => value)) } as AgentPreferences['access'],
+          models: { ...previous.models, ...Object.fromEntries(Object.entries(patch.models ?? {}).filter(([, value]) => value)) } as AgentPreferences['models'],
+          thinking: { ...previous.thinking, ...Object.fromEntries(Object.entries(patch.thinking ?? {}).filter(([, value]) => value)) } as AgentPreferences['thinking'],
+          ...(patch.lastClient ? { lastClient: patch.lastClient } : {}),
+        },
+      }
     })
-  }, [paired?.host.id, update])
+    const saved = await client.request('preferences.set', { patch })
+    report(hostId, state => ({ ...state, preferences: readPreferences(saved) }))
+  }, [clients, report])
 
-  const switchTo = useCallback((hostId: string) => update(current => ({ ...current, active: hostId })), [update])
+  const refreshPreferences = useCallback((hostId: string) => setRounds(current => ({ ...current, [hostId]: (current[hostId] ?? 0) + 1 })), [])
 
-  const value = useMemo(() => ({ loading, paired, computers: computers.hosts, switchTo, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget }),
-    [loading, paired, computers.hosts, switchTo, status, client, agents, agentsProblem, preferences, savePreferences, refreshPreferences, pair, forget])
-  return <ConnectionContext.Provider value={value}>{children}</ConnectionContext.Provider>
+  const active = computers.hosts.some(item => item.host.id === computers.active) ? computers.active : computers.hosts[0]?.host.id
+  const hub = useMemo<Hub>(() => ({
+    loading, computers: computers.hosts, active, states, clients, setActive, pair, forget, savePreferences, refreshPreferences,
+  }), [loading, computers.hosts, active, states, clients, setActive, pair, forget, savePreferences, refreshPreferences])
+
+  return (
+    <HubContext.Provider value={hub}>
+      {platform && computers.hosts.map(paired => (
+        <HostLink key={`${paired.host.id}:${paired.deviceId}`} platform={platform} paired={paired} round={rounds[paired.host.id] ?? 0}
+          report={report} touch={touch} opened={opened} />
+      ))}
+      {children}
+    </HubContext.Provider>
+  )
 }
 
-export function useConnection(): Connection {
-  const value = useContext(ConnectionContext)
+function useHub(): Hub {
+  const value = useContext(HubContext)
   if (!value) throw new Error('useConnection outside ConnectionProvider')
   return value
 }
 
-export function useFeed(): FeedView {
-  const { client } = useConnection()
-  const [view, setView] = useState<FeedView>({ conversations: [], stale: true })
-  useEffect(() => client?.followFeed(setView), [client])
-  return view
+/** Every paired computer, with what each said last and its connection. */
+export function useComputers() {
+  const hub = useHub()
+  const computers = useMemo(() => hub.computers.map(paired => ({ paired, state: hub.states[paired.host.id] ?? EMPTY_HOST, client: hub.clients[paired.host.id] })), [hub.computers, hub.states, hub.clients])
+  return { loading: hub.loading, computers, active: hub.active, setActive: hub.setActive }
+}
+
+/** The connection to the computer in scope, else the one used last. */
+export function useConnection(): Connection {
+  const hub = useHub()
+  const scope = useContext(ScopeContext)
+  const hostId = scope && hub.computers.some(item => item.host.id === scope) ? scope : hub.active
+  const paired = hub.computers.find(item => item.host.id === hostId)
+  const state = (hostId && hub.states[hostId]) || EMPTY_HOST
+  const client = hostId ? hub.clients[hostId] : undefined
+  const savePreferences = useCallback((patch: PreferencesPatch) => (hostId ? hub.savePreferences(hostId, patch) : Promise.reject(new Error('Not connected to your computer.'))), [hub, hostId])
+  const refreshPreferences = useCallback(() => { if (hostId) hub.refreshPreferences(hostId) }, [hub, hostId])
+  const forget = useCallback(async () => { if (hostId) hub.forget(hostId) }, [hub, hostId])
+  return useMemo(() => ({
+    loading: hub.loading, paired, computers: hub.computers, switchTo: hub.setActive,
+    status: state.status, client, agents: state.agents, ...(state.agentsProblem ? { agentsProblem: state.agentsProblem } : {}), preferences: state.preferences,
+    savePreferences, refreshPreferences, pair: hub.pair, forget,
+  }), [hub.loading, paired, hub.computers, hub.setActive, state, client, savePreferences, refreshPreferences, hub.pair, forget])
+}
+
+/** The host id of the computer in scope, to carry into a screen it opens. */
+export function useHostParam(): { host: string } | Record<string, never> {
+  const { paired } = useConnection()
+  return paired ? { host: paired.host.id } : {}
+}
+
+/** Every computer's conversation feed, each with its host id. */
+export function useFeeds(): Array<{ hostId: string; view: FeedView }> {
+  const hub = useHub()
+  const [views, setViews] = useState<Record<string, FeedView>>({})
+  useEffect(() => {
+    const offs = Object.entries(hub.clients).map(([hostId, client]) => client.followFeed(view => setViews(current => ({ ...current, [hostId]: view }))))
+    return () => { for (const off of offs) off() }
+  }, [hub.clients])
+  return hub.computers.map(paired => ({ hostId: paired.host.id, view: views[paired.host.id] ?? { conversations: [], stale: true } }))
 }
 
 export function useConversation(workspaceId: string, conversationId: string): ConversationView {

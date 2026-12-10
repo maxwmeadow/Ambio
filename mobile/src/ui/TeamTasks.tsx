@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { router } from 'expo-router'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import { TEAM_TASK_WORDS, parseTeamState, teamTaskActive, type TeamTaskView } from '@shared/remote/teams.ts'
-import { useRead } from '../remote/connection'
+import { useHostParam, useRead } from '../remote/connection'
 import { type, usePalette } from './theme'
 
 /**
@@ -22,6 +22,7 @@ export function TeamTasks({ workspaceId, conversationId, ended, canStop, busy, o
   onStop: (task: TeamTaskView) => void
 }) {
   const palette = usePalette()
+  const hostParam = useHostParam()
   const [tick, setTick] = useState(0)
   const read = useRead<unknown>('team.state', { workspaceId, conversationId }, `${workspaceId}:${conversationId}:${ended}:${tick}`)
   const team = read.data === undefined ? undefined : parseTeamState(read.data)
@@ -44,7 +45,7 @@ export function TeamTasks({ workspaceId, conversationId, ended, canStop, busy, o
           <View key={task.id} style={[styles.row, { borderColor: palette.line }]}>
             <Pressable accessibilityRole="button" disabled={!task.conversationId}
               accessibilityLabel={`${task.title}, ${task.role}${task.who ? `, ${task.who}` : ''}, ${word}. Open the task`}
-              onPress={() => task.conversationId && router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: task.conversationId } })}
+              onPress={() => task.conversationId && router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: task.conversationId } })}
               style={({ pressed }) => [styles.body, { opacity: pressed ? 0.6 : 1 }]}>
               <Text numberOfLines={1} style={[type.small, { color: palette.ink, fontWeight: '600' }]}>{task.title || task.role}</Text>
               <Text numberOfLines={1} style={[type.caption, { color: palette.muted }]}>{[task.role, task.who].filter(Boolean).join(', ')}</Text>

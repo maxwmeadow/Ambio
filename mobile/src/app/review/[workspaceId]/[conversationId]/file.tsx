@@ -2,7 +2,7 @@ import { Stack, useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, FlatList, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { DiffLine } from '@shared/lineDiff.ts'
 import type { ReviewFileDiff } from '@shared/remote/review.ts'
-import { useRead } from '../../../../remote/connection'
+import { ComputerScope, useRead } from '../../../../remote/connection'
 import { mono, type, usePalette, type Palette } from '../../../../ui/theme'
 
 type Row = { key: string; line?: DiffLine; gap?: boolean }
@@ -21,7 +21,7 @@ function Line({ line, palette }: { line: DiffLine; palette: Palette }) {
 }
 
 /** One file's change in a conversation, line by line, as the computer diffed it. */
-export default function FileDiff() {
+function FileDiffScreen() {
   const { conversationId, path, previousPath } = useLocalSearchParams<{ conversationId: string; path: string; previousPath?: string }>()
   const palette = usePalette()
   const { data, error } = useRead<ReviewFileDiff>('review.file', { conversationId, path, ...(previousPath ? { previousPath } : {}) }, `${conversationId}:${path}`)
@@ -69,3 +69,9 @@ const styles = StyleSheet.create({
   code: { fontFamily: mono, fontSize: 12, lineHeight: 18, paddingRight: 6 },
   gap: { fontFamily: mono, fontSize: 12, paddingVertical: 2, paddingLeft: 92 },
 })
+
+/** On the computer the route names (`host`), else the one used last. */
+export default function FileDiff() {
+  const { host } = useLocalSearchParams<{ host?: string }>()
+  return <ComputerScope hostId={host}><FileDiffScreen /></ComputerScope>
+}

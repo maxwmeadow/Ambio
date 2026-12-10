@@ -3,7 +3,8 @@ import { Redirect, router } from 'expo-router'
 import { ActivityIndicator, Image, Pressable, SectionList, StyleSheet, Text, View } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { inboxSections } from '@shared/remote/inbox.ts'
-import { useConnection, useFeed } from '../remote/connection'
+import { useComputers, useFeeds } from '../remote/connection'
+import type { ConversationSummary } from '@shared/remote/changes.ts'
 import { ConnectionBanner } from '../ui/ConnectionBanner'
 import { ConversationRow } from '../ui/ConversationRow'
 import { Icon } from '../ui/Icon'
@@ -21,34 +22,56 @@ function useMinuteClock() {
   return now
 }
 
+/** A project or conversation on one computer, keyed so two computers never clash. */
+const keyOf = (hostId: string, id: string) => `${hostId}/${id}`
+
 /**
- * The session inbox, scoped to the selected project or all paired projects.
+ * The session inbox: every paired computer's conversations together (plan
+ * §5.2), scoped to the selected project or all of them. With several
+ * computers each project says which one it is on.
  */
 export default function Home() {
-  const { loading, paired, status } = useConnection()
-  const feed = useFeed()
+  const { loading, computers, active } = useComputers()
+  const feeds = useFeeds()
+  const several = computers.length > 1
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const now = useMinuteClock()
   const [projectId, setProjectId] = useState('')
   const [pickingProject, setPickingProject] = useState(false)
-  const projects = useMemo(() => paired?.grants.projects ?? [], [paired?.grants.projects])
+  // Each computer's projects and conversations, keyed by computer; where each really lives.
+  const places = useMemo(() => new Map(computers.flatMap(({ paired }) => paired.grants.projects.map(item => [keyOf(paired.host.id, item.id), {
+    hostId: paired.host.id, workspaceId: item.id, converse: paired.grants.converse,
+    name: several ? `${item.name} on ${paired.host.name}` : item.name,
+  }] as const))), [computers, several])
+  const projects = useMemo(() => [...places].map(([id, place]) => ({ id, name: place.name })), [places])
   const names = useMemo(() => new Map(projects.map(item => [item.id, item.name])), [projects])
+  const conversations = useMemo(() => feeds.flatMap(({ hostId, view }) => view.conversations.map((summary): ConversationSummary & { hostId: string; ownId: string } => ({
+    ...summary, id: keyOf(hostId, summary.id), workspaceId: keyOf(hostId, summary.workspaceId), hostId, ownId: summary.id,
+  }))), [feeds])
   const project = projects.find(item => item.id === projectId)
   const scopedId = project?.id
   const sections = useMemo(() => {
     const scoped = scopedId ? projects.filter(item => item.id === scopedId) : projects
-    return inboxSections(feed.conversations, scoped).map(section => ({ ...section, data: section.conversations }))
-  }, [feed.conversations, projects, scopedId])
+    return inboxSections(conversations, scoped).map(section => ({ ...section, data: section.conversations as typeof conversations }))
+  }, [conversations, projects, scopedId])
 
   if (loading) return <View style={[styles.center, { backgroundColor: palette.background }]}><ActivityIndicator color={palette.accent} /></View>
-  if (!paired) return <Redirect href="/pair" />
-  const canStart = paired.grants.converse && projects.length > 0
+  if (!computers.length) return <Redirect href="/pair" />
+  const startable = [...places].filter(([, place]) => place.converse)
+  const canStart = startable.length > 0
   const projectOptions: PickerOption<string>[] = [
     { value: '', label: 'All projects', icon: 'folders' },
     ...projects.map(item => ({ value: item.id, label: item.name, icon: 'folder' as const })),
   ]
-  const start = (workspaceId?: string) => router.push(workspaceId ? { pathname: '/new', params: { workspaceId } } : '/new')
+  // A project's own computer; else the computer used last, if it may start conversations, else the first that may.
+  const start = (key?: string) => {
+    const place = key ? places.get(key) : undefined
+    const hostId = place?.hostId ?? (startable.some(([, item]) => item.hostId === active) ? active : startable[0]?.[1].hostId)
+    router.push({ pathname: '/new', params: { ...(hostId ? { host: hostId } : {}), ...(place ? { workspaceId: place.workspaceId } : {}) } })
+  }
+  const stale = feeds.every(feed => feed.view.stale)
+  const first = computers[0]!
 
   return (
     <View style={[styles.screen, { backgroundColor: palette.background }]}>
@@ -70,8 +93,13 @@ export default function Home() {
                 <Text style={[styles.newLabel, { color: palette.onAccent }]}>New</Text>
               </Pressable>}
             </View>
-            <MachineStatus name={paired.host.name} status={status} onPress={() => router.push('/machine')} />
-            <ConnectionBanner status={status} stale={feed.stale} />
+            <View style={styles.machines}>
+              {computers.map(({ paired, state }) => (
+                <MachineStatus key={paired.host.id} name={paired.host.name} status={state.status} onPress={() => router.push({ pathname: '/machine', params: { host: paired.host.id } })} />
+              ))}
+            </View>
+            {/* With several computers each one's chip says how it stands. */}
+            {!several && <ConnectionBanner status={first.state.status} stale={stale} />}
             {!!projects.length && (
               <Pressable accessibilityRole={projects.length > 1 ? 'button' : undefined}
                 accessibilityLabel={projects.length > 1 ? `Switch project, ${project?.name ?? 'All projects'}` : undefined}
@@ -113,7 +141,7 @@ export default function Home() {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         renderItem={({ item, section }) => (
           <ConversationRow summary={item} project={section.workspaceId ? undefined : names.get(item.workspaceId)} now={now}
-            onPress={() => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId: item.workspaceId, conversationId: item.id } })} />
+            onPress={() => router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { host: item.hostId, workspaceId: places.get(item.workspaceId)?.workspaceId ?? '', conversationId: item.ownId } })} />
         )}
       />
       <Picker title="Projects" open={pickingProject} value={scopedId ?? ''} options={projectOptions} searchLabel="Search projects"
@@ -137,6 +165,7 @@ const styles = StyleSheet.create({
   projectIcon: { width: 45, height: 45, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   projectText: { flex: 1, gap: 3 },
   kicker: { fontSize: 12, fontWeight: '600' },
+  machines: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   section: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingTop: 20, paddingBottom: 8, paddingHorizontal: 2, minHeight: 53 },
   count: { minWidth: 24, minHeight: 24, borderRadius: 12, paddingHorizontal: 5, justifyContent: 'center', alignItems: 'center' },
   separator: { height: 6 },

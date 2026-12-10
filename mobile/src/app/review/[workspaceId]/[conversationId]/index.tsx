@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { router, useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native'
 import type { ReviewClaim, ReviewFile, ReviewView } from '@shared/remote/review.ts'
-import { useRead } from '../../../../remote/connection'
+import { ComputerScope, useHostParam, useRead } from '../../../../remote/connection'
 import { mono, type, usePalette } from '../../../../ui/theme'
 
 const STATUS: Record<ReviewFile['status'], string> = { added: 'Added', modified: 'Changed', deleted: 'Deleted', renamed: 'Renamed' }
@@ -58,7 +58,8 @@ function FileRow({ file, onPress }: { file: ReviewFile; onPress: () => void }) {
  * A conversation's work, judged from the phone (plan §5.3): what changed in
  * the architecture first, then the agent's own account, then the files.
  */
-export default function Review() {
+function ReviewScreen() {
+  const hostParam = useHostParam()
   const { workspaceId, conversationId } = useLocalSearchParams<{ workspaceId: string; conversationId: string }>()
   const palette = usePalette()
   const { data, error, loading, reload } = useRead<ReviewView>('review.open', { conversationId }, conversationId)
@@ -93,7 +94,7 @@ export default function Review() {
             {data.files.map(file => (
               <FileRow key={file.path} file={file} onPress={() => router.push({
                 pathname: '/review/[workspaceId]/[conversationId]/file',
-                params: { workspaceId, conversationId, path: file.path, ...(file.previousPath ? { previousPath: file.previousPath } : {}) },
+                params: { ...hostParam, workspaceId, conversationId, path: file.path, ...(file.previousPath ? { previousPath: file.previousPath } : {}) },
               })} />
             ))}
           </View>
@@ -112,3 +113,9 @@ const styles = StyleSheet.create({
   file: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   fileName: { flex: 1, gap: 1 },
 })
+
+/** On the computer the route names (`host`), else the one used last. */
+export default function Review() {
+  const { host } = useLocalSearchParams<{ host?: string }>()
+  return <ComputerScope hostId={host}><ReviewScreen /></ComputerScope>
+}

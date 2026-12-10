@@ -9,7 +9,7 @@ import type { ResumeEntry } from '@shared/agentResume.ts'
 import { accessNote, choiceFor, rememberedPatch, startingAgent, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { TurnState } from '@shared/remote/projection.ts'
 import { useDraftAttachments } from '../remote/attachments'
-import { useConnection, useConversation, useRead, useRequest } from '../remote/connection'
+import { useComputers, useConnection, useConversation, useHostParam, useRead, useRequest } from '../remote/connection'
 import { AttentionCard } from './AttentionCard'
 import { ChangesCard } from './ChangesCard'
 import { Composer } from './Composer'
@@ -63,6 +63,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const { paired, status, agents, agentsProblem, preferences, savePreferences, refreshPreferences } = useConnection()
   const { state, stale } = useConversation(initialWorkspace ?? '', conversationId ?? '')
   const { run, busy, error } = useRequest()
+  const hostParam = useHostParam()
   const palette = usePalette()
   const insets = useSafeAreaInsets()
   const scroll = useRef<ScrollViewInstance>(null)
@@ -75,7 +76,21 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   const isNew = !conversationId
   const requestedProject = draftProject ?? projects[0]?.id
   const workspaceId = isNew ? projects.find(item => item.id === requestedProject)?.id ?? '' : initialWorkspace ?? ''
-  const canPickProject = projects.length > 1 || (!workspaceId && projects.length === 1)
+  // A new conversation may start in any computer's project; choosing one elsewhere moves the screen to that computer.
+  const { computers, setActive } = useComputers()
+  const elsewhere = computers.filter(item => item.paired.host.id !== paired?.host.id && item.paired.grants.converse)
+  const projectOptions = [paired, ...elsewhere.map(item => item.paired)].flatMap(computer => computer ? computer.grants.projects.map(item => ({
+    value: `${computer.host.id}/${item.id}`, label: item.name, icon: 'folder' as const,
+    ...(elsewhere.length ? { detail: computer.host.name } : {}),
+  })) : [])
+  const canPickProject = projectOptions.length > 1 || (!workspaceId && projectOptions.length === 1)
+  const chooseProject = (value: string) => {
+    const at = value.indexOf('/')
+    const hostId = value.slice(0, at)
+    const id = value.slice(at + 1)
+    if (hostId === paired?.host.id) setDraftProject(id)
+    else router.setParams({ host: hostId, workspaceId: id })
+  }
   const turns = state?.turns ?? []
   const last = turns.at(-1)
   const client = isNew ? startingAgent(agents, preferences, draftClient)?.client : state?.summary.client
@@ -104,17 +119,17 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     opens: (relPath: string) => changed.some(file => file.path === relPath),
     open: ({ relPath }: { relPath: string }) => {
       const file = changed.find(item => item.path === relPath)
-      router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
+      router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId, path: relPath, ...(file?.previousPath ? { previousPath: file.previousPath } : {}) } })
     },
   } : undefined, [changed, conversationId, workspaceId])
   // A conversation that ran out of usage, and when Ambio continues it.
   const waiting = useRead<ResumeEntry[]>('resume.list', {}, `${conversationId}:${ended}`, !isNew)
   const resume = waiting.data?.find(entry => entry.threadId === conversationId)
   const resumeAct = async (op: 'resume.now' | 'resume.cancel') => { if (resume && await run(op, { id: resume.id })) waiting.reload() }
-  const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: conversationId! } })
+  const openReview = () => router.push({ pathname: '/review/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: conversationId! } })
   const switchAgent = (next: string) => {
     if (isNew) { setDraftClient(next); return }
-    router.push({ pathname: '/new', params: { workspaceId, client: next } })
+    router.push({ pathname: '/new', params: { ...hostParam, workspaceId, client: next } })
   }
 
   const send = async (sending: TurnChoice) => {
@@ -133,7 +148,9 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
     change({ plan: false })
     if (isNew) {
       void savePreferences({ lastClient: sending.client }).catch(() => {})
-      router.replace({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: result.conversationId } })
+      // The next new conversation starts on this computer too.
+      if (paired) setActive(paired.host.id)
+      router.replace({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { ...hostParam, workspaceId, conversationId: result.conversationId } })
     }
   }
 
@@ -166,7 +183,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
   }, [remote, online, isNew, conversationId, endedAt])
 
   const title = isNew ? 'New conversation' : state?.summary.title ?? 'New conversation'
-  const subtitle = isNew ? host : [project, agent?.label].filter(Boolean).join(' with ')
+  const where = [project, agent?.label].filter(Boolean).join(' with ')
+  const subtitle = isNew ? host : computers.length > 1 ? `${where} on ${host}` : where
 
   return (
     <KeyboardAvoidingView style={[styles.screen, { backgroundColor: palette.background }]} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
@@ -176,7 +194,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
           <Stack.Toolbar.Menu icon="ellipsis" accessibilityLabel="Conversation actions">
             <Stack.Toolbar.MenuAction icon="doc.text.magnifyingglass" disabled={!ended} onPress={openReview}>Review changes</Stack.Toolbar.MenuAction>
             {canConverse && <Stack.Toolbar.MenuAction icon="pencil" disabled={!online} onPress={() => setRenaming(true)}>Rename</Stack.Toolbar.MenuAction>}
-            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
+            <Stack.Toolbar.MenuAction icon="square.and.pencil" onPress={() => router.push({ pathname: '/new', params: { ...hostParam, workspaceId } })}>New conversation</Stack.Toolbar.MenuAction>
           </Stack.Toolbar.Menu>
         </Stack.Toolbar>
       )}
@@ -219,7 +237,7 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
           )}
           {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
-            onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
+            onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { ...hostParam, workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}
           {state.attention.filter(item => item.kind === 'permission' || item.kind === 'question').map(attention => (
             <AttentionCard key={attention.id} attention={attention} busy={busy} canAnswer={!!paired?.grants.approve && online}
               onDecide={allow => { void run('decide', { conversationId, attentionId: attention.id, allow, ...(attention.requestHash ? { requestHash: attention.requestHash } : {}) }) }}
@@ -249,9 +267,8 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
       </View>
       {!isNew && <RenameSheet open={renaming} title={state?.summary.title ?? ''} busy={busy} onClose={() => setRenaming(false)}
         onRename={async name => { if (await run('conversation.rename', { conversationId, title: name })) setRenaming(false) }} />}
-      {isNew && <Picker title="Choose a project" open={pickingProject} value={workspaceId} searchLabel="Search projects"
-        options={projects.map(item => ({ value: item.id, label: item.name, icon: 'folder' }))}
-        onChoose={setDraftProject} onClose={() => setPickingProject(false)} />}
+      {isNew && <Picker title="Choose a project" open={pickingProject} value={`${paired?.host.id}/${workspaceId}`} searchLabel="Search projects"
+        options={projectOptions} onChoose={chooseProject} onClose={() => setPickingProject(false)} />}
     </KeyboardAvoidingView>
   )
 }
