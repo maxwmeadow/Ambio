@@ -2,7 +2,8 @@
 // through wrangler): a real gateway links out to it and a phone pairs, works,
 // sees the computer go and come back, all through the Durable Object.
 // Run: npm run test:cloudflare (in relay/). Not in the main suite: it needs
-// relay/'s own dependencies.
+// relay/'s own dependencies. RELAY_URL=wss://… runs it against a deployed
+// relay instead.
 import assert from 'node:assert/strict'
 import { createHmac, createPublicKey, generateKeyPairSync, randomUUID, sign, verify } from 'node:crypto'
 import fs from 'node:fs'
@@ -50,10 +51,13 @@ async function waitFor(check, what, ms = 10_000) {
 }
 
 test('a phone reaches the computer through the Cloudflare relay alone', { timeout: 120_000 }, async t => {
-  const worker = await unstable_startWorker({ config: path.join(here, '..', '..', 'wrangler.jsonc'), dev: { server: { port: 0 }, inspector: false, persist: false } })
-  t.after(() => worker.dispose())
-  const relayUrl = (await worker.url).origin.replace(/^http/, 'ws')
-  assert.equal(await (await fetch(`${(await worker.url).origin}/health`)).text(), 'ok')
+  let relayUrl = process.env.RELAY_URL?.replace(/\/+$/, '')
+  if (!relayUrl) {
+    const worker = await unstable_startWorker({ config: path.join(here, '..', '..', 'wrangler.jsonc'), dev: { server: { port: 0 }, inspector: false, persist: false } })
+    t.after(() => worker.dispose())
+    relayUrl = (await worker.url).origin.replace(/^http/, 'ws')
+  }
+  assert.equal(await (await fetch(`${relayUrl.replace(/^ws/, 'http')}/health`)).text(), 'ok')
 
   const store = new HostStore(':memory:')
   const service = new ConversationService(store)
