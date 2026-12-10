@@ -20,6 +20,7 @@ test('what waits on the person comes first, then each project, newest first, an 
 test('a conversation says how it stands in a word or two', () => {
   assert.deepEqual(standing(summary('a', { status: 'running', waiting: 1 })), { tone: 'attention', label: 'Needs you' })
   assert.deepEqual(standing(summary('a', { status: 'running', waiting: 2 })), { tone: 'attention', label: '2 requests' })
+  assert.deepEqual(standing(summary('a', { status: 'running', teamWaiting: 1 })), { tone: 'attention', label: 'A task needs you' })
   assert.deepEqual(standing(summary('a', { status: 'running' })), { tone: 'working', label: 'Working' })
   assert.deepEqual(standing(summary('a', { lastOutcome: 'launch-failed' })), { tone: 'failed', label: "Didn't start" })
   assert.deepEqual(standing(summary('a', { lastOutcome: 'completed' })), { tone: 'quiet', label: 'Finished' })

@@ -69,6 +69,8 @@ export interface ComputerReads {
     /** The team a conversation (by its desktop id) leads. */
     session(workspaceId: string, conversationId: string): TeamStateView | undefined
     stop(sessionId: string, taskId: string): Promise<unknown>
+    /** Every lead conversation in a project, with its tasks' conversations (desktop ids). */
+    leads(workspaceId: string): Array<{ conversationId: string; tasks: string[] }>
   }
 }
 
@@ -225,7 +227,15 @@ export class RemoteCommands {
         case 'team.state': {
           const workspaceId = text(input.workspaceId, 'workspaceId')
           const conversationId = text(input.conversationId, 'conversationId')
-          return this.read(principal, operation, workspaceId, () => this.computer.teams?.session(workspaceId, conversationId) ?? null)
+          return this.read(principal, operation, workspaceId, () => {
+            const session = this.computer.teams?.session(workspaceId, conversationId)
+            if (!session) return null
+            // What each task waits on, as its own conversation says.
+            return { ...session, tasks: session.tasks.map(task => {
+              const waiting = task.conversationId ? this.service.store.summary(task.conversationId)?.waiting ?? 0 : 0
+              return waiting ? { ...task, waiting } : task
+            }) }
+          })
         }
         case 'team.stop': {
           const teams = this.computer.teams
@@ -475,11 +485,27 @@ export class RemoteCommands {
     const reader = ownerOf(principal)
     const seen = this.service.store.seen(reader)
     const floor = principal.kind === 'device' ? this.service.store.devicePairedAt(principal.deviceId) ?? 0 : 0
+    const leads = new Map<string, Map<string, string[]>>()
+    const tasksOf = (summary: ConversationSummary) => {
+      if (!this.computer.teams) return []
+      let ofProject = leads.get(summary.workspaceId)
+      if (!ofProject) {
+        ofProject = new Map(this.computer.teams.leads(summary.workspaceId).map(lead => [lead.conversationId, lead.tasks]))
+        leads.set(summary.workspaceId, ofProject)
+      }
+      return ofProject.get(summary.id) ?? []
+    }
     return summaries.map(summary => {
       const ended = summary.lastEndedAt
       const unread = !!ended && summary.status === 'idle' && ended > Math.max(floor, seen.get(summary.id) ?? 0)
-      return unread ? { ...summary, unread } : summary
+      const teamWaiting = tasksOf(summary).reduce((sum, task) => sum + (this.service.store.summary(task)?.waiting ?? 0), 0)
+      return unread || teamWaiting ? { ...summary, ...(unread ? { unread } : {}), ...(teamWaiting ? { teamWaiting } : {}) } : summary
     })
+  }
+
+  /** The lead conversation a team task's conversation belongs to, if any. */
+  teamLeadOf(workspaceId: string, conversationId: string): string | undefined {
+    return this.computer.teams?.leads(workspaceId).find(lead => lead.tasks.includes(conversationId))?.conversationId
   }
 
   /** A send as a client asks for it: the uploads it names resolved, the command's path added, what the route can do decided. */

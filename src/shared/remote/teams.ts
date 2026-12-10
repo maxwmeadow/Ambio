@@ -18,6 +18,8 @@ export interface TeamTaskView {
   conversationId?: string
   /** What it reported when it ended. */
   summary?: string
+  /** Approvals and questions waiting in its conversation. */
+  waiting?: number
 }
 
 export interface TeamStateView {
@@ -47,6 +49,7 @@ export function parseTeamState(value: unknown): TeamStateView | null {
       id: task.id, title: task.title, role: task.role, who: task.who, state: task.state as TeamTaskState,
       ...(words(task.conversationId) ? { conversationId: task.conversationId } : {}),
       ...(words(task.summary) ? { summary: task.summary } : {}),
+      ...(typeof task.waiting === 'number' && task.waiting > 0 ? { waiting: task.waiting } : {}),
     }]
   })
   return { sessionId: value.sessionId, name: value.name, lead: value.lead, tasks }

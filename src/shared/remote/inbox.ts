@@ -12,6 +12,9 @@ export type Standing = { tone: 'attention' | 'working' | 'quiet' | 'failed'; lab
 export function standing(summary: ConversationSummary): Standing {
   const waiting = summary.waiting ?? 0
   if (waiting > 0) return { tone: 'attention', label: waiting === 1 ? 'Needs you' : `${waiting} requests` }
+  // A team's task asks: the lead says so, and the task itself is the one under Needs you.
+  const tasks = summary.teamWaiting ?? 0
+  if (tasks > 0) return { tone: 'attention', label: tasks === 1 ? 'A task needs you' : `Tasks need you (${tasks})` }
   switch (summary.status) {
     case 'starting': return { tone: 'working', label: 'Starting' }
     case 'running': return { tone: 'working', label: 'Working' }

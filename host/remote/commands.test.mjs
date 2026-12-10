@@ -315,8 +315,9 @@ test('a phone starts a team within its limit, sent to the lead with each member 
     list: () => [team],
     session: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'lead-thread' ? session : undefined),
     stop: async (sessionId, taskId) => { stopped.push([sessionId, taskId]) },
+    leads: workspaceId => (workspaceId === 'ws1' ? [{ conversationId: 'lead-thread', tasks: [session.tasks[0].conversationId] }] : []),
   }
-  const { remote, store, current } = setup(t, undefined, { teams })
+  const { remote, store, service, current } = setup(t, undefined, { teams })
 
   // Codex runs commands even when it asks, beyond an edits limit: the team is not offered, nor started.
   assert.equal((await remote.run(phone, 'r1', 'routes.list', {})).result.some(view => view.client === 'team:t1'), false)
@@ -343,4 +344,17 @@ test('a phone starts a team within its limit, sent to the lead with each member 
   assert.equal((await remote.run(phone, 'r9', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'nope' })).error.code, 'not-found')
   assert.equal((await remote.run(phone, 'r10', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'task-1' })).ok, true)
   assert.deepEqual(stopped, [['team-1', 'task-1']])
+
+  // A task asks: its row and its lead say so; the task's own conversation is the one that needs you.
+  const lead = sent.result.conversationId
+  const child = (await remote.run(phone, 'r11', 'send', { workspaceId: 'ws1', text: 'Task', client: 'claude-code', access: 'edits' })).result.conversationId
+  session.tasks[0].conversationId = child
+  teams.session = (workspaceId, conversationId) => (conversationId === lead ? session : undefined)
+  teams.leads = () => [{ conversationId: lead, tasks: [child] }]
+  service.report({ kind: 'engine.attention', conversationId: child, attention: { id: 'p1', kind: 'permission', workspaceId: 'ws1', title: 'Run tests', askedAt: 1 } })
+  assert.equal((await remote.run(phone, 'r12', 'team.state', { workspaceId: 'ws1', conversationId: lead })).result.tasks[0].waiting, 1)
+  const [leadRow, childRow] = remote.withUnread(phone, [store.summary(lead), store.summary(child)])
+  assert.equal(leadRow.teamWaiting, 1)
+  assert.equal(childRow.teamWaiting, undefined)
+  assert.equal(remote.teamLeadOf('ws1', child), lead)
 })

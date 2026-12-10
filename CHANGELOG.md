@@ -14,7 +14,8 @@ in the app as "What's New" after updating, so write it for users.
   Your words appear in the draft as you talk, transcribed on the iPhone itself, and
   nothing is sent until you tap Send.
 - The iPhone app can start a conversation with a team and follow its tasks: who
-  does each, how it stands, open it, or stop it.
+  does each, how it stands, open it, or stop it. A task waiting on you says so,
+  on its row and on the team's conversation in the list.
 - The iPhone app can be paired with several computers: switch between them on the
   Computer screen, which shows when each was last connected.
 - The iPhone app can start and continue Ambio chat conversations, choosing the

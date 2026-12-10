@@ -8,8 +8,9 @@ import { type, usePalette } from './theme'
 /**
  * The tasks a team conversation's lead handed out (docs/AGENT_TEAMS_PLAN.md
  * §8), one quiet row each: what it is, who does it, how it stands. A row
- * opens the task's own conversation; a task under way can be stopped. Asked
- * again every few seconds while a task works, and when a lead turn ends.
+ * opens the task's own conversation, where a request it waits on is answered;
+ * a task under way can be stopped. Asked again every few seconds while a task
+ * works, and when a lead turn ends.
  */
 export function TeamTasks({ workspaceId, conversationId, ended, canStop, busy, onStop }: {
   workspaceId: string
@@ -36,17 +37,19 @@ export function TeamTasks({ workspaceId, conversationId, ended, canStop, busy, o
       <Text style={[type.caption, { color: palette.muted }]}>{team.name}</Text>
       {team.tasks.map(task => {
         const running = teamTaskActive(task.state)
-        const tone = task.state === 'failed' ? palette.danger : task.state === 'waiting-reset' ? palette.warning : running ? palette.accent : palette.muted
+        const asks = (task.waiting ?? 0) > 0
+        const word = asks ? 'Needs you' : TEAM_TASK_WORDS[task.state]
+        const tone = asks ? palette.warning : task.state === 'failed' ? palette.danger : task.state === 'waiting-reset' ? palette.warning : running ? palette.accent : palette.muted
         return (
           <View key={task.id} style={[styles.row, { borderColor: palette.line }]}>
             <Pressable accessibilityRole="button" disabled={!task.conversationId}
-              accessibilityLabel={`${task.title}, ${task.role}${task.who ? `, ${task.who}` : ''}, ${TEAM_TASK_WORDS[task.state]}. Open the task`}
+              accessibilityLabel={`${task.title}, ${task.role}${task.who ? `, ${task.who}` : ''}, ${word}. Open the task`}
               onPress={() => task.conversationId && router.push({ pathname: '/conversation/[workspaceId]/[conversationId]', params: { workspaceId, conversationId: task.conversationId } })}
               style={({ pressed }) => [styles.body, { opacity: pressed ? 0.6 : 1 }]}>
               <Text numberOfLines={1} style={[type.small, { color: palette.ink, fontWeight: '600' }]}>{task.title || task.role}</Text>
               <Text numberOfLines={1} style={[type.caption, { color: palette.muted }]}>{[task.role, task.who].filter(Boolean).join(', ')}</Text>
             </Pressable>
-            <Text style={[type.caption, { color: tone }]}>{TEAM_TASK_WORDS[task.state]}</Text>
+            <Text style={[type.caption, { color: tone, fontWeight: asks ? '600' : '400' }]}>{word}</Text>
             {running && canStop && (
               <Pressable accessibilityRole="button" accessibilityLabel={`Stop ${task.title || task.role}`} disabled={busy} hitSlop={8} onPress={() => onStop(task)}>
                 <Text style={[type.small, { color: busy ? palette.muted : palette.danger, fontWeight: '600' }]}>Stop</Text>

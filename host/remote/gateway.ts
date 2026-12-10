@@ -320,6 +320,14 @@ export class RemoteGateway {
       const summary = this.options.service.store.summary(conversationId)
       if (!summary) continue
       const touchesSummary = list.some(change => change.change.kind === 'conversation.created' || change.change.kind === 'conversation.updated')
+      let lead: ConversationSummary | null | undefined
+      const lead_ = (of: ConversationSummary) => {
+        if (lead === undefined) {
+          const id = this.options.commands.teamLeadOf(of.workspaceId, of.id)
+          lead = (id && this.options.service.store.summary(id)) || null
+        }
+        return lead
+      }
       for (const connection of this.connections) {
         if (!connection.deviceId) continue
         const device = this.options.devices.active(connection.deviceId)
@@ -332,7 +340,12 @@ export class RemoteGateway {
         const sub = connection.subscriptions.get(`conversation:${conversationId}`)
         if (sub) for (const change of list) this.send(connection, { t: 'change', stream: sub.stream, rev: change.rev, change })
         const feed = connection.subscriptions.get('feed')
-        if (feed && touchesSummary) this.sendFeed(connection, feed, summary)
+        if (feed && touchesSummary) {
+          this.sendFeed(connection, feed, summary)
+          // A team task's requests show on its lead too.
+          const lead = lead_(summary)
+          if (lead) this.sendFeed(connection, feed, lead)
+        }
       }
     }
   }

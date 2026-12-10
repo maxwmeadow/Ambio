@@ -2813,6 +2813,10 @@ function setupIPC(): void {
         }
       },
       stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
+      leads: workspaceId => (teamEngine?.snapshot(workspaceId) ?? []).map(session => ({
+        conversationId: session.lead.threadId,
+        tasks: session.tasks.flatMap(task => task.attempts.map(attempt => attempt.threadId).filter(Boolean)),
+      })),
     },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },

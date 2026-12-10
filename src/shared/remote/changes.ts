@@ -116,6 +116,8 @@ export interface ConversationSummary {
   unread?: boolean
   /** Permission requests and questions waiting on a person. */
   waiting?: number
+  /** For a team's lead: those waiting in its tasks' own conversations (docs/AGENT_TEAMS_PLAN.md §7.1). */
+  teamWaiting?: number
   /** Messages waiting for the turn under way to end, oldest first (the host sends them). */
   queued?: QueuedMessage[]
   createdAt: number

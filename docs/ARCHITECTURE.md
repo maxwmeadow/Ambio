@@ -781,7 +781,9 @@ turn as the sender's. Teams come to devices as choices in `routes.list`
 limit at the person's level for it); `RemoteCommands.teamCommand` sends a team
 choice to its lead with `team` and `teamAccess`, which main binds as it does the
 desktop's, and `team.state` / `team.stop` read the team engine's session for a
-lead conversation. Removing a device
+lead conversation. A lead's summary carries `teamWaiting`, the requests waiting in
+its tasks' conversations, and the gateway resends it when a task's summary
+changes. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.
