@@ -26,7 +26,7 @@ import { tailscaleAddresses } from './remote/tailscale.ts'
 import { HostStore } from './store/hostStore.ts'
 import { AgentPreferenceStore } from './preferences/agentPreferences.ts'
 
-export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads'> {
+export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<ComputerReads, 'archd' | 'uploads' | 'chat'> {
   /** Where a project's attachments are kept (electron/attachments.ts); without it, phones cannot attach files. */
   attachmentsDirectory?: (workspaceId: string) => string
   /** Holds host.sqlite. */
@@ -83,7 +83,7 @@ export class HostRuntime {
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)
     this.preferences = new AgentPreferenceStore(this.store)
-    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}) }, this.preferences)
+    this.commands = new RemoteCommands(this.service, this.audit, this.devices.grantsFor, { models: options.models, history: options.history, archd: options.archd, ...(options.available ? { available: options.available } : {}), ...(options.attachmentsDirectory ? { uploads: new AttachmentUploads(options.attachmentsDirectory) } : {}), ...(options.rename ? { rename: options.rename } : {}), ...(options.commands ? { commands: options.commands } : {}), ...(options.usage ? { usage: options.usage } : {}), ...(options.resume ? { resume: options.resume } : {}), ...(this.chat ? { chat: this.chat } : {}) }, this.preferences)
   }
 
   /**

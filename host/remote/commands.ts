@@ -11,7 +11,7 @@ import type { ConversationService } from '../conversations/conversationService.t
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
 import { effectiveCapability, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
-import { AGENT_ACCESS, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
+import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
 import type { ArchdCall } from '../engines/deliveryEngine.ts'
@@ -20,6 +20,9 @@ import type { AgentPreferenceStore } from '../preferences/agentPreferences.ts'
 import { parsePreferencesPatch } from '../../src/shared/remote/preferences.ts'
 import { parseChunk, UploadProblem, type AttachmentUploads } from './uploads.ts'
 import { FileReferences } from './fileReferences.ts'
+import type { ChatEngine } from '../engines/chatEngine.ts'
+import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
+import { createHash } from 'node:crypto'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
@@ -53,6 +56,8 @@ export interface ComputerReads {
   usage?: () => Promise<ClientUsage[]>
   /** Conversations waiting for their usage to reset (electron/resumeScheduler.ts). */
   resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
+  /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
+  chat?: Pick<ChatEngine, 'send'>
 }
 
 
@@ -68,6 +73,8 @@ export class RemoteCommands {
   /** The commands last listed per project and agent, so a send names one without its path. */
   private readonly listed = new Map<string, AgentCommand[]>()
   private readonly files: FileReferences | undefined
+  /** Ambio chat sends under way or answered, by principal and request, so a repeat gets the same answer. */
+  private readonly chatSends = new Map<string, Promise<RemoteResult>>()
 
   constructor(service: ConversationService, audit: AuditLog, grantsFor: (principal: Principal) => DeviceGrants | undefined, computer: ComputerReads = {}, preferences?: AgentPreferenceStore) {
     this.service = service
@@ -243,6 +250,7 @@ export class RemoteCommands {
         }
         case 'send': {
           const command = this.sendCommand(principal, input as unknown as SendArgs)
+          if (command.client === CHAT_DELIVERY) return this.chatSend(principal, requestId, command)
           return this.command(principal, requestId, command, command.workspaceId, command.effective)
         }
         case 'steer': {
@@ -394,13 +402,78 @@ export class RemoteCommands {
   }
 
   /** Sends a queued message as the next turn, as `principal`, with what was kept for it. */
-  private sendQueued(principal: Principal, requestId: string, conversationId: string, queueId: string): RemoteResult {
+  private sendQueued(principal: Principal, requestId: string, conversationId: string, queueId: string): RemoteResult | Promise<RemoteResult> {
     const kept = this.service.store.meta(queueKey(queueId))
     if (!kept) return refused('not-found', 'This message can no longer be sent from the queue; write it again')
     const send = JSON.parse(kept) as Extract<HostCommand, { op: 'send' }>
+    if (send.client === CHAT_DELIVERY) {
+      // AgentChat sends it; the queue lets go of it once it went.
+      return this.chatSend(principal, requestId, { ...send, conversationId }).then(sent => {
+        if (sent.ok) {
+          this.service.execute(principal, `${requestId}:unqueue`, { op: 'unqueue', conversationId, queueId })
+          this.service.store.deleteMeta(queueKey(queueId))
+        }
+        return sent
+      })
+    }
     const sent = this.command(principal, requestId, { ...send, conversationId, fromQueue: queueId }, send.workspaceId, send.effective)
     if (sent.ok) this.service.store.deleteMeta(queueKey(queueId))
     return sent
+  }
+
+  /**
+   * A message into Ambio chat: authorized and audited like any send, then
+   * sent through the chat engine, which creates the conversation when it is
+   * new and ingests the turn as the sender's. AgentChat's receipt, derived
+   * from the request, keeps a repeat from sending twice.
+   */
+  private chatSend(principal: Principal, requestId: string, send: Extract<HostCommand, { op: 'send' }>): Promise<RemoteResult> {
+    const key = JSON.stringify([ownerOf(principal), requestId])
+    const earlier = this.chatSends.get(key)
+    if (earlier) return earlier
+    const run = async (): Promise<RemoteResult> => {
+      const { workspaceId } = send
+      const allowed = authorize(principal, this.grantsFor(principal), 'send', workspaceId, send.effective)
+      if (!allowed.ok) {
+        this.record(principal, 'send', workspaceId, send.conversationId, undefined, 'refused', allowed.message)
+        return refused(allowed.code, allowed.message)
+      }
+      const chat = this.computer.chat
+      if (!chat) return refused('unavailable', 'Ambio chat is not available on this computer')
+      if (send.attachments?.length) return refused('invalid', 'Ambio chat takes no attachments from other devices yet')
+      if (send.conversationId) {
+        const summary = this.service.store.summary(send.conversationId)
+        if (!summary || summary.client !== CHAT_DELIVERY) return refused('not-found', 'No such Ambio chat conversation')
+        if (summary.status !== 'idle') return refused('conflict', 'A turn is already under way in this conversation')
+      }
+      // The connection: the chosen model's, else the first that offers one.
+      let choice = send.model ? chatRouteModelParts(send.model) : null
+      if (send.model && !choice) return refused('invalid', 'Choose a model from the list')
+      if (!choice && !send.conversationId) {
+        const first = (await this.computer.models?.(CHAT_DELIVERY).catch(() => []) ?? [])[0]
+        choice = first ? chatRouteModelParts(first.id) : null
+      }
+      try {
+        const { conversationId } = await chat.send(principal, {
+          workspaceId, text: send.text, requestId: receiptId(key),
+          ...(send.conversationId ? { conversationId: send.conversationId } : {}),
+          ...(choice ? { providerId: choice.providerId, ...(send.model ? { model: choice.model } : {}) } : {}),
+          ...(send.plan ? { plan: true } : {}), ...(send.thinking ? { thinking: send.thinking } : {}),
+        })
+        this.record(principal, 'send', workspaceId, conversationId, undefined, 'accepted')
+        return { ok: true, result: { conversationId } }
+      } catch (error) {
+        const message = error instanceof Error ? error.message : 'Ambio chat could not send this message'
+        this.record(principal, 'send', workspaceId, send.conversationId, undefined, 'rejected', message)
+        // A refused send may be sent again under the same request.
+        this.chatSends.delete(key)
+        return refused('conflict', message)
+      }
+    }
+    const result = run()
+    this.chatSends.set(key, result)
+    for (const old of this.chatSends.keys()) { if (this.chatSends.size <= 500) break; this.chatSends.delete(old) }
+    return result
   }
 
   /**
@@ -409,13 +482,13 @@ export class RemoteCommands {
    * finish holds the queue, as does a send the policy refuses; the person
    * sends or removes it.
    */
-  private dispatchQueued(conversationId: string) {
+  private async dispatchQueued(conversationId: string) {
     const summary = this.service.store.summary(conversationId)
     const first = summary?.queued?.[0]
     if (!summary || summary.status !== 'idle' || !first || first.held) return
     const hold = (why: string) => { this.service.execute({ kind: 'scheduler' }, `hold:${first.id}:${summary.updatedAt}`, { op: 'unqueue', conversationId, queueId: first.id, hold: why }) }
     if (summary.lastOutcome !== 'completed') return hold('The last turn did not finish, so this waits for you to send it')
-    const sent = this.sendQueued(first.by, `queue:${first.id}`, conversationId, first.id)
+    const sent = await this.sendQueued(first.by, `queue:${first.id}`, conversationId, first.id)
     if (!sent.ok) hold(sent.error.message)
   }
 
@@ -456,6 +529,12 @@ export class RemoteCommands {
 class InvalidInput extends Error {}
 
 const refused = (code: ErrorCode, message: string): RemoteResult => ({ ok: false, error: { code, message } })
+
+/** AgentChat's receipt for a request: a UUID-shaped digest, the same for the same request. */
+function receiptId(key: string): string {
+  const hex = createHash('sha256').update(key).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`
+}
 
 /** Where a queued message's turn is kept until it is sent. */
 const queueKey = (queueId: string) => `queue:${queueId}`

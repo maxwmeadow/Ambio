@@ -171,8 +171,8 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
       if (state && state.summary.status !== 'idle') return refuse('conflict', 'A turn is already under way in this conversation', 'conflict')
       if (command.fromQueue && !state?.summary.queued?.some(item => item.id === command.fromQueue)) return refuse('conflict', 'That message has left the queue', 'conflict')
       if (state && state.summary.client !== command.client) return refuse('invalid', 'A conversation continues with the agent it started with')
-      // Ambio chat sends through AgentChat, which the host does not drive yet (WORK.md `remote-chat-send`).
-      if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Continue Ambio chat conversations on the computer for now')
+      // Ambio chat sends through AgentChat: RemoteCommands hands it to the chat engine, never here.
+      if (command.client === CHAT_DELIVERY) return refuse('unavailable', 'Ambio chat sends through its own engine')
       const conversationId = state?.summary.id ?? ctx.newId('conv')
       // A conversation is named by its first turn, as archd names a thread by its first message.
       const turnId = state ? ctx.newId('turn') : conversationId

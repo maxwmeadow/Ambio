@@ -54,7 +54,7 @@ test('routes that cannot hold an agent to a lower level count as full access (pl
   assert.equal(effectiveCapability(CHAT_DELIVERY), 'read-only')
 })
 
-test('Ambio chat conversations start on the computer for now', () => {
-  assert.equal(startsRemotely(route(CHAT_DELIVERY)), false)
+test('a device may start Ambio chat conversations as well as agents', () => {
+  assert.equal(startsRemotely(route(CHAT_DELIVERY)), true)
   assert.equal(startsRemotely(route('claude-code')), true)
 })

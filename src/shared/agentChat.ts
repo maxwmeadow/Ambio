@@ -128,6 +128,32 @@ export function chatModelOptions(provider: Pick<ChatProvider, 'model' | 'models'
   })
 }
 
+/** Whether a connection can take a message: it has a key, or the service runs on this computer. */
+export function chatProviderUsable(provider: Pick<ChatProvider, 'hasKey' | 'baseUrl'>): boolean {
+  if (provider.hasKey) return true
+  try { return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(provider.baseUrl).hostname) } catch { return false }
+}
+
+/**
+ * A model as a remote client chooses it for Ambio chat: the connection and
+ * the model in one id, since a conversation stays on the connection it
+ * started on. Model ids may hold slashes, so the separator is "::".
+ */
+export const chatRouteModel = (providerId: string, model: string) => `${providerId}::${model}`
+
+export function chatRouteModelParts(id: string): { providerId: string; model: string } | null {
+  const at = id.indexOf('::')
+  return at > 0 && at < id.length - 2 ? { providerId: id.slice(0, at), model: id.slice(at + 2) } : null
+}
+
+/** Every model the usable connections offer, as a remote client's model menu lists them, the first connection's default first. */
+export function chatRouteModels(providers: readonly ChatProvider[]): ModelOption[] {
+  const usable = providers.filter(chatProviderUsable)
+  return usable.flatMap(provider => chatModelOptions(provider).map(option => ({
+    ...option, id: chatRouteModel(provider.id, option.id), label: usable.length > 1 ? `${option.label} (${provider.name})` : option.label,
+  })))
+}
+
 /** The level a turn runs at: the one asked for if the model has it, else the model's default; none for a model without levels. */
 export function chatThinking(provider: Pick<ChatProvider, 'thinking'>, model: string, ...wanted: Array<string | undefined>): string | undefined {
   const own = provider.thinking?.[model]

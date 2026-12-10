@@ -772,7 +772,11 @@ when the turn did not finish or the policy refuses. `unqueue` and `queue.send`
 remove one or send it now. The host keeps what each reader has seen (`reads`,
 host schema 3; a device has seen what ended before it was paired): lists and the
 gateway's feed mark summaries `unread` for their reader, and `conversation.read`
-moves the mark. Removing a device
+moves the mark. Ambio chat is not sent through the decider: a `send` for
+`@chat` goes to `ChatEngine.send`, which creates the conversation on the
+connection the model names (`provider::model`, `chatRouteModels`), sends through
+`AgentChat.send` with a receipt derived from the request, and ingests the new
+turn as the sender's. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.

@@ -105,8 +105,8 @@ export const ROUTES: readonly RouteCapabilities[] = [
   unenforced('muse'),
 ]
 
-/** Routes a device may start a new conversation on through the host. Ambio chat conversations start on the computer for now. */
-export const startsRemotely = (route: RouteCapabilities) => route.client !== CHAT_DELIVERY
+/** Routes a device may start a new conversation on through the host: every one, Ambio chat included. */
+export const startsRemotely = (_route: RouteCapabilities) => true
 
 /** An agent a device may start, as `routes.list` gives it: what the composer offers for it. */
 export interface AgentRouteView {

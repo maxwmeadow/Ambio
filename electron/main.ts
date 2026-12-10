@@ -24,7 +24,7 @@ import type { AgentSignInPhase } from '../src/shared/agentSignIn'
 import { AgentChat } from './agentChat'
 import { ChatProviders } from './chatProviders'
 import { ChatProviderProxy } from './chatProviderProxy'
-import type { ChatProviderInput, ChatSendInput } from '../src/shared/agentChat'
+import { chatProviderUsable, chatRouteModels, type ChatProviderInput, type ChatSendInput } from '../src/shared/agentChat'
 import { readWindowState, restorableBounds, writeWindowState } from './windowState'
 import { initUpdates } from './updates'
 import { chooseEditor, detectEditors, isInside, safeForSystemOpen } from './fileAccess'
@@ -57,7 +57,7 @@ import { completeSourceBoundaries, mergePersistedProjectConfig } from '../src/sh
 import { buildHosts, detectHosts, inspectHostConfiguration, installFamily, installToolsEntry, refreshAgentGuidance, refreshAmbioEntry } from './agentInstallers'
 import { ToolsGateway } from './toolsGateway'
 import { TOOLS_SERVER_NAME, type ToolServerConfig, type ToolServerScope } from '../src/shared/toolServers'
-import { CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
+import { CHAT_DELIVERY, CLI_CLIENTS, RUN_NEEDS_INSTALL, SHARED_APP_CLIENTS, accessAtMost, installerHostId, isAgentAccess, type AgentToolSetup } from '../src/shared/agentDelivery'
 import { attachmentsDirectory, describePaths, imagePreview, messageAttachments, saveAttachment } from './attachments'
 import { listAgentCommands } from './agentCommands'
 import { clientUsage } from './agentUsage'
@@ -2762,7 +2762,8 @@ function setupIPC(): void {
     archd: archdJson,
     deliver: request => deliver(request),
     runs: deliveryRunner,
-    models: modelsFor,
+    // Ambio chat's models are its connections' ("provider::model"), so a phone chooses the connection too.
+    models: client => client === CHAT_DELIVERY ? Promise.resolve(chatRouteModels(chatProviders.list())) : modelsFor(client),
     attachmentsDirectory: workspaceId => attachmentsDirectory(app.getPath('userData'), workspaceId),
     rename: (workspaceId, conversationId, title) => renameConversation(workspaceId, conversationId, title),
     usage: () => agentUsageFor?.() ?? Promise.resolve([]),
@@ -2780,7 +2781,9 @@ function setupIPC(): void {
     title: (workspaceId, conversationId) => conversationTitles.get(workspaceId, conversationId),
     // Every conversation in the desktop's projects is ingested, not only the phone's.
     workspaces: () => loadRecentProjects().map(project => project.id),
-    available: client => availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
+    available: client => client === CHAT_DELIVERY
+      ? !!agentChat && !changingChatGPT && chatProviders.list().some(chatProviderUsable)
+      : availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
     chat: agentChat!,
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
     knownProject: id => loadRecentProjects().some(project => project.id === id),

@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { matchCommands, type AgentCommandView } from '@shared/agentCommands.ts'
-import { AGENT_ACCESS, agentAccessDescriptions } from '@shared/agentDelivery.ts'
+import { AGENT_ACCESS, CHAT_DELIVERY, agentAccessDescriptions } from '@shared/agentDelivery.ts'
 import type { AgentRouteView } from '@shared/remote/routes.ts'
 import { fixedAccess, recommendedAccess, type TurnChoice } from '@shared/remote/turnChoice.ts'
 import type { DraftAttachments, PickSource } from '../remote/attachments'
@@ -136,7 +136,9 @@ export function Composer({
   const micButton = dictation.available && !working
     ? <Round icon={dictation.listening ? 'waveform' : 'mic'} active={dictation.listening} label={dictation.listening ? 'Stop dictation' : 'Dictate'} disabled={disabled} onPress={dictation.toggle} />
     : null
-  const attachButton = attachments ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
+  // Ambio chat runs on the computer's own connection: no attachments from the phone, and no worktree of its own.
+  const chat = agent?.client === CHAT_DELIVERY
+  const attachButton = attachments && !chat ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
   const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={choice?.plan} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
     onPress={() => setOpen('more')} />
   const modelOptions = [
@@ -263,7 +265,7 @@ export function Composer({
       <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}>
         <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
           onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
-        {isNew && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
+        {isNew && !chat && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
           onPress={() => { onChange({ where: choice?.where === 'worktree' ? 'here' : 'worktree' }); setOpen(undefined) }} />}
       </Sheet>
     </View>

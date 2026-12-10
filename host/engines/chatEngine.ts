@@ -11,9 +11,9 @@
  *
  * Nothing here imports Electron; main passes AgentChat in.
  */
-import { chatMessageAnswer, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
+import { chatMessageAnswer, chatRouteModel, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
 import { CHAT_DELIVERY } from '../../src/shared/agentDelivery.ts'
-import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
+import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { EffectInput, EffectOutcome, EngineReport } from '../conversations/decide.ts'
@@ -31,6 +31,10 @@ export interface ChatSource {
   stop(id: string): Promise<unknown>
   approve(id: string, requestId: string, allow: boolean): Promise<unknown>
   answer(id: string, requestId: string, answers: string[][] | null): Promise<unknown>
+  /** A new conversation on a connection (AgentChat.create). */
+  create?(workspaceId: string, providerId: string, model?: string): Promise<{ id: string; providerId: string }>
+  /** A message, as the desktop sends one (AgentChat.send); `requestId` makes a repeat a no-op. */
+  send?(input: { conversationId: string; text: string; plan?: boolean; model?: string; thinking?: string; requestId?: string }): Promise<unknown>
   /** How a request no longer pending was answered, when AgentChat answered it. */
   decision?(requestId: string): 'allowed' | 'denied' | 'answered' | 'cancelled' | undefined
 }
@@ -81,6 +85,8 @@ export class ChatEngine {
   /** Per conversation: what each item was last reported as, so only changes are reported. */
   private readonly reported = new Map<string, Map<string, string>>()
   private backfill: Promise<void> | undefined
+  /** Who sent the message a conversation is about to start a turn with, by chat id, so the turn is theirs. */
+  private readonly senders = new Map<string, Principal>()
   private closed = false
 
   constructor(service: ConversationService, options: ChatEngineOptions) {
@@ -124,6 +130,41 @@ export class ChatEngine {
 
   close() {
     this.closed = true
+  }
+
+  /**
+   * Sends a message from another device: starts a conversation on the chosen
+   * connection when there is none, sends through AgentChat as the desktop
+   * does, and ingests the turn at once, attributed to the sender.
+   */
+  async send(by: Principal, input: {
+    workspaceId: string; conversationId?: string; providerId?: string
+    text: string; plan?: boolean; model?: string; thinking?: string; requestId: string
+  }): Promise<{ conversationId: string }> {
+    const { chat } = this.options
+    if (!chat.create || !chat.send) throw new Error('This computer cannot send Ambio chat messages from other devices')
+    let chatId: string
+    if (input.conversationId) {
+      chatId = chatIdOf(input.conversationId)
+      const current = chat.cached(chatId).conversation
+      if (current.workspaceId !== input.workspaceId) throw new Error('The conversation belongs to another project')
+      if (input.providerId && input.providerId !== current.providerId) throw new Error('A conversation continues on the connection it started on; start a new one to use another')
+    } else {
+      if (!input.providerId) throw new Error('Add a connection for Ambio chat on the computer first')
+      chatId = (await chat.create(input.workspaceId, input.providerId, input.model)).id
+    }
+    this.senders.set(chatId, by)
+    try {
+      await chat.send({
+        conversationId: chatId, text: input.text, requestId: input.requestId,
+        ...(input.plan ? { plan: true } : {}), ...(input.model ? { model: input.model } : {}), ...(input.thinking ? { thinking: input.thinking } : {}),
+      })
+    } catch (error) {
+      this.senders.delete(chatId)
+      throw error
+    }
+    this.snapshotted(await chat.snapshot(chatId).catch(() => chat.cached(chatId)))
+    return { conversationId: chatConversationId(chatId) }
   }
 
   /** Main took a snapshot of a conversation (the renderer's read or AgentChat's own monitor). */
@@ -171,10 +212,10 @@ export class ChatEngine {
       if (!stored) {
         reports.push({
           kind: 'engine.observed', conversationId, workspaceId: conversation.workspaceId, turnId,
-          at: turn.request.createdAt ?? conversation.createdAt, by: { kind: 'desktop' }, client: CHAT_DELIVERY,
+          at: turn.request.createdAt ?? conversation.createdAt, by: (last && this.takeSender(conversation.id)) || { kind: 'desktop' }, client: CHAT_DELIVERY,
           request: { text: turn.request.parts.filter(part => part.kind === 'text').map(part => part.text).join('\n\n'), plan: !!turn.request.plan },
           // The conversation keeps only the model and level its last turn ran with.
-          ...(last && conversation.model ? { model: conversation.model } : {}), ...(last && conversation.thinking ? { thinking: conversation.thinking } : {}),
+          ...(last && conversation.model ? { model: chatRouteModel(conversation.providerId, conversation.model) } : {}), ...(last && conversation.thinking ? { thinking: conversation.thinking } : {}),
           effective: effectiveCapability(CHAT_DELIVERY), title: this.titleOf(conversation), rootPath: conversation.rootPath, running,
         })
       }
@@ -209,6 +250,12 @@ export class ChatEngine {
       if (working) reports.push(...attention.filter(report => report.kind !== 'engine.attention-closed'))
     }
     this.service.reportAll(reports)
+  }
+
+  private takeSender(chatId: string): Principal | undefined {
+    const by = this.senders.get(chatId)
+    this.senders.delete(chatId)
+    return by
   }
 
   /** Opens what the agent waits on, and closes what was answered on the computer. */
