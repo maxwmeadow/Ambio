@@ -138,6 +138,8 @@ export function Composer({
     : null
   // Ambio chat runs on the computer's own connection: no attachments from the phone, and no worktree of its own.
   const chat = agent?.client === CHAT_DELIVERY
+  // A team runs each member as the person set it on the computer: no model to choose here, and its own worktrees.
+  const team = !!agent?.team
   const attachButton = attachments && !chat ? <Round icon="attach" label="Attach photos or files" disabled={disabled} onPress={() => setOpen('attach')} /> : null
   const optionsButton = <Round icon={choice?.plan ? 'plan' : 'options'} active={choice?.plan} label={choice?.plan ? 'Message options, Plan first is on' : 'Message options'}
     onPress={() => setOpen('more')} />
@@ -145,9 +147,9 @@ export function Composer({
     { id: '', label: 'Agent default', detail: 'Use the default model on your computer' },
     ...(agent?.models ?? []).map(option => ({ id: option.id, label: option.label, detail: undefined })),
   ]
-  const tabs: { id: ModelTab; label: string }[] = [{ id: 'agent', label: 'Agent' }, { id: 'model', label: 'Model' }]
+  const tabs: { id: ModelTab; label: string }[] = [{ id: 'agent', label: 'Agent' }, ...(team ? [] : [{ id: 'model' as const, label: 'Model' }])]
   if (model?.thinkingLevels?.length) tabs.push({ id: 'effort', label: 'Effort' })
-  const pane = tabs.some(tab => tab.id === modelTab) ? modelTab : 'model'
+  const pane = tabs.some(tab => tab.id === modelTab) ? modelTab : team ? 'agent' : 'model'
   const searchable = modelOptions.length > 5
   const query = searchable ? modelQuery.trim().toLowerCase() : ''
   const visibleModels = modelOptions.filter(item => item.label.toLowerCase().includes(query) || item.id.toLowerCase().includes(query))
@@ -186,7 +188,7 @@ export function Composer({
           {attachButton}
           {optionsButton}
           {!!agent && (
-            <Pill label={model?.label ?? agent.label} detail={effort?.label} icon="model"
+            <Pill label={model?.label ?? agent.label} detail={effort?.label} icon={team ? 'team' : 'model'}
               accessibilityLabel={`Agent and model: ${agent.label}${model ? `, ${model.label}` : ''}${effort ? `, ${effort.label} effort` : ''}`}
               onPress={() => { setModelTab('model'); setOpen('model') }} />
           )}
@@ -216,13 +218,15 @@ export function Composer({
           </View>
           {pane === 'model' && searchable && <SheetSearch label="Search models" value={modelQuery} onChange={setModelQuery} />}
         </>}>
-        {pane === 'agent' && agents.map(item => {
+        {/* Teams first, as on the desktop: a lead and the agents it hands work to. */}
+        {pane === 'agent' && [...agents.filter(item => item.team), ...agents.filter(item => !item.team)].map(item => {
           const selected = item.client === choice?.client
           const startsNew = !!lockedClient && item.client !== lockedClient
-          return <SheetOption key={item.client} icon="model" label={item.label} selected={selected}
-            detail={startsNew ? 'Starts a new conversation in this project' : undefined}
+          const about = item.team ? `Led by ${item.team.lead}${item.team.roles.length ? `, with ${item.team.roles.join(', ')}` : ''}` : undefined
+          return <SheetOption key={item.client} icon={item.team ? 'team' : 'model'} label={item.label} selected={selected}
+            detail={[about, startsNew ? 'Starts a new conversation in this project' : undefined].filter(Boolean).join('. ') || undefined}
             onPress={() => {
-              if (startsNew) closeModel()
+              if (startsNew || item.team) closeModel()
               else { setModelQuery(''); setModelTab('model') }
               if (!selected) onAgent(item.client)
             }} />
@@ -265,7 +269,7 @@ export function Composer({
       <Sheet title="Choices for this message" open={open === 'more'} onClose={() => setOpen(undefined)}>
         <SheetOption icon="plan" label="Plan first" detail="The agent plans without changing anything, and you approve the plan." selected={!!choice?.plan}
           onPress={() => { onChange({ plan: !choice?.plan }); setOpen(undefined) }} />
-        {isNew && !chat && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
+        {isNew && !chat && !team && <SheetOption icon="folders" label="Own worktree" detail="The agent works in a copy of the project, apart from your checkout." selected={choice?.where === 'worktree'}
           onPress={() => { onChange({ where: choice?.where === 'worktree' ? 'here' : 'worktree' }); setOpen(undefined) }} />}
       </Sheet>
     </View>

@@ -368,3 +368,32 @@ test('a phone starts and continues an Ambio chat conversation, its turns its own
   // The desktop's checks ran before each send: a new conversation, then this one.
   assert.deepEqual([sending[0], sending.at(-1)], ['new', id.slice('chat:'.length)])
 })
+
+test('a team led by Ambio chat starts on its connection and leads the team from its first message', async t => {
+  const { RemoteCommands } = await import('../remote/commands.ts')
+  const { AuditLog } = await import('../remote/audit.ts')
+  const { DEFAULT_GRANTS } = await import('../policy/authorization.ts')
+  const fs = await import('node:fs')
+  const os = await import('node:os')
+  const path = await import('node:path')
+  const store = new HostStore(':memory:')
+  const service = new ConversationService(store, { now: () => NOW })
+  const c = chat()
+  const led = []
+  const engine = new ChatEngine(service, { chat: c.source, now: () => NOW, lead: (...args) => led.push([...args, c.calls.length]) })
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ambio-chat-'))
+  t.after(() => { store.close(); fs.rmSync(dir, { recursive: true, force: true }) })
+  const device = { kind: 'device', deviceId: 'dev1', name: 'Phone' }
+  const grants = { ...DEFAULT_GRANTS, projects: ['ws1'] }
+  const team = { id: 't1', name: 'Thinkers', lead: { client: 'ambio-chat', connection: 'local' }, leadName: 'Ambio chat (Local)', roles: ['Researcher'], clients: ['ambio-chat'] }
+  const remote = new RemoteCommands(service, new AuditLog(dir), principal => (principal.kind === 'device' ? grants : undefined), {
+    chat: engine, models: async () => [{ id: 'openai::gpt-5', label: 'gpt-5' }],
+    teams: { list: () => [team], session: () => undefined, stop: async () => {} },
+  })
+  const sent = await remote.run(device, 'r1', 'send', { workspaceId: 'ws1', text: 'Look into it', client: 'team:t1' })
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  // Its own connection, not the first one offered; bound after it was created and before the message went.
+  assert.deepEqual(c.calls[0], ['create', 'ws1', 'local', undefined])
+  assert.deepEqual(led, [['ws1', 'new1', 't1', {}, 1]])
+  assert.equal(c.calls[1][0], 'send')
+})

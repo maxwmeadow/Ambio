@@ -10,7 +10,7 @@ import type { ErrorCode } from '../../src/shared/remote/protocol.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
 import type { HostCommand } from '../conversations/decide.ts'
 import { authorize, OPERATIONS, type DeviceGrants, type Operation } from '../policy/authorization.ts'
-import { effectiveCapability, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
+import { CAPABILITY_ORDER, effectiveCapability, route, ROUTES, startsRemotely, within, type AgentRouteView } from '../../src/shared/remote/routes.ts'
 import { AGENT_ACCESS, CHAT_DELIVERY, clientLabel, type ModelOption } from '../../src/shared/agentDelivery.ts'
 import type { CommandReceipt, OpenResult } from '../store/hostStore.ts'
 import type { AuditLog } from './audit.ts'
@@ -23,6 +23,11 @@ import { FileReferences } from './fileReferences.ts'
 import type { ChatEngine } from '../engines/chatEngine.ts'
 import { chatRouteModelParts } from '../../src/shared/agentChat.ts'
 import { createHash } from 'node:crypto'
+import { chatRouteModel } from '../../src/shared/agentChat.ts'
+import { AMBIO_CHAT_CLIENT, isTeamChoice, teamIdOf, type TeamMember } from '../../src/shared/agentTeams.ts'
+import type { TeamStateView } from '../../src/shared/remote/teams.ts'
+import type { AgentAccess } from '../../src/shared/agentDelivery.ts'
+import type { EffectiveCapability } from '../../src/shared/remote/changes.ts'
 import { STEER_MAX } from '../../src/shared/remote/changes.ts'
 import type { ClientUsage } from '../../src/shared/agentUsage.ts'
 import type { ResumeEntry } from '../../src/shared/agentResume.ts'
@@ -58,6 +63,25 @@ export interface ComputerReads {
   resume?: { list: () => ResumeEntry[]; now: (id: string) => Promise<void>; cancel: (id: string) => void }
   /** Ambio chat, which sends through AgentChat rather than the decider (host/engines/chatEngine.ts). */
   chat?: Pick<ChatEngine, 'send'>
+  /** Agent teams (docs/AGENT_TEAMS_PLAN.md): the saved ones, a conversation's team, and stopping a task. */
+  teams?: {
+    list(): TeamOffer[]
+    /** The team a conversation (by its desktop id) leads. */
+    session(workspaceId: string, conversationId: string): TeamStateView | undefined
+    stop(sessionId: string, taskId: string): Promise<unknown>
+  }
+}
+
+/** A saved team as the computer offers it now. */
+export interface TeamOffer {
+  id: string
+  name: string
+  /** Who would lead a new conversation now; unset when none of its leads can run. */
+  lead?: TeamMember
+  leadName: string
+  roles: string[]
+  /** Every member's team client id, lead first. */
+  clients: string[]
 }
 
 
@@ -197,6 +221,27 @@ export class RemoteCommands {
           if (!allowed.ok) return refused(allowed.code, allowed.message)
           const usage = this.computer.usage
           return usage ? usage().then(result => ({ ok: true as const, result }), () => ({ ok: true as const, result: [] })) : { ok: true, result: [] }
+        }
+        case 'team.state': {
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          return this.read(principal, operation, workspaceId, () => this.computer.teams?.session(workspaceId, conversationId) ?? null)
+        }
+        case 'team.stop': {
+          const teams = this.computer.teams
+          if (!teams) return refused('unavailable', 'This computer has no teams')
+          const workspaceId = text(input.workspaceId, 'workspaceId')
+          const conversationId = text(input.conversationId, 'conversationId')
+          const taskId = text(input.taskId, 'taskId')
+          const allowed = authorize(principal, this.grantsFor(principal), operation, workspaceId)
+          if (!allowed.ok) {
+            this.record(principal, operation, workspaceId, conversationId, undefined, 'refused', allowed.message)
+            return refused(allowed.code, allowed.message)
+          }
+          const session = teams.session(workspaceId, conversationId)
+          if (!session?.tasks.some(task => task.id === taskId)) return refused('not-found', 'No such task in this team')
+          this.record(principal, operation, workspaceId, conversationId, undefined, 'accepted')
+          return teams.stop(session.sessionId, taskId).then(() => ({ ok: true as const, result: {} }), error => refused('conflict', error instanceof Error ? error.message : 'The task could not be stopped'))
         }
         case 'resume.list': {
           const allowed = authorize(principal, this.grantsFor(principal), operation, undefined)
@@ -343,7 +388,65 @@ export class RemoteCommands {
       try { models = await this.computer.models?.(route.client) ?? [] } catch { /* the agent's default model */ }
       return { client: route.client, label: clientLabel(route.client), models, access, ...(offered ? {} : { unset: route.unset }), canSteer: route.canSteer }
     }))
-    return views.filter((view): view is AgentRouteView => !!view)
+    const agents = views.filter((view): view is AgentRouteView => !!view)
+    // Teams this device may start: a lead that can run now, every member within the limit.
+    const teams = (this.computer.teams?.list() ?? []).flatMap((team): AgentRouteView[] => {
+      const levels = team.lead ? this.teamLevels(team.clients, ceiling) : undefined
+      if (!levels) return []
+      return [{ client: `team:${team.id}`, label: team.name, models: [], access: [], unset: levels.effective, canSteer: false, team: { lead: team.leadName, roles: team.roles } }]
+    })
+    return [...agents, ...teams]
+  }
+
+  /**
+   * The level each member of a team runs at when a device starts it: the one
+   * the person set for that agent (else the highest it offers), lowered to fit
+   * the device's limit. undefined when a member cannot fit it.
+   */
+  private teamLevels(clients: string[], ceiling: EffectiveCapability | undefined): { teamAccess: Record<string, AgentAccess>; effective: EffectiveCapability } | undefined {
+    const saved = this.preferences?.get().access ?? {}
+    const teamAccess: Record<string, AgentAccess> = {}
+    let effective: EffectiveCapability = 'read-only'
+    for (const client of clients) {
+      const delivery = client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : client
+      const offered = Object.keys(route(delivery)?.levels ?? {})
+      let reach: EffectiveCapability
+      if (offered.length) {
+        const top = AGENT_ACCESS.findIndex(level => level.id === (saved[delivery] ?? 'full'))
+        const level = AGENT_ACCESS.slice(0, top + 1).reverse().map(item => item.id)
+          .find(id => offered.includes(id) && (!ceiling || within(effectiveCapability(delivery, id), ceiling)))
+        if (!level) return undefined
+        teamAccess[client] = level
+        reach = effectiveCapability(delivery, level)
+      } else {
+        reach = effectiveCapability(delivery)
+        if (ceiling && !within(reach, ceiling)) return undefined
+      }
+      if (CAPABILITY_ORDER.indexOf(reach) > CAPABILITY_ORDER.indexOf(effective)) effective = reach
+    }
+    return { teamAccess, effective }
+  }
+
+  /** A new conversation with a team: sent to its lead, with the team and each member's level. */
+  private teamCommand(principal: Principal, command: Extract<HostCommand, { op: 'send' }>): Extract<HostCommand, { op: 'send' }> {
+    const team = this.computer.teams?.list().find(item => item.id === teamIdOf(command.client))
+    if (!team) throw new InvalidInput('That team is not on this computer any more')
+    if (command.conversationId) throw new InvalidInput('A team starts a new conversation; continue it with its lead')
+    if (!team.lead) throw new InvalidInput(`None of ${team.name}’s leads can run on the computer now`)
+    const lead = team.lead
+    const levels = this.teamLevels(team.clients, this.grantsFor(principal)?.ceiling)
+    const client = lead.client === AMBIO_CHAT_CLIENT ? CHAT_DELIVERY : lead.client
+    const access = levels?.teamAccess[lead.client]
+    const { model: _model, thinking: _thinking, access: _access, ...rest } = command
+    return {
+      ...rest, client, team: team.id, teamAccess: levels?.teamAccess ?? {},
+      ...(client === CHAT_DELIVERY
+        ? { ...(lead.connection ? { connection: lead.connection } : {}), ...(lead.connection && lead.model ? { model: chatRouteModel(lead.connection, lead.model) } : {}) }
+        : lead.model ? { model: lead.model } : {}),
+      ...(lead.thinking ? { thinking: lead.thinking } : {}), ...(access ? { access } : {}),
+      // A member that cannot fit the limit makes the whole team too much for this device.
+      effective: levels?.effective ?? 'full',
+    }
   }
 
   /** A command a phone sends, with the path the host listed for it: a device never names one. */
@@ -385,7 +488,7 @@ export class RemoteCommands {
     const uploadIds = send.attachments === undefined ? [] : list(send.attachments, 'attachments')
     // Names only this device's uploads in this project; authorization below still checks the project.
     const attachments = uploadIds.length ? this.attachments(principal, workspaceId, uploadIds) : []
-    const command: HostCommand = {
+    const command = {
       op: 'send', workspaceId, text: text(send.text, 'text', 100_000),
       ...(attachments.length ? { attachments } : {}),
       ...(send.command !== undefined ? { command: this.commandFor(workspaceId, text(send.client, 'client'), send.command) } : {}),
@@ -397,8 +500,8 @@ export class RemoteCommands {
       ...(send.access !== undefined ? { access: oneOf(send.access, AGENT_ACCESS.map(level => level.id), 'access') } : {}),
       ...(send.where !== undefined ? { where: oneOf(send.where, ['here', 'worktree'] as const, 'where') } : {}),
       effective: effectiveCapability(text(send.client, 'client'), send.access),
-    }
-    return command as Extract<HostCommand, { op: 'send' }>
+    } as Extract<HostCommand, { op: 'send' }>
+    return isTeamChoice(command.client) ? this.teamCommand(principal, command) : command
   }
 
   /** Sends a queued message as the next turn, as `principal`, with what was kept for it. */
@@ -449,6 +552,7 @@ export class RemoteCommands {
       // The connection: the chosen model's, else the first that offers one.
       let choice = send.model ? chatRouteModelParts(send.model) : null
       if (send.model && !choice) return refused('invalid', 'Choose a model from the list')
+      if (!choice && send.connection) choice = { providerId: send.connection, model: '' }
       if (!choice && !send.conversationId) {
         const first = (await this.computer.models?.(CHAT_DELIVERY).catch(() => []) ?? [])[0]
         choice = first ? chatRouteModelParts(first.id) : null
@@ -459,6 +563,7 @@ export class RemoteCommands {
           ...(send.conversationId ? { conversationId: send.conversationId } : {}),
           ...(choice ? { providerId: choice.providerId, ...(send.model ? { model: choice.model } : {}) } : {}),
           ...(send.plan ? { plan: true } : {}), ...(send.thinking ? { thinking: send.thinking } : {}),
+          ...(send.team ? { team: send.team, teamAccess: send.teamAccess ?? {} } : {}),
         })
         this.record(principal, 'send', workspaceId, conversationId, undefined, 'accepted')
         return { ok: true, result: { conversationId } }

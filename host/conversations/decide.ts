@@ -35,6 +35,12 @@ export type HostCommand =
     command?: CommandCall
     /** The queued message this send is, which leaves the queue as the turn starts. */
     fromQueue?: string
+    /** The conversation leads this team from its first message (docs/AGENT_TEAMS_PLAN.md). */
+    team?: string
+    /** Each team member's level, by its team client id. */
+    teamAccess?: Record<string, AgentAccess>
+    /** Ambio chat: the connection to start on when no model names one. */
+    connection?: string
   }
   | { op: 'stop'; conversationId: string }
   /** A message into the turn under way, for agents that take one while they work. */
@@ -198,6 +204,7 @@ function commandDecision(state: DecisionState | undefined, command: HostCommand,
         model: command.model, thinking: command.thinking, access: command.access, where: command.where,
         ...(command.attachments?.length ? { attachments: command.attachments } : {}),
         ...(command.command ? { command: command.command } : {}),
+        ...(command.team ? { team: command.team, teamAccess: command.teamAccess ?? {} } : {}),
       }
       return {
         conversationId, changes,

@@ -12,7 +12,7 @@
  * Nothing here imports Electron; main passes AgentChat in.
  */
 import { chatMessageAnswer, chatRouteModel, type ChatConversation, type ChatMessage, type ChatPart, type ChatSnapshot } from '../../src/shared/agentChat.ts'
-import { CHAT_DELIVERY } from '../../src/shared/agentDelivery.ts'
+import { CHAT_DELIVERY, type AgentAccess } from '../../src/shared/agentDelivery.ts'
 import { CHAT_CONVERSATION_PREFIX, isChatConversation, type Attention, type Principal, type TurnItem, type TurnOutcome } from '../../src/shared/remote/changes.ts'
 import { effectiveCapability } from '../../src/shared/remote/routes.ts'
 import type { ConversationService } from '../conversations/conversationService.ts'
@@ -54,6 +54,8 @@ export interface ChatEngineOptions {
    * connection changes and dropping a planned usage resume. Throws to refuse.
    */
   sending?: (chatId?: string) => void
+  /** A conversation another device started with a team: it leads it from its first message, as the desktop's chat:send binds it. */
+  lead?: (workspaceId: string, chatId: string, teamId: string, teamAccess: Record<string, AgentAccess>) => void
 }
 
 const WORKING: ReadonlySet<ChatConversation['state']> = new Set(['working', 'waiting'])
@@ -146,6 +148,7 @@ export class ChatEngine {
   async send(by: Principal, input: {
     workspaceId: string; conversationId?: string; providerId?: string
     text: string; plan?: boolean; model?: string; thinking?: string; requestId: string
+    team?: string; teamAccess?: Record<string, AgentAccess>
   }): Promise<{ conversationId: string }> {
     const { chat } = this.options
     if (!chat.create || !chat.send) throw new Error('This computer cannot send Ambio chat messages from other devices')
@@ -159,6 +162,7 @@ export class ChatEngine {
     } else {
       if (!input.providerId) throw new Error('Add a connection for Ambio chat on the computer first')
       chatId = (await chat.create(input.workspaceId, input.providerId, input.model)).id
+      if (input.team) this.options.lead?.(input.workspaceId, chatId, input.team, input.teamAccess ?? {})
     }
     this.senders.set(chatId, by)
     try {

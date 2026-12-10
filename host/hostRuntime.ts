@@ -11,7 +11,7 @@ import type { EffectiveCapability } from '../src/shared/remote/changes.ts'
 import type { RemoteGrantChange, RemotePairing, RemoteStatus } from '../src/shared/remote/settings.ts'
 import { ConversationService } from './conversations/conversationService.ts'
 import { EffectWorker } from './effects/effectWorker.ts'
-import { ChatEngine, chatConversationId, type ChatSource } from './engines/chatEngine.ts'
+import { ChatEngine, chatConversationId, type ChatEngineOptions, type ChatSource } from './engines/chatEngine.ts'
 import { DeliveryEngine, type DeliveryEngineOptions } from './engines/deliveryEngine.ts'
 import type { EffectHandler } from './effects/effectWorker.ts'
 import type { EffectKind } from './store/hostStore.ts'
@@ -45,6 +45,8 @@ export interface HostRuntimeOptions extends DeliveryEngineOptions, Omit<Computer
   chat?: ChatSource
   /** Before another device sends into Ambio chat (ChatEngineOptions.sending). */
   chatSending?: (chatId?: string) => void
+  /** A chat another device started with a team leads it (ChatEngineOptions.lead). */
+  chatLead?: ChatEngineOptions['lead']
 }
 
 /** Each effect goes to the engine that runs its conversation: AgentChat for `chat:` conversations, the delivery runner otherwise. */
@@ -80,7 +82,7 @@ export class HostRuntime {
     this.store = new HostStore(path.join(options.directory, 'host.sqlite'))
     this.service = new ConversationService(this.store)
     this.engine = new DeliveryEngine(this.service, options)
-    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}) }) : undefined
+    this.chat = options.chat ? new ChatEngine(this.service, { chat: options.chat, ...(options.title ? { title: options.title } : {}), ...(options.workspaces ? { workspaces: options.workspaces } : {}), ...(options.now ? { now: options.now } : {}), ...(options.chatSending ? { sending: options.chatSending } : {}), ...(options.chatLead ? { lead: options.chatLead } : {}) }) : undefined
     this.worker = new EffectWorker(this.service, byConversation(this.engine.handlers(), this.chat?.handlers() ?? {}))
     this.devices = new DeviceRegistry(this.store)
     this.audit = new AuditLog(options.auditDirectory)

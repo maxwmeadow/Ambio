@@ -20,6 +20,7 @@ import { RenameSheet } from './RenameSheet'
 import { Button } from './Button'
 import { TurnView } from './TurnView'
 import { QueuedMessages } from './QueuedMessages'
+import { TeamTasks } from './TeamTasks'
 import { type, usePalette } from './theme'
 
 /**
@@ -211,6 +212,11 @@ export function ChatScreen({ workspaceId: initialWorkspace, conversationId, clie
               <Button label="Continue now" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.now') }} />
               {resume.state === 'scheduled' && <Button label="Don’t continue" kind="secondary" disabled={busy || !online} onPress={() => { void resumeAct('resume.cancel') }} />}
             </View>
+          )}
+          {!isNew && !!conversationId && (
+            <TeamTasks workspaceId={workspaceId} conversationId={conversationId} ended={ended} busy={busy}
+              canStop={!!paired?.grants.converse && online}
+              onStop={task => { void run('team.stop', { workspaceId, conversationId, taskId: task.id }) }} />
           )}
           {showChanges && <ChangesCard review={review.data!} onOpen={openReview}
             onFile={(path, previousPath) => router.push({ pathname: '/review/[workspaceId]/[conversationId]/file', params: { workspaceId, conversationId: conversationId!, path, ...(previousPath ? { previousPath } : {}) } })} />}

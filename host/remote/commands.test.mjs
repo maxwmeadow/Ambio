@@ -303,3 +303,44 @@ test('a conversation is unread for a device once a turn ends after it last looke
   assert.equal(remote.withUnread(desktop, [service.store.summary(conversationId)])[0].unread, true)
   now++
 })
+
+test('a phone starts a team within its limit, sent to the lead with each member at its level, and follows its tasks', async t => {
+  const team = { id: 't1', name: 'Builders', lead: { client: 'claude-code', model: 'opus' }, leadName: 'Claude Code, opus', roles: ['Executor'], clients: ['claude-code', 'codex'] }
+  const stopped = []
+  const session = {
+    sessionId: 'team-1', name: 'Builders', lead: 'Claude Code, opus',
+    tasks: [{ id: 'task-1', title: 'Write tests', role: 'Executor', who: 'Codex', state: 'working', conversationId: 'thread-9' }],
+  }
+  const teams = {
+    list: () => [team],
+    session: (workspaceId, conversationId) => (workspaceId === 'ws1' && conversationId === 'lead-thread' ? session : undefined),
+    stop: async (sessionId, taskId) => { stopped.push([sessionId, taskId]) },
+  }
+  const { remote, store, current } = setup(t, undefined, { teams })
+
+  // Codex runs commands even when it asks, beyond an edits limit: the team is not offered, nor started.
+  assert.equal((await remote.run(phone, 'r1', 'routes.list', {})).result.some(view => view.client === 'team:t1'), false)
+  assert.equal((await remote.run(phone, 'r2', 'send', { workspaceId: 'ws1', text: 'Build it', client: 'team:t1' })).error.code, 'ceiling')
+
+  current.grants = { ...current.grants, ceiling: 'commands' }
+  const offered = (await remote.run(phone, 'r3', 'routes.list', {})).result.find(view => view.client === 'team:t1')
+  assert.deepEqual(offered, { client: 'team:t1', label: 'Builders', models: [], access: [], unset: 'commands', canSteer: false, team: { lead: 'Claude Code, opus', roles: ['Executor'] } })
+  const sent = await remote.run(phone, 'r4', 'send', { workspaceId: 'ws1', text: 'Build it', client: 'team:t1' })
+  assert.equal(sent.ok, true, JSON.stringify(sent))
+  const effect = store.effects().find(item => item.kind === 'save-work-order' && item.input.conversationId === sent.result.conversationId)
+  assert.equal(effect.input.client, 'claude-code')
+  assert.equal(effect.input.model, 'opus')
+  assert.equal(effect.input.access, 'auto')
+  assert.equal(effect.input.team, 't1')
+  assert.deepEqual(effect.input.teamAccess, { 'claude-code': 'auto', codex: 'confirm' })
+
+  // A team starts conversations; it is not sent into one.
+  assert.equal((await remote.run(phone, 'r5', 'send', { workspaceId: 'ws1', conversationId: sent.result.conversationId, text: 'More', client: 'team:t1' })).error.code, 'invalid')
+
+  assert.deepEqual((await remote.run(phone, 'r6', 'team.state', { workspaceId: 'ws1', conversationId: 'lead-thread' })).result, session)
+  assert.equal((await remote.run(phone, 'r7', 'team.state', { workspaceId: 'ws1', conversationId: 'other' })).result, null)
+  assert.equal((await remote.run(phone, 'r8', 'team.state', { workspaceId: 'ws2', conversationId: 'lead-thread' })).ok, false)
+  assert.equal((await remote.run(phone, 'r9', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'nope' })).error.code, 'not-found')
+  assert.equal((await remote.run(phone, 'r10', 'team.stop', { workspaceId: 'ws1', conversationId: 'lead-thread', taskId: 'task-1' })).ok, true)
+  assert.deepEqual(stopped, [['team-1', 'task-1']])
+})

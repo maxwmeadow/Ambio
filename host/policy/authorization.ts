@@ -40,6 +40,8 @@ export const OPERATIONS = {
   'files.resolve': { grant: 'read' },
   'usage.read': { grant: 'read' },
   'resume.list': { grant: 'read' },
+  'team.state': { grant: 'read' },
+  'team.stop': { grant: 'converse' },
   'resume.now': { grant: 'converse' },
   'resume.cancel': { grant: 'converse' },
   send: { grant: 'converse', checksCeiling: true },

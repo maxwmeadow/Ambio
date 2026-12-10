@@ -776,7 +776,12 @@ moves the mark. Ambio chat is not sent through the decider: a `send` for
 `@chat` goes to `ChatEngine.send`, which creates the conversation on the
 connection the model names (`provider::model`, `chatRouteModels`), sends through
 `AgentChat.send` with a receipt derived from the request, and ingests the new
-turn as the sender's. Removing a device
+turn as the sender's. Teams come to devices as choices in `routes.list`
+(`team:<id>`, offered when the lead can run and every member fits the device's
+limit at the person's level for it); `RemoteCommands.teamCommand` sends a team
+choice to its lead with `team` and `teamAccess`, which main binds as it does the
+desktop's, and `team.state` / `team.stop` read the team engine's session for a
+lead conversation. Removing a device
 closes its connections at once. The phone uses the shared client runtime
 (`src/shared/remote/client/`), which reconnects with backoff, resubscribes
 from its cursors and never resends a command by itself.

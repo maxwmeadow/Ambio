@@ -4,7 +4,7 @@ import { Dictation } from './dictation'
 import { AgentSignIn } from './agentSignIn'
 import { ResumeScheduler } from './resumeScheduler'
 import { TeamEngine, TeamEndpoint } from './agentTeams'
-import { AMBIO_CHAT_CLIENT, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
+import { AMBIO_CHAT_CLIENT, teamClientIds, teamLead, type TeamMember, type AgentTeam } from '../src/shared/agentTeams'
 import { RESUME_MESSAGE, type ResumeEntry } from '../src/shared/agentResume'
 import { randomUUID as resumeId } from 'node:crypto'
 import { codexSignIn } from './codexSignIn'
@@ -2645,6 +2645,9 @@ function setupIPC(): void {
   const usageCache = new Map<string, { at: number; value: Promise<Awaited<ReturnType<typeof clientUsage>> | undefined> }>()
   const activeRuns = (workspaceId: string, threadId: string) => deliveryRunner.list(workspaceId).filter(run => run.threadId === threadId && ['starting', 'running', 'stopping'].includes(run.state))
   const chatIdOf = (threadId: string) => threadId.startsWith('chat:') ? threadId.slice('chat:'.length) : undefined
+  const teamMemberAvailable = (member: TeamMember) => member.client === AMBIO_CHAT_CLIENT
+    ? chatProviders.list().some(item => item.id === member.connection)
+    : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available)
   teamEngine = new TeamEngine(CONFIG_DIR, {
     startTurn: async input => {
       const member = input.member
@@ -2695,9 +2698,7 @@ function setupIPC(): void {
       if (chatId) { await agentChat!.stop(chatId).catch(() => {}); return }
       for (const run of activeRuns(workspaceId, threadId)) await deliveryRunner.stop(workspaceId, run.key).catch(() => {})
     },
-    available: member => member.client === AMBIO_CHAT_CLIENT
-      ? chatProviders.list().some(item => item.id === member.connection)
-      : availableTargets().some(host => host.id === member.client && host.route === 'run' && host.available),
+    available: teamMemberAvailable,
     usage: client => {
       if (client === AMBIO_CHAT_CLIENT) return Promise.resolve(undefined)
       // A /usage reading can start the client; one every few minutes is plenty.
@@ -2785,6 +2786,34 @@ function setupIPC(): void {
       ? !!agentChat && !changingChatGPT && chatProviders.list().some(chatProviderUsable)
       : availableTargets().some(host => host.id === client && host.route === 'run' && host.available),
     chat: agentChat!,
+    // As the desktop's chat:send: a conversation started with a team leads it from its first message.
+    chatLead: (workspaceId, chatId, teamId, teamAccess) => { teamEngine?.bindLead(workspaceId, `chat:${chatId}`, teamId, { memberAccess: teamAccess }) },
+    teams: {
+      list: () => (teamEngine?.list() ?? []).map(team => {
+        const lead = teamLead(team, teamMemberAvailable)
+        return {
+          id: team.id, name: team.name || 'Team', ...(lead ? { lead } : {}), leadName: memberName(lead ?? team.lead[0]!),
+          roles: team.roles.map(role => role.name), clients: teamClientIds(team, teamMemberAvailable),
+        }
+      }),
+      session: (workspaceId, conversationId) => {
+        const session = teamEngine?.snapshot(workspaceId).find(item => item.lead.threadId === conversationId)
+        if (!session) return undefined
+        return {
+          sessionId: session.id, name: session.team.name || 'Team', lead: memberName(session.lead.member),
+          tasks: session.tasks.map(task => {
+            const attempt = task.attempts.at(-1)
+            return {
+              id: task.id, title: task.title, role: session.team.roles.find(role => role.id === task.role)?.name ?? task.role,
+              who: attempt ? memberName(attempt.member) : '', state: task.state,
+              ...(attempt?.threadId ? { conversationId: attempt.threadId } : {}),
+              ...(task.result?.summary ? { summary: task.result.summary.slice(0, 8000) } : {}),
+            }
+          }),
+        }
+      },
+      stop: (sessionId, taskId) => teamEngine!.cancel(sessionId, taskId),
+    },
     // As the desktop's chat:send: not while ChatGPT's connection changes, and a planned resume gives way to the person.
     chatSending: id => { ensureChatReady(); if (id) resumeScheduler?.cancelThread(`chat:${id}`) },
     projectName: id => loadRecentProjects().find(project => project.id === id)?.name,
