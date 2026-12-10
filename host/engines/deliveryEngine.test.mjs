@@ -241,3 +241,9 @@ test('recovery asks the runner whether a turn is still running', async t => {
   assert.equal(store.summary(conversationId).status, 'idle')
   assert.equal(store.summary(conversationId).lastOutcome, 'interrupted')
 })
+
+test('an error that offers a sign-in says so on its item, for clients that cannot sign in', () => {
+  const item = turnItem('run-key-0123456789', 3, { at: 1, kind: 'error', text: 'Not logged in', signIn: { id: 'claude-code' } })
+  assert.equal(item.signIn, true)
+  assert.equal(turnItem('run-key-0123456789', 4, { at: 1, kind: 'error', text: 'Boom' }).signIn, undefined)
+})

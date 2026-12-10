@@ -44,6 +44,8 @@ export interface TurnItem {
   tool?: { name: string; target?: string; input?: string; output?: string; diff?: string; exitCode?: number | null; status?: string }
   fileTargets?: AgentFileTarget[]
   failure?: AgentFailure
+  /** The agent is signed out; the desktop offers its sign-in there, which only the computer can do. */
+  signIn?: boolean
 }
 
 /** One thing an agent asks, as archd's permission desk carries it. */

@@ -114,6 +114,8 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
     failure: turn.ended?.failure, items, detail: turn.ended?.detail, ...(resume ? { resume } : {}),
   })
   const work = turnWork(items, { answer, ending, settling: working })
+  // Signed out: only the computer can sign the agent in again.
+  const signedOut = !working && !answer && (turn.ended?.failure?.class === 'auth' || turn.items.some(item => item.signIn))
   const by = turn.by.kind === 'device' ? `From ${turn.by.name}` : turn.by.kind === 'desktop' ? 'From your computer' : ''
   return (
     <View style={styles.turn}>
@@ -149,6 +151,14 @@ export function TurnView({ turn, conversationId, files: links, resume }: {
           : <>
               <Work items={work} rootPath={turn.rootPath} working={false} palette={palette} />
               {ending && <Text style={{ color: endingColour(ending, palette), fontWeight: '600' }}>{ending.text}</Text>}
+              {signedOut && (
+                <View accessibilityRole="alert" style={[styles.signIn, { backgroundColor: palette.warningSurface }]}>
+                  <Icon name="computer" color={palette.warning} size={16} />
+                  <Text style={{ color: palette.ink, flex: 1, fontSize: 14 }}>
+                    Sign in to {clientLabel(turn.route.client)} on your computer, then send this again.
+                  </Text>
+                </View>
+              )}
             </>}
     </View>
   )
@@ -167,4 +177,5 @@ const styles = StyleSheet.create({
   verb: { fontSize: 13, fontWeight: '600', minWidth: 40 },
   detail: { borderLeftWidth: 2, paddingLeft: 8, marginLeft: 46, marginTop: 4, gap: 2 },
   code: { fontFamily: 'Menlo', fontSize: 12 },
+  signIn: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 12, padding: 10 },
 })

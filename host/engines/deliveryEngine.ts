@@ -106,6 +106,7 @@ export function turnItem(runKey: string, index: number, event: DeliveryEvent): T
   }
   if (event.fileTargets?.length) item.fileTargets = event.fileTargets
   if (event.failure) item.failure = event.failure
+  if (event.signIn) item.signIn = true
   return item
 }
 
